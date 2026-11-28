@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   REPORT_MARKER,
+  areCoderRunsComplete,
   findDisputes,
   inspectAgents,
   proposeRecruitment,
@@ -25,6 +26,23 @@ import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
 
+test("Qwen source is incomplete when GitHub omits any run jobs response", () => {
+  const listedRuns = [{ id: 1 }, { id: 2 }];
+  assert.equal(areCoderRunsComplete({
+    totalCount: 2, listedRuns,
+    detailedRuns: [{ jobs_complete: true }, { jobs_complete: true }],
+  }), true);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 2, listedRuns,
+    detailedRuns: [{ jobs_complete: true }, { jobs_complete: false }],
+  }), false);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 2, listedRuns,
+    detailedRuns: [{ jobs_complete: true }],
+  }), false);
+  assert.equal(areCoderRunsComplete({ totalCount: 3, listedRuns, detailedRuns: [] }), false);
+});
+
 test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for incomplete evidence", () => {
   assert.deepEqual(classifyPullEvidence({ complete: true, disputes: [], pulls: [] }), {
     arbiter: { state: "checked_no_signal", evidence_count: 0, detail: "в полной выборке PR пересечений файлов не обнаружено" },
@@ -46,6 +64,8 @@ test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for
 test("daily Boss report is scheduled for 07:00 Moscow time", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
   assert.ok(workflow.indexOf("schedule:") < workflow.indexOf('cron: "0 4 * * *"'));
+  assert.match(workflow, /# 04:00 UTC = 07:00 Europe\/Moscow\./);
+  assert.match(workflow, /schedule:[\s\S]*?cron: "0 4 \* \* \*"/);
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
