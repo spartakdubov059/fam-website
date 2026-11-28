@@ -637,7 +637,10 @@ jobs:
   record_pr:
     name: Записать подтверждённый результат PR из чистого runner
     needs: [generate, record_qa, prepare_review]
-    if: always() && needs.record_qa.result == 'success' && (needs.prepare_review.result == 'success' || needs.prepare_review.outputs.ci_failed == 'true')
+    # If prepare_review created a PR but its CI wait was interrupted or
+    # unavailable, persist the confirmed PR before the Qwen lease can expire.
+    # Otherwise recovery could enqueue the same task and create a duplicate PR.
+    if: always() && needs.record_qa.result == 'success' && needs.prepare_review.outputs.pr_number != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -656,17 +659,18 @@ jobs:
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
           FAM_PR_NUMBER: ${{ needs.prepare_review.outputs.pr_number }}
-          PR_RESULT: ${{ needs.prepare_review.result }}
           PR_CI_FAILED: ${{ needs.prepare_review.outputs.ci_failed }}
         run: |
           set -euo pipefail
-          if [[ "$PR_RESULT" == "success" ]]; then
-            [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
-            export FAM_RESULT_STAGE=pr_created
-          elif [[ "$PR_CI_FAILED" == "true" ]]; then
-            [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
+          if ! [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]; then
+            echo '::error::No valid PR number was recorded; lifecycle state was not written.'
+            exit 1
+          fi
+          if [[ "$PR_CI_FAILED" == "true" ]]; then
             export FAM_RESULT_STAGE=pr_ci_failed
           else
-            exit 1
+            # Even if the wait was cancelled or CI could not be queried, the
+            # PR itself is confirmed. Record it so INTEGRATOR can reconcile it.
+            export FAM_RESULT_STAGE=pr_created
           fi
           node scripts/fam-agent-bridge.mjs advance
