@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 5405)
-Total output lines: 362
-
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -187,7 +184,28 @@ test("general patch uses real file line coordinates, never placeholder hunk offs
 
 test("PR126 general planner runtime test cannot write or alter production", () => {
   assert.match(integrationTrialWorkflow, /^on:\n\s+pull_request:/m);
-  assert.matc…405 tokens truncated….match(integrationTrialWorkflow, /Number\.isFinite\(t\)/);
+  assert.match(integrationTrialWorkflow, /github\.event\.pull_request\.number == 126/);
+  assert.match(integrationTrialWorkflow, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(integrationTrialWorkflow, /permissions:\n\s+contents: read/);
+  assert.match(integrationTrialWorkflow, /FAM_NARROW_TIMEAGO_BENCHMARK: "0"/);
+  assert.match(integrationTrialWorkflow, /uses: actions\/cache\/restore@[0-9a-f]{40} # actions\/cache restore v4/);
+  assert.doesNotMatch(integrationTrialWorkflow, /uses: actions\/cache@[0-9a-f]{40}/);
+  assert.match(integrationTrialWorkflow, /key: fam-qwen38-27b-iq2xs-v1/);
+  assert.match(integrationTrialWorkflow, /if \[\[ "\$CACHED_SHA" == "\$MODEL_SHA256" \]\]/);
+  assert.match(integrationTrialWorkflow, /Using verified cached Qwen3\.8 weights/);
+  assert.match(integrationTrialWorkflow, /No valid cached weights; downloading pinned Qwen3\.8 file/);
+  const cacheDownloadBranch = integrationTrialWorkflow.match(
+    /if \[\[ "\$CACHED_SHA" == "\$MODEL_SHA256" \]\][\s\S]*?\n          fi\n          SIZE=/,
+  )?.[0];
+  assert.ok(cacheDownloadBranch, "weight download must be guarded by cache verification");
+  assert.match(cacheDownloadBranch, /then[\s\S]*Using verified cached Qwen3\.8 weights[\s\S]*else[\s\S]*curl --fail[\s\S]*\n          fi/);
+  assert.equal(
+    (integrationTrialWorkflow.match(/https:\/\/huggingface\.co\/sammyblues\/Qwen3\.8-27B-IQ2_XS-GGUF/g) ?? []).length,
+    1,
+    "only one model-download URL should exist, inside the cache-miss branch",
+  );
+  assert.match(integrationTrialWorkflow, /НЕ вызывай isNaN\(isoOrMs\)/);
+  assert.match(integrationTrialWorkflow, /Number\.isFinite\(t\)/);
   assert.match(integrationTrialWorkflow, /Если unified_diff непустой, evidence обязательно содержит минимум одну точную ссылку/);
   assert.match(integrationTrialWorkflow, /верни пустые unified_diff и evidence и укажи конкретное препятствие в root_cause/);
   assert.match(integrationTrialWorkflow, /node --test tests\/agent-benchmark\/time-ago\.test\.mjs/);
