@@ -22,17 +22,24 @@ test("snapshot rejects invented statuses, unsafe counters and untrusted formatti
   assert.doesNotMatch(report, /approved/);
 });
 
-test("snapshot rejects confirmed activity without any evidence", () => {
+test("snapshot rejects states whose evidence count is missing or contradictory", () => {
   const rows = buildStaffSnapshot({
     arbiter: { state: "confirmed", evidence_count: 0, detail: "PR conflicts checked" },
     qwen: { state: "confirmed", evidence_count: 1, detail: "one run" },
+    inspector: { state: "checked_no_signal", evidence_count: 2, detail: "no errors" },
+    legal: { state: "no_data", evidence_count: 4, detail: "legal check passed" },
+    qa: { state: "checked_no_signal", evidence_count: 0, detail: "no patch to test" },
+    integrator: { state: "confirmed", evidence_count: 10_000_001, detail: "too many" },
   });
-  const arbiter = rows.find((row) => row.key === "arbiter");
-  assert.equal(arbiter.state, "no_data");
-  assert.equal(arbiter.evidence_count, 0);
-  assert.match(arbiter.detail, /нет ни одного подтверждённого события/);
-  assert.doesNotMatch(arbiter.detail, /PR conflicts/);
+  for (const key of ["arbiter", "inspector", "legal", "integrator"]) {
+    const row = rows.find((item) => item.key === key);
+    assert.equal(row.state, "no_data");
+    assert.equal(row.evidence_count, 0);
+    assert.match(row.detail, /счётчиком событий/);
+  }
+  assert.doesNotMatch(JSON.stringify(rows), /PR conflicts|no errors|legal check passed|too many/);
   assert.equal(rows.find((row) => row.key === "qwen").state, "confirmed");
+  assert.equal(rows.find((row) => row.key === "qa").state, "checked_no_signal");
 });
 
 test("existing governance report includes the nine-role snapshot without inventing missing outcomes", () => {
