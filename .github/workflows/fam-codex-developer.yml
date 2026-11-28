@@ -635,10 +635,12 @@ jobs:
             BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
             BRANCH_SHA="$(git rev-parse HEAD)"
           fi
+          BEFORE_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+          [[ "$BEFORE_RUN_ID" =~ ^[0-9]+$ ]]
           gh workflow run .github/workflows/moderation-regression.yml --ref "$BRANCH"
           TEST_RUN_ID=""
           for attempt in $(seq 1 60); do
-            TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,event --jq ".[] | select(.headSha == \"$BRANCH_SHA\" and .event == \"workflow_dispatch\") | .databaseId" | head -n 1)"
+            TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,headBranch,event | node scripts/find-fam-agent-workflow-run.mjs "$BEFORE_RUN_ID" "$BRANCH_SHA" "$BRANCH")"
             [[ -n "$TEST_RUN_ID" ]] && break
             sleep 5
           done

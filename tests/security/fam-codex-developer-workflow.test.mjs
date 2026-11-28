@@ -369,6 +369,9 @@ test("created PR is recorded from its job output when CI is unavailable so retri
   assert.match(workflow, /REUSED_EXISTING: \$\{\{ steps\.pr\.outputs\.reused_existing \}\}/);
   assert.match(workflow, /BRANCH="\$PR_HEAD_BRANCH"/);
   assert.match(workflow, /BRANCH_SHA="\$PR_HEAD_SHA"/);
+  assert.match(workflow, /BEFORE_RUN_ID="\$\(gh run list[\s\S]*?--json databaseId/);
+  assert.match(workflow, /find-fam-agent-workflow-run\.mjs "\$BEFORE_RUN_ID" "\$BRANCH_SHA" "\$BRANCH"/);
+  assert.doesNotMatch(workflow, /select\(\.headSha == "\$BRANCH_SHA" and \.event == "workflow_dispatch"\)/);
   assert.match(workflow, /if: success\(\)\n\s+env:\n\s+GH_TOKEN:/);
   assert.doesNotMatch(workflow, /if: success\(\) && steps\.pr\.outputs\.reused_existing/);
   const marker = "        run: |\n";
