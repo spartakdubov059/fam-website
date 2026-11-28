@@ -66,6 +66,36 @@ export function buildInspectorStaffSignal({ warnings = [], sourcesComplete = fal
   });
 }
 
+export function buildCoderStaffSignals(metrics = {}, sourceComplete = false) {
+  const runs = Number.isSafeInteger(metrics.runs) && metrics.runs >= 0 ? metrics.runs : 0;
+  const generated = Number.isSafeInteger(metrics.model_generated) && metrics.model_generated >= 0
+    ? metrics.model_generated : 0;
+  const qaPassed = Number.isSafeInteger(metrics.qa_passed) && metrics.qa_passed >= 0
+    ? metrics.qa_passed : 0;
+  const qwen = {
+    state: !sourceComplete ? "no_data" : runs > 0 ? "confirmed" : "checked_no_signal",
+    evidence_count: sourceComplete ? runs : 0,
+    detail: !sourceComplete
+      ? "список запусков Qwen загружен не полностью"
+      : runs > 0
+        ? "запусков: " + runs + ", patch сгенерирован: " + generated
+        : "в полной выборке запусков нет",
+  };
+  const qaComplete = sourceComplete && generated <= qaPassed;
+  const qa = {
+    state: !qaComplete ? "no_data" : qaPassed > 0 ? "confirmed" : "checked_no_signal",
+    evidence_count: qaComplete ? qaPassed : 0,
+    detail: !sourceComplete
+      ? "список запусков неполный; результат независимой QA не подтверждён"
+      : generated > qaPassed
+        ? "для части сгенерированных patch нет подтверждённого успешного результата независимой QA"
+        : qaPassed > 0
+          ? "независимые проверки patch завершились успешно"
+          : "в полной выборке нет patch, требующих независимой QA",
+  };
+  return Object.freeze({ qwen: Object.freeze(qwen), qa: Object.freeze(qa) });
+}
+
 export function areInspectorSourcesComplete({
   pullEvidenceComplete = false,
   deploymentAuditAvailable = false,

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { areInspectorSourcesComplete, buildInspectorStaffSignal, buildStaffSnapshot, renderStaffSnapshot } from "../../scripts/fam-agent-staff-snapshot.mjs";
+import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, buildStaffSnapshot, renderStaffSnapshot } from "../../scripts/fam-agent-staff-snapshot.mjs";
 import { makeReport } from "../../scripts/fam-agent-governance.mjs";
 
 test("staff snapshot always includes the nine approved roles and marks missing telemetry", () => {
@@ -73,6 +73,23 @@ test("INSPECTOR reports no signal only when every required source was checked", 
     evidence_count: 1,
     detail: "обнаружены подтверждённые предупреждения, но часть контрольных источников недоступна",
   });
+});
+
+test("Qwen and QA staff signals fail closed on incomplete run data and pending patch QA", () => {
+  const incomplete = buildCoderStaffSignals({ runs: 3, model_generated: 1, qa_passed: 0 }, false);
+  assert.equal(incomplete.qwen.state, "no_data");
+  assert.equal(incomplete.qa.state, "no_data");
+  assert.match(incomplete.qwen.detail, /загружен не полностью/);
+
+  const pendingQa = buildCoderStaffSignals({ runs: 3, model_generated: 2, qa_passed: 1 }, true);
+  assert.equal(pendingQa.qwen.state, "confirmed");
+  assert.equal(pendingQa.qa.state, "no_data");
+  assert.match(pendingQa.qa.detail, /нет подтверждённого успешного результата/);
+
+  const noPatch = buildCoderStaffSignals({ runs: 2, model_generated: 0, qa_passed: 0 }, true);
+  assert.equal(noPatch.qwen.state, "confirmed");
+  assert.equal(noPatch.qa.state, "checked_no_signal");
+  assert.match(noPatch.qa.detail, /нет patch, требующих/);
 });
 
 test("staff snapshot keeps partial aggregate work distinct from no signal", () => {

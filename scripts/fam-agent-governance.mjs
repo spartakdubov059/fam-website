@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
-import { areInspectorSourcesComplete, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
+import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const METRIC_GROUP_LABELS = Object.freeze({
@@ -741,28 +741,19 @@ export async function main() {
     pulls, disputes,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
+  const coderRunsComplete = Number.isSafeInteger(workflows.total_count) &&
+    workflows.total_count <= workflows.workflow_runs.length;
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,
     deploymentAuditAvailable,
     queueLink,
-    coderRunsComplete: Number.isSafeInteger(workflows.total_count) &&
-      workflows.total_count <= workflows.workflow_runs.length,
+    coderRunsComplete,
   });
+  const coderStaffSignals = buildCoderStaffSignals(qwenMetrics, coderRunsComplete);
   const staffSignals = {
     arbiter: pullStaffSignals.arbiter,
     inspector: buildInspectorStaffSignal({ warnings, sourcesComplete: inspectorSourcesComplete }),
-    qwen: {
-      state: qwenMetrics.runs ? "confirmed" : "checked_no_signal",
-      evidence_count: qwenMetrics.runs,
-      detail: qwenMetrics.runs
-        ? "запуски: " + qwenMetrics.runs + ", patch сгенерирован: " + qwenMetrics.model_generated + ", без patch: " + qwenMetrics.model_no_patch
-        : "в выборке запусков нет",
-    },
-    qa: {
-      state: qwenMetrics.qa_passed ? "confirmed" : qwenMetrics.runs ? "checked_no_signal" : "no_data",
-      evidence_count: qwenMetrics.qa_passed,
-      detail: qwenMetrics.qa_passed ? "независимые проверки patch завершились успешно" : "успешных независимых проверок patch в выборке нет",
-    },
+    ...coderStaffSignals,
     integrator: pullStaffSignals.integrator,
     recruiter: {
       state: proposals.length ? "confirmed" : "checked_no_signal",
