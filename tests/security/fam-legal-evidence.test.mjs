@@ -127,6 +127,8 @@ test("official portal probe is bounded, nonblocking, and does not persist source
   assert.match(probe, /publication\.pravo\.gov\.ru\/swagger\/v1\/swagger\.json/);
   assert.match(probe, /GITHUB_STEP_SUMMARY/);
   assert.match(probe, /console\.log\(finding\)/);
+  assert.match(workflow, /uses: actions\\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions\\/checkout v7\\.0\\.1/);
+  assert.match(workflow, /persist-credentials: false/);
   const step = workflow.split("      - name: Диагностика официального источника")[1] || "";
   const runStart = step.indexOf("        run: |");
   assert.notEqual(runStart, -1, "diagnostic step must contain a YAML run block");
