@@ -91,6 +91,14 @@ begin
     and t.lease_expires_at > pg_catalog.now()
   returning t.id into v_updated;
   if v_updated is null then return false; end if;
+  if p_stage = 'pr_ci_failed' then
+    -- The PR exists even though its first independent CI run failed. Preserve
+    -- that confirmed stage before recording the terminal CI failure.
+    insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+    values (v_updated,'progress',p_worker_id,
+      'PR создан после независимой QA; ожидает решения владельца.',
+      pg_catalog.jsonb_build_object('stage','pr_created','pr_number',p_pr_number));
+  end if;
   insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
   values (v_updated,v_event,p_worker_id,v_summary,
     case when p_pr_number is null then pg_catalog.jsonb_build_object('stage',p_stage)
