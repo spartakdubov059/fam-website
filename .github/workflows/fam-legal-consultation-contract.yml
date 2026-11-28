@@ -34,3 +34,32 @@ jobs:
         with:
           node-version: "22"
       - run: node --test tests/security/fam-legal-consultation.test.mjs tests/security/fam-legal-evidence.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/fam-agent-live-smoke.test.mjs tests/security/fam-agent-governance.test.mjs tests/security/fam-governance-bridge.test.mjs
+      - name: Диагностика официального источника (не является мониторингом законодательства)
+        continue-on-error: true
+        run: |
+          set -u
+          response="$RUNNER_TEMP/fam-legal-portal-openapi.json"
+          result="$(curl --silent --location --max-time 12 --max-filesize 1048576 \
+            --proto '=https' --proto-redir '=https' \
+            --output "$response" \
+            --write-out '%{http_code}|%{url_effective}' \
+            'https://publication.pravo.gov.ru/swagger/v1/swagger.json' 2>/dev/null || true)"
+          IFS='|' read -r http_code final_url <<< "$result"
+          if [[ "$http_code" != "200" || "$final_url" != https://publication.pravo.gov.ru/* ]]; then
+            finding="Официальная точка API не подтверждена: HTTP ${http_code:-000}; юридический статус не менялся."
+            echo "$finding" >> "$GITHUB_STEP_SUMMARY"
+            echo "$finding"
+            exit 0
+          fi
+          node --input-type=module - "$response" <<'NODE'
+          import fs from "node:fs";
+          let finding = "Ответ портала не подтвердил OpenAPI/RSS; источник остаётся непроверенным.";
+          try {
+            const spec = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+            if (typeof spec.openapi === "string" && spec.paths?.["/api/Rss"]?.get) {
+              finding = "Получен OpenAPI JSON официального домена с GET /api/Rss; это подтверждает только доступность интерфейса, не актуальность правового вывода.";
+            }
+          } catch {}
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${finding}\n`);
+          console.log(finding);
+          NODE
