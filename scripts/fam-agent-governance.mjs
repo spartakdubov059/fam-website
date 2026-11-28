@@ -61,6 +61,13 @@ export function summarizeQwenRuns(runs = []) {
   });
 }
 
+export function areCoderRunsComplete({ totalCount, listedRuns = [], detailedRuns = [] } = {}) {
+  return Number.isSafeInteger(totalCount) && totalCount >= 0 &&
+    Array.isArray(listedRuns) && totalCount === listedRuns.length &&
+    Array.isArray(detailedRuns) && detailedRuns.length === Math.min(listedRuns.length, 20) &&
+    detailedRuns.every((run) => run?.jobs_complete === true);
+}
+
 export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
@@ -597,9 +604,9 @@ export async function main() {
   const runDetails = await Promise.all(workflows.workflow_runs.slice(0, 20).map(async (run) => {
     try {
       const jobs = await api("/actions/runs/" + run.id + "/jobs?per_page=100", token);
-      return { ...run, jobs: jobs.jobs || [] };
+      return { ...run, jobs: Array.isArray(jobs.jobs) ? jobs.jobs : [], jobs_complete: Array.isArray(jobs.jobs) };
     } catch {
-      return { ...run, jobs: [] };
+      return { ...run, jobs: [], jobs_complete: false };
     }
   }));
   const disputes = findDisputes(pulls);
@@ -741,8 +748,11 @@ export async function main() {
     pulls, disputes,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
-  const coderRunsComplete = Number.isSafeInteger(workflows.total_count) &&
-    workflows.total_count <= workflows.workflow_runs.length;
+  const coderRunsComplete = areCoderRunsComplete({
+    totalCount: workflows.total_count,
+    listedRuns: workflows.workflow_runs,
+    detailedRuns: runDetails,
+  });
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,
     deploymentAuditAvailable,
