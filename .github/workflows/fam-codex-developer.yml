@@ -15,6 +15,8 @@ on:
       - "scripts/run-local-coder.mjs"
       - "scripts/local-model-http.mjs"
       - "scripts/fam-agent-bridge.mjs"
+      - "scripts/fam-legal-consultation.mjs"
+      - "scripts/fam-legal-patch-review.mjs"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "scripts/validate-local-agent-patch.mjs"
       - "scripts/fam-agent-report.mjs"
@@ -426,6 +428,7 @@ jobs:
           set -euo pipefail
           node --check scripts/run-local-coder.mjs
           node --check scripts/fam-agent-bridge.mjs
+          node --check scripts/fam-legal-patch-review.mjs
           node --check scripts/validate-local-agent-patch.mjs
           node --check scripts/validate-local-agent-time-ago.mjs
 
@@ -564,6 +567,10 @@ jobs:
           fi
           git diff --check HEAD
           BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
+          env -u GH_TOKEN node scripts/fam-legal-patch-review.mjs FAM_CURRENT "$BRANCH" "$ACTUAL_BASE_SHA" "${paths[@]}" > "$RUNNER_TEMP/fam-agent/legal-review.json"
+          LEGAL_STATUS="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).status)' "$RUNNER_TEMP/fam-agent/legal-review.json")"
+          LEGAL_RISKS="$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).risk_categories))' "$RUNNER_TEMP/fam-agent/legal-review.json")"
+          LEGAL_HUMAN_REVIEW="$(node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).human_review_required))' "$RUNNER_TEMP/fam-agent/legal-review.json")"
           git switch -c "$BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -582,6 +589,7 @@ jobs:
             echo "- Production этим workflow не изменяется."
             echo "- Любое объединение PR и публикация требуют отдельного явного разрешения владельца."
             echo "- FAM task ID: \`${FAM_CODER_TASK_ID:-unknown}\`"
+            echo "- Юрист (проверка путей после patch): статус \`${LEGAL_STATUS}\`; категории риска \`${LEGAL_RISKS}\`; необходимо review человека: \`${LEGAL_HUMAN_REVIEW}\`. Источники права не проверялись; юридического заключения и разрешения на выпуск нет."
           } > "$RUNNER_TEMP/fam-agent-pr-body.md"
           if [[ "$REQUIRES_APPROVAL" == "true" ]]; then
             PR_URL="$(gh pr create --draft --base main --head "$BRANCH" --title "Предложение локального ИИ: исправление FAM" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
