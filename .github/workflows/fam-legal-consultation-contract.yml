@@ -46,7 +46,9 @@ jobs:
             'https://publication.pravo.gov.ru/swagger/v1/swagger.json' 2>/dev/null || true)"
           IFS='|' read -r http_code final_url <<< "$result"
           if [[ "$http_code" != "200" || "$final_url" != https://publication.pravo.gov.ru/* ]]; then
-            echo "Официальная точка API не подтверждена: HTTP ${http_code:-000}; юридический статус не менялся." >> "$GITHUB_STEP_SUMMARY"
+            finding="Официальная точка API не подтверждена: HTTP ${http_code:-000}; юридический статус не менялся."
+            echo "$finding" >> "$GITHUB_STEP_SUMMARY"
+            echo "$finding"
             exit 0
           fi
           node --input-type=module - "$response" <<'NODE'
@@ -59,4 +61,5 @@ jobs:
             }
           } catch {}
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${finding}\n`);
+console.log(finding);
           NODE
