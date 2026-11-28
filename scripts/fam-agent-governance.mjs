@@ -6,6 +6,15 @@ import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-develop
 import { areInspectorSourcesComplete, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
+const METRIC_GROUP_LABELS = Object.freeze({
+  orchestrator: "координация",
+  technical: "технические задачи",
+  database: "база данных",
+  moderation: "модерация",
+  safety: "безопасность",
+  quality: "качество",
+  growth: "развитие",
+});
 const DAY = 86_400_000;
 const MAX_PRS = 25;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
@@ -387,9 +396,14 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Связь Supabase → GitHub недоступна или ответ отклонён; здоровье очереди не подтверждено.");
   }
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
-  lines.push("", "## Метрики работы агентов");
+  lines.push("", "## Метрики очереди по группам задач");
+  lines.push("Агрегаты ниже сгруппированы по `agent_key` очереди. Это статистика специализаций задач, не индивидуальная производительность девяти сотрудников; ролевые сигналы показаны отдельно.");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  for (const item of agentMetrics) {
+    const key = clean(item.agent, 50);
+    lines.push("- " + (METRIC_GROUP_LABELS[item.agent] || "группа заданий") + " (`" + key + "`): всего " +
+      item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  }
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
