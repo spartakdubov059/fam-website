@@ -75,6 +75,18 @@ test("INSPECTOR reports no signal only when every required source was checked", 
   });
 });
 
+test("staff snapshot keeps partial aggregate work distinct from no signal", () => {
+  const rows = buildStaffSnapshot({ development_advisor: {
+    state: "partial_data", evidence_count: 0, detail: "часть агрегатов отсутствует или скрыта",
+  } });
+  const advisor = rows.find((row) => row.key === "development_advisor");
+  assert.equal(advisor.state, "partial_data");
+  assert.equal(advisor.evidence_count, 0);
+  const report = renderStaffSnapshot({ development_advisor: { state: "partial_data", evidence_count: 0 } });
+  assert.match(report, /\*\*Советник по развитию\*\* — часть источников отсутствует или скрыта/);
+  assert.doesNotMatch(report, /\*\*Советник по развитию\*\* — часть источников отсутствует или скрыта; событий:/);
+});
+
 test("existing governance report includes the nine-role snapshot without inventing missing outcomes", () => {
   const report = makeReport({ now: Date.parse("2026-11-27T04:00:00Z") });
   for (const role of ["Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)", "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
