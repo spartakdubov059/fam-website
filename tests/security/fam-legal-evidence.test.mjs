@@ -126,5 +126,6 @@ test("official portal probe is bounded, nonblocking, and does not persist source
   assert.match(probe, /--max-time 12/);
   assert.match(probe, /publication\.pravo\.gov\.ru\/swagger\/v1\/swagger\.json/);
   assert.match(probe, /GITHUB_STEP_SUMMARY/);
+  assert.match(probe, /console\.log\(finding\)/);
   assert.doesNotMatch(probe, /secrets\.|FAM_AGENT_.*TOKEN|supabase|apply_migration/i);
 });
