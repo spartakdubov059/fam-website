@@ -24,11 +24,15 @@ function safeText(value, limit = 240) {
 export function buildStaffSnapshot(signals = {}) {
   return STAFF.map(([key, name]) => {
     const raw = signals[key];
-    const state = raw && VALID_STATES.has(raw.state) ? raw.state : "no_data";
+    const declaredState = raw && VALID_STATES.has(raw.state) ? raw.state : "no_data";
     const evidenceCount = Number.isSafeInteger(raw?.evidence_count) && raw.evidence_count >= 0
       ? Math.min(raw.evidence_count, 10_000_000)
       : 0;
-    const detail = safeText(raw?.detail);
+    const unsupportedConfirmation = declaredState === "confirmed" && evidenceCount === 0;
+    const state = unsupportedConfirmation ? "no_data" : declaredState;
+    const detail = unsupportedConfirmation
+      ? "Подтверждение отклонено: нет ни одного подтверждённого события."
+      : safeText(raw?.detail);
     return Object.freeze({
       key,
       name,
