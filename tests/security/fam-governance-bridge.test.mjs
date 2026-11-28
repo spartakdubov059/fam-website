@@ -103,7 +103,7 @@ test("agent metrics client sends a fixed authenticated read-only action", async 
 
 test("development advisor bridge exposes only bounded listing aggregates", async () => {
   let request;
-  const snapshots = [{ report_date: "2026-11-27", generated_at: "2026-11-27T06:00:00Z", active_listings: 12, new_listings_24h: 2 }];
+  const snapshots = [{ report_date: "2026-11-27", generated_at: "2026-11-27T06:00:00Z", active_listings_band: "10_24", new_listings_24h_band: "suppressed" }];
   const result = await fetchDevelopmentAdvisorSnapshots({
     url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     token: "test-governance-token",
@@ -115,7 +115,7 @@ test("development advisor bridge exposes only bounded listing aggregates", async
   assert.deepEqual(result, snapshots);
   assert.deepEqual(JSON.parse(request.body), { action: "development_advisor_metrics" });
   assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], user_id: "private" }] }));
-  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], active_listings: -1 }] }));
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], active_listings_band: "1_4" }] }));
   assert.match(edge, /get_fam_development_advisor_snapshots/);
   assert.match(workflow, /fam-development-advisor\.test\.mjs/);
 });
@@ -130,6 +130,7 @@ test("moderation bridge exposes only thresholded category buckets, never raw inc
   const result = await fetchModerationSummary({
     url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     token: "test-governance-token",
+    now: Date.parse("2026-11-27T06:10:00Z"),
     fetchImpl: async (_url, options) => {
       request = options;
       return { ok: true, json: async () => ({ ok: true, summary }) };
@@ -145,7 +146,18 @@ test("moderation bridge exposes only thresholded category buckets, never raw inc
     { ...summary, categories: [{ ...summary.categories[0], count_bucket: "1_4" }] },
     { ...summary, categories: [summary.categories[0], summary.categories[0]] },
     { ...summary, total_bucket: "suppressed" },
-  ]) assert.throws(() => validateModerationSummaryResponse({ ok: true, summary: unsafe }));
+  ]) assert.throws(() => validateModerationSummaryResponse({ ok: true, summary: unsafe }, {
+    now: Date.parse("2026-11-27T06:10:00Z"),
+  }));
+  assert.throws(() => validateModerationSummaryResponse({ ok: true, summary: {
+    ...summary, generated_at: "2026-11-24T06:00:00Z",
+  } }, { now: Date.parse("2026-11-27T06:10:00Z") }), /Invalid protected moderation aggregate/);
+  assert.throws(() => validateModerationSummaryResponse({ ok: true, summary: {
+    ...summary, generated_at: "2026-11-27T06:20:00Z",
+  } }, { now: Date.parse("2026-11-27T06:10:00Z") }), /Invalid protected moderation aggregate/);
+  assert.equal(validateModerationSummaryResponse({ ok: true, summary }, {
+    now: Date.parse("2026-11-27T06:10:00Z"),
+  }).total_bucket, "5_9");
   assert.match(edge, /get_fam_moderation_aggregate_summary/);
   assert.match(edge, /body\.action === "moderation_metrics"/);
   assert.match(workflow, /fam-governance-bridge\.test\.mjs/);
