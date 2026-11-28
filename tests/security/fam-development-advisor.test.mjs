@@ -27,6 +27,8 @@ test("advisor asks for a proposal only after six consecutive aggregate snapshots
   assert.ok(result.proposals[0].design_brief.acceptance_checks.some((item) => item.includes("независимую QA")));
   assert.match(renderDevelopmentAdvisor(result), /UX-задание:/);
   assert.match(renderDevelopmentAdvisor(result), /Критерии:/);
+  assert.match(renderDevelopmentAdvisor(result), /Ожидаемая польза \(не подтверждённая\): Потенциально упростить поиск и размещение объявлений/);
+  assert.match(renderDevelopmentAdvisor(result), /Затраты: Проверка гипотезы и макета без нового сервиса; трудоёмкость реализации не оценивалась\./);
   assert.match(renderDevelopmentAdvisor(result), /гипотеза/);
   assert.equal(result.proposals[1].key, "review_idea_feedback_loop");
   assert.equal(result.proposals[1].authority, "recommendation_only");

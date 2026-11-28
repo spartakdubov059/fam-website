@@ -80,6 +80,7 @@ export function buildDevelopmentAdvisor(rows = [], { now = Date.now() } = {}) {
       privacy_threshold: "точные показатели меньше пяти скрываются; остальные передаются диапазонами",
     }),
     hypothesis: "Снижение агрегатов может быть связано с заметностью или понятностью раздела; причина этими счётчиками не устанавливается.",
+    expected_benefit: "Потенциально упростить поиск и размещение объявлений; пользу нужно проверить отдельно, до изменения продукта она не подтверждена.",
     next_step: "Предложить владельцу проверку сценария просмотра и добавления объявления; не менять продукт автоматически.",
     design_brief: Object.freeze({
       status: "proposal_only",
@@ -121,6 +122,7 @@ export function buildDevelopmentAdvisor(rows = [], { now = Date.now() } = {}) {
       privacy_threshold: "не менее пяти школ с сигналом; вклад каждой школы ограничен пятью",
     }),
     hypothesis: "Рост диапазона ожидающих идей может означать, что участники дольше ждут решения; агрегаты не устанавливают причину.",
+    expected_benefit: "Потенциально сделать состояние идеи и ожидаемый следующий шаг понятнее; влияние на работу Совета требует отдельной проверки.",
     next_step: "Предложить владельцу проверить понятность статусов идеи и порядок обратной связи; не читать тексты идей и не менять продукт автоматически.",
     design_brief: Object.freeze({
       status: "proposal_only",
@@ -189,6 +191,8 @@ export function renderDevelopmentAdvisor(result) {
     lines.push(
       "- **" + proposal.title + "** (гипотеза, не установленная причина). " + proposal.hypothesis,
       evidenceLine,
+      "  Ожидаемая польза (не подтверждённая): " + proposal.expected_benefit,
+      "  Затраты: " + proposal.design_brief.cost,
       "  Следующий шаг: " + proposal.next_step,
       "  UX-задание: " + proposal.design_brief.options.join(" "),
       "  Критерии: " + proposal.design_brief.acceptance_checks.join(" "),
