@@ -175,6 +175,16 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(report.includes("#1 ↔ #2"));
 });
 
+test("queue agent_key aggregates are not presented as individual staff productivity", () => {
+  const report = makeReport({
+    agentMetrics: [{ agent: "technical", total: 5, completed: 4, failed: 1, active: 0 }],
+  });
+  assert.match(report, /Метрики очереди по группам задач/);
+  assert.match(report, /сгруппированы по `agent_key` очереди/);
+  assert.match(report, /не индивидуальная производительность девяти сотрудников/);
+  assert.match(report, /технические задачи \(`technical`\): всего 5, успешно 4, ошибка 1, активны 0/);
+});
+
 test("Boss brief keeps unknown sources explicit and does not report an unverified healthy state", () => {
   const brief = renderBossBrief({ count: 7, limited: true, warnings: [], disputes: [], proposals: [] });
   assert.match(brief, /данные неполные; готовность не подтверждена/);
