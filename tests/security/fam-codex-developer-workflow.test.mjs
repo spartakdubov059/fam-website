@@ -301,6 +301,8 @@ test("untrusted QA never receives bridge credentials, including after failed che
   assert.match(final, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_created/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_ci_failed/);
+  assert.match(final, /needs\.prepare_review\.outputs\.pr_number != ''/);
+  assert.doesNotMatch(final, /needs\.prepare_review\.result == 'success' \|\|/);
   assert.match(final, /FAM_PR_NUMBER.*=~.*\[1-9\]/);
   assert.doesNotMatch(final, /PR_CI_FAILED.*qa_failed/);
   assert.match(pr, /FAM_CODER_TASK_ID/);
@@ -328,7 +330,7 @@ test("trusted QA writeback maps independent pass, rejection, and unavailable res
     assert.ok(!line.trim() || line.startsWith("          "), "unexpected YAML indentation");
     return line.trim() ? line.slice(10) : "";
   }).join("\n");
-  const stub = 'node() { test "$#" -eq 2 && test "$1" = "scripts/fam-agent-bridge.mjs" && test "$2" = "advance" && printf "%s\\n" "$FAM_RESULT_STAGE"; }\n';
+  const stub = 'set -euo pipefail\nnode() { test "$#" -eq 2 && test "$1" = "scripts/fam-agent-bridge.mjs" && test "$2" = "advance" && printf "%s\\n" "$FAM_RESULT_STAGE"; }\n';
   for (const [qa, expected] of [["passed", "qa_passed"], ["rejected", "qa_failed"], ["unavailable", "qa_unavailable"], ["", "qa_unavailable"]]) {
     const result = spawnSync("bash", ["-c", stub + shell], {
       env: { PATH: process.env.PATH, QA_RESULT: qa }, encoding: "utf8", timeout: 5000,
@@ -345,6 +347,46 @@ test("trusted QA writeback maps independent pass, rejection, and unavailable res
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
   }
+});
+
+test("trusted PR writeback records confirmed PRs even when CI waiting is interrupted", () => {
+  const final = workflow.split("  record_pr:\n")[1] || "";
+  const marker = "        run: |\n";
+  const blocks = final.split(marker);
+  assert.equal(blocks.length, 2, "exactly one PR bridge writeback shell must be present");
+  const shell = blocks[1].split("\n").map(line => {
+    assert.ok(!line.trim() || line.startsWith("          "), "unexpected YAML indentation");
+    return line.trim() ? line.slice(10) : "";
+  }).join("\n");
+  const stub = 'node() { test "$#" -eq 2 && test "$1" = "scripts/fam-agent-bridge.mjs" && test "$2" = "advance" && printf "%s\\n" "$FAM_RESULT_STAGE"; }\n';
+  for (const [prResult, ciFailed, expected] of [
+    ["success", "false", "pr_created"],
+    ["failure", "true", "pr_ci_failed"],
+    ["failure", "false", "pr_created"],
+    ["cancelled", "false", "pr_created"],
+  ]) {
+    const result = spawnSync("bash", ["-c", stub + shell], {
+      env: {
+        PATH: process.env.PATH,
+        FAM_PR_NUMBER: "123",
+        PR_RESULT: prResult,
+        PR_CI_FAILED: ciFailed,
+      },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), expected);
+  }
+  const missingPr = spawnSync("bash", ["-c", stub + shell], {
+    env: { PATH: process.env.PATH, FAM_PR_NUMBER: "", PR_RESULT: "failure", PR_CI_FAILED: "false" },
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.ifError(missingPr.error);
+  assert.equal(missingPr.status, 1);
+  assert.match(missingPr.stdout, /No valid PR number was recorded/);
 });
 
 test("stacked rollback fixtures preserve deterministic ordering without assuming event columns", () => {
