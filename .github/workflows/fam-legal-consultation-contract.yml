@@ -61,5 +61,5 @@ jobs:
             }
           } catch {}
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${finding}\n`);
-console.log(finding);
+          console.log(finding);
           NODE

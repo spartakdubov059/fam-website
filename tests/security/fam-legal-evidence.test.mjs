@@ -127,5 +127,13 @@ test("official portal probe is bounded, nonblocking, and does not persist source
   assert.match(probe, /publication\.pravo\.gov\.ru\/swagger\/v1\/swagger\.json/);
   assert.match(probe, /GITHUB_STEP_SUMMARY/);
   assert.match(probe, /console\.log\(finding\)/);
+  const step = workflow.split("      - name: Диагностика официального источника")[1] || "";
+  const runStart = step.indexOf("        run: |");
+  assert.notEqual(runStart, -1, "diagnostic step must contain a YAML run block");
+  const runLines = step.slice(runStart + "        run: |".length).split("\n").filter((line) => line.trim());
+  const contentIndent = runLines[0].match(/^\s*/)?.[0].length ?? 0;
+  assert.ok(contentIndent > 0, "run block must have indented content");
+  assert.ok(runLines.every((line) => (line.match(/^\s*/)?.[0].length ?? 0) >= contentIndent),
+    "no diagnostic command may escape its YAML run block");
   assert.doesNotMatch(probe, /secrets\.|FAM_AGENT_.*TOKEN|supabase|apply_migration/i);
 });
