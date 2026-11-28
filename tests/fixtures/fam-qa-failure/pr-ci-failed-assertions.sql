@@ -19,6 +19,11 @@ begin
     raise exception 'PR CI failure did not block and release the task';
   end if;
   if (select count(*) from private.fam_agent_task_events where task_id=task
+      and event_type='progress' and metadata->>'stage'='pr_created'
+      and metadata->>'pr_number'='234') <> 1 then
+    raise exception 'PR creation was not retained before the CI failure';
+  end if;
+  if (select count(*) from private.fam_agent_task_events where task_id=task
       and event_type='blocked' and metadata->>'stage'='pr_ci_failed'
       and metadata->>'pr_number'='234') <> 1 then
     raise exception 'PR CI failure evidence or PR number is missing';
