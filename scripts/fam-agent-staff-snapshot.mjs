@@ -10,7 +10,7 @@ const STAFF = Object.freeze([
   ["development_advisor", "Советник по развитию"],
 ]);
 
-const VALID_STATES = new Set(["confirmed", "checked_no_signal", "no_data"]);
+const VALID_STATES = new Set(["confirmed", "checked_no_signal", "partial_data", "no_data"]);
 const MAX_COUNT = 10_000_000;
 
 function safeText(value, limit = 240) {
@@ -30,12 +30,13 @@ export function buildStaffSnapshot(signals = {}) {
     const candidateCount = validCount
       ? Math.min(raw.evidence_count, MAX_COUNT)
       : 0;
+    const partialDataAllowed = key === "development_advisor" && declaredState === "partial_data" && validCount;
     const missingCountAllowed = declaredState === "no_data" && raw?.evidence_count === undefined;
-    const countMatchesState = missingCountAllowed || (validCount && (
+    const countMatchesState = partialDataAllowed || missingCountAllowed || (validCount && (
       declaredState === "confirmed" ? candidateCount > 0 : candidateCount === 0
     ));
     const state = countMatchesState ? declaredState : "no_data";
-    const evidenceCount = state === "no_data" ? 0 : candidateCount;
+    const evidenceCount = state === "confirmed" ? candidateCount : 0;
     const detail = !countMatchesState && raw?.evidence_count !== undefined
       ? "Данные не засчитаны: состояние не подтверждено счётчиком событий."
       : safeText(raw?.detail);
@@ -80,6 +81,7 @@ export function renderStaffSnapshot(signals = {}) {
   const stateLabel = {
     confirmed: "есть подтверждённые события",
     checked_no_signal: "проверен, новых сигналов нет",
+    partial_data: "часть источников отсутствует или скрыта",
     no_data: "нет подтверждённых данных",
   };
   return [

@@ -19,6 +19,7 @@ import {
   renderDevelopmentScopeStatus,
   renderBossBrief,
   classifyPullEvidence,
+  buildRecruiterStaffSignal,
 } from "../../scripts/fam-agent-governance.mjs";
 import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 
@@ -155,6 +156,21 @@ test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
   assert.deepEqual(proposed.map((p) => p.key),
     ["integration_specialist", "coder_diagnostician", "pr_triage"]);
   assert.ok(proposed.every((p) => /без /.test(p.permissions)));
+});
+
+test("RECRUITER reports no signal only after complete source checks", () => {
+  assert.deepEqual(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: false }), {
+    state: "no_data",
+    evidence_count: 0,
+    detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+  });
+  assert.equal(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: true }).state, "checked_no_signal");
+  const proposal = { key: "coder_diagnostician" };
+  const partial = buildRecruiterStaffSignal({ proposals: [proposal], sourcesComplete: false });
+  assert.equal(partial.state, "confirmed");
+  assert.equal(partial.evidence_count, 1);
+  assert.match(partial.detail, /остальные источники проверены не полностью/);
+  assert.equal(buildRecruiterStaffSignal({ proposals: [{},], sourcesComplete: true }).state, "no_data");
 });
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
@@ -337,6 +353,16 @@ test("Development Advisor report distinguishes current-site aggregates from unas
   const unknown = renderDevelopmentScopeStatus({ FAM_CURRENT: "merged", FAM_RU: "approved" });
   assert.match(unknown, /FAM_CURRENT:[^\n]*не оценено/);
   assert.match(unknown, /FAM_RU:[^\n]*не оценено/);
+});
+
+test("Development Advisor reports partial evidence instead of claiming no signal", () => {
+  const report = makeReport({
+    developmentAdvisor: { state: "partial_data", snapshot_count: 6, proposals: [], idea_data_state: "partial" },
+    developmentScopes: { FAM_CURRENT: "partial_data", FAM_RU: "no_data" },
+  });
+  assert.match(report, /часть агрегированных данных недоступна или скрыта/);
+  assert.match(report, /гипотеза по этому направлению не подтверждается/);
+  assert.match(report, /часть агрегатов отсутствует или скрыта; вывод неполный/);
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {

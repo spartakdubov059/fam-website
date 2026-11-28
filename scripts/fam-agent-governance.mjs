@@ -283,6 +283,37 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
+export function buildRecruiterStaffSignal({ proposals = [], sourcesComplete = false } = {}) {
+  if (!Array.isArray(proposals) || proposals.some((proposal) =>
+    !proposal || typeof proposal.key !== "string" || proposal.key.length < 1 || proposal.key.length > 64)) {
+    return Object.freeze({
+      state: "no_data",
+      evidence_count: 0,
+      detail: "результат Советника штаба имеет неверный формат",
+    });
+  }
+  if (proposals.length > 0) {
+    return Object.freeze({
+      state: "confirmed",
+      evidence_count: proposals.length,
+      detail: sourcesComplete
+        ? "подготовлены обоснованные предложения по проверенным сигналам"
+        : "подготовлены подтверждённые предложения; остальные источники проверены не полностью",
+    });
+  }
+  return Object.freeze(sourcesComplete === true
+    ? {
+        state: "checked_no_signal",
+        evidence_count: 0,
+        detail: "все источники повторяющихся пробелов проверены; порог для новых ролей не достигнут",
+      }
+    : {
+        state: "no_data",
+        evidence_count: 0,
+        detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+      });
+}
+
 const MODERATOR_QA_GUIDANCE = Object.freeze({
   targeted_harassment: "Проверить синтетические примеры адресной травли и отличать их от несогласия без личных нападок.",
   hate_or_discrimination: "Проверить синтетические примеры дискриминационного нападения и нейтрального обсуждения темы.",
@@ -420,6 +451,7 @@ export function renderDevelopmentScopeStatus(statuses = {}) {
   const labels = {
     confirmed: "агрегаты проверены, подготовлено только предложение",
     checked_no_signal: "агрегаты проверены, порог для гипотезы не достигнут",
+    partial_data: "часть агрегатов отсутствует или скрыта; вывод неполный",
     no_data: "не оценено: источник агрегатов этого контура не подключён",
   };
   const current = labels[statuses?.FAM_CURRENT] || labels.no_data;
@@ -589,6 +621,8 @@ export async function main() {
   }));
   const disputes = findDisputes(pulls);
   const pullEvidenceComplete = prs.length <= selected.length && pulls.every((pr) => Array.isArray(pr.files));
+  const coderRunsComplete = Number.isSafeInteger(workflows.total_count) &&
+    workflows.total_count <= workflows.workflow_runs.length;
   const pullStaffSignals = classifyPullEvidence({ complete: pullEvidenceComplete, disputes, pulls });
   const warnings = inspectAgents({ pulls, coderRuns: workflows.workflow_runs });
   const deploymentAuditResults = await Promise.allSettled([
@@ -730,8 +764,7 @@ export async function main() {
     pullEvidenceComplete,
     deploymentAuditAvailable,
     queueLink,
-    coderRunsComplete: Number.isSafeInteger(workflows.total_count) &&
-      workflows.total_count <= workflows.workflow_runs.length,
+    coderRunsComplete,
   });
   const staffSignals = {
     arbiter: pullStaffSignals.arbiter,
@@ -749,17 +782,18 @@ export async function main() {
       detail: qwenMetrics.qa_passed ? "независимые проверки patch завершились успешно" : "успешных независимых проверок patch в выборке нет",
     },
     integrator: pullStaffSignals.integrator,
-    recruiter: {
-      state: proposals.length ? "confirmed" : "checked_no_signal",
-      evidence_count: proposals.length,
-      detail: proposals.length ? "подготовлены обоснованные предложения" : "порог для новых ролей не достигнут",
-    },
+    recruiter: buildRecruiterStaffSignal({
+      proposals,
+      sourcesComplete: pullEvidenceComplete && coderRunsComplete,
+    }),
     legal: summarizeLegalStaffSignal(legalEvidenceSummary, legalEvidenceLink),
     development_advisor: {
       state: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       evidence_count: developmentAdvisorLink === "connected" ? developmentAdvisor.proposals.length : 0,
       detail: developmentAdvisorLink === "connected"
-        ? "проверены только дневные агрегаты объявлений FAM_CURRENT; гипотезы переданы Боссу без автоматической постановки задач"
+        ? "проверены дневные агрегаты FAM_CURRENT" +
+          (developmentAdvisor.idea_data_state === "partial" ? "; данные очереди идей частично отсутствуют или скрыты" : "") +
+          "; гипотезы переданы Боссу без автоматической постановки задач"
         : "агрегированный источник Советника не подключён или недоступен; работа не подтверждена",
     },
     moderator: {
