@@ -32,6 +32,11 @@ test("advisor asks for a proposal only after six consecutive aggregate snapshots
   assert.match(renderDevelopmentAdvisor(result), /гипотеза/);
   assert.equal(result.proposals[1].key, "review_idea_feedback_loop");
   assert.equal(result.proposals[1].authority, "recommendation_only");
+  assert.ok(result.proposals.every((proposal) =>
+    typeof proposal.expected_benefit === "string" && proposal.expected_benefit.length > 0 &&
+    typeof proposal.design_brief.cost === "string" && proposal.design_brief.cost.length > 0));
+  assert.match(renderDevelopmentAdvisor(result), /Потенциально сделать состояние идеи и ожидаемый следующий шаг понятнее/);
+  assert.doesNotMatch(renderDevelopmentAdvisor(result), /undefined|null/);
   assert.match(renderDevelopmentAdvisor(result), /не менее пяти школ/);
 });
 
