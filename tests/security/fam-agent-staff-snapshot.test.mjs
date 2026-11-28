@@ -90,6 +90,10 @@ test("Qwen and QA staff signals fail closed on incomplete run data and pending p
   assert.equal(noPatch.qwen.state, "confirmed");
   assert.equal(noPatch.qa.state, "checked_no_signal");
   assert.match(noPatch.qa.detail, /нет patch, требующих/);
+
+  const inconsistent = buildCoderStaffSignals({ runs: 2, model_generated: 0, qa_passed: 1 }, true);
+  assert.equal(inconsistent.qa.state, "no_data");
+  assert.match(inconsistent.qa.detail, /проверку согласованности/);
 });
 
 test("staff snapshot keeps partial aggregate work distinct from no signal", () => {
