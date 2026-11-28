@@ -13,6 +13,10 @@ begin
     raise exception 'Rollback modified the blocked task record';
   end if;
   if (select count(*) from private.fam_agent_task_events where task_id=task
+      and event_type='progress' and metadata->>'stage'='pr_created' and metadata->>'pr_number'='234') <> 1 then
+    raise exception 'Rollback removed the retained PR-created event';
+  end if;
+  if (select count(*) from private.fam_agent_task_events where task_id=task
       and event_type='blocked' and metadata->>'stage'='pr_ci_failed' and metadata->>'pr_number'='234') <> 1 then
     raise exception 'Rollback modified retained event history';
   end if;
