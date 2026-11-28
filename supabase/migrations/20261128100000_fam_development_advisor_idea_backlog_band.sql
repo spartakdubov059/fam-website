@@ -1,5 +1,7 @@
 -- Add a privacy-banded idea-backlog signal to the already-installed Advisor RPC.
 -- DROP (without CASCADE) fails closed if an unexpected database object depends on it.
+begin;
+
 drop function public.get_fam_development_advisor_snapshots(integer);
 
 create function public.get_fam_development_advisor_snapshots(p_days integer default 7)
@@ -77,3 +79,5 @@ grant execute on function public.get_fam_development_advisor_snapshots(integer)
 
 comment on function public.get_fam_development_advisor_snapshots(integer) is
   'Returns only privacy-banded listing aggregates and banded idea-backlog counts when at least five schools report and contribute; no content or identifiers.';
+
+commit;

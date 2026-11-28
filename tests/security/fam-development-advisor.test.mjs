@@ -96,6 +96,8 @@ test("advisor SQL is limited to predefined aggregates and service-role execution
   assert.match(migration, /active_listings integer/);
   assert.match(migration, /new_listings_24h integer/);
   assert.match(upgradeMigration, /drop function public\.get_fam_development_advisor_snapshots\(integer\)/i);
+  assert.match(upgradeMigration, /^--[^\n]*\n--[^\n]*\nbegin;/i);
+  assert.match(upgradeMigration.trimEnd(), /commit;$/i);
   assert.match(upgradeMigration, /active_listings_band text/);
   assert.match(upgradeMigration, /new_listings_24h_band text/);
   assert.match(upgradeMigration, /pending_council_ideas_band text/);
