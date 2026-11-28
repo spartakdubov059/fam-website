@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
-import { renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
+import { areInspectorSourcesComplete, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
@@ -726,13 +726,16 @@ export async function main() {
     pulls, disputes,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
+  const inspectorSourcesComplete = areInspectorSourcesComplete({
+    pullEvidenceComplete,
+    deploymentAuditAvailable,
+    queueLink,
+    coderRunsComplete: Number.isSafeInteger(workflows.total_count) &&
+      workflows.total_count <= workflows.workflow_runs.length,
+  });
   const staffSignals = {
     arbiter: pullStaffSignals.arbiter,
-    inspector: {
-      state: warnings.length ? "confirmed" : "checked_no_signal",
-      evidence_count: warnings.length,
-      detail: warnings.length ? "собраны предупреждения из проверенных источников" : "проверенные источники не дали предупреждений",
-    },
+    inspector: buildInspectorStaffSignal({ warnings, sourcesComplete: inspectorSourcesComplete }),
     qwen: {
       state: qwenMetrics.runs ? "confirmed" : "checked_no_signal",
       evidence_count: qwenMetrics.runs,

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildStaffSnapshot, renderStaffSnapshot } from "../../scripts/fam-agent-staff-snapshot.mjs";
+import { areInspectorSourcesComplete, buildInspectorStaffSignal, buildStaffSnapshot, renderStaffSnapshot } from "../../scripts/fam-agent-staff-snapshot.mjs";
 import { makeReport } from "../../scripts/fam-agent-governance.mjs";
 
 test("staff snapshot always includes the nine approved roles and marks missing telemetry", () => {
@@ -40,6 +40,39 @@ test("snapshot rejects states whose evidence count is missing or contradictory",
   assert.doesNotMatch(JSON.stringify(rows), /PR conflicts|no errors|legal check passed|too many/);
   assert.equal(rows.find((row) => row.key === "qwen").state, "confirmed");
   assert.equal(rows.find((row) => row.key === "qa").state, "checked_no_signal");
+});
+
+test("INSPECTOR reports no signal only when every required source was checked", () => {
+  const completeSources = {
+    pullEvidenceComplete: true,
+    deploymentAuditAvailable: true,
+    queueLink: "connected",
+    coderRunsComplete: true,
+  };
+  assert.equal(areInspectorSourcesComplete(completeSources), true);
+  for (const missing of [
+    { pullEvidenceComplete: false },
+    { deploymentAuditAvailable: false },
+    { queueLink: "unavailable" },
+    { coderRunsComplete: false },
+  ]) {
+    assert.equal(areInspectorSourcesComplete({ ...completeSources, ...missing }), false);
+  }
+  assert.deepEqual(buildInspectorStaffSignal({ warnings: [], sourcesComplete: false }), {
+    state: "no_data",
+    evidence_count: 0,
+    detail: "проверка неполная: часть обязательных контрольных источников недоступна",
+  });
+  assert.deepEqual(buildInspectorStaffSignal({ warnings: [], sourcesComplete: true }), {
+    state: "checked_no_signal",
+    evidence_count: 0,
+    detail: "все обязательные контрольные источники доступны; предупреждений нет",
+  });
+  assert.deepEqual(buildInspectorStaffSignal({ warnings: [{ code: "queue_unavailable" }], sourcesComplete: false }), {
+    state: "confirmed",
+    evidence_count: 1,
+    detail: "обнаружены подтверждённые предупреждения, но часть контрольных источников недоступна",
+  });
 });
 
 test("existing governance report includes the nine-role snapshot without inventing missing outcomes", () => {

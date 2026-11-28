@@ -49,6 +49,32 @@ export function buildStaffSnapshot(signals = {}) {
   });
 }
 
+export function buildInspectorStaffSignal({ warnings = [], sourcesComplete = false } = {}) {
+  const evidenceCount = Array.isArray(warnings) ? Math.min(warnings.length, MAX_COUNT) : 0;
+  const state = evidenceCount > 0 ? "confirmed" : sourcesComplete ? "checked_no_signal" : "no_data";
+  return Object.freeze({
+    state,
+    evidence_count: evidenceCount,
+    detail: evidenceCount > 0
+      ? sourcesComplete
+        ? "обнаружены подтверждённые предупреждения из доступных контрольных источников"
+        : "обнаружены подтверждённые предупреждения, но часть контрольных источников недоступна"
+      : sourcesComplete
+        ? "все обязательные контрольные источники доступны; предупреждений нет"
+        : "проверка неполная: часть обязательных контрольных источников недоступна",
+  });
+}
+
+export function areInspectorSourcesComplete({
+  pullEvidenceComplete = false,
+  deploymentAuditAvailable = false,
+  queueLink = "not_configured",
+  coderRunsComplete = false,
+} = {}) {
+  return pullEvidenceComplete === true && deploymentAuditAvailable === true &&
+    queueLink === "connected" && coderRunsComplete === true;
+}
+
 export function renderStaffSnapshot(signals = {}) {
   const rows = buildStaffSnapshot(signals);
   const stateLabel = {
