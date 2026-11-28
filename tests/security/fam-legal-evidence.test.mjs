@@ -1,22 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-
 import { readFileSync } from "node:fs";
 
-const legalWorkflow = readFileSync(
-  new URL("../../.github/workflows/fam-legal-consultation-contract.yml", import.meta.url),
-  "utf8",
-);
-
-test("official portal probe is bounded, nonblocking, and does not persist source content", () => {
-  const probe = legalWorkflow.split("      - name: Диагностика официального источника")[1]?.split("\\n      - ")[0] || "";
-  assert.ok(probe, "diagnostic-only official source probe must be present");
-  assert.match(probe, /continue-on-error: true/);
-  assert.match(probe, /--max-time 12/);
-  assert.match(probe, /publication\\.pravo\\.gov\\.ru\\/swagger\\/v1\\/swagger\\.json/);
-  assert.match(probe, /GITHUB_STEP_SUMMARY/);
-  assert.doesNotMatch(probe, /secrets\\.|FAM_AGENT_.*TOKEN|supabase|apply_migration/i);
-});
 import {
   appendLegalArchiveEntry,
   evaluateLegalReadiness,
@@ -128,4 +113,18 @@ test("counsel review is not inferred from operator review", () => {
   });
   assert.equal(result.verified_criteria, 0);
   assert.equal(result.readiness_percent, 0);
+});
+
+test("official portal probe is bounded, nonblocking, and does not persist source content", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/fam-legal-consultation-contract.yml", import.meta.url),
+    "utf8",
+  );
+  const probe = workflow.split("      - name: Диагностика официального источника")[1]?.split("\n      - ")[0] || "";
+  assert.ok(probe, "diagnostic-only official source probe must be present");
+  assert.match(probe, /continue-on-error: true/);
+  assert.match(probe, /--max-time 12/);
+  assert.match(probe, /publication\.pravo\.gov\.ru\/swagger\/v1\/swagger\.json/);
+  assert.match(probe, /GITHUB_STEP_SUMMARY/);
+  assert.doesNotMatch(probe, /secrets\.|FAM_AGENT_.*TOKEN|supabase|apply_migration/i);
 });
