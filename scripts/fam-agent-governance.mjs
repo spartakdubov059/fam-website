@@ -285,6 +285,7 @@ export function renderDevelopmentScopeStatus(statuses = {}) {
   const labels = {
     confirmed: "агрегаты проверены, подготовлено только предложение",
     checked_no_signal: "агрегаты проверены, порог для гипотезы не достигнут",
+    partial_data: "часть агрегатов отсутствует или скрыта; вывод неполный",
     no_data: "не оценено: источник агрегатов этого контура не подключён",
   };
   const current = labels[statuses?.FAM_CURRENT] || labels.no_data;
@@ -527,7 +528,9 @@ export async function main() {
       state: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       evidence_count: developmentAdvisorLink === "connected" ? developmentAdvisor.proposals.length : 0,
       detail: developmentAdvisorLink === "connected"
-        ? "проверены только дневные агрегаты объявлений FAM_CURRENT; гипотезы переданы Боссу без автоматической постановки задач"
+        ? "проверены дневные агрегаты FAM_CURRENT" +
+          (developmentAdvisor.idea_data_state === "partial" ? "; данные очереди идей частично отсутствуют или скрыты" : "") +
+          "; гипотезы переданы Боссу без автоматической постановки задач"
         : "агрегированный источник Советника не подключён или недоступен; работа не подтверждена",
     },
   };

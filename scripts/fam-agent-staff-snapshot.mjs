@@ -10,7 +10,7 @@ const STAFF = Object.freeze([
   ["development_advisor", "Советник по развитию"],
 ]);
 
-const VALID_STATES = new Set(["confirmed", "checked_no_signal", "no_data"]);
+const VALID_STATES = new Set(["confirmed", "checked_no_signal", "partial_data", "no_data"]);
 
 function safeText(value, limit = 240) {
   if (typeof value !== "string") return "";
@@ -44,6 +44,7 @@ export function renderStaffSnapshot(signals = {}) {
   const stateLabel = {
     confirmed: "есть подтверждённые события",
     checked_no_signal: "проверен, новых сигналов нет",
+    partial_data: "часть источников отсутствует или скрыта",
     no_data: "нет подтверждённых данных",
   };
   return [
