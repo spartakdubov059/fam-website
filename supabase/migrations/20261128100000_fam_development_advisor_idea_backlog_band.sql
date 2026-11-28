@@ -38,6 +38,7 @@ as $function$
   from private.fam_agent_daily_reports as r
   cross join lateral (
     select case
+      when counts.source_schools = 0 or counts.invalid_schools > 0 then 'unknown'
       when counts.reporting_schools < 5 or counts.positive_schools between 1 and 4 then 'suppressed'
       when counts.positive_schools = 0 then 'none'
       when counts.capped_total < 10 then '5_9'
@@ -46,7 +47,9 @@ as $function$
     end as pending_band
     from (
       select
+        pg_catalog.count(*)::integer as source_schools,
         pg_catalog.count(pending_count)::integer as reporting_schools,
+        pg_catalog.count(*) filter (where pending_count is null)::integer as invalid_schools,
         pg_catalog.count(*) filter (where pending_count > 0)::integer as positive_schools,
         coalesce(pg_catalog.sum(least(pending_count, 5)), 0)::integer as capped_total
       from (

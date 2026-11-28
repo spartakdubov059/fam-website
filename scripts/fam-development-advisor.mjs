@@ -1,7 +1,7 @@
 const MAX_ROWS = 14;
 const REQUIRED_DAYS = 6;
 const MAX_AGE_MS = 48 * 60 * 60 * 1000;
-const IDEA_BANDS = new Set(["none", "suppressed", "5_9", "10_24", "25_plus"]);
+const IDEA_BANDS = new Set(["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"]);
 const IDEA_BAND_RANK = Object.freeze({ none: 0, "5_9": 1, "10_24": 2, "25_plus": 3 });
 const LISTING_BANDS = new Set(["unknown", "suppressed", "5_9", "10_24", "25_plus"]);
 const LISTING_BAND_RANK = Object.freeze({ suppressed: 1, "5_9": 2, "10_24": 3, "25_plus": 4 });
@@ -147,8 +147,9 @@ export function buildDevelopmentAdvisor(rows = [], { now = Date.now() } = {}) {
   }));
 
   return Object.freeze({
-    state: proposals.length ? "confirmed" : "checked_no_signal",
-    reason: proposals.length ? "aggregate_change_detected" : "no_threshold_crossed",
+    state: proposals.length ? "confirmed" : hasCompleteIdeaBands ? "checked_no_signal" : "partial_data",
+    reason: proposals.length ? "aggregate_change_detected" : hasCompleteIdeaBands ? "no_threshold_crossed" : "insufficient_idea_aggregate",
+    idea_data_state: hasCompleteIdeaBands ? "complete" : "partial",
     snapshot_count: REQUIRED_DAYS,
     latest_report_date: snapshots[0].report_date,
     proposals: Object.freeze(proposals),
@@ -159,6 +160,7 @@ export function renderDevelopmentAdvisor(result) {
   const labels = {
     confirmed: "есть предложение по проверяемой гипотезе",
     checked_no_signal: "пороговые изменения не обнаружены",
+    partial_data: "часть агрегированных данных недоступна или скрыта",
     no_data: "недостаточно свежих агрегированных данных",
   };
   const lines = [
@@ -166,8 +168,13 @@ export function renderDevelopmentAdvisor(result) {
     "Состояние: " + (labels[result?.state] || labels.no_data) + ".",
   ];
   if (result?.latest_report_date) lines.push("Последняя сводка: " + result.latest_report_date + "; дней в проверке: " + result.snapshot_count + ".");
+  if (result?.idea_data_state === "partial") {
+    lines.push("Данные очереди идей: недостаточно, отсутствуют, некорректны или скрыты порогом приватности; гипотеза по этому направлению не подтверждается.");
+  }
   if (!result?.proposals?.length) {
-    lines.push("Регистрации и просмотры отдельных функций не анализируются; диапазон очереди идей подавлен при недостаточной агрегированной выборке.");
+    lines.push(result?.state === "partial_data"
+      ? "Гипотезы по очереди идей не строились: сводки отсутствуют, некорректны или скрыты порогом приватности. Это не считается подтверждённым отсутствием сигнала."
+      : "Регистрации и просмотры отдельных функций не анализируются; диапазон очереди идей подавлен при недостаточной агрегированной выборке.");
   }
   for (const proposal of result?.proposals || []) {
     const evidenceLine = proposal.key === "review_listing_discovery"

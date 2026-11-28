@@ -58,3 +58,12 @@ from pg_catalog.generate_series(0,6) as offsets(offset_days)
 cross join lateral pg_catalog.generate_series(
   1,case when offsets.offset_days = 6 then 4 else 5 end
 ) as schools(school_number);
+
+-- A global daily report can exist while school-scoped rows are absent.
+delete from private.fam_agent_school_daily_reports
+where report_date = (pg_catalog.now() at time zone 'UTC')::date - 1;
+
+-- Invalid per-school counters must make that day's idea aggregate unknown.
+update private.fam_agent_school_daily_reports
+set metrics = pg_catalog.jsonb_set(metrics, '{ideas,awaiting_council}', '"invalid"'::jsonb)
+where report_date = (pg_catalog.now() at time zone 'UTC')::date - 4;

@@ -118,10 +118,11 @@ test("development advisor bridge exposes only bounded listing aggregates", async
   assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], new_listings_24h_band: "none" }] }));
   assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], pending_council_ideas_band: "17" }] }));
   assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], pending_council_ideas: 17 }] }));
+  assert.doesNotThrow(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], pending_council_ideas_band: "unknown" }] }));
   assert.match(edge, /get_fam_development_advisor_snapshots/);
   assert.match(edge, /pending_council_ideas_band/);
   assert.match(edge, /const listingBands = new Set\(\["unknown", "suppressed", "5_9", "10_24", "25_plus"\]\)/);
-  assert.match(edge, /const ideaBands = new Set\(\["none", "suppressed", "5_9", "10_24", "25_plus"\]\)/);
+  assert.match(edge, /const ideaBands = new Set\(\["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"\]\)/);
   assert.match(edge, /active_listings_band/);
   assert.match(edge, /active_listings_band: row\.active_listings_band/);
   assert.match(edge, /pending_council_ideas_band: row\.pending_council_ideas_band/);

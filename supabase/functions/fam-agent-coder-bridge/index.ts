@@ -178,7 +178,7 @@ Deno.serve(async (req: Request) => {
     if (body.action === "development_advisor_metrics" && Object.keys(body).length === 1) {
       const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
       const listingBands = new Set(["unknown", "suppressed", "5_9", "10_24", "25_plus"]);
-      const ideaBands = new Set(["none", "suppressed", "5_9", "10_24", "25_plus"]);
+      const ideaBands = new Set(["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"]);
       if (!Array.isArray(snapshots) || snapshots.length > 7 || snapshots.some((row) =>
         !row || typeof row.report_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.report_date) ||
         typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||

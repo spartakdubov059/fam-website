@@ -33,7 +33,7 @@ test("advisor asks for a proposal only after six consecutive aggregate snapshots
   assert.match(renderDevelopmentAdvisor(result), /не менее пяти школ/);
 });
 
-test("advisor suppresses idea signals for small samples and emits no idea proposal", () => {
+test("advisor reports partial data when privacy suppression blocks an idea trend", () => {
   const rows = Array.from({ length: 6 }, (_, i) => ({
     report_date: `2026-11-${String(27 - i).padStart(2, "0")}`,
     generated_at: `2026-11-${String(27 - i).padStart(2, "0")}T06:00:00Z`,
@@ -42,8 +42,25 @@ test("advisor suppresses idea signals for small samples and emits no idea propos
     pending_council_ideas_band: i < 3 ? "suppressed" : "5_9",
   }));
   const result = buildDevelopmentAdvisor(rows, { now: Date.parse("2026-11-27T07:00:00Z") });
-  assert.equal(result.state, "checked_no_signal");
+  assert.equal(result.state, "partial_data");
+  assert.equal(result.idea_data_state, "partial");
   assert.deepEqual(result.proposals, []);
+});
+
+test("advisor labels missing or privacy-suppressed idea aggregates as partial data", () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    report_date: `2026-11-${String(27 - i).padStart(2, "0")}`,
+    generated_at: `2026-11-${String(27 - i).padStart(2, "0")}T06:00:00Z`,
+    active_listings_band: "10_24",
+    new_listings_24h_band: "suppressed",
+    pending_council_ideas_band: i === 2 ? "unknown" : i === 1 ? "suppressed" : "5_9",
+  }));
+  const result = buildDevelopmentAdvisor(rows, { now: Date.parse("2026-11-27T07:00:00Z") });
+  assert.equal(result.state, "partial_data");
+  assert.equal(result.reason, "insufficient_idea_aggregate");
+  assert.equal(result.idea_data_state, "partial");
+  assert.match(renderDevelopmentAdvisor(result), /не считается подтверждённым отсутствием сигнала/);
+  assert.match(renderDevelopmentAdvisor(result), /гипотеза по этому направлению не подтверждается/);
 });
 
 test("advisor emits no product hypothesis for missing, stale, gapped or malformed data", () => {
@@ -82,6 +99,7 @@ test("advisor SQL is limited to predefined aggregates and service-role execution
   assert.match(upgradeMigration, /active_listings_band text/);
   assert.match(upgradeMigration, /new_listings_24h_band text/);
   assert.match(upgradeMigration, /pending_council_ideas_band text/);
+  assert.match(upgradeMigration, /source_schools = 0 or counts\.invalid_schools > 0 then 'unknown'/);
   assert.match(upgradeMigration, /security invoker/i);
   assert.match(upgradeMigration, /grant execute[\s\S]*to service_role/i);
   assert.doesNotMatch(upgradeMigration, /drop function[^;]*cascade/i);

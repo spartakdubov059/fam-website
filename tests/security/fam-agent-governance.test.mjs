@@ -184,6 +184,16 @@ test("Development Advisor report distinguishes current-site aggregates from unas
   assert.match(unknown, /FAM_RU:[^\n]*не оценено/);
 });
 
+test("Development Advisor reports partial evidence instead of claiming no signal", () => {
+  const report = makeReport({
+    developmentAdvisor: { state: "partial_data", snapshot_count: 6, proposals: [], idea_data_state: "partial" },
+    developmentScopes: { FAM_CURRENT: "partial_data", FAM_RU: "no_data" },
+  });
+  assert.match(report, /часть агрегированных данных недоступна или скрыта/);
+  assert.match(report, /гипотеза по этому направлению не подтверждается/);
+  assert.match(report, /часть агрегатов отсутствует или скрыта; вывод неполный/);
+});
+
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
   const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
   assert.equal(warnings[0].code, "postmerge_workflow_failure");

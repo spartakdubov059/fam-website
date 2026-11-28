@@ -159,7 +159,7 @@ export function validateDevelopmentAdvisorResponse(body) {
         typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
         !["unknown", "suppressed", "5_9", "10_24", "25_plus"].includes(row.active_listings_band) ||
         !["unknown", "suppressed", "5_9", "10_24", "25_plus"].includes(row.new_listings_24h_band) ||
-        !["none", "suppressed", "5_9", "10_24", "25_plus"].includes(row.pending_council_ideas_band)) {
+        !["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"].includes(row.pending_council_ideas_band)) {
       throw new Error("Invalid development advisor aggregate row");
     }
     return Object.freeze({
