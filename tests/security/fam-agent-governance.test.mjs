@@ -20,6 +20,7 @@ import {
   renderDevelopmentScopeStatus,
   renderBossBrief,
   classifyPullEvidence,
+  buildRecruiterStaffSignal,
 } from "../../scripts/fam-agent-governance.mjs";
 import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 
@@ -175,6 +176,21 @@ test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
   assert.deepEqual(proposed.map((p) => p.key),
     ["integration_specialist", "coder_diagnostician", "pr_triage"]);
   assert.ok(proposed.every((p) => /без /.test(p.permissions)));
+});
+
+test("RECRUITER reports no signal only after complete source checks", () => {
+  assert.deepEqual(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: false }), {
+    state: "no_data",
+    evidence_count: 0,
+    detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+  });
+  assert.equal(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: true }).state, "checked_no_signal");
+  const proposal = { key: "coder_diagnostician" };
+  const partial = buildRecruiterStaffSignal({ proposals: [proposal], sourcesComplete: false });
+  assert.equal(partial.state, "confirmed");
+  assert.equal(partial.evidence_count, 1);
+  assert.match(partial.detail, /остальные источники проверены не полностью/);
+  assert.equal(buildRecruiterStaffSignal({ proposals: [{}], sourcesComplete: true }).state, "no_data");
 });
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
