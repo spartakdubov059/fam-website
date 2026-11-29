@@ -42,6 +42,9 @@ export function summarizeQwenRuns(runs = []) {
       model_outcome: modelOutcome || "not_run",
       generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
       qa_passed: verifyJob?.conclusion === "success",
+      qa_failed: modelOutcome === "success" && verifyJob?.conclusion === "failure",
+      qa_unconfirmed: modelOutcome === "success" && Boolean(verifyJob) &&
+        !["success", "failure", "skipped"].includes(verifyJob.conclusion),
       pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
@@ -59,6 +62,8 @@ export function summarizeQwenRuns(runs = []) {
     model_generated: count((row) => row.generated),
     model_no_patch: count((row) => row.model_outcome === "success" && !row.generated && !row.no_task),
     qa_passed: count((row) => row.qa_passed),
+    qa_failed: count((row) => row.qa_failed),
+    qa_unconfirmed: count((row) => row.qa_unconfirmed),
     pr_created: count((row) => row.pr_created),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
@@ -178,10 +183,14 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
   const moderationSuppressed = moderationAvailable && moderationSummary.total_bucket === "suppressed";
   const qwenUnconfirmed = Number.isSafeInteger(qwenMetrics?.model_result_unconfirmed) &&
     qwenMetrics.model_result_unconfirmed >= 0 ? qwenMetrics.model_result_unconfirmed : null;
+  const qaFailed = Number.isSafeInteger(qwenMetrics?.qa_failed) && qwenMetrics.qa_failed >= 0
+    ? qwenMetrics.qa_failed : null;
+  const qaUnconfirmed = Number.isSafeInteger(qwenMetrics?.qa_unconfirmed) && qwenMetrics.qa_unconfirmed >= 0
+    ? qwenMetrics.qa_unconfirmed : null;
   const sourcesUnknown = !queueAvailable || !legalAvailable || !moderationAvailable || !qwenMetrics ||
-    qwenUnconfirmed === null || moderationSuppressed;
+    qwenUnconfirmed === null || qaFailed === null || qaUnconfirmed === null || moderationSuppressed;
   const queueIssues = queueAvailable && (queueHealth.failed_last_24h > 0 || queueHealth.expired_leases > 0);
-  const status = highWarnings || highRiskDisputes || queueIssues || legalChangeDetected || qwenUnconfirmed > 0
+  const status = highWarnings || highRiskDisputes || queueIssues || legalChangeDetected || qwenUnconfirmed > 0 || qaFailed > 0
     ? "требует внимания"
     : limited || sourcesUnknown
       ? "данные неполные; готовность не подтверждена"
@@ -194,6 +203,8 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
   if (highWarnings) nextStep = "Разобрать подтверждённые предупреждения высокой важности.";
   else if (highRiskDisputes) nextStep = "Сверить PR, затрагивающие защищённые файлы.";
   else if (queueIssues) nextStep = "Разобрать сбои и просроченные аренды очереди.";
+  else if (qaFailed > 0) nextStep = "Разобрать ошибки задания независимой QA; причина может быть в проверке или её инфраструктуре.";
+  else if (qaUnconfirmed > 0) nextStep = "Дождаться или выяснить состояние независимой QA для подготовленных patch.";
   else if (qwenUnconfirmed > 0) nextStep = "Разобрать запуски Qwen, для которых этапы результата не подтверждены.";
   else if (limited) nextStep = "Повторить обзор после восстановления полной выборки.";
   else if (sourcesUnknown) nextStep = "Восстановить недоступные источники; их отсутствие не считать нулевой статистикой.";
@@ -207,7 +218,10 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
       ? "запусков " + qwenMetrics.runs + ", анализ без patch " + qwenMetrics.model_no_patch +
         ", patch " + qwenMetrics.model_generated + ", результат не подтверждён " +
         (qwenUnconfirmed === null ? "метрика отсутствует" : qwenUnconfirmed) +
-        ", QA пройдена " + qwenMetrics.qa_passed + ", PR " + qwenMetrics.pr_created
+        ", QA пройдена " + qwenMetrics.qa_passed +
+        ", задача QA завершилась ошибкой " + (qaFailed === null ? "метрика отсутствует" : qaFailed) +
+        ", QA не подтверждена " + (qaUnconfirmed === null ? "метрика отсутствует" : qaUnconfirmed) +
+        ", PR " + qwenMetrics.pr_created
       : "метрики не подтверждены") + ".",
     "- LEGAL: " + (legalChangeDetected ? "обнаружено изменение; требуется проверка человека" : legalAvailable ? "техническая сводка доступна; решения остаются на проверке человека" : "данные не подтверждены") +
       "; MODERATOR: " + (moderationSuppressed ? "агрегат подавлен порогом приватности" : moderationAvailable ? "агрегат доступен" : "данные не подтверждены") + ".",

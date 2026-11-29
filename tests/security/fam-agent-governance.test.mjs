@@ -60,6 +60,34 @@ test("Qwen source completeness supports bounded recent windows and fails closed 
   }), false);
 });
 
+test("Qwen QA metrics distinguish a failed QA job from an unconfirmed QA job", () => {
+  const run = (qaConclusion) => ({
+    conclusion: "success",
+    jobs: [
+      { name: "Локальная модель готовит исправление", conclusion: "success",
+        started_at: earlier(0), completed_at: earlier(0),
+        steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] },
+      { name: "Независимая проверка без модели и секретов", conclusion: qaConclusion },
+    ],
+  });
+  const failed = summarizeQwenRuns([run("failure")]);
+  assert.equal(failed.model_generated, 1);
+  assert.equal(failed.qa_passed, 0);
+  assert.equal(failed.qa_failed, 1);
+  assert.equal(failed.qa_unconfirmed, 0);
+
+  const pending = summarizeQwenRuns([run("in_progress")]);
+  assert.equal(pending.model_generated, 1);
+  assert.equal(pending.qa_passed, 0);
+  assert.equal(pending.qa_failed, 0);
+  assert.equal(pending.qa_unconfirmed, 1);
+
+  const passed = summarizeQwenRuns([run("success")]);
+  assert.equal(passed.qa_passed, 1);
+  assert.equal(passed.qa_failed, 0);
+  assert.equal(passed.qa_unconfirmed, 0);
+});
+
 test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for incomplete evidence", () => {
   assert.deepEqual(classifyPullEvidence({ complete: true, disputes: [], pulls: [] }), {
     arbiter: { state: "checked_no_signal", evidence_count: 0, detail: "в полной выборке PR пересечений файлов не обнаружено" },
@@ -270,11 +298,11 @@ test("Boss brief reports queue failures and separates Qwen analysis, QA and PR o
     ],
     moderationLink: "connected",
     moderationSummary: { total_bucket: "none" },
-    qwenMetrics: { runs: 4, model_no_patch: 2, model_generated: 2, model_result_unconfirmed: 0, qa_passed: 1, pr_created: 1 },
+    qwenMetrics: { runs: 4, model_no_patch: 2, model_generated: 2, model_result_unconfirmed: 0, qa_passed: 1, qa_failed: 1, qa_unconfirmed: 0, pr_created: 1 },
   });
   assert.match(brief, /Состояние: требует внимания/);
   assert.match(brief, /ошибки за сутки 1, просроченные аренды 1/);
-  assert.match(brief, /анализ без patch 2, patch 2, результат не подтверждён 0, QA пройдена 1, PR 1/);
+  assert.match(brief, /анализ без patch 2, patch 2, результат не подтверждён 0, QA пройдена 1, задача QA завершилась ошибкой 1, QA не подтверждена 0, PR 1/);
   assert.match(brief, /решения остаются на проверке человека/);
 });
 
@@ -292,7 +320,7 @@ test("Boss brief highlights unconfirmed Qwen results and treats a missing metric
   };
   const unconfirmed = renderBossBrief({
     ...validSources,
-    qwenMetrics: { runs: 3, model_no_patch: 0, model_generated: 0, model_result_unconfirmed: 2, qa_passed: 0, pr_created: 0 },
+    qwenMetrics: { runs: 3, model_no_patch: 0, model_generated: 0, model_result_unconfirmed: 2, qa_passed: 0, qa_failed: 0, qa_unconfirmed: 0, pr_created: 0 },
   });
   assert.match(unconfirmed, /Состояние: требует внимания/);
   assert.match(unconfirmed, /результат не подтверждён 2/);
@@ -304,6 +332,7 @@ test("Boss brief highlights unconfirmed Qwen results and treats a missing metric
   });
   assert.match(missingMetric, /данные неполные; готовность не подтверждена/);
   assert.match(missingMetric, /результат не подтверждён метрика отсутствует/);
+  assert.match(missingMetric, /задача QA завершилась ошибкой метрика отсутствует/);
 });
 
 test("Boss brief treats a detected legal-source change as pending human review", () => {
