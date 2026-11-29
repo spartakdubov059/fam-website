@@ -1,8 +1,10 @@
 // Executable policy contract for the nine approved FAM staff roles.
 // This decides eligibility only; it does not perform writes, grant new tokens,
 // merge pull requests, deploy code, or read user records.
+import { INSPECTOR_SIGNAL_CODES } from "./fam-governance-bridge.mjs";
+
 const ROLES = Object.freeze({
-  arbiter: ["monitor_deadlines", "propose_reassign", "resolve_task_conflict"],
+  arbiter: ["monitor_deadlines", "propose_reassign", "resolve_task_conflict", "dispatch_queued_qwen_task"],
   inspector: ["check_regression", "assess_aggregate_efficiency", "enqueue_allowlisted_signal"],
   legal: ["provide_scoped_advisory", "escalate_legal_risk"],
   qwen: ["propose_code_change", "propose_product_improvement"],
@@ -18,6 +20,14 @@ const TASK_KEYS = new Set([
   "audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "audit_agent_infrastructure",
 ]);
 const FAILURE_SOURCES = new Set(["github_actions", "worker_queue", "cron"]);
+const SIGNAL_SOURCES = Object.freeze({
+  ci_workflow_failure: "github_actions",
+  worker_queue_failure: "worker_queue",
+  worker_expired_lease: "worker_queue",
+  qwen_repeated_failure: "github_actions",
+  qwen_stuck_run: "github_actions",
+  synthetic_ci_workflow_failure: "synthetic_test",
+});
 const FAILURE_KINDS = new Set(["workflow_failure", "worker_failure", "expired_lease", "cron_failure"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALWAYS_DENIED = new Set([
@@ -30,7 +40,11 @@ export const STAFF_AUTHORITY_CONTRACT = Object.freeze(Object.fromEntries(
   Object.entries(ROLES).map(([role, actions]) => [role, Object.freeze({
     allowed_actions: Object.freeze([...actions]),
     denied_actions: Object.freeze([...ALWAYS_DENIED]),
-    enforcement_status: "policy_contract_not_runtime_execution",
+    enforcement_status: role === "inspector"
+      ? "runtime_gate_for_allowlisted_enqueue; other capabilities advisory"
+      : role === "arbiter"
+        ? "runtime_gate_for_queued_qwen_dispatch; other capabilities advisory"
+        : "advisory_capability_contract_not_runtime_execution",
   })]),
 ));
 
@@ -41,6 +55,33 @@ export function authorizeStaffAction({ role, action, scope, evidence, now = Date
   if (!capabilities || typeof action !== "string") return deny("unknown_role_or_action");
   if (ALWAYS_DENIED.has(action) || !capabilities.includes(action)) return deny("outside_role_authority");
   if (!SCOPES.has(scope)) return deny("explicit_scope_required");
+
+  if (action === "enqueue_allowlisted_signal") {
+    const eventPattern = evidence?.source === "synthetic_test"
+      ? /^(?:synthetic|runtime_smoke):[1-9][0-9]*$/
+      : /^github:[1-9][0-9]*:[a-z_]{1,64}$/;
+    const exactEvidence = evidence && Object.keys(evidence).sort().join(",") ===
+      "confirmed,event_id,occurrences,signal_code,source,source_verified";
+    if (scope !== "FAM_CURRENT") return deny("task_scope_not_enabled_for_enqueue");
+    if (!exactEvidence || evidence.confirmed !== true || evidence.source_verified !== true ||
+        !INSPECTOR_SIGNAL_CODES.includes(evidence.signal_code) ||
+        SIGNAL_SOURCES[evidence.signal_code] !== evidence.source ||
+        !eventPattern.test(evidence.event_id || "") ||
+        !Number.isSafeInteger(evidence.occurrences) || evidence.occurrences < 1 || evidence.occurrences > 1000) {
+      return deny("verified_allowlisted_signal_required");
+    }
+    return Object.freeze({ allowed: true, reason: "verified_allowlisted_signal", effect: "eligibility_only_for_bounded_queue_enqueue" });
+  }
+
+  if (action === "dispatch_queued_qwen_task") {
+    const exactEvidence = evidence && Object.keys(evidence).sort().join(",") === "signal_code,task_created,task_id";
+    if (scope !== "FAM_CURRENT") return deny("task_scope_not_enabled_for_dispatch");
+    if (!exactEvidence || evidence.task_created !== true || !UUID.test(evidence.task_id || "") ||
+        !INSPECTOR_SIGNAL_CODES.includes(evidence.signal_code)) {
+      return deny("verified_allowlisted_queued_task_required");
+    }
+    return Object.freeze({ allowed: true, reason: "verified_allowlisted_queued_task", effect: "eligibility_only_for_qwen_dispatch" });
+  }
 
   if (action !== "propose_reassign") {
     return Object.freeze({ allowed: true, reason: "allowlisted_role_action", effect: "bounded_role_action" });

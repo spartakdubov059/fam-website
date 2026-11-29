@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
+import { authorizeBossQwenDispatch, authorizeInspectorEnqueue } from "./fam-agent-authority.mjs";
 import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
@@ -812,6 +813,9 @@ export async function main() {
   if (syntheticSignal === "synthetic_ci_workflow_failure" || syntheticSignal === "synthetic_qwen_runtime_smoke") {
     selectedSignal = {
       signal_code: "synthetic_ci_workflow_failure",
+      source: "synthetic_test",
+      confirmed: true,
+      source_verified: true,
       occurrences: 1,
       event_id: (syntheticSignal === "synthetic_qwen_runtime_smoke" ? "runtime_smoke:" : "synthetic:") + (process.env.GITHUB_RUN_ID || "missing"),
     };
@@ -826,6 +830,10 @@ export async function main() {
     }
   }
   if (selectedSignal && bridgeUrl && bridgeToken) {
+    const inspectorGate = authorizeInspectorEnqueue(selectedSignal, "FAM_CURRENT");
+    if (!inspectorGate.allowed) {
+      inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + inspectorGate.reason;
+    } else {
     const result = await enqueueInspectorTask({
       url: bridgeUrl, token: bridgeToken,
       signalCode: selectedSignal.signal_code,
@@ -835,11 +843,17 @@ export async function main() {
     inspectorOutcome += "; результат очереди: " + result.reason +
       (result.task_created ? "; задание создано" : "; новое задание не создано");
     if (result.task_created) {
-      await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
-        method: "POST",
-        body: JSON.stringify({ ref: "main" }),
-      });
-      inspectorOutcome += "; Qwen workflow запущен";
+      const bossGate = authorizeBossQwenDispatch(result, selectedSignal.signal_code, "FAM_CURRENT");
+      if (!bossGate.allowed) {
+        inspectorOutcome += "; запуск Qwen остановлен проверкой полномочий Босса: " + bossGate.reason;
+      } else {
+        await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+          method: "POST",
+          body: JSON.stringify({ ref: "main" }),
+        });
+        inspectorOutcome += "; Босс подтвердил запуск Qwen для задания из очереди";
+      }
+    }
     }
   }
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });

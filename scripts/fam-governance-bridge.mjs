@@ -12,15 +12,17 @@ export const INSPECTOR_SIGNAL_CODES = Object.freeze([
 
 export function mapInspectorWarning(warning) {
   const mapping = {
-    postmerge_workflow_failure: "ci_workflow_failure",
-    supabase_queue_failures: "worker_queue_failure",
-    supabase_expired_leases: "worker_expired_lease",
-    repeated_failures: "qwen_repeated_failure",
-    stuck_runs: "qwen_stuck_run",
+    postmerge_workflow_failure: { signal_code: "ci_workflow_failure", source: "github_actions" },
+    supabase_queue_failures: { signal_code: "worker_queue_failure", source: "worker_queue" },
+    supabase_expired_leases: { signal_code: "worker_expired_lease", source: "worker_queue" },
+    repeated_failures: { signal_code: "qwen_repeated_failure", source: "github_actions" },
+    stuck_runs: { signal_code: "qwen_stuck_run", source: "github_actions" },
   };
   if (!warning || warning.severity !== "high" || !Object.hasOwn(mapping, warning.code)) return null;
   return Object.freeze({
-    signal_code: mapping[warning.code],
+    ...mapping[warning.code],
+    confirmed: true,
+    source_verified: true,
     occurrences: Number.isSafeInteger(warning.count) ? Math.max(1, Math.min(warning.count, 1000)) : 1,
   });
 }
