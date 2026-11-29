@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   REPORT_MARKER,
   areCoderRunsComplete,
+  buildCoderRunsPath,
   findDisputes,
   inspectAgents,
   proposeRecruitment,
@@ -27,21 +28,36 @@ import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
 
-test("Qwen source is incomplete when GitHub omits any run jobs response", () => {
-  const listedRuns = [{ id: 1 }, { id: 2 }];
+test("Qwen telemetry query is bounded to seven days and five free API pages", () => {
+  const url = new URL(buildCoderRunsPath(NOW, 2), "https://api.github.com");
+  assert.equal(url.pathname, "/actions/workflows/fam-codex-developer.yml/runs");
+  assert.equal(url.searchParams.get("branch"), "main");
+  assert.equal(url.searchParams.get("created"), ">=" + new Date(NOW - 7 * 86_400_000).toISOString());
+  assert.equal(url.searchParams.get("per_page"), "100");
+  assert.equal(url.searchParams.get("page"), "2");
+  assert.throws(() => buildCoderRunsPath(NOW, 6), /bounded coder telemetry/);
+});
+
+test("Qwen source completeness supports bounded recent windows and fails closed on missing pages or jobs", () => {
+  const listedRuns = Array.from({ length: 40 }, (_, index) => ({ id: index + 1 }));
+  const detailedRuns = Array.from({ length: 20 }, () => ({ jobs_complete: true }));
   assert.equal(areCoderRunsComplete({
-    totalCount: 2, listedRuns,
-    detailedRuns: [{ jobs_complete: true }, { jobs_complete: true }],
+    totalCount: 40, listedRuns, detailedRuns, pagesComplete: true,
   }), true);
   assert.equal(areCoderRunsComplete({
-    totalCount: 2, listedRuns,
-    detailedRuns: [{ jobs_complete: true }, { jobs_complete: false }],
+    totalCount: 140, listedRuns: listedRuns.slice(0, 20), detailedRuns, pagesComplete: true,
   }), false);
   assert.equal(areCoderRunsComplete({
-    totalCount: 2, listedRuns,
-    detailedRuns: [{ jobs_complete: true }],
+    totalCount: 40, listedRuns, detailedRuns, pagesComplete: false,
   }), false);
-  assert.equal(areCoderRunsComplete({ totalCount: 3, listedRuns, detailedRuns: [] }), false);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 40, listedRuns, detailedRuns: detailedRuns.map((run, index) =>
+      index === 3 ? { jobs_complete: false } : run), pagesComplete: true,
+  }), false);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 2, listedRuns: [{ id: 1 }, { id: 1 }],
+    detailedRuns: [{ jobs_complete: true }, { jobs_complete: true }], pagesComplete: true,
+  }), false);
 });
 
 test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for incomplete evidence", () => {

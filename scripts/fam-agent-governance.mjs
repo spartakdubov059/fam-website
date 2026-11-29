@@ -18,6 +18,10 @@ const METRIC_GROUP_LABELS = Object.freeze({
 const DAY = 86_400_000;
 const MAX_PRS = 25;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
+const CODER_RUNS_PAGE_SIZE = 100;
+const CODER_RUNS_MAX_PAGES = 5;
+const CODER_RUNS_DETAIL_LIMIT = 20;
+const CODER_RUNS_LOOKBACK_MS = 7 * DAY;
 const CODER_JOB = "Локальная модель готовит исправление";
 
 export function summarizeQwenRuns(runs = []) {
@@ -61,10 +65,30 @@ export function summarizeQwenRuns(runs = []) {
   });
 }
 
-export function areCoderRunsComplete({ totalCount, listedRuns = [], detailedRuns = [] } = {}) {
-  return Number.isSafeInteger(totalCount) && totalCount >= 0 &&
-    Array.isArray(listedRuns) && totalCount === listedRuns.length &&
-    Array.isArray(detailedRuns) && detailedRuns.length === Math.min(listedRuns.length, 20) &&
+export function buildCoderRunsPath(now = Date.now(), page = 1) {
+  if (!Number.isFinite(now) || !Number.isSafeInteger(page) || page < 1 || page > CODER_RUNS_MAX_PAGES) {
+    throw new Error("Invalid bounded coder telemetry query.");
+  }
+  const createdAfter = new Date(now - CODER_RUNS_LOOKBACK_MS).toISOString();
+  const query = new URLSearchParams({
+    branch: "main",
+    created: ">=" + createdAfter,
+    per_page: String(CODER_RUNS_PAGE_SIZE),
+    page: String(page),
+  });
+  return "/actions/workflows/" + CORE_WORKFLOW + "/runs?" + query.toString();
+}
+
+export function areCoderRunsComplete({
+  totalCount, listedRuns = [], detailedRuns = [], pagesComplete = false,
+} = {}) {
+  if (!Number.isSafeInteger(totalCount) || totalCount < 0 ||
+      !Array.isArray(listedRuns) || totalCount !== listedRuns.length ||
+      !Array.isArray(detailedRuns) || detailedRuns.length !== Math.min(listedRuns.length, CODER_RUNS_DETAIL_LIMIT) ||
+      pagesComplete !== true) return false;
+  const ids = listedRuns.map((run) => run?.id);
+  return ids.every((id) => Number.isSafeInteger(id) && id > 0) &&
+    new Set(ids).size === ids.length &&
     detailedRuns.every((run) => run?.jobs_complete === true);
 }
 
@@ -630,9 +654,35 @@ export async function main() {
     }
     return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
   }));
-  const workflows = await api("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
-  if (!Array.isArray(workflows.workflow_runs)) throw new Error("Не удалось получить запуски кодера.");
-  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, 20).map(async (run) => {
+  const firstWorkflowPage = await api(buildCoderRunsPath(Date.now(), 1), token);
+  if (!Number.isSafeInteger(firstWorkflowPage?.total_count) || firstWorkflowPage.total_count < 0 ||
+      !Array.isArray(firstWorkflowPage.workflow_runs) || firstWorkflowPage.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+    throw new Error("Не удалось получить запуски кодера.");
+  }
+  const workflowPageCount = Math.max(1, Math.ceil(firstWorkflowPage.total_count / CODER_RUNS_PAGE_SIZE));
+  const workflowPagesToFetch = Math.min(workflowPageCount, CODER_RUNS_MAX_PAGES);
+  const workflowPageResults = await Promise.allSettled(Array.from(
+    { length: workflowPagesToFetch - 1 },
+    (_, index) => api(buildCoderRunsPath(Date.now(), index + 2), token)
+  ));
+  const workflows = {
+    total_count: firstWorkflowPage.total_count,
+    workflow_runs: [...firstWorkflowPage.workflow_runs],
+    pages_complete: workflowPageCount <= CODER_RUNS_MAX_PAGES,
+  };
+  for (const result of workflowPageResults) {
+    if (result.status !== "fulfilled" || !Array.isArray(result.value?.workflow_runs) ||
+        result.value.total_count !== workflows.total_count ||
+        result.value.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+      workflows.pages_complete = false;
+      continue;
+    }
+    workflows.workflow_runs.push(...result.value.workflow_runs);
+  }
+  workflows.pages_complete = workflows.pages_complete &&
+    workflows.workflow_runs.length === workflows.total_count &&
+    new Set(workflows.workflow_runs.map((run) => run?.id)).size === workflows.workflow_runs.length;
+  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, CODER_RUNS_DETAIL_LIMIT).map(async (run) => {
     try {
       const jobs = await api("/actions/runs/" + run.id + "/jobs?per_page=100", token);
       return { ...run, jobs: Array.isArray(jobs.jobs) ? jobs.jobs : [], jobs_complete: Array.isArray(jobs.jobs) };
@@ -783,6 +833,7 @@ export async function main() {
     totalCount: workflows.total_count,
     listedRuns: workflows.workflow_runs,
     detailedRuns: runDetails,
+    pagesComplete: workflows.pages_complete,
   });
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,
