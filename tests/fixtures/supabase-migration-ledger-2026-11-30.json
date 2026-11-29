@@ -372,12 +372,13 @@
       "name": "make_fam_event_images_private"
     }
   ],
-  "source_missing": [
+  "source_missing": [],
+  "repository_unapplied": [
+    "20261118212000_restore_own_profile_identity_field_grants.sql"
+  ],
+  "source_recovered": [
     "20261115192429_add_private_idea_photo_moderation_queue.sql",
     "20261115193221_support_multiple_private_idea_photo_review_jobs.sql",
     "20261115193309_preserve_pending_until_all_idea_photos_reviewed.sql"
-  ],
-  "repository_unapplied": [
-    "20261118212000_restore_own_profile_identity_field_grants.sql"
   ]
 }
