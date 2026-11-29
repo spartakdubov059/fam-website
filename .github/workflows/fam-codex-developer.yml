@@ -22,7 +22,8 @@ on:
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
   schedule:
-    - cron: "15 3 * * *"
+    # Poll bounded retries off the hour; queued work claims immediately, empty runs skip model setup.
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
