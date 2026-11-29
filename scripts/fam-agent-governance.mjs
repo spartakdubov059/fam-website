@@ -349,6 +349,50 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
+export function proposeTeamImprovements({
+  disputes = [], warnings = [], pullEvidenceComplete = false, coderRunsComplete = false,
+} = {}) {
+  const proposals = [];
+  if (pullEvidenceComplete === true && disputes.length >= 3) {
+    proposals.push(Object.freeze({
+      key: "arbiter_integrator_conflict_order",
+      roles: "Босс (ARBITER) и Связной (INTEGRATOR)",
+      evidence_count: disputes.length,
+      reason: "подтверждено не менее трёх пересечений файлов между открытыми PR",
+      recommendation: "включать в план последовательной проверки причины каждого конфликта и защищённые файлы; решение о порядке merge остаётся за владельцем",
+      authority_change: false,
+    }));
+  }
+  const stalePulls = warnings.find((warning) => warning?.code === "stale_prs" &&
+    Number.isSafeInteger(warning.count) && warning.count >= 4);
+  if (pullEvidenceComplete === true && stalePulls) {
+    proposals.push(Object.freeze({
+      key: "integrator_stale_pr_follow_up",
+      roles: "Связной (INTEGRATOR)",
+      evidence_count: stalePulls.count,
+      reason: "не менее четырёх открытых нечерновых PR ожидают движения более четырёх дней",
+      recommendation: "указывать в плане проверки причину ожидания и требуемое решение владельца; не закрывать и не объединять PR автоматически",
+      authority_change: false,
+    }));
+  }
+  const repeatedFailures = warnings.find((warning) => warning?.code === "repeated_failures" &&
+    Number.isSafeInteger(warning.count) && warning.count >= 3);
+  if (coderRunsComplete === true && repeatedFailures) {
+    proposals.push(Object.freeze({
+      key: "qwen_qa_failure_review",
+      roles: "Разработчик (Qwen) и Испытатель (QA)",
+      evidence_count: repeatedFailures.count,
+      reason: "подтверждены как минимум три ошибки запуска Qwen за семь дней",
+      recommendation: "сопоставить ограниченные коды ошибок с исходами независимой QA и предложить одно проверяемое улучшение процесса; не расширять состав или права без отдельного решения",
+      authority_change: false,
+    }));
+  }
+  return Object.freeze({
+    sources_complete: pullEvidenceComplete === true && coderRunsComplete === true,
+    proposals: Object.freeze(proposals),
+  });
+}
+
 export function buildRecruiterStaffSignal({ proposals = [], sourcesComplete = false } = {}) {
   if (!Array.isArray(proposals) || proposals.some((proposal) =>
     !proposal || typeof proposal.key !== "string" || proposal.key.length < 1 || proposal.key.length > 64)) {
@@ -438,7 +482,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
   ].join("\n");
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -496,6 +540,20 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
+  lines.push("", "## RECRUITER — улучшение существующей команды");
+  const improvementProposals = Array.isArray(teamImprovementReview?.proposals)
+    ? teamImprovementReview.proposals : [];
+  if (improvementProposals.length) {
+    for (const p of improvementProposals) {
+      lines.push("- **" + clean(p.roles) + "**: " + clean(p.recommendation, 300) +
+        ". Основание: " + clean(p.reason, 220) + "; событий: " + p.evidence_count +
+        ". Полномочия автоматически не меняются.");
+    }
+  } else if (teamImprovementReview?.sources_complete === true) {
+    lines.push("В полной выборке PR и запусков Qwen нет пороговых повторов, требующих рекомендации по процессу; это не подтверждает результативность сотрудников без их собственных метрик.");
+  } else {
+    lines.push("Проверка неполная; оценка потребности в изменении команды не подтверждена.");
+  }
   lines.push("", "## RECRUITER — предложения по найму");
   if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
   for (const p of proposals) {
@@ -893,7 +951,6 @@ export async function main() {
       inspectorOutcome += "; очередь подтвердила задание; Босс запустил Qwen";
     }
   }
-  const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const qwenMetrics = summarizeQwenRuns(runDetails);
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes,
@@ -904,6 +961,10 @@ export async function main() {
     listedRuns: workflows.workflow_runs,
     detailedRuns: runDetails,
     pagesComplete: workflows.pages_complete,
+  });
+  const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
+  const teamImprovementReview = proposeTeamImprovements({
+    disputes, warnings, pullEvidenceComplete, coderRunsComplete,
   });
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,
@@ -946,7 +1007,7 @@ export async function main() {
     },
   };
   const report = makeReport({
-    disputes, warnings, proposals, integrationPlan, queueHealth, queueLink, agentMetrics,
+    disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink,
     developmentScopes: {
       FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",

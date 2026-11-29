@@ -8,6 +8,7 @@ import {
   findDisputes,
   inspectAgents,
   proposeRecruitment,
+  proposeTeamImprovements,
   makeReport,
   summarizeQwenRuns,
   summarizeAgentQueue,
@@ -362,6 +363,32 @@ test("RECRUITER reports no signal only after complete source checks", () => {
   assert.equal(partial.evidence_count, 1);
   assert.match(partial.detail, /остальные источники проверены не полностью/);
   assert.equal(buildRecruiterStaffSignal({ proposals: [{}], sourcesComplete: true }).state, "no_data");
+});
+
+test("RECRUITER proposes bounded improvements to existing roles only from complete repeated signals", () => {
+  const evidence = {
+    disputes: [{}, {}, {}],
+    warnings: [
+      { code: "stale_prs", count: 4 },
+      { code: "repeated_failures", count: 3 },
+    ],
+  };
+  const incomplete = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: false, coderRunsComplete: false,
+  });
+  assert.deepEqual(incomplete, { sources_complete: false, proposals: [] });
+
+  const reviewed = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+  });
+  assert.deepEqual(reviewed.proposals.map((proposal) => proposal.key), [
+    "arbiter_integrator_conflict_order", "integrator_stale_pr_follow_up", "qwen_qa_failure_review",
+  ]);
+  assert.ok(reviewed.proposals.every((proposal) => proposal.authority_change === false));
+  assert.match(makeReport({ teamImprovementReview: reviewed }), /Полномочия автоматически не меняются/);
+  assert.match(makeReport({ teamImprovementReview: reviewed }), /проверяемое улучшение процесса/);
+  assert.match(makeReport({ teamImprovementReview: { sources_complete: true, proposals: [] } }), /полной выборке PR и запусков Qwen/);
+  assert.match(makeReport({ teamImprovementReview: { sources_complete: false, proposals: [] } }), /оценка потребности в изменении команды не подтверждена/);
 });
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
