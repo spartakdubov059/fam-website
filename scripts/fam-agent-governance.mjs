@@ -41,6 +41,9 @@ export function summarizeQwenRuns(runs = []) {
       no_task: noTask,
       model_outcome: modelOutcome || "not_run",
       generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
+      no_patch: modelOutcome === "success" && verifyJob?.conclusion === "skipped",
+      result_unconfirmed: modelOutcome === "success" &&
+        (!verifyJob || !["success", "failure", "skipped"].includes(verifyJob.conclusion)),
       qa_passed: verifyJob?.conclusion === "success",
       qa_failed: modelOutcome === "success" && verifyJob?.conclusion === "failure",
       qa_unconfirmed: modelOutcome === "success" && Boolean(verifyJob) &&
@@ -60,7 +63,8 @@ export function summarizeQwenRuns(runs = []) {
     failed: count((row) => row.status === "failure"),
     no_task: count((row) => row.no_task),
     model_generated: count((row) => row.generated),
-    model_no_patch: count((row) => row.model_outcome === "success" && !row.generated && !row.no_task),
+    model_no_patch: count((row) => row.no_patch),
+    model_result_unconfirmed: count((row) => row.result_unconfirmed),
     qa_passed: count((row) => row.qa_passed),
     qa_failed: count((row) => row.qa_failed),
     qa_unconfirmed: count((row) => row.qa_unconfirmed),

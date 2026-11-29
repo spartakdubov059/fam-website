@@ -78,9 +78,23 @@ test("Qwen QA metrics distinguish a failed QA job from an unconfirmed QA job", (
 
   const pending = summarizeQwenRuns([run("in_progress")]);
   assert.equal(pending.model_generated, 1);
+  assert.equal(pending.model_result_unconfirmed, 1);
+  assert.equal(pending.model_no_patch, 0);
   assert.equal(pending.qa_passed, 0);
   assert.equal(pending.qa_failed, 0);
   assert.equal(pending.qa_unconfirmed, 1);
+
+  const noPatch = summarizeQwenRuns([run("skipped")]);
+  assert.equal(noPatch.model_no_patch, 1);
+  assert.equal(noPatch.model_result_unconfirmed, 0);
+  assert.equal(noPatch.model_generated, 0);
+
+  const missingQa = run("success");
+  missingQa.jobs.pop();
+  const missing = summarizeQwenRuns([missingQa]);
+  assert.equal(missing.model_no_patch, 0);
+  assert.equal(missing.model_result_unconfirmed, 1);
+  assert.equal(missing.model_generated, 0);
 
   const passed = summarizeQwenRuns([run("success")]);
   assert.equal(passed.qa_passed, 1);
