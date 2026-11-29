@@ -23,11 +23,26 @@ test("tracked migration filenames match the recorded production ledger snapshot"
   }
 });
 
-test("repository-only migration files are explicitly listed in the snapshot", () => {
+test("unapplied migrations newer than the live snapshot are allowed as pending PRs", () => {
   const appliedNames = new Set(ledger.applied.map(({ version, name }) => `${version}_${name}.sql`));
   const repositoryOnly = [...readdirSync(migrationDirectory)]
     .filter((name) => name.endsWith(".sql") && !appliedNames.has(name))
     .sort();
+  const latestAppliedVersion = ledger.applied.reduce(
+    (latest, migration) => migration.version > latest ? migration.version : latest,
+    "",
+  );
+  const historicalUnapplied = [];
+  const pending = [];
 
-  assert.deepEqual(repositoryOnly, [...ledger.repository_unapplied].sort());
+  for (const filename of repositoryOnly) {
+    const match = /^(\d{14})_[a-z0-9_]+\.sql$/.exec(filename);
+    assert.ok(match, `Migration filename must have a 14-digit version: ${filename}`);
+    if (match[1] > latestAppliedVersion) pending.push(filename);
+    else historicalUnapplied.push(filename);
+  }
+
+  assert.deepEqual(historicalUnapplied, [...ledger.repository_unapplied].sort());
+  const pendingVersions = pending.map((filename) => filename.slice(0, 14));
+  assert.equal(new Set(pendingVersions).size, pendingVersions.length, "Pending migrations must have unique versions");
 });
