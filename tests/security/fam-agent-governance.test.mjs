@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   REPORT_MARKER,
+  areCoderRunsComplete,
+  buildCoderRunsPath,
   findDisputes,
   inspectAgents,
   proposeRecruitment,
@@ -26,6 +28,80 @@ import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
 
+test("Qwen telemetry query is bounded to seven days and five free API pages", () => {
+  const url = new URL(buildCoderRunsPath(NOW, 2), "https://api.github.com");
+  assert.equal(url.pathname, "/actions/workflows/fam-codex-developer.yml/runs");
+  assert.equal(url.searchParams.get("branch"), "main");
+  assert.equal(url.searchParams.get("created"), ">=" + new Date(NOW - 7 * 86_400_000).toISOString());
+  assert.equal(url.searchParams.get("per_page"), "100");
+  assert.equal(url.searchParams.get("page"), "2");
+  assert.throws(() => buildCoderRunsPath(NOW, 6), /bounded coder telemetry/);
+});
+
+test("Qwen source completeness supports bounded recent windows and fails closed on missing pages or jobs", () => {
+  const listedRuns = Array.from({ length: 40 }, (_, index) => ({ id: index + 1 }));
+  const detailedRuns = Array.from({ length: 20 }, () => ({ jobs_complete: true }));
+  assert.equal(areCoderRunsComplete({
+    totalCount: 40, listedRuns, detailedRuns, pagesComplete: true,
+  }), true);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 140, listedRuns: listedRuns.slice(0, 20), detailedRuns, pagesComplete: true,
+  }), false);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 40, listedRuns, detailedRuns, pagesComplete: false,
+  }), false);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 40, listedRuns, detailedRuns: detailedRuns.map((run, index) =>
+      index === 3 ? { jobs_complete: false } : run), pagesComplete: true,
+  }), false);
+  assert.equal(areCoderRunsComplete({
+    totalCount: 2, listedRuns: [{ id: 1 }, { id: 1 }],
+    detailedRuns: [{ jobs_complete: true }, { jobs_complete: true }], pagesComplete: true,
+  }), false);
+});
+
+test("Qwen QA metrics distinguish a failed QA job from an unconfirmed QA job", () => {
+  const run = (qaConclusion) => ({
+    conclusion: "success",
+    jobs: [
+      { name: "Локальная модель готовит исправление", conclusion: "success",
+        started_at: earlier(0), completed_at: earlier(0),
+        steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] },
+      { name: "Независимая проверка без модели и секретов", conclusion: qaConclusion },
+    ],
+  });
+  const failed = summarizeQwenRuns([run("failure")]);
+  assert.equal(failed.model_generated, 1);
+  assert.equal(failed.qa_passed, 0);
+  assert.equal(failed.qa_failed, 1);
+  assert.equal(failed.qa_unconfirmed, 0);
+
+  const pending = summarizeQwenRuns([run("in_progress")]);
+  assert.equal(pending.model_generated, 1);
+  assert.equal(pending.model_result_unconfirmed, 1);
+  assert.equal(pending.model_no_patch, 0);
+  assert.equal(pending.qa_passed, 0);
+  assert.equal(pending.qa_failed, 0);
+  assert.equal(pending.qa_unconfirmed, 1);
+
+  const noPatch = summarizeQwenRuns([run("skipped")]);
+  assert.equal(noPatch.model_no_patch, 1);
+  assert.equal(noPatch.model_result_unconfirmed, 0);
+  assert.equal(noPatch.model_generated, 0);
+
+  const missingQa = run("success");
+  missingQa.jobs.pop();
+  const missing = summarizeQwenRuns([missingQa]);
+  assert.equal(missing.model_no_patch, 0);
+  assert.equal(missing.model_result_unconfirmed, 1);
+  assert.equal(missing.model_generated, 0);
+
+  const passed = summarizeQwenRuns([run("success")]);
+  assert.equal(passed.qa_passed, 1);
+  assert.equal(passed.qa_failed, 0);
+  assert.equal(passed.qa_unconfirmed, 0);
+});
+
 test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for incomplete evidence", () => {
   assert.deepEqual(classifyPullEvidence({ complete: true, disputes: [], pulls: [] }), {
     arbiter: { state: "checked_no_signal", evidence_count: 0, detail: "в полной выборке PR пересечений файлов не обнаружено" },
@@ -47,6 +123,8 @@ test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for
 test("daily Boss report is scheduled for 07:00 Moscow time", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
   assert.ok(workflow.indexOf("schedule:") < workflow.indexOf('cron: "0 4 * * *"'));
+  assert.match(workflow, /# 04:00 UTC = 07:00 Europe\/Moscow\./);
+  assert.match(workflow, /schedule:[\s\S]*?cron: "0 4 \* \* \*"/);
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
@@ -170,7 +248,7 @@ test("RECRUITER reports no signal only after complete source checks", () => {
   assert.equal(partial.state, "confirmed");
   assert.equal(partial.evidence_count, 1);
   assert.match(partial.detail, /остальные источники проверены не полностью/);
-  assert.equal(buildRecruiterStaffSignal({ proposals: [{},], sourcesComplete: true }).state, "no_data");
+  assert.equal(buildRecruiterStaffSignal({ proposals: [{}], sourcesComplete: true }).state, "no_data");
 });
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
@@ -189,6 +267,16 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(report.includes("отчёт неполный"));
   assert.ok(report.includes("одобрения владельца"));
   assert.ok(report.includes("#1 ↔ #2"));
+});
+
+test("queue agent_key aggregates are not presented as individual staff productivity", () => {
+  const report = makeReport({
+    agentMetrics: [{ agent: "technical", total: 5, completed: 4, failed: 1, active: 0 }],
+  });
+  assert.match(report, /Метрики очереди по группам задач/);
+  assert.match(report, /сгруппированы по `agent_key` очереди/);
+  assert.match(report, /не индивидуальная производительность девяти сотрудников/);
+  assert.match(report, /технические задачи \(`technical`\): всего 5, успешно 4, ошибка 1, активны 0/);
 });
 
 test("Boss brief keeps unknown sources explicit and does not report an unverified healthy state", () => {
@@ -224,11 +312,11 @@ test("Boss brief reports queue failures and separates Qwen analysis, QA and PR o
     ],
     moderationLink: "connected",
     moderationSummary: { total_bucket: "none" },
-    qwenMetrics: { runs: 4, model_no_patch: 2, model_generated: 2, model_result_unconfirmed: 0, qa_passed: 1, pr_created: 1 },
+    qwenMetrics: { runs: 4, model_no_patch: 2, model_generated: 2, model_result_unconfirmed: 0, qa_passed: 1, qa_failed: 1, qa_unconfirmed: 0, pr_created: 1 },
   });
   assert.match(brief, /Состояние: требует внимания/);
   assert.match(brief, /ошибки за сутки 1, просроченные аренды 1/);
-  assert.match(brief, /анализ без patch 2, patch 2, результат не подтверждён 0, QA пройдена 1, PR 1/);
+  assert.match(brief, /анализ без patch 2, patch 2, результат не подтверждён 0, QA пройдена 1, задача QA завершилась ошибкой 1, QA не подтверждена 0, PR 1/);
   assert.match(brief, /решения остаются на проверке человека/);
 });
 
@@ -246,7 +334,7 @@ test("Boss brief highlights unconfirmed Qwen results and treats a missing metric
   };
   const unconfirmed = renderBossBrief({
     ...validSources,
-    qwenMetrics: { runs: 3, model_no_patch: 0, model_generated: 0, model_result_unconfirmed: 2, qa_passed: 0, pr_created: 0 },
+    qwenMetrics: { runs: 3, model_no_patch: 0, model_generated: 0, model_result_unconfirmed: 2, qa_passed: 0, qa_failed: 0, qa_unconfirmed: 0, pr_created: 0 },
   });
   assert.match(unconfirmed, /Состояние: требует внимания/);
   assert.match(unconfirmed, /результат не подтверждён 2/);
@@ -258,6 +346,7 @@ test("Boss brief highlights unconfirmed Qwen results and treats a missing metric
   });
   assert.match(missingMetric, /данные неполные; готовность не подтверждена/);
   assert.match(missingMetric, /результат не подтверждён метрика отсутствует/);
+  assert.match(missingMetric, /задача QA завершилась ошибкой метрика отсутствует/);
 });
 
 test("Boss brief treats a detected legal-source change as pending human review", () => {

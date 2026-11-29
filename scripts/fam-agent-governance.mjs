@@ -3,12 +3,26 @@ import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
-import { areInspectorSourcesComplete, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
+import { runInspectorPipeline } from "./fam-agent-orchestration.mjs";
+import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
+const METRIC_GROUP_LABELS = Object.freeze({
+  orchestrator: "координация",
+  technical: "технические задачи",
+  database: "база данных",
+  moderation: "модерация",
+  safety: "безопасность",
+  quality: "качество",
+  growth: "развитие",
+});
 const DAY = 86_400_000;
 const MAX_PRS = 25;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
+const CODER_RUNS_PAGE_SIZE = 100;
+const CODER_RUNS_MAX_PAGES = 5;
+const CODER_RUNS_DETAIL_LIMIT = 20;
+const CODER_RUNS_LOOKBACK_MS = 7 * DAY;
 const CODER_JOB = "Локальная модель готовит исправление";
 
 export function summarizeQwenRuns(runs = []) {
@@ -28,7 +42,13 @@ export function summarizeQwenRuns(runs = []) {
       no_task: noTask,
       model_outcome: modelOutcome || "not_run",
       generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
+      no_patch: modelOutcome === "success" && verifyJob?.conclusion === "skipped",
+      result_unconfirmed: modelOutcome === "success" &&
+        (!verifyJob || !["success", "failure", "skipped"].includes(verifyJob.conclusion)),
       qa_passed: verifyJob?.conclusion === "success",
+      qa_failed: modelOutcome === "success" && verifyJob?.conclusion === "failure",
+      qa_unconfirmed: modelOutcome === "success" && Boolean(verifyJob) &&
+        !["success", "failure", "skipped"].includes(verifyJob.conclusion),
       pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
@@ -44,12 +64,42 @@ export function summarizeQwenRuns(runs = []) {
     failed: count((row) => row.status === "failure"),
     no_task: count((row) => row.no_task),
     model_generated: count((row) => row.generated),
-    model_no_patch: count((row) => row.model_outcome === "success" && !row.generated && !row.no_task),
+    model_no_patch: count((row) => row.no_patch),
+    model_result_unconfirmed: count((row) => row.result_unconfirmed),
     qa_passed: count((row) => row.qa_passed),
+    qa_failed: count((row) => row.qa_failed),
+    qa_unconfirmed: count((row) => row.qa_unconfirmed),
     pr_created: count((row) => row.pr_created),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
   });
+}
+
+export function buildCoderRunsPath(now = Date.now(), page = 1) {
+  if (!Number.isFinite(now) || !Number.isSafeInteger(page) || page < 1 || page > CODER_RUNS_MAX_PAGES) {
+    throw new Error("Invalid bounded coder telemetry query.");
+  }
+  const createdAfter = new Date(now - CODER_RUNS_LOOKBACK_MS).toISOString();
+  const query = new URLSearchParams({
+    branch: "main",
+    created: ">=" + createdAfter,
+    per_page: String(CODER_RUNS_PAGE_SIZE),
+    page: String(page),
+  });
+  return "/actions/workflows/" + CORE_WORKFLOW + "/runs?" + query.toString();
+}
+
+export function areCoderRunsComplete({
+  totalCount, listedRuns = [], detailedRuns = [], pagesComplete = false,
+} = {}) {
+  if (!Number.isSafeInteger(totalCount) || totalCount < 0 ||
+      !Array.isArray(listedRuns) || totalCount !== listedRuns.length ||
+      !Array.isArray(detailedRuns) || detailedRuns.length !== Math.min(listedRuns.length, CODER_RUNS_DETAIL_LIMIT) ||
+      pagesComplete !== true) return false;
+  const ids = listedRuns.map((run) => run?.id);
+  return ids.every((id) => Number.isSafeInteger(id) && id > 0) &&
+    new Set(ids).size === ids.length &&
+    detailedRuns.every((run) => run?.jobs_complete === true);
 }
 
 export function summarizeAgentQueue(rows = []) {
@@ -138,10 +188,14 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
   const moderationSuppressed = moderationAvailable && moderationSummary.total_bucket === "suppressed";
   const qwenUnconfirmed = Number.isSafeInteger(qwenMetrics?.model_result_unconfirmed) &&
     qwenMetrics.model_result_unconfirmed >= 0 ? qwenMetrics.model_result_unconfirmed : null;
+  const qaFailed = Number.isSafeInteger(qwenMetrics?.qa_failed) && qwenMetrics.qa_failed >= 0
+    ? qwenMetrics.qa_failed : null;
+  const qaUnconfirmed = Number.isSafeInteger(qwenMetrics?.qa_unconfirmed) && qwenMetrics.qa_unconfirmed >= 0
+    ? qwenMetrics.qa_unconfirmed : null;
   const sourcesUnknown = !queueAvailable || !legalAvailable || !moderationAvailable || !qwenMetrics ||
-    qwenUnconfirmed === null || moderationSuppressed;
+    qwenUnconfirmed === null || qaFailed === null || qaUnconfirmed === null || moderationSuppressed;
   const queueIssues = queueAvailable && (queueHealth.failed_last_24h > 0 || queueHealth.expired_leases > 0);
-  const status = highWarnings || highRiskDisputes || queueIssues || legalChangeDetected || qwenUnconfirmed > 0
+  const status = highWarnings || highRiskDisputes || queueIssues || legalChangeDetected || qwenUnconfirmed > 0 || qaFailed > 0
     ? "требует внимания"
     : limited || sourcesUnknown
       ? "данные неполные; готовность не подтверждена"
@@ -154,6 +208,8 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
   if (highWarnings) nextStep = "Разобрать подтверждённые предупреждения высокой важности.";
   else if (highRiskDisputes) nextStep = "Сверить PR, затрагивающие защищённые файлы.";
   else if (queueIssues) nextStep = "Разобрать сбои и просроченные аренды очереди.";
+  else if (qaFailed > 0) nextStep = "Разобрать ошибки задания независимой QA; причина может быть в проверке или её инфраструктуре.";
+  else if (qaUnconfirmed > 0) nextStep = "Дождаться или выяснить состояние независимой QA для подготовленных patch.";
   else if (qwenUnconfirmed > 0) nextStep = "Разобрать запуски Qwen, для которых этапы результата не подтверждены.";
   else if (limited) nextStep = "Повторить обзор после восстановления полной выборки.";
   else if (sourcesUnknown) nextStep = "Восстановить недоступные источники; их отсутствие не считать нулевой статистикой.";
@@ -167,7 +223,10 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
       ? "запусков " + qwenMetrics.runs + ", анализ без patch " + qwenMetrics.model_no_patch +
         ", patch " + qwenMetrics.model_generated + ", результат не подтверждён " +
         (qwenUnconfirmed === null ? "метрика отсутствует" : qwenUnconfirmed) +
-        ", QA пройдена " + qwenMetrics.qa_passed + ", PR " + qwenMetrics.pr_created
+        ", QA пройдена " + qwenMetrics.qa_passed +
+        ", задача QA завершилась ошибкой " + (qaFailed === null ? "метрика отсутствует" : qaFailed) +
+        ", QA не подтверждена " + (qaUnconfirmed === null ? "метрика отсутствует" : qaUnconfirmed) +
+        ", PR " + qwenMetrics.pr_created
       : "метрики не подтверждены") + ".",
     "- LEGAL: " + (legalChangeDetected ? "обнаружено изменение; требуется проверка человека" : legalAvailable ? "техническая сводка доступна; решения остаются на проверке человека" : "данные не подтверждены") +
       "; MODERATOR: " + (moderationSuppressed ? "агрегат подавлен порогом приватности" : moderationAvailable ? "агрегат доступен" : "данные не подтверждены") + ".",
@@ -418,9 +477,14 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Связь Supabase → GitHub недоступна или ответ отклонён; здоровье очереди не подтверждено.");
   }
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
-  lines.push("", "## Метрики работы агентов");
+  lines.push("", "## Метрики очереди по группам задач");
+  lines.push("Агрегаты ниже сгруппированы по `agent_key` очереди. Это статистика специализаций задач, не индивидуальная производительность девяти сотрудников; ролевые сигналы показаны отдельно.");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  for (const item of agentMetrics) {
+    const key = clean(item.agent, 50);
+    lines.push("- " + (METRIC_GROUP_LABELS[item.agent] || "группа заданий") + " (`" + key + "`): всего " +
+      item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  }
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
@@ -609,20 +673,45 @@ export async function main() {
     }
     return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
   }));
-  const workflows = await api("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
-  if (!Array.isArray(workflows.workflow_runs)) throw new Error("Не удалось получить запуски кодера.");
-  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, 20).map(async (run) => {
+  const coderRunsNow = Date.now();
+  const firstWorkflowPage = await api(buildCoderRunsPath(coderRunsNow, 1), token);
+  if (!Number.isSafeInteger(firstWorkflowPage?.total_count) || firstWorkflowPage.total_count < 0 ||
+      !Array.isArray(firstWorkflowPage.workflow_runs) || firstWorkflowPage.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+    throw new Error("Не удалось получить запуски кодера.");
+  }
+  const workflowPageCount = Math.max(1, Math.ceil(firstWorkflowPage.total_count / CODER_RUNS_PAGE_SIZE));
+  const workflowPagesToFetch = Math.min(workflowPageCount, CODER_RUNS_MAX_PAGES);
+  const workflowPageResults = await Promise.allSettled(Array.from(
+    { length: workflowPagesToFetch - 1 },
+    (_, index) => api(buildCoderRunsPath(coderRunsNow, index + 2), token)
+  ));
+  const workflows = {
+    total_count: firstWorkflowPage.total_count,
+    workflow_runs: [...firstWorkflowPage.workflow_runs],
+    pages_complete: workflowPageCount <= CODER_RUNS_MAX_PAGES,
+  };
+  for (const result of workflowPageResults) {
+    if (result.status !== "fulfilled" || !Array.isArray(result.value?.workflow_runs) ||
+        result.value.total_count !== workflows.total_count ||
+        result.value.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+      workflows.pages_complete = false;
+      continue;
+    }
+    workflows.workflow_runs.push(...result.value.workflow_runs);
+  }
+  workflows.pages_complete = workflows.pages_complete &&
+    workflows.workflow_runs.length === workflows.total_count &&
+    new Set(workflows.workflow_runs.map((run) => run?.id)).size === workflows.workflow_runs.length;
+  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, CODER_RUNS_DETAIL_LIMIT).map(async (run) => {
     try {
       const jobs = await api("/actions/runs/" + run.id + "/jobs?per_page=100", token);
-      return { ...run, jobs: jobs.jobs || [] };
+      return { ...run, jobs: Array.isArray(jobs.jobs) ? jobs.jobs : [], jobs_complete: Array.isArray(jobs.jobs) };
     } catch {
-      return { ...run, jobs: [] };
+      return { ...run, jobs: [], jobs_complete: false };
     }
   }));
   const disputes = findDisputes(pulls);
   const pullEvidenceComplete = prs.length <= selected.length && pulls.every((pr) => Array.isArray(pr.files));
-  const coderRunsComplete = Number.isSafeInteger(workflows.total_count) &&
-    workflows.total_count <= workflows.workflow_runs.length;
   const pullStaffSignals = classifyPullEvidence({ complete: pullEvidenceComplete, disputes, pulls });
   const warnings = inspectAgents({ pulls, coderRuns: workflows.workflow_runs });
   const deploymentAuditResults = await Promise.allSettled([
@@ -724,6 +813,9 @@ export async function main() {
   if (syntheticSignal === "synthetic_ci_workflow_failure" || syntheticSignal === "synthetic_qwen_runtime_smoke") {
     selectedSignal = {
       signal_code: "synthetic_ci_workflow_failure",
+      source: "synthetic_test",
+      confirmed: true,
+      source_verified: true,
       occurrences: 1,
       event_id: (syntheticSignal === "synthetic_qwen_runtime_smoke" ? "runtime_smoke:" : "synthetic:") + (process.env.GITHUB_RUN_ID || "missing"),
     };
@@ -738,20 +830,31 @@ export async function main() {
     }
   }
   if (selectedSignal && bridgeUrl && bridgeToken) {
-    const result = await enqueueInspectorTask({
-      url: bridgeUrl, token: bridgeToken,
-      signalCode: selectedSignal.signal_code,
-      eventId: selectedSignal.event_id,
-      occurrences: selectedSignal.occurrences,
-    });
-    inspectorOutcome += "; результат очереди: " + result.reason +
-      (result.task_created ? "; задание создано" : "; новое задание не создано");
-    if (result.task_created) {
-      await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+    const pipeline = await runInspectorPipeline({
+      signal: selectedSignal,
+      scope: "FAM_CURRENT",
+      enqueue: (signal) => enqueueInspectorTask({
+        url: bridgeUrl,
+        token: bridgeToken,
+        signalCode: signal.signal_code,
+        eventId: signal.event_id,
+        occurrences: signal.occurrences,
+      }),
+      dispatch: () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
         method: "POST",
         body: JSON.stringify({ ref: "main" }),
-      });
-      inspectorOutcome += "; Qwen workflow запущен";
+      }),
+    });
+    if (pipeline.status === "inspector_denied") {
+      inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + pipeline.reason;
+    } else if (pipeline.status === "queue_response_unverified") {
+      inspectorOutcome += "; ответ очереди не подтверждён; Qwen не запущен";
+    } else if (pipeline.status === "queue_not_created") {
+      inspectorOutcome += "; новое задание не создано (дубликат или отказ очереди)";
+    } else if (pipeline.status === "dispatch_denied") {
+      inspectorOutcome += "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди";
+    } else if (pipeline.status === "dispatched") {
+      inspectorOutcome += "; очередь подтвердила задание; Босс запустил Qwen";
     }
   }
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
@@ -760,27 +863,23 @@ export async function main() {
     pulls, disputes,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
+  const coderRunsComplete = areCoderRunsComplete({
+    totalCount: workflows.total_count,
+    listedRuns: workflows.workflow_runs,
+    detailedRuns: runDetails,
+    pagesComplete: workflows.pages_complete,
+  });
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,
     deploymentAuditAvailable,
     queueLink,
     coderRunsComplete,
   });
+  const coderStaffSignals = buildCoderStaffSignals(qwenMetrics, coderRunsComplete);
   const staffSignals = {
     arbiter: pullStaffSignals.arbiter,
     inspector: buildInspectorStaffSignal({ warnings, sourcesComplete: inspectorSourcesComplete }),
-    qwen: {
-      state: qwenMetrics.runs ? "confirmed" : "checked_no_signal",
-      evidence_count: qwenMetrics.runs,
-      detail: qwenMetrics.runs
-        ? "запуски: " + qwenMetrics.runs + ", patch сгенерирован: " + qwenMetrics.model_generated + ", без patch: " + qwenMetrics.model_no_patch
-        : "в выборке запусков нет",
-    },
-    qa: {
-      state: qwenMetrics.qa_passed ? "confirmed" : qwenMetrics.runs ? "checked_no_signal" : "no_data",
-      evidence_count: qwenMetrics.qa_passed,
-      detail: qwenMetrics.qa_passed ? "независимые проверки patch завершились успешно" : "успешных независимых проверок patch в выборке нет",
-    },
+    ...coderStaffSignals,
     integrator: pullStaffSignals.integrator,
     recruiter: buildRecruiterStaffSignal({
       proposals,

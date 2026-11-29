@@ -12,15 +12,17 @@ export const INSPECTOR_SIGNAL_CODES = Object.freeze([
 
 export function mapInspectorWarning(warning) {
   const mapping = {
-    postmerge_workflow_failure: "ci_workflow_failure",
-    supabase_queue_failures: "worker_queue_failure",
-    supabase_expired_leases: "worker_expired_lease",
-    repeated_failures: "qwen_repeated_failure",
-    stuck_runs: "qwen_stuck_run",
+    postmerge_workflow_failure: { signal_code: "ci_workflow_failure", source: "github_actions" },
+    supabase_queue_failures: { signal_code: "worker_queue_failure", source: "worker_queue" },
+    supabase_expired_leases: { signal_code: "worker_expired_lease", source: "worker_queue" },
+    repeated_failures: { signal_code: "qwen_repeated_failure", source: "github_actions" },
+    stuck_runs: { signal_code: "qwen_stuck_run", source: "github_actions" },
   };
   if (!warning || warning.severity !== "high" || !Object.hasOwn(mapping, warning.code)) return null;
   return Object.freeze({
-    signal_code: mapping[warning.code],
+    ...mapping[warning.code],
+    confirmed: true,
+    source_verified: true,
     occurrences: Number.isSafeInteger(warning.count) ? Math.max(1, Math.min(warning.count, 1000)) : 1,
   });
 }
@@ -32,7 +34,11 @@ export function validateInspectorEnqueueResponse(body) {
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id)))) {
     throw new Error("Invalid INSPECTOR enqueue response");
   }
-  return Object.freeze({ task_created: body.task_created, reason: body.reason });
+  return Object.freeze({
+    task_created: body.task_created,
+    ...(body.task_created ? { task_id: body.task_id } : {}),
+    reason: body.reason,
+  });
 }
 
 export async function enqueueInspectorTask({ url, token, signalCode, eventId, occurrences, fetchImpl = fetch }) {

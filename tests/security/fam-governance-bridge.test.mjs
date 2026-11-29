@@ -260,8 +260,10 @@ test("moderator recommendations are fixed QA-only guidance from thresholded cate
 
 test("INSPECTOR maps only high-confidence technical warnings to a fixed task allowlist", () => {
   assert.deepEqual(mapInspectorWarning({ code: "postmerge_workflow_failure", severity: "high", count: 2 }), {
-    signal_code: "ci_workflow_failure", occurrences: 2,
+    signal_code: "ci_workflow_failure", source: "github_actions",
+    confirmed: true, source_verified: true, occurrences: 2,
   });
+  assert.equal(mapInspectorWarning({ code: "supabase_expired_leases", severity: "high", count: 1 }).source, "worker_queue");
   assert.deepEqual(mapInspectorWarning({ code: "supabase_expired_leases", severity: "high", count: 0 }).occurrences, 1);
   for (const warning of [
     { code: "stale_prs", severity: "medium", count: 5 },
@@ -281,7 +283,7 @@ test("INSPECTOR enqueue sends only a fixed code, synthetic event key, and bounde
       return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
     },
   });
-  assert.deepEqual(result, { task_created: true, reason: "queued" });
+  assert.deepEqual(result, { task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" });
   assert.deepEqual(JSON.parse(request.body), {
     action: "inspector_enqueue", signal_code: "synthetic_ci_workflow_failure", event_id: "synthetic:12345", occurrences: 1,
   });
@@ -307,9 +309,10 @@ test("server queue uses dedup, seven-day cooldown, two attempts and no raw logs"
   assert.match(workflow, /synthetic_signal/);
   assert.match(workflow, /actions: write/);
   assert.match(governanceScript, /GITHUB_EVENT_NAME === "workflow_dispatch"/);
-  assert.match(governanceScript, /enqueueInspectorTask\(/);
-  assert.match(governanceScript, /if \(result\.task_created\)[\s\S]*?actions\/workflows\/fam-codex-developer\.yml\/dispatches/);
-  assert.doesNotMatch(governanceScript, /if \(result\.task_created\)[\s\S]*?gh pr merge/);
+  assert.match(governanceScript, /runInspectorPipeline\(/);
+  assert.match(governanceScript, /enqueue: \(signal\) => enqueueInspectorTask/);
+  assert.match(governanceScript, /dispatch: \(\) => api\("\/actions\/workflows\/fam-codex-developer\.yml\/dispatches"/);
+  assert.doesNotMatch(governanceScript, /gh pr merge/);
 });
 
 test("INSPECTOR differentiates healthy, failed and stalled aggregate queue", () => {
