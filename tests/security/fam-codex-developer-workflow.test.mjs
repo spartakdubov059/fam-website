@@ -301,9 +301,15 @@ test("untrusted QA never receives bridge credentials, including after failed che
   assert.match(final, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_created/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_ci_failed/);
-  assert.match(final, /FAM_PR_NUMBER.*=~.*\[1-9\]/);
+  assert.ok(final.includes('[[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]'));
   assert.doesNotMatch(final, /PR_CI_FAILED.*qa_failed/);
-  assert.match(pr, /FAM_CODER_TASK_ID/);
+  assert.equal((final.match(/export FAM_RESULT_STAGE=pr_created/g) || []).length, 1);
+  assert.equal((final.match(/export FAM_RESULT_STAGE=pr_ci_failed/g) || []).length, 1);
+  const successBranch = final.indexOf('if [[ "$PR_RESULT" == "success" ]]');
+  const ciFailureBranch = final.indexOf('elif [[ "$PR_CI_FAILED" == "true" ]]', successBranch);
+  assert.ok(successBranch >= 0 && ciFailureBranch > successBranch);
+  assert.ok(final.slice(successBranch, ciFailureBranch).includes('export FAM_RESULT_STAGE=pr_created'));
+  assert.ok(final.slice(ciFailureBranch).includes('export FAM_RESULT_STAGE=pr_ci_failed'));
   assert.doesNotMatch(record + final, /download-artifact|git apply|node --test/);
   assert.equal((workflow.match(/export FAM_RESULT_STAGE=qa_passed/g) || []).length, 1);
 });
