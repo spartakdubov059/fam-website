@@ -22,6 +22,7 @@ import {
   renderBossBrief,
   classifyPullEvidence,
   buildRecruiterStaffSignal,
+  main,
 } from "../../scripts/fam-agent-governance.mjs";
 import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 import {
@@ -135,6 +136,59 @@ test("daily Boss report is scheduled for 07:00 Moscow time", () => {
   assert.ok(workflow.indexOf("schedule:") < workflow.indexOf('cron: "0 4 * * *"'));
   assert.match(workflow, /# 04:00 UTC = 07:00 Europe\/Moscow\./);
   assert.match(workflow, /schedule:[\s\S]*?cron: "0 4 \* \* \*"/);
+});
+
+test("scheduled report main path includes all nine staff roles and only uses intercepted GitHub calls", async () => {
+  const envKeys = [
+    "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "FAM_AGENT_BRIDGE_URL",
+    "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_INTEGRATOR_TOKEN", "FAM_INSPECTOR_SYNTHETIC_SIGNAL",
+  ];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  let createdIssue;
+  process.env.GH_TOKEN = "synthetic-test-token";
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  process.env.GITHUB_EVENT_NAME = "schedule";
+  for (const key of envKeys.slice(3)) delete process.env[key];
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://api.github.com");
+    requests.push({ path: url.pathname + url.search, method: options.method || "GET" });
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/actions/workflows/fam-codex-developer.yml/runs")) {
+      return Response.json({ total_count: 0, workflow_runs: [] });
+    }
+    if (url.pathname.endsWith("/actions/workflows/fam-domain-sync.yml/runs") ||
+        url.pathname.endsWith("/actions/workflows/fam-netlify-production.yml/runs")) {
+      return Response.json({ workflow_runs: [] });
+    }
+    if (url.pathname.endsWith("/issues") && (options.method || "GET") === "GET") return Response.json([]);
+    if (url.pathname.endsWith("/issues") && options.method === "POST") {
+      createdIssue = JSON.parse(options.body);
+      return Response.json({ number: 987654 });
+    }
+    throw new Error("Unexpected intercepted request: " + url.pathname);
+  };
+  try {
+    await main();
+  } finally {
+    globalThis.fetch = previousFetch;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  assert.equal(requests.filter((request) => request.method === "POST").length, 1);
+  assert.ok(createdIssue?.body?.includes(REPORT_MARKER));
+  for (const role of [
+    "Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)",
+    "Надзиратель (MODERATOR)", "Советник по развитию",
+  ]) assert.ok(createdIssue.body.includes(role), "missing role in report: " + role);
+  assert.match(createdIssue.body, /FAM_CURRENT:[^\n]*не оценено/);
+  assert.match(createdIssue.body, /FAM_RU:[^\n]*не оценено/);
+  assert.doesNotMatch(createdIssue.body, /synthetic-test-token|student@example\.com/);
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
