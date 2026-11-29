@@ -292,8 +292,10 @@ test("untrusted QA never receives bridge credentials, including after failed che
   assert.match(pr, /needs\.record_qa\.result == 'success'/);
   assert.match(final, /needs\.record_qa\.result == 'success'/);
   assert.match(final, /ref: \$\{\{ github\.sha \}\}/);
-  assert.match(final, /export FAM_RESULT_STAGE=pr_created/);
-  assert.match(final, /export FAM_RESULT_STAGE=qa_failed/);
+  assert.match(final, /\\[\\[ "\\$FAM_PR_NUMBER" =~ \\^\\[1-9\\]\\[0-9\\]\\{0,7\\}\\$ \\]\\]/);
+  assert.equal((final.match(/export FAM_RESULT_STAGE=pr_created/g) || []).length, 2);
+  assert.doesNotMatch(final, /export FAM_RESULT_STAGE=qa_failed/);
+  assert.match(final, /if \\[\\[ "\\$PR_RESULT" == "success" \\]\\][\\s\\S]*?export FAM_RESULT_STAGE=pr_created[\\s\\S]*?elif \\[\\[ "\\$PR_CI_FAILED" == "true" \\]\\][\\s\\S]*?export FAM_RESULT_STAGE=pr_created/);
   assert.doesNotMatch(record + final, /download-artifact|git apply|node --test/);
   assert.equal((workflow.match(/FAM_RESULT_STAGE: qa_passed/g) || []).length, 1);
 });
