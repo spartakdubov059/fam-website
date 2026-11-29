@@ -260,8 +260,10 @@ test("moderator recommendations are fixed QA-only guidance from thresholded cate
 
 test("INSPECTOR maps only high-confidence technical warnings to a fixed task allowlist", () => {
   assert.deepEqual(mapInspectorWarning({ code: "postmerge_workflow_failure", severity: "high", count: 2 }), {
-    signal_code: "ci_workflow_failure", occurrences: 2,
+    signal_code: "ci_workflow_failure", source: "github_actions",
+    confirmed: true, source_verified: true, occurrences: 2,
   });
+  assert.equal(mapInspectorWarning({ code: "supabase_expired_leases", severity: "high", count: 1 }).source, "worker_queue");
   assert.deepEqual(mapInspectorWarning({ code: "supabase_expired_leases", severity: "high", count: 0 }).occurrences, 1);
   for (const warning of [
     { code: "stale_prs", severity: "medium", count: 5 },
