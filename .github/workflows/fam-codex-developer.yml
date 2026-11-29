@@ -660,11 +660,11 @@ jobs:
           PR_CI_FAILED: ${{ needs.prepare_review.outputs.ci_failed }}
         run: |
           set -euo pipefail
+          # The PR exists in both cases; its later branch CI result is a separate signal.
+          [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
           if [[ "$PR_RESULT" == "success" ]]; then
-            [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
             export FAM_RESULT_STAGE=pr_created
           elif [[ "$PR_CI_FAILED" == "true" ]]; then
-            [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
             export FAM_RESULT_STAGE=pr_ci_failed
           else
             exit 1
