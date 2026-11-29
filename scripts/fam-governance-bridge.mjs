@@ -34,7 +34,11 @@ export function validateInspectorEnqueueResponse(body) {
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id)))) {
     throw new Error("Invalid INSPECTOR enqueue response");
   }
-  return Object.freeze({ task_created: body.task_created, reason: body.reason });
+  return Object.freeze({
+    task_created: body.task_created,
+    ...(body.task_created ? { task_id: body.task_id } : {}),
+    reason: body.reason,
+  });
 }
 
 export async function enqueueInspectorTask({ url, token, signalCode, eventId, occurrences, fetchImpl = fetch }) {

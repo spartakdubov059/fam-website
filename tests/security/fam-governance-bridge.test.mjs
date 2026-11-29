@@ -281,7 +281,7 @@ test("INSPECTOR enqueue sends only a fixed code, synthetic event key, and bounde
       return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
     },
   });
-  assert.deepEqual(result, { task_created: true, reason: "queued" });
+  assert.deepEqual(result, { task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" });
   assert.deepEqual(JSON.parse(request.body), {
     action: "inspector_enqueue", signal_code: "synthetic_ci_workflow_failure", event_id: "synthetic:12345", occurrences: 1,
   });
