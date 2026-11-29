@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
-import { authorizeBossQwenDispatch, authorizeInspectorEnqueue } from "./fam-agent-authority.mjs";
+import { runInspectorPipeline } from "./fam-agent-orchestration.mjs";
 import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
@@ -830,30 +830,31 @@ export async function main() {
     }
   }
   if (selectedSignal && bridgeUrl && bridgeToken) {
-    const inspectorGate = authorizeInspectorEnqueue(selectedSignal, "FAM_CURRENT");
-    if (!inspectorGate.allowed) {
-      inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + inspectorGate.reason;
-    } else {
-    const result = await enqueueInspectorTask({
-      url: bridgeUrl, token: bridgeToken,
-      signalCode: selectedSignal.signal_code,
-      eventId: selectedSignal.event_id,
-      occurrences: selectedSignal.occurrences,
+    const pipeline = await runInspectorPipeline({
+      signal: selectedSignal,
+      scope: "FAM_CURRENT",
+      enqueue: (signal) => enqueueInspectorTask({
+        url: bridgeUrl,
+        token: bridgeToken,
+        signalCode: signal.signal_code,
+        eventId: signal.event_id,
+        occurrences: signal.occurrences,
+      }),
+      dispatch: () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+        method: "POST",
+        body: JSON.stringify({ ref: "main" }),
+      }),
     });
-    inspectorOutcome += "; результат очереди: " + result.reason +
-      (result.task_created ? "; задание создано" : "; новое задание не создано");
-    if (result.task_created) {
-      const bossGate = authorizeBossQwenDispatch(result, selectedSignal.signal_code, "FAM_CURRENT");
-      if (!bossGate.allowed) {
-        inspectorOutcome += "; запуск Qwen остановлен проверкой полномочий Босса: " + bossGate.reason;
-      } else {
-        await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
-          method: "POST",
-          body: JSON.stringify({ ref: "main" }),
-        });
-        inspectorOutcome += "; Босс подтвердил запуск Qwen для задания из очереди";
-      }
-    }
+    if (pipeline.status === "inspector_denied") {
+      inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + pipeline.reason;
+    } else if (pipeline.status === "queue_response_unverified") {
+      inspectorOutcome += "; ответ очереди не подтверждён; Qwen не запущен";
+    } else if (pipeline.status === "queue_not_created") {
+      inspectorOutcome += "; новое задание не создано (дубликат или отказ очереди)";
+    } else if (pipeline.status === "dispatch_denied") {
+      inspectorOutcome += "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди";
+    } else if (pipeline.status === "dispatched") {
+      inspectorOutcome += "; очередь подтвердила задание; Босс запустил Qwen";
     }
   }
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });

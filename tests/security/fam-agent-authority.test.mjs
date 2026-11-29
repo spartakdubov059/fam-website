@@ -90,16 +90,12 @@ test("each declared capability is role-specific and inspectable while runtime ga
 });
 
 
-test("runtime control tower gates both the queue write and the Qwen workflow dispatch", () => {
+test("runtime control tower uses the tested bounded orchestration pipeline", () => {
   const source = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
-  const enqueueGate = source.indexOf('authorizeInspectorEnqueue(selectedSignal, "FAM_CURRENT")');
-  const enqueueWrite = source.indexOf("enqueueInspectorTask({", enqueueGate);
-  assert.ok(enqueueGate >= 0 && enqueueWrite > enqueueGate, "INSPECTOR must pass authority before enqueue");
-
-  const bossGate = source.indexOf('authorizeBossQwenDispatch(result, selectedSignal.signal_code, "FAM_CURRENT")');
-  const dispatch = source.indexOf('"/actions/workflows/fam-codex-developer.yml/dispatches"', bossGate);
-  const denial = source.indexOf("if (!bossGate.allowed)", bossGate);
-  assert.ok(bossGate >= 0 && denial > bossGate && dispatch > denial, "Boss must gate Qwen dispatch after queue creation");
+  assert.match(source, /import \{ runInspectorPipeline \} from "\.\/fam-agent-orchestration\.mjs"/);
+  assert.match(source, /runInspectorPipeline\(\{/);
+  assert.match(source, /enqueue: \(signal\) => enqueueInspectorTask/);
+  assert.match(source, /dispatch: \(\) => api\("\/actions\/workflows\/fam-codex-developer\.yml\/dispatches"/);
 });
 
 test("no staff role can self-approve, merge, deploy, widen access, or read private student data", () => {
