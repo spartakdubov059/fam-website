@@ -191,6 +191,55 @@ test("scheduled report main path includes all nine staff roles and only uses int
   assert.doesNotMatch(createdIssue.body, /synthetic-test-token|student@example\.com/);
 });
 
+test("scheduled report updates its existing open issue instead of creating a duplicate", async () => {
+  const envKeys = [
+    "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "FAM_AGENT_BRIDGE_URL",
+    "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_INTEGRATOR_TOKEN", "FAM_INSPECTOR_SYNTHETIC_SIGNAL",
+  ];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  let updatedIssue;
+  process.env.GH_TOKEN = "synthetic-test-token";
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  process.env.GITHUB_EVENT_NAME = "schedule";
+  for (const key of envKeys.slice(3)) delete process.env[key];
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://api.github.com");
+    requests.push({ path: url.pathname + url.search, method: options.method || "GET" });
+    if (url.pathname.endsWith("/pulls")) return Response.json([]);
+    if (url.pathname.endsWith("/actions/workflows/fam-codex-developer.yml/runs")) {
+      return Response.json({ total_count: 0, workflow_runs: [] });
+    }
+    if (url.pathname.endsWith("/actions/workflows/fam-domain-sync.yml/runs") ||
+        url.pathname.endsWith("/actions/workflows/fam-netlify-production.yml/runs")) {
+      return Response.json({ workflow_runs: [] });
+    }
+    if (url.pathname.endsWith("/issues") && (options.method || "GET") === "GET") {
+      return Response.json([{ number: 123, body: "existing report " + REPORT_MARKER }]);
+    }
+    if (url.pathname.endsWith("/issues/123") && options.method === "PATCH") {
+      updatedIssue = JSON.parse(options.body);
+      return Response.json({ number: 123 });
+    }
+    throw new Error("Unexpected intercepted request: " + url.pathname);
+  };
+  try {
+    await main();
+  } finally {
+    globalThis.fetch = previousFetch;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  assert.equal(requests.filter((request) => request.method === "POST").length, 0);
+  assert.equal(requests.filter((request) => request.method === "PATCH").length, 1);
+  assert.ok(updatedIssue?.body?.includes(REPORT_MARKER));
+  assert.doesNotMatch(updatedIssue.body, /synthetic-test-token|student@example\.com/);
+});
+
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
   const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);
