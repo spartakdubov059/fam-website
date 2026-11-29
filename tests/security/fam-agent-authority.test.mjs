@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorizeStaffAction, STAFF_AUTHORITY_CONTRACT } from "../../scripts/fam-agent-authority.mjs";
+import { authorizeBossQwenDispatch, authorizeInspectorEnqueue, authorizeStaffAction, STAFF_AUTHORITY_CONTRACT } from "../../scripts/fam-agent-authority.mjs";
+import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 
 const base = {
   role: "arbiter",
@@ -24,8 +25,10 @@ const base = {
 test("authority contract names all nine roles and labels policy as non-executing", () => {
   assert.equal(Object.keys(STAFF_AUTHORITY_CONTRACT).length, 9);
   assert.ok(Object.values(STAFF_AUTHORITY_CONTRACT).every((row) =>
-    row.enforcement_status === "policy_contract_not_runtime_execution" &&
     row.denied_actions.includes("merge_pr") && row.denied_actions.includes("read_student_data")));
+  assert.match(STAFF_AUTHORITY_CONTRACT.inspector.enforcement_status, /runtime_gate_for_allowlisted_enqueue/);
+  assert.match(STAFF_AUTHORITY_CONTRACT.arbiter.enforcement_status, /runtime_gate_for_queued_qwen_dispatch/);
+  assert.match(STAFF_AUTHORITY_CONTRACT.legal.enforcement_status, /advisory_capability_contract/);
 });
 
 test("Boss retry eligibility requires a confirmed, allowlisted, expired and deduplicated task", () => {
@@ -45,13 +48,44 @@ test("Boss retry eligibility requires a confirmed, allowlisted, expired and dedu
   ]) assert.equal(authorizeStaffAction({ ...base, ...change }).allowed, false);
 });
 
-test("each declared capability is role-specific and inspectable but policy remains non-executing", () => {
+test("INSPECTOR enqueue requires a verified allowlisted signal and FAM_CURRENT scope", () => {
+  const mapped = mapInspectorWarning({ severity: "high", code: "supabase_queue_failures", count: 3 });
+  assert.deepEqual(mapped, {
+    signal_code: "worker_queue_failure", source: "worker_queue",
+    confirmed: true, source_verified: true, occurrences: 3,
+  });
+  const signal = { ...mapped, event_id: "github:45186664053:worker_queue_failure" };
+  assert.equal(authorizeInspectorEnqueue(signal).allowed, true);
+  for (const change of [
+    { source: "github_actions" },
+    { signal_code: "arbitrary_sql" },
+    { confirmed: false },
+    { source_verified: false },
+    { occurrences: 1001 },
+    { event_id: "missing" },
+  ]) assert.equal(authorizeInspectorEnqueue({ ...signal, ...change }).allowed, false);
+  assert.equal(authorizeInspectorEnqueue(signal, "FAM_RU").allowed, false);
+  assert.equal(mapInspectorWarning({ severity: "medium", code: "supabase_queue_failures", count: 4 }), null);
+});
+
+test("Boss dispatch requires a validated queue-created task and stays within FAM_CURRENT", () => {
+  const queued = { task_created: true, task_id: "123e4567-e89b-42d3-a456-426614174000" };
+  assert.equal(authorizeBossQwenDispatch(queued, "worker_queue_failure").allowed, true);
+  assert.equal(authorizeBossQwenDispatch({ ...queued, task_created: false }, "worker_queue_failure").allowed, false);
+  assert.equal(authorizeBossQwenDispatch({ ...queued, task_id: "not-a-uuid" }, "worker_queue_failure").allowed, false);
+  assert.equal(authorizeBossQwenDispatch(queued, "arbitrary_sql").allowed, false);
+  assert.equal(authorizeBossQwenDispatch(queued, "worker_queue_failure", "FAM_RU").allowed, false);
+});
+
+test("each declared capability is role-specific and inspectable while runtime gates are explicit", () => {
   for (const [role, authority] of Object.entries(STAFF_AUTHORITY_CONTRACT)) {
-    for (const action of authority.allowed_actions.filter((item) => item !== "propose_reassign")) {
+    for (const action of authority.allowed_actions.filter((item) =>
+      !["propose_reassign", "enqueue_allowlisted_signal", "dispatch_queued_qwen_task"].includes(item))) {
       assert.equal(authorizeStaffAction({ role, action, scope: "FAM_CURRENT" }).allowed, true, `${role}:${action}`);
     }
   }
-  assert.equal(STAFF_AUTHORITY_CONTRACT.arbiter.enforcement_status, "policy_contract_not_runtime_execution");
+  assert.equal(authorizeStaffAction({ role: "inspector", action: "enqueue_allowlisted_signal", scope: "FAM_CURRENT" }).allowed, false);
+  assert.equal(authorizeStaffAction({ role: "arbiter", action: "dispatch_queued_qwen_task", scope: "FAM_CURRENT" }).allowed, false);
 });
 
 test("no staff role can self-approve, merge, deploy, widen access, or read private student data", () => {

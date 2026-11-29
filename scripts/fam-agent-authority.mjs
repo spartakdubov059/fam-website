@@ -113,3 +113,14 @@ export function authorizeStaffAction({ role, action, scope, evidence, now = Date
     effect: "eligibility_only_no_queue_write",
   });
 }
+
+export function authorizeInspectorEnqueue(evidence, scope = "FAM_CURRENT") {
+  return authorizeStaffAction({ role: "inspector", action: "enqueue_allowlisted_signal", scope, evidence });
+}
+
+export function authorizeBossQwenDispatch(enqueueResponse, signalCode, scope = "FAM_CURRENT") {
+  const evidence = enqueueResponse && typeof enqueueResponse === "object"
+    ? { task_created: enqueueResponse.task_created, task_id: enqueueResponse.task_id, signal_code: signalCode }
+    : null;
+  return authorizeStaffAction({ role: "arbiter", action: "dispatch_queued_qwen_task", scope, evidence });
+}
