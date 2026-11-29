@@ -22,6 +22,24 @@ test("snapshot rejects invented statuses, unsafe counters and untrusted formatti
   assert.doesNotMatch(report, /approved/);
 });
 
+test("snapshot rejects states whose evidence count is missing or contradictory", () => {
+  const rows = buildStaffSnapshot({
+    arbiter: { state: "confirmed", evidence_count: 0, detail: "no events" },
+    qwen: { state: "confirmed", evidence_count: 1, detail: "one run" },
+    inspector: { state: "checked_no_signal", evidence_count: 2, detail: "no errors" },
+    legal: { state: "no_data", evidence_count: 4, detail: "review passed" },
+    integrator: { state: "confirmed", evidence_count: 10_000_001, detail: "too many" },
+  });
+  for (const key of ["arbiter", "inspector", "legal", "integrator"]) {
+    const row = rows.find((item) => item.key === key);
+    assert.equal(row.state, "no_data");
+    assert.equal(row.evidence_count, 0);
+    assert.match(row.detail, /счётчиком событий/);
+  }
+  assert.equal(rows.find((row) => row.key === "qwen").state, "confirmed");
+  assert.doesNotMatch(JSON.stringify(rows), /no events|no errors|review passed|too many/);
+});
+
 test("existing governance report includes the nine-role snapshot without inventing missing outcomes", () => {
   const report = makeReport({ now: Date.parse("2026-11-27T04:00:00Z") });
   for (const role of ["Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)", "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {

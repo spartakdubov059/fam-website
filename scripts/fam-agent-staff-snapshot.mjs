@@ -24,11 +24,18 @@ function safeText(value, limit = 240) {
 export function buildStaffSnapshot(signals = {}) {
   return STAFF.map(([key, name]) => {
     const raw = signals[key];
-    const state = raw && VALID_STATES.has(raw.state) ? raw.state : "no_data";
-    const evidenceCount = Number.isSafeInteger(raw?.evidence_count) && raw.evidence_count >= 0
-      ? Math.min(raw.evidence_count, 10_000_000)
-      : 0;
-    const detail = safeText(raw?.detail);
+    const declaredState = raw && VALID_STATES.has(raw.state) ? raw.state : "no_data";
+    const validCount = Number.isSafeInteger(raw?.evidence_count) && raw.evidence_count >= 0 && raw.evidence_count <= 10_000_000;
+    const candidateCount = validCount ? raw.evidence_count : 0;
+    const missingCountAllowed = declaredState === "no_data" && raw?.evidence_count === undefined;
+    const countMatchesState = missingCountAllowed || (validCount && (
+      declaredState === "confirmed" ? candidateCount > 0 : candidateCount === 0
+    ));
+    const state = countMatchesState ? declaredState : "no_data";
+    const evidenceCount = state === "no_data" ? 0 : candidateCount;
+    const detail = !countMatchesState && raw?.evidence_count !== undefined
+      ? "Данные не засчитаны: состояние не подтверждено счётчиком событий."
+      : safeText(raw?.detail);
     return Object.freeze({
       key,
       name,
