@@ -654,7 +654,8 @@ export async function main() {
     }
     return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
   }));
-  const firstWorkflowPage = await api(buildCoderRunsPath(Date.now(), 1), token);
+  const coderRunsNow = Date.now();
+  const firstWorkflowPage = await api(buildCoderRunsPath(coderRunsNow, 1), token);
   if (!Number.isSafeInteger(firstWorkflowPage?.total_count) || firstWorkflowPage.total_count < 0 ||
       !Array.isArray(firstWorkflowPage.workflow_runs) || firstWorkflowPage.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
     throw new Error("Не удалось получить запуски кодера.");
@@ -663,7 +664,7 @@ export async function main() {
   const workflowPagesToFetch = Math.min(workflowPageCount, CODER_RUNS_MAX_PAGES);
   const workflowPageResults = await Promise.allSettled(Array.from(
     { length: workflowPagesToFetch - 1 },
-    (_, index) => api(buildCoderRunsPath(Date.now(), index + 2), token)
+    (_, index) => api(buildCoderRunsPath(coderRunsNow, index + 2), token)
   ));
   const workflows = {
     total_count: firstWorkflowPage.total_count,
