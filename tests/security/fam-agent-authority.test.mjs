@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { authorizeBossQwenDispatch, authorizeInspectorEnqueue, authorizeStaffAction, STAFF_AUTHORITY_CONTRACT } from "../../scripts/fam-agent-authority.mjs";
 import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
@@ -86,6 +87,19 @@ test("each declared capability is role-specific and inspectable while runtime ga
   }
   assert.equal(authorizeStaffAction({ role: "inspector", action: "enqueue_allowlisted_signal", scope: "FAM_CURRENT" }).allowed, false);
   assert.equal(authorizeStaffAction({ role: "arbiter", action: "dispatch_queued_qwen_task", scope: "FAM_CURRENT" }).allowed, false);
+});
+
+
+test("runtime control tower gates both the queue write and the Qwen workflow dispatch", () => {
+  const source = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
+  const enqueueGate = source.indexOf('authorizeInspectorEnqueue(selectedSignal, "FAM_CURRENT")');
+  const enqueueWrite = source.indexOf("enqueueInspectorTask({", enqueueGate);
+  assert.ok(enqueueGate >= 0 && enqueueWrite > enqueueGate, "INSPECTOR must pass authority before enqueue");
+
+  const bossGate = source.indexOf('authorizeBossQwenDispatch(result, selectedSignal.signal_code, "FAM_CURRENT")');
+  const dispatch = source.indexOf('"/actions/workflows/fam-codex-developer.yml/dispatches"', bossGate);
+  const denial = source.indexOf("if (!bossGate.allowed)", bossGate);
+  assert.ok(bossGate >= 0 && denial > bossGate && dispatch > denial, "Boss must gate Qwen dispatch after queue creation");
 });
 
 test("no staff role can self-approve, merge, deploy, widen access, or read private student data", () => {
