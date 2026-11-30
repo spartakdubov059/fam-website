@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "baseline_revision": "a6382d84b46c475a8bc0f8216d1903092fe21b4d",
+  "scope": "FAM_RU",
+  "status": "pending_human_review",
+  "live_import_authorized": false,
+  "source_catalog_complete": false,
+  "files": {
+    "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql": "e83bfd83c453ebb1861898dfa1d2eb9a0125aeb7",
+    "supabase/migrations/20261120045732_expand_school_poll_options.sql": "c7036f04309a461d9e7167fbd329f6d97886bbe3",
+    "supabase/migrations/20261110165908_notification_read_states.sql": "b748fa7b51e291ff8725ff80c27faf50f33cc1aa",
+    "supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql": "218c7116b3456f81aff1512fa5a273e633b82de1",
+    "supabase/migrations/20261108195321_account_deletion_request_cancelled_status.sql": "a6ea3ab2819ab5980b8636ec3dda830cd5c9739f",
+    "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql": "662977d084a35dce34a9ce95bd9210b8450c3a46",
+    "ru-migration/app/backend/schema/15_school_pulse.yql": "1b4c6e99da3f1754d2ccaaab87dd2b78fa798c44",
+    "ru-migration/app/backend/schema/26_notification_reads.yql": "9aa4775044c82e2e01da734caf16a491ebdf19ef",
+    "ru-migration/app/backend/schema/11_account_deletion_requests.yql": "ca3ebdebcda174cdb8ad6e9afddf49c104b0cc95",
+    "ru-migration/app/backend/schema/08_account_suspensions.yql": "1c05feb9a4c25b9b98420621dd543e892b850cf4"
+  },
+  "gaps": [
+    {
+      "id": "notification_read_retention",
+      "source_table": "notification_reads",
+      "target_table": "fam_notification_reads",
+      "evidence_files": [
+        "supabase/migrations/20261110165908_notification_read_states.sql",
+        "ru-migration/app/backend/schema/26_notification_reads.yql"
+      ],
+      "observation": "Source declaration has no TTL; target declares 180 days on read_at.",
+      "required_review": "Obtain operator-approved retention and independently inspect final source schema before import.",
+      "status": "unresolved"
+    },
+    {
+      "id": "announcement_deleted_author",
+      "source_table": "fam_school_announcements",
+      "target_table": "fam_school_announcements",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Source nullable author_id with ON DELETE SET NULL; target NOT NULL.",
+      "required_review": "Resolve without inventing identities or attributing historical content to a different person.",
+      "status": "unresolved"
+    },
+    {
+      "id": "announcement_created_at",
+      "source_table": "fam_school_announcements",
+      "target_table": "fam_school_announcements",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Source created_at field absent in target declaration.",
+      "required_review": "Review purpose and evidence requirement; avoid silently substituting published_at.",
+      "status": "unresolved"
+    },
+    {
+      "id": "announcement_retention",
+      "source_table": "fam_school_announcements",
+      "target_table": "fam_school_announcements",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Target TTL one day after expires_at; no corresponding TTL in source declaration.",
+      "required_review": "Check final retention and operator-approved lawful disposition; do not extend or shorten by assumption.",
+      "status": "unresolved"
+    },
+    {
+      "id": "poll_deleted_author",
+      "source_table": "fam_school_polls",
+      "target_table": "fam_school_polls",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Source nullable author_id with ON DELETE SET NULL; target NOT NULL.",
+      "required_review": "Review historical author representation without synthetic replacement.",
+      "status": "unresolved"
+    },
+    {
+      "id": "poll_vote_scope",
+      "source_table": "fam_school_poll_votes",
+      "target_table": "fam_school_poll_votes",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "supabase/migrations/20261120045732_expand_school_poll_options.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Target requires school_id absent from source vote declaration; options expanded to 2–8, index 0–7 in subsequent SQL.",
+      "required_review": "Validate school from poll and eligible verified account, composite key and poll-specific choice bound; review historical membership conflicts.",
+      "status": "unresolved"
+    },
+    {
+      "id": "poll_vote_retention",
+      "source_table": "fam_school_poll_votes",
+      "target_table": "fam_school_poll_votes",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Target TTL 180 days on created_at; source declaration has no TTL.",
+      "required_review": "Review actual source retention and lawful disposition before any import.",
+      "status": "unresolved"
+    },
+    {
+      "id": "deletion_nullable_actors",
+      "source_table": "account_deletion_requests",
+      "target_table": "fam_account_deletion_requests",
+      "evidence_files": [
+        "supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql",
+        "ru-migration/app/backend/schema/11_account_deletion_requests.yql"
+      ],
+      "observation": "Source requester_id and target_id nullable on account deletion; target requires both. Reviewer naming differs.",
+      "required_review": "Retain necessary historical decisions without restoring deleted accounts or fabricating identifiers.",
+      "status": "unresolved"
+    },
+    {
+      "id": "deletion_cancelled_status",
+      "source_table": "account_deletion_requests",
+      "target_table": "fam_account_deletion_requests",
+      "evidence_files": [
+        "supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql",
+        "supabase/migrations/20261108195321_account_deletion_request_cancelled_status.sql",
+        "ru-migration/app/backend/schema/11_account_deletion_requests.yql"
+      ],
+      "observation": "Source later adds cancelled status. Target DDL uses unconstrained Utf8; actual lifecycle support and mapper not established by DDL.",
+      "required_review": "Check state transitions, cancellation, processing jobs and open index separately; do not convert terminal status to pending.",
+      "status": "unresolved"
+    },
+    {
+      "id": "suspension_nullable_issuer",
+      "source_table": "account_suspensions",
+      "target_table": "fam_account_suspensions",
+      "evidence_files": [
+        "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql",
+        "ru-migration/app/backend/schema/08_account_suspensions.yql"
+      ],
+      "observation": "Source issued_by nullable on deletion; target requires issued_by.",
+      "required_review": "Resolve historical missing actor without reactivation or manufactured approval.",
+      "status": "unresolved"
+    },
+    {
+      "id": "suspension_lift_reason",
+      "source_table": "account_suspensions",
+      "target_table": "fam_account_suspensions",
+      "evidence_files": [
+        "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql",
+        "ru-migration/app/backend/schema/08_account_suspensions.yql"
+      ],
+      "observation": "Source lift_reason exists; target primary table declaration lacks it.",
+      "required_review": "Review whether separate audit contains equivalent history, necessary retention and restricted access.",
+      "status": "unresolved"
+    },
+    {
+      "id": "suspension_status_mapping",
+      "source_table": "account_suspensions",
+      "target_table": "fam_account_suspensions",
+      "evidence_files": [
+        "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql",
+        "ru-migration/app/backend/schema/08_account_suspensions.yql"
+      ],
+      "observation": "Source status active/lifted/expired; target unconstrained Utf8 declaration, with issued used in earlier rehearsal.",
+      "required_review": "Validate exact runtime states and expiry/lock invariants before any mapping.",
+      "status": "unresolved"
+    }
+  ]
+}
