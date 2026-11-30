@@ -34,6 +34,9 @@ export function validateOwnerTaskEnvelope(input, verifyOwner) {
       requestedBy: "owner",
       status: "accepted_for_triage",
       executionMode: "advisory_only",
+      // This contract does not inspect/redact personal data. Never forward the
+      // raw owner text to a model until a separate privacy gate approves it.
+      modelDispatch: "blocked_until_privacy_and_scope_review",
       budget: Object.freeze({ maxVariants: 3, maxRevisionRounds: 3, paidServices: false }),
       requiredChecks: REQUIRED_CHECKS,
       productionRelease: "separate_exact_revision_owner_permission_required",

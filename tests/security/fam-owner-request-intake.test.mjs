@@ -15,6 +15,7 @@ test("owner task stays inert and receives bounded advisory-only envelope", () =>
   assert.equal(result.accepted, true);
   assert.equal(result.task.status, "accepted_for_triage");
   assert.equal(result.task.executionMode, "advisory_only");
+  assert.equal(result.task.modelDispatch, "blocked_until_privacy_and_scope_review");
   assert.equal(result.task.budget.maxVariants, 3);
   assert.equal(result.task.productionRelease, "separate_exact_revision_owner_permission_required");
   assert.equal(result.task.freeTextExecution, "forbidden");
