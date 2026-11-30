@@ -10,6 +10,8 @@ on:
       - "scripts/fam-development-advisor.mjs"
       - "scripts/fam-agent-authority.mjs"
       - "scripts/fam-governance-bridge.mjs"
+      - "scripts/fam-owner-preview-policy.mjs"
+      - "tests/security/fam-owner-preview-policy.test.mjs"
       - "supabase/migrations/*fam_inspector_bounded_coder_enqueue.sql"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "supabase/migrations/*fam_agent_task_metrics.sql"
@@ -57,6 +59,9 @@ jobs:
         with:
           node-version: "22"
       - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - name: Проверить контракт поручений владельца, если он входит в ревизию
+        if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
+        run: node --test tests/security/fam-owner-preview-policy.test.mjs
 
   governance:
     name: Арбитр, инспектор и рекрутер
