@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
-import { RU_MIGRATION_TABLES, prepareCompleteSyntheticBatchPlan } from './synthetic-batch-migration.mjs';
+import { RU_MIGRATION_TABLES, prepareCompleteSyntheticBatchPlan, prepareSyntheticBatchPlan } from './synthetic-batch-migration.mjs';
 import { createSyntheticYdbBatchWriter } from './synthetic-ydb-batch-writer.mjs';
 import { mapLegacyNotificationReads } from './notification-read-migration.mjs';
 
@@ -54,9 +54,11 @@ try {
       }
     },
   });
+  const incomplete=prepareSyntheticBatchPlan({snapshot_id:'synthetic-incomplete-plan',tables:{fam_notification_reads:fixtureRows}},{batchSize:2});
+  assert.equal((await writer.initializePlan({plan:incomplete,expectedPlanDigest:incomplete.plan_digest})).code,'INVALID_BATCH_PLAN');
   const unbound = await writer.commitBatch({
     plan, expectedPlanDigest: plan.plan_digest, table: 'fam_notification_reads', offset: 0,
-    batchRows: fixtureRows.slice(0, 2), writeRows: async () => {}, verifyRows: async () => true,
+    batchRows: fixtureRows.slice(0, 2), writeRows: async () => {}, verifyRows: async () => true, verifyCommittedBatch:async()=>true,
   });
   assert.equal(unbound.code, 'PLAN_NOT_BOUND', 'target rows cannot be written before the run manifest is committed');
   await assert.rejects(
@@ -88,6 +90,7 @@ try {
     for (const row of batchRows) {
       const mappedRow=mappedById.get(row.id);
       assert.ok(mappedRow,'every planner digest must resolve to its mapped synthetic source row');
+      assert.equal(row.id,'synthetic-'+createHash('sha256').update(JSON.stringify(mappedRow)).digest('hex').slice(0,32),'mapped fields must bind to planner ID');
       await tx`INSERT INTO fam_notification_reads (user_id, notification_key, read_at)
         VALUES (${mappedRow.user_id}, ${mappedRow.notification_key}, ${mappedRow.read_at});`;
     }
@@ -95,6 +98,7 @@ try {
   const verifyRows = async (tx, batchRows) => {
     for (const row of batchRows) {
       const mappedRow=mappedById.get(row.id);
+      if(!mappedRow||row.id!=='synthetic-'+createHash('sha256').update(JSON.stringify(mappedRow)).digest('hex').slice(0,32))return false;
       const found = await tx`SELECT read_at FROM fam_notification_reads
         WHERE user_id = ${mappedRow.user_id} AND notification_key = ${mappedRow.notification_key};`;
       if (found[0].length !== 1 || new Date(found[0][0].read_at).getTime() !== mappedRow.read_at.getTime()) return false;
@@ -106,6 +110,12 @@ try {
     { offset: 2, rows: fixtureRows.slice(2, 4) },
     { offset: 4, rows: fixtureRows.slice(4) },
   ];
+  const verifyCommittedBatch=async(tx,receipt)=>{
+    if(receipt.table!=='fam_notification_reads')return false;
+    const chunk=chunks.find(x=>x.offset===receipt.offset);
+    if(!chunk||chunk.rows.length!==receipt.count||createHash('sha256').update(JSON.stringify(chunk.rows)).digest('hex')!==receipt.digest)return false;
+    return verifyRows(tx,chunk.rows);
+  };
   const commit = chunk => writer.commitBatch({
     plan,
     expectedPlanDigest: plan.plan_digest,
@@ -113,10 +123,18 @@ try {
     offset: chunk.offset,
     batchRows: chunk.rows,
     writeRows,
-    verifyRows,
+    verifyRows, verifyCommittedBatch,
   });
 
   assert.equal((await commit(chunks[0])).code, 'SYNTHETIC_BATCH_COMMITTED');
+  const prior=mappedById.get(chunks[0].rows[0].id);
+  await sql`UPDATE fam_notification_reads SET read_at = ${new Date(prior.read_at.getTime()+1000)} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  assert.equal((await commit(chunks[1])).code,'COMMITTED_PREFIX_TARGET_MISMATCH','modified prior target row blocks advancement');
+  assert.equal((await commit(chunks[0])).code,'COMMITTED_PREFIX_TARGET_MISMATCH','modified prior target row blocks replay');
+  const checkpointBeforeRepair=(await sql`SELECT batch_offset FROM fam_migration_rehearsal_batches WHERE snapshot_id = ${plan.snapshot_id};`)[0];
+  assert.deepEqual(checkpointBeforeRepair.map(row=>Number(row.batch_offset)),[0]);
+  await sql`UPDATE fam_notification_reads SET read_at = ${prior.read_at} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  assert.equal((await commit(chunks[0])).code,'SYNTHETIC_BATCH_REPLAY_VERIFIED');
   await sql`DELETE FROM fam_migration_rehearsal_plan_tables
     WHERE snapshot_id = ${plan.snapshot_id} AND table_name = 'fam_favorites';`;
   assert.equal((await commit(chunks[1])).code, 'PLAN_TABLES_NOT_BOUND',

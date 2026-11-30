@@ -1,11 +1,18 @@
 import { createHash } from 'node:crypto';
-import { verifySyntheticBatchRecovery } from './synthetic-batch-migration.mjs';
+import { RU_MIGRATION_TABLES, verifySyntheticBatchRecovery } from './synthetic-batch-migration.mjs';
 
 const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fail = code => ({ ok: false, code, live_cutover_authorized: false });
 const hash = value => createHash('sha256').update(value).digest('hex');
 const keyOf = batch => JSON.stringify([batch.table, batch.offset]);
+const validCompletePlan=(plan,digest)=>verifySyntheticBatchRecovery(plan,[], -1,digest).ok
+  &&plan.table_count===RU_MIGRATION_TABLES.length
+  &&RU_MIGRATION_TABLES.every(table=>plan.table_counts.some(item=>item.table===table));
+function freezePlan(plan){
+  return Object.freeze({...plan,table_counts:Object.freeze(plan.table_counts.map(row=>Object.freeze({...row}))),
+    batches:Object.freeze(plan.batches.map(row=>Object.freeze({...row})))});
+}
 
 function rows(result) {
   if (!Array.isArray(result) || !Array.isArray(result[0])) throw new Error('invalid batch receipt query result');
@@ -26,7 +33,8 @@ export function createSyntheticYdbBatchWriter({
 
   return Object.freeze({
     async initializePlan({ plan, expectedPlanDigest } = {}) {
-      if (!verifySyntheticBatchRecovery(plan, [], -1, expectedPlanDigest).ok) return fail('INVALID_BATCH_PLAN');
+      if (!validCompletePlan(plan, expectedPlanDigest)) return fail('INVALID_BATCH_PLAN');
+      plan=freezePlan(plan);
       return sql.begin(async tx => {
         const planRows = rows(await tx`SELECT plan_digest, table_count, batch_count
           FROM fam_migration_rehearsal_plans WHERE snapshot_id = ${plan.snapshot_id};`);
@@ -77,12 +85,14 @@ export function createSyntheticYdbBatchWriter({
         return { ok: true, code: 'SYNTHETIC_PLAN_REPLAY_VERIFIED', table_count: plan.table_count, live_cutover_authorized: false };
       });
     },
-    async commitBatch({ plan, expectedPlanDigest, table, offset, batchRows, writeRows, verifyRows } = {}) {
-      if (!verifySyntheticBatchRecovery(plan, [], -1, expectedPlanDigest).ok
+    async commitBatch({ plan, expectedPlanDigest, table, offset, batchRows, writeRows, verifyRows, verifyCommittedBatch } = {}) {
+      if (!validCompletePlan(plan, expectedPlanDigest)
           || typeof table !== 'string' || !Number.isSafeInteger(offset) || offset < 0
-          || !Array.isArray(batchRows) || typeof writeRows !== 'function' || typeof verifyRows !== 'function') {
+          || !Array.isArray(batchRows) || typeof writeRows !== 'function' || typeof verifyRows !== 'function'
+          || typeof verifyCommittedBatch !== 'function') {
         return fail('INVALID_BATCH_INPUT');
       }
+      plan=freezePlan(plan);
       const batchIndex = plan.batches.findIndex(batch => batch.table === table && batch.offset === offset);
       if (batchIndex < 0) return fail('UNPLANNED_BATCH');
       const batch = plan.batches[batchIndex];
@@ -90,6 +100,7 @@ export function createSyntheticYdbBatchWriter({
         !exact(row, ['id']) || typeof row.id !== 'string' || !/^synthetic-[a-z0-9-]{1,100}$/.test(row.id))
         || new Set(batchRows.map(row => row.id)).size !== batchRows.length
         || hash(JSON.stringify(batchRows)) !== batch.digest) return fail('BATCH_DIGEST_MISMATCH');
+      batchRows=Object.freeze(batchRows.map(row=>Object.freeze({id:row.id})));
 
       return sql.begin(async tx => {
         const boundPlan = rows(await tx`SELECT plan_digest, table_count, batch_count
@@ -143,15 +154,21 @@ export function createSyntheticYdbBatchWriter({
           return fail('NONCONTIGUOUS_STORED_CHECKPOINT');
         }
 
+        // A stored checkpoint does not prove that earlier domain rows still exist.
+        // Trusted synthetic fixture adapter must verify the whole committed prefix.
+        // Do not advance or replay successfully if any earlier row changed.
+        for (const receipt of committed) {
+          if (await verifyCommittedBatch(tx,Object.freeze({...receipt}))!==true) return fail('COMMITTED_PREFIX_TARGET_MISMATCH');
+        }
         if (batchIndex < committed.length) {
           if (batchIndex !== committed.findIndex(item => item.table === table && item.offset === offset)
-              || !await verifyRows(tx, batchRows)) return fail('COMMITTED_BATCH_TARGET_MISMATCH');
+              || await verifyRows(tx, batchRows)!==true) return fail('COMMITTED_BATCH_TARGET_MISMATCH');
           return { ok: true, code: 'SYNTHETIC_BATCH_REPLAY_VERIFIED', table, offset, live_cutover_authorized: false };
         }
         if (batchIndex !== committed.length) return fail('BATCH_ORDER_MISMATCH');
 
         await writeRows(tx, batchRows);
-        if (!await verifyRows(tx, batchRows)) throw new Error('synthetic target rows failed verification');
+        if (await verifyRows(tx, batchRows)!==true) throw new Error('synthetic target rows failed verification');
         await beforeCheckpoint({ snapshotId: plan.snapshot_id, table, offset, batch });
         await tx`INSERT INTO fam_migration_rehearsal_batches
           (snapshot_id, table_name, batch_offset, row_count, batch_digest, committed_at)
