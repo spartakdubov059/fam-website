@@ -14,7 +14,7 @@ for (const button of chooserButtons) {
       choice.setAttribute('aria-pressed', String(choice === button));
     }
     document.querySelector('#kicker').textContent = variant.kicker;
-    document.querySelector('#headline').innerHTML = variant.headline;
+    document.querySelector('#headline').textContent = variant.headline.replace(/<br\s*\/?>/gi, '\n');
     document.querySelector('#copy').textContent = variant.copy;
     document.querySelector('#status').textContent = `Выбран вариант: ${variant.name}`;
 

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { previewVariants, isPreviewSeasonActive } from './preview-state.mjs';
 
 class Element {
-  constructor(dataset = {}) { this.dataset = dataset; this.handlers = {}; this.attributes = {}; this.style = {}; this.hidden = false; this.children = []; this.textContent = ''; this.className = ''; }
+  constructor(dataset = {}) { this.dataset = dataset; this.handlers = {}; this.attributes = {}; this.style = {}; this.hidden = false; this.children = []; this.textContent = ''; this.innerHTML = ''; this.className = ''; }
   addEventListener(name, fn) { this.handlers[name] = fn; }
   setAttribute(name, val) { this.attributes[name] = val; }
   getAttribute(name) { return this.attributes[name] ?? null; }
@@ -38,6 +38,8 @@ test('switcher updates theme, copy, accessible selected state, and snow only for
     choices[i].click();
     assert.equal(el('preview').className,'preview '+previewVariants[key].className);
     assert.equal(el('status').textContent,'Выбран вариант: '+previewVariants[key].name);
+  assert.equal(el('headline').textContent, previewVariants[key].headline);
+  assert.equal(el('headline').innerHTML, '');
     assert.equal(choices[i].attributes['aria-pressed'],'true');
     assert.equal(choices.filter(x=>x.attributes['aria-pressed']==='true').length,1);
     assert.equal(el('snow').children.length,18); // snow layer remains aria-hidden and non-interactive; CSS displays it only in modern theme
