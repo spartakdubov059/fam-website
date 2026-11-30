@@ -12,7 +12,14 @@ export async function runInspectorPipeline({ signal, scope = "FAM_CURRENT", enqu
     return Object.freeze({ status: "inspector_denied", reason: inspectorGate.reason });
   }
 
-  const queueResult = await enqueue(signal);
+  let queueResult;
+  try {
+    queueResult = await enqueue(signal);
+  } catch {
+    // The request may have reached the bridge even when its response was lost.
+    // Never retry here: report uncertainty and let the next verified run deduplicate.
+    return Object.freeze({ status: "queue_unconfirmed", reason: "enqueue_failed_or_unconfirmed" });
+  }
   if (!queueResult || typeof queueResult.task_created !== "boolean") {
     return Object.freeze({ status: "queue_response_unverified", reason: "invalid_queue_response" });
   }
@@ -25,9 +32,14 @@ export async function runInspectorPipeline({ signal, scope = "FAM_CURRENT", enqu
     return Object.freeze({ status: "dispatch_denied", reason: bossGate.reason });
   }
 
-  await dispatch(Object.freeze({
-    task_id: queueResult.task_id,
-    signal_code: signal.signal_code,
-  }));
+  try {
+    await dispatch(Object.freeze({
+      task_id: queueResult.task_id,
+      signal_code: signal.signal_code,
+    }));
+  } catch {
+    // A dispatch timeout can be ambiguous too; do not issue a second dispatch.
+    return Object.freeze({ status: "dispatch_unconfirmed", reason: "workflow_dispatch_failed_or_unconfirmed" });
+  }
   return Object.freeze({ status: "dispatched" });
 }

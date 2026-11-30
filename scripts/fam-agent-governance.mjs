@@ -947,6 +947,10 @@ export async function main() {
       inspectorOutcome += "; новое задание не создано (дубликат или отказ очереди)";
     } else if (pipeline.status === "dispatch_denied") {
       inspectorOutcome += "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди";
+    } else if (pipeline.status === "queue_unconfirmed") {
+      inspectorOutcome += "; результат постановки не подтверждён; повтор запрещён во избежание дубликата";
+    } else if (pipeline.status === "dispatch_unconfirmed") {
+      inspectorOutcome += "; запуск Qwen не подтверждён; повтор запрещён, чтобы не создать параллельный запуск";
     } else if (pipeline.status === "dispatched") {
       inspectorOutcome += "; очередь подтвердила задание; Босс запустил Qwen";
     }

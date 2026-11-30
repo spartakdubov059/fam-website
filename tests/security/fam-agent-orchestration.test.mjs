@@ -71,3 +71,34 @@ test("wrong scope prevents any queue or workflow side effect", async () => {
   assert.equal(result.status, "inspector_denied");
   assert.equal(effects, 0);
 });
+
+test("queue transport failure is reported without retry or dispatch", async () => {
+  let enqueues = 0;
+  let dispatches = 0;
+  const result = await runInspectorPipeline({
+    signal: eventFor({ code: "supabase_queue_failures", severity: "high", count: 2 }),
+    enqueue: async () => { enqueues++; throw new Error("private transport detail"); },
+    dispatch: async () => { dispatches++; },
+  });
+  assert.deepEqual(result, { status: "queue_unconfirmed", reason: "enqueue_failed_or_unconfirmed" });
+  assert.equal(enqueues, 1);
+  assert.equal(dispatches, 0);
+  assert.equal(JSON.stringify(result).includes("private transport detail"), false);
+});
+
+test("workflow dispatch failure is reported without redispatch", async () => {
+  let enqueues = 0;
+  let dispatches = 0;
+  const result = await runInspectorPipeline({
+    signal: eventFor({ code: "repeated_failures", severity: "high", count: 3 }),
+    enqueue: async () => {
+      enqueues++;
+      return { task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" };
+    },
+    dispatch: async () => { dispatches++; throw new Error("private dispatch detail"); },
+  });
+  assert.deepEqual(result, { status: "dispatch_unconfirmed", reason: "workflow_dispatch_failed_or_unconfirmed" });
+  assert.equal(enqueues, 1);
+  assert.equal(dispatches, 1);
+  assert.equal(JSON.stringify(result).includes("private dispatch detail"), false);
+});
