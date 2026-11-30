@@ -5,6 +5,15 @@ export const previewVariants = Object.freeze({
 });
 
 export function isPreviewSeasonActive(now) {
-  const localDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return localDate >= new Date(2026, 11, 1) && localDate < new Date(2027, 1, 1);
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) return false;
+
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Moscow',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const date = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const moscowDate = `${date.year}-${date.month}-${date.day}`;
+  return moscowDate >= '2026-12-01' && moscowDate < '2027-02-01';
 }
