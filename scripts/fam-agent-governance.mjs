@@ -41,7 +41,13 @@ export function summarizeQwenRuns(runs = []) {
     const modelOutcome = (job.steps || []).find((step) => step.name === "Запустить локальную модель и подготовить patch")?.conclusion;
     const preflight = (job.steps || []).find((step) => step.name === "Проверить настройки затрат до сборки модели");
     const modelDownload = (job.steps || []).find((step) => step.name === "Скачать бесплатную модель с лицензией Apache 2.0");
-    const noTask = preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped";
+    // A skipped download also follows an earlier runner/setup failure. Count
+    // "no task" only when the job itself completed successfully and preflight
+    // intentionally skipped model work.
+    const noTask = job.conclusion === "success" &&
+      preflight?.conclusion === "success" &&
+      modelDownload?.conclusion === "skipped" &&
+      modelOutcome !== "success";
     const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
