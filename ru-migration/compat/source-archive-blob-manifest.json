@@ -1,0 +1,460 @@
+{
+  "version": 1,
+  "source_revision": "3f2f00f9a26be8254b1a2508eb569783461b1c3a",
+  "source_path": "supabase/migrations/",
+  "source_tree_truncated": false,
+  "source_catalog_complete": false,
+  "live_import_authorized": false,
+  "files": [
+    {
+      "name": "20261108001537_harden_fam_core_access_policies.sql",
+      "git_blob_sha1": "5b0b53b2086b7fc82ead7e802329e670b8c2f808",
+      "bytes": 9149
+    },
+    {
+      "name": "20261108001609_tighten_fam_ideas_and_event_registrations.sql",
+      "git_blob_sha1": "93b6f5d3f3bf8c01d1747c8b0d1147faf0caca5a",
+      "bytes": 2018
+    },
+    {
+      "name": "20261108001631_secure_fam_storage_buckets.sql",
+      "git_blob_sha1": "49b812eb318adf81c358861a64dda402c7815817",
+      "bytes": 1497
+    },
+    {
+      "name": "20261108001707_move_message_rate_limit_to_private_schema.sql",
+      "git_blob_sha1": "78ee6091c90f7208beab08a50469266258c06503",
+      "bytes": 1422
+    },
+    {
+      "name": "20261108001714_tighten_listing_image_object_ownership.sql",
+      "git_blob_sha1": "65ecabae000b5abb27208a2b403255ba9215c91a",
+      "bytes": 1221
+    },
+    {
+      "name": "20261108002701_replace_event_occupancy_with_atomic_counter.sql",
+      "git_blob_sha1": "2683b7ae3a4ec9f181581b6d000eaeca48d7e254",
+      "bytes": 6050
+    },
+    {
+      "name": "20261108003114_add_explicit_deny_policies_to_internal_tables.sql",
+      "git_blob_sha1": "f6605087d15022e2646137a2d18c064e7e07eac1",
+      "bytes": 704
+    },
+    {
+      "name": "20261108003444_consolidate_favorites_feedback_policies_and_fk_indexes.sql",
+      "git_blob_sha1": "6278017f1126f6ccecb5c5e5578837baede45c69",
+      "bytes": 2479
+    },
+    {
+      "name": "20261108004943_enforce_server_side_content_moderation.sql",
+      "git_blob_sha1": "2af35969df5e8096f4cdd93c776cf4106b6216ff",
+      "bytes": 3018
+    },
+    {
+      "name": "20261108005454_add_deny_policy_for_private_content_rate_limits.sql",
+      "git_blob_sha1": "e0581d96a2b07d4017264d6b6c764dd1112eb6b7",
+      "bytes": 255
+    },
+    {
+      "name": "20261108011736_restrict_school_catalog_and_constrain_registrations.sql",
+      "git_blob_sha1": "a8e93eb1421ed4dca7c608560453931b42e2ae4e",
+      "bytes": 690
+    },
+    {
+      "name": "20261108011855_limit_public_event_occupancy_visibility.sql",
+      "git_blob_sha1": "4b00869a919d5f0550a0946e790f9a6097b0cbf9",
+      "bytes": 449
+    },
+    {
+      "name": "20261108012533_revoke_legacy_client_message_limiter.sql",
+      "git_blob_sha1": "c29e1f6ce98866f4bf96008182069dd2173d8db4",
+      "bytes": 274
+    },
+    {
+      "name": "20261108012658_revoke_legacy_client_message_limiter.sql",
+      "git_blob_sha1": "616b07aafb76afddd9056c88b60edc4a144c5a6c",
+      "bytes": 203
+    },
+    {
+      "name": "20261108014322_normalize_school_ids_and_repair_council_profile.sql",
+      "git_blob_sha1": "4ee0780db1c2a22b8cfd9b168bc6b1ae315a850b",
+      "bytes": 1062
+    },
+    {
+      "name": "20261108152037_normalize_school_names_for_profile_display.sql",
+      "git_blob_sha1": "232e4d76bd9c32f8e4536e10575df9bce543ba20",
+      "bytes": 338
+    },
+    {
+      "name": "20261108161943_revoke_client_truncate_privileges.sql",
+      "git_blob_sha1": "3405afe0b776cf720e7e28a9c0decdab3fefa617",
+      "bytes": 235
+    },
+    {
+      "name": "20261108162645_remove_unneeded_client_table_privileges.sql",
+      "git_blob_sha1": "644ab8ee076babdb7bcf27843e2e0fd306996d22",
+      "bytes": 654
+    },
+    {
+      "name": "20261108164403_add_verified_school_admin_request_workflow.sql",
+      "git_blob_sha1": "8239b99438593c523f6c5299dc87bf35fee0f7d9",
+      "bytes": 2515
+    },
+    {
+      "name": "20261108164949_add_explicit_deny_policy_school_admin_requests.sql",
+      "git_blob_sha1": "589e25092f2602d66039cc9feab4ae162dbb0561",
+      "bytes": 629
+    },
+    {
+      "name": "20261108165233_add_same_school_request_review_details.sql",
+      "git_blob_sha1": "f39d6ee85ca4547f00d0fb3e8c5f8c995af833e1",
+      "bytes": 5004
+    },
+    {
+      "name": "20261108171742_add_school_admin_request_reviewing_state.sql",
+      "git_blob_sha1": "6820572382dc806e57ec9d01c2362fa61aea6a2a",
+      "bytes": 7876
+    },
+    {
+      "name": "20261108182135_council_role_permissions_and_audit.sql",
+      "git_blob_sha1": "a16e873972b86ab7b6e496e74ffdb9967034cbf1",
+      "bytes": 9163
+    },
+    {
+      "name": "20261108194342_account_deletion_requests_and_cleanup.sql",
+      "git_blob_sha1": "218c7116b3456f81aff1512fa5a273e633b82de1",
+      "bytes": 4014
+    },
+    {
+      "name": "20261108195321_account_deletion_request_cancelled_status.sql",
+      "git_blob_sha1": "a6ea3ab2819ab5980b8636ec3dda830cd5c9739f",
+      "bytes": 297
+    },
+    {
+      "name": "20261108200521_atomic_admin_self_deletion_guard.sql",
+      "git_blob_sha1": "c536241a83f80ec4870868a7673789296be1ed06",
+      "bytes": 1906
+    },
+    {
+      "name": "20261108202805_add_fam_safety_incidents_and_private_image_staging.sql",
+      "git_blob_sha1": "0533ea45fe09dc95cd95d5c4c32c68a687f758b3",
+      "bytes": 3055
+    },
+    {
+      "name": "20261108204559_add_private_avatar_staging.sql",
+      "git_blob_sha1": "de1902743048730f50ee1e120654ef86d18888e3",
+      "bytes": 1318
+    },
+    {
+      "name": "20261108211102_restrict_listing_deletion_to_ordinary_users.sql",
+      "git_blob_sha1": "fba3cd6763ddf1851fa6cecd30c86cde7cdcb035",
+      "bytes": 581
+    },
+    {
+      "name": "20261108211716_lock_fam_safety_incidents_to_server.sql",
+      "git_blob_sha1": "b601aa90317e513eb3e981b706822f5baa2dca68",
+      "bytes": 650
+    },
+    {
+      "name": "20261108212628_add_listing_source_to_fam_safety_incidents.sql",
+      "git_blob_sha1": "6572d9f9f637b5f3b92a3248de58b82ca3607a17",
+      "bytes": 490
+    },
+    {
+      "name": "20261108215655_add_temporary_account_suspensions.sql",
+      "git_blob_sha1": "662977d084a35dce34a9ce95bd9210b8450c3a46",
+      "bytes": 4412
+    },
+    {
+      "name": "20261109041811_block_suspended_users_from_storage_writes.sql",
+      "git_blob_sha1": "9b4240096312c1a547ae7c0ee8aaecb67bb67856",
+      "bytes": 887
+    },
+    {
+      "name": "20261109121716_enforce_atomic_last_school_admin_guard.sql",
+      "git_blob_sha1": "b8100a69ecd1b9ce2581da88f2d2fb6c3928f95e",
+      "bytes": 1926
+    },
+    {
+      "name": "20261109132440_create_private_fam_agent_task_queue.sql",
+      "git_blob_sha1": "f65a46a9e0c23fdd0046a48a0319635bcdcd859b",
+      "bytes": 4696
+    },
+    {
+      "name": "20261109134017_add_fam_agent_worker_rpcs_and_fk_indexes.sql",
+      "git_blob_sha1": "6d5b8c00d54d4d574df251141e40e4f0aa46597b",
+      "bytes": 4789
+    },
+    {
+      "name": "20261109134551_restore_safe_event_registration_cancellation.sql",
+      "git_blob_sha1": "25aa5aa3879bdc964eccdc2e7b8d95a906ff906e",
+      "bytes": 4560
+    },
+    {
+      "name": "20261109134709_correct_event_registration_cancellation_rpc.sql",
+      "git_blob_sha1": "4ac5157fecef355771b8fcfd0a81a76928a29f78",
+      "bytes": 4402
+    },
+    {
+      "name": "20261109134755_add_missing_school_workflow_foreign_key_indexes.sql",
+      "git_blob_sha1": "0e31605d8c66f9f4fb437e192fc10b083684794a",
+      "bytes": 1217
+    },
+    {
+      "name": "20261109135927_tighten_event_cancellation_and_private_agent_queue_rls.sql",
+      "git_blob_sha1": "c427d342475f68fa440f300a40a0c23a45ffa087",
+      "bytes": 2864
+    },
+    {
+      "name": "20261109140920_secure_public_image_write_paths.sql",
+      "git_blob_sha1": "3a9e7638eac438a64fb68918ed9034a038677bbf",
+      "bytes": 1180
+    },
+    {
+      "name": "20261109142627_make_suspended_storage_guards_restrictive.sql",
+      "git_blob_sha1": "ac68d9021cae76241d673c5f872c39c0a9372fbb",
+      "bytes": 1115
+    },
+    {
+      "name": "20261109144741_create_fam_agent_daily_reports.sql",
+      "git_blob_sha1": "33aacb096efde9b22d6f80106d51e40640cbe3b6",
+      "bytes": 4804
+    },
+    {
+      "name": "20261109152842_school_scoped_agent_reports_and_free_analysts.sql",
+      "git_blob_sha1": "d19db02e3f2e6dc4d8402b2a83bd1effd657a7c7",
+      "bytes": 17784
+    },
+    {
+      "name": "20261110163213_enable_pg_net_for_fam_agent_worker.sql",
+      "git_blob_sha1": "ea27feba4b26ebab803c9da0c4a82026e62f5d42",
+      "bytes": 39
+    },
+    {
+      "name": "20261110163415_add_fam_agent_queue_health_rpc.sql",
+      "git_blob_sha1": "17b3da1a4a9cf2c7ac16f3152830b8d3d63ffdee",
+      "bytes": 1468
+    },
+    {
+      "name": "20261110165908_notification_read_states.sql",
+      "git_blob_sha1": "b748fa7b51e291ff8725ff80c27faf50f33cc1aa",
+      "bytes": 1643
+    },
+    {
+      "name": "20261110170529_route_daily_operational_report_to_orchestrator.sql",
+      "git_blob_sha1": "a7dc9ec6b0fb07aad44fa3f642b0094cf62328e9",
+      "bytes": 6865
+    },
+    {
+      "name": "20261110170718_fix_daily_digest_report_date_validation.sql",
+      "git_blob_sha1": "9c1db486cfc25d5a10a2c3c5fe137ede87d7fa4d",
+      "bytes": 1875
+    },
+    {
+      "name": "20261110171353_add_read_only_fam_technical_health_agent.sql",
+      "git_blob_sha1": "e5977829929d82c2210a8bf9de1c6f336638bcaa",
+      "bytes": 10468
+    },
+    {
+      "name": "20261110171530_grant_worker_read_only_cron_schema_access.sql",
+      "git_blob_sha1": "c4fd97dc1680aee3296cb61f8b099504177d76b1",
+      "bytes": 44
+    },
+    {
+      "name": "20261110173255_fam_site_error_monitoring.sql",
+      "git_blob_sha1": "67f8f51e2c8be9665af96239d8a10c60afae0511",
+      "bytes": 14452
+    },
+    {
+      "name": "20261110174043_fam_admin_technical_alerts.sql",
+      "git_blob_sha1": "213d6aea81bd70938b05ecbb4f62078e70532dab",
+      "bytes": 1785
+    },
+    {
+      "name": "20261110181754_20261110180500_fam_agent_moscow_morning_schedule.sql",
+      "git_blob_sha1": "5ab29e083488b2f4f2fe9825ace4b387024d2934",
+      "bytes": 2691
+    },
+    {
+      "name": "20261110210025_add_persistent_listing_image_review_queue.sql",
+      "git_blob_sha1": "2e1ff7999cc42ac81e11aaa3a7ff13c899ed4fe9",
+      "bytes": 10038
+    },
+    {
+      "name": "20261110215715_harden_private_queue_and_index_user.sql",
+      "git_blob_sha1": "b67f0935709b0175a060b85a284378df66d4ae0e",
+      "bytes": 956
+    },
+    {
+      "name": "20261110220017_revoke_school_admin_technical_alert_rpc.sql",
+      "git_blob_sha1": "7aa6f643dc5ca4d94dceec566471302c1d8e930b",
+      "bytes": 111
+    },
+    {
+      "name": "20261111052812_fam_site_error_telemetry_anon_only.sql",
+      "git_blob_sha1": "443de057b6e2ac6e5bbe1951948b5de426cd1bd9",
+      "bytes": 326
+    },
+    {
+      "name": "20261111052856_fam_agent_worker_cron_read_access.sql",
+      "git_blob_sha1": "784172feaac4e4ac8c98dcdef267d8876708783c",
+      "bytes": 221
+    },
+    {
+      "name": "20261111153059_fam_agent_coder_queue_bridge.sql",
+      "git_blob_sha1": "41b0ed3a38bfa40dfb070ca285aca583ee1b5d68",
+      "bytes": 8347
+    },
+    {
+      "name": "20261111164217_restrict_unapproved_ideas_from_council.sql",
+      "git_blob_sha1": "bccf2f0e6184f352fcc77bc4cdf1aaef16a9a406",
+      "bytes": 1737
+    },
+    {
+      "name": "20261111182622_recover_expired_fam_coder_tasks_after_final_attempt.sql",
+      "git_blob_sha1": "51c9ad6a4cb1d949a4e29c7f66bf481435f9bdd0",
+      "bytes": 4620
+    },
+    {
+      "name": "20261111183253_monitor_qwen_coder_producer_schedule.sql",
+      "git_blob_sha1": "b5eee2e4c614e7e3001dc5be91a204d3919a7240",
+      "bytes": 856
+    },
+    {
+      "name": "20261111184531_scope_qwen_retry_reaper_to_claimed_system_tasks.sql",
+      "git_blob_sha1": "e0cfb8ff23e5adbc083c6bb2365d92cb45fa3a08",
+      "bytes": 1079
+    },
+    {
+      "name": "20261111224209_allow_text_only_listing_after_image_quota.sql",
+      "git_blob_sha1": "26d5647e6a6f702a6856bcab6ca8b655be0d5365",
+      "bytes": 2397
+    },
+    {
+      "name": "20261112060000_enrich_fam_safety_incidents_with_actor_and_evidence.sql",
+      "git_blob_sha1": "2ef67a2bb71b06eea74ad8797ce75ba85498f063",
+      "bytes": 2248
+    },
+    {
+      "name": "20261112140000_fam_media_resilience_and_student_identity.sql",
+      "git_blob_sha1": "fc9ad7764facdaae49222f72d9cfc92d1133e48d",
+      "bytes": 15327
+    },
+    {
+      "name": "20261112162143_listing_photo_status_and_mobile_details.sql",
+      "git_blob_sha1": "dfbebebeb023ab4f4e9f51ea3c6f09ef65784bc6",
+      "bytes": 4516
+    },
+    {
+      "name": "20261112164032_listing_photo_status_on_enqueue.sql",
+      "git_blob_sha1": "b807e6e9ca53749874019b0ecefe1231567af46e",
+      "bytes": 2850
+    },
+    {
+      "name": "20261112231634_fam_announcements_open_events_school_polls.sql",
+      "git_blob_sha1": "e83bfd83c453ebb1861898dfa1d2eb9a0125aeb7",
+      "bytes": 11719
+    },
+    {
+      "name": "20261113090000_idea_image_attachments.sql",
+      "git_blob_sha1": "a79f7818c7a25d300fad0f3d7e2c2916a6cbb417",
+      "bytes": 2108
+    },
+    {
+      "name": "20261114090000_fam_student_identity_chat_privacy.sql",
+      "git_blob_sha1": "70a2c0a03f09cfcd784b2c997ba1f4b202002960",
+      "bytes": 3455
+    },
+    {
+      "name": "20261116120000_fam_person_types_and_school_applicant_privacy.sql",
+      "git_blob_sha1": "09e52be90fb137f4636d8ba354ab9d787e1b968d",
+      "bytes": 9622
+    },
+    {
+      "name": "20261117100000_harden_profile_identity_trigger.sql",
+      "git_blob_sha1": "7a6366ca4d1a84b8863c163a2ab2d88791fdaf0b",
+      "bytes": 1038
+    },
+    {
+      "name": "20261117120000_remove_orphan_idea_image_worker_cron.sql",
+      "git_blob_sha1": "378807ed8bc4e159930932b1f2cf5c6d1bee0388",
+      "bytes": 376
+    },
+    {
+      "name": "20261117212030_add_fam_fk_lookup_indexes.sql",
+      "git_blob_sha1": "c0bfa9380d8de3e31cd5fd79e7b5c0e1063a0727",
+      "bytes": 638
+    },
+    {
+      "name": "20261118212000_restore_own_profile_identity_field_grants.sql",
+      "git_blob_sha1": "fd4bd659288a8f1cb44372c4d562029b1eef0c35",
+      "bytes": 1103
+    },
+    {
+      "name": "20261120045732_expand_school_poll_options.sql",
+      "git_blob_sha1": "c7036f04309a461d9e7167fbd329f6d97886bbe3",
+      "bytes": 2659
+    },
+    {
+      "name": "20261121190000_restrict_listings_to_authenticated_same_school.sql",
+      "git_blob_sha1": "c93e6d66a36a36cfc6f87ea51855567ea80649c2",
+      "bytes": 1002
+    },
+    {
+      "name": "20261122012818_restrict_listing_image_reads_to_school_members.sql",
+      "git_blob_sha1": "480b20cff4fd26c028745a5c91bcedc472191527",
+      "bytes": 1465
+    },
+    {
+      "name": "20261123001553_fam_qwen_lease_and_lifecycle.sql",
+      "git_blob_sha1": "064767e7631d8e1176250c04c6ae196a75e0e8c8",
+      "bytes": 10377
+    },
+    {
+      "name": "20261123013000_fam_qwen_retry_recovery.sql",
+      "git_blob_sha1": "21d441622576eb15feca86cea99419f21afb4cdb",
+      "bytes": 5579
+    },
+    {
+      "name": "20261123013500_fam_agent_task_metrics.sql",
+      "git_blob_sha1": "9f56490135f37c2d694a7d3dd8445ee32193ceae",
+      "bytes": 679
+    },
+    {
+      "name": "20261123194000_fam_inspector_bounded_coder_enqueue.sql",
+      "git_blob_sha1": "e08db5a7e125bcaf316824a2e0678864d0e4e13a",
+      "bytes": 9862
+    },
+    {
+      "name": "20261123203000_fam_qwen_bounded_failure_retry.sql",
+      "git_blob_sha1": "6add570ba03d41dd29f37c01565176cf7411c162",
+      "bytes": 6434
+    },
+    {
+      "name": "20261123210000_fam_qwen_retry_scope_and_stale_queue.sql",
+      "git_blob_sha1": "7a638b40fd7e560ad959ec030069438c0cbf3583",
+      "bytes": 7674
+    },
+    {
+      "name": "20261123220000_fam_qwen_runtime_smoke_dedupe.sql",
+      "git_blob_sha1": "3b98d11df9f0f1b9b16b2da189e1e1a1651528ce",
+      "bytes": 3858
+    },
+    {
+      "name": "20261124200000_make_fam_avatars_private.sql",
+      "git_blob_sha1": "438cb3fa9f279b135ae191303af4e9528d225eae",
+      "bytes": 673
+    },
+    {
+      "name": "20261124203000_guard_same_school_message_recipients.sql",
+      "git_blob_sha1": "18c51dea53dddd9b339888a032b9b93a67f6da63",
+      "bytes": 1583
+    },
+    {
+      "name": "20261124210000_make_fam_event_images_private.sql",
+      "git_blob_sha1": "28f36ba31e40c8a8b73ae7f040303bfeea535ed0",
+      "bytes": 682
+    }
+  ]
+}
