@@ -7,6 +7,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
+  ['/preview-controller.mjs', ['preview-controller.mjs', 'text/javascript; charset=utf-8']],
   ['/preview-state.mjs', ['preview-state.mjs', 'text/javascript; charset=utf-8']],
 ]);
 
