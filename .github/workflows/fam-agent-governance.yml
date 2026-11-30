@@ -22,6 +22,8 @@ on:
       - "scripts/fam-integration-coordinator.mjs"
       - "scripts/fam-agent-lifecycle.mjs"
       - "tests/security/fam-agent-governance.test.mjs"
+      - "scripts/fam-owner-request-intake.mjs"
+      - "tests/security/fam-owner-request-intake.test.mjs"
       - "tests/security/fam-agent-staff-snapshot.test.mjs"
       - "tests/security/fam-development-advisor.test.mjs"
       - "tests/security/fam-governance-bridge.test.mjs"
@@ -59,7 +61,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - run: node --test tests/security/fam-owner-request-intake.test.mjs tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
       - name: Проверить контракт поручений владельца, если он входит в ревизию
         if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
         run: node --test tests/security/fam-owner-preview-policy.test.mjs
