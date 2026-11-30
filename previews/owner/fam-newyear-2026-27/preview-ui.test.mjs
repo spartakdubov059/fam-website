@@ -8,6 +8,7 @@ class Element {
   constructor(dataset = {}) { this.dataset = dataset; this.handlers = {}; this.attributes = {}; this.style = {}; this.hidden = false; this.children = []; this.textContent = ''; this.className = ''; }
   addEventListener(name, fn) { this.handlers[name] = fn; }
   setAttribute(name, val) { this.attributes[name] = val; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
   replaceChildren(...children) { this.children = children; }
   click() { this.handlers.click?.(); }
   scrollIntoView() {}
@@ -15,10 +16,11 @@ class Element {
 function el(id) { return elements[id] ||= new Element(); }
 const elements = {};
 const choices = ['minimal','modern','original'].map(style => new Element({style}));
+const feedbackButtons = ['discuss','revise','more','reject'].map(feedback => new Element({feedback}));
 const selectors = {
-  '#preview':()=>el('preview'), '#kicker':()=>el('kicker'), '#headline':()=>el('headline'), '#copy':()=>el('copy'), '#status':()=>el('status'), '.snow':()=>el('snow'), '#login':()=>el('login'), '#discover':()=>el('discover'), '#events':()=>el('events'), '#about':()=>el('about'), '.note':()=>el('note'), '[data-style="minimal"]':()=>choices[0]
+  '#preview':()=>el('preview'), '#kicker':()=>el('kicker'), '#headline':()=>el('headline'), '#copy':()=>el('copy'), '#status':()=>el('status'), '#owner-feedback-status':()=>el('owner-feedback-status'), '.snow':()=>el('snow'), '#login':()=>el('login'), '#discover':()=>el('discover'), '#events':()=>el('events'), '#about':()=>el('about'), '.note':()=>el('note'), '[data-style="minimal"]':()=>choices[0]
 };
-const context = { document:{ querySelector:s=>selectors[s]?.(), querySelectorAll:s=>s==='[data-style]'?choices:[], createElement:()=>new Element() }, alert:()=>{}, matchMedia:()=>({matches:true}), Date, Object, Array, String, Math };
+const context = { document:{ querySelector:s=>selectors[s]?.(), querySelectorAll:s=>s==='[data-style]'?choices:s==='[data-feedback]'?feedbackButtons:[], createElement:()=>new Element() }, alert:()=>{}, matchMedia:()=>({matches:true}), Date, Object, Array, String, Math };
 const html = await readFile(new URL('./index.html', import.meta.url),'utf8');
 const controller = await readFile(new URL('./preview-controller.mjs', import.meta.url),'utf8');
 
@@ -48,4 +50,19 @@ test('light theme uses a darker eyebrow color and reduced-motion rules cover all
   assert.match(html, /\.variant-minimal \.eyebrow\{color:#315c75\}/);
   assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{[^}]*animation-duration:\.01ms!important/s);
   assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{[^}]*scroll-behavior:auto!important/s);
+});
+
+test('owner feedback demo shows choose, revise, request new variants and reject without publishing', () => {
+  choices[1].click();
+  feedbackButtons[0].click();
+  assert.match(el('owner-feedback-status').textContent, /Праздничный свет/);
+  assert.match(el('owner-feedback-status').textContent, /не разрешение на выпуск/);
+  feedbackButtons[1].click();
+  assert.match(el('owner-feedback-status').textContent, /задача не отправлена/);
+  feedbackButtons[2].click();
+  assert.match(el('owner-feedback-status').textContent, /генерация не запускалась/);
+  feedbackButtons[3].click();
+  assert.match(el('owner-feedback-status').textContent, /не сохранено и не опубликовано/);
+  assert.match(html, /Текст не сохраняется и не отправляется штабу/);
+  assert.doesNotMatch(controller, /\bfetch\s*\(|localStorage|sessionStorage/);
 });
