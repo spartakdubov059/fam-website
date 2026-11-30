@@ -15,6 +15,22 @@ test("owner acceptance requires trusted synchronous verification", () => {
     assert.throws(() => acceptOwnerRequest({ id: "new-year", scope: "FAM_CURRENT" }, verifier));
   assert.throws(() => acceptOwnerRequest({ id: "new-year", scope: "OTHER" }, allow));
 });
+test("returned request snapshots are immutable, including nested candidate evidence", () => {
+  const accepted = start();
+  assert.ok(Object.isFrozen(accepted));
+  assert.ok(Object.isFrozen(accepted.variants));
+  assert.throws(() => { accepted.status = "permission_recorded_not_deployed"; }, TypeError);
+
+  const submitted = step(accepted, "submit_variant", a);
+  assert.ok(Object.isFrozen(submitted.variants[0]));
+  assert.throws(() => { submitted.variants.push(b); }, TypeError);
+  assert.throws(() => { submitted.variants[0].artifactDigest = b.artifactDigest; }, TypeError);
+  assert.equal(submitted.variants[0].artifactDigest, a.artifactDigest);
+
+  const selected = step(ready(), "select", a);
+  assert.ok(Object.isFrozen(selected.selected));
+  assert.throws(() => { selected.selected.revision = b.revision; }, TypeError);
+});
 test("two distinct independently verified variants required", () => {
   const s = step(start(), "submit_variant", a, e => e.role === "QA" && e.artifactDigest === a.artifactDigest);
   assert.throws(() => step(s, "present"));

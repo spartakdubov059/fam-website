@@ -26,12 +26,19 @@ function equalCandidate(a, b) {
   return !!a && !!b && a.id === b.id && a.revision === b.revision &&
     a.artifactDigest === b.artifactDigest;
 }
+function freezeState(state) {
+  return Object.freeze({
+    ...state,
+    variants: Object.freeze(state.variants.map((variant) => Object.freeze({ ...variant }))),
+    selected: state.selected ? Object.freeze({ ...state.selected }) : null,
+  });
+}
 
 export function acceptOwnerRequest(input, verifyEvidence) {
   requireThat(input && typeof input.id === "string" && ID.test(input.id) &&
     SCOPES.has(input.scope), "Invalid request");
   authorize(verifyEvidence, { action: "accept", role: "OWNER", requestId: input.id, scope: input.scope });
-  return { id: input.id, scope: input.scope, round: 1, status: "preparing", variants: [], selected: null };
+  return freezeState({ id: input.id, scope: input.scope, round: 1, status: "preparing", variants: [], selected: null });
 }
 
 export function advanceOwnerRequest(state, event, verifyEvidence) {
@@ -48,30 +55,30 @@ export function advanceOwnerRequest(state, event, verifyEvidence) {
         "Duplicate or excess variant");
       // The verifier must independently validate QA and artifact availability for this exact digest.
       check("QA", candidate);
-      return { ...state, variants: [...state.variants, candidate] };
+      return freezeState({ ...state, variants: [...state.variants, candidate] });
     }
     case "present": {
       requireThat(state.status === "preparing" && state.variants.length >= 2, "Need two checked variants");
       check("ARBITER", { variants: Object.freeze(state.variants.map(v => Object.freeze({ ...v }))) });
-      return { ...state, status: "awaiting_choice" };
+      return freezeState({ ...state, status: "awaiting_choice" });
     }
     case "select": {
       requireThat(state.status === "awaiting_choice", "Not awaiting choice");
       const candidate = candidateBinding(event.candidate);
       requireThat(state.variants.some(v => equalCandidate(v, candidate)), "Unknown or changed variant");
       check("OWNER", candidate);
-      return { ...state, selected: candidate, status: "awaiting_release_permission" };
+      return freezeState({ ...state, selected: candidate, status: "awaiting_release_permission" });
     }
     case "revise": {
       requireThat(["awaiting_choice", "awaiting_release_permission"].includes(state.status), "Cannot revise");
       requireThat(state.round < MAX_ROUNDS, "Revision limit reached; new request required");
       check("OWNER");
-      return { ...state, round: state.round + 1, status: "preparing", variants: [], selected: null };
+      return freezeState({ ...state, round: state.round + 1, status: "preparing", variants: [], selected: null });
     }
     case "reject": {
       requireThat(["awaiting_choice", "awaiting_release_permission"].includes(state.status), "Cannot reject");
       check("OWNER");
-      return { ...state, status: "rejected", selected: null };
+      return freezeState({ ...state, status: "rejected", selected: null });
     }
     case "authorize_release": {
       requireThat(state.status === "awaiting_release_permission", "Selection is not release permission");
@@ -79,7 +86,7 @@ export function advanceOwnerRequest(state, event, verifyEvidence) {
       requireThat(equalCandidate(state.selected, candidate), "Release binding differs from selection");
       // Trusted verifier must check current artifact, exact revision, QA and separate owner permission.
       check("OWNER", candidate);
-      return { ...state, status: "permission_recorded_not_deployed" };
+      return freezeState({ ...state, status: "permission_recorded_not_deployed" });
     }
     default:
       throw new Error("Unsupported action");
