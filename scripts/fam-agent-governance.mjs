@@ -933,6 +933,7 @@ export async function main() {
     const pipeline = await runInspectorPipeline({
       signal: selectedSignal,
       scope: "FAM_CURRENT",
+      readQueueHealth: () => fetchQueueHealth({ url: bridgeUrl, token: bridgeToken }),
       enqueue: (signal) => enqueueInspectorTask({
         url: bridgeUrl,
         token: bridgeToken,
@@ -945,7 +946,9 @@ export async function main() {
         body: JSON.stringify({ ref: "main" }),
       }),
     });
-    if (pipeline.status === "inspector_denied") {
+    if (pipeline.status === "admission_deferred") {
+      inspectorOutcome += "; новое поручение отложено: " + pipeline.reason + "; существующая очередь сохраняется";
+    } else if (pipeline.status === "inspector_denied") {
       inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + pipeline.reason;
     } else if (pipeline.status === "queue_response_unverified") {
       inspectorOutcome += "; ответ очереди не подтверждён; Qwen не запущен";
