@@ -32,6 +32,11 @@ export function parseMigrationTreeEntries(output) {
   return rows.sort((a, b) => a.filename.localeCompare(b.filename));
 }
 
+export function validatePinnedLedgerHead(plan, expectedLedgerHead) {
+  check(expectedLedgerHead === plan?.ledger_head, "PR base revision differs from pinned ledger revision");
+  return expectedLedgerHead;
+}
+
 export function validateForwardMigrationSources({
   plan,
   ledger,
@@ -100,6 +105,8 @@ export function runForwardMigrationRehearsal({
   const ledger = JSON.parse(readFileSync(path.join(fixtureRoot, "supabase-migration-ledger-2026-11-30.json"), "utf8"));
   const observedCandidateHead = git(candidateRoot, "rev-parse", "HEAD");
   const observedLedgerHead = git(ledgerRoot, "rev-parse", "HEAD");
+  const expectedLedgerHead = process.env.FAM_EXPECTED_LEDGER_HEAD || plan.ledger_head;
+  validatePinnedLedgerHead(plan, expectedLedgerHead);
   check(observedCandidateHead === plan.candidate_head, "Checked-out candidate does not match pinned plan");
   check(observedLedgerHead === plan.ledger_head, "Checked-out ledger base does not match pinned plan");
 
