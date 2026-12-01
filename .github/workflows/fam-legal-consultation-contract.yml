@@ -41,6 +41,23 @@ jobs:
         continue-on-error: true
         run: |
           set -u
+          probe_official_source() {
+            local source_id="$1"
+            local source_url="$2"
+            local output="$RUNNER_TEMP/fam-legal-source-${source_id}"
+            local result
+            result="$(curl --silent --connect-timeout 4 --max-time 10 --max-filesize 524288 \
+              --proto '=https' --proto-redir '=https' \
+              --output "$output" \
+              --write-out '%{http_code}|%{content_type}|%{size_download}' \
+              "$source_url" 2>/dev/null || true)"
+            IFS='|' read -r status content_type byte_count <<< "$result"
+            local finding="${source_id}: HTTP ${status:-000}; type=${content_type:-unknown}; bytes=${byte_count:-0}; body not logged."
+            echo "$finding" >> "$GITHUB_STEP_SUMMARY"
+            echo "$finding"
+          }
+          probe_official_source official_xml 'https://pravo.gov.ru/novye-postupleniya/xmlsection/1139/section/1136/?from=01.12.2026'
+          probe_official_source official_rss 'https://pravo.gov.ru/novye-postupleniya/rsssection/1139/section/1136/?from=01.12.2026'
           response="$RUNNER_TEMP/fam-legal-portal-openapi.json"
           result="$(curl --silent --location --max-time 12 --max-filesize 1048576 \
             --proto '=https' --proto-redir '=https' \
