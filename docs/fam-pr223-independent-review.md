@@ -30,11 +30,13 @@ node --test tests/security/fam-forward-migration-preflight.test.mjs tests/securi
 
 mkdir -p .review-ledger .review-candidate
 git -C .review-ledger init
-git -C .review-ledger fetch https://github.com/spartakdubov059/fam-website.git c345c161b8d60252895d9bfa0a6d8c8b9189c220
-git -C .review-ledger checkout --detach FETCH_HEAD
+git -C .review-ledger remote add origin https://github.com/spartakdubov059/fam-website.git
+git -C .review-ledger fetch --depth=1 origin refs/pull/215/head
+git -C .review-ledger checkout --detach c345c161b8d60252895d9bfa0a6d8c8b9189c220
 git -C .review-candidate init
-git -C .review-candidate fetch https://github.com/spartakdubov059/fam-website.git e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8
-git -C .review-candidate checkout --detach FETCH_HEAD
+git -C .review-candidate remote add origin https://github.com/spartakdubov059/fam-website.git
+git -C .review-candidate fetch --depth=1 origin refs/pull/213/head
+git -C .review-candidate checkout --detach e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8
 npm ci --ignore-scripts --prefix tests/fixtures/fam-current-schema-replay
 FAM_MIGRATION_REPOSITORY="$PWD/.review-candidate" node scripts/fam-current-schema-replay.mjs
 ```
@@ -64,5 +66,5 @@ On the reviewed change set the scanner reported high-entropy hex strings that co
 - Текущий bootstrap **не является** исторической схемой до 8 ноября и **не является** полноценным Supabase dump. Первые миграции Git истории датированы 8 ноября; в снимке Git до них каталог `supabase` отсутствовал.
 - В изолированной среде используются ограниченные Supabase dependency stubs; не подтверждены реальные Auth/Storage/Realtime, extension behavior, platform settings, ownership/default privileges и фактический production deployment.
 - PGlite PostgreSQL WASM rehearsal подтверждает полезную часть forward/rollback совместимости, но не полный replay и не production readiness.
-- Полный исторический replay допустимо считать недоступным при отсутствии достоверного исходного снимка. Текущая схема-проверка — отдельная альтернативная preflight-стратегия; её достаточность для конкретного выпуска требует независимого review и отдельного решения владельца.
+- Полный исторический replay допустимо считать недоступным при отсутствии достоверного исходного снимка. Для проверки именно этих новых forward migrations историческая схема не требуется: текущая схема-проверка является альтернативной preflight-стратегией, проверяющей их на актуальной структуре. Она не доказывает историческую эволюцию базы и не заменяет тест на полном Supabase; достаточность для конкретного выпуска требует независимого review и отдельного решения владельца.
 - Ни этот документ, ни CI, ни локальные проверки не заменяют независимого reviewer approval.
