@@ -819,6 +819,7 @@ export async function main() {
     }
   }));
   const lifecycle = await collectCoderLifecycle({
+    independentReviewers: (process.env.FAM_INDEPENDENT_REVIEWERS || "").split(",").map(name => name.trim()).filter(Boolean),
     runs: runDetails,
     repository: process.env.GITHUB_REPOSITORY,
     read: (path) => api(path, token),

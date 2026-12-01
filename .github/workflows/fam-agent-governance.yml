@@ -92,6 +92,7 @@ jobs:
       - name: Собрать доказательные сигналы из метаданных GitHub
         env:
           GH_TOKEN: ${{ github.token }}
+          FAM_INDEPENDENT_REVIEWERS: ${{ vars.FAM_INDEPENDENT_REVIEWERS }}
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
           FAM_AGENT_INTEGRATOR_TOKEN: ${{ secrets.FAM_AGENT_INTEGRATOR_TOKEN }}

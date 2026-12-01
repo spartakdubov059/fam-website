@@ -54,6 +54,46 @@ export function ownerApproval(reviews, owner, head, mergedAt = null, createdAt =
   return relevant[0]?.state === "APPROVED" && relevant[0].commit_id === head;
 }
 
+// An authorized reviewer is configured by the owner, separate from the owner
+// and every linked author/committer of the PR. Missing history fails closed.
+export function independentApproval({ reviews, reviewers, commits, pr, owner, reopenedAt = null } = {}) {
+  if (!Array.isArray(reviewers) || !reviewers.length || !Array.isArray(reviews) ||
+      !Array.isArray(commits) || !commits.length || commits.length >= 100 ||
+      !Number.isSafeInteger(pr?.commits) || pr.commits !== commits.length ||
+      !SHA.test(pr.head?.sha || "") || typeof owner !== "string" ||
+      !commits.some(c => c.sha === pr.head.sha)) return false;
+  const identities = new Set([owner.toLowerCase(), String(pr.user?.login || "").toLowerCase()]);
+  const commitShas = new Set();
+  for (const c of commits) {
+    if (!SHA.test(c?.sha || "") || commitShas.has(c.sha) ||
+        typeof c.author?.login !== "string" || !c.author.login ||
+        typeof c.committer?.login !== "string" || !c.committer.login) return false;
+    commitShas.add(c.sha);
+    identities.add(c.author.login.toLowerCase());
+    identities.add(c.committer.login.toLowerCase());
+  }
+  if (reviewers.some(name => typeof name !== "string" || !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(name))) return false;
+  const eligible = [...new Set(reviewers)].filter(name => !identities.has(name.toLowerCase()));
+  const cutoff = pr.merged === true ? pr.merged_at : null;
+  const approves = name => ownerApproval(reviews, name, pr.head.sha, cutoff, pr.created_at, reopenedAt);
+  // A current unresolved change request by an authorized independent reviewer
+  // is a blocker, even when another configured reviewer has approved.
+  if (reviews.some(review => review?.state === "CHANGES_REQUESTED" &&
+      review.commit_id === pr.head.sha && eligible.includes(review.user?.login) && !approves(review.user.login))) return false;
+  return eligible.some(approves);
+}
+
+export async function verifyCurrentMainBase(read, pr) {
+  if (typeof read !== "function" || pr?.base?.ref !== "main" ||
+      !SHA.test(pr.base?.sha || "") || !SHA.test(pr.head?.sha || "")) return false;
+  try {
+    const compare = await read("/compare/" + pr.base.sha + "..." + pr.head.sha);
+    const latest = await read("/git/ref/heads/main");
+    return compare?.status === "ahead" && compare.behind_by === 0 &&
+      compare.merge_base_commit?.sha === pr.base.sha && latest?.object?.sha === pr.base.sha;
+  } catch { return false; }
+}
+
 async function latestReopenedAt(read, prNumber, mergedAt) {
   const upper = mergedAt === null ? Infinity : timestamp(mergedAt);
   if (Number.isNaN(upper)) throw new Error("Invalid merge timestamp for PR timeline");
@@ -112,7 +152,7 @@ export function exactBranchCI(runs, sha, runId, prCreatedAt, mergedAt = null) {
     "workflow_dispatch", prCreatedAt, mergedAt);
 }
 
-export async function collectCoderLifecycle({ runs = [], repository, read, limit = 10 } = {}) {
+export async function collectCoderLifecycle({ runs = [], repository, read, limit = 10, independentReviewers = [] } = {}) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository || "") ||
       typeof read !== "function") throw new Error("Invalid lifecycle evidence source");
   const owner = repository.split("/")[0];
@@ -130,7 +170,8 @@ export async function collectCoderLifecycle({ runs = [], repository, read, limit
   for (const run of candidates.slice(0, maximum)) {
     const row = {
       run_id: run.id, pr_number: null, pr_created: false,
-      owner_approved: false, merged: false, pr_state: "unconfirmed",
+      owner_approved: false, independent_review: false, base_current: false, production_verified: false,
+      merged: false, pr_state: "unconfirmed",
       draft: null, head_sha: null, merge_commit_sha: null,
       branch_ci: "unconfirmed", postmerge: "unconfirmed", evidence: "unavailable",
       reopened_at: null, review_history_complete: false, persistence: { status: "not_attempted" },
@@ -186,6 +227,12 @@ export async function collectCoderLifecycle({ runs = [], repository, read, limit
           row.owner_approved = ownerApproval(reviews, owner, pr.head.sha,
             row.merged ? pr.merged_at : null, pr.created_at, row.reopened_at);
           row.evidence = "review_checked";
+          if (Array.isArray(independentReviewers) && independentReviewers.length) {
+            try {
+              const commits = await read("/pulls/" + pr.number + "/commits?per_page=100");
+              row.independent_review = independentApproval({ reviews, reviewers: independentReviewers, commits, pr, owner, reopenedAt: row.reopened_at });
+            } catch { /* no verified independent review */ }
+          }
         }
       } catch { /* approval remains unconfirmed */ }
       try {
@@ -196,6 +243,9 @@ export async function collectCoderLifecycle({ runs = [], repository, read, limit
             run.id, pr.created_at, row.merged ? pr.merged_at : null);
         }
       } catch { /* branch CI remains unconfirmed */ }
+      if (row.pr_state === "open" && row.independent_review && row.owner_approved) {
+        row.base_current = await verifyCurrentMainBase(read, pr);
+      }
       if (row.merged) {
         try {
           const postmergeRuns = await read("/actions/workflows/moderation-regression.yml/runs?branch=main&event=push&head_sha=" +
@@ -216,11 +266,11 @@ export function classifyReviewState(row) {
   if (row.pr_state === "closed_unmerged" && !row.merged) return "closed_unmerged";
   if (row.pr_state === "open" && !row.merged) {
     if (row.draft !== false) return row.draft === true ? "draft_waiting_review" : "waiting_review_or_ci";
-    return row.owner_approved && row.branch_ci === "verified"
+    return row.owner_approved && row.independent_review === true && row.base_current === true && row.branch_ci === "verified"
       ? "approved_waiting_merge" : "waiting_review_or_ci";
   }
   if (row.pr_state === "merged" && row.merged) {
-    if (row.draft !== false || !row.owner_approved || row.branch_ci !== "verified") {
+    if (row.draft !== false || !row.owner_approved || row.independent_review !== true || row.branch_ci !== "verified") {
       return "merged_evidence_incomplete";
     }
     if (row.postmerge === "verified") return "merge_ci_verified";
@@ -307,7 +357,9 @@ export function formatCoderLifecycle({ rows = [], limited = false } = {}) {
       (row.pr_created ? "PR #" + row.pr_number : "PR не подтверждён") +
       "; CI ревизии PR: " + (ciLabel[row.branch_ci] || "не подтверждён") +
       "; одобрение владельца точной ревизии: " + (row.owner_approved ? "подтверждено" : "не подтверждено") +
+      "; независимое review: " + (row.independent_review ? "подтверждено" : "не подтверждено") +
       "; merge: " + (row.merged ? "подтверждён" : "не подтверждён") +
+      "; production: не проверялся" +
       "; CI объединённого коммита: " + (ciLabel[row.postmerge] || "не подтверждён") +
       "; состояние: " + (stateLabel[classifyReviewState(row)] || "не подтверждён") + ".");
     const persistenceLabel = {

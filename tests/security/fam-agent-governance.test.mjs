@@ -700,6 +700,7 @@ test("Lifecycle persistence uses report classification and surfaces resolver fai
     task_id: "11111111-1111-4111-8111-111111111111",
     pr_number: 123, head_sha: "a".repeat(40), pr_created: true,
     pr_state: "open", merged: false, draft: false, owner_approved: true,
+    independent_review: true, base_current: true,
     branch_ci: "verified", postmerge: "unconfirmed",
   };
   assert.deepEqual(lifecycleStagesForRow(approved).map((stage) => stage.stage), ["owner_approved"]);
