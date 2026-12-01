@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "../tests/fixtures/fam-current-schema-replay/node_modules/@electric-sql/pglite/dist/index.js";
+import { pgcrypto } from "../tests/fixtures/fam-current-schema-replay/node_modules/@electric-sql/pglite/dist/contrib/pgcrypto.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = process.env.FAM_MIGRATION_REPOSITORY || root;
@@ -249,10 +250,19 @@ async function preservedSyntheticRows(db) {
     (select coalesce(jsonb_agg(to_jsonb(i) order by to_jsonb(i)::text),'[]'::jsonb) from public.fam_safety_incidents i) safety_incidents`))[0];
 }
 
-const db = new PGlite();
+const db = new PGlite({ extensions: { pgcrypto } });
 const passed = [];
 try {
   await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-bootstrap.sql"));
+  // The catalog-derived bootstrap contains no-op digest stubs for portability.
+  // Replace only those fixture stubs with PGlite's real pgcrypto implementation
+  // before the baseline snapshot and before replaying migrations.
+  await db.exec("DROP FUNCTION IF EXISTS extensions.digest(bytea, text)");
+  await db.exec("DROP FUNCTION IF EXISTS extensions.digest(text, text)");
+  await db.exec("CREATE EXTENSION pgcrypto WITH SCHEMA extensions");
+  const digestVector = await query(db, "select encode(extensions.digest('abc', 'sha256'), 'hex') as digest");
+  assert.equal(digestVector[0].digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "pgcrypto must compute real SHA-256 values in the disposable replay");
+  passed.push("PGlite pgcrypto SHA-256 known-vector check");
   await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-permissions-overlay.sql"));
   const tablePrivilegeCounts = Object.fromEntries(await query(db, `
     select grantee, count(*)::integer as count
@@ -338,6 +348,33 @@ try {
     to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is not null as legal,
     to_regprocedure('public.get_fam_legal_evidence_summary()') is not null as legal_summary`);
   assert.ok(Object.values(signatures[0]).every(Boolean), "expected public RPC signatures must exist after forward replay");
+
+  await db.exec("begin");
+  await db.exec("savepoint legal_archive_hash_test");
+  await query(db, "select set_config('request.jwt.claim.role', 'service_role', true)");
+  const legalAppend = await query(db, `select * from public.append_fam_legal_evidence_observation(
+    'FAM_CURRENT', $1, 'official_source_review', 'official_portal_all',
+    'https://publication.pravo.gov.ru/', 'source_checked', '1234567890', $2
+  )`, ["c".repeat(40), "b".repeat(64)]);
+  assert.equal(legalAppend[0].inserted, true);
+  const legalHash = await query(db, `select record_sha256,
+    encode(extensions.digest(convert_to(jsonb_build_object(
+      'scope', scope, 'revision', revision, 'criterion_id', criterion_id,
+      'source_id', source_id, 'source_url', source_url, 'status', status,
+      'document_id', document_id, 'document_sha256', document_sha256,
+      'priority', priority, 'previous_record_id', previous_record_id,
+      'previous_record_sha256', previous_record_sha256,
+      'decision', decision,
+      'checked_at', pg_catalog.to_char(checked_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),
+      'checked_day', checked_day
+    )::text, 'UTF8'), 'sha256'), 'hex') as recomputed
+    from private.fam_legal_evidence_archive where revision=$1`, ["c".repeat(40)]);
+  assert.match(legalHash[0].record_sha256, /^[0-9a-f]{64}$/);
+  assert.equal(legalHash[0].record_sha256, legalHash[0].recomputed, "LEGAL archive record hash must match real SHA-256 recomputation");
+  assert.notEqual(legalHash[0].record_sha256, "0".repeat(64), "no-op digest fixtures must not validate an archive record");
+  await db.exec("rollback to savepoint legal_archive_hash_test");
+  await db.exec("commit");
+  passed.push("LEGAL archive RPC stores a real, reproducible SHA-256 hash");
 
   const headSha = "a".repeat(40);
   const mergeSha = "b".repeat(40);
