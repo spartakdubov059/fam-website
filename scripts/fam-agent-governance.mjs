@@ -41,22 +41,28 @@ export function summarizeQwenRuns(runs = []) {
     const modelOutcome = (job.steps || []).find((step) => step.name === "Запустить локальную модель и подготовить patch")?.conclusion;
     const preflight = (job.steps || []).find((step) => step.name === "Проверить настройки затрат до сборки модели");
     const modelDownload = (job.steps || []).find((step) => step.name === "Скачать бесплатную модель с лицензией Apache 2.0");
-    const noTask = preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped";
+    const noTask = job.status === "completed" && job.conclusion === "success" &&
+      preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped" && modelOutcome !== "success";
     const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
       no_task: noTask,
       model_outcome: modelOutcome || "not_run",
-      generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
-      no_patch: modelOutcome === "success" && verifyJob?.conclusion === "skipped",
+      generated: modelOutcome === "success" && Boolean(verifyJob) && verifyJob.conclusion !== "skipped",
+      no_patch: job.status === "completed" && job.conclusion === "success" && modelOutcome === "success" &&
+        verifyJob?.status === "completed" && verifyJob.conclusion === "skipped",
       result_unconfirmed: modelOutcome === "success" &&
-        (!verifyJob || !["success", "failure", "skipped"].includes(verifyJob.conclusion)),
-      qa_passed: verifyJob?.conclusion === "success",
-      qa_failed: modelOutcome === "success" && verifyJob?.conclusion === "failure",
-      qa_unconfirmed: modelOutcome === "success" && Boolean(verifyJob) &&
-        !["success", "failure", "skipped"].includes(verifyJob.conclusion),
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
+        !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
+        !(verifyJob?.status === "completed" && ["success", "failure"].includes(verifyJob.conclusion)),
+      qa_passed: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success",
+      qa_failed: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "failure",
+      qa_unconfirmed: modelOutcome === "success" &&
+        !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
+        !(verifyJob?.status === "completed" && ["success", "failure"].includes(verifyJob.conclusion)),
+      pr_created: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success" &&
+        (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" &&
+          item.status === "completed" && item.conclusion === "success"),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -927,6 +933,7 @@ export async function main() {
     const pipeline = await runInspectorPipeline({
       signal: selectedSignal,
       scope: "FAM_CURRENT",
+      readQueueHealth: () => fetchQueueHealth({ url: bridgeUrl, token: bridgeToken }),
       enqueue: (signal) => enqueueInspectorTask({
         url: bridgeUrl,
         token: bridgeToken,
@@ -939,7 +946,9 @@ export async function main() {
         body: JSON.stringify({ ref: "main" }),
       }),
     });
-    if (pipeline.status === "inspector_denied") {
+    if (pipeline.status === "admission_deferred") {
+      inspectorOutcome += "; новое поручение отложено: " + pipeline.reason + "; существующая очередь сохраняется";
+    } else if (pipeline.status === "inspector_denied") {
       inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + pipeline.reason;
     } else if (pipeline.status === "queue_response_unverified") {
       inspectorOutcome += "; ответ очереди не подтверждён; Qwen не запущен";
@@ -947,8 +956,20 @@ export async function main() {
       inspectorOutcome += "; новое задание не создано (дубликат или отказ очереди)";
     } else if (pipeline.status === "dispatch_denied") {
       inspectorOutcome += "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди";
+    } else if (pipeline.status === "dispatch_unconfirmed") {
+      inspectorOutcome += "; принятие запуска GitHub не подтверждено; повторный dispatch не выполнялся";
+      warnings.push({
+        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
+        message: "INSPECTOR создал задачу, но принятие запуска Qwen не подтверждено; требуется сверка очереди и Actions",
+      });
+    } else if (pipeline.status === "queue_response_unverified") {
+      inspectorOutcome += "; ответ очереди не подтверждён; повторная постановка и запуск Qwen не выполнялись";
+      warnings.push({
+        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
+        message: "Результат постановки INSPECTOR в очередь не подтверждён; автоматический повтор не выполнялся",
+      });
     } else if (pipeline.status === "dispatched") {
-      inspectorOutcome += "; очередь подтвердила задание; Босс запустил Qwen";
+      inspectorOutcome += "; очередь подтвердила задание; GitHub принял запрос запуска Qwen";
     }
   }
   const qwenMetrics = summarizeQwenRuns(runDetails);

@@ -76,10 +76,10 @@ test("Qwen QA metrics distinguish a failed QA job from an unconfirmed QA job", (
   const run = (qaConclusion) => ({
     conclusion: "success",
     jobs: [
-      { name: "Локальная модель готовит исправление", conclusion: "success",
+      { name: "Локальная модель готовит исправление", status: "completed", conclusion: "success",
         started_at: earlier(0), completed_at: earlier(0),
         steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] },
-      { name: "Независимая проверка без модели и секретов", conclusion: qaConclusion },
+      { name: "Независимая проверка без модели и секретов", status: qaConclusion === "in_progress" ? "in_progress" : "completed", conclusion: qaConclusion },
     ],
   });
   const failed = summarizeQwenRuns([run("failure")]);
