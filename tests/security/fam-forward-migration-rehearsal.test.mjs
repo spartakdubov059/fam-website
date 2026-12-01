@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validateForwardMigrationSources, validatePinnedLedgerHead } from "../../scripts/fam-forward-migration-rehearsal.mjs";
+import { validateForwardMigrationSources, validatePinnedLedgerHead, validatePinnedPullRequestBase } from "../../scripts/fam-forward-migration-rehearsal.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -65,9 +65,30 @@ test("rejects a checkout whose HEAD differs from the pinned candidate", () => {
   assert.throws(() => validateForwardMigrationSources(input({ observedCandidateHead: "9".repeat(40) })), /Candidate HEAD mismatch/);
 });
 
-test("plan cannot silently target a ledger revision different from the PR base", () => {
+test("migration ledger remains pinned independently of a stacked PR base", () => {
   assert.equal(validatePinnedLedgerHead(plan, plan.ledger_head), plan.ledger_head);
   assert.throws(() => validatePinnedLedgerHead(plan, "9".repeat(40)), /PR base revision differs from pinned ledger revision/);
+});
+
+test("accepts only the pinned ledger or exact parent PR base in a stacked chain", () => {
+  const parentHead = "c".repeat(40);
+  assert.equal(validatePinnedPullRequestBase(plan, plan.ledger_head), plan.ledger_head);
+  assert.equal(validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, parentHead), parentHead);
+  assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, "9".repeat(40)), /outside the pinned migration chain/);
+  assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: "invalid" }, parentHead), /Invalid pinned parent revision/);
+});
+
+test("workflow carries the exact ledger and parent-base pins for this review stack", async () => {
+  const [workflow, migrationPlan] = await Promise.all([
+    readFile(resolve(root, ".github/workflows/fam-forward-migration-preflight.yml"), "utf8"),
+    readFile(resolve(root, "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"), "utf8").then(JSON.parse),
+  ]);
+  assert.equal(migrationPlan.ledger_head, "c345c161b8d60252895d9bfa0a6d8c8b9189c220");
+  assert.equal(migrationPlan.stacked_pr_parent_head, "7e1c049f88cfac99929c9e78e69d99412a10e31d");
+  assert.match(workflow, new RegExp(`FAM_EXPECTED_LEDGER_HEAD: ${migrationPlan.ledger_head}`));
+  assert.match(workflow, /FAM_OBSERVED_PR_BASE_HEAD: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.ledger_head), migrationPlan.ledger_head);
+  assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_head), migrationPlan.stacked_pr_parent_head);
 });
 
 test("schema inventory points to the tracked current-schema bootstrap and its exact digest", async () => {
