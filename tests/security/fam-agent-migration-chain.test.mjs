@@ -31,6 +31,7 @@ test("ordered lifecycle migrations coexist and rollback in reverse order", () =>
 
 test("QA-passed PR creation failure is explicitly terminal and does not retry Qwen", () => {
   assert.match(prCiMigration, /when 'pr_creation_failed' then[\s\S]*?v_expected := 'Независимая QA прошла; PR ещё не создан\.'[\s\S]*?v_status := 'failed'[\s\S]*?v_event := 'failed'/);
+  assert.match(prCiMigration, /finished_at = case when v_status in \('completed','failed'\) then pg_catalog\.now\(\) else null end/);
   assert.match(developerWorkflow, /if: always\(\) && needs\.verify\.result == 'success' && needs\.record_qa\.result == 'success'/);
   assert.match(developerWorkflow, /No PR exists for \$\{BRANCH\}[\s\S]*?FAM_RESULT_STAGE=pr_creation_failed[\s\S]*?fam-agent-bridge\.mjs advance/);
 });

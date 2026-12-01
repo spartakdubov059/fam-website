@@ -42,7 +42,7 @@ begin
     raise exception 'Reapplied migration rejected PR creation failure';
   end if;
   if not exists(select 1 from private.fam_agent_tasks where id=task and status='failed'
-      and claimed_by is null and lease_expires_at is null) then
+      and claimed_by is null and lease_expires_at is null and finished_at is not null) then
     raise exception 'Reapplied PR creation failure did not stop without lease';
   end if;
   if (select count(*) from private.fam_agent_task_events where task_id=task

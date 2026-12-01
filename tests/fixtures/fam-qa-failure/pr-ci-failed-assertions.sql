@@ -86,7 +86,7 @@ begin
   end if;
   if not exists(select 1 from private.fam_agent_tasks where id=task and status='failed'
       and result_summary='Независимая QA прошла, но подготовка PR не завершилась; задание остановлено без повтора Qwen.'
-      and claimed_by is null and claimed_at is null and lease_expires_at is null) then
+      and claimed_by is null and claimed_at is null and lease_expires_at is null and finished_at is not null) then
     raise exception 'PR creation failure did not stop the task and clear its lease';
   end if;
   if (select count(*) from private.fam_agent_task_events where task_id=task
