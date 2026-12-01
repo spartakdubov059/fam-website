@@ -38,6 +38,9 @@ const concepts = [
     await page.waitForTimeout(100);
     const mobileSize = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth }));
     assert.ok(mobileSize.width <= mobileSize.viewport + 1, `${concept.slug}: horizontal overflow ${mobileSize.width} > ${mobileSize.viewport}`);
+    if (concept.slug === "cinematic") {
+      assert.equal(await page.locator(".cinema-meta").evaluate((element) => getComputedStyle(element).flexWrap), "wrap");
+    }
     await page.screenshot({ path: path.join(screenshotDir, `${concept.slug}-mobile.png`), fullPage: true, animations: "disabled" });
 
     const snow = page.locator("[data-snow-toggle]");
