@@ -59,7 +59,8 @@ jobs:
         env:
           FAM_CANDIDATE_REPOSITORY: ${{ github.workspace }}/.migration-candidate
           FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
-          FAM_EXPECTED_LEDGER_HEAD: ${{ github.event.pull_request.base.sha }}
+          FAM_EXPECTED_LEDGER_HEAD: c345c161b8d60252895d9bfa0a6d8c8b9189c220
+          FAM_OBSERVED_PR_BASE_HEAD: ${{ github.event.pull_request.base.sha }}
         run: node scripts/fam-forward-migration-rehearsal.mjs
 
       - name: Install pinned disposable PostgreSQL WASM test dependency
