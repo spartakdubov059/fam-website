@@ -636,8 +636,8 @@ jobs:
 
   record_pr:
     name: Записать подтверждённый результат PR из чистого runner
-    needs: [generate, record_qa, prepare_review]
-    if: always() && needs.record_qa.result == 'success' && needs.generate.outputs.has_patch == 'true'
+    needs: [generate, verify, record_qa, prepare_review]
+    if: always() && needs.verify.result == 'success' && needs.record_qa.result == 'success' && needs.generate.outputs.has_patch == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -672,7 +672,9 @@ jobs:
             --json number,headRefName,baseRefName --limit 5)"
           PR_NUMBER="$(printf '%s' "$PR_JSON" | node scripts/resolve-fam-agent-pr.mjs "$BRANCH")"
           if [[ -z "$PR_NUMBER" ]]; then
-            echo "No PR exists for ${BRANCH}; nothing to write back."
+            echo "No PR exists for ${BRANCH}; close the QA-passed task with an explicit PR-creation failure."
+            export FAM_RESULT_STAGE=pr_creation_failed
+            node scripts/fam-agent-bridge.mjs advance
             exit 0
           fi
           if [[ -n "${PREPARE_REVIEW_PR_NUMBER:-}" && "$PREPARE_REVIEW_PR_NUMBER" != "$PR_NUMBER" ]]; then

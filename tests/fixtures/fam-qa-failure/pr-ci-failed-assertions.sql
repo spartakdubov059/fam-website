@@ -62,7 +62,47 @@ begin
       'fam-agent-integrator-v1','owner_approved',236,repeat('e',40)) is distinct from false then
     raise exception 'An unrelated blocked task was accepted for lifecycle recovery';
   end if;
+  if public.advance_fam_agent_coder_task('00000000-0000-4000-8000-000000000014',
+      'fam-agent-qwen-coder-v1','pr_creation_failed') is distinct from false then
+    raise exception 'A QA-failed task was mislabeled as a PR-creation failure';
+  end if;
 end $$;
 reset role;
 
-select 'PASS: PR-CI recovery is exact and QA-blocked tasks remain terminal' as result;
+insert into private.fam_agent_tasks
+  (id,agent_key,task_type,approval_required,source,status,result_summary,
+   claimed_by,claimed_at,lease_expires_at,updated_at)
+values
+  ('00000000-0000-4000-8000-000000000015','technical','coder_patch_request',false,'system','in_progress',
+   'Независимая QA прошла; PR ещё не создан.',
+   'fam-agent-qwen-coder-v1',now(),now()+interval '1 hour',now());
+
+set role service_role;
+do $$
+declare task constant uuid := '00000000-0000-4000-8000-000000000015';
+begin
+  if public.advance_fam_agent_coder_task(task,'fam-agent-qwen-coder-v1','pr_creation_failed') is distinct from true then
+    raise exception 'PR creation failure after QA was not recorded';
+  end if;
+  if not exists(select 1 from private.fam_agent_tasks where id=task and status='failed'
+      and result_summary='Независимая QA прошла, но подготовка PR не завершилась; задание остановлено без повтора Qwen.'
+      and claimed_by is null and claimed_at is null and lease_expires_at is null) then
+    raise exception 'PR creation failure did not stop the task and clear its lease';
+  end if;
+  if (select count(*) from private.fam_agent_task_events where task_id=task
+      and event_type='failed' and metadata->>'stage'='pr_creation_failed') <> 1 then
+    raise exception 'Explicit PR creation failure evidence was not retained';
+  end if;
+  if public.advance_fam_agent_coder_task(task,'fam-agent-qwen-coder-v1','pr_creation_failed') is distinct from false then
+    raise exception 'Repeated PR creation failure was accepted';
+  end if;
+  if public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','owner_approved',237,repeat('f',40)) is distinct from false then
+    raise exception 'A task without a PR entered the owner approval lifecycle';
+  end if;
+  if exists(select 1 from private.fam_agent_task_events where task_id=task and metadata->>'stage'='pr_created') then
+    raise exception 'PR creation failure was reported as a created PR';
+  end if;
+end $$;
+reset role;
+
+select 'PASS: PR-CI recovery is exact; QA and PR-creation failures remain distinct and terminal' as result;

@@ -8,6 +8,13 @@ begin
     if sqlerrm = 'Rollback left the PR-CI stage enabled' then raise; end if;
     if sqlerrm <> 'invalid coder lifecycle stage' then raise; end if;
   end;
+  begin
+    perform public.advance_fam_agent_coder_task('00000000-0000-4000-8000-000000000015','fam-agent-qwen-coder-v1','pr_creation_failed');
+    raise exception 'Rollback left the PR-creation failure stage enabled';
+  exception when raise_exception then
+    if sqlerrm = 'Rollback left the PR-creation failure stage enabled' then raise; end if;
+    if sqlerrm <> 'invalid coder lifecycle stage' then raise; end if;
+  end;
   if (select data from qa_rollback_task_snapshot) is distinct from
       (select coalesce(jsonb_agg(to_jsonb(t) order by t.id::text),'[]'::jsonb) from private.fam_agent_tasks t) then
     raise exception 'Rollback modified task state after lifecycle recovery';

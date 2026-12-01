@@ -298,6 +298,7 @@ test("untrusted QA never receives bridge credentials, including after failed che
   assert.match(record, /qa_unavailable/);
   assert.match(pr, /needs\.record_qa\.result == 'success'/);
   assert.match(final, /needs\.record_qa\.result == 'success'/);
+  assert.match(final, /needs\.verify\.result == 'success'/);
   assert.match(final, /needs\.generate\.outputs\.has_patch == 'true'/);
   assert.doesNotMatch(final, /needs\.prepare_review\.result == 'success' \|\| needs\.prepare_review\.outputs\.ci_failed/);
   assert.match(final, /pull-requests: read/);
@@ -306,9 +307,11 @@ test("untrusted QA never receives bridge credentials, including after failed che
   assert.match(final, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_created/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_ci_failed/);
+  assert.match(final, /FAM_RESULT_STAGE=pr_creation_failed/);
   assert.doesNotMatch(final, /PR_CI_FAILED.*qa_failed/);
   assert.equal((final.match(/export FAM_RESULT_STAGE=pr_created/g) || []).length, 1);
   assert.equal((final.match(/export FAM_RESULT_STAGE=pr_ci_failed/g) || []).length, 1);
+  assert.equal((final.match(/FAM_RESULT_STAGE=pr_creation_failed/g) || []).length, 1);
   const ciFailureBranch = final.indexOf('if [[ "$PR_CI_FAILED" == "true" ]]');
   assert.ok(ciFailureBranch >= 0);
   const ciUnknownBranch = final.indexOf("else", ciFailureBranch);

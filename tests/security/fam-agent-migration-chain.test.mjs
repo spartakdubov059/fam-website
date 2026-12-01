@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 const workflow = readFileSync(new URL("../../.github/workflows/fam-qwen-qa-failure-migration.yml", import.meta.url), "utf8");
 const setup = readFileSync(new URL("../fixtures/fam-qa-failure/qwen-qa-failure-migration-setup.sql", import.meta.url), "utf8");
 const lifecycle = readFileSync(new URL("../fixtures/fam-qa-failure/lifecycle-chain-assertions.sql", import.meta.url), "utf8");
+const prCiMigration = readFileSync(new URL("../../supabase/migrations/20261127120000_fam_qwen_pr_ci_failed_transition.sql", import.meta.url), "utf8");
 const fullReplay = readFileSync(new URL("../../.github/workflows/fam-supabase-full-migration-replay.yml", import.meta.url), "utf8");
+const developerWorkflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
 
 test("ordered lifecycle migrations coexist and rollback in reverse order", () => {
   const resolver = workflow.indexOf("supabase/migrations/20261126195410_fam_agent_coder_lifecycle_resolution.sql");
@@ -25,6 +27,12 @@ test("ordered lifecycle migrations coexist and rollback in reverse order", () =>
   assert.match(workflow, /pr-ci-failed-assertions\.sql/);
   assert.match(workflow, /lifecycle-chain-rollback-assertions\.sql/);
   assert.match(workflow, /lifecycle-chain-reapply-assertions\.sql/);
+});
+
+test("QA-passed PR creation failure is explicitly terminal and does not retry Qwen", () => {
+  assert.match(prCiMigration, /when 'pr_creation_failed' then[\s\S]*?v_expected := 'Независимая QA прошла; PR ещё не создан\.'[\s\S]*?v_status := 'failed'[\s\S]*?v_event := 'failed'/);
+  assert.match(developerWorkflow, /if: always\(\) && needs\.verify\.result == 'success' && needs\.record_qa\.result == 'success'/);
+  assert.match(developerWorkflow, /No PR exists for \$\{BRANCH\}[\s\S]*?FAM_RESULT_STAGE=pr_creation_failed[\s\S]*?fam-agent-bridge\.mjs advance/);
 });
 
 test("synthetic schema contains only the queue fields needed by the lifecycle RPC migrations", () => {

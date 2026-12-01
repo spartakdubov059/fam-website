@@ -1,5 +1,5 @@
--- Permit an independently verified QA failure directly after model generation.
--- No success status is written; the task is blocked and its active lease is cleared.
+-- Record PR-CI and PR-creation failures after independent QA.
+-- No success status is written; terminal failures clear the active lease.
 -- Preserve the existing service_role-only RPC contract and successful transitions.
 create or replace function public.advance_fam_agent_coder_task(
   p_task_id uuid,
@@ -42,6 +42,11 @@ begin
       v_summary := 'PR создан, но его независимый CI не прошёл; исправление не считается внедрённым.';
       v_status := 'blocked';
       v_event := 'blocked';
+    when 'pr_creation_failed' then
+      v_expected := 'Независимая QA прошла; PR ещё не создан.';
+      v_summary := 'Независимая QA прошла, но подготовка PR не завершилась; задание остановлено без повтора Qwen.';
+      v_status := 'failed';
+      v_event := 'failed';
     when 'qa_unavailable' then
       v_expected := 'Модель подготовила предложение; независимая QA ещё не подтверждена.';
       v_summary := 'Независимая QA не состоялась из-за сбоя среды; качество изменения не установлено.';
