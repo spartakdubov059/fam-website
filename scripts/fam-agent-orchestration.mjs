@@ -12,7 +12,12 @@ export async function runInspectorPipeline({ signal, scope = "FAM_CURRENT", enqu
     return Object.freeze({ status: "inspector_denied", reason: inspectorGate.reason });
   }
 
-  const queueResult = await enqueue(signal);
+  let queueResult;
+  try {
+    queueResult = await enqueue(signal);
+  } catch {
+    return Object.freeze({ status: "queue_response_unverified", reason: "enqueue_unconfirmed" });
+  }
   if (!queueResult || typeof queueResult.task_created !== "boolean") {
     return Object.freeze({ status: "queue_response_unverified", reason: "invalid_queue_response" });
   }
@@ -25,9 +30,14 @@ export async function runInspectorPipeline({ signal, scope = "FAM_CURRENT", enqu
     return Object.freeze({ status: "dispatch_denied", reason: bossGate.reason });
   }
 
-  await dispatch(Object.freeze({
-    task_id: queueResult.task_id,
-    signal_code: signal.signal_code,
-  }));
-  return Object.freeze({ status: "dispatched" });
+  try {
+    await dispatch(Object.freeze({
+      task_id: queueResult.task_id,
+      signal_code: signal.signal_code,
+    }));
+    return Object.freeze({ status: "dispatched" });
+  } catch {
+    // The dispatch may have reached GitHub. Never retry an uncertain request.
+    return Object.freeze({ status: "dispatch_unconfirmed", reason: "dispatch_unconfirmed" });
+  }
 }

@@ -71,3 +71,25 @@ test("wrong scope prevents any queue or workflow side effect", async () => {
   assert.equal(result.status, "inspector_denied");
   assert.equal(effects, 0);
 });
+
+test("uncertain enqueue and dispatch return bounded states without repeating either action", async () => {
+  const signal = eventFor({ code: "supabase_queue_failures", severity: "high", count: 2 });
+  let enqueues = 0;
+  let dispatches = 0;
+  const enqueueUnknown = await runInspectorPipeline({
+    signal,
+    enqueue: async () => { enqueues++; throw new Error("transport"); },
+    dispatch: async () => { dispatches++; },
+  });
+  assert.equal(enqueueUnknown.status, "queue_response_unverified");
+  assert.equal(enqueues, 1);
+  assert.equal(dispatches, 0);
+  const dispatchUnknown = await runInspectorPipeline({
+    signal,
+    enqueue: async () => ({ task_created: true, task_id: "11111111-1111-4111-8111-111111111111" }),
+    dispatch: async () => { dispatches++; throw new Error("transport"); },
+  });
+  assert.equal(dispatchUnknown.status, "dispatch_unconfirmed");
+  assert.equal(enqueues, 1);
+  assert.equal(dispatches, 1);
+});
