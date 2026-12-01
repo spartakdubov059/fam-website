@@ -32,6 +32,43 @@ const CODER_RUNS_DETAIL_LIMIT = 20;
 const CODER_RUNS_LOOKBACK_MS = 7 * DAY;
 const CODER_JOB = "Локальная модель готовит исправление";
 
+export function describeInspectorPipelineResult(pipeline = {}) {
+  if (pipeline.status === "admission_deferred") {
+    return { text: "; новое поручение отложено: " + (pipeline.reason || "unknown") + "; существующая очередь сохраняется", warnings: [] };
+  }
+  if (pipeline.status === "inspector_denied") {
+    return { text: "; постановка остановлена проверкой полномочий INSPECTOR: " + (pipeline.reason || "unknown"), warnings: [] };
+  }
+  if (pipeline.status === "queue_response_unverified") {
+    return {
+      text: "; ответ очереди не подтверждён; повторная постановка и запуск Qwen не выполнялись",
+      warnings: [{
+        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
+        message: "Результат постановки INSPECTOR в очередь не подтверждён; автоматический повтор не выполнялся",
+      }],
+    };
+  }
+  if (pipeline.status === "queue_not_created") {
+    return { text: "; новое задание не создано (дубликат или отказ очереди)", warnings: [] };
+  }
+  if (pipeline.status === "dispatch_denied") {
+    return { text: "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди", warnings: [] };
+  }
+  if (pipeline.status === "dispatch_unconfirmed") {
+    return {
+      text: "; принятие запуска GitHub не подтверждено; повторный dispatch не выполнялся",
+      warnings: [{
+        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
+        message: "INSPECTOR создал задачу, но принятие запуска Qwen не подтверждено; требуется сверка очереди и Actions",
+      }],
+    };
+  }
+  if (pipeline.status === "dispatched") {
+    return { text: "; очередь подтвердила задание; GitHub принял запрос запуска Qwen", warnings: [] };
+  }
+  return { text: "", warnings: [] };
+}
+
 export function summarizeQwenRuns(runs = []) {
   const rows = [];
   for (const run of runs) {
@@ -946,31 +983,9 @@ export async function main() {
         body: JSON.stringify({ ref: "main" }),
       }),
     });
-    if (pipeline.status === "admission_deferred") {
-      inspectorOutcome += "; новое поручение отложено: " + pipeline.reason + "; существующая очередь сохраняется";
-    } else if (pipeline.status === "inspector_denied") {
-      inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + pipeline.reason;
-    } else if (pipeline.status === "queue_response_unverified") {
-      inspectorOutcome += "; ответ очереди не подтверждён; Qwen не запущен";
-    } else if (pipeline.status === "queue_not_created") {
-      inspectorOutcome += "; новое задание не создано (дубликат или отказ очереди)";
-    } else if (pipeline.status === "dispatch_denied") {
-      inspectorOutcome += "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди";
-    } else if (pipeline.status === "dispatch_unconfirmed") {
-      inspectorOutcome += "; принятие запуска GitHub не подтверждено; повторный dispatch не выполнялся";
-      warnings.push({
-        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
-        message: "INSPECTOR создал задачу, но принятие запуска Qwen не подтверждено; требуется сверка очереди и Actions",
-      });
-    } else if (pipeline.status === "queue_response_unverified") {
-      inspectorOutcome += "; ответ очереди не подтверждён; повторная постановка и запуск Qwen не выполнялись";
-      warnings.push({
-        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
-        message: "Результат постановки INSPECTOR в очередь не подтверждён; автоматический повтор не выполнялся",
-      });
-    } else if (pipeline.status === "dispatched") {
-      inspectorOutcome += "; очередь подтвердила задание; GitHub принял запрос запуска Qwen";
-    }
+    const outcome = describeInspectorPipelineResult(pipeline);
+    inspectorOutcome += outcome.text;
+    warnings.push(...outcome.warnings);
   }
   const qwenMetrics = summarizeQwenRuns(runDetails);
   const integrationPlan = buildIntegrationPlan({
