@@ -15,3 +15,4 @@
 .youth-copy h1{font-size:clamp(52px,6.4vw,92px)}
 .youth-copy h1 span{display:inline}
 .youth-lobby strong,.youth-lobby .snow-help{display:block}
+@media (min-width:761px) and (max-width:1200px){.youth-content{grid-template-columns:minmax(0,1fr)}}

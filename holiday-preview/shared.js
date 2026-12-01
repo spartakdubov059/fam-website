@@ -95,6 +95,8 @@
       button.setAttribute("aria-label", snowEnabled ? "Выключить снег" : "Включить снег");
       if (!snowEnabled && bankCanvas) bankCanvas.style.opacity = "0.28";
       if (snowEnabled && bankCanvas) bankCanvas.style.opacity = "1";
+      if (!snowEnabled) snowContext?.clearRect(0, 0, width, height);
+      else startAnimation();
       showToast(snowEnabled ? "Снегопад включён" : "Снегопад остановлен");
     });
   });
@@ -137,6 +139,7 @@
   let desiredWind = 0;
   let lastFrame = 0;
   let lastBankPaint = 0;
+  let frameHandle = 0;
   const flakes = [];
   const bursts = [];
   const random = (min, max) => min + Math.random() * (max - min);
@@ -231,6 +234,14 @@
       const angle = Math.PI * 2 * i / 15 + random(-0.15, 0.15);
       bursts.push({ x: cx, y: cy, vx: Math.cos(angle) * random(18, 75), vy: Math.sin(angle) * random(18, 75), life: random(0.36, 0.8), max: 0.8, size: random(1, 3.2) });
     }
+    startAnimation();
+  }
+
+  function startAnimation() {
+    if (!frameHandle && document.visibilityState !== "hidden" && (snowEnabled || bursts.length)) {
+      lastFrame = 0;
+      frameHandle = requestAnimationFrame(frame);
+    }
   }
 
   document.addEventListener("pointermove", (event) => {
@@ -238,16 +249,17 @@
   }, { passive: true });
 
   function frame(timestamp) {
-    requestAnimationFrame(frame);
-    if (!snowEnabled || document.visibilityState === "hidden") return;
+    frameHandle = 0;
+    if (document.visibilityState === "hidden") return;
     const delta = Math.min(0.04, Math.max(0.001, (timestamp - (lastFrame || timestamp)) / 1000));
     lastFrame = timestamp;
-    wind += (desiredWind - wind) * 0.025;
-    snowContext.clearRect(0, 0, width, height);
-    const landing = bankCanvas.getBoundingClientRect();
-    const bankThreshold = landing.top + landing.height * 0.29;
+    if (snowEnabled) {
+      wind += (desiredWind - wind) * 0.025;
+      snowContext.clearRect(0, 0, width, height);
+      const landing = bankCanvas.getBoundingClientRect();
+      const bankThreshold = landing.top + landing.height * 0.29;
 
-    for (const flake of flakes) {
+      for (const flake of flakes) {
       flake.phase += delta * (0.5 + flake.depth);
       flake.y += flake.speed * delta;
       flake.x += (wind * (0.15 + flake.depth * 0.42) + Math.sin(flake.phase) * flake.sway * 0.19) * delta;
@@ -272,12 +284,13 @@
         snowContext.ellipse(flake.x - 1.5, flake.y - 1.5, flake.radius * 1.2, flake.radius * 0.45, -0.5, 0, Math.PI * 2);
         snowContext.fill();
       }
-    }
-    snowContext.globalAlpha = 1;
+      }
+      snowContext.globalAlpha = 1;
 
-    if (timestamp - lastBankPaint > 220) {
-      paintBank();
-      lastBankPaint = timestamp;
+      if (timestamp - lastBankPaint > 220) {
+        paintBank();
+        lastBankPaint = timestamp;
+      }
     }
     if (sparkContext && sparksCanvas) {
       const ratio = Math.min(1.5, window.devicePixelRatio || 1);
@@ -297,9 +310,17 @@
       }
       sparkContext.globalAlpha = 1;
     }
+    if (snowEnabled || bursts.length) frameHandle = requestAnimationFrame(frame);
   }
 
   window.addEventListener("resize", resize, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") startAnimation();
+    else if (frameHandle) {
+      cancelAnimationFrame(frameHandle);
+      frameHandle = 0;
+    }
+  });
   resize();
-  requestAnimationFrame(frame);
+  startAnimation();
 })();

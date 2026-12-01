@@ -10,6 +10,7 @@ const concepts = [
   { slug: "cinematic", title: "Кинематографическая зима" },
   { slug: "youth", title: "Молодёжный Новый год" },
 ];
+  const performanceChecks = [];
 
 (async () => {
   fs.mkdirSync(screenshotDir, { recursive: true });
@@ -21,6 +22,14 @@ const concepts = [
 
   for (const concept of concepts) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+    await page.addInitScript(() => {
+      window.__holidayFrameCount = 0;
+      const request = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) => request((time) => {
+        window.__holidayFrameCount++;
+        callback(time);
+      });
+    });
     page.on("pageerror", (error) => failures.push(`${concept.slug}: ${error.message}`));
     page.on("console", (message) => {
       if (message.type() === "error") failures.push(`${concept.slug}: ${message.text()}`);
@@ -34,10 +43,14 @@ const concepts = [
     assert.equal(await page.locator(".snowfall").evaluate((canvas) => getComputedStyle(canvas).display !== "none"), true);
     await page.screenshot({ path: path.join(screenshotDir, `${concept.slug}-desktop.png`), fullPage: true, animations: "disabled" });
 
+    for (const width of [360, 375, 390, 430, 768, 1024]) {
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 1024 });
+      await page.waitForTimeout(60);
+      const size = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth }));
+      assert.ok(size.width <= size.viewport + 1, `${concept.slug} at ${width}px: horizontal overflow ${size.width} > ${size.viewport}`);
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(100);
-    const mobileSize = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth }));
-    assert.ok(mobileSize.width <= mobileSize.viewport + 1, `${concept.slug}: horizontal overflow ${mobileSize.width} > ${mobileSize.viewport}`);
     if (concept.slug === "cinematic") {
       assert.equal(await page.locator(".cinema-meta").evaluate((element) => getComputedStyle(element).flexWrap), "wrap");
     }
@@ -45,8 +58,17 @@ const concepts = [
 
     const snow = page.locator("[data-snow-toggle]");
     assert.equal(await snow.getAttribute("aria-pressed"), "true");
+    await page.waitForTimeout(300);
+    const activeFrames = await page.evaluate(() => window.__holidayFrameCount);
+    assert.ok(activeFrames >= 5, `${concept.slug}: snow animation did not advance while enabled (${activeFrames} frames)`);
     await snow.click();
     assert.equal(await snow.getAttribute("aria-pressed"), "false");
+    const stoppedAt = await page.evaluate(() => window.__holidayFrameCount);
+    await page.waitForTimeout(500);
+    const settledAt = await page.evaluate(() => window.__holidayFrameCount);
+    assert.ok(settledAt - stoppedAt <= 2, `${concept.slug}: animation frame loop continued after snow was disabled (${settledAt - stoppedAt} frames)`);
+    performanceChecks.push({ concept: concept.slug, activeFramesIn300ms: activeFrames, framesIn500msAfterDisable: settledAt - stoppedAt });
+    assert.equal(await page.locator(".snowfall").evaluate((canvas) => getComputedStyle(canvas).pointerEvents), "none");
     await page.locator("[data-ornament]").first().click();
     assert.equal(await page.locator("[data-ornament]").first().getAttribute("aria-pressed"), "true");
     const surprise = page.locator("[data-surprise]").first();
@@ -78,7 +100,7 @@ const concepts = [
 
   await browser.close();
   assert.deepEqual(failures, [], failures.join("\n"));
-  process.stdout.write(JSON.stringify({ concepts: concepts.map((item) => item.slug), interactions: ["snow-toggle", "ornament", "surprise", "carousel", "toast"], reducedMotion: "passed", cutoff: "passed", screenshots: screenshotDir }, null, 2) + "\n");
+  process.stdout.write(JSON.stringify({ concepts: concepts.map((item) => item.slug), viewports: [360, 375, 390, 430, 768, 1024, 1440], interactions: ["snow-toggle", "ornament", "surprise", "carousel", "toast"], performanceChecks, reducedMotion: "passed", cutoff: "passed", screenshots: screenshotDir }, null, 2) + "\n");
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
