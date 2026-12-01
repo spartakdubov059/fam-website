@@ -81,19 +81,52 @@ test("Qwen and QA staff signals fail closed on incomplete run data and pending p
   assert.equal(incomplete.qa.state, "no_data");
   assert.match(incomplete.qwen.detail, /загружен не полностью/);
 
-  const pendingQa = buildCoderStaffSignals({ runs: 3, model_generated: 2, qa_passed: 1 }, true);
+  const pendingQa = buildCoderStaffSignals({
+    runs: 3, model_generated: 2, qa_passed: 1, qa_failed: 0, qa_unconfirmed: 1,
+    model_result_unconfirmed: 0,
+  }, true);
   assert.equal(pendingQa.qwen.state, "confirmed");
-  assert.equal(pendingQa.qa.state, "no_data");
-  assert.match(pendingQa.qa.detail, /нет подтверждённого успешного результата/);
+  assert.equal(pendingQa.qa.state, "partial_data");
+  assert.equal(pendingQa.qa.evidence_count, 1);
+  assert.match(pendingQa.qa.detail, /пройдена для 1 patch, завершилась ошибкой для 0, ожидает результата для 1/);
 
-  const noPatch = buildCoderStaffSignals({ runs: 2, model_generated: 0, qa_passed: 0 }, true);
+  const mixedQa = buildCoderStaffSignals({
+    runs: 4, model_generated: 3, qa_passed: 1, qa_failed: 2, qa_unconfirmed: 0,
+    model_result_unconfirmed: 0,
+  }, true);
+  assert.equal(mixedQa.qa.state, "confirmed");
+  assert.equal(mixedQa.qa.evidence_count, 3);
+  assert.match(mixedQa.qa.detail, /пройдена для 1 patch и отклонила 2/);
+
+  const noPatch = buildCoderStaffSignals({
+    runs: 2, model_generated: 0, qa_passed: 0, qa_failed: 0, qa_unconfirmed: 0,
+    model_result_unconfirmed: 0,
+  }, true);
   assert.equal(noPatch.qwen.state, "confirmed");
   assert.equal(noPatch.qa.state, "checked_no_signal");
   assert.match(noPatch.qa.detail, /нет patch, требующих/);
 
-  const inconsistent = buildCoderStaffSignals({ runs: 2, model_generated: 0, qa_passed: 1 }, true);
+  const inconsistent = buildCoderStaffSignals({
+    runs: 2, model_generated: 0, qa_passed: 1, qa_failed: 0, qa_unconfirmed: 0,
+    model_result_unconfirmed: 0,
+  }, true);
   assert.equal(inconsistent.qa.state, "no_data");
   assert.match(inconsistent.qa.detail, /проверку согласованности/);
+
+  const unknownModelResult = buildCoderStaffSignals({
+    runs: 2, model_generated: 0, qa_passed: 0, qa_failed: 0, qa_unconfirmed: 0,
+    model_result_unconfirmed: 1,
+  }, true);
+  assert.equal(unknownModelResult.qa.state, "partial_data");
+  assert.equal(unknownModelResult.qa.evidence_count, 0);
+  assert.match(unknownModelResult.qa.detail, /результат модели не подтверждён/);
+
+  const impossibleModelCount = buildCoderStaffSignals({
+    runs: 1, model_generated: 0, qa_passed: 0, qa_failed: 0, qa_unconfirmed: 0,
+    model_result_unconfirmed: 2,
+  }, true);
+  assert.equal(impossibleModelCount.qa.state, "no_data");
+  assert.match(impossibleModelCount.qa.detail, /счётчики генерации и QA не прошли проверку/);
 });
 
 test("staff snapshot keeps partial aggregate work distinct from no signal", () => {
@@ -104,8 +137,24 @@ test("staff snapshot keeps partial aggregate work distinct from no signal", () =
   assert.equal(advisor.state, "partial_data");
   assert.equal(advisor.evidence_count, 0);
   const report = renderStaffSnapshot({ development_advisor: { state: "partial_data", evidence_count: 0 } });
-  assert.match(report, /\*\*Советник по развитию\*\* — часть источников отсутствует или скрыта/);
-  assert.doesNotMatch(report, /\*\*Советник по развитию\*\* — часть источников отсутствует или скрыта; событий:/);
+  assert.match(report, /\*\*Советник по развитию\*\* — срез неполный или остаются незавершённые результаты/);
+  assert.doesNotMatch(report, /\*\*Советник по развитию\*\* — срез неполный или остаются незавершённые результаты; событий:/);
+});
+
+test("QA snapshot keeps confirmed review outcomes visible while other patches remain unresolved", () => {
+  const rows = buildStaffSnapshot({ qa: {
+    state: "partial_data", evidence_count: 1,
+    detail: "QA пройдена для 1 patch, завершилась ошибкой для 0, ожидает результата для 1",
+  } });
+  const qa = rows.find((row) => row.key === "qa");
+  assert.equal(qa.state, "partial_data");
+  assert.equal(qa.evidence_count, 1);
+  const report = renderStaffSnapshot({ qa: {
+    state: "partial_data", evidence_count: 1, detail: "QA пройдена для 1 patch, ожидает результата для 1",
+  } });
+  assert.match(report, /Испытатель \(QA\).*срез неполный или остаются незавершённые результаты; проверок с итогом: 1/);
+  assert.equal(buildStaffSnapshot({ arbiter: { state: "partial_data", evidence_count: 1 } })
+    .find((row) => row.key === "arbiter").state, "no_data");
 });
 
 test("existing governance report includes the nine-role snapshot without inventing missing outcomes", () => {
