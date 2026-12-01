@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "../tests/fixtures/fam-current-schema-replay/node_modules/@electric-sql/pglite/dist/index.js";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = process.env.FAM_MIGRATION_REPOSITORY || root;
+const migrations = [
+  "20261126195410_fam_agent_coder_lifecycle_resolution.sql",
+  "20261126232721_fam_qwen_qa_failed_transition.sql",
+  "20261127050000_fam_development_advisor_aggregate_snapshots.sql",
+  "20261127055859_fam_moderator_aggregate_summary.sql",
+  "20261127070343_fam_legal_evidence_observation_archive.sql",
+  "20261127120000_fam_qwen_pr_ci_failed_transition.sql",
+  "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql",
+  "20261128100000_fam_development_advisor_idea_backlog_band.sql",
+];
+
+function splitSql(source) {
+  const statements = [];
+  let start = 0;
+  let quote = null;
+  let dollar = null;
+  let lineComment = false;
+  let blockDepth = 0;
+  for (let i = 0; i < source.length; i += 1) {
+    const c = source[i];
+    const n = source[i + 1];
+    if (lineComment) { if (c === "\n") lineComment = false; continue; }
+    if (blockDepth) {
+      if (c === "/" && n === "*") { blockDepth += 1; i += 1; }
+      else if (c === "*" && n === "/") { blockDepth -= 1; i += 1; }
+      continue;
+    }
+    if (dollar) {
+      if (source.startsWith(dollar, i)) { i += dollar.length - 1; dollar = null; }
+      continue;
+    }
+    if (quote) {
+      if (quote === "'" && c === "'" && n === "'") { i += 1; continue; }
+      if (c === quote) {
+        if (quote === '"' && n === '"') { i += 1; continue; }
+        quote = null;
+      }
+      continue;
+    }
+    if (c === "-" && n === "-") { lineComment = true; i += 1; continue; }
+    if (c === "/" && n === "*") { blockDepth = 1; i += 1; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === "$") {
+      const marker = source.slice(i).match(/^\$[A-Za-z_0-9]*\$/)?.[0];
+      if (marker) { dollar = marker; i += marker.length - 1; continue; }
+    }
+    if (c === ";") {
+      const statement = source.slice(start, i + 1).trim();
+      if (statement) statements.push(statement);
+      start = i + 1;
+    }
+  }
+  const tail = source.slice(start).trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+async function applySql(db, sql) {
+  for (const statement of splitSql(sql)) await db.exec(statement);
+}
+
+async function applyFile(db, path) {
+  await applySql(db, await readFile(path, "utf8"));
+}
+
+async function query(db, sql, params = []) {
+  return (await db.query(sql, params)).rows;
+}
+
+const db = new PGlite();
+const passed = [];
+try {
+  await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-bootstrap.sql"));
+  passed.push("live-catalog structural bootstrap: 32 tables, constraints, indexes, policies and routines");
+
+  for (const name of migrations) {
+    await applyFile(db, `${repo}/supabase/migrations/${name}`);
+    passed.push(`forward ${name}`);
+  }
+
+  const signatures = await query(db, `select
+    to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as lifecycle,
+    to_regprocedure('public.advance_fam_agent_coder_task(uuid,text,text,integer)') is not null as advance,
+    to_regprocedure('public.get_fam_development_advisor_snapshots(integer)') is not null as advisor,
+    to_regprocedure('public.get_fam_moderation_aggregate_summary()') is not null as moderation,
+    to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is not null as legal,
+    to_regprocedure('public.get_fam_legal_evidence_summary()') is not null as legal_summary`);
+  assert.ok(Object.values(signatures[0]).every(Boolean), "expected public RPC signatures must exist after forward replay");
+
+  const headSha = "a".repeat(40);
+  const mergeSha = "b".repeat(40);
+  const seedTask = async (id, summary, payload = {}, claimedBy = "fam-agent-qwen-coder-v1") => {
+    await db.query(`insert into private.fam_agent_tasks
+      (id,agent_key,task_type,title,description,priority,status,source,approval_required,payload,result_summary,claimed_by,claimed_at,lease_expires_at)
+      values ($1,'technical','coder_patch_request','Синтетическое упражнение','Только схема и вымышленные значения для проверки контура.',
+        'normal','in_progress','system',false,$2::jsonb,$3,$4,pg_catalog.now(),pg_catalog.now()+interval '1 hour')`,
+      [id, JSON.stringify(payload), summary, claimedBy]);
+  };
+
+  await seedTask("81000000-0000-4000-8000-000000000001", "Результат модели сохранён для испытания.", { pr_number: 9201, pr_head_sha: headSha }, null);
+  await db.query(`insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+    values ('81000000-0000-4000-8000-000000000001','progress','synthetic-integrator','Создан тестовый PR-этап.',
+      '{"stage":"pr_created","pr_number":9201}'::jsonb)`);
+  await db.exec("set role service_role");
+  const approval = (await query(db, `select public.resolve_fam_agent_coder_lifecycle($1,'fam-agent-integrator-v1','owner_approved',9201,$2,null) as ok`, ["81000000-0000-4000-8000-000000000001", headSha]))[0].ok;
+  assert.equal(approval, true, "owner approval stage");
+  assert.equal((await query(db, `select public.resolve_fam_agent_coder_lifecycle($1,'fam-agent-integrator-v1','merged',9201,$2,$3) as ok`, ["81000000-0000-4000-8000-000000000001", headSha, mergeSha]))[0].ok, true, "merge stage");
+  assert.equal((await query(db, `select public.resolve_fam_agent_coder_lifecycle($1,'fam-agent-integrator-v1','postmerge_verified',9201,$2,$3) as ok`, ["81000000-0000-4000-8000-000000000001", headSha, mergeSha]))[0].ok, true, "post-merge verification stage");
+  assert.equal((await query(db, `select public.resolve_fam_agent_coder_lifecycle($1,'fam-agent-integrator-v1','postmerge_verified',9201,$2,$3) as ok`, ["81000000-0000-4000-8000-000000000001", headSha, mergeSha]))[0].ok, true, "exact terminal replay is idempotent");
+  await db.exec("reset role");
+  const terminal = await query(db, `select status,payload->>'lifecycle_state' lifecycle_state from private.fam_agent_tasks where id='81000000-0000-4000-8000-000000000001'`);
+  assert.deepEqual(terminal[0], { status: "completed", lifecycle_state: "completed" });
+  passed.push("synthetic owner approval → merge → post-merge verification; exact replay is idempotent");
+
+  await seedTask("81000000-0000-4000-8000-000000000002", "Модель подготовила предложение; независимая QA ещё не подтверждена.");
+  await db.exec("set role service_role");
+  assert.equal((await query(db, `select public.advance_fam_agent_coder_task($1,'fam-agent-qwen-coder-v1','qa_failed',null) as ok`, ["81000000-0000-4000-8000-000000000002"]))[0].ok, true, "QA failure transition");
+  await db.exec("reset role");
+  const qaFailed = await query(db, `select status,claimed_by,lease_expires_at from private.fam_agent_tasks where id='81000000-0000-4000-8000-000000000002'`);
+  assert.equal(qaFailed[0].status, "blocked");
+  assert.equal(qaFailed[0].claimed_by, null);
+  assert.equal(qaFailed[0].lease_expires_at, null);
+  assert.equal((await query(db, `select count(*)::int count from private.fam_agent_task_events where task_id='81000000-0000-4000-8000-000000000002' and metadata->>'stage'='qa_passed'`))[0].count, 0);
+  passed.push("independent QA failure blocks the synthetic task, clears its lease, and records no false QA pass");
+
+  await seedTask("81000000-0000-4000-8000-000000000003", "Независимая QA прошла; PR ещё не создан.");
+  await db.exec("set role service_role");
+  assert.equal((await query(db, `select public.advance_fam_agent_coder_task($1,'fam-agent-qwen-coder-v1','pr_ci_failed',9203) as ok`, ["81000000-0000-4000-8000-000000000003"]))[0].ok, true, "PR CI failure transition");
+  await db.exec("reset role");
+  const prFailure = await query(db, `select status,claimed_by from private.fam_agent_tasks where id='81000000-0000-4000-8000-000000000003'`);
+  assert.equal(prFailure[0].status, "blocked");
+  assert.equal(prFailure[0].claimed_by, null);
+  assert.equal((await query(db, `select count(*)::int count from private.fam_agent_task_events where task_id='81000000-0000-4000-8000-000000000003' and metadata->>'stage'='pr_created'`))[0].count, 1);
+  passed.push("PR CI failure preserves pr_created before blocked and does not approve or merge");
+
+  await db.query(`insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
+    values (current_date,pg_catalog.now(),'synthetic-only','{"listings":{"active":25,"new_24h":4}}'::jsonb)`);
+  const advisor = await query(db, `select active_listings_band,new_listings_24h_band,pending_council_ideas_band from public.get_fam_development_advisor_snapshots(7)`);
+  assert.equal(advisor.length, 1);
+  assert.deepEqual(advisor[0], { active_listings_band: "25_plus", new_listings_24h_band: "suppressed", pending_council_ideas_band: "unknown" });
+  passed.push("advisor aggregate returns privacy bands and fails closed for absent school aggregates");
+
+  await db.exec(`insert into public.fam_safety_incidents(id,school_id,pair_fingerprint,source_kind,category,severity,created_at)
+    select ('82000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,
+      'synthetic-school-'||i, repeat(to_hex(i),64), 'message','targeted_harassment','medium',pg_catalog.now()
+    from generate_series(1,5) as i`);
+  const moderation = await query(db, `select total_bucket,categories from public.get_fam_moderation_aggregate_summary()`);
+  assert.equal(moderation[0].total_bucket, "5_9");
+  assert.deepEqual(moderation[0].categories, [{ category: "targeted_harassment", severity: "medium", count_bucket: "5_9" }]);
+  passed.push("moderation aggregate emits only thresholded synthetic category buckets");
+
+  const before = await query(db, `select
+    (select coalesce(jsonb_agg(to_jsonb(t) order by t.id::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
+    (select coalesce(jsonb_agg(to_jsonb(e) order by e.created_at,e.id),'[]'::jsonb) from private.fam_agent_task_events e) events`);
+  await applyFile(db, `${repo}/docs/sql/fam-qwen-pr-ci-failed-transition-rollback.sql`);
+  await applyFile(db, `${repo}/docs/sql/fam-qwen-qa-failed-transition-rollback.sql`);
+  await applyFile(db, `${repo}/docs/sql/fam-agent-coder-lifecycle-resolution-rollback.sql`);
+  const after = await query(db, `select
+    (select coalesce(jsonb_agg(to_jsonb(t) order by t.id::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
+    (select coalesce(jsonb_agg(to_jsonb(e) order by e.created_at,e.id),'[]'::jsonb) from private.fam_agent_task_events e) events`);
+  assert.deepEqual(after, before, "rollback must preserve synthetic task and event records exactly");
+  assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is null as ok`))[0].ok, true);
+  passed.push("reverse lifecycle rollbacks preserve exact task/event history");
+
+  await applyFile(db, `${repo}/supabase/migrations/20261126195410_fam_agent_coder_lifecycle_resolution.sql`);
+  await applyFile(db, `${repo}/supabase/migrations/20261126232721_fam_qwen_qa_failed_transition.sql`);
+  await applyFile(db, `${repo}/supabase/migrations/20261127120000_fam_qwen_pr_ci_failed_transition.sql`);
+  assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as ok`))[0].ok, true);
+  passed.push("lifecycle migrations reapply after rollback");
+
+  const rls = await query(db, `select has_table_privilege('authenticated','private.fam_agent_tasks','SELECT') as auth_private_select, has_table_privilege('service_role','private.fam_agent_tasks','SELECT') as service_private_select, has_function_privilege('anon','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as anon_advance, has_function_privilege('service_role','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as service_advance`);
+  assert.deepEqual(rls[0], { auth_private_select: false, service_private_select: true, anon_advance: false, service_advance: true });
+  passed.push("private queue and lifecycle RPC grants remain service-role-only");
+
+  console.log(JSON.stringify({ status: "passed", engine: "PGlite 0.6.0 / PostgreSQL 17.5", schemaSource: "current schema-only catalog-derived bootstrap with Supabase dependency stubs; no rows; not historical or full Supabase replay", migrations: migrations.length, passed }));
+} catch (error) {
+  console.error(JSON.stringify({ status: "failed", message: error?.message || "unknown", detail: error?.detail || null, hint: error?.hint || null, passed }));
+  process.exitCode = 1;
+} finally {
+  await db.close();
+}
