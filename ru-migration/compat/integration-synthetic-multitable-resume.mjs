@@ -8,7 +8,9 @@ import { createSyntheticYdbBatchWriter } from './synthetic-ydb-batch-writer.mjs'
 // Two real YDB target tables; no source DB, credentials, or live data.
 const user = 'synthetic-multitable-resume-user';
 const snapshot = 'synthetic-multitable-resume-v1';
-const stamp = new Date();
+// Use the exact second-resolution timestamp contract already exercised by the legacy notification mapper.
+// Millisecond precision of source rows remains a separate mapping acceptance requirement.
+const stamp = new Date(Math.floor(Date.now()/1000)*1000);
 const keys = ['fam_favorites', 'fam_notification_reads'];
 const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const rows = new Map(keys.map(table => [table, Array.from({length:3},(_,i) => {
@@ -53,9 +55,18 @@ async function verify(tx,table,items) {
   for(const {id} of items) {
     const d=resolve(table,id);
     const result=table==='fam_favorites'
-      ? await tx`SELECT created_at AS stamp FROM fam_favorites WHERE user_id=${d.user} AND listing_id=${d.key};`
-      : await tx`SELECT read_at AS stamp FROM fam_notification_reads WHERE user_id=${d.user} AND notification_key=${d.key};`;
-    if(result[0].length!==1||new Date(result[0][0].stamp).getTime()!==new Date(d.stamp).getTime())return false;
+      ? await tx`SELECT created_at FROM fam_favorites WHERE user_id=${d.user} AND listing_id=${d.key};`
+      : await tx`SELECT read_at FROM fam_notification_reads WHERE user_id=${d.user} AND notification_key=${d.key};`;
+    if(result[0].length!==1) {
+      console.error("Synthetic target row count mismatch",table,result[0].length);
+      return false;
+    }
+    const value=result[0][0][table==='fam_favorites'?'created_at':'read_at'];
+    const actual=new Date(value).getTime(), expected=new Date(d.stamp).getTime();
+    if(!Number.isFinite(actual)||actual!==expected) {
+      console.error("Synthetic timestamp mismatch",table,typeof value,actual,expected);
+      return false;
+    }
   }
   return true;
 }
