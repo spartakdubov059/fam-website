@@ -56,6 +56,52 @@ async function scriptDuration(client) {
   await baseline.goto(`${baseUrl}/?fam-preview=sandbox`, { waitUntil: "networkidle" });
   assert.equal(await baseline.evaluate(() => window.FAMPreviewSandbox), true);
   assert.equal(await baseline.locator("[data-fam-preview-sandbox]").count(), 1);
+
+  const boundary = await browser.newPage();
+  const probeRequests = [];
+  const probeFailures = [];
+  const probeResponses = [];
+  boundary.on("request", (request) => {
+    if (request.url().includes("example.invalid")) probeRequests.push(request.url());
+  });
+  boundary.on("requestfailed", (request) => {
+    if (request.url().includes("example.invalid")) probeFailures.push(request.failure()?.errorText || "unknown");
+  });
+  boundary.on("response", (response) => {
+    if (response.url().includes("example.invalid")) probeResponses.push(response.url());
+  });
+  await boundary.goto(`${baseUrl}/?fam-preview=sandbox`, { waitUntil: "networkidle" });
+  const blockedTransport = await boundary.evaluate(async () => {
+    const waitForPolicyBlock = (start) => new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), 2000);
+      const onViolation = (event) => {
+        if (event.effectiveDirective !== "connect-src" || !event.blockedURI.includes("example.invalid")) return;
+        clearTimeout(timer);
+        document.removeEventListener("securitypolicyviolation", onViolation);
+        resolve({ directive: event.effectiveDirective, blockedURI: event.blockedURI });
+      };
+      document.addEventListener("securitypolicyviolation", onViolation);
+      start();
+    });
+    const xhr = await waitForPolicyBlock(() => {
+      const request = new XMLHttpRequest();
+      request.onerror = () => {};
+      request.open("GET", "https://example.invalid/preview-xhr-probe");
+      request.send();
+    });
+    const websocket = await waitForPolicyBlock(() => {
+      const socket = new WebSocket("wss://example.invalid/preview-websocket-probe");
+      socket.onerror = () => {};
+    });
+    return { xhr, websocket };
+  });
+  assert.equal(blockedTransport.xhr?.directive, "connect-src", "sandbox CSP did not block a direct off-origin XHR");
+  assert.equal(blockedTransport.websocket?.directive, "connect-src", "sandbox CSP did not block a direct off-origin WebSocket");
+  assert.deepEqual(probeRequests, ["https://example.invalid/preview-xhr-probe"]);
+  assert.equal(probeFailures.length, 1, "the browser must cancel the direct external XHR");
+  assert.match(probeFailures[0], /csp|blocked/i, "the external XHR must fail because of the browser policy");
+  assert.deepEqual(probeResponses, [], "the blocked external probe must not receive a response");
+  await boundary.close();
   await baseline.evaluate(() => {
     sessionStorage.setItem("fam-holiday-test-session", "keep");
     const form = document.createElement("form");

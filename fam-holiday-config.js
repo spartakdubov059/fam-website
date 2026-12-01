@@ -1,9 +1,10 @@
-/* Seasonal preview defaults to off. Netlify Deploy Previews are account-safe demos. */
+/* Seasonal preview defaults to off. Hosted and local previews use synthetic data only. */
 (function () {
   var host = window.location.hostname;
   var isDeployPreview = /^deploy-preview-\d+--famru\.netlify\.app$/i.test(host);
+  var isSitesPreview = /\.chatgpt\.site$/i.test(host);
   var isLocalSandbox = window.location.search.indexOf("fam-preview=sandbox") !== -1;
-  var sandbox = isDeployPreview || isLocalSandbox;
+  var sandbox = isDeployPreview || isSitesPreview || isLocalSandbox;
 
   window.FAMPreviewSandbox = sandbox;
   window.FAMHolidayConfig = window.FAMHolidayConfig || Object.freeze({
@@ -13,6 +14,12 @@
   });
 
   if (!sandbox) return;
+
+  /* Defense in depth: no off-origin fetch, XHR, EventSource, or WebSocket from demos. */
+  var networkPolicy = document.createElement("meta");
+  networkPolicy.httpEquiv = "Content-Security-Policy";
+  networkPolicy.content = "connect-src 'self'";
+  document.head.appendChild(networkPolicy);
 
   /* The isolated preview must never contact the live Supabase project. */
   var liveOrigin = "https://tfacqpljrvfpcrhdovbu.supabase.co";

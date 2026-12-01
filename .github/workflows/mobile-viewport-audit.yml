@@ -7,6 +7,7 @@ on:
       - "index.html"
       - "fam-holiday.css"
       - "fam-holiday.js"
+      - "fam-holiday-config.js"
       - "holiday-preview/**"
       - "tests/holiday-integration/**"
       - "tests/holiday-preview/**"
@@ -34,8 +35,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Start local static server for isolated seasonal preview
         run: nohup python3 -m http.server 3000 --bind 127.0.0.1 >/tmp/fam-holiday-preview-http.log 2>&1 &
-      - name: Check seasonal end date
-        run: node --test tests/holiday-preview/season-policy.test.cjs
+      - name: Check seasonal cutoff and sandbox policy
+        run: node --test tests/holiday-preview/*.test.cjs
       - name: Check holiday interactions and production-data isolation
         run: CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')" node tests/holiday-integration/browser-smoke.cjs
       - name: Run FAM responsive browser audit
