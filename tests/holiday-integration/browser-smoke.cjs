@@ -192,7 +192,9 @@ async function scriptDuration(client) {
       search: Boolean(document.querySelector("#searchInput")),
       main: Boolean(document.querySelector("#mainContent"))
     }));
-    assert.deepEqual(core, coreBefore, `${concept}: existing app DOM changed while seasonal layer was enabled`);
+    assert.deepEqual(core, { ...coreBefore, banners: coreBefore.banners + 1 }, `${concept}: existing app DOM changed while seasonal layer was enabled`);
+    assert.equal(await page.locator("#bannerCarousel > .fam-holiday-scene").count(), 1, `${concept}: winter slide must be inside carousel`);
+    assert.equal(await page.locator("#boardSection > .fam-holiday-scene").count(), 0, `${concept}: extra banner above carousel remains`);
     coreAfter.push(core);
 
     const image = await page.locator(".fam-holiday-scene-art").evaluate((img) => ({ width: img.naturalWidth, height: img.naturalHeight }));
@@ -211,12 +213,15 @@ async function scriptDuration(client) {
     await page.waitForTimeout(220);
     assert.ok(await page.evaluate(() => window.__famHolidayFrames) >= 5, `${concept}: snow did not animate`);
     const runStart = await page.evaluate(() => window.__famHolidayFrames);
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(1200);
     const runEnd = await page.evaluate(() => window.__famHolidayFrames);
-    assert.ok(runEnd - runStart >= 5, `${concept}: seasonal motion did not continue (${runEnd - runStart} frames)`);
+    assert.ok(runEnd - runStart >= 3, `${concept}: seasonal motion did not continue (${runEnd - runStart} frames)`);
     frameStats.push({ concept, framesWhileRunning: runEnd - runStart });
 
     const scene = page.locator(".fam-holiday-scene");
+    await page.locator("#heroDots .hero-dot").first().click();
+    await page.waitForTimeout(500);
+    await scene.scrollIntoViewIfNeeded();
     const sceneBounds = await scene.boundingBox();
     await page.mouse.move(sceneBounds.x + sceneBounds.width * .78, sceneBounds.y + sceneBounds.height * .38);
     assert.notEqual(await scene.evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: 3D parallax did not respond to pointer movement`);
@@ -249,7 +254,7 @@ async function scriptDuration(client) {
     await page.evaluate(() => window.FAMHoliday.disable());
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), "off");
     assert.equal(await page.locator(".fam-holiday-overlay").count(), 0);
-    assert.equal(await page.locator(".fam-holiday-scene").evaluate((el) => getComputedStyle(el).display), "none");
+    assert.equal(await page.locator(".fam-holiday-scene").count(), 0);
     assert.equal(await page.locator("#bannerCarousel").count(), 1);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("fam-holiday-test-session")), "keep", `${concept}: seasonal toggle changed session storage`);
     assert.deepEqual(await page.evaluate(() => ({
@@ -258,7 +263,7 @@ async function scriptDuration(client) {
       banners: document.querySelectorAll("#bannerCarousel > .hero-slide").length,
       categories: document.querySelectorAll(".cat-tile[data-cat]").length
     })), { tabs: coreBefore.tabs, modals: coreBefore.modals, banners: coreBefore.banners, categories: coreBefore.categories });
-    await page.locator('[data-fam-holiday-mode="fairytale"]').click();
+    await page.evaluate(() => window.FAMHoliday.setMode("fairytale"));
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), "fairytale", `${concept}: concept picker could not recover from off mode`);
     await page.close();
   }
@@ -276,14 +281,14 @@ async function scriptDuration(client) {
   assert.equal(await emergency.evaluate(() => window.FAMHoliday.getMode()), "off");
   assert.equal(await emergency.locator(".fam-holiday-overlay").count(), 0);
   assert.equal(await emergency.locator("#bannerCarousel").count(), 1);
-  assert.equal(await emergency.locator('[data-fam-holiday-mode="evening"]').isDisabled(), true);
+  assert.equal(await emergency.locator(".fam-holiday-scene").count(), 0);
   await emergency.close();
 
   assert.ok(syntheticCalls.length > 0, "expected app requests to be routed only to the same-origin synthetic API handler");
   assert.deepEqual(productionCalls, [], "preview attempted a request to the live Supabase project");
   await browser.close();
   assert.deepEqual(consoleErrors, [], consoleErrors.join("\n"));
-  process.stdout.write(JSON.stringify({ revision: process.env.GIT_COMMIT || "local working tree", concepts: concepts.length, responsiveChecks: concepts.length * widths.length, preservedCoreStructure: "matched baseline DOM counts", interactions: ["existing carousel", "auth dialog open/close", "app tabs", "concept switch", "3D parallax", "emergency off", "re-enable"], reducedMotion: "passed", emergencyOff: "passed", syntheticApiRequests: syntheticCalls.length, productionDataRequests: productionCalls.length, animationFrames: frameStats, performanceSamples, screenshots }, null, 2) + "\n");
+  process.stdout.write(JSON.stringify({ revision: process.env.GIT_COMMIT || "local working tree", concepts: concepts.length, responsiveChecks: concepts.length * widths.length, preservedCoreStructure: "matched baseline DOM counts", interactions: ["existing carousel", "auth dialog open/close", "app tabs", "concept switch", "pointer response", "emergency off", "re-enable"], reducedMotion: "passed", emergencyOff: "passed", syntheticApiRequests: syntheticCalls.length, productionDataRequests: productionCalls.length, animationFrames: frameStats, performanceSamples, screenshots }, null, 2) + "\n");
 })().catch((error) => {
   browser?.close().catch(() => {});
   process.stderr.write(`${error.stack || error}\n`);

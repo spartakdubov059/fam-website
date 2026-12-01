@@ -14,7 +14,7 @@
       name: "Новый год по-советски",
       title: "Праздник в тёплом свете",
       description: "Ёлочные игрушки, школьные традиции и ожидание чуда.",
-      art: "./holiday-preview/assets/soviet-newyear.webp",
+      art: "./holiday-preview/assets/soviet-street.webp",
       caption: "Новый год по-советски"
     },
     evening: {
@@ -28,9 +28,9 @@
   const url = new URL(window.location.href);
   const requestedMode = url.searchParams.get("fam-holiday");
   const queryMode = requestedMode === "cinematic" ? "soviet" : (requestedMode === "youth" ? "evening" : requestedMode);
-  const queryPreview = Object.hasOwn(concepts, queryMode) || queryMode === "off";
-  const previewSession = queryMode !== null;
-  const designPreview = previewSession && window.FAMPreviewSandbox === true;
+  const previewSession = queryMode !== null && window.FAMPreviewSandbox === true;
+  const queryPreview = previewSession && (Object.hasOwn(concepts, queryMode) || queryMode === "off");
+  const designPreview = previewSession;
   const initialMode = config.emergencyOff ? "off" : (
     queryPreview ? queryMode : (config.enabled && Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "off")
   );
@@ -82,6 +82,9 @@
     }, delay);
   }
   let scene = null;
+  let carouselObserver = null;
+  let carouselPosition = 0;
+  let restoringCarousel = false;
   let feedbackObserver = null;
   let tools = null;
   let status = null;
@@ -122,7 +125,6 @@
       tools.setAttribute("aria-label", "Предпросмотр новогоднего оформления");
       tools.innerHTML = '<span class="fam-holiday-tools-label">Выберите зимнее оформление</span>' +
         Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("");
-      hero.parentNode.insertBefore(tools, hero);
       tools.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button || button.disabled) return;
@@ -132,7 +134,7 @@
 
     if (!scene) {
       scene = document.createElement("section");
-      scene.className = "fam-holiday-scene";
+      scene.className = "hero-slide fam-holiday-scene";
       scene.setAttribute("aria-labelledby", "famHolidayTitle");
       scene.innerHTML = '<img class="fam-holiday-scene-art" alt="" decoding="async" fetchpriority="low">' +
         '<img class="fam-holiday-garland" src="./holiday-preview/assets/garland.svg" alt="" aria-hidden="true">' +
@@ -141,7 +143,7 @@
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
-      hero.insertAdjacentElement("beforebegin", scene);
+      scene.append(tools);
       scene.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" || reduceMotion.matches) return;
         const rect = scene.getBoundingClientRect();
@@ -169,6 +171,14 @@
           announce(lit ? "Украшение зажглось" : "Огонёк погас");
         });
       });
+    }
+    const carousel = hero.querySelector("#bannerCarousel");
+    if (carousel && scene.parentNode !== carousel) {
+      restoringCarousel = true;
+      const position = carouselPosition;
+      carousel.prepend(scene);
+      carousel.scrollTo({ left: position, behavior: "instant" });
+      requestAnimationFrame(() => { carousel.scrollTo({ left: position, behavior: "instant" }); restoringCarousel = false; });
     }
     ensureBankCanvas();
     if (!status) {
@@ -206,8 +216,8 @@
   function newFlake(fromAbove = false) {
     const depth = Math.random();
     return { x: random(0, width), y: fromAbove ? random(-height, -4) : random(-height, height), depth,
-      radius: .55 + depth * 2.2, speed: 20 + depth * 62, sway: random(4, 22), phase: random(0, Math.PI * 2),
-      alpha: .14 + depth * .55 };
+      radius: .45 + depth * 2.45, speed: 14 + depth * 62, sway: random(4, 22), phase: random(0, Math.PI * 2),
+      alpha: .18 + depth * .54, shape: Math.random() < .18 && depth > .57 ? "crystal" : "soft", rotation: random(0, Math.PI), spin: random(-.45, .45) };
   }
 
   function paintBank() {
@@ -218,26 +228,35 @@
     if (!w || !h) return;
     bankContext.clearRect(0, 0, w, h);
     if (!accumulation.length) return;
-    const base = h + 8;
+    const base = h + 4;
     bankContext.beginPath();
     bankContext.moveTo(0, base);
     for (let i = 0; i < accumulation.length; i++) {
       const x = i / Math.max(1, accumulation.length - 1) * w;
-      const drift = Math.sin(i * .12) * 1.5 + Math.sin(i * .035) * 1.6;
-      bankContext.lineTo(x, base - Math.min(h, accumulation[i] + drift));
+      const current = accumulation[i];
+      const next = accumulation[Math.min(i + 1, accumulation.length - 1)];
+      const drift = Math.sin(i * .12) * 1.2 + Math.sin(i * .035) * 1.5;
+      const nextDrift = Math.sin((i + 1) * .12) * 1.2 + Math.sin((i + 1) * .035) * 1.5;
+      const y = base - Math.min(h - 2, current + drift);
+      const nextY = base - Math.min(h - 2, next + nextDrift);
+      if (i === 0) bankContext.lineTo(x, y);
+      else bankContext.quadraticCurveTo(x, y, x + w / Math.max(1, accumulation.length - 1) / 2, (y + nextY) / 2);
     }
     bankContext.lineTo(w, base);
     bankContext.closePath();
-    const gradient = bankContext.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, "rgba(255,255,255,.68)");
-    gradient.addColorStop(1, "rgba(197,222,238,.46)");
+    const gradient = bankContext.createLinearGradient(0, Math.max(0, h - 46), 0, h);
+    gradient.addColorStop(0, "rgba(255,255,255,.96)");
+    gradient.addColorStop(.4, "rgba(229,241,249,.95)");
+    gradient.addColorStop(1, "rgba(155,190,218,.88)");
     bankContext.fillStyle = gradient;
-    bankContext.shadowColor = "rgba(224,246,255,.35)";
-    bankContext.shadowBlur = 8;
+    bankContext.shadowColor = "rgba(4,20,40,.35)";
+    bankContext.shadowBlur = 6;
+    bankContext.shadowOffsetY = 3;
     bankContext.fill();
     bankContext.shadowBlur = 0;
-    bankContext.strokeStyle = "rgba(255,255,255,.42)";
-    bankContext.lineWidth = .8;
+    bankContext.shadowOffsetY = 0;
+    bankContext.strokeStyle = "rgba(255,255,255,.66)";
+    bankContext.lineWidth = 1;
     bankContext.stroke();
   }
 
@@ -254,7 +273,7 @@
     accumulation = new Float32Array(points);
     for (let i = 0; i < points; i++) {
       const src = Math.round(i / Math.max(1, points - 1) * Math.max(0, old.length - 1));
-      accumulation[i] = old[src] || (2 + Math.sin(i * .1) * .5);
+      accumulation[i] = old[src] || (6 + Math.sin(i * .1) * 1.1 + Math.sin(i * .035) * 1.2);
     }
     const weakDevice = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
     flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake(true));
@@ -313,13 +332,21 @@
       const sceneRect = scene.getBoundingClientRect();
       for (const flake of flakes) {
         flake.phase += delta * (.5 + flake.depth);
+        flake.rotation += flake.spin * delta;
         flake.y += flake.speed * delta;
         flake.x += (wind * (.15 + flake.depth * .4) + Math.sin(flake.phase) * flake.sway * .18) * delta;
         if (sceneRect.width > 0 && flake.x >= sceneRect.left && flake.x <= sceneRect.right) {
           const slot = Math.min(accumulation.length - 1, Math.floor((flake.x - sceneRect.left) / sceneRect.width * accumulation.length));
-          const snowSurface = sceneRect.bottom + 8 - accumulation[slot];
+          const snowSurface = sceneRect.bottom + 4 - accumulation[slot];
           if (flake.y >= snowSurface && flake.y < sceneRect.bottom + 5) {
-            accumulation[slot] = Math.min(Math.min(42, bankCanvas.clientHeight - 3), accumulation[slot] + .42 + flake.depth * .85);
+            // Snow spreads across neighbouring cells so each impact forms a soft mound.
+            const deposit = .55 + flake.depth * .75;
+            for (let offset = -3; offset <= 3; offset++) {
+              const cell = slot + offset;
+              if (cell >= 0 && cell < accumulation.length) {
+                accumulation[cell] = Math.min(Math.min(38, bankCanvas.clientHeight - 8), accumulation[cell] + deposit * (1 - Math.abs(offset) / 4));
+              }
+            }
             flake.y = random(-height * .2, -8);
             flake.x = random(0, width);
           }
@@ -329,10 +356,25 @@
           flake.x = random(0, width);
         }
         snowContext.globalAlpha = flake.alpha;
-        snowContext.fillStyle = "#fff";
-        snowContext.beginPath();
-        snowContext.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
-        snowContext.fill();
+        if (flake.shape === "crystal") {
+          snowContext.strokeStyle = "#f5fbff";
+          snowContext.lineWidth = .65;
+          snowContext.lineCap = "round";
+          snowContext.beginPath();
+          for (let arm = 0; arm < 3; arm++) {
+            const angle = flake.rotation + arm * Math.PI / 3;
+            const dx = Math.cos(angle) * flake.radius;
+            const dy = Math.sin(angle) * flake.radius;
+            snowContext.moveTo(flake.x - dx, flake.y - dy);
+            snowContext.lineTo(flake.x + dx, flake.y + dy);
+          }
+          snowContext.stroke();
+        } else {
+          snowContext.fillStyle = flake.depth > .7 ? "#f4faff" : "#ffffff";
+          snowContext.beginPath();
+          snowContext.ellipse(flake.x, flake.y, flake.radius, flake.radius * (.72 + flake.depth * .28), flake.rotation, 0, Math.PI * 2);
+          snowContext.fill();
+        }
       }
       snowContext.globalAlpha = 1;
       if (timestamp - lastBankPaint > 220) { paintBank(); lastBankPaint = timestamp; }
@@ -463,7 +505,7 @@
       const item = concepts[mode];
       const image = scene.querySelector(".fam-holiday-scene-art");
       image.src = item.art;
-      scene.className = `fam-holiday-scene fam-holiday-scene--${mode}`;
+      scene.className = `hero-slide fam-holiday-scene fam-holiday-scene--${mode}`;
       scene.querySelector("h2").textContent = item.title;
       scene.querySelector(".fam-holiday-description").textContent = item.description;
       tools.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => {
@@ -471,11 +513,14 @@
         button.disabled = config.emergencyOff || !seasonActive();
       });
       if (bankCanvas && bankContext) { sizeCanvas(bankCanvas, bankContext); paintBank(); }
+      syncSeasonalDots();
       if (snowEnabled) startLoop();
       scheduleAmbient();
     } else {
       removeEffects();
       atmosphere?.remove(); atmosphere = null;
+      scene?.remove();
+      syncSeasonalDots();
       scene?.classList.remove("is-unlit");
       scene?.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
         button.setAttribute("aria-pressed", "false");
@@ -508,6 +553,7 @@
       return;
     }
     applyMode(nextMode, true);
+    if (mode !== "off") scheduleExpiryCheck();
     if (nextMode !== "off") announce(`Включена концепция «${concepts[nextMode].name}»`);
   }
 
@@ -520,6 +566,37 @@
   }
 
   window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode });
+  function syncSeasonalDots() {
+    const carousel = document.getElementById("bannerCarousel");
+    const dots = document.getElementById("heroDots");
+    if (!carousel || !dots || dots.children.length === carousel.children.length) return;
+    const cardWidth = (carousel.firstElementChild?.offsetWidth || 1) + 14;
+    const active = Math.round(carousel.scrollLeft / cardWidth);
+    dots.replaceChildren(...Array.from(carousel.children, (_, i) => {
+      const dot = document.createElement("button");
+      dot.className = `hero-dot${i === active ? " active" : ""}`;
+      dot.dataset.action = "scroll-to-slide"; dot.dataset.idx = String(i);
+      dot.setAttribute("aria-label", `Слайд ${i + 1}`);
+      return dot;
+    }));
+  }
+  const carousel = document.getElementById("bannerCarousel");
+  if (carousel) {
+    carousel.addEventListener("scroll", () => {
+      if (!restoringCarousel && scene?.parentNode === carousel) carouselPosition = carousel.scrollLeft;
+    }, { passive: true });
+    carouselObserver = new MutationObserver(() => {
+      if (mode !== "off" && scene && scene.parentNode !== carousel) {
+        restoringCarousel = true;
+        const position = carouselPosition;
+        carousel.prepend(scene);
+        carousel.scrollTo({ left: position, behavior: "instant" });
+        requestAnimationFrame(() => { carousel.scrollTo({ left: position, behavior: "instant" }); restoringCarousel = false; });
+      }
+      syncSeasonalDots();
+    });
+    carouselObserver.observe(carousel, { childList: true });
+  }
   if (queryPreview || initialMode !== "off") ensureUI();
   applyMode(initialMode, false);
   if (mode !== "off") expiryId = window.setTimeout(scheduleExpiryCheck, 60_000);
