@@ -8,6 +8,7 @@ on:
       - "**/*.cjs"
       - "**/*.ts"
       - "**/*.tsx"
+      - "**/*.html"
       - ".github/workflows/**"
       - "supabase/functions/**"
   push:
@@ -18,6 +19,7 @@ on:
       - "**/*.cjs"
       - "**/*.ts"
       - "**/*.tsx"
+      - "**/*.html"
       - ".github/workflows/**"
       - "supabase/functions/**"
   workflow_dispatch:
@@ -40,6 +42,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v6.3.0
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
