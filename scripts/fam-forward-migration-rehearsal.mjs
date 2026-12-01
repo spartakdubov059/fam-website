@@ -37,6 +37,16 @@ export function validatePinnedLedgerHead(plan, expectedLedgerHead) {
   return expectedLedgerHead;
 }
 
+export function validatePinnedPullRequestBase(plan, observedPullRequestBase) {
+  const allowedBases = new Set([plan?.ledger_head]);
+  if (plan?.stacked_pr_parent_head !== undefined) {
+    check(/^[a-f0-9]{40}$/.test(plan.stacked_pr_parent_head), "Invalid pinned parent revision");
+    allowedBases.add(plan.stacked_pr_parent_head);
+  }
+  check(allowedBases.has(observedPullRequestBase), "PR base revision is outside the pinned migration chain");
+  return observedPullRequestBase;
+}
+
 export function validateForwardMigrationSources({
   plan,
   ledger,
@@ -107,6 +117,9 @@ export function runForwardMigrationRehearsal({
   const observedLedgerHead = git(ledgerRoot, "rev-parse", "HEAD");
   const expectedLedgerHead = process.env.FAM_EXPECTED_LEDGER_HEAD || plan.ledger_head;
   validatePinnedLedgerHead(plan, expectedLedgerHead);
+  if (process.env.FAM_OBSERVED_PR_BASE_HEAD) {
+    validatePinnedPullRequestBase(plan, process.env.FAM_OBSERVED_PR_BASE_HEAD);
+  }
   check(observedCandidateHead === plan.candidate_head, "Checked-out candidate does not match pinned plan");
   check(observedLedgerHead === plan.ledger_head, "Checked-out ledger base does not match pinned plan");
 
