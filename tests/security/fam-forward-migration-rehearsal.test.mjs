@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateForwardMigrationSources } from "../../scripts/fam-forward-migration-rehearsal.mjs";
+import { validateForwardMigrationSources, validatePinnedLedgerHead } from "../../scripts/fam-forward-migration-rehearsal.mjs";
 
 const plan = {
   kind: "forward-compatibility-preflight-only",
@@ -57,4 +57,9 @@ test("rejects migration changes introduced by synthetic integration", () => {
 
 test("rejects a checkout whose HEAD differs from the pinned candidate", () => {
   assert.throws(() => validateForwardMigrationSources(input({ observedCandidateHead: "9".repeat(40) })), /Candidate HEAD mismatch/);
+});
+
+test("plan cannot silently target a ledger revision different from the PR base", () => {
+  assert.equal(validatePinnedLedgerHead(plan, plan.ledger_head), plan.ledger_head);
+  assert.throws(() => validatePinnedLedgerHead(plan, "9".repeat(40)), /PR base revision differs from pinned ledger revision/);
 });
