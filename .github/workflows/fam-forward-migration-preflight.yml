@@ -1,0 +1,35 @@
+name: FAM forward migration preflight
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fam-forward-migration-preflight.yml"
+      - "scripts/fam-forward-migration-preflight.mjs"
+      - "tests/security/fam-forward-migration-preflight.test.mjs"
+      - "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"
+      - "tests/fixtures/supabase-migration-ledger-2026-11-30.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fam-forward-migration-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Offline forward-plan validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
+        with:
+          node-version: "22"
+      - name: Validate pinned migration plan and fail-closed cases
+        run: node --test tests/security/fam-forward-migration-preflight.test.mjs
