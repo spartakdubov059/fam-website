@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "name": "fam-current-schema-replay-fixture",
+  "version": "1.0.0",
+  "description": "Pinned disposable PostgreSQL WASM test dependency for schema-only migration rehearsal",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.0"
+  }
+}
