@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 48626)
-Total output lines: 3577
-
 -- Disposable schema derived from catalog metadata only; never use as a production baseline.
 CREATE SCHEMA IF NOT EXISTS private;
 CREATE SCHEMA IF NOT EXISTS auth;
@@ -386,7 +383,1748 @@ CREATE POLICY "Same-school admins and council update approved ideas" ON "public"
    FROM profiles p
   WHERE ((p.id = ( SELECT auth.uid() AS uid)) AND (p.school_id = ideas.school_id) AND ((p.role = 'school_admin'::text) OR ((p.role = 'council_member'::text) AND (ideas.ai_status = 'approved'::text))))))) WITH CHECK ((EXISTS ( SELECT 1
    FROM profiles p
-  WHERE ((p.id = ( S…18626 tokens truncated…summary);
+  WHERE ((p.id = ( SELECT auth.uid() AS uid)) AND (p.school_id = ideas.school_id) AND ((p.role = 'school_admin'::text) OR ((p.role = 'council_member'::text) AND (ideas.ai_status = 'approved'::text)))))));
+CREATE POLICY "Users or same-school admins delete ideas" ON "public"."ideas" FOR DELETE TO "authenticated" USING (((user_id = ( SELECT auth.uid() AS uid)) OR (EXISTS ( SELECT 1
+   FROM profiles p
+  WHERE ((p.id = ( SELECT auth.uid() AS uid)) AND (p.role = 'school_admin'::text) AND (p.school_id = ideas.school_id))))));
+CREATE POLICY "Ordinary users delete only their own listings" ON "public"."listings" FOR DELETE TO "authenticated" USING (((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1
+   FROM profiles p
+  WHERE ((p.id = ( SELECT auth.uid() AS uid)) AND (p.role = 'student'::text))))));
+CREATE POLICY "Read active listings or own listings" ON "public"."listings" FOR SELECT TO "authenticated" USING (((user_id = ( SELECT auth.uid() AS uid)) OR ((status = 'active'::text) AND (school_id IS NOT NULL) AND (EXISTS ( SELECT 1
+   FROM profiles viewer
+  WHERE ((viewer.id = ( SELECT auth.uid() AS uid)) AND (viewer.school_id = listings.school_id)))))));
+CREATE POLICY "Users update own listings" ON "public"."listings" FOR UPDATE TO "authenticated" USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
+CREATE POLICY "Deny client access to message counters" ON "public"."message_limits" FOR ALL TO "anon", "authenticated" USING (false) WITH CHECK (false);
+CREATE POLICY "Conversation participants read messages" ON "public"."messages" FOR SELECT TO "authenticated" USING (((sender_id = ( SELECT auth.uid() AS uid)) OR (receiver_id = ( SELECT auth.uid() AS uid))));
+CREATE POLICY "Recipients mark messages read" ON "public"."messages" FOR UPDATE TO "authenticated" USING ((receiver_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((receiver_id = ( SELECT auth.uid() AS uid)));
+CREATE POLICY "Users can insert their own FAM notification states" ON "public"."notification_reads" FOR INSERT TO "authenticated" WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY "Users can read their own FAM notification states" ON "public"."notification_reads" FOR SELECT TO "authenticated" USING ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY "Users can update their own FAM notification states" ON "public"."notification_reads" FOR UPDATE TO "authenticated" USING ((( SELECT auth.uid() AS uid) = user_id)) WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY "Users can read own profile" ON "public"."profiles" FOR SELECT TO "authenticated" USING ((id = ( SELECT auth.uid() AS uid)));
+CREATE POLICY "Users can update own avatar" ON "public"."profiles" FOR UPDATE TO "authenticated" USING ((id = ( SELECT auth.uid() AS uid))) WITH CHECK ((id = ( SELECT auth.uid() AS uid)));
+CREATE POLICY "Deny client access to school accounts" ON "public"."school_accounts" FOR ALL TO "anon", "authenticated" USING (false) WITH CHECK (false);
+CREATE POLICY "Deny all client access to school admin requests" ON "public"."school_admin_requests" FOR ALL TO "anon", "authenticated" USING (false) WITH CHECK (false);
+CREATE POLICY "public read schools" ON "public"."schools" FOR SELECT TO PUBLIC USING (true);
+CREATE OR REPLACE FUNCTION private.can_send_message()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'auth'
+AS $function$
+declare
+  current_count integer;
+  current_user_id uuid := auth.uid();
+begin
+  if current_user_id is null then
+    return false;
+  end if;
+
+  insert into public.message_limits (user_id, last_sent_at, count_last_minute)
+  values (current_user_id, now(), 1)
+  on conflict (user_id) do update
+  set count_last_minute = case
+        when public.message_limits.last_sent_at > now() - interval '1 minute'
+          then public.message_limits.count_last_minute + 1
+        else 1
+      end,
+      last_sent_at = now()
+  returning count_last_minute into current_count;
+
+  return current_count <= 8;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.enqueue_fam_agent_coder_task()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_event record;
+  v_task_key text;
+  v_task_id uuid;
+begin
+  select c.event_code,c.page_area,sum(c.event_count)::integer as occurrences
+  into v_event
+  from private.fam_site_error_counts as c
+  where c.hour_bucket >= pg_catalog.now() - interval '24 hours'
+    and c.event_code in ('js_runtime','unhandled_rejection','listings_load_failed')
+  group by c.event_code,c.page_area
+  having sum(c.event_count) >= 3
+  order by sum(c.event_count) desc,c.event_code,c.page_area
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok',true,'task_created',false,'reason','no_threshold_event');
+  end if;
+
+  v_task_key := case
+    when v_event.event_code in ('js_runtime','unhandled_rejection') then 'audit_frontend_runtime'
+    when v_event.event_code = 'listings_load_failed' then 'audit_client_resilience'
+    else 'audit_accessibility'
+  end;
+
+  if exists (
+    select 1 from private.fam_agent_tasks as t
+    where t.agent_key='technical'
+      and t.task_type='coder_patch_request'
+      and t.status in ('queued','claimed','in_progress')
+  ) then
+    return jsonb_build_object('ok',true,'task_created',false,'reason','coder_task_already_active');
+  end if;
+
+  insert into private.fam_agent_tasks(
+    agent_key,task_type,title,description,priority,status,source,
+    approval_required,payload,max_attempts
+  ) values (
+    'technical',
+    'coder_patch_request',
+    'Безопасный анализ технического события FAM',
+    'Провести только локальный анализ публичного клиентского кода по заранее разрешённой теме. Не читать пользовательские данные и не менять production.',
+    'normal',
+    'queued',
+    'scheduled_audit',
+    false,
+    pg_catalog.jsonb_build_object(
+      'task_key',v_task_key,
+      'event_code',v_event.event_code,
+      'page_area',v_event.page_area,
+      'occurrences',least(greatest(v_event.occurrences,0),1000)
+    ),
+    2
+  ) returning id into v_task_id;
+
+  return jsonb_build_object('ok',true,'task_created',true,'task_id',v_task_id);
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.enqueue_fam_agent_site_error_digest()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_task_id uuid;
+begin
+  delete from private.fam_site_error_counts
+  where hour_bucket < pg_catalog.now() - interval '30 days';
+
+  if exists (
+    select 1 from private.fam_agent_tasks as t
+    where t.agent_key='technical'
+      and t.task_type='site_error_digest'
+      and t.status in ('queued','claimed','in_progress')
+  ) then
+    return jsonb_build_object('ok',true,'task_created',false);
+  end if;
+
+  insert into private.fam_agent_tasks (
+    agent_key,task_type,title,description,priority,status,source,
+    approval_required,payload,max_attempts
+  ) values (
+    'technical',
+    'site_error_digest',
+    'Проверка ошибок сайта FAM',
+    'Проверить только агрегированные коды клиентских ошибок за последние 24 часа. Не читать содержимое сайта, личные данные, объявления, сообщения или данные аккаунтов; не выполнять изменения.',
+    'normal',
+    'queued',
+    'scheduled_audit',
+    false,
+    '{}'::jsonb,
+    3
+  ) returning id into v_task_id;
+
+  return jsonb_build_object('ok',true,'task_created',true,'task_id',v_task_id);
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.enqueue_fam_agent_system_health_check()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_check_date date := (pg_catalog.now() at time zone 'UTC')::date;
+  v_inserted integer := 0;
+begin
+  insert into private.fam_agent_tasks (
+    agent_key,
+    task_type,
+    title,
+    description,
+    priority,
+    status,
+    source,
+    approval_required,
+    payload,
+    max_attempts
+  )
+  values (
+    'technical',
+    'system_health_check',
+    'Ежедневная техническая проверка FAM',
+    'Проверить только служебное состояние расширений базы, расписаний, RPC-разрешений и агрегированную очередь. Не читать пользовательские данные и не вносить изменения.',
+    'normal',
+    'queued',
+    'scheduled_audit',
+    false,
+    pg_catalog.jsonb_build_object('check_date', pg_catalog.to_char(v_check_date, 'YYYY-MM-DD')),
+    3
+  )
+  on conflict do nothing;
+
+  get diagnostics v_inserted = row_count;
+
+  return pg_catalog.jsonb_build_object(
+    'ok', true,
+    'check_date', v_check_date,
+    'task_created', (v_inserted = 1)
+  );
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.fam_guard_message_school()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  sender_school text;
+  recipient_school text;
+begin
+  select p.school_id into sender_school
+  from public.profiles p where p.id = new.sender_id;
+  select p.school_id into recipient_school
+  from public.profiles p where p.id = new.receiver_id;
+
+  if sender_school is null or recipient_school is null
+     or sender_school is distinct from recipient_school
+     or new.sender_id = new.receiver_id then
+    raise exception 'message_school_mismatch' using errcode = '23514';
+  end if;
+
+  if new.listing_id is not null and not exists (
+    select 1 from public.listings l
+    where l.id = new.listing_id
+      and l.school_id = sender_school
+      and l.user_id in (new.sender_id, new.receiver_id)
+  ) then
+    raise exception 'message_listing_mismatch' using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.guard_last_school_admin()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_school_id text;
+  v_leaving_admin boolean := false;
+  v_other_admins integer;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    v_leaving_admin := OLD.role = 'school_admin';
+    v_school_id := OLD.school_id;
+  ELSE
+    v_leaving_admin := OLD.role = 'school_admin'
+      AND (NEW.role <> 'school_admin' OR NEW.school_id IS DISTINCT FROM OLD.school_id);
+    v_school_id := OLD.school_id;
+  END IF;
+
+  IF NOT v_leaving_admin THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+  END IF;
+
+  IF v_school_id IS NULL THEN
+    RAISE EXCEPTION 'Нельзя удалить или снять полномочия с последнего администратора школы'
+      USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext(v_school_id)::bigint);
+
+  SELECT count(*) INTO v_other_admins
+  FROM public.profiles p
+  WHERE p.school_id = v_school_id
+    AND p.role = 'school_admin'
+    AND p.id <> OLD.id;
+
+  IF v_other_admins = 0 THEN
+    RAISE EXCEPTION 'Нельзя удалить или снять полномочия с последнего администратора школы'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.is_current_user_suspended()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.account_suspensions s
+    WHERE s.target_id = auth.uid()
+      AND s.status = 'active'
+      AND s.expires_at > now()
+  );
+$function$
+;
+CREATE OR REPLACE FUNCTION private.refresh_and_enqueue_fam_agent_daily_digest()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_report_date date := (pg_catalog.now() at time zone 'UTC')::date;
+  v_inserted integer := 0;
+begin
+  perform private.refresh_fam_agent_daily_report();
+
+  insert into private.fam_agent_tasks (
+    agent_key,
+    task_type,
+    title,
+    description,
+    priority,
+    status,
+    source,
+    approval_required,
+    payload,
+    max_attempts
+  )
+  values (
+    'orchestrator',
+    'daily_report_digest',
+    'Ежедневная операционная сводка FAM',
+    'Обработать агрегированные рабочие показатели за дату из payload. Не читать и не передавать личные данные, сообщения или содержимое объявлений.',
+    'normal',
+    'queued',
+    'scheduled_audit',
+    false,
+    pg_catalog.jsonb_build_object('report_date', pg_catalog.to_char(v_report_date, 'YYYY-MM-DD')),
+    3
+  )
+  on conflict do nothing;
+
+  get diagnostics v_inserted = row_count;
+
+  return pg_catalog.jsonb_build_object(
+    'ok', true,
+    'report_date', v_report_date,
+    'task_created', (v_inserted = 1)
+  );
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.refresh_fam_agent_daily_report()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_report_date date := (pg_catalog.now() at time zone 'UTC')::date;
+  v_generated_at timestamptz := pg_catalog.now();
+  v_metrics jsonb;
+  v_summary text;
+begin
+  select pg_catalog.jsonb_build_object(
+    'listings', pg_catalog.jsonb_build_object(
+      'active', (select count(*)::integer from public.listings where status = 'active'),
+      'new_24h', (select count(*)::integer from public.listings where created_at >= pg_catalog.now() - interval '24 hours')
+    ),
+    'safety', pg_catalog.jsonb_build_object(
+      'unreviewed', (select count(*)::integer from public.fam_safety_incidents where reviewed_at is null),
+      'high_unreviewed', (select count(*)::integer from public.fam_safety_incidents where reviewed_at is null and severity = 'high')
+    ),
+    'account_requests', pg_catalog.jsonb_build_object(
+      'deletion_pending', (select count(*)::integer from public.account_deletion_requests where status in ('pending', 'processing')),
+      'active_suspensions', (select count(*)::integer from public.account_suspensions where status = 'active')
+    ),
+    'ideas', pg_catalog.jsonb_build_object(
+      'pending', (select count(*)::integer from private.fam_agent_ideas where status = 'pending'),
+      'approved', (select count(*)::integer from private.fam_agent_ideas where status = 'approved'),
+      'rejected', (select count(*)::integer from private.fam_agent_ideas where status = 'rejected')
+    ),
+    'tasks', pg_catalog.jsonb_build_object(
+      'queued', (select count(*)::integer from private.fam_agent_tasks where status = 'queued'),
+      'completed_24h', (select count(*)::integer from private.fam_agent_tasks where status = 'completed' and finished_at >= pg_catalog.now() - interval '24 hours'),
+      'blocked_24h', (select count(*)::integer from private.fam_agent_tasks where status = 'blocked' and updated_at >= pg_catalog.now() - interval '24 hours'),
+      'failed_24h', (select count(*)::integer from private.fam_agent_tasks where status = 'failed' and updated_at >= pg_catalog.now() - interval '24 hours')
+    )
+  ) into v_metrics;
+
+  v_summary := pg_catalog.format(
+    'FAM — сводка за %s: активных объявлений %s, новых за сутки %s; непроверенных сигналов безопасности %s, из них высокого уровня %s; запросов на удаление %s; идей ждут решения %s; задач в очереди %s; задач выполнено за сутки %s.',
+    pg_catalog.to_char(v_report_date, 'DD.MM.YYYY'),
+    v_metrics #>> '{listings,active}',
+    v_metrics #>> '{listings,new_24h}',
+    v_metrics #>> '{safety,unreviewed}',
+    v_metrics #>> '{safety,high_unreviewed}',
+    v_metrics #>> '{account_requests,deletion_pending}',
+    v_metrics #>> '{ideas,pending}',
+    v_metrics #>> '{tasks,queued}',
+    v_metrics #>> '{tasks,completed_24h}'
+  );
+
+  insert into private.fam_agent_daily_reports (report_date, generated_at, summary, metrics)
+  values (v_report_date, v_generated_at, v_summary, v_metrics)
+  on conflict (report_date) do update
+    set generated_at = excluded.generated_at,
+        summary = excluded.summary,
+        metrics = excluded.metrics;
+
+  return pg_catalog.jsonb_build_object(
+    'ok', true,
+    'report_date', v_report_date,
+    'generated_at', v_generated_at,
+    'summary', v_summary,
+    'metrics', v_metrics
+  );
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.refresh_fam_agent_school_daily_reports()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_school record;
+  v_school_id text;
+  v_report_date date := (pg_catalog.now() at time zone 'UTC')::date;
+  v_generated_at timestamptz;
+  v_metrics jsonb;
+  v_summary text;
+  v_count integer := 0;
+begin
+  for v_school in
+    select s.id
+    from public.schools as s
+    order by s.id
+  loop
+    v_school_id := v_school.id;
+    v_generated_at := pg_catalog.now();
+
+    select pg_catalog.jsonb_build_object(
+      'listings', pg_catalog.jsonb_build_object(
+        'active', (
+          select pg_catalog.count(*)::integer
+          from public.listings as l
+          left join public.profiles as p on p.id = l.user_id
+          where coalesce(l.school_id, p.school_id) = v_school_id
+            and l.status = 'active'
+        ),
+        'new_24h', (
+          select pg_catalog.count(*)::integer
+          from public.listings as l
+          left join public.profiles as p on p.id = l.user_id
+          where coalesce(l.school_id, p.school_id) = v_school_id
+            and l.created_at >= pg_catalog.now() - interval '24 hours'
+        )
+      ),
+      'safety', pg_catalog.jsonb_build_object(
+        'unreviewed', (
+          select pg_catalog.count(*)::integer
+          from public.fam_safety_incidents as i
+          where i.school_id = v_school_id and i.reviewed_at is null
+        ),
+        'high_unreviewed', (
+          select pg_catalog.count(*)::integer
+          from public.fam_safety_incidents as i
+          where i.school_id = v_school_id
+            and i.reviewed_at is null
+            and i.severity = 'high'
+        )
+      ),
+      'account_requests', pg_catalog.jsonb_build_object(
+        'deletion_pending', (
+          select pg_catalog.count(*)::integer
+          from public.account_deletion_requests as r
+          where r.school_id = v_school_id
+            and r.status in ('pending', 'processing')
+        ),
+        'active_suspensions', (
+          select pg_catalog.count(*)::integer
+          from public.account_suspensions as s
+          where s.school_id = v_school_id
+            and s.status = 'active'
+            and s.expires_at > pg_catalog.now()
+        )
+      ),
+      'ideas', pg_catalog.jsonb_build_object(
+        'awaiting_council', (
+          select pg_catalog.count(*)::integer
+          from public.ideas as i
+          where i.school_id = v_school_id and i.admin_status = 'new'
+        )
+      ),
+      'agent_proposals', pg_catalog.jsonb_build_object(
+        'pending', (
+          select pg_catalog.count(*)::integer
+          from private.fam_agent_ideas as i
+          where i.school_id = v_school_id and i.status = 'pending'
+        )
+      )
+    ) into v_metrics;
+
+    v_summary := pg_catalog.format(
+      'FAM — сводка за %s: активных объявлений %s, новых за сутки %s; непроверенных сигналов безопасности %s, из них высокого уровня %s; запросов на удаление %s; идей ожидают Совет %s; предложений ИИ ждут решения %s; активных временных ограничений %s.',
+      pg_catalog.to_char(v_report_date, 'DD.MM.YYYY'),
+      v_metrics #>> '{listings,active}',
+      v_metrics #>> '{listings,new_24h}',
+      v_metrics #>> '{safety,unreviewed}',
+      v_metrics #>> '{safety,high_unreviewed}',
+      v_metrics #>> '{account_requests,deletion_pending}',
+      v_metrics #>> '{ideas,awaiting_council}',
+      v_metrics #>> '{agent_proposals,pending}',
+      v_metrics #>> '{account_requests,active_suspensions}'
+    );
+
+    insert into private.fam_agent_school_daily_reports (
+      school_id, report_date, generated_at, summary, metrics
+    )
+    values (
+      v_school_id, v_report_date, v_generated_at, v_summary, v_metrics
+    )
+    on conflict (school_id, report_date) do update
+      set generated_at = excluded.generated_at,
+          summary = excluded.summary,
+          metrics = excluded.metrics;
+
+    -- Rule-based analyst agents create evidence-backed suggestions at zero LLM/API cost.
+    -- They use only aggregate school metrics; no message text, emails, or participant identifiers.
+    insert into private.fam_agent_ideas (
+      school_id, report_date, agent_rule_key, title, summary, benefit,
+      complexity, risk, evidence_kind, evidence_summary, status, proposed_by
+    )
+    select
+      v_school_id,
+      v_report_date,
+      'safety_review',
+      'Проверить сигналы безопасности',
+      pg_catalog.format(
+        'Есть %s непроверенных обезличенных сигналов безопасности, из них %s высокого уровня. Просмотрите категории в отчёте и при серьёзных случаях подключите ответственного взрослого. Сигнал ИИ не доказывает нарушение.',
+        v_metrics #>> '{safety,unreviewed}',
+        v_metrics #>> '{safety,high_unreviewed}'
+      ),
+      'Помогает вовремя заметить повторные сигналы и передать серьёзные ситуации ответственному взрослому.',
+      'small',
+      'low',
+      'observed',
+      pg_catalog.format(
+        'Агрегированная сводка школы: непроверенных сигналов %s, высокого уровня %s.',
+        v_metrics #>> '{safety,unreviewed}',
+        v_metrics #>> '{safety,high_unreviewed}'
+      ),
+      'pending',
+      'fam_safety_analyst'
+    where (v_metrics #>> '{safety,unreviewed}')::integer > 0
+    on conflict do nothing;
+
+    insert into private.fam_agent_ideas (
+      school_id, report_date, agent_rule_key, title, summary, benefit,
+      complexity, risk, evidence_kind, evidence_summary, status, proposed_by
+    )
+    select
+      v_school_id,
+      v_report_date,
+      'council_ideas_review',
+      'Разобрать идеи учеников',
+      pg_catalog.format(
+        'В почте идей ожидают рассмотрения %s предложений. Просмотрите их в панели Ученического совета и отметьте дальнейший статус.',
+        v_metrics #>> '{ideas,awaiting_council}'
+      ),
+      'Обратная связь не теряется, а участники видят, что их предложения рассматриваются.',
+      'small',
+      'low',
+      'observed',
+      pg_catalog.format(
+        'В очереди Совета находится %s новых идей.',
+        v_metrics #>> '{ideas,awaiting_council}'
+      ),
+      'pending',
+      'fam_council_analyst'
+    where (v_metrics #>> '{ideas,awaiting_council}')::integer > 0
+    on conflict do nothing;
+
+    insert into private.fam_agent_ideas (
+      school_id, report_date, agent_rule_key, title, summary, benefit,
+      complexity, risk, evidence_kind, evidence_summary, status, proposed_by
+    )
+    select
+      v_school_id,
+      v_report_date,
+      'deletion_requests_review',
+      'Проверить обращения участников',
+      pg_catalog.format(
+        'Есть %s открытых запросов на рассмотрение аккаунтов. Проверьте их по школьной процедуре; сам запрос не означает, что нарушение подтверждено.',
+        v_metrics #>> '{account_requests,deletion_pending}'
+      ),
+      'Помогает не оставлять обращения без ответа и сохраняет решение за администратором.',
+      'small',
+      'low',
+      'observed',
+      pg_catalog.format(
+        'Открытых обращений на рассмотрение: %s.',
+        v_metrics #>> '{account_requests,deletion_pending}'
+      ),
+      'pending',
+      'fam_operations_analyst'
+    where (v_metrics #>> '{account_requests,deletion_pending}')::integer > 0
+    on conflict do nothing;
+
+    insert into private.fam_agent_ideas (
+      school_id, report_date, agent_rule_key, title, summary, benefit,
+      complexity, risk, evidence_kind, evidence_summary, status, proposed_by
+    )
+    select
+      v_school_id,
+      v_report_date,
+      'board_empty',
+      'Проверить наполнение доски FAM',
+      'Сейчас в школе нет активных объявлений. Проверьте, правильно ли настроены категории и правила публикации, и расскажите ученикам о возможностях доски без давления на них.',
+      'Помогает понять, удобно ли ученикам пользоваться доской и знают ли они о ней.',
+      'medium',
+      'low',
+      'observed',
+      'В агрегированной сводке школы число активных объявлений равно нулю.',
+      'pending',
+      'fam_growth_analyst'
+    where (v_metrics #>> '{listings,active}')::integer = 0
+    on conflict do nothing;
+
+    -- Refresh the pending-proposal metric after this run's analyst agents finish.
+    v_metrics := pg_catalog.jsonb_set(
+      v_metrics,
+      '{agent_proposals,pending}',
+      pg_catalog.to_jsonb((
+        select pg_catalog.count(*)::integer
+        from private.fam_agent_ideas as i
+        where i.school_id = v_school_id and i.status = 'pending'
+      )),
+      true
+    );
+
+    v_summary := pg_catalog.format(
+      'FAM — сводка за %s: активных объявлений %s, новых за сутки %s; непроверенных сигналов безопасности %s, из них высокого уровня %s; запросов на удаление %s; идей ожидают Совет %s; предложений ИИ ждут решения %s; активных временных ограничений %s.',
+      pg_catalog.to_char(v_report_date, 'DD.MM.YYYY'),
+      v_metrics #>> '{listings,active}',
+      v_metrics #>> '{listings,new_24h}',
+      v_metrics #>> '{safety,unreviewed}',
+      v_metrics #>> '{safety,high_unreviewed}',
+      v_metrics #>> '{account_requests,deletion_pending}',
+      v_metrics #>> '{ideas,awaiting_council}',
+      v_metrics #>> '{agent_proposals,pending}',
+      v_metrics #>> '{account_requests,active_suspensions}'
+    );
+
+    update private.fam_agent_school_daily_reports
+    set summary = v_summary, metrics = v_metrics, generated_at = pg_catalog.now()
+    where school_id = v_school_id and report_date = v_report_date;
+
+    v_count := v_count + 1;
+  end loop;
+
+  return v_count;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.reject_writes_from_suspended_accounts()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_user_id uuid;
+  v_until timestamptz;
+  v_reason text;
+BEGIN
+  v_user_id := auth.uid();
+  IF v_user_id IS NULL THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+  END IF;
+
+  SELECT s.expires_at, s.reason
+    INTO v_until, v_reason
+  FROM public.account_suspensions s
+  WHERE s.target_id = v_user_id
+    AND s.status = 'active'
+    AND s.expires_at > now()
+  ORDER BY s.created_at DESC
+  LIMIT 1;
+
+  IF FOUND THEN
+    RAISE EXCEPTION 'Действия аккаунта временно ограничены до %. Причина: %',
+      to_char(v_until AT TIME ZONE 'UTC', 'DD.MM.YYYY HH24:MI UTC'),
+      left(v_reason, 240)
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.release_event_seat()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+begin
+  if tg_op = 'DELETE' then
+    if old.status in ('pending', 'confirmed') then
+      update public.event_occupancy
+        set taken = greatest(taken - 1, 0)
+      where event_id = old.event_id;
+    end if;
+    return old;
+  end if;
+
+  if old.status in ('pending', 'confirmed')
+     and new.status not in ('pending', 'confirmed') then
+    update public.event_occupancy
+      set taken = greatest(taken - 1, 0)
+    where event_id = old.event_id;
+  end if;
+  return new;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION private.reserve_event_seat()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+DECLARE
+  v_is_event boolean;
+  v_listing_status text;
+  v_event_type text;
+  v_max_seats integer;
+  v_limit integer;
+  v_taken integer;
+  v_old_reserved boolean := false;
+  v_new_reserved boolean := false;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF new.event_id IS DISTINCT FROM old.event_id
+       OR new.user_id IS DISTINCT FROM old.user_id THEN
+      RAISE EXCEPTION 'Registration identity cannot be changed';
+    END IF;
+
+    IF old.status <> 'pending'
+       OR new.status NOT IN ('pending', 'confirmed', 'rejected') THEN
+      IF new.status IS DISTINCT FROM old.status THEN
+        RAISE EXCEPTION 'Only pending registrations can be processed';
+      END IF;
+    END IF;
+
+    v_old_reserved := old.status IN ('pending', 'confirmed');
+  END IF;
+
+  IF new.status NOT IN ('pending', 'confirmed') THEN
+    IF TG_OP = 'INSERT' THEN
+      RAISE EXCEPTION 'New registrations must reserve a seat';
+    END IF;
+  END IF;
+
+  v_new_reserved := new.status IN ('pending', 'confirmed');
+
+  SELECT l.is_event, l.status, l.event_type, COALESCE(l.max_seats, 0)
+    INTO v_is_event, v_listing_status, v_event_type, v_max_seats
+  FROM public.listings l
+  WHERE l.id = new.event_id
+  FOR UPDATE;
+
+  IF NOT FOUND OR v_is_event IS NOT TRUE OR v_listing_status <> 'active' THEN
+    RAISE EXCEPTION 'Event is not available for registration';
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF v_event_type = 'request' AND new.status <> 'pending' THEN
+      RAISE EXCEPTION 'This event requires organizer approval';
+    END IF;
+    IF COALESCE(v_event_type, 'open') IN ('open', 'limited') AND new.status <> 'confirmed' THEN
+      RAISE EXCEPTION 'Invalid registration status for this event';
+    END IF;
+  END IF;
+
+  -- Zero means unlimited, matching the existing FAM interface.
+  v_limit := CASE WHEN v_event_type = 'limited' THEN v_max_seats ELSE 0 END;
+
+  IF v_new_reserved AND NOT v_old_reserved THEN
+    INSERT INTO public.event_occupancy (event_id, taken)
+    VALUES (new.event_id, 1)
+    ON CONFLICT (event_id) DO UPDATE
+      SET taken = public.event_occupancy.taken + 1
+      WHERE v_limit <= 0 OR public.event_occupancy.taken < v_limit
+    RETURNING taken INTO v_taken;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'NO_SEATS_AVAILABLE';
+    END IF;
+  END IF;
+
+  RETURN new;
+END;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.advance_fam_agent_coder_task(p_task_id uuid, p_worker_id text, p_stage text, p_pr_number integer DEFAULT NULL::integer)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_expected text;
+  v_summary text;
+  v_event text := 'progress';
+  v_status text := 'in_progress';
+  v_updated uuid;
+begin
+  if p_worker_id is distinct from 'fam-agent-qwen-coder-v1' then
+    raise exception 'invalid coder worker';
+  end if;
+  case p_stage
+    when 'model_generated' then
+      v_expected := 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.';
+      v_summary := 'Модель подготовила предложение; независимая QA ещё не подтверждена.';
+    when 'qa_passed' then
+      v_expected := 'Модель подготовила предложение; независимая QA ещё не подтверждена.';
+      v_summary := 'Независимая QA прошла; PR ещё не создан.';
+    when 'pr_created' then
+      v_expected := 'Независимая QA прошла; PR ещё не создан.';
+      v_summary := 'PR создан после независимой QA; ожидает решения владельца.';
+    when 'qa_failed' then
+      v_expected := 'Независимая QA прошла; PR ещё не создан.';
+      v_summary := 'Независимая QA не прошла; изменение не считается выполненным.';
+      v_status := 'blocked';
+      v_event := 'blocked';
+    when 'model_no_patch' then
+      v_expected := 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.';
+      v_summary := 'Локальная модель не предложила подтверждённое исправление.';
+      v_status := 'completed';
+      v_event := 'completed';
+    when 'model_failed' then
+      v_expected := 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.';
+      v_summary := 'Локальный анализатор завершился с ошибкой.';
+      v_status := 'failed';
+      v_event := 'failed';
+    when 'model_blocked' then
+      v_expected := 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.';
+      v_summary := 'Задание остановлено защитными ограничениями.';
+      v_status := 'blocked';
+      v_event := 'blocked';
+    else
+      raise exception 'invalid coder lifecycle stage';
+  end case;
+  if p_stage = 'pr_created' and
+      (p_pr_number is null or p_pr_number < 1 or p_pr_number > 99999999) then
+    raise exception 'invalid pull request number';
+  end if;
+
+  update private.fam_agent_tasks as t
+  set status = v_status,
+      result_summary = v_summary,
+      finished_at = case when v_status = 'completed' then pg_catalog.now() else null end,
+      lease_expires_at = case
+        when v_status in ('completed','failed','blocked') or p_stage = 'pr_created' then null
+        when p_stage in ('model_generated','qa_passed') then
+          pg_catalog.now() + pg_catalog.make_interval(secs => 7200)
+        else t.lease_expires_at
+      end,
+      updated_at = pg_catalog.now()
+  where t.id = p_task_id and t.agent_key = 'technical'
+    and t.task_type = 'coder_patch_request' and t.approval_required = false
+    and t.source in ('system','scheduled_audit') and t.claimed_by = p_worker_id
+    and t.status = 'in_progress' and t.result_summary = v_expected
+    and t.lease_expires_at > pg_catalog.now()
+  returning t.id into v_updated;
+  if v_updated is null then return false; end if;
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+  values (v_updated,v_event,p_worker_id,v_summary,
+    case when p_pr_number is null then pg_catalog.jsonb_build_object('stage',p_stage)
+      else pg_catalog.jsonb_build_object('stage',p_stage,'pr_number',p_pr_number) end);
+  if v_status in ('completed','failed','blocked') or p_stage = 'pr_created' then
+    update private.fam_agent_tasks set claimed_by = null, claimed_at = null
+    where id = v_updated;
+  end if;
+  return true;
+end;
+$function$
+;
+REVOKE ALL ON FUNCTION public.advance_fam_agent_coder_task(uuid,text,text,integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.advance_fam_agent_coder_task(uuid,text,text,integer)
+  TO service_role;
+CREATE OR REPLACE FUNCTION public.cancel_own_event_registration(p_registration_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_user_id uuid;
+  v_registration_id uuid;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Войдите в аккаунт, чтобы отменить запись.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_registration_id IS NULL THEN
+    RAISE EXCEPTION 'Не указана запись для отмены.'
+      USING ERRCODE = '22004';
+  END IF;
+
+  DELETE FROM public.event_registrations
+   WHERE id = p_registration_id
+     AND user_id = v_user_id
+     AND status IN ('pending', 'confirmed')
+  RETURNING id INTO v_registration_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error_code', 'registration_not_cancellable'
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'registration_id', v_registration_id,
+    'status', 'cancelled'
+  );
+END;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.claim_admin_role(secret_code text)
+ RETURNS json
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  select json_build_object('success', false, 'error', 'Самостоятельное назначение администратора отключено');
+$function$
+;
+CREATE OR REPLACE FUNCTION public.claim_avatar_image_moderation_tasks(p_limit integer DEFAULT 2, p_lease_seconds integer DEFAULT 120)
+ RETURNS TABLE(queue_id uuid, user_id uuid, image_path text, attempts integer, school_id text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+begin
+  return query
+  with picked as (
+    select q.id
+    from private.avatar_image_moderation_queue q
+    join public.profiles p on p.id=q.user_id and p.pending_avatar_request_id=q.id
+    where (
+      q.status in ('queued','retry') and q.next_attempt_at <= now()
+    ) or (
+      q.status='processing' and q.locked_until < now()
+    )
+    order by q.next_attempt_at,q.created_at
+    for update of q skip locked
+    limit greatest(1,least(coalesce(p_limit,2),4))
+  ),
+  claimed as (
+    update private.avatar_image_moderation_queue q
+    set status='processing',
+        attempts=q.attempts+1,
+        locked_until=now()+make_interval(secs=>greatest(30,least(coalesce(p_lease_seconds,120),300))),
+        updated_at=now()
+    from picked
+    where q.id=picked.id
+    returning q.*
+  )
+  select c.id,c.user_id,c.image_path,c.attempts,p.school_id
+  from claimed c
+  join public.profiles p on p.id=c.user_id and p.pending_avatar_request_id=c.id;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.claim_fam_agent_coder_tasks(p_worker_id text, p_limit integer DEFAULT 1, p_lease_seconds integer DEFAULT 7200)
+ RETURNS TABLE(id uuid, task_key text, event_code text, page_area text, occurrences integer)
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  if p_worker_id is distinct from 'fam-agent-qwen-coder-v1' then raise exception 'invalid coder worker'; end if;
+  with stale_queued as (
+    update private.fam_agent_tasks t
+    set status='failed', claimed_by=null, claimed_at=null, lease_expires_at=null,
+      finished_at=pg_catalog.now(),
+      result_summary='Задача закрыта: техническое задание устарело в очереди.',
+      updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request'
+      and t.approval_required=false and t.source in ('system','scheduled_audit')
+      and t.status='queued' and t.created_at < pg_catalog.now()-interval '7 days'
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select s.id,'failed',p_worker_id,'Задача закрыта без запуска модели: возраст очереди превысил семь дней.'
+  from stale_queued s;
+
+  with retryable_failures as (
+    update private.fam_agent_tasks t
+    set status='queued', claimed_by=null, claimed_at=null, lease_expires_at=null,
+      started_at=null, finished_at=null, available_at=pg_catalog.now(),
+      result_summary='Повторная попытка поставлена в очередь после ограниченной ошибки запуска.',
+      updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request'
+      and t.approval_required=false and t.source in ('system','scheduled_audit')
+      and t.status='failed'
+      and t.payload->>'task_key'='audit_agent_infrastructure'
+      and t.payload->>'event_code' in ('ci_workflow_failure','worker_queue_failure','worker_expired_lease','qwen_repeated_failure','qwen_stuck_run','synthetic_ci_workflow_failure')
+      and t.created_at >= pg_catalog.now()-interval '7 days'
+      and t.result_summary='Локальный анализатор завершился с ошибкой.'
+      and t.attempt_count<t.max_attempts
+      and not exists (
+        select 1 from private.fam_agent_tasks active
+        where active.id<>t.id and active.agent_key='technical'
+          and active.task_type='coder_patch_request'
+          and active.status in ('queued','claimed','in_progress')
+      )
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select r.id,'retry_scheduled',p_worker_id,
+    'Временный сбой запуска будет повторён в пределах разрешённого лимита.'
+  from retryable_failures r;
+
+  with exhausted as (
+    update private.fam_agent_tasks t set status='failed',
+      result_summary='Локальный анализатор исчерпал число попыток после истечения аренды.',
+      claimed_by=null,claimed_at=null,lease_expires_at=null,finished_at=pg_catalog.now(),updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit') and t.claimed_by=p_worker_id
+      and t.status in ('claimed','in_progress') and t.lease_expires_at<=pg_catalog.now()
+      and t.attempt_count>=t.max_attempts returning t.id
+  ) insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    select e.id,'failed',p_worker_id,'Задача закрыта: аренда последней разрешённой попытки истекла.' from exhausted e;
+  with recovered as (
+    update private.fam_agent_tasks t set status='queued',claimed_by=null,claimed_at=null,lease_expires_at=null,
+      started_at=null,finished_at=null,result_summary='Повторная попытка поставлена в очередь после истечения аренды.',updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit') and t.claimed_by=p_worker_id
+      and t.status in ('claimed','in_progress') and t.lease_expires_at<=pg_catalog.now()
+      and t.attempt_count<t.max_attempts returning t.id
+  ) insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    select r.id,'retry_scheduled',p_worker_id,'Истёк lease; задача возвращена в очередь для ограниченного повтора.' from recovered r;
+  return query
+  with candidates as (
+    select t.id from private.fam_agent_tasks t
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit') and t.available_at<=pg_catalog.now()
+      and t.attempt_count<t.max_attempts and t.status='queued'
+      and t.created_at >= pg_catalog.now()-interval '7 days'
+      and pg_catalog.jsonb_typeof(t.payload)='object'
+      and t.payload ?& array['task_key','event_code','page_area','occurrences']
+      and (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(t.payload))=4
+      and t.payload->>'task_key' in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility','audit_agent_infrastructure')
+      and t.payload->>'event_code' in (
+        'js_runtime','unhandled_rejection','supabase_sdk_unavailable','listings_load_failed',
+        'notifications_load_failed','database_request_failed','auth_backend_failed',
+        'ci_workflow_failure','worker_queue_failure','worker_expired_lease','qwen_repeated_failure','qwen_stuck_run','synthetic_ci_workflow_failure'
+      )
+      and t.payload->>'page_area' in ('auth','listings','notifications','database','other','agent_infrastructure')
+      and pg_catalog.jsonb_typeof(t.payload->'occurrences')='number'
+      and (t.payload->>'occurrences') ~ '^[0-9]{1,4}$'
+      and (t.payload->>'occurrences')::integer between 1 and 1000
+      and ((t.payload->>'task_key')='audit_agent_infrastructure') = ((t.payload->>'page_area')='agent_infrastructure')
+    order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,t.created_at
+    for update skip locked limit least(greatest(coalesce(p_limit,1),1),1)
+  ), claimed as (
+    update private.fam_agent_tasks t set status='claimed',claimed_by=p_worker_id,claimed_at=pg_catalog.now(),
+      lease_expires_at=pg_catalog.now()+pg_catalog.make_interval(secs=>least(greatest(coalesce(p_lease_seconds,7200),300),7200)),
+      attempt_count=t.attempt_count+1,started_at=null,
+      result_summary='Ограниченное техническое задание принято локальным анализатором.',updated_at=pg_catalog.now()
+    from candidates c where t.id=c.id returning t.id,t.payload
+  ), logged as (
+    insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    select c.id,'claimed',p_worker_id,'Ограниченное техническое задание передано локальному анализатору.' from claimed c returning task_id
+  ) select c.id,c.payload->>'task_key',c.payload->>'event_code',c.payload->>'page_area',
+      (c.payload->>'occurrences')::integer from claimed c join logged l on l.task_id=c.id;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.claim_fam_agent_tasks(p_worker_id text, p_limit integer DEFAULT 3, p_lease_seconds integer DEFAULT 120)
+ RETURNS TABLE(id uuid, agent_key text, task_type text, approval_required boolean)
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  if p_worker_id is null
+     or pg_catalog.char_length(pg_catalog.btrim(p_worker_id)) not between 1 and 80 then
+    raise exception 'invalid worker id';
+  end if;
+
+  with exhausted as (
+    update private.fam_agent_tasks as t
+    set status='failed',
+        result_summary='Задача остановлена после исчерпания попыток.',
+        claimed_by=null,
+        lease_expires_at=null,
+        finished_at=pg_catalog.now(),
+        updated_at=pg_catalog.now()
+    where t.status in ('claimed','in_progress')
+      and t.lease_expires_at < pg_catalog.now()
+      and t.attempt_count >= t.max_attempts
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select e.id,'failed',p_worker_id,'Задача остановлена после исчерпания попыток.'
+  from exhausted as e;
+
+  return query
+  with candidates as (
+    select t.id
+    from private.fam_agent_tasks as t
+    where t.approval_required=false
+      and (
+        (t.agent_key='quality' and t.task_type='queue_health_check')
+        or (t.agent_key='orchestrator' and t.task_type='daily_report_digest')
+        or (t.agent_key='technical' and t.task_type='system_health_check')
+        or (t.agent_key='technical' and t.task_type='site_error_digest')
+      )
+      and t.available_at <= pg_catalog.now()
+      and t.attempt_count < t.max_attempts
+      and (
+        t.status='queued'
+        or (t.status in ('claimed','in_progress') and t.lease_expires_at < pg_catalog.now())
+      )
+    order by
+      case t.priority
+        when 'urgent' then 0
+        when 'high' then 1
+        when 'normal' then 2
+        else 3
+      end,
+      t.created_at
+    for update skip locked
+    limit least(greatest(coalesce(p_limit,1),1),5)
+  ), claimed as (
+    update private.fam_agent_tasks as t
+    set status='claimed',
+        claimed_by=p_worker_id,
+        claimed_at=pg_catalog.now(),
+        lease_expires_at=pg_catalog.now()+pg_catalog.make_interval(
+          secs => least(greatest(coalesce(p_lease_seconds,120),30),300)
+        ),
+        attempt_count=t.attempt_count+1,
+        updated_at=pg_catalog.now()
+    from candidates as c
+    where t.id=c.id
+    returning t.id,t.agent_key,t.task_type,t.approval_required
+  ), logged as (
+    insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    select c.id,'claimed',p_worker_id,'Задание передано безопасному исполнителю.'
+    from claimed as c
+    returning task_id
+  )
+  select c.id,c.agent_key,c.task_type,c.approval_required
+  from claimed as c
+  join logged as l on l.task_id=c.id;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.claim_idea_image_moderation_tasks(p_limit integer DEFAULT 1, p_lease_seconds integer DEFAULT 120)
+ RETURNS TABLE(queue_id uuid, idea_id uuid, user_id uuid, school_id text, image_path text, attempts integer, idea_text text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+begin
+ return query with picked as (
+   select q.id from private.idea_image_moderation_queue q
+   join public.ideas i on i.id=q.idea_id and i.ai_status='pending'
+   where ((q.status in('queued','retry') and q.next_attempt_at<=now()) or(q.status='processing' and q.locked_until<now()))
+   order by q.next_attempt_at,q.created_at for update of q skip locked
+   limit greatest(1,least(coalesce(p_limit,1),4))
+ ), claimed as (
+   update private.idea_image_moderation_queue q set status='processing',attempts=q.attempts+1,
+     locked_until=now()+make_interval(secs=>greatest(30,least(coalesce(p_lease_seconds,120),300))),updated_at=now()
+   from picked where q.id=picked.id returning q.*
+ )
+ select c.id,c.idea_id,c.user_id,c.school_id,c.image_path,c.attempts,i.text from claimed c
+ join public.ideas i on i.id=c.idea_id and i.ai_status='pending';
+end;$function$
+;
+CREATE OR REPLACE FUNCTION public.claim_listing_image_moderation_tasks(p_limit integer DEFAULT 2, p_lease_seconds integer DEFAULT 90)
+ RETURNS TABLE(queue_id uuid, listing_id uuid, user_id uuid, image_path text, attempts integer, title text, description text, category text, price_text text, school_id text, is_event boolean, event_date date, event_time time without time zone, event_type text, max_seats integer)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+begin
+  return query
+  with picked as (
+    select q.id
+    from private.listing_image_moderation_queue q
+    join public.listings l on l.id=q.listing_id
+    where (
+      q.status in ('queued','retry') and q.next_attempt_at <= now()
+    ) or (
+      q.status='processing' and q.locked_until < now()
+    )
+    order by q.next_attempt_at,q.created_at
+    for update of q skip locked
+    limit greatest(1,least(coalesce(p_limit,2),4))
+  ),
+  claimed as (
+    update private.listing_image_moderation_queue q
+    set status='processing',
+        attempts=q.attempts+1,
+        locked_until=now()+make_interval(secs=>greatest(30,least(coalesce(p_lease_seconds,90),300))),
+        updated_at=now()
+    from picked
+    where q.id=picked.id
+    returning q.*
+  )
+  select c.id,l.id,c.user_id,c.image_path,c.attempts,l.title,l.description,l.category,l.price_text,l.school_id,
+         coalesce(l.is_event,false),l.event_date,l.event_time,l.event_type,coalesce(l.max_seats,0)
+  from claimed c
+  join public.listings l on l.id=c.listing_id
+  where (
+    l.status='hidden' and l.moderation_status='pending'
+  ) or (
+    l.status='active' and l.moderation_status='approved'
+    and l.image_url is null
+  );
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.consume_content_quota(p_user_id uuid, p_kind text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_window interval;
+  v_limit integer;
+  v_count integer;
+begin
+  if auth.role() is distinct from 'service_role' then
+    raise exception 'not_authorized';
+  end if;
+
+  if p_user_id is null then
+    raise exception 'invalid_user';
+  end if;
+
+  case p_kind
+    when 'message' then
+      v_window := interval '1 minute';
+      v_limit := 8;
+    when 'listing' then
+      v_window := interval '1 hour';
+      v_limit := 5;
+    when 'idea' then
+      v_window := interval '1 hour';
+      v_limit := 5;
+    else
+      raise exception 'invalid_content_kind';
+  end case;
+
+  insert into private.content_rate_limits (
+    user_id, kind, window_started_at, submission_count
+  )
+  values (p_user_id, p_kind, now(), 1)
+  on conflict (user_id, kind) do update
+  set
+    submission_count = case
+      when private.content_rate_limits.window_started_at + v_window > now()
+        then private.content_rate_limits.submission_count + 1
+      else 1
+    end,
+    window_started_at = case
+      when private.content_rate_limits.window_started_at + v_window > now()
+        then private.content_rate_limits.window_started_at
+      else now()
+    end
+  returning submission_count into v_count;
+
+  return v_count <= v_limit;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.enqueue_avatar_image_moderation_task(p_user_id uuid, p_image_path text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+declare
+  v_queue_id uuid;
+begin
+  if p_user_id is null
+     or p_image_path is null
+     or p_image_path !~ ('^' || p_user_id::text || '/avatar_' || p_user_id::text || '_[a-z0-9-]{1,50}\.(jpg|png|webp)$')
+     or not exists (select 1 from public.profiles p where p.id = p_user_id)
+  then
+    raise exception 'invalid_avatar_moderation_payload' using errcode = '22023';
+  end if;
+
+  insert into private.avatar_image_moderation_queue(user_id,image_path)
+  values (p_user_id,p_image_path)
+  returning id into v_queue_id;
+
+  update public.profiles
+  set pending_avatar_request_id = v_queue_id
+  where id = p_user_id;
+
+  update private.avatar_image_moderation_queue
+  set status = 'superseded',
+      locked_until = null,
+      last_reason_code = 'newer_avatar_uploaded',
+      last_reason = 'A newer avatar upload replaced this request.',
+      updated_at = now()
+  where user_id = p_user_id
+    and id <> v_queue_id
+    and status in ('queued','retry','processing','manual_review');
+
+  return jsonb_build_object('queue_id',v_queue_id,'status','queued');
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.enqueue_fam_agent_inspector_task(p_signal_code text, p_event_id text, p_occurrences integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_signature text;
+  v_task_id uuid;
+begin
+  if p_signal_code is null or p_signal_code not in (
+    'ci_workflow_failure','worker_queue_failure','worker_expired_lease','qwen_repeated_failure','qwen_stuck_run','synthetic_ci_workflow_failure'
+  ) or p_event_id is null or p_event_id !~ '^[a-z0-9:_-]{3,100}$'
+    or p_occurrences is null or p_occurrences not between 1 and 1000 then
+    raise exception 'invalid inspector signal';
+  end if;
+
+  v_signature := p_signal_code;
+  if p_signal_code='synthetic_ci_workflow_failure' and p_event_id like 'runtime_smoke:%' then
+    v_signature := p_signal_code || ':runtime_smoke';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(v_signature));
+  insert into private.fam_agent_inspector_signals(event_id,signal_code,signature,outcome)
+  values (p_event_id,p_signal_code,v_signature,'active_task')
+  on conflict (event_id) do nothing;
+  if not found then
+    return pg_catalog.jsonb_build_object('ok',true,'task_created',false,'reason','duplicate_event');
+  end if;
+
+  if exists (
+    select 1 from private.fam_agent_inspector_signals s
+    where s.signature=v_signature and s.outcome='queued'
+      and s.created_at > pg_catalog.now() - interval '7 days'
+  ) then
+    update private.fam_agent_inspector_signals set outcome='deduped' where event_id=p_event_id;
+    return pg_catalog.jsonb_build_object('ok',true,'task_created',false,'reason','signal_cooldown');
+  end if;
+
+  if exists (
+    select 1 from private.fam_agent_tasks t
+    where t.agent_key='technical' and t.task_type='coder_patch_request'
+      and t.status in ('queued','claimed','in_progress')
+  ) then
+    return pg_catalog.jsonb_build_object('ok',true,'task_created',false,'reason','coder_task_already_active');
+  end if;
+
+  insert into private.fam_agent_tasks(
+    agent_key,task_type,title,description,priority,status,source,approval_required,payload,max_attempts
+  ) values (
+    'technical','coder_patch_request','Проверка подтверждённого сигнала инфраструктуры агентов',
+    'Проверить узкую область управляющей инфраструктуры по коду сигнала. Не читать журналы, пользовательские данные или секреты.',
+    case when p_signal_code in ('worker_queue_failure','worker_expired_lease') then 'high' else 'normal' end,
+    'queued','scheduled_audit',false,
+    pg_catalog.jsonb_build_object(
+      'task_key','audit_agent_infrastructure',
+      'event_code',p_signal_code,
+      'page_area','agent_infrastructure',
+      'occurrences',p_occurrences
+    ),
+    2
+  ) returning id into v_task_id;
+
+  update private.fam_agent_inspector_signals
+  set outcome='queued',task_id=v_task_id where event_id=p_event_id;
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+  values (v_task_id,'created','fam-agent-inspector','INSPECTOR поставил ограниченную техническую проверку в очередь.',
+    pg_catalog.jsonb_build_object('stage','queued','signal_code',p_signal_code));
+  return pg_catalog.jsonb_build_object('ok',true,'task_created',true,'task_id',v_task_id,'reason','queued');
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.enqueue_idea_image_moderation_task(p_idea_id uuid, p_user_id uuid, p_school_id text, p_image_path text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+begin
+  if p_idea_id is null or p_user_id is null or nullif(btrim(p_school_id),'') is null
+    or p_image_path is null
+    or p_image_path !~ ('^'||p_user_id::text||'/idea_[a-z0-9-]{1,50}\.(jpg|png|webp)$') then
+    raise exception 'invalid_idea_image_queue_payload' using errcode='22023';
+  end if;
+  if not exists(select 1 from public.ideas i where i.id=p_idea_id and i.user_id=p_user_id
+    and i.school_id=p_school_id and i.ai_status='pending' and i.image_paths @> array[p_image_path]) then
+    raise exception 'idea_image_queue_owner_mismatch' using errcode='42501';
+  end if;
+  insert into private.idea_image_moderation_queue(idea_id,user_id,school_id,image_path)
+  values(p_idea_id,p_user_id,p_school_id,p_image_path);
+  return true;
+end;$function$
+;
+CREATE OR REPLACE FUNCTION public.enqueue_listing_image_moderation_task(p_user_id uuid, p_title text, p_description text, p_category text, p_price_text text, p_school_id text, p_image_path text, p_is_event boolean DEFAULT false, p_event_date date DEFAULT NULL::date, p_event_time time without time zone DEFAULT NULL::time without time zone, p_event_type text DEFAULT NULL::text, p_max_seats integer DEFAULT 0)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+declare
+  v_listing public.listings%rowtype;
+begin
+  if p_user_id is null
+    or p_title is null or char_length(btrim(p_title)) not between 1 and 80
+    or p_description is null or char_length(btrim(p_description)) not between 1 and 1000
+    or p_category not in ('Вещи','Услуги','Творчество','Учёба','Мероприятия')
+    or coalesce(char_length(p_price_text), 0) > 50
+    or p_image_path is null
+    or p_image_path !~ ('^' || p_user_id::text || '/listing_' || p_user_id::text || '_[a-z0-9-]{1,50}\.(jpg|png|webp)$')
+  then
+    raise exception 'invalid_listing_image_moderation_payload' using errcode = '22023';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = p_user_id
+      and p.school_id is not distinct from p_school_id
+  ) then
+    raise exception 'listing_owner_profile_mismatch' using errcode = '42501';
+  end if;
+
+  if coalesce(p_is_event, false) then
+    if p_category <> 'Мероприятия'
+      or coalesce(p_event_type, 'open') not in ('open','request','limited')
+      or (p_event_type = 'limited' and (coalesce(p_max_seats, 0) < 1 or p_max_seats > 500))
+    then
+      raise exception 'invalid_event_payload' using errcode = '22023';
+    end if;
+  end if;
+
+  insert into public.listings (
+    user_id, title, description, category, price_text, image_url, status,
+    moderation_status, is_event, school_id, event_date, event_time, event_type, max_seats,
+    photo_status
+  ) values (
+    p_user_id, btrim(p_title), btrim(p_description), p_category,
+    coalesce(nullif(btrim(p_price_text), ''), 'Бесплатно'),
+    null, 'hidden', 'pending',
+    coalesce(p_is_event, false), p_school_id,
+    case when coalesce(p_is_event, false) then p_event_date else null end,
+    case when coalesce(p_is_event, false) then p_event_time else null end,
+    case when coalesce(p_is_event, false) then coalesce(p_event_type, 'open') else null end,
+    case when coalesce(p_is_event, false) and p_event_type = 'limited' then p_max_seats else 0 end,
+    'pending'
+  )
+  returning * into v_listing;
+
+  insert into private.listing_image_moderation_queue (listing_id, user_id, image_path)
+  values (v_listing.id, p_user_id, p_image_path);
+
+  return jsonb_build_object('listing_id', v_listing.id, 'status', 'pending');
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.fam_publish_school_announcement(p_title text, p_body text, p_kind text DEFAULT 'news'::text, p_event_starts_at timestamp with time zone DEFAULT NULL::timestamp with time zone)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  who uuid := auth.uid();
+  school text;
+  new_id uuid;
+begin
+  select school_id into school from public.profiles where id=who and role in ('school_admin','council_member') and school_id is not null;
+  if school is null then raise exception 'trusted_school_role_only';end if;
+  p_title:=btrim(coalesce(p_title,''));p_body:=btrim(coalesce(p_body,''));
+  if char_length(p_title) not between 4 and 90 or char_length(p_body) not between 4 and 450
+    or p_kind not in ('news','important','open_event')
+    or (p_kind='open_event' and (p_event_starts_at is null
+        or p_event_starts_at < now()+interval '10 minutes'
+        or p_event_starts_at > now()+interval '90 days'))
+    or (p_kind<>'open_event' and p_event_starts_at is not null)
+    or not public.fam_pulse_text_safe(p_title) or not public.fam_pulse_text_safe(p_body) then
+    raise exception 'invalid_announcement';end if;
+  if (select count(*) from public.fam_school_announcements
+    where school_id=school and published_at>=now()-interval '1 day')>=4 then
+    raise exception 'daily_announcement_limit';end if;
+  insert into public.fam_school_announcements(school_id,author_id,title,body,kind,event_starts_at,expires_at)
+  values (school,who,p_title,p_body,p_kind,p_event_starts_at,
+    case when p_kind='open_event' then p_event_starts_at + interval '12 hours'
+         else now()+interval '14 days' end)
+  returning id into new_id;
+  return new_id;
+end $function$
+;
+CREATE OR REPLACE FUNCTION public.fam_publish_school_poll(p_question text, p_options jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  who uuid := auth.uid();
+  school text;
+  new_id uuid;
+  num integer;
+begin
+  select school_id into school from public.profiles where id=who and role in ('school_admin','council_member') and school_id is not null;
+  if school is null then raise exception 'trusted_school_role_only';end if;
+  p_question:=btrim(coalesce(p_question,''));
+  if p_options is null or jsonb_typeof(p_options)<>'array' then raise exception 'invalid_options';end if;
+  num:=jsonb_array_length(p_options);
+  if char_length(p_question) not between 8 and 140 or num not between 2 and 8
+    or not public.fam_pulse_text_safe(p_question) then raise exception 'invalid_poll';end if;
+  if exists(select 1 from jsonb_array_elements(p_options) as opt(value)
+      where jsonb_typeof(opt.value)<>'string'
+        or char_length(btrim(trim(both '"' from opt.value::text))) not between 2 and 70
+        or not public.fam_pulse_text_safe(opt.value #>> '{}')) then
+    raise exception 'invalid_option_text';end if;
+  if (select count(*) from (
+       select lower(btrim(opt.value #>> '{}')) item from jsonb_array_elements(p_options) as opt(value)
+       group by lower(btrim(opt.value #>> '{}'))
+     ) distinct_items)<>num then
+    raise exception 'duplicate_options';end if;
+  if (select count(*) from public.fam_school_polls where school_id=school
+      and created_at>=now()-interval '1 day')>=2 then raise exception 'daily_poll_limit';end if;
+  insert into public.fam_school_polls(school_id,author_id,question,options)
+  values (school,who,p_question,p_options) returning id into new_id;
+  return new_id;
+end $function$
+;
+CREATE OR REPLACE FUNCTION public.fam_pulse_feed()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  who uuid := auth.uid();
+  school text;
+  news jsonb;
+  polls jsonb;
+begin
+  if who is null then return jsonb_build_object('announcements','[]'::jsonb,'polls','[]'::jsonb);end if;
+  select p.school_id into school from public.profiles p where p.id=who and p.school_id is not null;
+  if school is null then return jsonb_build_object('announcements','[]'::jsonb,'polls','[]'::jsonb);end if;
+  -- Mix official announcements with existing open-entry events, without adding
+  -- registrations, attendee limits, or exposing author identifiers.
+  select coalesce(jsonb_agg(to_jsonb(n) order by n.published_at desc),'[]'::jsonb) into news
+  from (
+    select feed.id,feed.title,feed.body,feed.kind,feed.published_at,
+           feed.event_starts_at,feed.event_date,feed.event_time
+    from (
+      select a.id,a.title,a.body,a.kind,a.published_at,a.event_starts_at,
+             null::date as event_date,null::time as event_time
+      from public.fam_school_announcements a
+      where a.school_id=school and a.published_at<=now() and a.expires_at>now()
+      union all
+      select l.id,l.title,left(l.description,450),'open_event'::text as kind,
+             l.created_at as published_at,null::timestamptz as event_starts_at,
+             l.event_date,l.event_time
+      from public.listings l
+      where l.school_id=school and l.status='active' and l.is_event=true
+        and coalesce(l.max_seats,0)=0
+        and (l.event_date is null or l.event_date>=current_date)
+    ) feed
+    order by case when feed.kind='open_event' then 0 else 1 end,
+             feed.published_at desc limit 6
+  ) n;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',p.id,
+    'question',p.question,
+    'options',p.options,
+    'closes_at',p.closes_at,
+    'total_votes',(select count(*) from public.fam_school_poll_votes v where v.poll_id=p.id),
+    'my_vote',(select v.choice_index from public.fam_school_poll_votes v
+      where v.poll_id=p.id and v.voter_id=who),
+    -- Return aggregates only if at least five students have voted.
+    'counts',case when (select count(*) from public.fam_school_poll_votes v where v.poll_id=p.id)>=5
+      then (select coalesce(jsonb_agg((
+        select count(*) from public.fam_school_poll_votes v
+        where v.poll_id=p.id and v.choice_index=(i-1)
+      ) order by i),'[]'::jsonb)
+        from generate_series(1,jsonb_array_length(p.options)) i)
+      else null end
+  ) order by p.created_at desc),'[]'::jsonb) into polls
+  from (
+    select p.id,p.question,p.options,p.closes_at,p.created_at
+    from public.fam_school_polls p
+    where p.school_id=school and p.closes_at>now()-interval '7 days'
+    order by p.created_at desc limit 3
+  ) p;
+  return jsonb_build_object('announcements',news,'polls',polls);
+end $function$
+;
+CREATE OR REPLACE FUNCTION public.fam_pulse_text_safe(p_value text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  select p_value is not null and
+     p_value !~* '(https?://|www[.]|[[:alnum:]_+-]+@[[:alnum:].-]+[.][a-z]{2,})'
+     and p_value !~ '[0-9][0-9 +()\-]{6,}[0-9]'
+     and p_value !~ '[[:cntrl:]]'
+$function$
+;
+CREATE OR REPLACE FUNCTION public.fam_vote_school_poll(p_poll_id uuid, p_choice_index integer)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  who uuid := auth.uid();
+  school text;
+  p public.fam_school_polls%rowtype;
+  inserted uuid;
+begin
+  if who is null or p_poll_id is null then raise exception 'login_required';end if;
+  select school_id into school from public.profiles where id=who and school_id is not null;
+  if school is null then raise exception 'school_required';end if;
+  select * into p from public.fam_school_polls where id=p_poll_id and school_id=school for share;
+  if not found then raise exception 'poll_not_found';end if;
+  if p.closes_at<=now() then raise exception 'poll_closed';end if;
+  if p_choice_index is null or p_choice_index<0 or p_choice_index>=jsonb_array_length(p.options) then
+    raise exception 'invalid_choice';end if;
+  insert into public.fam_school_poll_votes(poll_id,voter_id,choice_index)
+  values (p_poll_id,who,p_choice_index)
+  on conflict (poll_id,voter_id) do nothing returning poll_id into inserted;
+  return inserted is not null;
+end $function$
+;
+CREATE OR REPLACE FUNCTION public.finish_avatar_image_moderation_task(p_queue_id uuid, p_state text, p_reason_code text DEFAULT NULL::text, p_reason text DEFAULT NULL::text, p_retry_seconds integer DEFAULT NULL::integer, p_avatar_url text DEFAULT NULL::text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'private'
+AS $function$
+declare
+  v_user_id uuid;
+  v_pointer uuid;
+  v_updated integer;
+begin
+  if p_state not in ('approved','rejected','retry','manual_review','failed') then
+    raise exception 'invalid_avatar_moderation_state' using errcode='22023';
+  end if;
+
+  select q.user_id into v_user_id
+  from private.avatar_image_moderation_queue q
+  where q.id=p_queue_id
+  for update;
+
+  if v_user_id is null then return false; end if;
+
+  select p.pending_avatar_request_id into v_pointer
+  from public.profiles p where p.id=v_user_id for update;
+
+  if p_state='approved' then
+    if p_avatar_url is null or length(p_avatar_url)>2000 then
+      raise exception 'approved_avatar_url_required' using errcode='22023';
+    end if;
+    if v_pointer is distinct from p_queue_id then
+      update private.avatar_image_moderation_queue
+      set status='superseded',locked_until=null,last_reason_code='newer_avatar_uploaded',
+          last_reason='A newer avatar upload replaced this request.',updated_at=now()
+      where id=p_queue_id;
+      return false;
+    end if;
+    update public.profiles
+    set avatar_url=p_avatar_url,pending_avatar_request_id=null
+    where id=v_user_id and pending_avatar_request_id=p_queue_id;
+    get diagnostics v_updated = row_count;
+    if v_updated <> 1 then return false; end if;
+  elsif p_state in ('rejected','manual_review','failed') then
+    update public.profiles
+    set pending_avatar_request_id=null
+    where id=v_user_id and pending_avatar_request_id=p_queue_id;
+  end if;
+
+  update private.avatar_image_moderation_queue
+  set status=p_state,
+      next_attempt_at=case when p_state='retry'
+        then now()+make_interval(secs=>greatest(30,least(coalesce(p_retry_seconds,3600),21600)))
+        else next_attempt_at end,
+      locked_until=null,
+      last_reason_code=left(coalesce(p_reason_code,''),80),
+      last_reason=left(coalesce(p_reason,''),180),
+      updated_at=now()
+  where id=p_queue_id;
+
+  return true;
+end;
+$function$
+;
+CREATE OR REPLACE FUNCTION public.finish_fam_agent_coder_task(p_task_id uuid, p_worker_id text, p_result_code text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_status text;
+  v_summary text;
+  v_updated uuid;
+begin
+  if p_worker_id is distinct from 'fam-agent-qwen-coder-v1' then
+    raise exception 'invalid coder worker';
+  end if;
+  case p_result_code
+    when 'model_no_patch' then
+      v_status := 'completed';
+      v_summary := 'Локальная модель не предложила подтверждённое исправление.';
+    when 'model_failed' then
+      v_status := 'failed';
+      v_summary := 'Локальный анализатор завершился с ошибкой.';
+    when 'model_blocked' then
+      v_status := 'blocked';
+      v_summary := 'Задание остановлено защитными ограничениями.';
+    else
+      raise exception 'invalid coder result code';
+  end case;
+  update private.fam_agent_tasks as t
+  set status = v_status, result_summary = v_summary,
+      claimed_by = null, claimed_at = null, lease_expires_at = null,
+      finished_at = case when v_status in ('completed','failed') then pg_catalog.now() else null end,
+      updated_at = pg_catalog.now()
+  where t.id = p_task_id and t.agent_key = 'technical'
+    and t.task_type = 'coder_patch_request' and t.approval_required = false
+    and t.source in ('system','scheduled_audit') and t.claimed_by = p_worker_id
+    and t.status in ('claimed','in_progress') and t.lease_expires_at > pg_catalog.now()
+  returning t.id into v_updated;
+  if v_updated is null then return false; end if;
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  values (v_updated,v_status,p_worker_id,v_summary);
   return true;
 end;
 $function$
