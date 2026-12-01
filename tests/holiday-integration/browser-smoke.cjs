@@ -160,14 +160,18 @@ async function scriptDuration(client) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(220);
     assert.ok(await page.evaluate(() => window.__famHolidayFrames) >= 5, `${concept}: snow did not animate`);
-    const snow = page.locator("[data-fam-holiday-snow]");
-    await snow.click();
-    assert.equal(await snow.getAttribute("aria-pressed"), "false");
+    const motionToggle = page.locator("[data-fam-holiday-motion-toggle]");
+    await motionToggle.click();
+    assert.equal(await motionToggle.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("body").evaluate((body) => body.classList.contains("fam-holiday-motion-paused")), true);
     const stopAt = await page.evaluate(() => window.__famHolidayFrames);
     await page.waitForTimeout(400);
     const stoppedAt = await page.evaluate(() => window.__famHolidayFrames);
-    assert.ok(stoppedAt - stopAt <= 2, `${concept}: snow animation did not stop (${stoppedAt - stopAt} frames)`);
+    assert.ok(stoppedAt - stopAt <= 2, `${concept}: decorative motion did not pause (${stoppedAt - stopAt} frames)`);
     frameStats.push({ concept, framesAfterStop: stoppedAt - stopAt });
+    await motionToggle.click();
+    assert.equal(await motionToggle.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator("body").evaluate((body) => body.classList.contains("fam-holiday-motion-paused")), false);
 
     const firstSlide = page.locator("#bannerCarousel > .hero-slide").first();
     const beforeCarousel = await page.locator("#bannerCarousel").evaluate((el) => el.scrollLeft);
@@ -198,6 +202,7 @@ async function scriptDuration(client) {
     assert.equal(await page.locator(".fam-holiday-scene").evaluate((el) => getComputedStyle(el).display), "none");
     assert.equal(await page.locator("#bannerCarousel").count(), 1);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("fam-holiday-test-session")), "keep", `${concept}: seasonal toggle changed session storage`);
+    assert.equal(await motionToggle.getAttribute("aria-pressed"), "false", `${concept}: returning to the normal view must reset the motion control`);
     assert.deepEqual(await page.evaluate(() => ({
       tabs: document.querySelectorAll("#tabbar [data-tab]").length,
       modals: document.querySelectorAll(".modal[role=dialog]").length,
@@ -213,7 +218,7 @@ async function scriptDuration(client) {
   await reduced.emulateMedia({ reducedMotion: "reduce" });
   await reduced.goto(`${baseUrl}/?fam-preview=sandbox&fam-holiday=cinematic`, { waitUntil: "networkidle" });
   assert.ok((await reduced.locator(".fam-holiday-overlay").evaluateAll((els) => els.every((el) => getComputedStyle(el).display === "none"))));
-  assert.equal(await reduced.locator("[data-fam-holiday-snow]").isDisabled(), true);
+  assert.equal(await reduced.locator("[data-fam-holiday-motion-toggle]").isDisabled(), true);
   await reduced.close();
 
   const emergency = await createPage(390);

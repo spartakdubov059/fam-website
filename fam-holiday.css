@@ -62,6 +62,7 @@ body.fam-holiday-enabled .tab-plus { box-shadow:0 0 26px var(--season-glow),0 10
 .fam-holiday-scene--youth h2 { font-family:Impact,"Arial Narrow",system-ui,sans-serif; font-weight:950; letter-spacing:-.045em; }
 
 .fam-holiday-tools { position:relative; z-index:9; display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:4px 0 12px; padding:8px 10px; border:1px solid var(--season-border); border-radius:15px; background:rgba(16,19,28,.88); box-shadow:0 6px 20px var(--season-glow); }
+.fam-holiday-tools[hidden] { display:none!important; }
 .fam-holiday-tools-label { margin-right:4px; color:#e4e6ea; font-size:9px; font-weight:850; letter-spacing:.1em; text-transform:uppercase; }
 .fam-holiday-choice,.fam-holiday-action { min-height:36px; padding:0 11px; border:1px solid rgba(255,255,255,.19); border-radius:999px; background:#ffffff0b; color:#f5f6f8; cursor:pointer; font-size:10px; font-weight:750; transition:background .18s,border-color .18s,transform .18s; }
 .fam-holiday-choice:hover,.fam-holiday-action:hover { border-color:var(--accent); background:var(--season-glow); }
@@ -75,6 +76,9 @@ body.fam-holiday-enabled .tab-plus { box-shadow:0 0 26px var(--season-glow),0 10
 .fam-holiday-status { position:absolute; z-index:12; right:14px; bottom:14px; max-width:min(360px,calc(100vw - 28px)); padding:10px 13px; border:1px solid var(--season-border); border-radius:12px; background:#121720f2; color:#fff; font-size:11px; box-shadow:0 8px 28px #0008; }
 .fam-holiday-status[hidden] { display:none; }
 .fam-holiday-motion-off .fam-holiday-overlay,.fam-holiday-motion-off .fam-holiday-snowbank { display:none!important; }
+body.fam-holiday-motion-paused .fam-holiday-garland,
+body.fam-holiday-motion-paused .fam-holiday-enabled .hero-wrap::before { animation-play-state:paused!important; }
+body.fam-holiday-motion-paused .fam-holiday-overlay { visibility:hidden; }
 .fam-holiday-season-off .fam-holiday-overlay,.fam-holiday-season-off .fam-holiday-scene { display:none!important; }
 .fam-holiday-choice:disabled { opacity:.48; cursor:not-allowed; }
 .fam-holiday-scene.is-unlit .fam-holiday-garland { opacity:.35; filter:grayscale(.8); }

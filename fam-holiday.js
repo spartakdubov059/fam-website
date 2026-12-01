@@ -37,6 +37,7 @@
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let mode = "off";
   let snowEnabled = !reduceMotion.matches;
+  let effectsPaused = false;
   let activeController = null;
   let rafId = 0;
   let expiryId = 0;
@@ -92,11 +93,16 @@
       tools.setAttribute("aria-label", "Предпросмотр новогоднего оформления");
       tools.innerHTML = '<span class="fam-holiday-tools-label">Выбери зимний режим</span>' +
         Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("") +
+        '<button type="button" class="fam-holiday-choice fam-holiday-motion-toggle" data-fam-holiday-motion-toggle aria-pressed="false">Приостановить эффекты</button>' +
         '<button type="button" class="fam-holiday-choice fam-holiday-action" data-fam-holiday-mode="off" aria-pressed="false">Обычный вид</button>';
       hero.parentNode.insertBefore(tools, hero);
       tools.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button || button.disabled) return;
+        if (button.hasAttribute("data-fam-holiday-motion-toggle")) {
+          setEffectsPaused(button.getAttribute("aria-pressed") !== "true");
+          return;
+        }
         setMode(button.dataset.famHolidayMode);
       });
     }
@@ -231,7 +237,7 @@
 
   function drawFrame(timestamp) {
     rafId = 0;
-    if (mode === "off" || document.hidden) return;
+    if (mode === "off" || effectsPaused || document.hidden) return;
     if (previousFrame && timestamp - previousFrame < 32) {
       rafId = requestAnimationFrame(drawFrame);
       return;
@@ -289,10 +295,24 @@
   }
 
   function startLoop() {
-    if (!rafId && mode !== "off" && !document.hidden && !reduceMotion.matches && (snowEnabled || sparks.length)) {
+    if (!rafId && mode !== "off" && !effectsPaused && !document.hidden && !reduceMotion.matches && (snowEnabled || sparks.length)) {
       previousFrame = 0;
       rafId = requestAnimationFrame(drawFrame);
     }
+  }
+
+  function setEffectsPaused(paused) {
+    effectsPaused = Boolean(paused) && !reduceMotion.matches;
+    document.body.classList.toggle("fam-holiday-motion-paused", effectsPaused);
+    const button = tools?.querySelector("[data-fam-holiday-motion-toggle]");
+    if (button) {
+      button.disabled = reduceMotion.matches;
+      button.setAttribute("aria-pressed", String(effectsPaused));
+      button.textContent = reduceMotion.matches ? "Эффекты выключены настройкой устройства" : (effectsPaused ? "Продолжить эффекты" : "Приостановить эффекты");
+    }
+    if (effectsPaused && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    else if (!effectsPaused) startLoop();
+    announce(effectsPaused ? "Праздничные эффекты приостановлены" : "Праздничные эффекты включены");
   }
 
   function clearSnow() {
@@ -357,6 +377,7 @@
     mode = nextMode;
     document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday-season-off");
     document.body.classList.toggle("fam-holiday-motion-off", reduceMotion.matches);
+    document.body.classList.toggle("fam-holiday-motion-paused", effectsPaused);
     if (mode !== "off") {
       document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
       ensureUI();
@@ -375,9 +396,17 @@
         button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode));
         button.disabled = button.dataset.famHolidayMode !== "off" && (config.emergencyOff || !seasonActive());
       });
+      const motionToggle = tools.querySelector("[data-fam-holiday-motion-toggle]");
+      if (motionToggle) {
+        motionToggle.disabled = reduceMotion.matches;
+        motionToggle.setAttribute("aria-pressed", String(effectsPaused));
+        motionToggle.textContent = reduceMotion.matches ? "Эффекты выключены настройкой устройства" : (effectsPaused ? "Продолжить эффекты" : "Приостановить эффекты");
+      }
       if (bankCanvas && bankContext) { sizeCanvas(bankCanvas, bankContext); paintBank(); }
       if (snowEnabled) startLoop();
     } else {
+      effectsPaused = false;
+      document.body.classList.remove("fam-holiday-motion-paused");
       removeEffects();
       scene?.classList.remove("is-unlit");
       scene?.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
@@ -388,6 +417,12 @@
         button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === "off"));
         button.disabled = button.dataset.famHolidayMode !== "off" && (config.emergencyOff || !seasonActive());
       });
+      const motionToggle = tools?.querySelector("[data-fam-holiday-motion-toggle]");
+      if (motionToggle) {
+        motionToggle.disabled = reduceMotion.matches;
+        motionToggle.setAttribute("aria-pressed", "false");
+        motionToggle.textContent = reduceMotion.matches ? "Эффекты выключены настройкой устройства" : "Приостановить эффекты";
+      }
       document.body.classList.add("fam-holiday-season-off");
       window.clearTimeout(statusTimer);
       if (!previewSession) {
@@ -428,8 +463,16 @@
   if (mode !== "off") expiryId = window.setTimeout(scheduleExpiryCheck, 60_000);
   reduceMotion.addEventListener?.("change", (event) => {
     document.body.classList.toggle("fam-holiday-motion-off", event.matches);
+    if (event.matches) effectsPaused = false;
+    const motionToggle = tools?.querySelector("[data-fam-holiday-motion-toggle]");
+    if (motionToggle) {
+      motionToggle.disabled = event.matches;
+      motionToggle.setAttribute("aria-pressed", String(effectsPaused));
+      motionToggle.textContent = event.matches ? "Эффекты выключены настройкой устройства" : (effectsPaused ? "Продолжить эффекты" : "Приостановить эффекты");
+    }
     if (event.matches && mode !== "off") {
       snowEnabled = false;
+      document.body.classList.remove("fam-holiday-motion-paused");
       sparks = [];
       clearSnow();
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
