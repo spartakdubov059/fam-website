@@ -1,10 +1,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
 const baseUrl = process.env.FAM_PREVIEW_URL || "http://127.0.0.1:3000";
-const screenshots = process.env.FAM_SCREENSHOT_DIR || "/workspace/fam-integration-screenshots";
+const screenshots = process.env.FAM_SCREENSHOT_DIR || path.join(os.tmpdir(), "fam-integration-screenshots");
 const concepts = ["fairytale", "cinematic", "youth"];
 const widths = [360, 375, 390, 430, 768, 1024, 1440];
 const syntheticCalls = [];
