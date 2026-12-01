@@ -10,6 +10,8 @@ on:
       - "tests/security/fam-forward-migration-rehearsal.test.mjs"
       - "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"
       - "tests/fixtures/supabase-migration-ledger-2026-11-30.json"
+      - "scripts/fam-current-schema-replay.mjs"
+      - "tests/fixtures/fam-current-schema-replay/**"
 
 permissions:
   contents: read
@@ -58,3 +60,11 @@ jobs:
           FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
           FAM_EXPECTED_LEDGER_HEAD: ${{ github.event.pull_request.base.sha }}
         run: node scripts/fam-forward-migration-rehearsal.mjs
+
+      - name: Install pinned disposable PostgreSQL WASM test dependency
+        run: npm ci --ignore-scripts --prefix tests/fixtures/fam-current-schema-replay
+
+      - name: Replay pending migrations and rollback assertions on current schema-only fixture (not historical/full Supabase)
+        env:
+          FAM_MIGRATION_REPOSITORY: ${{ github.workspace }}/.migration-candidate
+        run: node scripts/fam-current-schema-replay.mjs
