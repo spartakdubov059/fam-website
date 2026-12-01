@@ -29,6 +29,7 @@
   const queryMode = url.searchParams.get("fam-holiday");
   const queryPreview = Object.hasOwn(concepts, queryMode) || queryMode === "off";
   const previewSession = queryMode !== null;
+  const designPreview = previewSession && window.FAMPreviewSandbox === true;
   const initialMode = config.emergencyOff ? "off" : (
     queryPreview ? queryMode : (config.enabled && Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "off")
   );
@@ -50,6 +51,7 @@
   let targetWind = 0;
   let previousFrame = 0;
   let lastBankPaint = 0;
+  let resizeFrame = 0;
   let snowCanvas = null;
   let snowContext = null;
   let sparkCanvas = null;
@@ -86,25 +88,16 @@
     if (!tools) {
       tools = document.createElement("section");
       tools.className = "fam-holiday-tools";
+      tools.hidden = !designPreview;
       tools.setAttribute("aria-label", "Предпросмотр новогоднего оформления");
       tools.innerHTML = '<span class="fam-holiday-tools-label">Выбери зимний режим</span>' +
         Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("") +
-        '<button type="button" class="fam-holiday-choice fam-holiday-action" data-fam-holiday-mode="off" aria-pressed="false">Обычный вид</button>' +
-        '<button type="button" class="fam-holiday-choice" data-fam-holiday-snow aria-pressed="false">Включить снег</button>';
+        '<button type="button" class="fam-holiday-choice fam-holiday-action" data-fam-holiday-mode="off" aria-pressed="false">Обычный вид</button>';
       hero.parentNode.insertBefore(tools, hero);
       tools.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button || button.disabled) return;
-        if (button.hasAttribute("data-fam-holiday-snow")) {
-          if (reduceMotion.matches || mode === "off") return;
-          snowEnabled = !snowEnabled;
-          button.textContent = snowEnabled ? "Отключить снег" : "Включить снег";
-          button.setAttribute("aria-pressed", String(snowEnabled));
-          if (snowEnabled) startLoop(); else clearSnow();
-          announce(snowEnabled ? "Снегопад включён" : "Снегопад остановлен");
-        } else {
-          setMode(button.dataset.famHolidayMode);
-        }
+        setMode(button.dataset.famHolidayMode);
       });
     }
 
@@ -120,7 +113,7 @@
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
-      hero.insertAdjacentElement("afterend", scene);
+      hero.insertAdjacentElement("beforebegin", scene);
       scene.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
         button.addEventListener("click", () => {
           if (mode === "off") return;
@@ -213,14 +206,15 @@
     pixelRatio = snowSize.ratio;
     sizeCanvas(sparkCanvas, sparkContext);
     const bankSize = sizeCanvas(bankCanvas, bankContext);
-    const points = Math.max(2, Math.ceil(bankSize.width / 4));
+    const points = Math.max(2, Math.ceil(bankSize.width / 8));
     const old = accumulation;
     accumulation = new Float32Array(points);
     for (let i = 0; i < points; i++) {
       const src = Math.round(i / Math.max(1, points - 1) * Math.max(0, old.length - 1));
-      accumulation[i] = old[src] || (2 + Math.sin(i * .1));
+      accumulation[i] = old[src] || (12 + Math.sin(i * .1) * 1.6);
     }
-    flakes = Array.from({ length: Math.min(145, Math.max(42, Math.round(width / 10))) }, () => newFlake(true));
+    const weakDevice = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
+    flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake(true));
     paintBank();
   }
 
@@ -238,23 +232,30 @@
   function drawFrame(timestamp) {
     rafId = 0;
     if (mode === "off" || document.hidden) return;
+    if (previousFrame && timestamp - previousFrame < 32) {
+      rafId = requestAnimationFrame(drawFrame);
+      return;
+    }
     const delta = Math.min(.04, Math.max(.001, (timestamp - (previousFrame || timestamp)) / 1000));
     previousFrame = timestamp;
     if (snowEnabled) {
       wind += (targetWind - wind) * .025;
       snowContext.clearRect(0, 0, width, height);
       const sceneRect = scene.getBoundingClientRect();
-      const bankTop = sceneRect.top + sceneRect.height - 16;
       for (const flake of flakes) {
         flake.phase += delta * (.5 + flake.depth);
         flake.y += flake.speed * delta;
         flake.x += (wind * (.15 + flake.depth * .4) + Math.sin(flake.phase) * flake.sway * .18) * delta;
-        if (sceneRect.width > 0 && flake.y >= bankTop && flake.y < sceneRect.bottom + 5 && flake.x >= sceneRect.left && flake.x <= sceneRect.right) {
+        if (sceneRect.width > 0 && flake.x >= sceneRect.left && flake.x <= sceneRect.right) {
           const slot = Math.min(accumulation.length - 1, Math.floor((flake.x - sceneRect.left) / sceneRect.width * accumulation.length));
-          accumulation[slot] = Math.min(21, accumulation[slot] + .025 + flake.depth * .06);
-          flake.y = random(-height * .2, -8);
-          flake.x = random(0, width);
-        } else if (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24) {
+          const snowSurface = sceneRect.bottom + 8 - accumulation[slot];
+          if (flake.y >= snowSurface && flake.y < sceneRect.bottom + 5) {
+            accumulation[slot] = Math.min(Math.min(42, bankCanvas.clientHeight - 3), accumulation[slot] + .42 + flake.depth * .85);
+            flake.y = random(-height * .2, -8);
+            flake.x = random(0, width);
+          }
+        }
+        if (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24) {
           flake.y = random(-height * .2, -8);
           flake.x = random(0, width);
         }
@@ -311,12 +312,11 @@
     snowContext = snowCanvas.getContext("2d", { alpha: true });
     sparkContext = sparkCanvas.getContext("2d", { alpha: true });
     snowEnabled = !reduceMotion.matches;
-    const toggle = tools.querySelector("[data-fam-holiday-snow]");
-    toggle.disabled = reduceMotion.matches;
-    toggle.textContent = reduceMotion.matches ? "Снег выключен: reduced motion" : (snowEnabled ? "Отключить снег" : "Включить снег");
-    toggle.setAttribute("aria-pressed", String(snowEnabled));
     activeController = new AbortController();
-    window.addEventListener("resize", resize, { passive: true, signal: activeController.signal });
+    window.addEventListener("resize", () => {
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
+    }, { passive: true, signal: activeController.signal });
     document.addEventListener("pointermove", (event) => {
       targetWind = ((event.clientX / Math.max(1, width)) - .5) * 22;
     }, { passive: true, signal: activeController.signal });
@@ -335,6 +335,8 @@
     expiryId = 0;
     activeController?.abort();
     activeController = null;
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    resizeFrame = 0;
     if (snowCanvas) { snowCanvas.width = 1; snowCanvas.height = 1; }
     if (sparkCanvas) { sparkCanvas.width = 1; sparkCanvas.height = 1; }
     snowCanvas?.remove();
@@ -373,10 +375,6 @@
         button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode));
         button.disabled = button.dataset.famHolidayMode !== "off" && (config.emergencyOff || !seasonActive());
       });
-      const snowToggle = tools.querySelector("[data-fam-holiday-snow]");
-      snowToggle.disabled = reduceMotion.matches;
-      snowToggle.textContent = reduceMotion.matches ? "Снег выключен: reduced motion" : (snowEnabled ? "Отключить снег" : "Включить снег");
-      snowToggle.setAttribute("aria-pressed", String(snowEnabled));
       if (bankCanvas && bankContext) { sizeCanvas(bankCanvas, bankContext); paintBank(); }
       if (snowEnabled) startLoop();
     } else {
@@ -390,8 +388,6 @@
         button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === "off"));
         button.disabled = button.dataset.famHolidayMode !== "off" && (config.emergencyOff || !seasonActive());
       });
-      const snowToggle = tools?.querySelector("[data-fam-holiday-snow]");
-      if (snowToggle) { snowToggle.disabled = true; snowToggle.textContent = "Снег выключен"; snowToggle.setAttribute("aria-pressed", "false"); }
       document.body.classList.add("fam-holiday-season-off");
       window.clearTimeout(statusTimer);
       if (!previewSession) {
@@ -434,9 +430,13 @@
     document.body.classList.toggle("fam-holiday-motion-off", event.matches);
     if (event.matches && mode !== "off") {
       snowEnabled = false;
+      sparks = [];
       clearSnow();
-      const toggle = tools?.querySelector("[data-fam-holiday-snow]");
-      if (toggle) { toggle.disabled = true; toggle.textContent = "Снег выключен: reduced motion"; toggle.setAttribute("aria-pressed", "false"); }
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (sparkContext && sparkCanvas) sparkContext.clearRect(0, 0, sparkCanvas.width / pixelRatio, sparkCanvas.height / pixelRatio);
+    } else if (mode !== "off") {
+      snowEnabled = true;
+      startLoop();
     }
   });
 })();
