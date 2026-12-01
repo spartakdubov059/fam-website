@@ -636,12 +636,13 @@ jobs:
 
   record_pr:
     name: Записать подтверждённый результат PR из чистого runner
-    needs: [generate, record_qa, prepare_review]
-    if: always() && needs.record_qa.result == 'success' && (needs.prepare_review.result == 'success' || needs.prepare_review.outputs.ci_failed == 'true')
+    needs: [generate, verify, record_qa, prepare_review]
+    if: always() && needs.verify.result == 'success' && needs.record_qa.result == 'success' && needs.generate.outputs.has_patch == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -655,18 +656,38 @@ jobs:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_PR_NUMBER: ${{ needs.prepare_review.outputs.pr_number }}
-          PR_RESULT: ${{ needs.prepare_review.result }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          PREPARE_REVIEW_PR_NUMBER: ${{ needs.prepare_review.outputs.pr_number }}
           PR_CI_FAILED: ${{ needs.prepare_review.outputs.ci_failed }}
         run: |
           set -euo pipefail
-          # The PR exists in both cases; its later branch CI result is a separate signal.
-          [[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
-          if [[ "$PR_RESULT" == "success" ]]; then
-            export FAM_RESULT_STAGE=pr_created
-          elif [[ "$PR_CI_FAILED" == "true" ]]; then
-            export FAM_RESULT_STAGE=pr_ci_failed
-          else
+          # A job can fail/cancel after gh pr create. Find the PR by the
+          # deterministic run branch so the task receipt is not lost.
+          BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
+          PR_JSON="$(gh pr list --repo "$GITHUB_REPOSITORY" --state all \
+            --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" \
+            --json number,headRefName,baseRefName --limit 5)"
+          PR_NUMBER="$(printf '%s' "$PR_JSON" | node scripts/resolve-fam-agent-pr.mjs "$BRANCH")"
+          if [[ -z "$PR_NUMBER" ]]; then
+            echo "No PR exists for ${BRANCH}; close the QA-passed task with an explicit PR-creation failure."
+            export FAM_RESULT_STAGE=pr_creation_failed
+            node scripts/fam-agent-bridge.mjs advance
+            exit 0
+          fi
+          if [[ -n "${PREPARE_REVIEW_PR_NUMBER:-}" && "$PREPARE_REVIEW_PR_NUMBER" != "$PR_NUMBER" ]]; then
+            echo '::error::PR output does not match the repository PR lookup.'
             exit 1
           fi
+          # Only a confirmed failing conclusion marks the task blocked. A
+          # timeout, cancellation, or missing run records pr_created and
+          # leaves CI unverified for the Integrator.
+          if [[ "$PR_CI_FAILED" == "true" ]]; then
+            export FAM_RESULT_STAGE=pr_ci_failed
+          else
+            export FAM_RESULT_STAGE=pr_created
+          fi
+          export FAM_PR_NUMBER="$PR_NUMBER"
           node scripts/fam-agent-bridge.mjs advance
