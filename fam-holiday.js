@@ -17,17 +17,17 @@
       art: "./holiday-preview/assets/soviet-newyear.webp",
       caption: "Новый год по-советски"
     },
-    youth: {
-      name: "Молодёжная ночь",
-      title: "Встретимся после снегопада",
-      description: "Музыка, яркий свет и вся компания рядом.",
-      art: "./holiday-preview/assets/youth-night.webp",
-      caption: "Молодёжная ночь"
+    evening: {
+      name: "Зимний вечер",
+      title: "Зимний вечер",
+      description: "Мороз за окном, тепло в доме и тихая зимняя ночь.",
+      art: "./holiday-preview/assets/winter-evening.webp",
+      caption: "Зимний вечер"
     }
   };
   const url = new URL(window.location.href);
   const requestedMode = url.searchParams.get("fam-holiday");
-  const queryMode = requestedMode === "cinematic" ? "soviet" : requestedMode;
+  const queryMode = requestedMode === "cinematic" ? "soviet" : (requestedMode === "youth" ? "evening" : requestedMode);
   const queryPreview = Object.hasOwn(concepts, queryMode) || queryMode === "off";
   const previewSession = queryMode !== null;
   const designPreview = previewSession && window.FAMPreviewSandbox === true;
@@ -60,6 +60,27 @@
   let bankCanvas = null;
   let bankContext = null;
   let atmosphere = null;
+  let eventTimer = 0;
+  let eventEndTimer = 0;
+  const ambientEvents = {
+    fairytale: ["fairy-lights", "fairy-lights", "shooting-star", "enchanted-glow"],
+    soviet: ["vintage-lights", "vintage-lights", "vintage-shimmer", "warm-glow"],
+    evening: ["window-glow", "window-glow", "moon-cloud", "snow-gust"]
+  };
+  function stopAmbient() {
+    clearTimeout(eventTimer); clearTimeout(eventEndTimer);
+    if (atmosphere) atmosphere.removeAttribute("data-event");
+  }
+  function scheduleAmbient(delay = random(3500, 9000)) {
+    stopAmbient();
+    if (!atmosphere || mode === "off" || document.hidden || reduceMotion.matches) return;
+    eventTimer = setTimeout(() => {
+      if (!atmosphere || document.hidden || reduceMotion.matches || mode === "off") return;
+      const options = ambientEvents[mode];
+      atmosphere.dataset.event = options[Math.floor(Math.random() * options.length)];
+      eventEndTimer = setTimeout(() => scheduleAmbient(random(9000, 26000)), random(5000, 9000));
+    }, delay);
+  }
   let scene = null;
   let feedbackObserver = null;
   let tools = null;
@@ -393,6 +414,7 @@
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       else if (!document.hidden) startLoop();
+      if (document.hidden) stopAmbient(); else scheduleAmbient();
     }, { signal: activeController.signal });
     resize();
     watchSuccessfulFeedback();
@@ -400,6 +422,7 @@
   }
 
   function removeEffects() {
+    stopAmbient();
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
     window.clearTimeout(expiryId);
@@ -428,7 +451,7 @@
     if (config.emergencyOff || !seasonActive() || !Object.hasOwn(concepts, nextMode)) nextMode = "off";
     const wasActive = mode !== "off";
     mode = nextMode;
-    document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday-season-off");
+    document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday--evening", "fam-holiday-season-off");
     document.body.classList.toggle("fam-holiday-motion-off", reduceMotion.matches);
     if (mode !== "off") {
       document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
@@ -449,6 +472,7 @@
       });
       if (bankCanvas && bankContext) { sizeCanvas(bankCanvas, bankContext); paintBank(); }
       if (snowEnabled) startLoop();
+      scheduleAmbient();
     } else {
       removeEffects();
       atmosphere?.remove(); atmosphere = null;
@@ -502,6 +526,7 @@
   reduceMotion.addEventListener?.("change", (event) => {
     document.body.classList.toggle("fam-holiday-motion-off", event.matches);
     if (event.matches && mode !== "off") {
+      stopAmbient();
       snowEnabled = false;
       sparks = [];
       clearSnow();
@@ -510,6 +535,7 @@
     } else if (mode !== "off") {
       snowEnabled = true;
       startLoop();
+      scheduleAmbient();
     }
   });
 })();

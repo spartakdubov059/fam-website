@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 const baseUrl = process.env.FAM_PREVIEW_URL || "http://127.0.0.1:3000";
 const screenshots = process.env.FAM_SCREENSHOT_DIR || path.join(os.tmpdir(), "fam-integration-screenshots");
-const concepts = ["fairytale", "soviet", "youth"];
+const concepts = ["fairytale", "soviet", "evening"];
 const widths = [360, 375, 390, 430, 768, 1024, 1440];
 const syntheticCalls = [];
 const productionCalls = [];
@@ -272,11 +272,11 @@ async function scriptDuration(client) {
 
   const emergency = await createPage(390);
   await emergency.addInitScript(() => { window.FAMHolidayConfig = Object.freeze({ enabled: false, defaultConcept: null, emergencyOff: true }); });
-  await emergency.goto(`${baseUrl}/?fam-preview=sandbox&fam-holiday=youth`, { waitUntil: "networkidle" });
+  await emergency.goto(`${baseUrl}/?fam-preview=sandbox&fam-holiday=evening`, { waitUntil: "networkidle" });
   assert.equal(await emergency.evaluate(() => window.FAMHoliday.getMode()), "off");
   assert.equal(await emergency.locator(".fam-holiday-overlay").count(), 0);
   assert.equal(await emergency.locator("#bannerCarousel").count(), 1);
-  assert.equal(await emergency.locator('[data-fam-holiday-mode="youth"]').isDisabled(), true);
+  assert.equal(await emergency.locator('[data-fam-holiday-mode="evening"]').isDisabled(), true);
   await emergency.close();
 
   assert.ok(syntheticCalls.length > 0, "expected app requests to be routed only to the same-origin synthetic API handler");

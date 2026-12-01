@@ -9,10 +9,10 @@ body.fam-holiday--soviet {
   --lime:#f3ddb0; --pink:#dc8071; --gradient-violet:linear-gradient(135deg,#823740 0%,#b86c4d 54%,#d3a35b 100%);
   --season-glow:rgba(255,176,77,.18); --season-border:rgba(244,205,137,.42);
 }
-body.fam-holiday--youth {
-  --accent:#ffcb5c; --accent-hover:#ffe7a0; --violet:#e65d77; --violet2:#fe866a;
-  --lime:#ffd85e; --pink:#fb6480; --gradient-violet:linear-gradient(135deg,#f36c68 0%,#bb56c5 52%,#6577ed 100%);
-  --season-glow:rgba(244,91,136,.20); --season-border:rgba(255,174,94,.42);
+body.fam-holiday--evening {
+  --accent:#d9e7f2; --accent-hover:#fff2cf; --violet:#516986; --violet2:#bd946f;
+  --lime:#e6d3ad; --pink:#d5b29b; --gradient-violet:linear-gradient(135deg,#485d7a,#a9846b);
+  --season-glow:rgba(153,185,224,.18); --season-border:rgba(197,218,241,.38);
 }
 
 body.fam-holiday-enabled {
@@ -23,7 +23,7 @@ body.fam-holiday-enabled {
 body.fam-holiday-enabled::before { position:fixed; z-index:1; inset:-18vh -16vw auto; height:62vh; content:""; pointer-events:none; opacity:.72; transform:translate3d(0,0,0); }
 body.fam-holiday--fairytale::before { background:radial-gradient(ellipse at 18% 72%,rgba(255,178,91,.2),transparent 52%),radial-gradient(ellipse at 86% 30%,rgba(255,224,167,.13),transparent 38%); animation:famWarmWindowGlow 18s ease-in-out infinite alternate; }
 body.fam-holiday--soviet::before { background:radial-gradient(ellipse at 35% 82%,rgba(213,101,64,.18),transparent 48%),radial-gradient(ellipse at 75% 62%,rgba(252,193,98,.16),transparent 44%); animation:famAuroraDrift 24s ease-in-out infinite alternate; }
-body.fam-holiday--youth::before { background:radial-gradient(ellipse at 18% 78%,rgba(255,66,139,.24),transparent 45%),radial-gradient(ellipse at 77% 42%,rgba(91,105,255,.2),transparent 44%); animation:famStageGlow 14s ease-in-out infinite alternate; }
+body.fam-holiday--evening::before { background:radial-gradient(ellipse at 18% 78%,rgba(255,181,96,.18),transparent 45%),radial-gradient(ellipse at 77% 42%,rgba(136,171,231,.18),transparent 44%); animation:famStageGlow 20s ease-in-out infinite alternate; }
 @keyframes famWarmWindowGlow { to { transform:translate3d(2vw,2vh,0) scale(1.05); opacity:.92; } }
 @keyframes famAuroraDrift { to { transform:translate3d(-2vw,3vh,0) scale(1.1); opacity:.9; } }
 @keyframes famStageGlow { to { transform:translate3d(2vw,-1vh,0) scale(1.06); opacity:.88; } }
@@ -114,7 +114,21 @@ body.fam-holiday-motion-off .fam-holiday-garland,
 body.fam-holiday-motion-off .header::after { animation:none!important; filter:none!important; }
 body.fam-holiday--fairytale { --holiday-wallpaper: url("./holiday-preview/assets/fairytale-diorama.webp"); --holiday-position:76% top; }
 body.fam-holiday--soviet { --holiday-wallpaper: url("./holiday-preview/assets/soviet-newyear.webp"); --holiday-position:60% top; }
-body.fam-holiday--youth { --holiday-wallpaper: url("./holiday-preview/assets/youth-night.webp"); --holiday-position:60% top; }
+body.fam-holiday--evening { --holiday-wallpaper: url("./holiday-preview/assets/winter-evening.webp"); --holiday-position:50% top; }
+/* A single transient event layer keeps the interface clickable and the scene calm. */
+.fam-holiday-atmosphere::after { content:""; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity 2.5s ease; }
+.fam-holiday-atmosphere[data-event]::after { opacity:1; }
+.fam-holiday-atmosphere[data-event="fairy-lights"]::after { background:radial-gradient(circle at 72% 45%,rgba(255,201,101,.3),transparent 5%),radial-gradient(circle at 48% 58%,rgba(255,216,124,.2),transparent 3%); animation:famAmbientPulse 5s ease-in-out infinite alternate; }
+.fam-holiday-atmosphere[data-event="enchanted-glow"]::after { background:radial-gradient(circle at 25% 35%,rgba(172,218,255,.24),transparent 9%),radial-gradient(circle at 83% 63%,rgba(255,219,136,.22),transparent 7%); animation:famAmbientDrift 8s ease-in-out infinite alternate; }
+.fam-holiday-atmosphere[data-event="shooting-star"]::after { background:linear-gradient(155deg,transparent 47%,rgba(228,243,255,.7) 49%,transparent 51%) 65% 18% / 80px 25px no-repeat; animation:famShootingStar 5s ease-out both; }
+.fam-holiday-atmosphere[data-event="vintage-lights"]::after,.fam-holiday-atmosphere[data-event="warm-glow"]::after { background:radial-gradient(circle at 70% 39%,rgba(255,196,93,.25),transparent 19%),radial-gradient(circle at 83% 24%,rgba(255,218,143,.2),transparent 7%); animation:famAmbientPulse 4s ease-in-out infinite alternate; }
+.fam-holiday-atmosphere[data-event="vintage-shimmer"]::after { background:linear-gradient(112deg,transparent 36%,rgba(255,219,160,.17) 48%,transparent 60%); animation:famAmbientDrift 6s ease-in-out infinite alternate; }
+.fam-holiday-atmosphere[data-event="window-glow"]::after { background:radial-gradient(ellipse at 23% 60%,rgba(255,182,85,.27),transparent 11%),radial-gradient(ellipse at 83% 59%,rgba(255,184,99,.17),transparent 8%); animation:famAmbientPulse 6s ease-in-out infinite alternate; }
+.fam-holiday-atmosphere[data-event="moon-cloud"]::after { background:linear-gradient(110deg,transparent 30%,rgba(167,196,231,.14) 47%,transparent 65%); animation:famAmbientDrift 9s ease-in-out infinite alternate; }
+.fam-holiday-atmosphere[data-event="snow-gust"]::after { background:repeating-linear-gradient(165deg,transparent 0 38px,rgba(218,234,255,.11) 40px,transparent 43px 76px); animation:famAmbientDrift 7s ease-in-out infinite alternate; }
+@keyframes famAmbientPulse { from { opacity:.25; } to { opacity:.85; } }
+@keyframes famAmbientDrift { from { transform:translateX(-4%); opacity:.25; } to { transform:translateX(4%); opacity:.8; } }
+@keyframes famShootingStar { 0% { transform:translate(0,0); opacity:0; } 15% { opacity:.8; } 55%,100% { transform:translate(-130px,65px); opacity:0; } }
 body.fam-holiday-season-off { background-image:none!important; background-color:initial!important; }
 
 @media (max-width:600px) {
@@ -136,6 +150,7 @@ body.fam-holiday-season-off { background-image:none!important; background-color:
   .fam-holiday-scene h2 { max-width:73%; }
 }
 @media (prefers-reduced-motion:reduce) {
+  .fam-holiday-atmosphere::after { animation:none!important; opacity:0!important; transition:none!important; }
   body.fam-holiday-enabled::before,body.fam-holiday-enabled .fam-holiday-scene *,body.fam-holiday-enabled .fam-holiday-scene::after,body.fam-holiday-enabled .fam-holiday-scene *::before,
   body.fam-holiday-enabled .header::after,body.fam-holiday-enabled .modal.open,body.fam-holiday-enabled .modal.open .modal-content,
   body.fam-holiday-enabled .page-in-left,body.fam-holiday-enabled .page-in-right,body.fam-holiday-enabled .fam-holiday-success {
