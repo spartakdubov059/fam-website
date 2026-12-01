@@ -56,4 +56,5 @@ jobs:
         env:
           FAM_CANDIDATE_REPOSITORY: ${{ github.workspace }}/.migration-candidate
           FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
+          FAM_EXPECTED_LEDGER_HEAD: ${{ github.event.pull_request.base.sha }}
         run: node scripts/fam-forward-migration-rehearsal.mjs
