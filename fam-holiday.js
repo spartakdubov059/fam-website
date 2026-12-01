@@ -4,29 +4,30 @@
   const config = window.FAMHolidayConfig || { enabled: false, defaultConcept: null, emergencyOff: true };
   const concepts = {
     fairytale: {
-      name: "Сказочный Новый год",
-      title: "Тёплый свет в зимнем лесу",
-      description: "Мягкое золото, тихий снег и маленькие огни рядом.",
-      art: "./holiday-preview/assets/fairytale-winter.webp",
-      caption: "Сказка · свет в окнах"
+      name: "Зимняя сказка",
+      title: "Зимняя сказка",
+      description: "Мягкий свет, тихий снег и место, где всем рады.",
+      art: "./holiday-preview/assets/fairytale-diorama.webp",
+      caption: "Зимняя сказка"
     },
-    cinematic: {
-      name: "Кинематографическая зима",
-      title: "Глубина северной ночи",
-      description: "Холодное сияние, просторная зимняя сцена и свет далёких окон.",
-      art: "./holiday-preview/assets/cinematic-aurora.webp",
-      caption: "Кинозима · северное сияние"
+    soviet: {
+      name: "Новый год по-советски",
+      title: "Праздник в тёплом свете",
+      description: "Ёлочные игрушки, школьные традиции и ожидание чуда.",
+      art: "./holiday-preview/assets/soviet-newyear.webp",
+      caption: "Новый год по-советски"
     },
     youth: {
-      name: "Молодёжный Новый год",
-      title: "Ночь, которая собирает всех",
-      description: "Цветной свет, общие планы и зимняя площадка FAM.",
+      name: "Молодёжная ночь",
+      title: "Встретимся после снегопада",
+      description: "Музыка, яркий свет и вся компания рядом.",
       art: "./holiday-preview/assets/youth-night.webp",
-      caption: "Молодёжная · зимняя площадка"
+      caption: "Молодёжная ночь"
     }
   };
   const url = new URL(window.location.href);
-  const queryMode = url.searchParams.get("fam-holiday");
+  const requestedMode = url.searchParams.get("fam-holiday");
+  const queryMode = requestedMode === "cinematic" ? "soviet" : requestedMode;
   const queryPreview = Object.hasOwn(concepts, queryMode) || queryMode === "off";
   const previewSession = queryMode !== null;
   const designPreview = previewSession && window.FAMPreviewSandbox === true;
@@ -37,7 +38,6 @@
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let mode = "off";
   let snowEnabled = !reduceMotion.matches;
-  let effectsPaused = false;
   let activeController = null;
   let rafId = 0;
   let expiryId = 0;
@@ -99,18 +99,12 @@
       tools.className = "fam-holiday-tools";
       tools.hidden = !designPreview;
       tools.setAttribute("aria-label", "Предпросмотр новогоднего оформления");
-      tools.innerHTML = '<span class="fam-holiday-tools-label">Выбери зимний режим</span>' +
-        Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("") +
-        '<button type="button" class="fam-holiday-choice fam-holiday-motion-toggle" data-fam-holiday-motion-toggle aria-pressed="false">Приостановить эффекты</button>' +
-        '<button type="button" class="fam-holiday-choice fam-holiday-action" data-fam-holiday-mode="off" aria-pressed="false">Обычный вид</button>';
+      tools.innerHTML = '<span class="fam-holiday-tools-label">Выберите зимнее оформление</span>' +
+        Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("");
       hero.parentNode.insertBefore(tools, hero);
       tools.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button || button.disabled) return;
-        if (button.hasAttribute("data-fam-holiday-motion-toggle")) {
-          setEffectsPaused(button.getAttribute("aria-pressed") !== "true");
-          return;
-        }
         setMode(button.dataset.famHolidayMode);
       });
     }
@@ -121,13 +115,27 @@
       scene.setAttribute("aria-labelledby", "famHolidayTitle");
       scene.innerHTML = '<img class="fam-holiday-scene-art" alt="" decoding="async" fetchpriority="low">' +
         '<img class="fam-holiday-garland" src="./holiday-preview/assets/garland.svg" alt="" aria-hidden="true">' +
-        '<div class="fam-holiday-scene-copy"><p class="fam-holiday-kicker">FAM · зимний режим</p><h2 id="famHolidayTitle"></h2><p class="fam-holiday-description"></p></div>' +
-        '<div class="fam-holiday-art-note"></div>' +
+        '<div class="fam-holiday-scene-copy"><p class="fam-holiday-kicker">FAM · новогодняя история</p><h2 id="famHolidayTitle"></h2><p class="fam-holiday-description"></p></div>' +
         '<div class="fam-holiday-ornaments" role="group" aria-label="Интерактивные праздничные украшения">' +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
       hero.insertAdjacentElement("beforebegin", scene);
+      scene.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "touch" || reduceMotion.matches) return;
+        const rect = scene.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width - .5;
+        const y = (event.clientY - rect.top) / rect.height - .5;
+        scene.style.setProperty("--depth-x", `${(x * -9).toFixed(1)}px`);
+        scene.style.setProperty("--depth-y", `${(y * -6).toFixed(1)}px`);
+        scene.style.setProperty("--depth-yaw", `${(x * 1.15).toFixed(2)}deg`);
+        scene.style.setProperty("--copy-x", `${(x * 3).toFixed(1)}px`);
+        scene.style.setProperty("--copy-y", `${(y * 2).toFixed(1)}px`);
+      });
+      scene.addEventListener("pointerleave", () => {
+        scene.style.removeProperty("--depth-x"); scene.style.removeProperty("--depth-y");
+        scene.style.removeProperty("--depth-yaw"); scene.style.removeProperty("--copy-x"); scene.style.removeProperty("--copy-y");
+      });
       scene.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
         button.addEventListener("click", () => {
           if (mode === "off") return;
@@ -200,15 +208,15 @@
     bankContext.lineTo(w, base);
     bankContext.closePath();
     const gradient = bankContext.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, "rgba(255,255,255,.92)");
-    gradient.addColorStop(1, "rgba(197,222,238,.77)");
+    gradient.addColorStop(0, "rgba(255,255,255,.68)");
+    gradient.addColorStop(1, "rgba(197,222,238,.46)");
     bankContext.fillStyle = gradient;
     bankContext.shadowColor = "rgba(224,246,255,.35)";
     bankContext.shadowBlur = 8;
     bankContext.fill();
     bankContext.shadowBlur = 0;
-    bankContext.strokeStyle = "rgba(255,255,255,.9)";
-    bankContext.lineWidth = 1.5;
+    bankContext.strokeStyle = "rgba(255,255,255,.42)";
+    bankContext.lineWidth = .8;
     bankContext.stroke();
   }
 
@@ -225,7 +233,7 @@
     accumulation = new Float32Array(points);
     for (let i = 0; i < points; i++) {
       const src = Math.round(i / Math.max(1, points - 1) * Math.max(0, old.length - 1));
-      accumulation[i] = old[src] || (12 + Math.sin(i * .1) * 1.6);
+      accumulation[i] = old[src] || (2 + Math.sin(i * .1) * .5);
     }
     const weakDevice = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
     flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake(true));
@@ -233,7 +241,7 @@
   }
 
   function burstAt(element, style = "light", strength = 13) {
-    if (!sparkCanvas || mode === "off" || effectsPaused || reduceMotion.matches) return;
+    if (!sparkCanvas || mode === "off" || reduceMotion.matches) return;
     const rect = element.getBoundingClientRect();
     for (let i = 0; i < strength; i++) {
       const angle = Math.PI * 2 * i / strength + random(-.15, .15);
@@ -247,7 +255,7 @@
   function watchSuccessfulFeedback() {
     if (!document.body || typeof MutationObserver !== "function") return;
     feedbackObserver = new MutationObserver((records) => {
-      if (reduceMotion.matches || effectsPaused || mode === "off") return;
+      if (reduceMotion.matches || mode === "off") return;
       for (const record of records) {
         const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
         const liveRegion = node?.closest?.('[role="status"], [role="alert"], [aria-live="polite"]');
@@ -271,7 +279,7 @@
 
   function drawFrame(timestamp) {
     rafId = 0;
-    if (mode === "off" || effectsPaused || document.hidden) return;
+    if (mode === "off" || document.hidden) return;
     if (previousFrame && timestamp - previousFrame < 32) {
       rafId = requestAnimationFrame(drawFrame);
       return;
@@ -344,24 +352,10 @@
   }
 
   function startLoop() {
-    if (!rafId && mode !== "off" && !effectsPaused && !document.hidden && !reduceMotion.matches && (snowEnabled || sparks.length)) {
+    if (!rafId && mode !== "off" && !document.hidden && !reduceMotion.matches && (snowEnabled || sparks.length)) {
       previousFrame = 0;
       rafId = requestAnimationFrame(drawFrame);
     }
-  }
-
-  function setEffectsPaused(paused) {
-    effectsPaused = Boolean(paused) && !reduceMotion.matches;
-    document.body.classList.toggle("fam-holiday-motion-paused", effectsPaused);
-    const button = tools?.querySelector("[data-fam-holiday-motion-toggle]");
-    if (button) {
-      button.disabled = reduceMotion.matches;
-      button.setAttribute("aria-pressed", String(effectsPaused));
-      button.textContent = reduceMotion.matches ? "Эффекты выключены настройкой устройства" : (effectsPaused ? "Продолжить эффекты" : "Приостановить эффекты");
-    }
-    if (effectsPaused && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    else if (!effectsPaused) startLoop();
-    announce(effectsPaused ? "Праздничные эффекты приостановлены" : "Праздничные эффекты включены");
   }
 
   function clearSnow() {
@@ -434,9 +428,8 @@
     if (config.emergencyOff || !seasonActive() || !Object.hasOwn(concepts, nextMode)) nextMode = "off";
     const wasActive = mode !== "off";
     mode = nextMode;
-    document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday-season-off");
+    document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday-season-off");
     document.body.classList.toggle("fam-holiday-motion-off", reduceMotion.matches);
-    document.body.classList.toggle("fam-holiday-motion-paused", effectsPaused);
     if (mode !== "off") {
       document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
       ensureUI();
@@ -450,22 +443,13 @@
       scene.className = `fam-holiday-scene fam-holiday-scene--${mode}`;
       scene.querySelector("h2").textContent = item.title;
       scene.querySelector(".fam-holiday-description").textContent = item.description;
-      scene.querySelector(".fam-holiday-art-note").textContent = item.caption;
       tools.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => {
         button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode));
-        button.disabled = button.dataset.famHolidayMode !== "off" && (config.emergencyOff || !seasonActive());
+        button.disabled = config.emergencyOff || !seasonActive();
       });
-      const motionToggle = tools.querySelector("[data-fam-holiday-motion-toggle]");
-      if (motionToggle) {
-        motionToggle.disabled = reduceMotion.matches;
-        motionToggle.setAttribute("aria-pressed", String(effectsPaused));
-        motionToggle.textContent = reduceMotion.matches ? "Эффекты выключены настройкой устройства" : (effectsPaused ? "Продолжить эффекты" : "Приостановить эффекты");
-      }
       if (bankCanvas && bankContext) { sizeCanvas(bankCanvas, bankContext); paintBank(); }
       if (snowEnabled) startLoop();
     } else {
-      effectsPaused = false;
-      document.body.classList.remove("fam-holiday-motion-paused");
       removeEffects();
       atmosphere?.remove(); atmosphere = null;
       scene?.classList.remove("is-unlit");
@@ -474,15 +458,9 @@
         button.setAttribute("aria-label", button.getAttribute("aria-label").replace(/^Погасить /, "Зажечь "));
       });
       tools?.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => {
-        button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === "off"));
-        button.disabled = button.dataset.famHolidayMode !== "off" && (config.emergencyOff || !seasonActive());
+        button.setAttribute("aria-pressed", "false");
+        button.disabled = config.emergencyOff || !seasonActive();
       });
-      const motionToggle = tools?.querySelector("[data-fam-holiday-motion-toggle]");
-      if (motionToggle) {
-        motionToggle.disabled = reduceMotion.matches;
-        motionToggle.setAttribute("aria-pressed", "false");
-        motionToggle.textContent = reduceMotion.matches ? "Эффекты выключены настройкой устройства" : "Приостановить эффекты";
-      }
       document.body.classList.add("fam-holiday-season-off");
       window.clearTimeout(statusTimer);
       if (!previewSession) {
@@ -523,16 +501,8 @@
   if (mode !== "off") expiryId = window.setTimeout(scheduleExpiryCheck, 60_000);
   reduceMotion.addEventListener?.("change", (event) => {
     document.body.classList.toggle("fam-holiday-motion-off", event.matches);
-    if (event.matches) effectsPaused = false;
-    const motionToggle = tools?.querySelector("[data-fam-holiday-motion-toggle]");
-    if (motionToggle) {
-      motionToggle.disabled = event.matches;
-      motionToggle.setAttribute("aria-pressed", String(effectsPaused));
-      motionToggle.textContent = event.matches ? "Эффекты выключены настройкой устройства" : (effectsPaused ? "Продолжить эффекты" : "Приостановить эффекты");
-    }
     if (event.matches && mode !== "off") {
       snowEnabled = false;
-      document.body.classList.remove("fam-holiday-motion-paused");
       sparks = [];
       clearSnow();
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }

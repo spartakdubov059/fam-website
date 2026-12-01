@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 const baseUrl = process.env.FAM_PREVIEW_URL || "http://127.0.0.1:3000";
 const screenshots = process.env.FAM_SCREENSHOT_DIR || path.join(os.tmpdir(), "fam-integration-screenshots");
-const concepts = ["fairytale", "cinematic", "youth"];
+const concepts = ["fairytale", "soviet", "youth"];
 const widths = [360, 375, 390, 430, 768, 1024, 1440];
 const syntheticCalls = [];
 const productionCalls = [];
@@ -55,7 +55,7 @@ async function scriptDuration(client) {
   const baseline = await createPage();
   await baseline.goto(`${baseUrl}/?fam-preview=sandbox`, { waitUntil: "networkidle" });
   assert.equal(await baseline.evaluate(() => window.FAMPreviewSandbox), true);
-  assert.equal(await baseline.locator("[data-fam-preview-sandbox]").count(), 1);
+  assert.equal(await baseline.locator("[data-fam-preview-sandbox]").count(), 0, "sandbox service notice must not occupy the user interface");
 
   const boundary = await browser.newPage();
   const probeRequests = [];
@@ -120,6 +120,7 @@ async function scriptDuration(client) {
   await baseline.waitForTimeout(500);
   assert.equal(await baseline.locator("body").evaluate((body) => body.classList.contains("fam-holiday-enabled")), false);
   assert.equal(await baseline.locator(".fam-holiday-scene").count(), 0);
+  assert.equal(await baseline.locator(".fam-holiday-tools").count(), 0, "concept picker must stay out of the regular interface");
   const coreBefore = await baseline.evaluate(() => ({
     tabs: document.querySelectorAll("#tabbar [data-tab]").length,
     modals: document.querySelectorAll(".modal[role=dialog]").length,
@@ -155,7 +156,7 @@ async function scriptDuration(client) {
   start = await scriptDuration(desktopPerf);
   await baseline.waitForTimeout(1200);
   mark = await scriptDuration(desktopPerf);
-  await baseline.evaluate(() => window.FAMHoliday.setMode("cinematic"));
+  await baseline.evaluate(() => window.FAMHoliday.setMode("soviet"));
   await baseline.waitForTimeout(1200);
   active = await scriptDuration(desktopPerf);
   await baseline.evaluate(() => window.FAMHoliday.disable());
@@ -181,6 +182,8 @@ async function scriptDuration(client) {
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), concept);
     assert.equal(await page.locator(".fam-holiday-overlay").count(), 2);
     assert.equal(await page.locator(".fam-holiday-choice[data-fam-holiday-mode][aria-pressed=true]").count(), 1);
+    assert.equal(await page.locator(".fam-holiday-choice[data-fam-holiday-mode]").count(), 3, `${concept}: preview must expose only the three concept choices`);
+    assert.equal(await page.locator('[data-fam-holiday-mode="off"], [data-fam-holiday-motion-toggle]').count(), 0, `${concept}: pause and normal-view actions must not appear in the interface`);
     const core = await page.evaluate(() => ({
       tabs: document.querySelectorAll("#tabbar [data-tab]").length,
       modals: document.querySelectorAll(".modal[role=dialog]").length,
@@ -207,18 +210,18 @@ async function scriptDuration(client) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(220);
     assert.ok(await page.evaluate(() => window.__famHolidayFrames) >= 5, `${concept}: snow did not animate`);
-    const motionToggle = page.locator("[data-fam-holiday-motion-toggle]");
-    await motionToggle.click();
-    assert.equal(await motionToggle.getAttribute("aria-pressed"), "true");
-    assert.equal(await page.locator("body").evaluate((body) => body.classList.contains("fam-holiday-motion-paused")), true);
-    const stopAt = await page.evaluate(() => window.__famHolidayFrames);
+    const runStart = await page.evaluate(() => window.__famHolidayFrames);
     await page.waitForTimeout(400);
-    const stoppedAt = await page.evaluate(() => window.__famHolidayFrames);
-    assert.ok(stoppedAt - stopAt <= 2, `${concept}: decorative motion did not pause (${stoppedAt - stopAt} frames)`);
-    frameStats.push({ concept, framesAfterStop: stoppedAt - stopAt });
-    await motionToggle.click();
-    assert.equal(await motionToggle.getAttribute("aria-pressed"), "false");
-    assert.equal(await page.locator("body").evaluate((body) => body.classList.contains("fam-holiday-motion-paused")), false);
+    const runEnd = await page.evaluate(() => window.__famHolidayFrames);
+    assert.ok(runEnd - runStart >= 5, `${concept}: seasonal motion did not continue (${runEnd - runStart} frames)`);
+    frameStats.push({ concept, framesWhileRunning: runEnd - runStart });
+
+    const scene = page.locator(".fam-holiday-scene");
+    const sceneBounds = await scene.boundingBox();
+    await page.mouse.move(sceneBounds.x + sceneBounds.width * .78, sceneBounds.y + sceneBounds.height * .38);
+    assert.notEqual(await scene.evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: 3D parallax did not respond to pointer movement`);
+    await page.mouse.move(0, 0);
+    assert.equal(await scene.evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: parallax state did not reset after leaving the scene`);
 
     const firstSlide = page.locator("#bannerCarousel > .hero-slide").first();
     const beforeCarousel = await page.locator("#bannerCarousel").evaluate((el) => el.scrollLeft);
@@ -243,13 +246,12 @@ async function scriptDuration(client) {
     await page.locator('#tabbar [data-tab="board"]').click();
     await page.waitForTimeout(450);
 
-    await page.locator('[data-fam-holiday-mode="off"]').click();
+    await page.evaluate(() => window.FAMHoliday.disable());
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), "off");
     assert.equal(await page.locator(".fam-holiday-overlay").count(), 0);
     assert.equal(await page.locator(".fam-holiday-scene").evaluate((el) => getComputedStyle(el).display), "none");
     assert.equal(await page.locator("#bannerCarousel").count(), 1);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("fam-holiday-test-session")), "keep", `${concept}: seasonal toggle changed session storage`);
-    assert.equal(await motionToggle.getAttribute("aria-pressed"), "false", `${concept}: returning to the normal view must reset the motion control`);
     assert.deepEqual(await page.evaluate(() => ({
       tabs: document.querySelectorAll("#tabbar [data-tab]").length,
       modals: document.querySelectorAll(".modal[role=dialog]").length,
@@ -263,9 +265,9 @@ async function scriptDuration(client) {
 
   const reduced = await createPage(390);
   await reduced.emulateMedia({ reducedMotion: "reduce" });
-  await reduced.goto(`${baseUrl}/?fam-preview=sandbox&fam-holiday=cinematic`, { waitUntil: "networkidle" });
+  await reduced.goto(`${baseUrl}/?fam-preview=sandbox&fam-holiday=soviet`, { waitUntil: "networkidle" });
   assert.ok((await reduced.locator(".fam-holiday-overlay").evaluateAll((els) => els.every((el) => getComputedStyle(el).display === "none"))));
-  assert.equal(await reduced.locator("[data-fam-holiday-motion-toggle]").isDisabled(), true);
+  assert.equal(await reduced.locator("[data-fam-holiday-motion-toggle]").count(), 0);
   await reduced.close();
 
   const emergency = await createPage(390);
@@ -281,7 +283,7 @@ async function scriptDuration(client) {
   assert.deepEqual(productionCalls, [], "preview attempted a request to the live Supabase project");
   await browser.close();
   assert.deepEqual(consoleErrors, [], consoleErrors.join("\n"));
-  process.stdout.write(JSON.stringify({ revision: process.env.GIT_COMMIT || "local working tree", concepts: concepts.length, responsiveChecks: concepts.length * widths.length, preservedCoreStructure: "matched baseline DOM counts", interactions: ["existing carousel", "auth dialog open/close", "app tabs", "concept switch", "emergency off", "re-enable", "snow pause"], reducedMotion: "passed", emergencyOff: "passed", syntheticApiRequests: syntheticCalls.length, productionDataRequests: productionCalls.length, animationStop: frameStats, performanceSamples, screenshots }, null, 2) + "\n");
+  process.stdout.write(JSON.stringify({ revision: process.env.GIT_COMMIT || "local working tree", concepts: concepts.length, responsiveChecks: concepts.length * widths.length, preservedCoreStructure: "matched baseline DOM counts", interactions: ["existing carousel", "auth dialog open/close", "app tabs", "concept switch", "3D parallax", "emergency off", "re-enable"], reducedMotion: "passed", emergencyOff: "passed", syntheticApiRequests: syntheticCalls.length, productionDataRequests: productionCalls.length, animationFrames: frameStats, performanceSamples, screenshots }, null, 2) + "\n");
 })().catch((error) => {
   browser?.close().catch(() => {});
   process.stderr.write(`${error.stack || error}\n`);

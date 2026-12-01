@@ -61,15 +61,4 @@
   document.addEventListener("click", blockAction, true);
   document.addEventListener("submit", blockAction, true);
 
-  function mountNotice() {
-    if (!document.body || document.querySelector("[data-fam-preview-sandbox]")) return;
-    var notice = document.createElement("aside");
-    notice.dataset.famPreviewSandbox = "true";
-    notice.setAttribute("role", "status");
-    notice.textContent = "Демонстрационный режим: вход и серверные операции отключены. Данные не подключены.";
-    notice.style.cssText = "position:relative;z-index:70;padding:8px 14px;text-align:center;background:#f4d68a;color:#241e14;font:600 13px/1.4 system-ui,sans-serif";
-    document.body.prepend(notice);
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountNotice, { once: true });
-  else mountNotice();
 })();
