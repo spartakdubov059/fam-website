@@ -90,6 +90,7 @@ test("workflow carries the exact ledger and parent-base pins for this review sta
   assert.deepEqual(migrationPlan.stacked_pr_parent_heads, [
     migrationPlan.stacked_pr_parent_head,
     "091c7646e895351a8bc16fac52f5bfe1b8bb78f0",
+    "60c5c800a04dda1824f02f28ffca024f890c66e0",
   ]);
   assert.equal(migrationPlan.legal_migration_overlay.source_head, "9d7a5a082bdbfe53f5fcce82a29a206265ba6f30");
   assert.match(workflow, new RegExp(`FAM_EXPECTED_LEDGER_HEAD: ${migrationPlan.ledger_head}`));
@@ -97,6 +98,7 @@ test("workflow carries the exact ledger and parent-base pins for this review sta
   assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.ledger_head), migrationPlan.ledger_head);
   assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_head), migrationPlan.stacked_pr_parent_head);
   assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_heads[1]), migrationPlan.stacked_pr_parent_heads[1]);
+  assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_heads[2]), migrationPlan.stacked_pr_parent_heads[2]);
   assert.match(workflow, new RegExp(`ref: ${migrationPlan.legal_migration_overlay.source_head}`));
   for (const migration of migrationPlan.legal_migration_overlay.migrations) {
     assert.ok(workflow.includes(migration.filename));
