@@ -565,6 +565,7 @@ jobs:
           fi
           git diff --check HEAD
           BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
+          node scripts/fam-integration-admission.mjs "$ACTUAL_BASE_SHA" "$BRANCH" "${paths[@]}"
           git switch -c "$BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
