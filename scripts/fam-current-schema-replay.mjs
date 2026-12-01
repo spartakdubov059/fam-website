@@ -15,6 +15,8 @@ const migrations = [
   "20261127120000_fam_qwen_pr_ci_failed_transition.sql",
   "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql",
   "20261128100000_fam_development_advisor_idea_backlog_band.sql",
+  "20261201050000_fam_minjust_legal_catalog_monitor.sql",
+  "20261201060000_fam_regulation_draft_observation_archive.sql",
 ];
 
 function splitSql(source) {
@@ -297,7 +299,21 @@ try {
   await db.exec("rollback to savepoint legal_archive_rollback_guard");
   await db.exec("commit");
   assert.equal((await query(db, "select count(*)::int count from private.fam_legal_evidence_archive"))[0].count, 0);
-  passed.push("LEGAL rollback guard refuses to drop the append-only archive when it contains a record");
+  await db.exec("begin");
+  await db.exec("savepoint legal_draft_archive_rollback_guard");
+  await db.query(`insert into private.fam_legal_draft_observation_archive
+    (scope,revision,status,document_id,document_sha256,record_sha256)
+    values ('FAM_CURRENT',$1,'source_checked',$2,$3,$4)`,
+    ["d".repeat(40), `snapshot-${"e".repeat(64)}`, "e".repeat(64), "f".repeat(64)]);
+  await assert.rejects(
+    () => applyFile(db, resolve(root, "docs/sql/fam-current-schema-non-lifecycle-rollback.sql")),
+    /FAM legal draft observation archive contains records/,
+    "rollback must refuse to delete a non-empty legal draft archive",
+  );
+  await db.exec("rollback to savepoint legal_draft_archive_rollback_guard");
+  await db.exec("commit");
+  assert.equal((await query(db, "select count(*)::int count from private.fam_legal_draft_observation_archive"))[0].count, 0);
+  passed.push("both append-only LEGAL archive rollback guards refuse deletion when records exist");
 
   const before = await preservedSyntheticRows(db);
   const schemaBeforeRollback = await schemaSnapshot(db);
@@ -315,12 +331,12 @@ try {
   assert.equal((await query(db, `select to_regprocedure('public.get_fam_moderation_aggregate_summary()') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is null as ok`))[0].ok, true);
-  passed.push("all 8 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
+  passed.push("all 10 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
 
   for (const name of migrations) await applyFile(db, `${repo}/supabase/migrations/${name}`);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is not null as ok`))[0].ok, true);
-  passed.push("all 8 pending migrations reapply after full rollback");
+  passed.push("all 10 pending migrations reapply after full rollback");
 
   const rls = await query(db, `select has_table_privilege('authenticated','private.fam_agent_tasks','SELECT') as auth_private_select, has_table_privilege('service_role','private.fam_agent_tasks','SELECT') as service_private_select, has_function_privilege('anon','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as anon_advance, has_function_privilege('service_role','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as service_advance`);
   assert.deepEqual(rls[0], { auth_private_select: false, service_private_select: true, anon_advance: false, service_advance: true });
