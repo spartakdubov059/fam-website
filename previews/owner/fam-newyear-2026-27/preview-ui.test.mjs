@@ -54,6 +54,14 @@ test('light theme uses a darker eyebrow color and reduced-motion rules cover all
   assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{[^}]*scroll-behavior:auto!important/s);
 });
 
+test('season interval follows Moscow midnight and returns to the ordinary design on 1 February', () => {
+  assert.equal(isPreviewSeasonActive(new Date('2026-11-30T20:59:59.000Z')), false);
+  assert.equal(isPreviewSeasonActive(new Date('2026-11-30T21:00:00.000Z')), true);
+  assert.equal(isPreviewSeasonActive(new Date('2027-01-31T20:59:59.000Z')), true);
+  assert.equal(isPreviewSeasonActive(new Date('2027-01-31T21:00:00.000Z')), false);
+  assert.equal(isPreviewSeasonActive(new Date('invalid')), false);
+});
+
 test('owner feedback demo shows choose, revise, request new variants and reject without publishing', () => {
   choices[1].click();
   feedbackButtons[0].click();
