@@ -154,6 +154,8 @@ jobs:
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/synthetic-migration-checkpoint-schema.yql)"
           node ru-migration/compat/integration-synthetic-batch-import.mjs
+      - name: Rehearse cross-table resume and competing checkpoint writers
+        run: node ru-migration/compat/integration-synthetic-multitable-resume.mjs
       - name: Remove disposable database
         if: always()
         run: docker rm -f fam-ru-test-ydb || true
