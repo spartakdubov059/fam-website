@@ -59,7 +59,9 @@
   let sparkContext = null;
   let bankCanvas = null;
   let bankContext = null;
+  let atmosphere = null;
   let scene = null;
+  let feedbackObserver = null;
   let tools = null;
   let status = null;
 
@@ -86,6 +88,12 @@
   function ensureUI() {
     const hero = document.querySelector("#boardSection .hero-wrap");
     if (!hero) return;
+    if (!atmosphere) {
+      atmosphere = document.createElement("div");
+      atmosphere.className = "fam-holiday-atmosphere";
+      atmosphere.setAttribute("aria-hidden", "true");
+      document.body.prepend(atmosphere);
+    }
     if (!tools) {
       tools = document.createElement("section");
       tools.className = "fam-holiday-tools";
@@ -224,15 +232,41 @@
     paintBank();
   }
 
-  function burstAt(element) {
-    if (!sparkCanvas) return;
+  function burstAt(element, style = "light", strength = 13) {
+    if (!sparkCanvas || mode === "off" || reduceMotion.matches) return;
     const rect = element.getBoundingClientRect();
-    for (let i = 0; i < 13; i++) {
-      const angle = Math.PI * 2 * i / 13 + random(-.15, .15);
+    for (let i = 0; i < strength; i++) {
+      const angle = Math.PI * 2 * i / strength + random(-.15, .15);
       sparks.push({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
-        vx: Math.cos(angle) * random(18, 68), vy: Math.sin(angle) * random(18, 68), life: random(.35, .72), size: random(1, 2.8) });
+        vx: Math.cos(angle) * random(18, style === "snow" ? 46 : 68), vy: Math.sin(angle) * random(18, style === "snow" ? 46 : 68),
+        life: random(.35, style === "snow" ? .58 : .72), size: random(1, style === "snow" ? 3.2 : 2.8), style });
     }
     startLoop();
+  }
+
+  function watchSuccessfulFeedback() {
+    if (!document.body || typeof MutationObserver !== "function") return;
+    feedbackObserver = new MutationObserver((records) => {
+      if (reduceMotion.matches || mode === "off") return;
+      for (const record of records) {
+        const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        const liveRegion = node?.closest?.('[role="status"], [role="alert"], [aria-live="polite"]');
+        if (!liveRegion || liveRegion === status) continue;
+        const message = (liveRegion.textContent || "").trim();
+        if (!/(успеш|готово|сохранён|сохранен|отправлен|добавлен|удалён|удален|опубликован|принят|создан)/i.test(message)) continue;
+        if (liveRegion._famHolidayFeedbackTimer) window.clearTimeout(liveRegion._famHolidayFeedbackTimer);
+        liveRegion.classList.remove("fam-holiday-success");
+        void liveRegion.offsetWidth;
+        liveRegion.classList.add("fam-holiday-success");
+        burstAt(liveRegion, "light", 7);
+        liveRegion._famHolidayFeedbackTimer = window.setTimeout(() => {
+          liveRegion.classList.remove("fam-holiday-success");
+          delete liveRegion._famHolidayFeedbackTimer;
+        }, 680);
+        break;
+      }
+    });
+    feedbackObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
   }
 
   function drawFrame(timestamp) {
@@ -285,10 +319,25 @@
       spark.vy += 36 * delta;
       if (spark.life <= 0) { sparks.splice(i, 1); continue; }
       sparkContext.globalAlpha = Math.min(1, spark.life / .72);
-      sparkContext.fillStyle = "#ffe7a4";
-      sparkContext.beginPath();
-      sparkContext.arc(spark.x, spark.y, spark.size, 0, Math.PI * 2);
-      sparkContext.fill();
+      if (spark.style === "snow") {
+        sparkContext.strokeStyle = "#e8f7ff";
+        sparkContext.lineWidth = Math.max(.7, spark.size * .42);
+        sparkContext.lineCap = "round";
+        for (let arm = 0; arm < 3; arm++) {
+          const angle = arm * Math.PI / 3;
+          const dx = Math.cos(angle) * spark.size;
+          const dy = Math.sin(angle) * spark.size;
+          sparkContext.beginPath();
+          sparkContext.moveTo(spark.x - dx, spark.y - dy);
+          sparkContext.lineTo(spark.x + dx, spark.y + dy);
+          sparkContext.stroke();
+        }
+      } else {
+        sparkContext.fillStyle = "#ffe7a4";
+        sparkContext.beginPath();
+        sparkContext.arc(spark.x, spark.y, spark.size, 0, Math.PI * 2);
+        sparkContext.fill();
+      }
     }
     sparkContext.globalAlpha = 1;
     if (snowEnabled || sparks.length) rafId = requestAnimationFrame(drawFrame);
@@ -340,11 +389,19 @@
     document.addEventListener("pointermove", (event) => {
       targetWind = ((event.clientX / Math.max(1, width)) - .5) * 22;
     }, { passive: true, signal: activeController.signal });
+    document.addEventListener("click", (event) => {
+      const control = event.target?.closest?.(".cat-tile, .tab-btn, .tab-plus, .hero-carousel-controls button");
+      if (!control || control.disabled) return;
+      if (control.matches(".cat-tile")) burstAt(control, "snow", 8);
+      else if (control.matches(".tab-btn")) burstAt(control, "snow", 6);
+      else burstAt(control, "light", 7);
+    }, { passive: true, signal: activeController.signal });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       else if (!document.hidden) startLoop();
     }, { signal: activeController.signal });
     resize();
+    watchSuccessfulFeedback();
     startLoop();
   }
 
@@ -355,6 +412,8 @@
     expiryId = 0;
     activeController?.abort();
     activeController = null;
+    feedbackObserver?.disconnect();
+    feedbackObserver = null;
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     resizeFrame = 0;
     if (snowCanvas) { snowCanvas.width = 1; snowCanvas.height = 1; }
@@ -408,6 +467,7 @@
       effectsPaused = false;
       document.body.classList.remove("fam-holiday-motion-paused");
       removeEffects();
+      atmosphere?.remove(); atmosphere = null;
       scene?.classList.remove("is-unlit");
       scene?.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
         button.setAttribute("aria-pressed", "false");
