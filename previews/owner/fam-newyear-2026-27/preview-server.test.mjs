@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createPreviewServer } from './preview-server.mjs';
 
 test('local preview serves only its three static assets and rejects writes/path traversal', async t => {
@@ -15,7 +17,18 @@ test('local preview serves only its three static assets and rejects writes/path 
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
   assert.match(page.headers.get('content-security-policy'), /connect-src 'none'/);
-  assert.match(await page.text(), /Три направления/);
+  const html = await page.text();
+  assert.match(html, /Три направления/);
+  assert.match(html, /data-preview-revision="sha256:[a-f0-9]{64}"/);
+  assert.doesNotMatch(html, /__PREVIEW_REVISION__/);
+  const expectedHash = createHash('sha256');
+  for (const filename of ['index.html', 'preview-controller.mjs', 'preview-state.mjs']) {
+    expectedHash.update(filename);
+    expectedHash.update('\0');
+    expectedHash.update(await readFile(new URL(`./${filename}`, import.meta.url)));
+    expectedHash.update('\0');
+  }
+  assert.match(html, new RegExp(`data-preview-revision="sha256:${expectedHash.digest('hex')}"`));
 
   const controller = await fetch(`${base}/preview-controller.mjs`);
   assert.equal(controller.status, 200);
