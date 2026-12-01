@@ -233,7 +233,7 @@
   }
 
   function burstAt(element, style = "light", strength = 13) {
-    if (!sparkCanvas || mode === "off" || reduceMotion.matches) return;
+    if (!sparkCanvas || mode === "off" || effectsPaused || reduceMotion.matches) return;
     const rect = element.getBoundingClientRect();
     for (let i = 0; i < strength; i++) {
       const angle = Math.PI * 2 * i / strength + random(-.15, .15);
@@ -247,7 +247,7 @@
   function watchSuccessfulFeedback() {
     if (!document.body || typeof MutationObserver !== "function") return;
     feedbackObserver = new MutationObserver((records) => {
-      if (reduceMotion.matches || mode === "off") return;
+      if (reduceMotion.matches || effectsPaused || mode === "off") return;
       for (const record of records) {
         const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
         const liveRegion = node?.closest?.('[role="status"], [role="alert"], [aria-live="polite"]');

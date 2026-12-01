@@ -34,6 +34,9 @@ body.fam-holiday-enabled .bg-decor::after { animation-duration:50s; }
 body.fam-holiday-enabled .header { border-bottom-color:var(--season-border); box-shadow:0 6px 26px var(--season-glow); }
 body.fam-holiday-enabled .logo-mark { border-color:var(--season-border); box-shadow:0 0 0 1px var(--season-border),0 8px 26px var(--season-glow); }
 body.fam-holiday-enabled .hero-slide { border-color:var(--season-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.11),0 18px 48px var(--season-glow); }
+body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img { height:clamp(280px,32vw,420px); }
+body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img > img { object-fit:cover; border-radius:22px; }
+body.fam-holiday-enabled .header::after { position:absolute; z-index:1; right:3%; bottom:-14px; left:3%; height:24px; content:""; background:url("./holiday-preview/assets/garland.svg") center top / 100% 100% no-repeat; filter:drop-shadow(0 5px 7px rgba(0,0,0,.4)); pointer-events:none; animation:famHolidayGarlandGlow 5.2s ease-in-out infinite alternate; }
 body.fam-holiday-enabled .hero-dots .hero-dot.active { background:var(--accent); }
 body.fam-holiday-enabled .cat-tile { border-color:var(--season-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 8px 22px var(--season-glow); }
 body.fam-holiday-enabled .l-card,
@@ -78,7 +81,6 @@ body.fam-holiday-enabled .page-in-left,body.fam-holiday-enabled .page-in-right {
 .fam-holiday-garland { position:absolute; z-index:1; top:-1px; left:2%; width:96%; height:clamp(58px,8vw,100px); object-fit:fill; opacity:.98; pointer-events:none; filter:drop-shadow(0 8px 9px rgba(0,0,0,.4)); animation:famHolidayGarlandGlow 4.8s ease-in-out infinite alternate; }
 @keyframes famHolidayGarlandGlow { from { filter:brightness(.92) drop-shadow(0 7px 8px rgba(0,0,0,.36)); } to { filter:brightness(1.13) drop-shadow(0 8px 17px var(--season-glow)); } }
 .fam-holiday-snowbank { position:absolute; z-index:2; right:0; bottom:0; left:0; width:100%; height:78px; pointer-events:none; }
-.fam-holiday-enabled .hero-wrap::before { position:absolute; z-index:4; top:-26px; left:1%; width:98%; height:clamp(42px,5.5vw,68px); content:""; background:url("./holiday-preview/assets/garland.svg") center top / 100% 100% no-repeat; filter:drop-shadow(0 6px 9px rgba(0,0,0,.4)); pointer-events:none; animation:famHolidayGarlandGlow 5.2s ease-in-out infinite alternate; }
 .fam-holiday-scene--cinematic { border-radius:5px; }
 .fam-holiday-scene--cinematic .fam-holiday-scene-art { object-position:center 44%; opacity:.83; }
 .fam-holiday-scene--cinematic::before { background:linear-gradient(90deg,rgba(4,17,28,.94),rgba(4,17,28,.55) 43%,rgba(4,17,28,.08)),linear-gradient(0deg,rgba(4,17,28,.54),transparent 66%); }
@@ -105,14 +107,19 @@ body.fam-holiday-enabled .page-in-left,body.fam-holiday-enabled .page-in-right {
 .fam-holiday-status[hidden] { display:none; }
 .fam-holiday-motion-off .fam-holiday-overlay,.fam-holiday-motion-off .fam-holiday-snowbank { display:none!important; }
 body.fam-holiday-motion-paused .fam-holiday-garland,
-body.fam-holiday-motion-paused .fam-holiday-enabled .hero-wrap::before { animation-play-state:paused!important; }
+body.fam-holiday-motion-paused::before,
+body.fam-holiday-motion-paused .header::after { animation-play-state:paused!important; }
 body.fam-holiday-motion-paused .fam-holiday-overlay { visibility:hidden; }
+body.fam-holiday-motion-paused .modal.open,
+body.fam-holiday-motion-paused .modal.open .modal-content,
+body.fam-holiday-motion-paused .page-in-left,body.fam-holiday-motion-paused .page-in-right,
+body.fam-holiday-motion-paused .fam-holiday-success { animation:none!important; }
 .fam-holiday-season-off .fam-holiday-overlay,.fam-holiday-season-off .fam-holiday-scene { display:none!important; }
 .fam-holiday-choice:disabled { opacity:.48; cursor:not-allowed; }
 .fam-holiday-scene.is-unlit .fam-holiday-garland { opacity:.35; filter:grayscale(.8); }
 body.fam-holiday-motion-off::before,
 body.fam-holiday-motion-off .fam-holiday-garland,
-body.fam-holiday-motion-off .fam-holiday-enabled .hero-wrap::before { animation:none!important; filter:none!important; }
+body.fam-holiday-motion-off .header::after { animation:none!important; filter:none!important; }
 body.fam-holiday--fairytale { --holiday-wallpaper: url("./holiday-preview/assets/fairytale-winter.webp"); --holiday-position:76% top; }
 body.fam-holiday--cinematic { --holiday-wallpaper: url("./holiday-preview/assets/cinematic-aurora.webp"); --holiday-position:71% top; }
 body.fam-holiday--youth { --holiday-wallpaper: url("./holiday-preview/assets/youth-night.webp"); --holiday-position:60% top; }
@@ -126,7 +133,7 @@ body.fam-holiday-season-off { background-image:none!important; background-color:
   .fam-holiday-scene p { max-width:88%; font-size:14px; }
   .fam-holiday-art-note { display:none; }
   .fam-holiday-garland { left:0; width:100%; height:58px; }
-  .fam-holiday-enabled .hero-wrap::before { top:-18px; height:45px; }
+  body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img { height:260px; }
   .fam-holiday-tools { gap:5px; padding:7px; border-radius:12px; }
   .fam-holiday-tools-label { flex-basis:100%; }
   .fam-holiday-choice,.fam-holiday-action { min-height:44px; padding:0 10px; font-size:12px; }
@@ -140,7 +147,7 @@ body.fam-holiday-season-off { background-image:none!important; background-color:
 }
 @media (prefers-reduced-motion:reduce) {
   body.fam-holiday-enabled::before,body.fam-holiday-enabled .fam-holiday-scene *,body.fam-holiday-enabled .fam-holiday-scene *::before,
-  body.fam-holiday-enabled .hero-wrap::before,body.fam-holiday-enabled .modal.open,body.fam-holiday-enabled .modal.open .modal-content,
+  body.fam-holiday-enabled .header::after,body.fam-holiday-enabled .modal.open,body.fam-holiday-enabled .modal.open .modal-content,
   body.fam-holiday-enabled .page-in-left,body.fam-holiday-enabled .page-in-right,body.fam-holiday-enabled .fam-holiday-success {
     scroll-behavior:auto!important; transition:none!important; animation:none!important; filter:none!important;
   }
