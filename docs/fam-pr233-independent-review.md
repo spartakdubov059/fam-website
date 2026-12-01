@@ -1,10 +1,11 @@
 # PR #233 — независимая проверка юридических миграций и отката
 
-**Статус:** пакет проверки на конкретном SHA. Не является одобрением, разрешением на merge или production-внедрение.
+**Статус:** пакет проверки на конкретном коде. Не является одобрением, разрешением на merge или production-внедрение.
 
 ## Точные ревизии
 
-- PR #233 head: `c82f48fb08c1899564803873b04c9b57fe1c2a47`
+- Проверенный кодовый head PR #233: `c82f48fb08c1899564803873b04c9b57fe1c2a47`
+- Пакет независимой проверки добавлен отдельным документационным commit после этого head. Перед review убедитесь, что все изменения после указанного SHA — только этот файл.
 - PR #233 base / head PR #231: `091c7646e895351a8bc16fac52f5bfe1b8bb78f0`
 - PR #231 base / head PR #230: `9c811f3039176422643a29a90249066c80a90a23`
 - Основные 8 migration sources: PR #213 candidate `e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8`
@@ -15,13 +16,13 @@
 
 ## CI и локальные результаты
 
-- [FAM forward migration preflight — run 22](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428): success. Проверены SHA источника/файлов, forward replay, обе защиты архива, rollback, точное сравнение схемы/grants, повторное применение.
-- [Moderation regression — run 1537](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442): success.
+- [FAM forward migration preflight — run 22](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428): success на кодовом head выше. Проверены SHA источника/файлов, forward replay, обе защиты архива, rollback, точное сравнение схемы/grants, повторное применение.
+- [Moderation regression — run 1537](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442): success на том же кодовом head.
 - Локально на PGlite 0.6.0 / PostgreSQL 17.5: 10 migration sources прошли полный цикл; профильные тесты 35/35, LEGAL/governance тесты 63/63.
 
 ## Проверка reviewer
 
-Воспроизвести результат на неизменных SHA в чистой рабочей копии. Самый точный путь — повторно запустить workflow PR #233. Для ручного replay:
+Воспроизвести результат на неизменных SHA в чистой рабочей копии. Самый точный путь — проверить diff после кодового head, затем повторно запустить workflow PR #233. Для ручного replay:
 
 1. Получить PR #233 checkout и pinned sources #213/#229.
 2. Установить зависимость тестового fixture:
