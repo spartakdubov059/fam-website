@@ -6,6 +6,15 @@ values
    'Независимая QA прошла; PR ещё не создан.',
    'fam-agent-qwen-coder-v1',now(),now()+interval '1 hour',now());
 
+insert into private.fam_agent_tasks
+  (id,agent_key,task_type,approval_required,source,status,result_summary,updated_at)
+values
+  ('00000000-0000-4000-8000-000000000014','technical','coder_patch_request',false,'system','blocked',
+   'Независимая QA не прошла; изменение не считается выполненным.',now());
+insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+values ('00000000-0000-4000-8000-000000000014','progress','fam-agent-integrator-v1','Связанный PR',
+  '{"stage":"pr_created","pr_number":236}');
+
 set role service_role;
 do $$
 declare task constant uuid := '00000000-0000-4000-8000-000000000012';
@@ -35,7 +44,25 @@ begin
   if public.advance_fam_agent_coder_task(task,'fam-agent-qwen-coder-v1','pr_ci_failed',234) is distinct from false then
     raise exception 'Repeated PR CI failure was accepted';
   end if;
+  -- The Qwen attempt remains blocked; only the Integrator may resume the
+  -- exact PR lifecycle after GitHub confirms the failed check was corrected.
+  if public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','owner_approved',234,repeat('a',40)) is distinct from true
+      or public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','merged',234,repeat('a',40),repeat('b',40)) is distinct from true
+      or public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','postmerge_verified',234,repeat('a',40),repeat('b',40)) is distinct from true then
+    raise exception 'Integrator could not resume the exact PR lifecycle after CI recovery';
+  end if;
+  if not exists(select 1 from private.fam_agent_tasks where id=task and status='completed'
+      and claimed_by is null and lease_expires_at is null and payload->>'lifecycle_state'='completed') then
+    raise exception 'Recovered PR lifecycle did not complete without reclaiming Qwen';
+  end if;
+  if (select count(*) from private.fam_agent_task_events where task_id=task) <> 5 then
+    raise exception 'Recovery lifecycle evidence was duplicated or lost';
+  end if;
+  if public.resolve_fam_agent_coder_lifecycle('00000000-0000-4000-8000-000000000014',
+      'fam-agent-integrator-v1','owner_approved',236,repeat('e',40)) is distinct from false then
+    raise exception 'An unrelated blocked task was accepted for lifecycle recovery';
+  end if;
 end $$;
 reset role;
 
-select 'PASS: failed PR CI remains distinct from QA and retains the PR reference' as result;
+select 'PASS: PR-CI recovery is exact and QA-blocked tasks remain terminal' as result;

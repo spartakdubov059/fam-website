@@ -8,18 +8,14 @@ begin
     if sqlerrm = 'Rollback left the PR-CI stage enabled' then raise; end if;
     if sqlerrm <> 'invalid coder lifecycle stage' then raise; end if;
   end;
-  if not exists(select 1 from private.fam_agent_tasks where id=task and status='blocked'
-      and result_summary='PR создан, но его независимый CI не прошёл; исправление не считается внедрённым.') then
-    raise exception 'Rollback modified the blocked task record';
+  if (select data from qa_rollback_task_snapshot) is distinct from
+      (select coalesce(jsonb_agg(to_jsonb(t) order by t.id::text),'[]'::jsonb) from private.fam_agent_tasks t) then
+    raise exception 'Rollback modified task state after lifecycle recovery';
   end if;
-  if (select count(*) from private.fam_agent_task_events where task_id=task
-      and event_type='progress' and metadata->>'stage'='pr_created' and metadata->>'pr_number'='234') <> 1 then
-    raise exception 'Rollback removed the retained PR-created event';
-  end if;
-  if (select count(*) from private.fam_agent_task_events where task_id=task
-      and event_type='blocked' and metadata->>'stage'='pr_ci_failed' and metadata->>'pr_number'='234') <> 1 then
-    raise exception 'Rollback modified retained event history';
+  if (select data from qa_rollback_event_snapshot) is distinct from
+      (select coalesce(jsonb_agg(to_jsonb(e) order by e.created_at,e.id),'[]'::jsonb) from private.fam_agent_task_events e) then
+    raise exception 'Rollback modified retained lifecycle event history';
   end if;
 end $$;
 
-select 'PASS: rollback preserves the PR-CI task and event evidence' as result;
+select 'PASS: rollback preserves recovered task state and full event history' as result;

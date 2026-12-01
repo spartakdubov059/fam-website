@@ -22,6 +22,7 @@ test("ordered lifecycle migrations coexist and rollback in reverse order", () =>
   assert.ok(prCiRollback >= 0 && prCiRollback < qaRollback && qaRollback < lifecycleRollback, "rollback must reverse the migration order");
   assert.ok(lifecycleReapply >= 0 && lifecycleReapply < qaReapply && qaReapply < prCiReapply, "reapply must restore the migration order");
   assert.match(workflow, /lifecycle-chain-assertions\.sql/);
+  assert.match(workflow, /pr-ci-failed-assertions\.sql/);
   assert.match(workflow, /lifecycle-chain-rollback-assertions\.sql/);
   assert.match(workflow, /lifecycle-chain-reapply-assertions\.sql/);
 });

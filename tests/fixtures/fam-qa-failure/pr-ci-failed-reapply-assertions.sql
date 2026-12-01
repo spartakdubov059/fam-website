@@ -16,6 +16,15 @@ begin
       and event_type='blocked' and metadata->>'stage'='pr_ci_failed' and metadata->>'pr_number'='235') <> 1 then
     raise exception 'Reapplied migration omitted PR CI failure evidence';
   end if;
+  if public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','owner_approved',235,repeat('c',40)) is distinct from true
+      or public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','merged',235,repeat('c',40),repeat('d',40)) is distinct from true
+      or public.resolve_fam_agent_coder_lifecycle(task,'fam-agent-integrator-v1','postmerge_verified',235,repeat('c',40),repeat('d',40)) is distinct from true then
+    raise exception 'Reapplied resolver could not finish exact PR lifecycle after CI recovery';
+  end if;
+  if not exists(select 1 from private.fam_agent_tasks where id=task and status='completed'
+      and claimed_by is null and lease_expires_at is null and payload->>'lifecycle_state'='completed') then
+    raise exception 'Reapplied lifecycle did not complete without reclaiming Qwen';
+  end if;
 end $$;
 
-select 'PASS: reapply records PR CI failure separately from QA' as result;
+select 'PASS: reapply records PR CI failure and recovers lifecycle without rerunning Qwen' as result;
