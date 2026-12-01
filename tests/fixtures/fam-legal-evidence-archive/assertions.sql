@@ -31,6 +31,10 @@ begin
      has_function_privilege('anon', 'public.get_fam_legal_evidence_summary()', 'EXECUTE') then
     raise exception 'summary RPC grants are incorrect';
   end if;
+  if not has_function_privilege('service_role', 'public.get_fam_legal_evidence_source_baseline(text)', 'EXECUTE') or
+     has_function_privilege('authenticated', 'public.get_fam_legal_evidence_source_baseline(text)', 'EXECUTE') then
+    raise exception 'source baseline RPC grants are incorrect';
+  end if;
   if not exists (
     select 1 from pg_proc p
     where p.oid = 'public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)'::regprocedure
@@ -66,6 +70,7 @@ declare
   v_ru record;
   v_chain_ok boolean;
   v_failed boolean := false;
+  v_baseline record;
 begin
   select * into v_first from public.append_fam_legal_evidence_observation(
     'FAM_CURRENT', repeat('a', 40), 'official_source_review', 'official_portal_government',
@@ -145,6 +150,40 @@ begin
   if v_summary.latest_status <> 'source_unavailable' or v_summary.observations_30d <> 2 then
     raise exception 'summary did not report the stored synthetic observation';
   end if;
+
+  select * into v_baseline from public.get_fam_legal_evidence_source_baseline('FAM_CURRENT');
+  if found then raise exception 'MinJust baseline unexpectedly exists before first catalog check'; end if;
+
+  select * into v_first from public.append_fam_legal_evidence_observation(
+    'FAM_CURRENT', repeat('f', 40), 'official_source_review', 'minjust_document_catalog',
+    'https://minjust.gov.ru/ru/documents/', 'source_checked',
+    'snapshot-' || repeat('1', 64), repeat('1', 64));
+  select * into v_baseline from public.get_fam_legal_evidence_source_baseline('FAM_CURRENT');
+  if v_baseline.document_sha256 <> repeat('1', 64) or v_baseline.source_url <> 'https://minjust.gov.ru/ru/documents/' then
+    raise exception 'MinJust baseline was not isolated to its exact HTTPS source';
+  end if;
+
+  select * into v_first from public.append_fam_legal_evidence_observation(
+    'FAM_CURRENT', repeat('1', 40), 'official_source_review', 'minjust_document_catalog',
+    'https://minjust.gov.ru/ru/documents/', 'change_detected',
+    'snapshot-' || repeat('2', 64), repeat('2', 64));
+  if v_first.inserted is distinct from true or v_first.decision <> 'pending_human_review' then
+    raise exception 'catalog change was not kept pending human review';
+  end if;
+  select * into v_second from public.append_fam_legal_evidence_observation(
+    'FAM_CURRENT', repeat('2', 40), 'official_source_review', 'minjust_document_catalog',
+    'https://minjust.gov.ru/ru/documents/', 'source_checked',
+    'snapshot-' || repeat('2', 64), repeat('2', 64));
+  select * into v_baseline from public.get_fam_legal_evidence_source_baseline('FAM_CURRENT');
+  if v_baseline.document_sha256 <> repeat('2', 64) then
+    raise exception 'latest non-empty source hash did not become the next baseline';
+  end if;
+  select * into v_summary from public.get_fam_legal_evidence_summary() where scope = 'FAM_CURRENT';
+  if v_summary.latest_status <> 'change_detected' or v_summary.observations_30d <> 5 then
+    raise exception 'pending catalog change was hidden by a later clean check';
+  end if;
+  select * into v_baseline from public.get_fam_legal_evidence_source_baseline('FAM_RU');
+  if found then raise exception 'FAM_CURRENT baseline leaked into FAM_RU scope'; end if;
 
   begin
     perform * from public.append_fam_legal_evidence_observation(

@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
+import { appendLegalEvidenceObservation, enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceBaseline, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
+import { monitorMinjustDocuments } from "./fam-legal-minjust-monitor.mjs";
 import { runInspectorPipeline } from "./fam-agent-orchestration.mjs";
 import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 import {
@@ -482,7 +483,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
   ].join("\n");
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", legalSourceMonitor = null, moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -564,6 +565,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
   lines.push("", renderDevelopmentScopeStatus(developmentScopes));
   lines.push("", renderLegalScopeStatus(legalScopes));
   lines.push("", renderLegalObservationStatus(legalEvidenceSummary, legalEvidenceLink));
+  lines.push("", renderMinjustMonitorStatus(legalSourceMonitor));
   lines.push("", renderModerationStatus(moderationSummary, moderationLink));
   lines.push("", renderStaffSnapshot(staffSignals));
   lines.push("", "## Полномочия и ограничения",
@@ -640,6 +642,25 @@ export function renderLegalObservationStatus(rows = null, link = "not_configured
   ].join("\n");
 }
 
+export function renderMinjustMonitorStatus(result = null) {
+  const heading = "### Официальный каталог документов Минюста";
+  const states = {
+    source_checked: "каталог проверен; техническое сравнение завершено. Это ограниченный источник документов Минюста, не полный монитор законодательства.",
+    source_unavailable: "каталог недоступен при последней проверке; правовые изменения не оценены.",
+    baseline_unavailable: "каталог получен, но сохранённая контрольная точка недоступна; изменение не оценено.",
+    failed: "проверка каталога завершилась технической ошибкой; правовой статус неизвестен.",
+    not_configured: "проверка не настроена или защищённое подключение недоступно.",
+  };
+  if (!result || !Object.hasOwn(states, result.status)) return [heading, states.not_configured].join("\n");
+  const lines = [heading, states[result.status]];
+  if (result.status === "source_checked" && result.new_changes > 0) {
+    lines.push("Обнаружено изменений каталога: " + Math.min(result.new_changes, 2) +
+      ". Это не юридическое заключение; записи ожидают проверки человеком.");
+  }
+  lines.push("Сохраняются только хеш и техническая метаинформация; названия и тексты документов не передаются модели или штабу.");
+  return lines.join("\n");
+}
+
 export function inspectLegalEvidenceWarnings(rows = null) {
   if (!Array.isArray(rows)) return [];
   let validatedRows;
@@ -650,6 +671,11 @@ export function inspectLegalEvidenceWarnings(rows = null) {
     severity: "medium",
     count: 1,
     message: "LEGAL: официальный источник недоступен для " + row.scope + "; правовая готовность не подтверждена",
+  }] : row.latest_status === "change_detected" ? [{
+    code: "legal_source_change_pending",
+    severity: "medium",
+    count: 1,
+    message: "LEGAL: официальный каталог изменился для " + row.scope + "; требуется проверка человеком, юридический вывод не сделан",
   }] : []);
 }
 
@@ -811,6 +837,7 @@ export async function main() {
   let moderationLink = "not_configured";
   let legalEvidenceSummary = null;
   let legalEvidenceLink = "not_configured";
+  let legalSourceMonitor = { status: "not_configured", new_changes: 0 };
   if (bridgeUrl && bridgeToken) {
     try {
       queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
@@ -852,8 +879,37 @@ export async function main() {
         message: "Не удалось получить безопасные агрегаты сигналов модерации",
       });
     }
+  } else if (bridgeUrl || bridgeToken) {
+    queueLink = "incomplete_configuration";
+    warnings.push({
+      code: "supabase_bridge_incomplete",
+      severity: "medium",
+      count: 1,
+      message: "Не полностью настроено подключение штаба к защищённой очереди Supabase",
+    });
+  }
+  if (bridgeUrl && integratorToken) {
     try {
-      legalEvidenceSummary = await fetchLegalEvidenceSummary({ url: bridgeUrl, token: bridgeToken });
+      legalSourceMonitor = await monitorMinjustDocuments({
+        revision: process.env.GITHUB_SHA,
+        getBaseline: (scope) => fetchLegalEvidenceBaseline({ url: bridgeUrl, token: integratorToken, scope }),
+        appendObservation: (observation) => appendLegalEvidenceObservation({
+          url: bridgeUrl, token: integratorToken, observation,
+        }),
+      });
+      if (legalSourceMonitor.status === "baseline_unavailable") warnings.push({
+        code: "legal_source_baseline_unavailable", severity: "medium", count: 1,
+        message: "LEGAL: контрольная точка каталога не получена; изменение источника не оценено",
+      });
+    } catch {
+      legalSourceMonitor = { status: "failed", new_changes: 0 };
+      warnings.push({
+        code: "legal_source_monitor_failed", severity: "medium", count: 1,
+        message: "LEGAL: не удалось безопасно завершить сравнение официального каталога; правовой статус неизвестен",
+      });
+    }
+    try {
+      legalEvidenceSummary = await fetchLegalEvidenceSummary({ url: bridgeUrl, token: integratorToken });
       warnings.push(...inspectLegalEvidenceWarnings(legalEvidenceSummary));
       legalEvidenceLink = "connected";
     } catch {
@@ -865,14 +921,8 @@ export async function main() {
         message: "Не удалось получить безопасную сводку наблюдений LEGAL; правовой статус неизвестен",
       });
     }
-  } else if (bridgeUrl || bridgeToken) {
-    queueLink = "incomplete_configuration";
-    warnings.push({
-      code: "supabase_bridge_incomplete",
-      severity: "medium",
-      count: 1,
-      message: "Не полностью настроено подключение штаба к защищённой очереди Supabase",
-    });
+  } else {
+    legalSourceMonitor = { status: "not_configured", new_changes: 0 };
   }
   const lifecycleRowsToPersist = lifecycle.rows.filter((row) => lifecycleStagesForRow(row).length);
   if (lifecycleRowsToPersist.length && bridgeUrl && integratorToken) {
@@ -1008,7 +1058,7 @@ export async function main() {
   };
   const report = makeReport({
     disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink,
+    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, legalSourceMonitor, moderationSummary, moderationLink,
     developmentScopes: {
       FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       FAM_RU: "no_data",

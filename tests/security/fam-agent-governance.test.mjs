@@ -563,10 +563,12 @@ test("INSPECTOR reports unavailable LEGAL sources but never auto-enqueues Qwen w
     message: "LEGAL: официальный источник недоступен для FAM_RU; правовая готовность не подтверждена",
   }]);
   assert.equal(mapInspectorWarning(warnings[0]), null, "source outages are not coder tasks");
-  assert.deepEqual(inspectLegalEvidenceWarnings([
+  const pendingLegalChange = inspectLegalEvidenceWarnings([
     { scope: "FAM_CURRENT", latest_checked_at: "2026-11-27T04:00:00Z", latest_status: "source_checked", observations_30d: 1 },
     { scope: "FAM_RU", latest_checked_at: "2026-11-27T04:00:00Z", latest_status: "change_detected", observations_30d: 1 },
-  ]), []);
+  ]);
+  assert.equal(pendingLegalChange[0].code, "legal_source_change_pending");
+  assert.equal(mapInspectorWarning(pendingLegalChange[0]), null, "legal changes do not become automatic coder tasks");
   assert.deepEqual(inspectLegalEvidenceWarnings([
     { scope: "FAM_CURRENT", latest_checked_at: "2026-11-27T04:00:00Z", latest_status: "source_unavailable", observations_30d: "unsafe" },
     { scope: "FAM_RU", latest_checked_at: "2026-11-27T04:00:00Z", latest_status: "source_checked", observations_30d: 1 },
@@ -737,7 +739,7 @@ test("Lifecycle migration preserves reopen and failed-CI recovery transitions", 
   const governance = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
   const qwenWorkflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   assert.match(edge, /FAM_AGENT_INTEGRATOR_TOKEN/);
-  assert.match(edge, /body\.action === "resolve" \? INTEGRATOR_TOKEN : WORKER_TOKEN/);
+  assert.match(edge, /const integratorAction = body\.action === "resolve" \|\| LEGAL_ARCHIVE_ACTIONS\.has\(body\.action\)/);
   assert.match(edge, /p_worker_id: INTEGRATOR_ID/);
   assert.match(governance, /FAM_AGENT_INTEGRATOR_TOKEN: \$\{\{ secrets\.FAM_AGENT_INTEGRATOR_TOKEN \}\}/);
   assert.doesNotMatch(qwenWorkflow, /FAM_AGENT_INTEGRATOR_TOKEN/);

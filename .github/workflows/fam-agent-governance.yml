@@ -10,6 +10,7 @@ on:
       - "scripts/fam-development-advisor.mjs"
       - "scripts/fam-agent-authority.mjs"
       - "scripts/fam-governance-bridge.mjs"
+      - "scripts/fam-legal-minjust-monitor.mjs"
       - "scripts/fam-owner-preview-policy.mjs"
       - "tests/security/fam-owner-preview-policy.test.mjs"
       - "previews/owner/fam-newyear-2026-27/**"
@@ -18,6 +19,7 @@ on:
       - "supabase/migrations/*fam_agent_task_metrics.sql"
       - "supabase/migrations/*fam_development_advisor_aggregate_snapshots.sql"
       - "supabase/migrations/*fam_moderator_aggregate_summary.sql"
+      - "supabase/migrations/*fam_minjust_legal_catalog_monitor.sql"
       - "supabase/migrations/*fam_qwen_retry_recovery.sql"
       - "scripts/fam-integration-coordinator.mjs"
       - "scripts/fam-agent-lifecycle.mjs"
@@ -25,6 +27,7 @@ on:
       - "tests/security/fam-agent-staff-snapshot.test.mjs"
       - "tests/security/fam-development-advisor.test.mjs"
       - "tests/security/fam-governance-bridge.test.mjs"
+      - "tests/security/fam-legal-minjust-monitor.test.mjs"
       - "tests/security/fam-agent-authority.test.mjs"
       - "tests/security/fam-agent-metrics.test.mjs"
       - "tests/security/fam-integration-coordinator.test.mjs"
@@ -59,7 +62,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-legal-minjust-monitor.test.mjs
       - name: Проверить контракт поручений владельца, если он входит в ревизию
         if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
         run: node --test tests/security/fam-owner-preview-policy.test.mjs

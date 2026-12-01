@@ -35,6 +35,9 @@ const INSPECTOR_SIGNALS = new Set([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
   "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
 ]);
+const LEGAL_ARCHIVE_ACTIONS = new Set([
+  "legal_evidence_summary", "legal_evidence_baseline", "legal_evidence_append",
+]);
 
 function json(body: Record<string, unknown>, status = 200, diagnosticId = crypto.randomUUID()): Response {
   return new Response(JSON.stringify(body), {
@@ -116,8 +119,9 @@ Deno.serve(async (req: Request) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
   }
-  const expectedToken = body.action === "resolve" ? INTEGRATOR_TOKEN : WORKER_TOKEN;
-  if (!expectedToken || (body.action === "resolve" && expectedToken === WORKER_TOKEN) ||
+  const integratorAction = body.action === "resolve" || LEGAL_ARCHIVE_ACTIONS.has(body.action);
+  const expectedToken = integratorAction ? INTEGRATOR_TOKEN : WORKER_TOKEN;
+  if (!expectedToken || (integratorAction && expectedToken === WORKER_TOKEN) ||
       !await sameSecret(req.headers.get("x-fam-agent-token") ?? "", expectedToken)) {
     return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
@@ -265,6 +269,52 @@ Deno.serve(async (req: Request) => {
         })),
         diagnostic_id: diagnosticId,
       }, 200, diagnosticId);
+    }
+
+    if (body.action === "legal_evidence_baseline" && Object.keys(body).length === 2 &&
+        ["FAM_CURRENT", "FAM_RU"].includes(body.scope)) {
+      const rows = await rpc("get_fam_legal_evidence_source_baseline", { p_scope: body.scope });
+      if (!Array.isArray(rows) || rows.length > 1 || rows.some((row) =>
+        !row || Object.keys(row).length !== 4 || row.source_url !== "https://minjust.gov.ru/ru/documents/" ||
+        typeof row.document_id !== "string" || !/^snapshot-[0-9a-f]{64}$/.test(row.document_id) ||
+        typeof row.document_sha256 !== "string" || row.document_id !== "snapshot-" + row.document_sha256 ||
+        typeof row.checked_at !== "string" || !Number.isFinite(Date.parse(row.checked_at)))) {
+        return json({ ok: false, error_code: "invalid_legal_evidence_baseline", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, baseline: rows[0] ?? null, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "legal_evidence_append" && Object.keys(body).length === 9 &&
+        ["FAM_CURRENT", "FAM_RU"].includes(body.scope) &&
+        typeof body.revision === "string" && /^[0-9a-fA-F]{40}$/.test(body.revision) &&
+        body.criterion_id === "official_source_review" &&
+        body.source_id === "minjust_document_catalog" &&
+        body.source_url === "https://minjust.gov.ru/ru/documents/" &&
+        ["source_checked", "change_detected", "source_unavailable"].includes(body.status) &&
+        typeof body.document_id === "string" && typeof body.document_sha256 === "string" &&
+        ((body.status === "source_unavailable" && body.document_id === "" && body.document_sha256 === "") ||
+          (body.status !== "source_unavailable" && /^snapshot-[0-9a-f]{64}$/.test(body.document_id) &&
+            /^[0-9a-f]{64}$/.test(body.document_sha256) && body.document_id === "snapshot-" + body.document_sha256))) {
+      const rows = await rpc("append_fam_legal_evidence_observation", {
+        p_scope: body.scope,
+        p_revision: body.revision,
+        p_criterion_id: body.criterion_id,
+        p_source_id: body.source_id,
+        p_source_url: body.source_url,
+        p_status: body.status,
+        p_document_id: body.document_id,
+        p_document_sha256: body.document_sha256,
+      });
+      if (!Array.isArray(rows) || rows.length !== 1 ||
+          !rows[0] || Object.keys(rows[0]).length !== 4 ||
+          typeof rows[0].record_id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rows[0].record_id) ||
+          typeof rows[0].inserted !== "boolean" || rows[0].status !== body.status ||
+          rows[0].decision !== "pending_human_review") {
+        return json({ ok: false, error_code: "invalid_legal_evidence_append", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, inserted: rows[0].inserted, status: rows[0].status,
+        decision: rows[0].decision, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (body.action === "claim" && Object.keys(body).length === 1) {
