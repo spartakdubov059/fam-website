@@ -205,6 +205,22 @@ const db = new PGlite();
 const passed = [];
 try {
   await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-bootstrap.sql"));
+  await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-permissions-overlay.sql"));
+  const tablePrivilegeCounts = Object.fromEntries(await query(db, `
+    select grantee, count(*)::integer as count
+    from information_schema.table_privileges
+    where table_schema in ('public','private')
+    group by grantee
+    order by grantee
+  `).then((rows) => rows.map((row) => [row.grantee, row.count])));
+  assert.deepEqual(tablePrivilegeCounts, {
+    anon: 4,
+    authenticated: 16,
+    postgres: 224,
+    service_role: 169,
+  }, "current schema table grants must match the pinned catalog-only snapshot");
+  assert.equal(tablePrivilegeCounts.supabase_admin, undefined, "fixture must not invent table grants for supabase_admin");
+  passed.push("current catalog table grants: 413 grants across anon/authenticated/postgres/service_role; no synthetic supabase_admin grants");
   passed.push("live-catalog structural bootstrap: 32 tables, constraints, indexes, policies and routines");
   const baselineSchema = await schemaSnapshot(db);
 

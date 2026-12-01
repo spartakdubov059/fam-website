@@ -1,11 +1,10 @@
 # PR #233 — независимая проверка юридических миграций и отката
 
-**Статус:** пакет проверки на конкретном коде. Не является одобрением, разрешением на merge или production-внедрение.
+**Статус:** пакет для независимого review. Не является одобрением, разрешением на merge или production-внедрение.
 
 ## Точные ревизии
 
-- Проверенный кодовый head PR #233: `c82f48fb08c1899564803873b04c9b57fe1c2a47`
-- Пакет независимой проверки добавлен отдельным документационным commit после этого head. Перед review убедитесь, что все изменения после указанного SHA — только этот файл.
+- Текущий кодовый PR head должен быть проверен по самому PR перед review; CI ниже относится к предыдущим ревизиям и не покрывает локальное исправление таблиц прав.
 - PR #233 base / head PR #231: `091c7646e895351a8bc16fac52f5bfe1b8bb78f0`
 - PR #231 base / head PR #230: `9c811f3039176422643a29a90249066c80a90a23`
 - Основные 8 migration sources: PR #213 candidate `e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8`
@@ -16,13 +15,13 @@
 
 ## CI и локальные результаты
 
-- [FAM forward migration preflight — run 22](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428): success на кодовом head выше. Проверены SHA источника/файлов, forward replay, обе защиты архива, rollback, точное сравнение схемы/grants, повторное применение.
-- [Moderation regression — run 1537](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442): success на том же кодовом head.
-- Локально на PGlite 0.6.0 / PostgreSQL 17.5: 10 migration sources прошли полный цикл; профильные тесты 35/35, LEGAL/governance тесты 63/63.
+- [FAM forward migration preflight — run 22](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428): success на предыдущем PR head.
+- [Moderation regression — run 1537](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442): success на предыдущем PR head.
+- На обновлённом локальном кандидате PGlite 0.6.0 / PostgreSQL 17.5: 10 миграций прошли полный цикл, включая точные 413 table grants; пять наборов регрессионных тестов 35/35 и `git diff --check` прошли. GitHub CI для этих последних изменений ещё требуется.
 
 ## Проверка reviewer
 
-Воспроизвести результат на неизменных SHA в чистой рабочей копии. Самый точный путь — проверить diff после кодового head, затем повторно запустить workflow PR #233. Для ручного replay:
+Сначала проверить последний PR head и дождаться CI на нём. Для локального replay:
 
 1. Получить PR #233 checkout и pinned sources #213/#229.
 2. Установить зависимость тестового fixture:
@@ -31,6 +30,10 @@
 4. Запустить `node scripts/fam-current-schema-replay.mjs` с `FAM_MIGRATION_REPOSITORY`, указывающим на временный candidate после exact-source overlay.
 5. Проверить, что непустой каждый юридический архив отдельно блокирует rollback; пустая схема после rollback полностью совпадает с исходным снимком по объектам каталога, RLS/grants и routines; затем все 10 миграций применяются снова.
 6. Запустить `node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs tests/security/fam-regulation-draft-monitor.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-governance.test.mjs`.
+
+## Текущая-schema грантовая сверка
+
+Одноразовый fixture overlay удаляет из disposable bootstrap вымышленные table grants для `supabase_admin` и добавляет 21 недостающий `TRUNCATE` для `service_role`. Скрипт проверяет точный набор `anon:4`, `authenticated:16`, `postgres:224`, `service_role:169` (413 всего). Этот overlay — только исправление тестовой схемы, не migration и не SQL для production.
 
 ## Вопросы проверки
 
