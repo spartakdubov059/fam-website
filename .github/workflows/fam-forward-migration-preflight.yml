@@ -12,6 +12,7 @@ on:
       - "tests/fixtures/supabase-migration-ledger-2026-11-30.json"
       - "scripts/fam-current-schema-replay.mjs"
       - "tests/fixtures/fam-current-schema-replay/**"
+      - "docs/sql/fam-current-schema-non-lifecycle-rollback.sql"
       - "docs/fam-pr223-independent-review.md"
 
 permissions:

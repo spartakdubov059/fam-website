@@ -75,11 +75,136 @@ async function query(db, sql, params = []) {
   return (await db.query(sql, params)).rows;
 }
 
+async function schemaSnapshot(db) {
+  const [row] = await query(db, `select jsonb_build_object(
+    'schemas', (
+      select coalesce(jsonb_agg(nspname order by nspname), '[]'::jsonb)
+      from pg_catalog.pg_namespace
+      where nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'relations', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', n.nspname, 'name', c.relname, 'kind', c.relkind,
+        'row_security', c.relrowsecurity, 'force_row_security', c.relforcerowsecurity
+      ) order by n.nspname, c.relname), '[]'::jsonb)
+      from pg_catalog.pg_class c
+      join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+        and c.relkind in ('r','p','v','m','S','f')
+    ),
+    'columns', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', table_schema, 'table', table_name, 'name', column_name,
+        'position', ordinal_position, 'type', data_type, 'udt_schema', udt_schema,
+        'udt_name', udt_name, 'nullable', is_nullable, 'default', column_default,
+        'identity', is_identity, 'generated', is_generated
+      ) order by table_schema, table_name, ordinal_position), '[]'::jsonb)
+      from information_schema.columns
+      where table_schema in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'constraints', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', n.nspname, 'table', t.relname, 'name', c.conname,
+        'type', c.contype, 'definition', pg_catalog.pg_get_constraintdef(c.oid, true),
+        'validated', c.convalidated, 'deferrable', c.condeferrable,
+        'initially_deferred', c.condeferred
+      ) order by n.nspname, t.relname, c.conname), '[]'::jsonb)
+      from pg_catalog.pg_constraint c
+      join pg_catalog.pg_class t on t.oid = c.conrelid
+      join pg_catalog.pg_namespace n on n.oid = t.relnamespace
+      where n.nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'indexes', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', n.nspname, 'table', t.relname, 'name', i.relname,
+        'definition', pg_catalog.pg_get_indexdef(i.oid), 'unique', x.indisunique,
+        'valid', x.indisvalid, 'ready', x.indisready
+      ) order by n.nspname, t.relname, i.relname), '[]'::jsonb)
+      from pg_catalog.pg_index x
+      join pg_catalog.pg_class t on t.oid = x.indrelid
+      join pg_catalog.pg_class i on i.oid = x.indexrelid
+      join pg_catalog.pg_namespace n on n.oid = t.relnamespace
+      where n.nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'routines', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', n.nspname, 'name', p.proname,
+        'identity_arguments', pg_catalog.pg_get_function_identity_arguments(p.oid),
+        'result', pg_catalog.pg_get_function_result(p.oid), 'kind', p.prokind,
+        'security_definer', p.prosecdef, 'volatility', p.provolatile,
+        'configuration', p.proconfig, 'definition', pg_catalog.pg_get_functiondef(p.oid),
+        'comment', pg_catalog.obj_description(p.oid, 'pg_proc')
+      ) order by n.nspname, p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid)), '[]'::jsonb)
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+        and p.prokind in ('f','p')
+    ),
+    'policies', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', schemaname, 'table', tablename, 'name', policyname,
+        'permissive', permissive, 'roles', roles, 'command', cmd,
+        'using', qual, 'check', with_check
+      ) order by schemaname, tablename, policyname), '[]'::jsonb)
+      from pg_catalog.pg_policies
+      where schemaname in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'triggers', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', n.nspname, 'table', c.relname, 'name', t.tgname,
+        'enabled', t.tgenabled, 'definition', pg_catalog.pg_get_triggerdef(t.oid, true)
+      ) order by n.nspname, c.relname, t.tgname), '[]'::jsonb)
+      from pg_catalog.pg_trigger t
+      join pg_catalog.pg_class c on c.oid = t.tgrelid
+      join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      where not t.tgisinternal
+        and n.nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'table_privileges', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', table_schema, 'table', table_name, 'grantee', grantee,
+        'privilege', privilege_type, 'grantable', is_grantable
+      ) order by table_schema, table_name, grantee, privilege_type), '[]'::jsonb)
+      from information_schema.table_privileges
+      where table_schema in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'routine_privileges', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', specific_schema, 'name', routine_name, 'specific_name', specific_name,
+        'grantee', grantee, 'privilege', privilege_type, 'grantable', is_grantable
+      ) order by specific_schema, specific_name, grantee, privilege_type), '[]'::jsonb)
+      from information_schema.routine_privileges
+      where specific_schema in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'schema_privileges', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', nspname, 'acl', nspacl::text
+      ) order by nspname), '[]'::jsonb)
+      from pg_catalog.pg_namespace
+      where nspname in ('public','private','auth','storage','extensions','vault','net','cron')
+    ),
+    'extensions', (
+      select coalesce(jsonb_agg(jsonb_build_object('name', e.extname, 'version', e.extversion) order by e.extname), '[]'::jsonb)
+      from pg_catalog.pg_extension e
+    )
+  ) as snapshot`);
+  return row.snapshot;
+}
+
+async function preservedSyntheticRows(db) {
+  return (await query(db, `select
+    (select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
+    (select coalesce(jsonb_agg(to_jsonb(e) order by to_jsonb(e)::text),'[]'::jsonb) from private.fam_agent_task_events e) events,
+    (select coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text),'[]'::jsonb) from private.fam_agent_daily_reports r) advisor_reports,
+    (select coalesce(jsonb_agg(to_jsonb(i) order by to_jsonb(i)::text),'[]'::jsonb) from public.fam_safety_incidents i) safety_incidents`))[0];
+}
+
 const db = new PGlite();
 const passed = [];
 try {
   await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-bootstrap.sql"));
   passed.push("live-catalog structural bootstrap: 32 tables, constraints, indexes, policies and routines");
+  const baselineSchema = await schemaSnapshot(db);
 
   for (const name of migrations) {
     await applyFile(db, `${repo}/supabase/migrations/${name}`);
@@ -157,24 +282,45 @@ try {
   assert.deepEqual(moderation[0].categories, [{ category: "targeted_harassment", severity: "medium", count_bucket: "5_9" }]);
   passed.push("moderation aggregate emits only thresholded synthetic category buckets");
 
-  const before = await query(db, `select
-    (select coalesce(jsonb_agg(to_jsonb(t) order by t.id::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
-    (select coalesce(jsonb_agg(to_jsonb(e) order by e.created_at,e.id),'[]'::jsonb) from private.fam_agent_task_events e) events`);
+  await db.exec("begin");
+  await db.exec("savepoint legal_archive_rollback_guard");
+  await db.query(`insert into private.fam_legal_evidence_archive
+    (scope,revision,criterion_id,source_id,source_url,status,document_id,document_sha256,record_sha256)
+    values ('FAM_CURRENT',$1,'official_source_review','official_portal_all',
+      'https://publication.pravo.gov.ru/','source_checked','1234567890',$2,$3)`,
+    ["a".repeat(40), "b".repeat(64), "c".repeat(64)]);
+  await assert.rejects(
+    () => applyFile(db, resolve(root, "docs/sql/fam-current-schema-non-lifecycle-rollback.sql")),
+    /FAM legal evidence archive contains records/,
+    "rollback must refuse to delete a non-empty append-only LEGAL archive",
+  );
+  await db.exec("rollback to savepoint legal_archive_rollback_guard");
+  await db.exec("commit");
+  assert.equal((await query(db, "select count(*)::int count from private.fam_legal_evidence_archive"))[0].count, 0);
+  passed.push("LEGAL rollback guard refuses to drop the append-only archive when it contains a record");
+
+  const before = await preservedSyntheticRows(db);
+  const schemaBeforeRollback = await schemaSnapshot(db);
   await applyFile(db, `${repo}/docs/sql/fam-qwen-pr-ci-failed-transition-rollback.sql`);
   await applyFile(db, `${repo}/docs/sql/fam-qwen-qa-failed-transition-rollback.sql`);
   await applyFile(db, `${repo}/docs/sql/fam-agent-coder-lifecycle-resolution-rollback.sql`);
-  const after = await query(db, `select
-    (select coalesce(jsonb_agg(to_jsonb(t) order by t.id::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
-    (select coalesce(jsonb_agg(to_jsonb(e) order by e.created_at,e.id),'[]'::jsonb) from private.fam_agent_task_events e) events`);
+  await applyFile(db, resolve(root, "docs/sql/fam-current-schema-non-lifecycle-rollback.sql"));
+  const after = await preservedSyntheticRows(db);
   assert.deepEqual(after, before, "rollback must preserve synthetic task and event records exactly");
+  const schemaAfterRollback = await schemaSnapshot(db);
+  const schemaDrift = Object.keys(baselineSchema).filter((key) => JSON.stringify(schemaAfterRollback[key]) !== JSON.stringify(baselineSchema[key]));
+  assert.deepEqual(schemaAfterRollback, baselineSchema, `all pinned migrations must restore the complete captured disposable schema and grants; drift=${schemaDrift.join(",")}`);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is null as ok`))[0].ok, true);
-  passed.push("reverse lifecycle rollbacks preserve exact task/event history");
+  assert.equal((await query(db, `select to_regprocedure('public.get_fam_development_advisor_snapshots(integer)') is null as ok`))[0].ok, true);
+  assert.equal((await query(db, `select to_regprocedure('public.get_fam_moderation_aggregate_summary()') is null as ok`))[0].ok, true);
+  assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is null as ok`))[0].ok, true);
+  assert.equal((await query(db, `select to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is null as ok`))[0].ok, true);
+  passed.push("all 8 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
 
-  await applyFile(db, `${repo}/supabase/migrations/20261126195410_fam_agent_coder_lifecycle_resolution.sql`);
-  await applyFile(db, `${repo}/supabase/migrations/20261126232721_fam_qwen_qa_failed_transition.sql`);
-  await applyFile(db, `${repo}/supabase/migrations/20261127120000_fam_qwen_pr_ci_failed_transition.sql`);
+  for (const name of migrations) await applyFile(db, `${repo}/supabase/migrations/${name}`);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as ok`))[0].ok, true);
-  passed.push("lifecycle migrations reapply after rollback");
+  assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is not null as ok`))[0].ok, true);
+  passed.push("all 8 pending migrations reapply after full rollback");
 
   const rls = await query(db, `select has_table_privilege('authenticated','private.fam_agent_tasks','SELECT') as auth_private_select, has_table_privilege('service_role','private.fam_agent_tasks','SELECT') as service_private_select, has_function_privilege('anon','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as anon_advance, has_function_privilege('service_role','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as service_advance`);
   assert.deepEqual(rls[0], { auth_private_select: false, service_private_select: true, anon_advance: false, service_advance: true });
