@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { validateForwardMigrationSources, validatePinnedLedgerHead } from "../../scripts/fam-forward-migration-rehearsal.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const plan = {
   kind: "forward-compatibility-preflight-only",
@@ -62,4 +68,16 @@ test("rejects a checkout whose HEAD differs from the pinned candidate", () => {
 test("plan cannot silently target a ledger revision different from the PR base", () => {
   assert.equal(validatePinnedLedgerHead(plan, plan.ledger_head), plan.ledger_head);
   assert.throws(() => validatePinnedLedgerHead(plan, "9".repeat(40)), /PR base revision differs from pinned ledger revision/);
+});
+
+test("schema inventory points to the tracked current-schema bootstrap and its exact digest", async () => {
+  const fixtureDir = resolve(root, "tests/fixtures/fam-current-schema-replay");
+  const manifest = JSON.parse(await readFile(resolve(fixtureDir, "manifest.json"), "utf8"));
+  assert.equal(manifest.historical_baseline, false);
+  assert.equal(manifest.full_supabase_replica, false);
+  assert.equal(manifest.schema_inventory, "current-schema-bootstrap.sql");
+  const inventory = await readFile(resolve(fixtureDir, manifest.schema_inventory));
+  const digest = createHash("sha256").update(inventory).digest("hex");
+  assert.equal(digest, manifest.schema_inventory_sha256);
+  assert.equal(digest, manifest.bootstrap_sha256);
 });
