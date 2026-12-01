@@ -5,7 +5,9 @@ on:
     paths:
       - ".github/workflows/fam-forward-migration-preflight.yml"
       - "scripts/fam-forward-migration-preflight.mjs"
+      - "scripts/fam-forward-migration-rehearsal.mjs"
       - "tests/security/fam-forward-migration-preflight.test.mjs"
+      - "tests/security/fam-forward-migration-rehearsal.test.mjs"
       - "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"
       - "tests/fixtures/supabase-migration-ledger-2026-11-30.json"
 
@@ -31,5 +33,27 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - name: Validate pinned migration plan and fail-closed cases
-        run: node --test tests/security/fam-forward-migration-preflight.test.mjs
+      - name: Validate pinned migration plan and exact-source fail-closed cases
+        run: node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs
+
+      - name: Checkout pinned ledger base without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: c345c161b8d60252895d9bfa0a6d8c8b9189c220
+          path: .migration-ledger
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned lifecycle candidate without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8
+          path: .migration-candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Rehearse exact source inventory and merge tree (no SQL execution)
+        env:
+          FAM_CANDIDATE_REPOSITORY: ${{ github.workspace }}/.migration-candidate
+          FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
+        run: node scripts/fam-forward-migration-rehearsal.mjs
