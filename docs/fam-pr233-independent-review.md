@@ -4,7 +4,7 @@
 
 ## Точные ревизии
 
-- Текущий кодовый PR head должен быть проверен по самому PR перед review; CI ниже относится к предыдущим ревизиям и не покрывает локальное исправление таблиц прав.
+- Кодовый commit PR #233 с grant-parity regression: `6309a6ae9660f9859869d0c91b3b9f429891f299`. Следующий commit меняет только этот review packet.
 - PR #233 base / head PR #231: `091c7646e895351a8bc16fac52f5bfe1b8bb78f0`
 - PR #231 base / head PR #230: `9c811f3039176422643a29a90249066c80a90a23`
 - Основные 8 migration sources: PR #213 candidate `e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8`
@@ -15,9 +15,10 @@
 
 ## CI и локальные результаты
 
-- [FAM forward migration preflight — run 22](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428): success на предыдущем PR head.
-- [Moderation regression — run 1537](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442): success на предыдущем PR head.
-- На обновлённом локальном кандидате PGlite 0.6.0 / PostgreSQL 17.5: 10 миграций прошли полный цикл, включая точные 413 table grants; пять наборов регрессионных тестов 35/35 и `git diff --check` прошли. GitHub CI для этих последних изменений ещё требуется.
+- [FAM forward migration preflight — run 46671147461](https://github.com/spartakdubov059/fam-website/actions/runs/46671147461): success на кодовом commit выше; GitHub job выполнил pinned-source rehearsal, установку PGlite и полный 10-migration replay/rollback на current-schema fixture.
+- [Russian content safety tests — run 46671147435](https://github.com/spartakdubov059/fam-website/actions/runs/46671147435): success на том же кодовом commit.
+- Предыдущие проверки остаются историческими: [preflight run 46640912428](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428) и [moderation run 46640912442](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442).
+- Локально на PGlite 0.6.0 / PostgreSQL 17.5: 10 миграций прошли полный цикл, точные 413 table grants; шесть профильных наборов — 41/41, пять расширенных — 35/35; `git diff --check` прошёл.
 
 ## Проверка reviewer
 
