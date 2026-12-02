@@ -50,7 +50,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           workflow = Path('.github/workflows/fam-codex-developer.yml').read_text()
-          start = '          INFERENCE_HOME="/tmp/fam-inference-home"'
+          start = '          SERVER_IMPL="$RUNNER_TEMP/llama.cpp/build/bin/libllama-server-impl.so"\n          INFERENCE_HOME="/tmp/fam-inference-home"'
           end = '          sudo chmod 644 "$MODEL"'
           assert workflow.count(start) == 1 and workflow.count(end) == 1
           first = workflow.index(start)
