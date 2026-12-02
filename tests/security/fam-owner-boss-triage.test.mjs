@@ -151,7 +151,7 @@ test("migration records bounded retry and exhausted attempts without deleting hi
 });
 
 test("owner-facing status RPC returns only the caller's structured plan and task status", () => {
-  const getter = dispatchMigration.slice(dispatchMigration.indexOf("create function public.get_fam_owner_request_triage"));
+  const getter = dispatchMigration.match(/create function public\.get_fam_owner_request_triage\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
   assert.match(getter, /v_owner_id uuid := auth\.uid\(\)/i);
   assert.match(getter, /a\.user_id = v_owner_id and a\.enabled/i);
   assert.match(getter, /r\.owner_user_id = v_owner_id/i);
@@ -160,4 +160,19 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
   assert.match(dispatchMigration, /t\.source='owner_request' and t\.payload->>'event_code'='owner_request'/i);
+});
+
+test("chat history and control expose bounded structured fields and never return owner text", () => {
+  const history=dispatchMigration.match(/create function public\.list_fam_owner_chat_requests\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
+  const control=dispatchMigration.match(/create function public\.control_fam_owner_chat_request\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
+  for(const sql of [history,control]){
+    assert.match(sql,/auth\.uid\(\)/);
+    assert.match(sql,/a\.user_id=v_owner and a\.enabled/);
+    assert.match(sql,/r\.owner_user_id=v_owner/);
+    assert.doesNotMatch(sql,/request_text|idempotency_key/);
+  }
+  assert.match(history,/p_limit not between 1 and 20/);
+  assert.match(control,/for update of t/);
+  assert.match(control,/v_row\.status<>'queued'/);
+  assert.match(control,/v_row\.control_version<>p_expected_version/);
 });
