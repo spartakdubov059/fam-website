@@ -37,6 +37,7 @@ function makeToken(overrides = {}, headerOverrides = {}) {
     run_id: "123456789012345",
     run_attempt: "1",
     sha: "a".repeat(40),
+    workflow_sha: "a".repeat(40),
     iat: now - 60,
     exp: now + 240,
     ...overrides,
@@ -82,9 +83,8 @@ test("accepts only a valid, short-lived owner run from the pinned workflow on ma
   assert.equal(JSON.stringify(result).includes(makeToken()), false);
 });
 
-test("accepts the legacy GitHub subject format while still pinning immutable IDs", async () => {
-  const legacy = `repo:${repository}:ref:refs/heads/main`;
-  assert.equal((await verify(makeToken({ sub: legacy }))).authenticated, true);
+test("accepts customized subject formats while directly pinning immutable repository and run claims", async () => {
+  assert.equal((await verify(makeToken({ sub: "repo:customized-subject:workflow_ref:strict" }))).authenticated, true);
 });
 
 test("rejects malformed or oversized tokens before network access", async () => {
@@ -122,12 +122,13 @@ test("rejects wrong actor, repository, branch, event, workflow or run metadata",
     { repository_owner_id: "999" },
     { actor_id: "999" },
     { ref: "refs/heads/feature" },
-    { sub: `repo:${repository}:ref:refs/heads/feature` },
+    { sub: "" },
     { event_name: "push" },
     { workflow_ref: `${repository}/.github/workflows/other.yml@refs/heads/main` },
     { run_id: "0" },
     { run_attempt: "not-a-number" },
     { sha: "not-a-sha" },
+    { workflow_sha: "b".repeat(40) },
   ]) assert.equal((await verify(makeToken(claims))).code, "owner_run_claims_invalid");
 });
 
