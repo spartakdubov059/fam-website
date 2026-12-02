@@ -28,7 +28,7 @@ select request_id as claimed_request_id, lease_token as first_lease_token
 from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
 select public.finish_fam_owner_request_triage(
   :'claimed_request_id'::uuid, 'fam-agent-worker-v1', :'first_lease_token'::uuid, 'plan_ready',
-  '{"lead_role":"safety","support_roles":["technical","quality","orchestrator"],"next_step":"confirm_technical_issue","risk":"medium","confidence":"high","reason_code":"technical_issue"}'::jsonb
+  '{"lead_role":"safety","support_roles":["technical","quality","orchestrator"],"next_step":"confirm_technical_issue","executor_task_key":null,"risk":"medium","confidence":"high","reason_code":"technical_issue"}'::jsonb
 ) as first_finish \gset
 \if :first_finish
 \else
@@ -44,6 +44,110 @@ from public.get_fam_owner_request_triage(:'first_request_id'::uuid) \gset
 \if :owner_status_visible
 \else
   \echo 'owner cannot read own triage status'
+  \quit 1
+\endif
+
+-- Exact supported owner request creates one fixed Qwen task with no free text or fabricated incident signal.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select request_id as qwen_owner_request_id
+from public.submit_fam_owner_request(
+  '44444444-4444-4444-8444-444444444444', 'FAM_CURRENT', 'Провести аудит доступности интерфейса'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select request_id as qwen_triage_request_id, lease_token as qwen_triage_lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
+select public.finish_fam_owner_request_triage(
+  :'qwen_triage_request_id'::uuid, 'fam-agent-worker-v1', :'qwen_triage_lease'::uuid, 'task_queued',
+  '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb
+) as qwen_task_created \gset
+\if :qwen_task_created
+\else
+  \echo 'fixed owner audit did not create its Qwen task'
+  \quit 1
+\endif
+select count(*) = 1 as one_owner_task
+from private.fam_agent_tasks where source='owner_request' and payload->>'event_code'='owner_request'
+  and payload->>'task_key'='audit_accessibility' and (payload->>'occurrences')::integer=0 \gset
+\if :one_owner_task
+\else
+  \echo 'owner task was missing, duplicated, or used a fake incident signal'
+  \quit 1
+\endif
+select count(*) = 0 as no_free_text_in_task
+from private.fam_agent_tasks
+where source='owner_request'
+  and (title like '%Провести аудит%' or description like '%Провести аудит%' or payload::text like '%Провести аудит%') \gset
+\if :no_free_text_in_task
+\else
+  \echo 'owner request text leaked into the Qwen queue'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_sees_fixed_task_progress
+from public.get_fam_owner_request_triage(:'qwen_owner_request_id'::uuid)
+where triage_status='task_queued' and task_status='queued' \gset
+\if :owner_sees_fixed_task_progress
+\else
+  \echo 'owner cannot read the linked fixed task status'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select public.finish_fam_owner_request_triage(
+  :'qwen_triage_request_id'::uuid, 'fam-agent-worker-v1', :'qwen_triage_lease'::uuid, 'task_queued',
+  '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb
+) = false as repeated_finish_is_idempotent \gset
+\if :repeated_finish_is_idempotent
+\else
+  \echo 'repeated triage finish altered task state'
+  \quit 1
+\endif
+
+select id as qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+select count(*) = 1 as qwen_owner_task_claimed
+from private.fam_agent_tasks where id=:'qwen_task_id'::uuid and status='claimed'
+  and attempt_count=1 and payload->>'event_code'='owner_request' \gset
+\if :qwen_owner_task_claimed
+\else
+  \echo 'Qwen coder bridge did not accept the fixed owner task'
+  \quit 1
+\endif
+update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
+where id=:'qwen_task_id'::uuid;
+select id as qwen_retry_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+select :'qwen_retry_task_id'::uuid = :'qwen_task_id'::uuid as qwen_owner_task_reclaimed,
+  (select attempt_count=2 from private.fam_agent_tasks where id=:'qwen_task_id'::uuid) as qwen_second_attempt \gset
+\if :qwen_owner_task_reclaimed
+\else
+  \echo 'Qwen owner task did not recover after lease expiry'
+  \quit 1
+\endif
+\if :qwen_second_attempt
+\else
+  \echo 'Qwen owner task did not consume only its second attempt'
+  \quit 1
+\endif
+update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
+where id=:'qwen_task_id'::uuid;
+select count(*)=0 as no_third_qwen_attempt
+from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+\if :no_third_qwen_attempt
+\else
+  \echo 'Qwen owner task exceeded the two-attempt limit'
+  \quit 1
+\endif
+select status='failed' and attempt_count=2 as qwen_task_stopped_after_two
+from private.fam_agent_tasks where id=:'qwen_task_id'::uuid \gset
+\if :qwen_task_stopped_after_two
+\else
+  \echo 'Qwen owner task did not stop after the final lease expired'
   \quit 1
 \endif
 

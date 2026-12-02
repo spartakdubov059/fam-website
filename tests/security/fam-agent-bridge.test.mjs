@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,6 +13,7 @@ import {
 } from "../../scripts/fam-agent-bridge.mjs";
 
 const id = "123e4567-e89b-42d3-a456-426614174000";
+const coderEdgeBridge = await readFile(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
 
 test("accepts a single allowlisted aggregate task", () => {
   const task = validateClaimResponse({
@@ -56,6 +57,24 @@ test("accepts only fixed INSPECTOR infrastructure signals and rejects scope mism
 
 test("accepts an empty queue", () => {
   assert.equal(validateClaimResponse({ ok: true, task: null }), null);
+});
+
+test("accepts an owner request only as a zero-signal fixed audit, never as an Inspector incident", () => {
+  const task = validateClaimResponse({
+    ok: true,
+    task: { id, task_key: "audit_accessibility", event_code: "owner_request", page_area: "other", occurrences: 0 },
+  });
+  assert.match(task.prompt, /owner_request/);
+  assert.throws(() => validateClaimResponse({
+    ok: true,
+    task: { id, task_key: "audit_accessibility", event_code: "owner_request", page_area: "other", occurrences: 1 },
+  }));
+  assert.throws(() => validateClaimResponse({
+    ok: true,
+    task: { id, task_key: "audit_agent_infrastructure", event_code: "owner_request", page_area: "agent_infrastructure", occurrences: 0 },
+  }));
+  assert.match(coderEdgeBridge, /task\.event_code === "owner_request" && \(task\.occurrences !== 0 \|\| task\.task_key === "audit_agent_infrastructure"\)/);
+  assert.match(coderEdgeBridge, /task\.event_code !== "owner_request" && task\.occurrences < 1/);
 });
 
 test("rejects unapproved task keys and malformed task identifiers", () => {

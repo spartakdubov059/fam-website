@@ -3,6 +3,33 @@ import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
 const ROUTES = Object.freeze([
   {
+    match: /^(?:пожалуйста,?\s*)?(?:провести|проведи) аудит доступности(?: интерфейса)?[.!]?$/i,
+    lead_role: "technical",
+    support_roles: ["quality", "safety"],
+    next_step: "queue_fixed_qwen_audit",
+    executor_task_key: "audit_accessibility",
+    risk: "low",
+    reason_code: "technical_issue",
+  },
+  {
+    match: /^(?:пожалуйста,?\s*)?(?:провести|проведи) аудит устойчивости загрузки объявлений[.!]?$/i,
+    lead_role: "technical",
+    support_roles: ["quality", "safety"],
+    next_step: "queue_fixed_qwen_audit",
+    executor_task_key: "audit_client_resilience",
+    risk: "low",
+    reason_code: "technical_issue",
+  },
+  {
+    match: /^(?:пожалуйста,?\s*)?(?:провести|проведи) аудит клиентских ошибок JavaScript[.!]?$/i,
+    lead_role: "technical",
+    support_roles: ["quality", "safety"],
+    next_step: "queue_fixed_qwen_audit",
+    executor_task_key: "audit_frontend_runtime",
+    risk: "low",
+    reason_code: "technical_issue",
+  },
+  {
     match: /юрид|закон|правов|privacy|персональн|соглас|политик|регламент/i,
     lead_role: "legal",
     support_roles: ["safety", "quality"],
@@ -50,6 +77,7 @@ const clarification = (reasonCode, risk = "medium") => Object.freeze({
     lead_role: "orchestrator",
     support_roles: Object.freeze([]),
     next_step: "ask_owner_to_clarify_or_split_request",
+    executor_task_key: null,
     risk,
     confidence: "low",
     reason_code: reasonCode,
@@ -57,8 +85,9 @@ const clarification = (reasonCode, risk = "medium") => Object.freeze({
 });
 
 /**
- * Creates a deterministic, rule-based routing suggestion. It never echoes the
- * request, evaluates it with an LLM, runs code, or dispatches another agent.
+ * Creates a deterministic, rule-based route. Only an exact fixed audit command
+ * can request a task key; SQL inserts that fixed task atomically and never copies
+ * the free-text request to the model queue.
  */
 export function triageOwnerRequest(request) {
   if (!request || typeof request !== "object" || typeof request.request_text !== "string") {
@@ -81,7 +110,7 @@ export function triageOwnerRequest(request) {
   for (const route of ROUTES) {
     if (!route.match.test(text)) continue;
     return Object.freeze({
-      status: "plan_ready",
+      status: route.executor_task_key ? "task_queued" : "plan_ready",
       plan: Object.freeze({
         lead_role: route.lead_role,
         support_roles: Object.freeze([...route.support_roles]),
@@ -89,13 +118,14 @@ export function triageOwnerRequest(request) {
         risk: route.risk,
         confidence: "high",
         reason_code: route.reason_code,
+        executor_task_key: route.executor_task_key ?? null,
       }),
     });
   }
   return clarification("no_allowlisted_route");
 }
 
-/** Claims at most three requests and persists only allowlisted plans with the same lease token. */
+/** Claims at most three requests and persists an allowlisted plan with the same lease token. */
 export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") {
   if (typeof rpc !== "function" || workerId !== "fam-agent-worker-v1") {
     throw new Error("owner_triage_worker_invalid");
@@ -107,6 +137,7 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
   });
   if (!Array.isArray(rows) || rows.length > 3) throw new Error("invalid_owner_triage_response");
   let plans = 0;
+  let dispatched = 0;
   let clarification = 0;
   let unsaved = 0;
   for (const row of rows) {
@@ -125,6 +156,7 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
       });
       if (saved === true) {
         if (result.status === "plan_ready") plans++;
+        else if (result.status === "task_queued") dispatched++;
         else clarification++;
       } else {
         unsaved++;
@@ -133,5 +165,5 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
       unsaved++;
     }
   }
-  return Object.freeze({ claimed: rows.length, plans, clarification, unsaved });
+  return Object.freeze({ claimed: rows.length, plans, dispatched, clarification, unsaved });
 }

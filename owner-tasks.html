@@ -146,6 +146,7 @@
             queued: "Ожидает Босса",
             claimed: "Босс разбирает запрос",
             plan_ready: "План подготовлен; исполнители ещё не запущены",
+            task_queued: "Безопасное задание передано Разработчику (Qwen)",
             needs_clarification: "Нужно уточнение владельца",
             failed: "Разбор остановлен после ограниченных попыток",
           };
@@ -162,6 +163,7 @@
             prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра",
             inspect_aggregate_operations: "Босс проверит агрегированные показатели системы",
             ask_owner_to_clarify_or_split_request: "Нужно уточнить поручение или разделить его на части",
+            queue_fixed_qwen_audit: "Передан только заранее утверждённый аудит по фиксированному шаблону",
           };
           const riskLabels = { low: "низкий", medium: "средний", high: "высокий" };
           const plan = row.plan && typeof row.plan === "object" ? row.plan : {};
@@ -171,11 +173,34 @@
           const support = Array.isArray(plan.support_roles)
             ? plan.support_roles.map((role) => roleLabels[role]).filter(Boolean).join(", ")
             : "";
-          triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") +
-            (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification"
+          const taskStatusLabels = {
+            queued: "Задание ожидает запуска Qwen",
+            claimed: "Qwen получил задание",
+            in_progress: "Qwen выполняет анализ",
+            completed: "Анализ завершён; независимая QA ещё нужна",
+            blocked: "Задание остановлено защитной проверкой",
+            failed: "Задание завершилось с ошибкой",
+            cancelled: "Задание отменено",
+          };
+          const taskProgress = row.triage_status === "task_queued"
+            ? ". " + (taskStatusLabels[row.task_status] || "Исполнение ещё не подтверждено")
+            : "";
+          const taskResultLabels = {
+            no_patch: "Qwen не нашёл подтверждённую проблему; PR не создаётся.",
+            patch_proposed: "Qwen предложил изменение; оно не внедрено и ждёт независимой QA и решения владельца.",
+            failed: "Qwen завершил задание с ошибкой; автоматическое исправление не подтверждено.",
+            blocked: "Задание остановлено защитной проверкой.",
+          };
+          const taskResult = row.triage_status === "task_queued" && row.task_result
+            ? ". " + (taskResultLabels[row.task_result] || "Результат ожидает безопасной проверки")
+            : "";
+          triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
+            (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification" || row.triage_status === "task_queued"
               ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
                 ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
-            " Исполнение, создание PR и публикация этим разбором не выполняются.";
+            (row.triage_status === "task_queued"
+              ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
+              : " Исполнение, создание PR и публикация этим разбором не выполняются.");
         } catch (error) {
           triageStatus.textContent = error?.message === "session_expired"
             ? "Сессия истекла. Войдите снова и повторите проверку."

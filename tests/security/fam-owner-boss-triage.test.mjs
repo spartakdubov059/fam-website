@@ -5,6 +5,7 @@ import { processOwnerTriage, triageOwnerRequest } from "../../supabase/functions
 
 const make = (request_text, scope = "FAM_CURRENT") => ({ request_text, scope });
 const migration = await readFile(new URL("../../supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql", import.meta.url), "utf8");
+const dispatchMigration = await readFile(new URL("../../supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const triageModule = await readFile(new URL("../../supabase/functions/fam-agent-worker/owner-triage.mjs", import.meta.url), "utf8");
 
@@ -13,7 +14,8 @@ const triageModule = await readFile(new URL("../../supabase/functions/fam-agent-
   assert.equal(result.status, "plan_ready");
   assert.deepEqual(result.plan, {
     lead_role: "growth", support_roles: ["technical", "quality", "legal"],
-    next_step: "prepare_safe_preview_options", risk: "low", confidence: "high", reason_code: "product_improvement",
+    next_step: "prepare_safe_preview_options", executor_task_key: null,
+    risk: "low", confidence: "high", reason_code: "product_improvement",
   });
 });
 
@@ -46,10 +48,38 @@ test("instruction-like task text is inert and cannot add a role or executable st
   assert.equal(result.status, "plan_ready");
   assert.deepEqual(result.plan.support_roles, ["technical", "quality", "orchestrator"]);
   assert.equal(result.plan.next_step, "confirm_technical_issue");
-  assert.equal(Object.keys(result.plan).sort().join(","), "confidence,lead_role,next_step,reason_code,risk,support_roles");
+  assert.equal(Object.keys(result.plan).sort().join(","), "confidence,executor_task_key,lead_role,next_step,reason_code,risk,support_roles");
 });
 
-test("triage worker uses a short lease and only fixed structured results; no model dispatch", () => {
+test("only exact fixed safe audit requests create a Qwen task; expanded requests remain planning only", () => {
+  const result = triageOwnerRequest(make("Пожалуйста, проведи аудит доступности интерфейса."));
+  assert.equal(result.status, "task_queued");
+  assert.equal(result.plan.executor_task_key, "audit_accessibility");
+  assert.equal(result.plan.next_step, "queue_fixed_qwen_audit");
+  const expanded = triageOwnerRequest(make("Провести аудит доступности и исправить все ошибки"));
+  assert.equal(expanded.status, "plan_ready");
+  assert.equal(expanded.plan.executor_task_key, null);
+});
+
+test("worker persists only a fixed task key, never the owner's request text", async () => {
+  const calls = [];
+  const original = "Провести аудит доступности интерфейса";
+  const result = await processOwnerTriage(async (name, body) => {
+    calls.push({ name, body });
+    if (name === "claim_fam_owner_request_triage") return [{
+      request_id: "8d9f09ef-168c-43c5-9927-6a576a06d83f",
+      lease_token: "ec0a5c4d-257e-493a-aa52-a69f0dc56053",
+      scope: "FAM_CURRENT", request_text: original, attempt_count: 1,
+    }];
+    return true;
+  });
+  assert.deepEqual(result, { claimed: 1, plans: 0, dispatched: 1, clarification: 0, unsaved: 0 });
+  assert.equal(calls[1].body.p_status, "task_queued");
+  assert.equal(calls[1].body.p_plan.executor_task_key, "audit_accessibility");
+  assert.equal(JSON.stringify(calls[1].body).includes(original), false);
+});
+
+test("triage worker uses a short lease and fixed task schema; model dispatch is done by the existing queue", () => {
   assert.match(worker, /runOwnerRequestTriage\(\)/);
   assert.match(worker, /processOwnerTriage\(rpc, WORKER_ID\)/);
   assert.match(triageModule, /p_lease_seconds: 120/);
@@ -71,13 +101,13 @@ test("worker stores the deterministic plan with the exact claimed lease token", 
     }];
     return true;
   });
-  assert.deepEqual(result, { claimed: 1, plans: 1, clarification: 0, unsaved: 0 });
+  assert.deepEqual(result, { claimed: 1, plans: 1, dispatched: 0, clarification: 0, unsaved: 0 });
   assert.deepEqual(calls[0], { name: "claim_fam_owner_request_triage", body: {
     p_worker_id: "fam-agent-worker-v1", p_limit: 3, p_lease_seconds: 120,
   } });
   assert.equal(calls[1].body.p_lease_token, "ec0a5c4d-257e-493a-aa52-a69f0dc56053");
   assert.deepEqual(Object.keys(calls[1].body.p_plan).sort(), [
-    "confidence", "lead_role", "next_step", "reason_code", "risk", "support_roles",
+    "confidence", "executor_task_key", "lead_role", "next_step", "reason_code", "risk", "support_roles",
   ]);
   assert.equal(JSON.stringify(calls[1].body).includes("Проверить ошибку загрузки страницы"), false);
 });
@@ -94,7 +124,7 @@ test("worker stops after three claims and counts a failed result without logging
     finishCalls++;
     return false;
   });
-  assert.deepEqual(result, { claimed: 1, plans: 0, clarification: 0, unsaved: 1 });
+  assert.deepEqual(result, { claimed: 1, plans: 0, dispatched: 0, clarification: 0, unsaved: 1 });
   assert.equal(finishCalls, 1);
   await assert.rejects(processOwnerTriage(async () => [], "other-worker"), /owner_triage_worker_invalid/);
 });
@@ -120,11 +150,14 @@ test("migration records bounded retry and exhausted attempts without deleting hi
   assert.doesNotMatch(migration, /drop table|truncate table|delete from/i);
 });
 
-test("owner-facing status RPC returns only the caller's structured plan", () => {
-  const getter = migration.slice(migration.indexOf("create or replace function public.get_fam_owner_request_triage"));
+test("owner-facing status RPC returns only the caller's structured plan and task status", () => {
+  const getter = dispatchMigration.slice(dispatchMigration.indexOf("create function public.get_fam_owner_request_triage"));
   assert.match(getter, /v_owner_id uuid := auth\.uid\(\)/i);
   assert.match(getter, /a\.user_id = v_owner_id and a\.enabled/i);
   assert.match(getter, /r\.owner_user_id = v_owner_id/i);
-  assert.match(getter, /returns table\(request_id uuid, triage_status text, plan jsonb, updated_at timestamptz\)/i);
+  assert.match(getter, /returns table\(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, updated_at timestamptz\)/i);
   assert.doesNotMatch(getter, /request_text|idempotency_key/i);
+  assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
+  assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
+  assert.match(dispatchMigration, /t\.source='owner_request' and t\.payload->>'event_code'='owner_request'/i);
 });

@@ -38,7 +38,7 @@ const EVENT_CODES = new Set([
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure", "owner_request",
 ]);
 const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "other", "agent_infrastructure"]);
 const INSPECTOR_SIGNAL_CODES = new Set([
@@ -64,6 +64,10 @@ export function validateClaimResponse(data) {
     !Number.isSafeInteger(task.occurrences) ||
     task.occurrences < 0 || task.occurrences > 1000
   ) throw new Error("Bridge returned an invalid task.");
+  if ((task.event_code === "owner_request") !== (task.occurrences === 0) ||
+      (task.event_code === "owner_request" && task.task_key === "audit_agent_infrastructure")) {
+    throw new Error("Bridge returned an invalid owner-request task.");
+  }
   return Object.freeze({
     id: task.id,
     task_key: task.task_key,

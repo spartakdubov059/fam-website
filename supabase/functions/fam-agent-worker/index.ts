@@ -73,7 +73,7 @@ async function rpc(name: string, body: Record<string, unknown>): Promise<any> {
   return data;
 }
 
-async function runOwnerRequestTriage(): Promise<{ claimed: number; plans: number; clarification: number; unsaved: number }> {
+async function runOwnerRequestTriage(): Promise<{ claimed: number; plans: number; dispatched: number; clarification: number; unsaved: number }> {
   return await processOwnerTriage(rpc, WORKER_ID);
 }
 
@@ -109,12 +109,12 @@ Deno.serve(async (req: Request) => {
 
     let completed = 0;
     let blocked = 0;
-    let ownerTriage: { claimed: number; plans: number; clarification: number; unsaved: number };
+    let ownerTriage: { claimed: number; plans: number; dispatched: number; clarification: number; unsaved: number };
     try {
       ownerTriage = await runOwnerRequestTriage();
     } catch {
       // Owner triage is isolated: an inbox failure must not stop unrelated bounded health jobs.
-      ownerTriage = { claimed: 0, plans: 0, clarification: 0, unsaved: 1 };
+      ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 1 };
       console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
     }
     for (const task of tasks) {

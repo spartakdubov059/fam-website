@@ -1,0 +1,363 @@
+-- Connect an exact allowlisted owner audit request to the existing Qwen queue.
+-- The original request text stays in the private inbox and is never copied to a model task.
+begin;
+
+alter table private.fam_owner_request_triage
+  add column if not exists agent_task_id uuid references private.fam_agent_tasks(id) on delete restrict;
+
+alter table private.fam_owner_request_triage
+  drop constraint if exists fam_owner_request_triage_status_check;
+alter table private.fam_owner_request_triage
+  add constraint fam_owner_request_triage_status_check
+  check (status in ('queued','claimed','plan_ready','task_queued','needs_clarification','failed'));
+
+do $migration$
+declare
+  v_constraint text;
+begin
+  for v_constraint in
+    select c.conname
+    from pg_catalog.pg_constraint c
+    where c.conrelid = 'private.fam_owner_request_triage'::regclass
+      and c.contype = 'c'
+      and pg_catalog.pg_get_constraintdef(c.oid) like '%finished_at%'
+  loop
+    execute pg_catalog.format('alter table private.fam_owner_request_triage drop constraint %I', v_constraint);
+  end loop;
+end;
+$migration$;
+
+alter table private.fam_owner_request_triage
+  add constraint fam_owner_request_triage_finished_state_check
+  check ((status in ('plan_ready','task_queued','needs_clarification','failed')) = (finished_at is not null));
+alter table private.fam_owner_request_triage
+  add constraint fam_owner_request_triage_task_link_check
+  check ((status = 'task_queued') = (agent_task_id is not null));
+create unique index if not exists fam_owner_request_triage_agent_task_uidx
+  on private.fam_owner_request_triage (agent_task_id)
+  where agent_task_id is not null;
+
+alter table private.fam_owner_request_triage_events
+  drop constraint if exists fam_owner_request_triage_events_event_type_check;
+alter table private.fam_owner_request_triage_events
+  add constraint fam_owner_request_triage_events_event_type_check
+  check (event_type in ('queued','claimed','retry_scheduled','plan_ready','task_queued','needs_clarification','failed'));
+alter table private.fam_owner_request_triage_events
+  drop constraint if exists fam_owner_request_triage_events_summary_check;
+alter table private.fam_owner_request_triage_events
+  add constraint fam_owner_request_triage_events_summary_check
+  check (summary in (
+    'Поручение поставлено в очередь Босса.',
+    'Босс начал ограниченный разбор поручения.',
+    'Аренда разбора истекла; запланирован ограниченный повтор.',
+    'Разбор завершён: подготовлен предварительный план без запуска исполнителей.',
+    'Поддерживаемое поручение передано Qwen по фиксированному шаблону.',
+    'Нужно уточнение: безопасный маршрут не подтверждён.',
+    'Разбор остановлен после исчерпания попыток.'
+  ));
+
+do $migration$
+declare
+  v_constraint text;
+begin
+  for v_constraint in
+    select c.conname
+    from pg_catalog.pg_constraint c
+    where c.conrelid = 'private.fam_agent_tasks'::regclass
+      and c.contype = 'c'
+      and pg_catalog.pg_get_constraintdef(c.oid) like '%source%'
+  loop
+    execute pg_catalog.format('alter table private.fam_agent_tasks drop constraint %I', v_constraint);
+  end loop;
+end;
+$migration$;
+alter table private.fam_agent_tasks
+  add constraint fam_agent_tasks_source_check
+  check (source in ('system','scheduled_audit','user_approved_idea','manual','owner_request'));
+
+create or replace function public.finish_fam_owner_request_triage(
+  p_request_id uuid,
+  p_worker_id text,
+  p_lease_token uuid,
+  p_status text,
+  p_plan jsonb
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  v_attempt_count integer;
+  v_event_type text;
+  v_summary text;
+  v_task_key text;
+  v_page_area text;
+  v_task_id uuid;
+  v_updated_request_id uuid;
+  v_allowed_roles text[] := array[
+    'orchestrator','technical','database','moderation','safety','quality','growth',
+    'legal','integrator','recruiter','clarification'
+  ];
+begin
+  if pg_catalog.current_setting('request.jwt.claim.role', true) is distinct from 'service_role'
+     or p_worker_id is distinct from 'fam-agent-worker-v1' then
+    raise exception 'protected Boss triage worker required' using errcode = '42501';
+  end if;
+  if p_request_id is null or p_lease_token is null
+     or p_status is null or p_status not in ('plan_ready','task_queued','needs_clarification')
+     or p_plan is null or pg_catalog.jsonb_typeof(p_plan) <> 'object'
+     or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(p_plan)) <> 7
+     or not (p_plan ?& array['lead_role','support_roles','next_step','executor_task_key','risk','confidence','reason_code'])
+     or pg_catalog.jsonb_typeof(p_plan->'executor_task_key') not in ('null','string') then
+    raise exception 'Boss triage plan is outside the fixed schema' using errcode = '22023';
+  end if;
+  if p_plan->>'lead_role' is null
+     or not (p_plan->>'lead_role' = any(v_allowed_roles))
+     or pg_catalog.jsonb_typeof(p_plan->'support_roles') <> 'array'
+     or exists (
+       select 1 from pg_catalog.jsonb_array_elements(p_plan->'support_roles') as roles(value)
+       where pg_catalog.jsonb_typeof(roles.value) <> 'string'
+          or not ((roles.value #>> '{}') = any(v_allowed_roles))
+     )
+     or (select pg_catalog.count(*) from pg_catalog.jsonb_array_elements_text(p_plan->'support_roles')) <>
+        (select pg_catalog.count(distinct support.role) from pg_catalog.jsonb_array_elements_text(p_plan->'support_roles') as support(role))
+     or p_plan->>'next_step' is null
+     or p_plan->>'next_step' not in (
+       'legal_advisory','security_review','confirm_technical_issue','prepare_safe_preview_options',
+       'inspect_aggregate_operations','ask_owner_to_clarify_or_split_request','queue_fixed_qwen_audit'
+     )
+     or p_plan->>'risk' is null or p_plan->>'risk' not in ('low','medium','high')
+     or p_plan->>'confidence' is null or p_plan->>'confidence' not in ('low','high')
+     or p_plan->>'reason_code' is null or p_plan->>'reason_code' not in (
+       'legal_scope','security_scope','technical_issue','product_improvement','operations_scope',
+       'no_allowlisted_route','privacy_review_required','request_contract_invalid','request_shape_invalid'
+     ) then
+    raise exception 'Boss triage plan is outside the fixed schema' using errcode = '22023';
+  end if;
+
+  v_task_key := p_plan->>'executor_task_key';
+  if p_status = 'task_queued' then
+    if v_task_key is null or v_task_key not in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility')
+       or p_plan->>'next_step' <> 'queue_fixed_qwen_audit'
+       or p_plan->>'lead_role' <> 'technical'
+       or p_plan->>'risk' <> 'low' then
+      raise exception 'owner execution task is outside the fixed allowlist' using errcode = '22023';
+    end if;
+    v_page_area := case when v_task_key = 'audit_client_resilience' then 'listings' else 'other' end;
+  elsif v_task_key is not null or p_plan->>'next_step' = 'queue_fixed_qwen_audit' then
+    raise exception 'only task_queued may create a fixed Qwen task' using errcode = '22023';
+  end if;
+  if p_status = 'needs_clarification'
+     and (p_plan->>'lead_role' <> 'orchestrator'
+       or p_plan->>'next_step' <> 'ask_owner_to_clarify_or_split_request'
+       or p_plan->>'confidence' <> 'low') then
+    raise exception 'clarification state requires a clarification-only plan' using errcode = '22023';
+  end if;
+  if p_status = 'plan_ready' and p_plan->>'next_step' = 'ask_owner_to_clarify_or_split_request' then
+    raise exception 'plan_ready cannot request clarification' using errcode = '22023';
+  end if;
+
+  select t.attempt_count into v_attempt_count
+  from private.fam_owner_request_triage as t
+  where t.request_id = p_request_id and t.status = 'claimed'
+    and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
+    and t.lease_expires_at > pg_catalog.clock_timestamp()
+  for update;
+  if v_attempt_count is null then return false; end if;
+
+  if p_status = 'task_queued' then
+    insert into private.fam_agent_tasks(
+      agent_key,task_type,title,description,priority,status,source,approval_required,payload,max_attempts
+    ) values (
+      'technical','coder_patch_request',
+      case v_task_key
+        when 'audit_accessibility' then 'Аудит доступности по поручению владельца'
+        when 'audit_client_resilience' then 'Аудит устойчивости объявлений по поручению владельца'
+        else 'Аудит клиентских ошибок по поручению владельца'
+      end,
+      case v_task_key
+        when 'audit_accessibility' then 'Выполнить фиксированный безопасный аудит доступности публичного интерфейса. Не получать и не использовать исходный текст владельца.'
+        when 'audit_client_resilience' then 'Выполнить фиксированный безопасный аудит устойчивости загрузки публичных объявлений. Не получать и не использовать исходный текст владельца.'
+        else 'Выполнить фиксированный безопасный аудит обработки ошибок клиентского JavaScript. Не получать и не использовать исходный текст владельца.'
+      end,
+      'normal','queued','owner_request',false,
+      pg_catalog.jsonb_build_object('task_key',v_task_key,'event_code','owner_request','page_area',v_page_area,'occurrences',0),
+      2
+    ) returning id into v_task_id;
+  end if;
+
+  update private.fam_owner_request_triage as t
+  set status = p_status, plan = p_plan, result_code = p_plan->>'reason_code',
+      agent_task_id = v_task_id,
+      claimed_by = null, lease_token = null, claimed_at = null, lease_expires_at = null,
+      finished_at = pg_catalog.clock_timestamp(), updated_at = pg_catalog.clock_timestamp()
+  where t.request_id = p_request_id and t.status = 'claimed'
+    and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
+    and t.lease_expires_at > pg_catalog.clock_timestamp()
+  returning t.request_id into v_updated_request_id;
+  if v_updated_request_id is null then
+    raise exception 'owner triage lease expired before commit' using errcode = '40001';
+  end if;
+
+  v_event_type := p_status;
+  v_summary := case p_status
+    when 'task_queued' then 'Поддерживаемое поручение передано Qwen по фиксированному шаблону.'
+    when 'plan_ready' then 'Разбор завершён: подготовлен предварительный план без запуска исполнителей.'
+    else 'Нужно уточнение: безопасный маршрут не подтверждён.' end;
+  insert into private.fam_owner_request_triage_events(request_id,event_type,actor,attempt_number,summary)
+  values (v_updated_request_id,v_event_type,p_worker_id,v_attempt_count,v_summary)
+  on conflict on constraint fam_owner_triage_event_dedupe do nothing;
+  if v_task_id is not null then
+    insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    values (v_task_id,'created','fam-agent-worker-v1','Поддерживаемое поручение владельца поставлено в защищённую очередь Qwen.');
+  end if;
+  return true;
+end;
+$function$;
+
+drop function public.get_fam_owner_request_triage(uuid);
+create function public.get_fam_owner_request_triage(p_request_id uuid)
+returns table(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_owner_id uuid := auth.uid();
+begin
+  if v_owner_id is null or not exists (
+    select 1 from private.fam_owner_authorizations as a
+    where a.user_id = v_owner_id and a.enabled
+  ) then
+    raise exception 'owner task intake is not authorized' using errcode = '42501';
+  end if;
+  return query
+  select t.request_id,t.status,t.plan,t.agent_task_id,a.status,
+    case a.result_summary
+      when 'Локальная модель не предложила подтверждённое исправление.' then 'no_patch'
+      when 'Локальная модель завершила анализ; изменения ожидают независимой проверки.' then 'patch_proposed'
+      when 'Локальный анализатор завершился с ошибкой.' then 'failed'
+      when 'Задача остановлена защитными ограничениями.' then 'blocked'
+      else null
+    end,
+    t.updated_at
+  from private.fam_owner_request_triage as t
+  join private.fam_owner_requests as r on r.id = t.request_id
+  left join private.fam_agent_tasks as a on a.id = t.agent_task_id
+  where t.request_id = p_request_id and r.owner_user_id = v_owner_id;
+end;
+$function$;
+revoke all on function public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb) from public,anon,authenticated;
+revoke all on function public.get_fam_owner_request_triage(uuid) from public,anon,authenticated;
+grant execute on function public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb) to service_role;
+grant execute on function public.get_fam_owner_request_triage(uuid) to authenticated;
+
+create or replace function public.claim_fam_agent_coder_tasks(
+  p_worker_id text,
+  p_limit integer default 1,
+  p_lease_seconds integer default 7200
+)
+returns table(id uuid,task_key text,event_code text,page_area text,occurrences integer)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  if p_worker_id is distinct from 'fam-agent-qwen-coder-v1' then raise exception 'invalid coder worker'; end if;
+  with stale_queued as (
+    update private.fam_agent_tasks t
+    set status='failed',claimed_by=null,claimed_at=null,lease_expires_at=null,finished_at=pg_catalog.now(),
+      result_summary='Задача закрыта: техническое задание устарело в очереди.',updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit','owner_request') and t.status='queued'
+      and t.created_at < pg_catalog.now()-interval '7 days'
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select s.id,'failed',p_worker_id,'Задача закрыта без запуска модели: возраст очереди превысил семь дней.' from stale_queued s;
+
+  with retryable_failures as (
+    update private.fam_agent_tasks t
+    set status='queued',claimed_by=null,claimed_at=null,lease_expires_at=null,started_at=null,finished_at=null,
+      available_at=pg_catalog.now(),result_summary='Повторная попытка поставлена в очередь после ограниченной ошибки запуска.',updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit','owner_request') and t.status='failed'
+      and t.result_summary='Локальный анализатор завершился с ошибкой.'
+      and (t.payload->>'task_key'='audit_agent_infrastructure' or t.source='owner_request')
+      and t.created_at >= pg_catalog.now()-interval '7 days'
+      and t.attempt_count<t.max_attempts
+      and not exists (
+        select 1 from private.fam_agent_tasks active
+        where active.id<>t.id and active.agent_key='technical' and active.task_type='coder_patch_request'
+          and active.status in ('queued','claimed','in_progress')
+      )
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select r.id,'retry_scheduled',p_worker_id,'Временный сбой запуска будет повторён в пределах разрешённого лимита.' from retryable_failures r;
+
+  with exhausted as (
+    update private.fam_agent_tasks t set status='failed',
+      result_summary='Локальный анализатор исчерпал число попыток после истечения аренды.',
+      claimed_by=null,claimed_at=null,lease_expires_at=null,finished_at=pg_catalog.now(),updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit','owner_request') and t.claimed_by=p_worker_id
+      and t.status in ('claimed','in_progress') and t.lease_expires_at<=pg_catalog.now() and t.attempt_count>=t.max_attempts
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select e.id,'failed',p_worker_id,'Задача закрыта: аренда последней разрешённой попытки истекла.' from exhausted e;
+
+  with recovered as (
+    update private.fam_agent_tasks t set status='queued',claimed_by=null,claimed_at=null,lease_expires_at=null,
+      started_at=null,finished_at=null,result_summary='Повторная попытка поставлена в очередь после истечения аренды.',updated_at=pg_catalog.now()
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit','owner_request') and t.claimed_by=p_worker_id
+      and t.status in ('claimed','in_progress') and t.lease_expires_at<=pg_catalog.now() and t.attempt_count<t.max_attempts
+    returning t.id
+  )
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+  select r.id,'retry_scheduled',p_worker_id,'Истёк lease; задача возвращена в очередь для ограниченного повтора.' from recovered r;
+
+  return query
+  with candidates as (
+    select t.id from private.fam_agent_tasks t
+    where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and t.source in ('system','scheduled_audit','owner_request') and t.available_at<=pg_catalog.now()
+      and t.attempt_count<t.max_attempts and t.status='queued'
+      and t.created_at >= pg_catalog.now()-interval '7 days'
+      and pg_catalog.jsonb_typeof(t.payload)='object'
+      and t.payload ?& array['task_key','event_code','page_area','occurrences']
+      and (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(t.payload))=4
+      and t.payload->>'task_key' in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility','audit_agent_infrastructure')
+      and t.payload->>'event_code' in (
+        'js_runtime','unhandled_rejection','supabase_sdk_unavailable','listings_load_failed',
+        'notifications_load_failed','database_request_failed','auth_backend_failed','owner_request',
+        'ci_workflow_failure','worker_queue_failure','worker_expired_lease','qwen_repeated_failure','qwen_stuck_run','synthetic_ci_workflow_failure'
+      )
+      and t.payload->>'page_area' in ('auth','listings','notifications','database','other','agent_infrastructure')
+      and pg_catalog.jsonb_typeof(t.payload->'occurrences')='number'
+      and (t.payload->>'occurrences') ~ '^[0-9]{1,4}$'
+      and ((t.source='owner_request' and t.payload->>'event_code'='owner_request' and (t.payload->>'occurrences')::integer=0)
+        or (t.source<>'owner_request' and t.payload->>'event_code'<>'owner_request' and (t.payload->>'occurrences')::integer between 1 and 1000))
+      and ((t.payload->>'task_key')='audit_agent_infrastructure') = ((t.payload->>'page_area')='agent_infrastructure')
+    order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,t.created_at
+    for update skip locked limit least(greatest(coalesce(p_limit,1),1),1)
+  ), claimed as (
+    update private.fam_agent_tasks t set status='claimed',claimed_by=p_worker_id,claimed_at=pg_catalog.now(),
+      lease_expires_at=pg_catalog.now()+pg_catalog.make_interval(secs=>least(greatest(coalesce(p_lease_seconds,7200),300),7200)),
+      attempt_count=t.attempt_count+1,started_at=null,
+      result_summary='Ограниченное техническое задание принято локальным анализатором.',updated_at=pg_catalog.now()
+    from candidates c where t.id=c.id returning t.id,t.payload
+  ), logged as (
+    insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    select c.id,'claimed',p_worker_id,'Ограниченное техническое задание передано локальному анализатору.' from claimed c returning task_id
+  )
+  select c.id,c.payload->>'task_key',c.payload->>'event_code',c.payload->>'page_area',
+    (c.payload->>'occurrences')::integer from claimed c join logged l on l.task_id=c.id;
+end;
+$function$;
+
+grant execute on function public.claim_fam_agent_coder_tasks(text,integer,integer) to service_role;
+commit;

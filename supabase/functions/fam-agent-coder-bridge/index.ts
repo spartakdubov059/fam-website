@@ -26,7 +26,7 @@ const EVENT_CODES = new Set([
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure", "owner_request",
 ]);
 const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "other", "agent_infrastructure"]);
 const INSPECTOR_SIGNALS = new Set([
@@ -195,6 +195,8 @@ Deno.serve(async (req: Request) => {
         !Number.isInteger(task.occurrences) ||
         task.occurrences < 0 ||
         task.occurrences > 1000 ||
+        (task.event_code === "owner_request" && (task.occurrences !== 0 || task.task_key === "audit_agent_infrastructure")) ||
+        (task.event_code !== "owner_request" && task.occurrences < 1) ||
         (task.task_key === "audit_agent_infrastructure" && (task.page_area !== "agent_infrastructure" || !INSPECTOR_SIGNALS.has(task.event_code) || task.occurrences < 1)) ||
         (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure")
       ) {

@@ -22,7 +22,8 @@ on:
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
   schedule:
-    - cron: "15 3 * * *"
+    # Poll the bounded queue hourly; the preflight skips model setup if it is empty.
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
