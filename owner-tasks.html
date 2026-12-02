@@ -155,14 +155,26 @@
             growth: "Советник по развитию", legal: "Юрист", integrator: "Связной",
             recruiter: "Советник", clarification: "Уточнение",
           };
+          const stepLabels = {
+            legal_advisory: "Юрист подготовит правовую консультацию",
+            security_review: "Проверяющий подготовит технический обзор безопасности",
+            confirm_technical_issue: "Проверяющий подтвердит техническую проблему по исходному коду",
+            prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра",
+            inspect_aggregate_operations: "Босс проверит агрегированные показатели системы",
+            ask_owner_to_clarify_or_split_request: "Нужно уточнить поручение или разделить его на части",
+          };
+          const riskLabels = { low: "низкий", medium: "средний", high: "высокий" };
           const plan = row.plan && typeof row.plan === "object" ? row.plan : {};
           const lead = roleLabels[plan.lead_role] || "не назначен";
+          const nextStep = stepLabels[plan.next_step] || "следующий шаг не распознан";
+          const risk = riskLabels[plan.risk] || "не определён";
           const support = Array.isArray(plan.support_roles)
             ? plan.support_roles.map((role) => roleLabels[role]).filter(Boolean).join(", ")
             : "";
           triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") +
             (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification"
-              ? ". Ответственный: " + lead + (support ? ". Помощь: " + support : "") + "." : "") +
+              ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
+                ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
             " Исполнение, создание PR и публикация этим разбором не выполняются.";
         } catch (error) {
           triageStatus.textContent = error?.message === "session_expired"
