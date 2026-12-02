@@ -1,96 +1,10 @@
-const SHA = /^[0-9a-f]{40}$/i;
-const BRANCH_COMPONENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-const SCOPES = new Set(["FAM_CURRENT", "FAM_RU", "SHARED"]);
-const TASK_RISK_TOPICS = Object.freeze({
-  audit_frontend_runtime: Object.freeze([]),
-  audit_client_resilience: Object.freeze(["external_processing"]),
-  audit_accessibility: Object.freeze([]),
-  audit_agent_infrastructure: Object.freeze(["access_control", "external_processing"]),
-});
-const FEATURE_KEYS = new Set([
-  "announcements",
-  "student_marketplace",
-  "media_upload",
-  "content_moderation",
-  "agent_coordination",
-  "custom_feature",
-]);
-const FEATURE_RISK_FLAGS = Object.freeze({
-  handles_student_data: "student_data_handling",
-  uses_private_media: "file_and_media_handling",
-  adds_external_provider: "external_processing",
-  changes_access_control: "access_control",
-  changes_moderation: "content_moderation",
-  adds_persistent_storage: "database_change",
-});
-const FEATURE_QA_CHECKS = Object.freeze({
-  student_data_handling: "Подтвердить, что используются только необходимые поля; проверить отсутствие персональных данных в моделях, логах и артефактах на синтетических примерах.",
-  file_and_media_handling: "Проверить закрытый доступ к файлам, принадлежность объекта и истечение временных ссылок.",
-  external_processing: "Проверить, что внешний получатель, передаваемые поля и условия хранения перечислены; без согласования сетевой вызов не выполнять.",
-  access_control: "Проверить матрицу ролей, отрицательные сценарии и отсутствие непредусмотренного расширения Auth/RLS.",
-  content_moderation: "Сравнить синтетические безопасные и запрещённые примеры; подтвердить, что правила модерации не ослаблены.",
-  database_change: "Проверить одноразовое применение, откат, повторное применение и сохранность данных на пустой изолированной базе.",
-});
-
-const RISK_OPTIONS = Object.freeze({
-  access_control: Object.freeze({
-    recommendation: "Сохранить действующие серверные проверки; сузить изменение до необходимого доступа.",
-    alternatives: Object.freeze([
-      "Оставить текущую политику и добавить тесты отказа для неразрешённых ролей.",
-      "Если изменение обязательно, изменить только нужное правило и приложить матрицу ролей и сценарии отказа.",
-    ]),
-    qa: "Проверить разрешённые и запрещённые роли на чтение и изменение; доказать, что доступ не расширился случайно.",
-  }),
-  content_moderation: Object.freeze({
-    recommendation: "Сохранить все действующие защитные проверки и не ослаблять правила модерации.",
-    alternatives: Object.freeze([
-      "Исправить ошибку в обработке после модерации без изменения порогов и правил.",
-      "Если меняется логика проверки, сравнить синтетические безопасные и запрещённые примеры независимым QA.",
-    ]),
-    qa: "Проверить сохранение обнаружения травли, угроз и запрещённых контактов; не использовать реальные сообщения учеников.",
-  }),
-  student_data_handling: Object.freeze({
-    recommendation: "Не собирать дополнительные сведения; исключить пользовательские данные из prompt, логов и артефактов.",
-    alternatives: Object.freeze([
-      "Использовать только синтетический пример или подтверждённый агрегат.",
-      "Если данные необходимы функции, сначала описать минимальный набор полей и получить проверку ответственного оператора.",
-    ]),
-    qa: "Проверить отсутствие ФИО, контактов и иных пользовательских данных в запросах, логах и тестовых артефактах.",
-  }),
-  file_and_media_handling: Object.freeze({
-    recommendation: "Сохранить закрытый доступ к файлам и выдавать только временный доступ по действующим правилам.",
-    alternatives: Object.freeze([
-      "Передавать проверяющему безопасный идентификатор или агрегат вместо ссылки на файл.",
-      "Если нужен файл, оставить хранилище закрытым и ограничить доступ конкретной операцией.",
-    ]),
-    qa: "Проверить закрытый bucket, срок действия ссылок и запрет постоянных URL в журналах.",
-  }),
-  external_processing: Object.freeze({
-    recommendation: "Предпочесть локальную обработку; не отправлять данные внешнему сервису без отдельной проверки и решения владельца.",
-    alternatives: Object.freeze([
-      "Выполнить обработку локально на существующей бесплатной инфраструктуре.",
-      "Если внешний сервис необходим, сначала описать данные, цель, хранение и получателя; решение остаётся за оператором.",
-    ]),
-    qa: "Проверить список полей, сетевые адреса, журналы, срок хранения и отсутствие секретов до любого разрешённого вызова.",
-  }),
-  database_change: Object.freeze({
-    recommendation: "Не применять миграцию автоматически; подготовить изолированный прогон, проверенный откат и сохранение журнала.",
-    alternatives: Object.freeze([
-      "Оставить схему без изменений и решить задачу в существующем контракте.",
-      "Если миграция нужна, добавить узкую миграцию с одноразовым тестом прямого применения, отката и повторного применения.",
-    ]),
-    qa: "Проверить права RPC, отрицательные переходы, повторные вызовы, сохранность строк и журналов.",
-  }),
-});
-
-function classifyPath(path) {
-  const value = String(path).toLowerCase();
-  const risks = [];
-  if (/auth|rls|policy|role|permission/.test(value)) risks.push("access_control");
-  if (/moderation|moderate|safety|report/.test(value)) risks.push("content_moderation");
-  if (/student|profile|user-data|personal-data|school/.test(value)) risks.push("student_data_handling");
-  if (/storage|upload|image|media/.test(value)) risks.push("file_and_media_handling");
-  if (/external|api-client|integration|webhook/.test(value)) risks.push("external_processing");
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xd0 in position 3999: unexpected end of data
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb0 in position 0: invalid start byte
+/external|api-client|integration|webhook/.test(value)) risks.push("external_processing");
   if (value.startsWith("supabase/migrations/")) risks.push("database_change");
   return [...new Set(risks)];
 }
