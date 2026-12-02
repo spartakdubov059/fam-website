@@ -151,6 +151,9 @@ from private.fam_agent_tasks where id=:'qwen_task_id'::uuid \gset
   \quit 1
 \endif
 
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
 do $$ begin
   begin
     perform count(*) from private.fam_owner_requests;
