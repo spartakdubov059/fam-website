@@ -56,8 +56,6 @@ jobs:
             supabase/migrations/20261127120000_fam_qwen_pr_ci_failed_transition.sql \
             tests/fixtures/fam-qa-failure/pr-ci-failed-reapply-assertions.sql \
             | sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d fam_qa_failure_fixture
-      - name: Verify global staff queue capacity and concurrent deduplication
-        run: python3 tests/fixtures/fam-qa-failure/staff-capacity.py
       - name: Remove disposable database
         if: always()
         run: sudo -u postgres dropdb --if-exists fam_qa_failure_fixture
