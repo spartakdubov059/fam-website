@@ -27,6 +27,7 @@ on:
       - "supabase/functions/fam-agent-worker/index.ts"
       - ".github/workflows/fam-codex-developer.yml"
       - "tests/security/fam-owner-task-intake.test.mjs"
+      - "tests/security/fam-owner-chat-adapter.test.mjs"
       - "tests/security/fam-owner-boss-triage.test.mjs"
       - "tests/sql/fam-owner-triage-*.sql"
       - "docs/FAM_OWNER_TASK_INTAKE.md"
@@ -77,7 +78,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - run: node --test tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
       - name: Подготовить одноразовый стенд PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
       - name: Применить миграции и испытать очередь на синтетических данных
