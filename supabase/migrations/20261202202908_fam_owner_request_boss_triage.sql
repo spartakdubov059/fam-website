@@ -163,12 +163,12 @@ begin
     where t.request_id = c.request_id
     returning t.request_id, t.lease_token, t.attempt_count
   ), event_rows as (
-    insert into private.fam_owner_request_triage_events(request_id, event_type, actor, attempt_number, summary)
+    insert into private.fam_owner_request_triage_events as ev(request_id, event_type, actor, attempt_number, summary)
     select c.request_id, 'claimed', p_worker_id, c.attempt_count,
       'Босс начал ограниченный разбор поручения.'
     from claimed as c
     on conflict on constraint fam_owner_triage_event_dedupe do nothing
-    returning request_id
+    returning ev.request_id
   )
   select c.request_id, c.lease_token, r.scope, r.request_text, c.attempt_count
   from claimed as c
