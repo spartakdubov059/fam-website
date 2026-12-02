@@ -75,6 +75,14 @@ begin
   ) then
     raise exception 'PR URL or commit SHA missing from lifecycle audit event';
   end if;
+  if not exists (
+    select 1 from private.fam_agent_tasks
+    where id = with_pr
+      and pr_url = 'https://github.com/spartakdubov059/fam-website/pull/42'
+      and commit_sha = '0123456789abcdef0123456789abcdef01234567'
+  ) then
+    raise exception 'PR URL or commit SHA missing from task row';
+  end if;
 
   begin
     perform public.advance_fam_agent_coder_task(
