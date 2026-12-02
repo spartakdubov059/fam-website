@@ -119,6 +119,62 @@
     statusTimer = window.setTimeout(() => { if (status) status.hidden = true; }, 2200);
   }
 
+  function updateBannerTheme(nextMode) {
+    const artwork = {
+      fairytale: ["./holiday-preview/assets/overlays/fairytale-a.webp", "./holiday-preview/assets/overlays/fairytale-b.webp"],
+      soviet: ["./holiday-preview/assets/overlays/soviet-a.webp", "./holiday-preview/assets/overlays/soviet-b.webp"],
+      evening: ["./holiday-preview/assets/overlays/evening-a.webp", "./holiday-preview/assets/overlays/evening-b.webp"]
+    };
+    const banner = document.querySelector("#bannerCarousel");
+    if (!banner) return;
+    document.body.dataset.famHolidayMode = nextMode;
+    banner.querySelectorAll(":scope > .hero-slide.hero-img").forEach((slide) => {
+      const pending = slide.querySelector(":scope > .fam-holiday-banner-art.is-entering");
+      if (nextMode !== "off" && pending?.dataset.asset === artwork[nextMode].join("|")) return;
+      pending?.remove();
+      const current = slide.querySelector(":scope > .fam-holiday-banner-art:not(.is-entering):not(.is-leaving)");
+      if (nextMode === "off") {
+        slide.querySelectorAll(":scope > .fam-holiday-banner-art").forEach((accent) => accent.remove());
+        return;
+      }
+      const assets = artwork[nextMode];
+      const asset = assets.join("|");
+      if (current?.dataset.asset === asset) return;
+      const incoming = document.createElement("div");
+      incoming.className = "fam-holiday-banner-art is-entering";
+      incoming.classList.add(`fam-holiday-banner-art--${nextMode}`);
+      incoming.dataset.asset = asset;
+      incoming.setAttribute("aria-hidden", "true");
+      const parts = ["tl", "br"].map((corner) => {
+        const image = document.createElement("img");
+        image.className = `fam-holiday-banner-art-${corner}`;
+        image.alt = "";
+        image.decoding = "async";
+        image.loading = "lazy";
+        return image;
+      });
+      parts.forEach((image) => incoming.append(image));
+      let loaded = 0;
+      const finish = () => {
+        loaded += 1;
+        if (loaded < parts.length) return;
+        requestAnimationFrame(() => {
+          incoming.classList.remove("is-entering");
+          if (current) {
+            current.classList.add("is-leaving");
+            window.setTimeout(() => current.remove(), reduceMotion.matches ? 0 : 600);
+          }
+        });
+      };
+      parts.forEach((image) => {
+        image.addEventListener("load", finish, { once: true });
+        image.addEventListener("error", finish, { once: true });
+      });
+      slide.append(incoming);
+      parts.forEach((image, index) => { image.src = assets[index]; });
+    });
+  }
+
   function svgIcon(name) {
     const paths = {
       star: '<path d="m12 2.8 2.4 6.1 6.6.4-5.1 4.2 1.7 6.4L12 16.4l-5.6 3.5 1.7-6.4L3 9.3l6.6-.4L12 2.8Z"/>',
@@ -609,6 +665,7 @@
     if (config.emergencyOff || !seasonActive() || !Object.hasOwn(concepts, nextMode)) nextMode = "off";
     const wasActive = mode !== "off";
     mode = nextMode;
+    updateBannerTheme(mode);
     if (mode !== "off") targetWind = random(-16, 16);
     document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday--evening", "fam-holiday-season-off");
     document.body.classList.toggle("fam-holiday-preview-ui", designPreview);
