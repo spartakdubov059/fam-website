@@ -19,7 +19,7 @@ body.fam-holiday-enabled {
   background-color:#08131d;
   background-image:radial-gradient(ellipse at 50% -18%,var(--season-glow),transparent 58%);
 }
-.fam-holiday-atmosphere { position:fixed; z-index:0; inset:0; background-image:linear-gradient(180deg,rgba(6,13,22,.22) 0%,rgba(7,15,24,.48) 48%,rgba(7,13,21,.76) 100%),var(--holiday-wallpaper); background-size:cover,110% 110%; background-position:center top,calc(50% + var(--depth-x,0px)) calc(50% + var(--depth-y,0px)); background-repeat:no-repeat; pointer-events:none; overflow:hidden; transition:background-position .35s ease-out; }
+.fam-holiday-atmosphere { position:fixed; z-index:0; inset:0; background-image:linear-gradient(180deg,rgba(6,13,22,.05) 0%,rgba(7,15,24,.12) 48%,rgba(7,13,21,.28) 100%),var(--holiday-wallpaper); background-size:cover,cover; background-position:center top,calc(50% + var(--depth-x,0px)) calc(50% + var(--depth-y,0px)); background-repeat:no-repeat; pointer-events:none; overflow:hidden; transition:background-position .35s ease-out; }
 body.fam-holiday-enabled::before { position:fixed; z-index:1; inset:-18vh -16vw auto; height:62vh; content:""; pointer-events:none; opacity:.72; transform:translate3d(0,0,0); }
 body.fam-holiday--fairytale::before { background:radial-gradient(ellipse at 18% 72%,rgba(255,178,91,.2),transparent 52%),radial-gradient(ellipse at 86% 30%,rgba(255,224,167,.13),transparent 38%); animation:famWarmWindowGlow 18s ease-in-out infinite alternate; }
 body.fam-holiday--soviet::before { background:radial-gradient(ellipse at 35% 82%,rgba(213,101,64,.18),transparent 48%),radial-gradient(ellipse at 75% 62%,rgba(252,193,98,.16),transparent 44%); animation:famAuroraDrift 24s ease-in-out infinite alternate; }
@@ -144,7 +144,7 @@ body.fam-holiday--fairytale .header::after { background-image:url("./holiday-pre
 body.fam-holiday-season-off { background-image:none!important; background-color:initial!important; }
 
 @media (max-width:600px) {
-  .fam-holiday-atmosphere { background-position:center top,var(--holiday-position,63% top); }
+  .fam-holiday-atmosphere { background-position:center top,var(--holiday-mobile-position,var(--holiday-position,63% top)); }
   .fam-holiday-scene { grid-template-columns:minmax(0,1fr); min-height:clamp(310px,100vw,390px); margin-top:3px; border-radius:17px; }
   .fam-holiday-scene-copy { align-self:end; padding:24px 17px 76px; }
   .fam-holiday-scene h2 { max-width:92%; font-size:clamp(26px,8vw,36px); }
