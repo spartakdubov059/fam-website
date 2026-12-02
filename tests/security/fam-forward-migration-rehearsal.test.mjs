@@ -117,3 +117,14 @@ test("schema inventory points to the tracked current-schema bootstrap and its ex
   assert.equal(digest, manifest.schema_inventory_sha256);
   assert.equal(digest, manifest.bootstrap_sha256);
 });
+
+ test("current-schema replay uses all pinned migrations in chronological order", async () => {
+  const plan=JSON.parse(await readFile(resolve(root,"tests/fixtures/fam-forward-migration-plan-2026-12-01.json"),"utf8"));
+  const workflow=await readFile(resolve(root,".github/workflows/fam-forward-migration-preflight.yml"),"utf8");
+  const replay=await readFile(resolve(root,"scripts/fam-current-schema-replay.mjs"),"utf8");
+  assert.ok(workflow.includes("ref: "+plan.candidate_head));
+  const names=[...plan.pending,...plan.legal_migration_overlay.migrations].map(x=>x.filename).sort();
+  const actual=[...replay.match(/const migrations = \[([\s\S]*?)\];/)[1].matchAll(/"([^"]+\.sql)"/g)].map(x=>x[1]);
+  assert.deepEqual(actual,names);
+  assert.ok(replay.includes("fam-staff-queue-capacity-rollback.sql"));
+});

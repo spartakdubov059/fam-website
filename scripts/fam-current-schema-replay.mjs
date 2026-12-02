@@ -18,6 +18,7 @@ const migrations = [
   "20261128100000_fam_development_advisor_idea_backlog_band.sql",
   "20261201050000_fam_minjust_legal_catalog_monitor.sql",
   "20261201060000_fam_regulation_draft_observation_archive.sql",
+  "20261202010000_fam_staff_queue_capacity.sql",
 ];
 
 function splitSql(source) {
@@ -244,7 +245,7 @@ async function schemaSnapshot(db) {
 
 async function preservedSyntheticRows(db) {
   return (await query(db, `select
-    (select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
+    (select coalesce(jsonb_agg(to_jsonb(t)-'integration_slot' order by t.id),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
     (select coalesce(jsonb_agg(to_jsonb(e) order by to_jsonb(e)::text),'[]'::jsonb) from private.fam_agent_task_events e) events,
     (select coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text),'[]'::jsonb) from private.fam_agent_daily_reports r) advisor_reports,
     (select coalesce(jsonb_agg(to_jsonb(i) order by to_jsonb(i)::text),'[]'::jsonb) from public.fam_safety_incidents i) safety_incidents`))[0];
@@ -422,6 +423,26 @@ try {
   assert.equal((await query(db, `select count(*)::int count from private.fam_agent_task_events where task_id='81000000-0000-4000-8000-000000000003' and metadata->>'stage'='pr_created'`))[0].count, 1);
   passed.push("PR CI failure preserves pr_created before blocked and does not approve or merge");
 
+  await seedTask("81000000-0000-4000-8000-000000000004", "Независимая QA прошла; PR ещё не создан.");
+  await db.exec("set role service_role");
+  assert.equal((await query(db, `select public.advance_fam_agent_coder_task($1,'fam-agent-qwen-coder-v1','pr_creation_failed',null) as ok`, ["81000000-0000-4000-8000-000000000004"]))[0].ok, true);
+  await db.exec("reset role");
+  const failedCreation = (await query(db, `select status,finished_at is not null as finished,claimed_by,lease_expires_at,integration_slot from private.fam_agent_tasks where id='81000000-0000-4000-8000-000000000004'`))[0];
+  assert.deepEqual(failedCreation,{status:"failed",finished:true,claimed_by:null,lease_expires_at:null,integration_slot:null});
+  passed.push("PR creation failure terminates task and releases capacity without model retry");
+
+  await db.exec("begin");
+  await db.exec("savepoint capacity_contract");
+  for (let i=5;i<=7;i++) await seedTask("81000000-0000-4000-8000-"+String(i).padStart(12,"0"),"Синтетическое занятие слота.");
+  assert.equal((await query(db,`select count(distinct integration_slot)::int count from private.fam_agent_tasks where status in ('claimed','in_progress')`))[0].count,3);
+  await db.exec("savepoint fourth_slot");
+  await assert.rejects(()=>seedTask("81000000-0000-4000-8000-000000000008","Синтетическое занятие слота."),/fam_staff_capacity_exhausted/);
+  await db.exec("rollback to savepoint fourth_slot");
+  await db.exec("rollback to savepoint capacity_contract");
+  await db.exec("commit");
+  assert.equal((await query(db,`select count(*)::int count from private.fam_agent_tasks where integration_slot is not null`))[0].count,0);
+  passed.push("current-schema fixture enforces three active slots and rejects a fourth; concurrency separately verified in PostgreSQL CI");
+
   await db.query(`insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
     values (current_date,pg_catalog.now(),'synthetic-only','{"listings":{"active":25,"new_24h":4}}'::jsonb)`);
   const advisor = await query(db, `select active_listings_band,new_listings_24h_band,pending_council_ideas_band from public.get_fam_development_advisor_snapshots(7)`);
@@ -471,6 +492,7 @@ try {
 
   const before = await preservedSyntheticRows(db);
   const schemaBeforeRollback = await schemaSnapshot(db);
+  await applyFile(db, `${repo}/docs/sql/fam-staff-queue-capacity-rollback.sql`);
   await applyFile(db, `${repo}/docs/sql/fam-qwen-pr-ci-failed-transition-rollback.sql`);
   await applyFile(db, `${repo}/docs/sql/fam-qwen-qa-failed-transition-rollback.sql`);
   await applyFile(db, `${repo}/docs/sql/fam-agent-coder-lifecycle-resolution-rollback.sql`);
@@ -485,12 +507,12 @@ try {
   assert.equal((await query(db, `select to_regprocedure('public.get_fam_moderation_aggregate_summary()') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is null as ok`))[0].ok, true);
-  passed.push("all 10 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
+  passed.push("all 11 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
 
   for (const name of migrations) await applyFile(db, `${repo}/supabase/migrations/${name}`);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is not null as ok`))[0].ok, true);
-  passed.push("all 10 pending migrations reapply after full rollback");
+  passed.push("all 11 pending migrations reapply after full rollback");
 
   const rls = await query(db, `select has_table_privilege('authenticated','private.fam_agent_tasks','SELECT') as auth_private_select, has_table_privilege('service_role','private.fam_agent_tasks','SELECT') as service_private_select, has_function_privilege('anon','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as anon_advance, has_function_privilege('service_role','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as service_advance`);
   assert.deepEqual(rls[0], { auth_private_select: false, service_private_select: true, anon_advance: false, service_advance: true });
