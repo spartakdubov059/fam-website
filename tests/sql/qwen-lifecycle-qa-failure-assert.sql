@@ -78,6 +78,8 @@ begin
   if not exists (
     select 1 from private.fam_agent_tasks
     where id = with_pr
+      and status = 'awaiting_approval'
+      and claimed_by is null and claimed_at is null and lease_expires_at is null
       and pr_url = 'https://github.com/spartakdubov059/fam-website/pull/42'
       and commit_sha = '0123456789abcdef0123456789abcdef01234567'
   ) then
