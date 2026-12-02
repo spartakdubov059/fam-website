@@ -120,6 +120,20 @@
   }
 
   function updateBannerTheme(nextMode) {
+    const campaignCopy = {
+      'banner-original-1': ['ФАМ ближе, чем кажется', 'Это не просто сообщество. Это — мы.'],
+      'banner-original-2': ['ФАМ ближе к медиа', 'Школьный медиацентр. Снимаем, пишем, создаём.'],
+      'banner-original-3': ['ФАМ ближе к природе', 'Походы, новые маршруты, лучшие компании.'],
+      'banner-original-4': ['ФАМ ближе к знаниям', 'Учёба, проекты, развитие, которое вдохновляет.'],
+      'banner-original-5': ['ФАМ ближе к творчеству', 'Идеи, проекты, люди, которые вдохновляют.'],
+      'banner-original-6': ['ФАМ ближе к событиям', 'Концерты, квизы, встречи, мероприятия. Всегда рядом.'],
+      'banner-clean-1': ['Найди своих', 'Общайся, обменивайся, создавай вместе.'],
+      'banner-clean-2': ['Анонсы и события', 'Мероприятия, активности, жизнь школы.'],
+      'banner-clean-3': ['Вещи и услуги', 'Покупай, продавай, обменивайся.'],
+      'banner-clean-4': ['Учёба и развитие', 'Материалы, помощь, проекты.'],
+      'banner-clean-5': ['Творчество и идеи', 'Делись проектами, находи единомышленников.'],
+      'banner-clean-6': ['Ученический совет', 'Инициативы, помощь, развитие школьной жизни.']
+    };
     const artwork = {
       fairytale: ["./holiday-preview/assets/overlays/fairytale-a.webp", "./holiday-preview/assets/overlays/fairytale-b.webp"],
       soviet: ["./holiday-preview/assets/overlays/soviet-a.webp", "./holiday-preview/assets/overlays/soviet-b.webp"],
@@ -129,19 +143,45 @@
     if (!banner) return;
     document.body.dataset.famHolidayMode = nextMode;
     banner.querySelectorAll(":scope > .hero-slide.hero-img").forEach((slide) => {
-      const base = slide.querySelector(':scope > img[src*="banner-original-2"], :scope > img[data-fam-media-original]');
-      if (base) {
-        if (!base.dataset.famMediaOriginal) base.dataset.famMediaOriginal = base.getAttribute('src');
-        const isRetroMedia = nextMode === 'soviet';
-        const desired = isRetroMedia ? './holiday-preview/assets/campaign/soviet-media.webp' : base.dataset.famMediaOriginal;
-        if (base.getAttribute('src') !== desired) base.setAttribute('src', desired);
-        let copy = slide.querySelector(':scope > .fam-campaign-media-copy');
-        if (isRetroMedia && !copy) {
-          copy = document.createElement('div'); copy.className = 'fam-campaign-media-copy'; copy.setAttribute('aria-hidden', 'true');
-          copy.innerHTML = '<strong>ФАМ ближе<br>к медиа</strong><span>Школьный медиацентр.<br>Снимаем, пишем, создаём.</span>';
-          slide.append(copy);
+      const campaignBase = slide.querySelector(':scope > img:not(.fam-holiday-banner-art)');
+      if (campaignBase) {
+        const original = campaignBase.dataset.famCampaignOriginal || campaignBase.getAttribute('src');
+        campaignBase.dataset.famCampaignOriginal = original;
+        const name = original.match(/(banner-(?:original|clean)-[1-6])\.webp(?:\?.*)?$/)?.[1];
+        if (name && campaignCopy[name]) {
+          const desiredMode = nextMode;
+          slide.dataset.famCampaignRequested = desiredMode;
+          const clearCampaign = () => {
+            slide.classList.remove('has-fam-campaign');
+            slide.querySelector(':scope > .fam-campaign-copy')?.remove();
+          };
+          if (desiredMode === 'off') {
+            clearCampaign();
+            if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
+          } else {
+            const src = `./holiday-preview/assets/campaign/${desiredMode}-${name}.webp`;
+            const preload = new Image();
+            preload.onload = () => {
+              if (!slide.isConnected || slide.dataset.famCampaignRequested !== desiredMode) return;
+              campaignBase.setAttribute('src', src);
+              let copy = slide.querySelector(':scope > .fam-campaign-copy');
+              if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; copy.setAttribute('aria-hidden', 'true'); slide.append(copy); }
+              copy.replaceChildren();
+              const title = document.createElement('strong'); title.textContent = campaignCopy[name][0];
+              const detail = document.createElement('span'); detail.textContent = campaignCopy[name][1];
+              copy.append(title, detail);
+              slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
+              slide.classList.toggle('fam-campaign-copy-right', desiredMode !== 'soviet' && name !== 'banner-original-2');
+              slide.classList.add('has-fam-campaign');
+            };
+            preload.onerror = () => {
+              if (slide.dataset.famCampaignRequested !== desiredMode) return;
+              clearCampaign();
+              if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
+            };
+            preload.src = src;
+          }
         }
-        if (!isRetroMedia) copy?.remove();
       }
       const pending = slide.querySelector(":scope > .fam-holiday-banner-art.is-entering");
       if (nextMode !== "off" && pending?.dataset.asset === artwork[nextMode].join("|")) return;
@@ -788,7 +828,10 @@
   }
   const carousel = document.getElementById("bannerCarousel");
   if (carousel) {
-    carouselObserver = new MutationObserver(syncSeasonalDots);
+    carouselObserver = new MutationObserver((records) => {
+      syncSeasonalDots();
+      if (mode !== "off" && records.some(record => [...record.addedNodes].some(node => node.nodeType === 1 && node.matches('.hero-slide.hero-img')))) updateBannerTheme(mode);
+    });
     carouselObserver.observe(carousel, { childList: true });
   }
   if (queryPreview || initialMode !== "off") ensureUI();

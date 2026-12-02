@@ -69,3 +69,39 @@
  .fam-ambient-smoke,.fam-ambient-world--fairytale .fam-ambient-smoke,.fam-ambient-world--soviet .fam-ambient-smoke,.fam-ambient-world--evening .fam-ambient-smoke { width:8%; }
  .fam-ambient-house-light { width:8%; height:7%; }
 }
+
+/* The light layer reuses the actual painting, clipped to its window panes.
+   This changes the window itself rather than projecting a glow onto the scene. */
+.fam-ambient-house-light {
+  inset:0; width:auto; height:auto; left:0; top:0; transform:none;
+  background-image:var(--holiday-wallpaper); background-size:100% 100%; background-repeat:no-repeat;
+  mix-blend-mode:normal; opacity:1; filter:brightness(.38) saturate(.72);
+  animation:famWindowOn 12s ease-in-out infinite;
+}
+.fam-ambient-house-light--1 { clip-path:polygon(var(--window-one)); animation-delay:0s; }
+.fam-ambient-house-light--2 { clip-path:polygon(var(--window-two)); animation-name:famWindowOff; animation-delay:0s; }
+.fam-ambient-house-light--3 { clip-path:polygon(var(--window-three)); animation-delay:-4s; animation-duration:17s; }
+@keyframes famWindowOn { 0%,8% { filter:brightness(.34) saturate(.7); } 38%,62% { filter:brightness(1.02) saturate(1); } 95%,100% { filter:brightness(.4) saturate(.72); } }
+@keyframes famWindowOff { 0%,8% { filter:brightness(1) saturate(1); } 38%,62% { filter:brightness(.3) saturate(.68); } 95%,100% { filter:brightness(1) saturate(1); } }
+.fam-ambient-world--evening { --window-one:14.8% 52.3%,19.1% 52.3%,19.1% 67.7%,14.8% 67.7%; --window-two:24.4% 54.5%,27.7% 54.5%,27.7% 67.7%,24.4% 67.7%; --window-three:31.3% 55.8%,34.3% 55.8%,34.3% 67.7%,31.3% 67.7%; }
+.fam-ambient-world--fairytale { --window-one:5% 48.4%,9.5% 48.4%,9.5% 57.8%,5% 57.8%; --window-two:15.5% 49.2%,19.6% 49.2%,19.6% 57.6%,15.5% 57.6%; --window-three:19.1% 33%,21.1% 33%,21.1% 39.5%,19.1% 39.5%; }
+.fam-ambient-world--soviet { --window-one:12.3% 18.5%,15.7% 18.5%,15.7% 33.4%,12.3% 33.4%; --window-two:19.3% 22.7%,21.9% 22.7%,21.9% 36.2%,19.3% 36.2%; --window-three:25.2% 26%,27.9% 26%,27.9% 37.2%,25.2% 37.2%; }
+@media (max-aspect-ratio: 4/5) and (min-aspect-ratio: 2/3) {
+ .fam-ambient-house-light { background-image:var(--holiday-tablet-wallpaper); }
+ .fam-ambient-world--evening { --window-one:18% 55.8%,22.5% 55.8%,22.5% 63.2%,18% 63.2%; --window-two:26.8% 56.4%,31.3% 56.4%,31.3% 63.4%,26.8% 63.4%; --window-three:36.4% 56.6%,40% 56.6%,40% 63.3%,36.4% 63.3%; }
+ .fam-ambient-world--fairytale { --window-one:10.6% 50.7%,15.3% 50.7%,15.3% 54.8%,10.6% 54.8%; --window-two:21.9% 44%,26.3% 44%,26.3% 47.6%,21.9% 47.6%; --window-three:25.7% 52%,29.4% 52%,29.4% 55%,25.7% 55%; }
+ .fam-ambient-world--soviet { --window-one:81.3% 18.6%,84.3% 18.6%,84.3% 23.2%,81.3% 23.2%; --window-two:94% 26.4%,97% 26.4%,97% 30.3%,94% 30.3%; --window-three:81.6% 37.5%,85% 37.5%,85% 41.4%,81.6% 41.4%; }
+}
+@media (max-aspect-ratio: 2/3) {
+ .fam-ambient-house-light { background-image:var(--holiday-mobile-wallpaper); }
+ .fam-ambient-world--evening { --window-one:7% 57.1%,14.3% 57.1%,14.3% 65.1%,7% 65.1%; --window-two:21.5% 57.5%,27.2% 57.5%,27.2% 65.2%,21.5% 65.2%; --window-three:69.5% 47.8%,71.7% 47.8%,71.7% 49.3%,69.5% 49.3%; }
+ .fam-ambient-world--fairytale { --window-one:3% 59.4%,7.8% 59.4%,7.8% 65.5%,3% 65.5%; --window-two:12.4% 60%,17.5% 60%,17.5% 65.5%,12.4% 65.5%; --window-three:60.5% 61.6%,62.3% 61.6%,62.3% 63.5%,60.5% 63.5%; }
+ .fam-ambient-world--soviet { --window-one:3.3% 33.2%,15.5% 33.2%,15.5% 47.2%,3.3% 47.2%; --window-two:77% 29%,81% 29%,81% 32.2%,77% 32.2%; --window-three:95% 26.8%,98% 26.8%,98% 29.7%,95% 29.7%; }
+}
+/* Irregular overlapping wisps, rather than discrete white circles. Negative
+   delays ensure a continuous plume is already present on the first frame. */
+.fam-ambient-smoke i {
+ width:110%; height:24%; border-radius:40% 58% 47% 60%;
+ background:radial-gradient(ellipse at 32% 62%,rgba(228,232,231,.42),transparent 55%),radial-gradient(ellipse at 65% 39%,rgba(208,219,228,.38),transparent 58%),radial-gradient(ellipse at 48% 45%,rgba(233,236,237,.28),transparent 70%);
+ filter:blur(3px); animation:famSmokeRise 11s linear infinite; animation-delay:calc(var(--plume) * -1.833s);
+}

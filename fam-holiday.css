@@ -266,3 +266,19 @@ body .fam-holiday-choice[aria-pressed="true"] { background:var(--gradient-violet
 .fam-campaign-media-copy { position:absolute; z-index:3; left:7.5%; top:13%; height:72%; width:36%; color:#fff9e9; display:flex; flex-direction:column; justify-content:space-between; text-shadow:0 2px 8px #18342dcc; pointer-events:none; }
 .fam-campaign-media-copy strong { font:700 clamp(18px,4.2vw,56px)/1.08 Georgia,serif; letter-spacing:-.025em; }
 .fam-campaign-media-copy span { font:500 clamp(9px,1.7vw,21px)/1.3 system-ui,sans-serif; }
+/* The legacy full-screen scene has no visual content; its overlays darkened
+   the entire application despite the wallpaper having no dimming layer. */
+body.fam-holiday-enabled .fam-holiday-scene::before,
+body.fam-holiday-enabled .fam-holiday-scene::after { content:none; }
+body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign > img { filter:none; }
+body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign .fam-holiday-banner-art { display:none; }
+body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign::after { display:none; }
+.fam-campaign-copy { position:absolute; z-index:3; inset:12% auto 13% 7%; width:39%; display:flex; flex-direction:column; justify-content:space-between; color:#fff9ed; text-shadow:0 2px 6px #102623,0 1px 14px #102623; pointer-events:none; }
+.fam-campaign-copy strong { font:700 clamp(19px,4vw,53px)/1.07 Georgia,serif; letter-spacing:-.025em; }
+.fam-campaign-copy span { font:500 clamp(9px,1.55vw,19px)/1.3 system-ui,sans-serif; max-width:95%; }
+body.fam-holiday--fairytale .fam-campaign-copy strong { font-family:Georgia,serif; }
+body.fam-holiday--soviet .fam-campaign-copy strong { font-family:Georgia,serif; }
+body.fam-holiday--evening .fam-campaign-copy strong { font-family:Georgia,serif; font-weight:600; }
+@media (max-width:600px) { .fam-campaign-copy { width:42%; inset:10% auto 10% 6%; } .fam-campaign-copy strong { font-size:clamp(16px,5.3vw,24px); } .fam-campaign-copy span { font-size:clamp(9px,2.4vw,11px); } }
+.fam-campaign-copy-right .fam-campaign-copy { left:auto; right:6%; width:39%; padding:2%; border-radius:12px; background:linear-gradient(90deg,rgba(16,28,40,.35),rgba(16,28,40,.64)); }
+@media (max-width:600px) { .fam-campaign-copy-right .fam-campaign-copy { right:5%; left:auto; width:42%; } }
