@@ -50,6 +50,7 @@ test("PR number, URL, and commit SHA are recorded together with the lifecycle ev
   assert.match(qaFailureMigration, /p_pr_url text default null/);
   assert.match(qaFailureMigration, /p_commit_sha text default null/);
   assert.match(qaFailureMigration, /jsonb_build_object\('pr_url',p_pr_url,'commit_sha',p_commit_sha\)/);
+  assert.match(qaFailureMigration, /github\\\.com\/spartakdubov059\/fam-website\/pull/);
   assert.match(qaFailureMigration, /grant execute on function public\.advance_fam_agent_coder_task\(uuid,text,text,integer,text,text\) to service_role/i);
   assert.match(workflow, /FAM_PR_URL="\$PR_URL"/);
   assert.match(workflow, /FAM_COMMIT_SHA=.*headRefOid/);
