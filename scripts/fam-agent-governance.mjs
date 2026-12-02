@@ -200,13 +200,104 @@ export function classifyPullEvidence({ complete = false, disputes = [], pulls = 
   if (!complete) {
     return {
       arbiter: { state: "no_data", evidence_count: 0, detail: "список PR или перечень их файлов загружен не полностью" },
-      inteTraceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xd1 in position 3999: unexpected end of data
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0x81 in position 0: invalid start byte
-.has(path) && !path.startsWith("docs/") && path !== "CHANGELOG.md"
+      integrator: { state: "no_data", evidence_count: 0, detail: "список PR или перечень их файлов загружен не полностью" },
+    };
+  }
+  return {
+    arbiter: disputes.length
+      ? { state: "confirmed", evidence_count: disputes.length, detail: "обнаружены пересечения файлов между PR" }
+      : { state: "checked_no_signal", evidence_count: 0, detail: "в полной выборке PR пересечений файлов не обнаружено" },
+    integrator: pulls.length
+      ? { state: "confirmed", evidence_count: pulls.length, detail: "план проверки построен по " + pulls.length + " PR; сам по себе он не подтверждает merge" }
+      : { state: "checked_no_signal", evidence_count: 0, detail: "полная выборка не содержит открытых PR для плана внедрения" },
+  };
+}
+
+function clean(value, maxLength = 150) {
+  return String(value ?? "")
+    .replace(/[\r\n\t\u0000-\u001f]/g, " ")
+    .replace(/[&<>"'|*_~#\[\]()]/g, (ch) => "&#" + ch.charCodeAt(0) + ";")
+    .trim()
+    .slice(0, maxLength);
+}
+
+export function renderBossBrief({ disputes = [], warnings = [], proposals = [], queueHealth = null,
+  queueLink = "not_configured", legalEvidenceSummary = null, legalEvidenceLink = "not_configured",
+  moderationSummary = null, moderationLink = "not_configured", qwenMetrics = null,
+  count = 0, limited = false } = {}) {
+  const highWarnings = warnings.filter((item) => item?.severity === "high").length;
+  const mediumWarnings = warnings.filter((item) => item?.severity === "medium").length;
+  const highRiskDisputes = disputes.filter((item) => item?.highRisk === true).length;
+  const queueAvailable = queueLink === "connected" && queueHealth !== null;
+  const legalRowsValid = Array.isArray(legalEvidenceSummary) && legalEvidenceSummary.length === 2;
+  const legalAvailable = legalEvidenceLink === "connected" && legalRowsValid && legalEvidenceSummary.every((row) =>
+    row && ["source_checked", "change_detected"].includes(row.latest_status)
+  );
+  const legalChangeDetected = legalAvailable && legalEvidenceSummary.some((row) => row.latest_status === "change_detected");
+  const moderationAvailable = moderationLink === "connected" && moderationSummary !== null;
+  const moderationSuppressed = moderationAvailable && moderationSummary.total_bucket === "suppressed";
+  const qwenUnconfirmed = Number.isSafeInteger(qwenMetrics?.model_result_unconfirmed) &&
+    qwenMetrics.model_result_unconfirmed >= 0 ? qwenMetrics.model_result_unconfirmed : null;
+  const qaFailed = Number.isSafeInteger(qwenMetrics?.qa_failed) && qwenMetrics.qa_failed >= 0
+    ? qwenMetrics.qa_failed : null;
+  const qaUnconfirmed = Number.isSafeInteger(qwenMetrics?.qa_unconfirmed) && qwenMetrics.qa_unconfirmed >= 0
+    ? qwenMetrics.qa_unconfirmed : null;
+  const sourcesUnknown = !queueAvailable || !legalAvailable || !moderationAvailable || !qwenMetrics ||
+    qwenUnconfirmed === null || qaFailed === null || qaUnconfirmed === null || moderationSuppressed;
+  const queueIssues = queueAvailable && (queueHealth.failed_last_24h > 0 || queueHealth.expired_leases > 0);
+  const status = highWarnings || highRiskDisputes || queueIssues || legalChangeDetected || qwenUnconfirmed > 0 || qaFailed > 0
+    ? "требует внимания"
+    : limited || sourcesUnknown
+      ? "данные неполные; готовность не подтверждена"
+      : "проверенные источники без критического сигнала";
+  const queue = queueAvailable
+    ? "ожидают " + queueHealth.queued + ", выполняются " + queueHealth.in_progress +
+      ", ошибки за сутки " + queueHealth.failed_last_24h + ", просроченные аренды " + queueHealth.expired_leases
+    : "не подтверждена";
+  let nextStep = "Продолжить наблюдение; отсутствие новых сигналов не означает, что исправления внедрены.";
+  if (highWarnings) nextStep = "Разобрать подтверждённые предупреждения высокой важности.";
+  else if (highRiskDisputes) nextStep = "Сверить PR, затрагивающие защищённые файлы.";
+  else if (queueIssues) nextStep = "Разобрать сбои и просроченные аренды очереди.";
+  else if (qaFailed > 0) nextStep = "Разобрать ошибки задания независимой QA; причина может быть в проверке или её инфраструктуре.";
+  else if (qaUnconfirmed > 0) nextStep = "Дождаться или выяснить состояние независимой QA для подготовленных patch.";
+  else if (qwenUnconfirmed > 0) nextStep = "Разобрать запуски Qwen, для которых этапы результата не подтверждены.";
+  else if (limited) nextStep = "Повторить обзор после восстановления полной выборки.";
+  else if (sourcesUnknown) nextStep = "Восстановить недоступные источники; их отсутствие не считать нулевой статистикой.";
+  else if (proposals.length) nextStep = "Рассмотреть предложения штаба; они не применяются автоматически.";
+  return [
+    "## Кратко для Босса",
+    "- Состояние: " + status + (count ? "; проверено PR: " + count : "" ) + ".",
+    "- Сигналы: высокая важность — " + highWarnings + ", средняя — " + mediumWarnings + "; пересечения PR — " + disputes.length + " (защищённых — " + highRiskDisputes + ").",
+    "- Очередь Supabase: " + queue + ".",
+    "- Qwen: " + (qwenMetrics
+      ? "запусков " + qwenMetrics.runs + ", анализ без patch " + qwenMetrics.model_no_patch +
+        ", patch " + qwenMetrics.model_generated + ", результат не подтверждён " +
+        (qwenUnconfirmed === null ? "метрика отсутствует" : qwenUnconfirmed) +
+        ", QA пройдена " + qwenMetrics.qa_passed +
+        ", задача QA завершилась ошибкой " + (qaFailed === null ? "метрика отсутствует" : qaFailed) +
+        ", QA не подтверждена " + (qaUnconfirmed === null ? "метрика отсутствует" : qaUnconfirmed) +
+        ", PR " + qwenMetrics.pr_created
+      : "метрики не подтверждены") + ".",
+    "- LEGAL: " + (legalChangeDetected ? "обнаружено изменение; требуется проверка человека" : legalAvailable ? "техническая сводка доступна; решения остаются на проверке человека" : "данные не подтверждены") +
+      "; MODERATOR: " + (moderationSuppressed ? "агрегат подавлен порогом приватности" : moderationAvailable ? "агрегат доступен" : "данные не подтверждены") + ".",
+    "- Предложения к рассмотрению: " + proposals.length + "; автоматически не утверждаются.",
+    "- Следующий шаг: " + nextStep,
+  ].join("\n");
+}
+
+function sortedNumbers(numbers) {
+  return [...new Set(numbers)].sort((a, b) => a - b);
+}
+
+export function findDisputes(pulls = []) {
+  const result = [];
+  for (let i = 0; i < pulls.length; i++) {
+    for (let j = i + 1; j < pulls.length; j++) {
+      const a = pulls[i], b = pulls[j];
+      if (!Array.isArray(a.files) || !Array.isArray(b.files)) continue;
+      const bFiles = new Set(b.files);
+      const overlap = a.files.filter((path) =>
+        bFiles.has(path) && !path.startsWith("docs/") && path !== "CHANGELOG.md"
       );
       if (!overlap.length) continue;
       result.push({
@@ -302,28 +393,422 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
 }
 
 export function proposeTeamImprovements({
-  disputes = [], warnings = [], pullETraceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xd0 in position 3999: unexpected end of data
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb1 in position 0: invalid start byte
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0x8c in position 0: invalid start byte
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0: invalid start byte
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xd0 in position 3999: unexpected end of data
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb7 in position 0: invalid start byte
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0x80 in position 0: invalid start byte
-s.workflow_runs.length === workflows.total_count &&
+  disputes = [], warnings = [], pullEvidenceComplete = false, coderRunsComplete = false,
+} = {}) {
+  const proposals = [];
+  if (pullEvidenceComplete === true && disputes.length >= 3) {
+    proposals.push(Object.freeze({
+      key: "arbiter_integrator_conflict_order",
+      roles: "Босс (ARBITER) и Связной (INTEGRATOR)",
+      evidence_count: disputes.length,
+      reason: "подтверждено не менее трёх пересечений файлов между открытыми PR",
+      recommendation: "включать в план последовательной проверки причины каждого конфликта и защищённые файлы; решение о порядке merge остаётся за владельцем",
+      authority_change: false,
+    }));
+  }
+  const stalePulls = warnings.find((warning) => warning?.code === "stale_prs" &&
+    Number.isSafeInteger(warning.count) && warning.count >= 4);
+  if (pullEvidenceComplete === true && stalePulls) {
+    proposals.push(Object.freeze({
+      key: "integrator_stale_pr_follow_up",
+      roles: "Связной (INTEGRATOR)",
+      evidence_count: stalePulls.count,
+      reason: "не менее четырёх открытых нечерновых PR ожидают движения более четырёх дней",
+      recommendation: "указывать в плане проверки причину ожидания и требуемое решение владельца; не закрывать и не объединять PR автоматически",
+      authority_change: false,
+    }));
+  }
+  const repeatedFailures = warnings.find((warning) => warning?.code === "repeated_failures" &&
+    Number.isSafeInteger(warning.count) && warning.count >= 3);
+  if (coderRunsComplete === true && repeatedFailures) {
+    proposals.push(Object.freeze({
+      key: "qwen_qa_failure_review",
+      roles: "Разработчик (Qwen) и Испытатель (QA)",
+      evidence_count: repeatedFailures.count,
+      reason: "подтверждены как минимум три ошибки запуска Qwen за семь дней",
+      recommendation: "сопоставить ограниченные коды ошибок с исходами независимой QA и предложить одно проверяемое улучшение процесса; не расширять состав или права без отдельного решения",
+      authority_change: false,
+    }));
+  }
+  return Object.freeze({
+    sources_complete: pullEvidenceComplete === true && coderRunsComplete === true,
+    proposals: Object.freeze(proposals),
+  });
+}
+
+export function buildRecruiterStaffSignal({ proposals = [], sourcesComplete = false } = {}) {
+  if (!Array.isArray(proposals) || proposals.some((proposal) =>
+    !proposal || typeof proposal.key !== "string" || proposal.key.length < 1 || proposal.key.length > 64)) {
+    return Object.freeze({
+      state: "no_data",
+      evidence_count: 0,
+      detail: "результат Советника штаба имеет неверный формат",
+    });
+  }
+  if (proposals.length > 0) {
+    return Object.freeze({
+      state: "confirmed",
+      evidence_count: proposals.length,
+      detail: sourcesComplete
+        ? "подготовлены обоснованные предложения по проверенным сигналам"
+        : "подготовлены подтверждённые предложения; остальные источники проверены не полностью",
+    });
+  }
+  return Object.freeze(sourcesComplete === true
+    ? {
+        state: "checked_no_signal",
+        evidence_count: 0,
+        detail: "все источники повторяющихся пробелов проверены; порог для новых ролей не достигнут",
+      }
+    : {
+        state: "no_data",
+        evidence_count: 0,
+        detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+      });
+}
+
+const MODERATOR_QA_GUIDANCE = Object.freeze({
+  targeted_harassment: "Проверить синтетические примеры адресной травли и отличать их от несогласия без личных нападок.",
+  hate_or_discrimination: "Проверить синтетические примеры дискриминационного нападения и нейтрального обсуждения темы.",
+  threat_or_intimidation: "Проверить синтетические примеры прямых угроз и отличать их от безобидного образного выражения.",
+  negative_personal_call: "Проверить границу между критикой действий и оскорблением человека на синтетических примерах.",
+  spam_or_repeated_abuse: "Проверить синтетические повторы и убедиться, что обычное повторное сообщение не трактуется как травля.",
+  unsafe_image: "Проверить синтетические изображения и безопасные тестовые заглушки для запрещённых визуальных материалов.",
+  personal_data_in_image: "Проверить синтетические изображения с тестовыми контактными данными и отсутствие их вывода в отчёт.",
+  unclear_safety_signal: "Проверить неоднозначные синтетические примеры и понятную передачу сложных случаев человеку.",
+});
+
+export function buildModeratorRecommendations(summary = null) {
+  if (!summary || !Array.isArray(summary.categories) ||
+      summary.total_bucket === "none" || summary.total_bucket === "suppressed") return [];
+  const seen = new Set();
+  const recommendations = [];
+  for (const item of summary.categories.slice(0, 16)) {
+    if (!item || !Object.hasOwn(MODERATOR_QA_GUIDANCE, item.category) ||
+        !["medium", "high"].includes(item.severity) ||
+        !["5_9", "10_24", "25_plus"].includes(item.count_bucket)) continue;
+    const key = item.category + ":" + item.severity;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recommendations.push(MODERATOR_QA_GUIDANCE[item.category]);
+  }
+  return recommendations;
+}
+
+export function renderModerationStatus(summary = null, link = "not_configured") {
+  const heading = "## MODERATOR — обезличенные сигналы безопасности";
+  if (link !== "connected" || !summary) {
+    return [heading, link === "not_configured"
+      ? "Источник защищённых агрегатов не настроен; работа Надзирателя не подтверждена."
+      : "Источник защищённых агрегатов недоступен или ответ отклонён; результат неизвестен."].join("\n");
+  }
+  const bucketLabel = {
+    none: "школ с сигналами за последние 7 дней не обнаружено",
+    suppressed: "школ с сигналами меньше пяти; данные скрыты и детализация не оценивается",
+    "5_9": "школ с сигналами: 5–9",
+    "10_24": "школ с сигналами: 10–24",
+    "25_plus": "школ с сигналами: 25 и более",
+  }[summary.total_bucket];
+  const categories = summary.categories.map((item) =>
+    item.category + "/" + item.severity + ": " + item.count_bucket.replace("_", "–")
+  );
+  const recommendations = buildModeratorRecommendations(summary);
+  return [
+    heading,
+    "Период: 7 дней; только FAM_CURRENT; " + bucketLabel + ".",
+    categories.length ? "Категории, отмеченные не менее чем в пяти школах: " + categories.join(", ") + "." :
+      "Категории, встречающиеся менее чем в пяти школах, скрыты; выводы по ним не делаются.",
+    "Это автоматические сигналы для проверки, не подтверждённые нарушения. FAM_RU не оценён.",
+    recommendations.length
+      ? "Рекомендации для Испытателя (QA): " + recommendations.join(" ") + " Только синтетические проверки; без санкций, автоматических задач и изменений production."
+      : "Рекомендаций по агрегату нет; скрытые малые группы не интерпретируются.",
+  ].join("\n");
+}
+
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+  const lines = [
+    REPORT_MARKER,
+    "# FAM — штаб контроля агентов",
+    "",
+    "Ежедневный доклад на " + formatMoscowTimestamp(now) + ".",
+    "Проверено открытых PR: " + count + (limited ? " (достигнут лимит выборки; отчёт неполный)" : "") + ".",
+    "",
+    renderBossBrief({ disputes, warnings, proposals, queueHealth, queueLink,
+      legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink, qwenMetrics, count, limited }),
+    "",
+    "## ARBITER — конфликты изменений",
+  ];
+  if (!disputes.length) lines.push("Пересечений изменяемых кодовых файлов не обнаружено в проверенной выборке.");
+  for (const d of disputes.slice(0, 15)) {
+    lines.push("- PR " + d.prs.map((n) => "#" + n).join(" ↔ ") + ": " +
+      d.files.map((f) => clean(f, 140)).join(", ") +
+      (d.highRisk ? " (защищённая область; высокий риск)" : " (требуется сверка diff)"));
+  }
+  if (disputes.length > 15) lines.push("- Остальные конфликты: " + (disputes.length - 15) + " (нужна ручная проверка).");
+  lines.push("", "## INTEGRATOR — координация пересекающихся PR");
+  lines.push(integrationPlan ? formatIntegrationPlan(integrationPlan) :
+    "Не запускался: план интеграции отсутствует.");
+  lines.push("", "## INSPECTOR — эффективность и простой");
+  if (!warnings.length) lines.push("Подтверждённых технических сигналов в проверенной выборке нет.");
+  for (const w of warnings) {
+    lines.push("- [" + clean(w.severity) + "] " + clean(w.message) +
+      "; случаев: " + w.count +
+      (w.prs?.length ? "; PR: " + w.prs.map((n) => "#" + n).join(", ") : ""));
+  }
+  lines.push("", "## SUPABASE — единая техническая очередь");
+  if (queueHealth && queueLink === "connected") {
+    lines.push(
+      "Связь подтверждена: ожидают " + queueHealth.queued +
+      "; захвачены " + queueHealth.claimed +
+      "; выполняются " + queueHealth.in_progress +
+      "; с ошибками за сутки " + queueHealth.failed_last_24h +
+      "; просроченные аренды " + queueHealth.expired_leases +
+      "; возраст старейшей ожидающей, минут " + queueHealth.oldest_queued_minutes + "."
+    );
+  } else if (queueLink === "not_configured") {
+    lines.push("Связь Supabase → GitHub не настроена: проверка очереди не выполнялась.");
+  } else {
+    lines.push("Связь Supabase → GitHub недоступна или ответ отклонён; здоровье очереди не подтверждено.");
+  }
+  lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
+  lines.push("", "## Метрики очереди по группам задач");
+  lines.push("Агрегаты ниже сгруппированы по `agent_key` очереди. Это статистика специализаций задач, не индивидуальная производительность девяти сотрудников; ролевые сигналы показаны отдельно.");
+  if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
+  for (const item of agentMetrics) {
+    const key = clean(item.agent, 50);
+    lines.push("- " + (METRIC_GROUP_LABELS[item.agent] || "группа заданий") + " (`" + key + "`): всего " +
+      item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  }
+  if (qwenMetrics) {
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
+  } else lines.push("Метрики Actions пока недоступны.");
+  lines.push("", "## RECRUITER — улучшение существующей команды");
+  const improvementProposals = Array.isArray(teamImprovementReview?.proposals)
+    ? teamImprovementReview.proposals : [];
+  if (improvementProposals.length) {
+    for (const p of improvementProposals) {
+      lines.push("- **" + clean(p.roles) + "**: " + clean(p.recommendation, 300) +
+        ". Основание: " + clean(p.reason, 220) + "; событий: " + p.evidence_count +
+        ". Полномочия автоматически не меняются.");
+    }
+  } else if (teamImprovementReview?.sources_complete === true) {
+    lines.push("В полной выборке PR и запусков Qwen нет пороговых повторов, требующих рекомендации по процессу; это не подтверждает результативность сотрудников без их собственных метрик.");
+  } else {
+    lines.push("Проверка неполная; оценка потребности в изменении команды не подтверждена.");
+  }
+  lines.push("", "## RECRUITER — предложения по найму");
+  if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
+  for (const p of proposals) {
+    lines.push("- **" + clean(p.role) + "**: " + clean(p.reason, 300) +
+      ". Права: " + clean(p.permissions, 250) + ".");
+  }
+  lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
+  lines.push("", renderDevelopmentScopeStatus(developmentScopes));
+  lines.push("", renderLegalScopeStatus(legalScopes));
+  lines.push("", renderLegalObservationStatus(legalEvidenceSummary, legalEvidenceLink));
+  lines.push("", renderModerationStatus(moderationSummary, moderationLink));
+  lines.push("", renderStaffSnapshot(staffSignals));
+  lines.push("", "## Полномочия и ограничения",
+    "- Сигналы основаны на метаданных GitHub, не на частных сообщениях пользователей.",
+    "- Пересечение файлов — возможный конфликт, а не доказательство ошибки разработчика.",
+    "- Отсутствие задач или ручное ожидание PR не равно бездействию агента.",
+    "- RECRUITER только рекомендует новый профиль агента: создавать, включать, отключать и оплачивать агентов без одобрения владельца запрещено.",
+    "- Этот процесс не имеет прав менять код, закрывать PR, выполнять merge или публиковать сайт.",
+    "");
+  return lines.join("\n");
+}
+
+export function renderDevelopmentScopeStatus(statuses = {}) {
+  const labels = {
+    confirmed: "агрегаты проверены, подготовлено только предложение",
+    checked_no_signal: "агрегаты проверены, порог для гипотезы не достигнут",
+    partial_data: "часть агрегатов отсутствует или скрыта; вывод неполный",
+    no_data: "не оценено: источник агрегатов этого контура не подключён",
+  };
+  const current = labels[statuses?.FAM_CURRENT] || labels.no_data;
+  const ru = labels[statuses?.FAM_RU] || labels.no_data;
+  return [
+    "## Советник по развитию — охват версий",
+    "- **FAM_CURRENT:** " + current + ".",
+    "- **FAM_RU:** " + ru + ".",
+    "Предложения относятся только к указанному контуру и не являются изменениями продукта.",
+  ].join("\n");
+}
+
+export function renderLegalScopeStatus(statuses = {}) {
+  const labels = {
+    not_assessed: "не оценено: подтверждённый источник статуса не подключён",
+    source_unavailable: "источник недоступен; готовность не подтверждена",
+    evidence_pending_human_review: "свидетельства ожидают независимой проверки человека",
+    criteria_evidenced_pending_release_decision: "критерии подтверждены; решение о выпуске не принято",
+  };
+  const current = labels[statuses?.FAM_CURRENT] || labels.not_assessed;
+  const ru = labels[statuses?.FAM_RU] || labels.not_assessed;
+  return [
+    "## LEGAL — раздельные статусы FAM",
+    "- **FAM_CURRENT:** " + current + ".",
+    "- **FAM_RU:** " + ru + ".",
+    "Статус одного контура не переносится на другой. Эти отметки не являются юридическим заключением или разрешением на выпуск.",
+  ].join("\n");
+}
+
+export function renderLegalObservationStatus(rows = null, link = "not_configured") {
+  const labels = {
+    not_assessed: "наблюдений в архиве нет",
+    source_checked: "официальный источник проверен, новых изменений не отмечено",
+    change_detected: "зафиксировано изменение источника, требуется проверка человеком",
+    source_unavailable: "источник был недоступен при последней проверке",
+  };
+  const heading = "## LEGAL — наблюдения официальных источников";
+  if (link !== "connected" || !Array.isArray(rows)) {
+    return [heading, link === "not_configured"
+      ? "Защищённый источник архива не подключён; мониторинг не подтверждён."
+      : "Архив недоступен или его ответ отклонён; статус неизвестен."].join("\n");
+  }
+  let validatedRows;
+  try { validatedRows = validateLegalEvidenceSummaryResponse({ ok: true, scopes: rows }); }
+  catch { return [heading, "Архив вернул неожиданные поля или статусы; результат неизвестен."].join("\n"); }
+  const indexed = new Map(validatedRows.map((row) => [row.scope, row]));
+  return [
+    heading,
+    ...["FAM_CURRENT", "FAM_RU"].map((scope) => {
+      const row = indexed.get(scope);
+      if (!row) return "- **" + scope + ":** запись отсутствует; результат неизвестен.";
+      const checked = row.latest_checked_at ? "; последняя запись " + formatMoscowTimestamp(row.latest_checked_at) : "";
+      return "- **" + scope + ":** " + (labels[row.latest_status] || labels.not_assessed) +
+        "; наблюдений за 30 дней: " + row.observations_30d + checked + ".";
+    }),
+    "Это только техническая фиксация состояния публичного источника. Она не устанавливает применимость закона, юридическую готовность или разрешение на выпуск; решения ожидают человека.",
+  ].join("\n");
+}
+
+export function inspectLegalEvidenceWarnings(rows = null) {
+  if (!Array.isArray(rows)) return [];
+  let validatedRows;
+  try { validatedRows = validateLegalEvidenceSummaryResponse({ ok: true, scopes: rows }); }
+  catch { return []; }
+  return validatedRows.flatMap((row) => row.latest_status === "source_unavailable" ? [{
+    code: "legal_source_unavailable",
+    severity: "medium",
+    count: 1,
+    message: "LEGAL: официальный источник недоступен для " + row.scope + "; правовая готовность не подтверждена",
+  }] : []);
+}
+
+export function summarizeLegalStaffSignal(rows = null, link = "not_configured") {
+  if (link !== "connected" || !Array.isArray(rows) || rows.length !== 2) {
+    return Object.freeze({
+      state: "no_data",
+      evidence_count: 0,
+      detail: "защищённая сводка юридических наблюдений не подключена или недоступна; правовые выводы не подтверждены",
+    });
+  }
+  let validatedRows;
+  try { validatedRows = validateLegalEvidenceSummaryResponse({ ok: true, scopes: rows }); }
+  catch {
+    return Object.freeze({
+      state: "no_data",
+      evidence_count: 0,
+      detail: "сводка LEGAL содержит неподтверждённые поля; статус неизвестен",
+    });
+  }
+  const evidenceCount = validatedRows.reduce((sum, row) => sum + row.observations_30d, 0);
+  return Object.freeze({
+    state: evidenceCount > 0 ? "confirmed" : "no_data",
+    evidence_count: evidenceCount,
+    detail: evidenceCount > 0
+      ? "получена только агрегированная история технических проверок публичных источников; юридическая применимость и решения остаются на проверке человека"
+      : "за последние 30 дней в защищённой сводке нет наблюдений; мониторинг и правовая готовность не подтверждены",
+  });
+}
+
+async function api(path, token, options = {}) {
+  const response = await fetch("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
+    ...options,
+    signal: AbortSignal.timeout(20_000),
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: "Bearer " + token,
+      "x-github-api-version": "2022-11-28",
+      "content-type": "application/json",
+      ...options.headers,
+    },
+  });
+  if (!response.ok) {
+    throw new Error("GitHub API: HTTP " + response.status + " при " + path.split("?")[0]);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+async function publishIssue(report, token) {
+  const existing = await api("/issues?state=open&per_page=100", token);
+  if (!Array.isArray(existing) || existing.length === 100) {
+    throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+  }
+  const found = existing.find((issue) =>
+    !issue.pull_request && typeof issue.body === "string" &&
+    issue.body.includes(REPORT_MARKER)
+  );
+  const title = "FAM: ежедневный доклад штаба агентов";
+  if (found) {
+    await api("/issues/" + found.number, token, {
+      method: "PATCH",
+      body: JSON.stringify({ title, body: report }),
+    });
+    return "Обновлена задача #" + found.number;
+  }
+  const created = await api("/issues", token, {
+    method: "POST",
+    body: JSON.stringify({ title, body: report }),
+  });
+  return "Создана задача #" + created.number;
+}
+
+export async function main() {
+  const token = process.env.GH_TOKEN;
+  if (!token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(process.env.GITHUB_REPOSITORY || "")) {
+    throw new Error("Отсутствует токен GitHub Actions или корректное имя репозитория.");
+  }
+  const prs = await api("/pulls?state=open&per_page=100", token);
+  if (!Array.isArray(prs)) throw new Error("Некорректный список PR.");
+  const selected = prs.slice(0, MAX_PRS);
+  const pulls = await Promise.all(selected.map(async (pr) => {
+    const files = await api("/pulls/" + pr.number + "/files?per_page=100", token);
+    if (!Array.isArray(files) || files.length === 100) {
+      return { ...pr, files: null };
+    }
+    return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
+  }));
+  const coderRunsNow = Date.now();
+  const firstWorkflowPage = await api(buildCoderRunsPath(coderRunsNow, 1), token);
+  if (!Number.isSafeInteger(firstWorkflowPage?.total_count) || firstWorkflowPage.total_count < 0 ||
+      !Array.isArray(firstWorkflowPage.workflow_runs) || firstWorkflowPage.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+    throw new Error("Не удалось получить запуски кодера.");
+  }
+  const workflowPageCount = Math.max(1, Math.ceil(firstWorkflowPage.total_count / CODER_RUNS_PAGE_SIZE));
+  const workflowPagesToFetch = Math.min(workflowPageCount, CODER_RUNS_MAX_PAGES);
+  const workflowPageResults = await Promise.allSettled(Array.from(
+    { length: workflowPagesToFetch - 1 },
+    (_, index) => api(buildCoderRunsPath(coderRunsNow, index + 2), token)
+  ));
+  const workflows = {
+    total_count: firstWorkflowPage.total_count,
+    workflow_runs: [...firstWorkflowPage.workflow_runs],
+    pages_complete: workflowPageCount <= CODER_RUNS_MAX_PAGES,
+  };
+  for (const result of workflowPageResults) {
+    if (result.status !== "fulfilled" || !Array.isArray(result.value?.workflow_runs) ||
+        result.value.total_count !== workflows.total_count ||
+        result.value.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+      workflows.pages_complete = false;
+      continue;
+    }
+    workflows.workflow_runs.push(...result.value.workflow_runs);
+  }
+  workflows.pages_complete = workflows.pages_complete &&
+    workflows.workflow_runs.length === workflows.total_count &&
     new Set(workflows.workflow_runs.map((run) => run?.id)).size === workflows.workflow_runs.length;
   const runDetails = await Promise.all(workflows.workflow_runs.slice(0, CODER_RUNS_DETAIL_LIMIT).map(async (run) => {
     try {
