@@ -7,6 +7,11 @@ on:
       - '.github/workflows/fam-qwen-lifecycle-db.yml'
       - 'supabase/migrations/*fam_qwen_lease_and_lifecycle.sql'
       - 'supabase/migrations/*fam_qwen_qa_failure_stage.sql'
+      - 'supabase/functions/fam-agent-coder-bridge/index.ts'
+      - 'scripts/fam-agent-bridge.mjs'
+      - '.github/workflows/fam-codex-developer.yml'
+      - 'tests/security/fam-agent-bridge.test.mjs'
+      - 'tests/security/fam-codex-developer-workflow.test.mjs'
       - 'tests/sql/qwen-lifecycle-*.sql'
       - 'tests/security/fam-qwen-lifecycle.test.mjs'
 
