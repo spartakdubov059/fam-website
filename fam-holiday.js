@@ -460,6 +460,7 @@
       if (level < 1) continue;
       const cx = w * zone.x, baseY = h * zone.y;
       const half = w * zone.w / 2, top = Math.min(h * zone.h, level * bankMultiplier);
+      const edgeDepth = Math.max(.4, Math.min(2, top * .15));
       bankContext.save();
       bankContext.beginPath();
       bankContext.moveTo(cx - half, baseY);
@@ -470,9 +471,9 @@
         const y = baseY - top * Math.max(0, envelope + ripple);
         bankContext.lineTo(cx - half + t * half * 2, y);
       }
-      bankContext.lineTo(cx + half, baseY + 8); bankContext.lineTo(cx - half, baseY + 8); bankContext.closePath();
+      bankContext.lineTo(cx + half, baseY + edgeDepth); bankContext.lineTo(cx - half, baseY + edgeDepth); bankContext.closePath();
       bankContext.shadowColor = "rgba(7,20,39,.32)"; bankContext.shadowBlur = Math.min(15, 5 + top * .22); bankContext.shadowOffsetY = 4;
-      const snow = bankContext.createLinearGradient(0, baseY - top, 0, baseY + 8);
+      const snow = bankContext.createLinearGradient(0, baseY - top, 0, baseY + edgeDepth);
       snow.addColorStop(0, "rgba(247,251,255,.84)"); snow.addColorStop(.28, "rgba(221,235,247,.7)"); snow.addColorStop(1, "rgba(123,158,191,.3)");
       bankContext.fillStyle = snow; bankContext.fill(); bankContext.shadowColor = "transparent"; bankContext.shadowBlur = 0; bankContext.shadowOffsetY = 0;
       bankContext.save(); bankContext.clip();
