@@ -290,7 +290,7 @@ test("GitHub approval output uses one validated writer and protects PR creation"
 });
 
 test("Qwen cache includes runtime libraries and rejects incomplete cache hits", () => {
-  assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/llama\.cpp\/build\/bin\n\s+key: [^\n]+-v2-runtime/);
+  assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/llama\.cpp\/build\/bin\/\n\s+key: [^\n]+-v2\n/);
   assert.match(workflow, /id: llama-runtime-cache/);
   assert.match(workflow, /dependencies="\$\(ldd "\$SERVER" "\$SERVER_IMPL" 2>&1\)" && ! grep -q 'not found'/);
   assert.match(workflow, /steps\.llama-runtime-cache\.outputs\.usable != 'true'/);
