@@ -282,3 +282,10 @@ body.fam-holiday--evening .fam-campaign-copy strong { font-family:Georgia,serif;
 @media (max-width:600px) { .fam-campaign-copy { width:42%; inset:10% auto 10% 6%; } .fam-campaign-copy strong { font-size:clamp(16px,5.3vw,24px); } .fam-campaign-copy span { font-size:clamp(11px,2.8vw,13px); } }
 .fam-campaign-copy-right .fam-campaign-copy { left:auto; right:6%; width:39%; padding:2%; border-radius:12px; background:linear-gradient(90deg,rgba(16,28,40,.35),rgba(16,28,40,.64)); }
 @media (max-width:600px) { .fam-campaign-copy-right .fam-campaign-copy { right:5%; left:auto; width:42%; } }
+/* Seasonal lettering lives on the artwork, without a rectangular veil. */
+.fam-campaign-copy-right .fam-campaign-copy { padding:0; border-radius:0; background:none; }
+.fam-campaign-copy strong small { display:block; margin-top:.55em; font:500 .28em/1.2 system-ui,sans-serif; letter-spacing:.08em; }
+body.fam-holiday--fairytale .fam-campaign-copy strong { font-family:Georgia,serif; font-weight:700; letter-spacing:-.03em; text-shadow:0 2px 3px #102653,0 3px 14px #102653; }
+body.fam-holiday--soviet .fam-campaign-copy strong { font-family:Georgia,serif; font-weight:900; letter-spacing:.005em; text-shadow:1px 2px 0 #652f25,0 3px 10px #1c2528; }
+body.fam-holiday--evening .fam-campaign-copy strong { font-family:Georgia,serif; font-style:italic; font-weight:600; letter-spacing:-.03em; }
+body.fam-holiday--evening .fam-campaign-light-art .fam-campaign-copy { color:#172633; text-shadow:0 1px 1px #fffaef,0 0 8px #fff3df,0 0 20px #f4e3cc; }

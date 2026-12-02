@@ -134,6 +134,12 @@
       'banner-clean-5': ['Творчество и идеи', 'Делись проектами, находи единомышленников.'],
       'banner-clean-6': ['Ученический совет', 'Инициативы, помощь, развитие школьной жизни.']
     };
+    const seasonalTitles = {
+      fairytale: ['Вместе начинается чудо', 'Истории оживают', 'Навстречу зимним открытиям', 'Открываем новые миры', 'Твори свою сказку', 'Время ярких встреч', 'Найди своих', 'Школьные события', 'Вещи, которые пригодятся', 'Расти и открывай', 'Идеи объединяют', 'Добрые дела вместе'],
+      soviet: ['Хорошо, когда мы вместе', 'Снимаем! Пишем! Создаём!', 'В путь за открытиями!', 'Знания открывают мир', 'Мастерская добрых идей', 'Приглашаем на праздник!', 'Друзья всегда рядом', 'Школьная афиша', 'Полезные вещи и услуги', 'Учимся и растём', 'Творим вместе', 'Совет добрых дел'],
+      evening: ['Друзья, прекрасен наш союз!', 'Истории при свечах', 'Мороз и солнце; день чудесный!', 'Свет знаний', 'Время вдохновения', 'Встречи зимнего вечера', 'Тепло дружбы', 'Школьные вести', 'Вещи и услуги', 'Учёба и развитие', 'Творчество и идеи', 'Добрые дела вместе']
+    };
+    const campaignOrder = [...Array.from({ length: 6 }, (_, i) => `banner-original-${i + 1}`), ...Array.from({ length: 6 }, (_, i) => `banner-clean-${i + 1}`)];
     const artwork = {
       fairytale: ["./holiday-preview/assets/overlays/fairytale-a.webp", "./holiday-preview/assets/overlays/fairytale-b.webp"],
       soviet: ["./holiday-preview/assets/overlays/soviet-a.webp", "./holiday-preview/assets/overlays/soviet-b.webp"],
@@ -167,11 +173,16 @@
               let copy = slide.querySelector(':scope > .fam-campaign-copy');
               if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; copy.setAttribute('aria-hidden', 'true'); slide.append(copy); }
               copy.replaceChildren();
-              const title = document.createElement('strong'); title.textContent = campaignCopy[name][0];
+              const title = document.createElement('strong'); title.textContent = seasonalTitles[desiredMode]?.[campaignOrder.indexOf(name)] || campaignCopy[name][0];
               const detail = document.createElement('span'); detail.textContent = campaignCopy[name][1];
+              if (desiredMode === 'evening' && (name === 'banner-original-1' || name === 'banner-original-3')) {
+                const credit = document.createElement('small'); credit.textContent = 'А. С. Пушкин'; title.append(credit);
+              }
               copy.append(title, detail);
               slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
-              slide.classList.toggle('fam-campaign-copy-right', desiredMode !== 'soviet' && name !== 'banner-original-2');
+              const copyRight = desiredMode !== 'soviet' && name !== 'banner-original-2' && name !== 'banner-clean-2' && !(desiredMode === 'evening' && name === 'banner-original-1');
+              slide.classList.toggle('fam-campaign-copy-right', copyRight);
+              slide.classList.toggle('fam-campaign-light-art', desiredMode === 'evening' && name !== 'banner-original-2');
               slide.classList.add('has-fam-campaign');
             };
             preload.onerror = () => {
