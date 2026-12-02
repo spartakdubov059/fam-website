@@ -58,7 +58,25 @@ begin
     return false;
   end if;
   if v_task.status not in ('in_progress','completed') then
-    return false;
+    -- A failed PR CI run is terminal for Qwen, but not for the Integrator's
+    -- lifecycle. Permit only verified PR follow-up for this exact blocked
+    -- task; the cleared claim/lease keeps it out of the coder queue.
+    if v_task.status <> 'blocked'
+      or v_task.result_summary is distinct from 'PR создан, но его независимый CI не прошёл; исправление не считается внедрённым.'
+      or not exists (
+        select 1 from private.fam_agent_task_events
+        where task_id = p_task_id and event_type = 'blocked'
+          and metadata->>'stage' = 'pr_ci_failed'
+          and metadata->>'pr_number' = p_pr_number::text
+      )
+      or not exists (
+        select 1 from private.fam_agent_task_events
+        where task_id = p_task_id and event_type = 'progress'
+          and metadata->>'stage' = 'pr_created'
+          and metadata->>'pr_number' = p_pr_number::text
+      ) then
+      return false;
+    end if;
   end if;
 
   v_pr_number := coalesce(
