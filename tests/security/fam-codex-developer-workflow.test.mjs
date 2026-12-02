@@ -168,6 +168,10 @@ test("workflow does not run database migrations or modify production Supabase", 
 test("Qwen benchmark mode remains opt-in and cannot bypass production approvals", () => {
   assert.match(runner, /FAM_NARROW_TIMEAGO_BENCHMARK === "1"/);
   assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : patchSchema/);
+  assert.match(runner, /const sourceByPath = \{ "index\.html": readFileSync\("index\.html", "utf8"\) \}/);
+  assert.match(runner, /const evidence = verifyModelEvidence\(response\.evidence, sourceByPath\)/);
+  assert.match(runner, /required: \["unified_diff", "root_cause", "evidence"\]/);
+  assert.match(runner, /Model proposed a patch without verifiable source evidence; patch withheld/);
   assert.match(runner, /requires_approval: true/);
   assert.match(workflow, /timeout-minutes: 180/);
   assert.match(workflow, /gh pr create --draft/);
@@ -188,6 +192,7 @@ test("PR126 general planner runtime test cannot write or alter production", () =
   assert.match(integrationTrialWorkflow, /permissions:\n\s+contents: read/);
   assert.match(integrationTrialWorkflow, /FAM_NARROW_TIMEAGO_BENCHMARK: "0"/);
   assert.match(integrationTrialWorkflow, /uses: actions\/cache\/restore@[0-9a-f]{40} # actions\/cache restore v4/);
+  assert.match(integrationTrialWorkflow, /node --test tests\/security\/local-model-evidence\.test\.mjs/);
   assert.doesNotMatch(integrationTrialWorkflow, /uses: actions\/cache@[0-9a-f]{40}/);
   assert.match(integrationTrialWorkflow, /key: fam-qwen38-27b-iq2xs-v1/);
   assert.match(integrationTrialWorkflow, /if \[\[ "\$CACHED_SHA" == "\$MODEL_SHA256" \]\]/);
