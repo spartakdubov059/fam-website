@@ -209,7 +209,7 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
 test("PR lifecycle metadata is narrowly validated and sent to the fixed RPC", () => {
   assert.match(edgeSource, /p_pr_url: body\.pr_url \?\? null/);
   assert.match(edgeSource, /p_commit_sha: body\.commit_sha \?\? null/);
-  assert.match(edgeSource, /new RegExp\("\^https:\/\/github/);
+  assert.match(edgeSource, /spartakdubov059\/fam-website\/pull/);
   assert.match(edgeSource, /\^\[0-9a-f\]\{40\}\$/);
   assert.match(workflow, /FAM_PR_URL="\$PR_URL"/);
   assert.match(workflow, /--json headRefOid --jq \.headRefOid/);
