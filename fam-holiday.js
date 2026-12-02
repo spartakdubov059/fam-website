@@ -393,12 +393,13 @@
     const old = bankMode === mode ? accumulation : (snowLevels[mode] || new Float32Array(0));
     accumulation = new Float32Array(points);
     for (let i = 0; i < points; i++) {
-      accumulation[i] = old[i] || 2.4;
+      const visibleBase = Math.min(height * (bankLayouts[mode]?.[i]?.h || .05) * .22, 10);
+      accumulation[i] = Math.max(old[i] || 0, visibleBase);
     }
     bankMode = mode;
     snowLevels[mode] = accumulation;
     const weakDevice = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
-    flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake(true));
+    flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake());
     paintBank();
   }
 
@@ -464,7 +465,7 @@
           const baseY = height * zone.y, level = accumulation[index] || 0;
           const surfaceY = baseY - Math.min(height * zone.h, level * bankMultiplier);
           if (Math.abs(flake.x - center) <= half && flake.y >= surfaceY - 1 && flake.y <= baseY + 2) {
-            const deposit = (.12 + flake.depth * .22) * snowMultiplier * bankMultiplier;
+            const deposit = (.2 + flake.depth * .34) * snowMultiplier * bankMultiplier;
             accumulation[index] = Math.min(height * zone.h, level + deposit);
             flake.y = random(-height * .18, -8); flake.x = random(0, width); landed = true; break;
           }
@@ -692,6 +693,7 @@
   if (demoMode) window.FAMHolidayDebug = Object.freeze({
     setSnowRate: (value) => { bankMultiplier = Math.max(1, Math.min(5, Number(value) || 1)); paintBank(); },
     getSnowLevels: () => Array.from(accumulation),
+    getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, bankMode, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})), levels: Array.from(accumulation) }),
     trigger: (name) => setWorldEvent(name, 0),
     reset: () => { accumulation.fill(2.4); bankMultiplier = 1; snowMultiplier = 1; targetWind = 0; paintBank(); setWorldEvent(null, 0); }
   });

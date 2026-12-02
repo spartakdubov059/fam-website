@@ -54,6 +54,7 @@ const base = process.env.FAM_PREVIEW_URL || 'http://127.0.0.1:3000';
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(`${base}/?fam-preview=sandbox&fam-holiday=fairytale`, {waitUntil:'networkidle'});
   assert.equal(await page.evaluate(() => typeof window.FAMAmbientWorld), 'undefined', 'test API exposed without explicit test flag');
+  assert.equal(await page.evaluate(() => typeof window.FAMHolidayDebug), 'undefined', 'snow debug API exposed without explicit demo flag');
   assert.deepEqual(production, []);
   assert.deepEqual(errors, []);
   await browser.close();
