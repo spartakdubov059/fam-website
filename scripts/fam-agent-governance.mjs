@@ -9,7 +9,19 @@ const MAX_PRS = 25;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_JOB = "Локальная модель готовит исправление";
 
-export function summarizeQwenRuns(runs = []) {
+export function summarizeQwenRuns(runs = [], pulls = [], repository = process.env.GITHUB_REPOSITORY || "") {
+  const qwenPulls = new Map();
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) && Array.isArray(pulls)) {
+    for (const pr of pulls) {
+      const match = typeof pr?.head?.ref === "string" && /^codex\/fam-run-([1-9][0-9]*)$/.exec(pr.head.ref);
+      const number = Number(pr?.number);
+      if (!match || !Number.isSafeInteger(number) || number < 1 ||
+          Number(match[1]) <= 0 || !Number.isSafeInteger(Number(match[1])) ||
+          pr.html_url !== "https://github.com/" + repository + "/pull/" + number ||
+          typeof pr.head.sha !== "string" || !/^[0-9a-f]{40}$/.test(pr.head.sha)) continue;
+      qwenPulls.set(Number(match[1]), Object.freeze({ number, url: pr.html_url, commit_sha: pr.head.sha }));
+    }
+  }
   const rows = [];
   for (const run of runs) {
     const job = (run.jobs || []).find((item) => item.name === CODER_JOB);
@@ -28,7 +40,8 @@ export function summarizeQwenRuns(runs = []) {
       generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
       qa_passed: verifyJob?.conclusion === "success",
       qa_failed: verifyJob?.conclusion === "failure",
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
+      pr_created: qwenPulls.has(Number(run.id)),
+      pr: qwenPulls.get(Number(run.id)) || null,
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -47,6 +60,7 @@ export function summarizeQwenRuns(runs = []) {
     qa_passed: count((row) => row.qa_passed),
     qa_failed: count((row) => row.qa_failed),
     pr_created: count((row) => row.pr_created),
+    open_prs: Object.freeze(rows.filter((row) => row.pr).map((row) => row.pr).slice(0, 20)),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
   });
@@ -246,6 +260,9 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    for (const pr of qwenMetrics.open_prs || []) {
+      lines.push("- PR Qwen #" + pr.number + ": " + pr.url + " (commit " + pr.commit_sha + ").");
+    }
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", "## RECRUITER — предложения по найму");
@@ -426,7 +443,7 @@ export async function main() {
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, queueHealth, queueLink, agentMetrics,
-    qwenMetrics: summarizeQwenRuns(runDetails), count: selected.length,
+    qwenMetrics: summarizeQwenRuns(runDetails, pulls, process.env.GITHUB_REPOSITORY), count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
