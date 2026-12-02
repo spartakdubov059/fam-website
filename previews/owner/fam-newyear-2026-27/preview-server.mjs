@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const files = new Map([
@@ -23,7 +24,18 @@ export function createPreviewServer() {
     const entry = files.get(pathname);
     if (!entry) { res.writeHead(404, { 'Cache-Control': 'no-store' }).end('Not found'); return; }
     try {
-      const body = await readFile(path.join(root, entry[0]));
+      let body = await readFile(path.join(root, entry[0]));
+      if (entry[0] === 'index.html') {
+        const revisionHash = createHash('sha256');
+        for (const filename of ['index.html', 'preview-controller.mjs', 'preview-state.mjs']) {
+          const contents = await readFile(path.join(root, filename));
+          revisionHash.update(filename);
+          revisionHash.update('\0');
+          revisionHash.update(contents);
+          revisionHash.update('\0');
+        }
+        body = Buffer.from(body.toString('utf8').replace('__PREVIEW_REVISION__', `sha256:${revisionHash.digest('hex')}`));
+      }
       res.writeHead(200, {
         'Content-Type': entry[1],
         'Content-Length': body.length,
