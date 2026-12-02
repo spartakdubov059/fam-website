@@ -1,10 +1,15 @@
 -- QA failure can happen before or after the qa_passed RPC response is recorded.
 -- In both cases the owning task must move to blocked instead of waiting for lease expiry.
+-- Replace the previous four-argument RPC with one that can atomically retain PR evidence.
+drop function if exists public.advance_fam_agent_coder_task(uuid, text, text, integer);
+
 create or replace function public.advance_fam_agent_coder_task(
   p_task_id uuid,
   p_worker_id text,
   p_stage text,
-  p_pr_number integer default null
+  p_pr_number integer default null,
+  p_pr_url text default null,
+  p_commit_sha text default null
 )
 returns boolean
 language plpgsql
@@ -58,6 +63,17 @@ begin
       (p_pr_number is null or p_pr_number < 1 or p_pr_number > 99999999) then
     raise exception 'invalid pull request number';
   end if;
+  if (p_pr_url is null) <> (p_commit_sha is null) then
+    raise exception 'pull request URL and commit SHA must be supplied together';
+  end if;
+  if p_pr_url is not null and (
+      p_stage <> 'pr_created'
+      or p_pr_url !~ '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]{0,7}$'
+      or pg_catalog.regexp_replace(p_pr_url, '^.*/', '') <> p_pr_number::text
+      or p_commit_sha !~ '^[0-9a-f]{40}$'
+  ) then
+    raise exception 'invalid pull request evidence';
+  end if;
 
   update private.fam_agent_tasks as t
   set status = v_status,
@@ -84,7 +100,9 @@ begin
   insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
   values (v_updated,v_event,p_worker_id,v_summary,
     case when p_pr_number is null then pg_catalog.jsonb_build_object('stage',p_stage)
-      else pg_catalog.jsonb_build_object('stage',p_stage,'pr_number',p_pr_number) end);
+      else pg_catalog.jsonb_build_object('stage',p_stage,'pr_number',p_pr_number) end
+    || case when p_pr_url is null then '{}'::jsonb
+      else pg_catalog.jsonb_build_object('pr_url',p_pr_url,'commit_sha',p_commit_sha) end);
   if v_status in ('completed','failed','blocked') or p_stage = 'pr_created' then
     update private.fam_agent_tasks set claimed_by = null, claimed_at = null
     where id = v_updated;
@@ -93,5 +111,5 @@ begin
 end;
 $function$;
 
-revoke all on function public.advance_fam_agent_coder_task(uuid,text,text,integer) from public, anon, authenticated;
-grant execute on function public.advance_fam_agent_coder_task(uuid,text,text,integer) to service_role;
+revoke all on function public.advance_fam_agent_coder_task(uuid,text,text,integer,text,text) from public, anon, authenticated;
+grant execute on function public.advance_fam_agent_coder_task(uuid,text,text,integer,text,text) to service_role;
