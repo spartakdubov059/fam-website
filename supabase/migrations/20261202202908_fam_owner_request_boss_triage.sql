@@ -168,12 +168,11 @@ begin
       'Босс начал ограниченный разбор поручения.'
     from claimed as c
     on conflict on constraint fam_owner_triage_event_dedupe do nothing
-    returning ev.request_id
+    returning ev.id
   )
   select c.request_id, c.lease_token, r.scope, r.request_text, c.attempt_count
   from claimed as c
-  join event_rows as e using (request_id)
-  join private.fam_owner_requests as r using (request_id);
+  join private.fam_owner_requests as r on r.id = c.request_id;
 end;
 $function$;
 
