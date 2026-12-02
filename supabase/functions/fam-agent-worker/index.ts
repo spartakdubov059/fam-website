@@ -1,4 +1,5 @@
 import { analyzeCronRunHealth } from "./cron-health.mjs";
+import { processOwnerTriage } from "./owner-triage.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -72,6 +73,10 @@ async function rpc(name: string, body: Record<string, unknown>): Promise<any> {
   return data;
 }
 
+async function runOwnerRequestTriage(): Promise<{ claimed: number; plans: number; clarification: number; unsaved: number }> {
+  return await processOwnerTriage(rpc, WORKER_ID);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
   if (req.headers.get("origin")) return json({ ok: false, error: "origin_not_allowed" }, 403);
@@ -104,6 +109,14 @@ Deno.serve(async (req: Request) => {
 
     let completed = 0;
     let blocked = 0;
+    let ownerTriage: { claimed: number; plans: number; clarification: number; unsaved: number };
+    try {
+      ownerTriage = await runOwnerRequestTriage();
+    } catch {
+      // Owner triage is isolated: an inbox failure must not stop unrelated bounded health jobs.
+      ownerTriage = { claimed: 0, plans: 0, clarification: 0, unsaved: 1 };
+      console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
+    }
     for (const task of tasks) {
       const queueHealthTask = task?.agent_key === "quality" &&
         task?.task_type === "queue_health_check" &&
@@ -257,7 +270,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return json({ ok: true, claimed: tasks.length, completed, blocked });
+    return json({ ok: true, claimed: tasks.length, completed, blocked, owner_triage: ownerTriage });
   } catch {
     return json({ ok: false, error: "worker_execution_failed" }, 500);
   }

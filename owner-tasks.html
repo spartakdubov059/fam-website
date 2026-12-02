@@ -42,6 +42,11 @@
       <button id="submitRequest" type="submit" disabled>Передать Боссу на разбор</button>
       <div id="status" class="status" role="status" aria-live="polite"></div>
     </form>
+    <section aria-labelledby="triageTitle">
+      <h2 id="triageTitle">Статус разбора</h2>
+      <button id="refreshTriage" type="button" disabled>Проверить последний запрос</button>
+      <div id="triageStatus" class="status" role="status" aria-live="polite"></div>
+    </section>
     <p><a href="./">Вернуться на FAM</a></p>
   </main>
   <script>
@@ -52,11 +57,14 @@
       const form = document.getElementById("ownerTaskForm");
       const button = document.getElementById("submitRequest");
       const status = document.getElementById("status");
+      const refreshTriage = document.getElementById("refreshTriage");
+      const triageStatus = document.getElementById("triageStatus");
       if (!window.supabase?.createClient) {
         state.textContent = "Не удалось загрузить безопасный модуль входа. Обновите страницу позже.";
         return;
       }
       const client = window.supabase.createClient(URL, KEY);
+      let latestRequestId = "";
       client.auth.getSession().then(({ data, error }) => {
         const session = data?.session;
         if (error || !session?.access_token) {
@@ -65,6 +73,7 @@
         }
         state.textContent = "Учётная запись подтверждена. Доступ к штабу проверит сервер.";
         button.disabled = false;
+        refreshTriage.disabled = false;
       }).catch(() => {
         state.textContent = "Не удалось проверить вход. Запрос не отправлен.";
       });
@@ -103,6 +112,8 @@
             if (!result.ok || body.ok !== true) throw new Error("request_not_saved");
             status.textContent = (body.duplicate ? "Эта отправка уже была принята. " : "Поручение принято. ") +
               "Статус: ожидает разбора Боссом. Номер: " + body.request_id + ". Исполнение ещё не началось.";
+            latestRequestId = body.request_id;
+            triageStatus.textContent = "Нажмите «Проверить последний запрос», чтобы узнать результат разбора.";
             form.reset();
             pendingFingerprint = "";
             pendingKey = "";
@@ -116,6 +127,49 @@
           } finally {
             button.disabled = false;
           }
+        }
+      });
+      refreshTriage.addEventListener("click", async () => {
+        if (!latestRequestId) {
+          triageStatus.textContent = "В этой вкладке пока нет принятого запроса для проверки.";
+          return;
+        }
+        refreshTriage.disabled = true;
+        try {
+          const { data: sessionData } = await client.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (!token) throw new Error("session_expired");
+          const { data, error } = await client.rpc("get_fam_owner_request_triage", { p_request_id: latestRequestId });
+          if (error || !Array.isArray(data) || data.length !== 1) throw new Error("status_unavailable");
+          const row = data[0];
+          const labels = {
+            queued: "Ожидает Босса",
+            claimed: "Босс разбирает запрос",
+            plan_ready: "План подготовлен; исполнители ещё не запущены",
+            needs_clarification: "Нужно уточнение владельца",
+            failed: "Разбор остановлен после ограниченных попыток",
+          };
+          const roleLabels = {
+            orchestrator: "Босс", technical: "Разработчик", database: "Специалист по данным",
+            moderation: "Надзиратель", safety: "Проверяющий", quality: "Испытатель",
+            growth: "Советник по развитию", legal: "Юрист", integrator: "Связной",
+            recruiter: "Советник", clarification: "Уточнение",
+          };
+          const plan = row.plan && typeof row.plan === "object" ? row.plan : {};
+          const lead = roleLabels[plan.lead_role] || "не назначен";
+          const support = Array.isArray(plan.support_roles)
+            ? plan.support_roles.map((role) => roleLabels[role]).filter(Boolean).join(", ")
+            : "";
+          triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") +
+            (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification"
+              ? ". Ответственный: " + lead + (support ? ". Помощь: " + support : "") + "." : "") +
+            " Исполнение, создание PR и публикация этим разбором не выполняются.";
+        } catch (error) {
+          triageStatus.textContent = error?.message === "session_expired"
+            ? "Сессия истекла. Войдите снова и повторите проверку."
+            : "Не удалось получить статус. Повторите проверку позже.";
+        } finally {
+          refreshTriage.disabled = false;
         }
       });
     })();

@@ -146,6 +146,8 @@ test("owner page explains the pending boundary and never writes an automatic-com
   assert.match(page, /данные учеников/i);
   assert.match(page, /owner_not_provisioned/);
   assert.match(page, /fam-owner-task-intake/);
+  assert.match(page, /get_fam_owner_request_triage/);
+  assert.match(page, /triageStatus\.textContent/);
   assert.doesNotMatch(page, /service_role|FAM_AGENT_BRIDGE_TOKEN|completed.*завершен/i);
   const disable = await readFile(new URL("../../docs/sql/fam-owner-request-inbox-disable.sql", import.meta.url), "utf8");
   assert.match(disable, /revoke all on function public\.submit_fam_owner_request/i);
