@@ -10,7 +10,8 @@ const files = () => [...ledger.applied.map(x=>({filename:x.version+"_"+x.name+".
 test("exact ledger and pinned candidates produce a plan, not a release or replay",()=>{
   const result=validateForwardMigrationPlan(plan,ledger,ledger.applied,files());
   assert.equal(result.applied,92);
-  assert.equal(result.pending.length,8);
+  assert.equal(result.pending.length,9);
+  assert.ok(result.pending.includes('20261202010000_fam_staff_queue_capacity.sql'));
   assert.equal(result.excluded,1);
   assert.equal(result.forwardReplay,"not_run");
   assert.equal(result.releaseAuthorized,false);
