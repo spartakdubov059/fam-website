@@ -32,5 +32,6 @@ create table private.fam_agent_task_events (
 
 alter table private.fam_agent_tasks enable row level security;
 alter table private.fam_agent_task_events enable row level security;
+grant usage on schema private to service_role;
 grant select, insert, update, delete on private.fam_agent_tasks, private.fam_agent_task_events to service_role;
 grant usage, select on sequence private.fam_agent_task_events_id_seq to service_role;
