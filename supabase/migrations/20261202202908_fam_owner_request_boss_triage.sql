@@ -54,7 +54,7 @@ create table private.fam_owner_request_triage_events (
     'Разбор остановлен после исчерпания попыток.'
   )),
   created_at timestamptz not null default pg_catalog.clock_timestamp(),
-  unique (request_id, event_type, attempt_number)
+  constraint fam_owner_triage_event_dedupe unique (request_id, event_type, attempt_number)
 );
 
 alter table private.fam_owner_request_triage enable row level security;
@@ -84,7 +84,7 @@ begin
   on conflict (request_id) do nothing;
   insert into private.fam_owner_request_triage_events(request_id, event_type, actor, attempt_number, summary)
   values (new.id, 'queued', 'owner', 0, 'Поручение поставлено в очередь Босса.')
-  on conflict (request_id, event_type, attempt_number) do nothing;
+  on conflict on constraint fam_owner_triage_event_dedupe do nothing;
   return new;
 end;
 $function$;
@@ -104,7 +104,7 @@ on conflict (request_id) do nothing;
 insert into private.fam_owner_request_triage_events(request_id, event_type, actor, attempt_number, summary)
 select t.request_id, 'queued', 'owner', 0, 'Поручение поставлено в очередь Босса.'
 from private.fam_owner_request_triage as t
-on conflict (request_id, event_type, attempt_number) do nothing;
+on conflict on constraint fam_owner_triage_event_dedupe do nothing;
 
 create or replace function public.claim_fam_owner_request_triage(
   p_worker_id text,
@@ -140,7 +140,7 @@ begin
            then 'Разбор остановлен после исчерпания попыток.'
            else 'Аренда разбора истекла; запланирован ограниченный повтор.' end
   from expired as e
-  on conflict (request_id, event_type, attempt_number) do nothing;
+  on conflict on constraint fam_owner_triage_event_dedupe do nothing;
 
   return query
   with candidates as (
@@ -167,7 +167,7 @@ begin
     select c.request_id, 'claimed', p_worker_id, c.attempt_count,
       'Босс начал ограниченный разбор поручения.'
     from claimed as c
-    on conflict (request_id, event_type, attempt_number) do nothing
+    on conflict on constraint fam_owner_triage_event_dedupe do nothing
     returning request_id
   )
   select c.request_id, c.lease_token, r.scope, r.request_text, c.attempt_count
@@ -259,7 +259,7 @@ begin
     else 'Нужно уточнение: безопасный маршрут не подтверждён.' end;
   insert into private.fam_owner_request_triage_events(request_id,event_type,actor,attempt_number,summary)
   values (v_updated_id,v_event_type,p_worker_id,v_attempt_count,v_summary)
-  on conflict (request_id,event_type,attempt_number) do nothing;
+  on conflict on constraint fam_owner_triage_event_dedupe do nothing;
   return true;
 end;
 $function$;

@@ -73,9 +73,9 @@ update private.fam_owner_request_triage
 set lease_expires_at = pg_catalog.clock_timestamp() - interval '1 second'
 where request_id = :'retry_request_id'::uuid;
 set role service_role;
-select request_id as second_retry_claim, lease_token as second_retry_token, attempt_count as second_attempt
+select request_id as second_retry_claim, lease_token as second_retry_token, (attempt_count = 2) as second_attempt_is_two
 from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
-\if :second_attempt = 2
+\if :second_attempt_is_two
 \else
   \echo 'expired lease was not reclaimed as attempt two'
   \quit 1
