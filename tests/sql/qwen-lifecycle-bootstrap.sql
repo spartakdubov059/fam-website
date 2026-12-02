@@ -10,7 +10,7 @@ create table private.fam_agent_tasks (
   task_type text not null,
   approval_required boolean not null,
   source text not null,
-  status text not null,
+  status text not null check (status in ('queued','claimed','in_progress','blocked','completed','failed','cancelled')),
   result_summary text,
   pr_url text,
   commit_sha text,
