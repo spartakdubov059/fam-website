@@ -12,6 +12,8 @@ create table private.fam_agent_tasks (
   source text not null,
   status text not null,
   result_summary text,
+  pr_url text,
+  commit_sha text,
   claimed_by text,
   claimed_at timestamptz,
   lease_expires_at timestamptz,
