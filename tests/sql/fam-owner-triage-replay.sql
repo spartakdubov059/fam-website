@@ -216,3 +216,110 @@ from private.fam_owner_request_triage_events where request_id = :'retry_request_
 \endif
 
 \echo 'Owner intake, private status, plan persistence, lease recovery and retry cap passed.'
+
+
+-- Owner chat controls: real DB, same queue. No raw text in the history shape.
+insert into auth.users(id) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') on conflict do nothing;
+insert into private.fam_owner_authorizations(user_id,enabled) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true);
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+select request_id as chat_request_id from public.submit_fam_owner_request(
+ '55555555-5555-4555-8555-555555555555','FAM_CURRENT','Провести аудит доступности интерфейса') \gset
+select count(*)=1 as chat_history_visible from public.list_fam_owner_chat_requests(20) where request_id=:'chat_request_id'::uuid \gset
+\if :chat_history_visible
+\else
+ \quit 1
+\endif
+select count(*)=1 as priority_changed from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'66666666-6666-4666-8666-666666666666',0,'priority_high')
+ where priority='high' and control_version=1 and not duplicate \gset
+\if :priority_changed
+\else
+ \quit 1
+\endif
+select count(*)=1 as replay_control from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'66666666-6666-4666-8666-666666666666',0,'priority_high')
+ where priority='high' and control_version=1 and duplicate \gset
+\if :replay_control
+\else
+ \quit 1
+\endif
+select count(*)=0 as stale_blocked from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'77777777-7777-4777-8777-777777777777',0,'pause') \gset
+\if :stale_blocked
+\else
+ \quit 1
+\endif
+select count(*)=1 as pause_applied from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'77777777-7777-4777-8777-777777777777',1,'pause')
+ where triage_status='paused' and control_version=2 \gset
+\if :pause_applied
+\else
+ \quit 1
+\endif
+select count(*)=1 as paused_status from public.get_fam_owner_request_triage(:'chat_request_id'::uuid) where triage_status='paused' \gset
+\if :paused_status
+\else
+ \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role','service_role',false);
+set role service_role;
+select count(*)=0 as paused_not_claimed from public.claim_fam_owner_request_triage('fam-agent-worker-v1',3,120) \gset
+\if :paused_not_claimed
+\else
+ \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+select count(*)=0 as other_owner_history from public.list_fam_owner_chat_requests(20) \gset
+\if :other_owner_history
+\else
+ \quit 1
+\endif
+select count(*)=0 as other_owner_control from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'88888888-8888-4888-8888-888888888888',2,'resume') \gset
+\if :other_owner_control
+\else
+ \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+set role authenticated;
+select count(*)=1 as resumed from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'88888888-8888-4888-8888-888888888888',2,'resume')
+ where triage_status='queued' and control_version=3 \gset
+\if :resumed
+\else
+ \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role','service_role',false);
+set role service_role;
+select count(*)=1 as resumed_claimed from public.claim_fam_owner_request_triage('fam-agent-worker-v1',3,120) where request_id=:'chat_request_id'::uuid \gset
+\if :resumed_claimed
+\else
+ \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+select count(*)=0 as active_not_paused from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'99999999-9999-4999-8999-999999999999',3,'pause') \gset
+\if :active_not_paused
+\else
+ \quit 1
+\endif
+reset role;
+select count(*)=3 as control_journal_retained from private.fam_owner_request_control_events where request_id=:'chat_request_id'::uuid \gset
+\if :control_journal_retained
+\else
+ \quit 1
+\endif
+update private.fam_owner_authorizations set enabled=false where user_id='11111111-1111-4111-8111-111111111111';
+set role authenticated;
+do $$ begin
+  begin
+    perform count(*) from public.list_fam_owner_chat_requests(20);
+    raise exception 'revoked owner unexpectedly accessed history';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+\echo 'Chat history, owner isolation, pause/resume, priority, version and durable idempotency checks passed.'

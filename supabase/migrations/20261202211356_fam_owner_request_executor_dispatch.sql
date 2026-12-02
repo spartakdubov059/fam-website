@@ -216,6 +216,11 @@ begin
 end;
 $function$;
 
+alter table private.fam_owner_request_triage
+  add column owner_priority text not null default 'normal' check (owner_priority in ('low','normal','high')),
+  add column paused boolean not null default false check (not paused or status='queued'),
+  add column control_version integer not null default 0 check (control_version between 0 and 1000);
+
 drop function public.get_fam_owner_request_triage(uuid);
 create function public.get_fam_owner_request_triage(p_request_id uuid)
 returns table(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, updated_at timestamptz)
@@ -233,7 +238,7 @@ begin
     raise exception 'owner task intake is not authorized' using errcode = '42501';
   end if;
   return query
-  select t.request_id,t.status,t.plan,t.agent_task_id,a.status,
+  select t.request_id,case when t.paused then 'paused' else t.status end,t.plan,t.agent_task_id,a.status,
     case a.result_summary
       when 'Локальная модель не предложила подтверждённое исправление.' then 'no_patch'
       when 'Локальная модель завершила анализ; изменения ожидают независимой проверки.' then 'patch_proposed'
@@ -360,4 +365,168 @@ end;
 $function$;
 
 grant execute on function public.claim_fam_agent_coder_tasks(text,integer,integer) to service_role;
+
+-- Chat control is limited to not-yet-claimed triage. No active lease is interrupted.
+-- Owner-scoped, bounded history never returns request text, Auth IDs or raw results.
+create table private.fam_owner_request_control_events (
+  request_id uuid not null references private.fam_owner_requests(id) on delete restrict,
+  operation_id uuid not null,
+  control_version integer not null check (control_version between 1 and 1000),
+  operation text not null check (operation in ('pause','resume','priority_low','priority_normal','priority_high')),
+  created_at timestamptz not null default pg_catalog.clock_timestamp(),
+  primary key (request_id,operation_id),
+  unique (request_id,control_version)
+);
+alter table private.fam_owner_request_control_events enable row level security;
+alter table private.fam_owner_request_control_events force row level security;
+revoke all on table private.fam_owner_request_control_events from public,anon,authenticated,service_role;
+
+create or replace function public.claim_fam_owner_request_triage(
+  p_worker_id text,
+  p_limit integer default 3,
+  p_lease_seconds integer default 120
+)
+returns table(request_id uuid, lease_token uuid, scope text, request_text text, attempt_count integer)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  if pg_catalog.current_setting('request.jwt.claim.role', true) is distinct from 'service_role'
+     or p_worker_id is distinct from 'fam-agent-worker-v1' then
+    raise exception 'protected Boss triage worker required' using errcode = '42501';
+  end if;
+
+  with expired as (
+    update private.fam_owner_request_triage as t
+    set status = case when t.attempt_count >= t.max_attempts then 'failed' else 'queued' end,
+        result_code = case when t.attempt_count >= t.max_attempts then 'attempts_exhausted' else 'lease_expired' end,
+        claimed_by = null, lease_token = null, claimed_at = null, lease_expires_at = null,
+        finished_at = case when t.attempt_count >= t.max_attempts then pg_catalog.clock_timestamp() else null end,
+        updated_at = pg_catalog.clock_timestamp()
+    where t.status = 'claimed' and t.lease_expires_at <= pg_catalog.clock_timestamp()
+    returning t.request_id, t.status, t.attempt_count
+  )
+  insert into private.fam_owner_request_triage_events(request_id, event_type, actor, attempt_number, summary)
+  select e.request_id,
+         case when e.status = 'failed' then 'failed' else 'retry_scheduled' end,
+         p_worker_id, e.attempt_count,
+         case when e.status = 'failed'
+           then 'Разбор остановлен после исчерпания попыток.'
+           else 'Аренда разбора истекла; запланирован ограниченный повтор.' end
+  from expired as e
+  on conflict on constraint fam_owner_triage_event_dedupe do nothing;
+
+  return query
+  with candidates as (
+    select t.request_id
+    from private.fam_owner_request_triage as t
+    where t.status = 'queued' and not t.paused and t.attempt_count < t.max_attempts
+    order by case t.owner_priority when 'high' then 0 when 'normal' then 1 else 2 end, t.created_at, t.request_id
+    for update skip locked
+    limit least(greatest(coalesce(p_limit, 1), 1), 3)
+  ), claimed as (
+    update private.fam_owner_request_triage as t
+    set status = 'claimed', claimed_by = p_worker_id, lease_token = pg_catalog.gen_random_uuid(),
+        claimed_at = pg_catalog.clock_timestamp(),
+        lease_expires_at = pg_catalog.clock_timestamp() + make_interval(
+          secs => least(greatest(coalesce(p_lease_seconds, 120), 30), 300)
+        ),
+        attempt_count = t.attempt_count + 1,
+        result_code = '', finished_at = null, updated_at = pg_catalog.clock_timestamp()
+    from candidates as c
+    where t.request_id = c.request_id
+    returning t.request_id, t.lease_token, t.attempt_count
+  ), event_rows as (
+    insert into private.fam_owner_request_triage_events as ev(request_id, event_type, actor, attempt_number, summary)
+    select c.request_id, 'claimed', p_worker_id, c.attempt_count,
+      'Босс начал ограниченный разбор поручения.'
+    from claimed as c
+    on conflict on constraint fam_owner_triage_event_dedupe do nothing
+    returning ev.id
+  )
+  select c.request_id, c.lease_token, r.scope, r.request_text, c.attempt_count
+  from claimed as c
+  join private.fam_owner_requests as r on r.id = c.request_id;
+end;
+$function$;
+
+create function public.list_fam_owner_chat_requests(p_limit integer default 10)
+returns table(request_id uuid, scope text, triage_status text, task_id uuid, task_status text, priority text, control_version integer)
+language plpgsql security definer set search_path = ''
+as $function$
+declare
+  v_owner uuid := auth.uid();
+begin
+  if v_owner is null or not exists (
+    select 1 from private.fam_owner_authorizations a where a.user_id=v_owner and a.enabled
+  ) then raise exception 'owner not authorized' using errcode='42501'; end if;
+  if p_limit is null or p_limit not between 1 and 20 then
+    raise exception 'invalid history limit' using errcode='22023';
+  end if;
+  return query
+    select r.id,r.scope,case when t.paused then 'paused' else coalesce(t.status,'triage_pending') end,
+      t.agent_task_id,a.status,coalesce(t.owner_priority,'normal'),coalesce(t.control_version,0)
+    from private.fam_owner_requests r
+    left join private.fam_owner_request_triage t on t.request_id=r.id
+    left join private.fam_agent_tasks a on a.id=t.agent_task_id
+    where r.owner_user_id=v_owner
+    order by r.created_at desc,r.id
+    limit p_limit;
+end;
+$function$;
+revoke all on function public.list_fam_owner_chat_requests(integer) from public,anon,authenticated;
+grant execute on function public.list_fam_owner_chat_requests(integer) to authenticated;
+
+create function public.control_fam_owner_chat_request(p_request_id uuid,p_operation_id uuid,p_expected_version integer,p_operation text)
+returns table(request_id uuid, triage_status text, priority text, control_version integer, duplicate boolean)
+language plpgsql security definer set search_path = ''
+as $function$
+declare
+  v_owner uuid := auth.uid();
+  v_row private.fam_owner_request_triage%rowtype;
+  v_previous text;
+begin
+  if v_owner is null or not exists (
+    select 1 from private.fam_owner_authorizations a where a.user_id=v_owner and a.enabled
+  ) then raise exception 'owner not authorized' using errcode='42501'; end if;
+  if p_request_id is null or p_operation_id is null or p_expected_version is null or p_expected_version not between 0 and 999
+     or p_operation is null or p_operation not in ('pause','resume','priority_low','priority_normal','priority_high') then
+    raise exception 'invalid owner control' using errcode='22023';
+  end if;
+  -- Same row lock as the Boss claim: a queued request is either changed or claimed, never both.
+  select t.* into v_row from private.fam_owner_request_triage t
+    join private.fam_owner_requests r on r.id=t.request_id
+    where t.request_id=p_request_id and r.owner_user_id=v_owner
+    for update of t;
+  if not found then return; end if;
+  select e.operation into v_previous from private.fam_owner_request_control_events e
+    where e.request_id=p_request_id and e.operation_id=p_operation_id;
+  if found then
+    if v_previous<>p_operation then raise exception 'operation key conflict' using errcode='22023'; end if;
+    return query select v_row.request_id,case when v_row.paused then 'paused' else v_row.status end,
+      v_row.owner_priority,v_row.control_version,true;
+    return;
+  end if;
+  if v_row.status<>'queued' or v_row.agent_task_id is not null or v_row.control_version<>p_expected_version then
+    return;
+  end if;
+  if (p_operation='pause' and v_row.paused) or (p_operation='resume' and not v_row.paused)
+      or (p_operation like 'priority_%' and v_row.owner_priority=pg_catalog.substr(p_operation,10)) then
+    return;
+  end if;
+  update private.fam_owner_request_triage t set
+    paused=case p_operation when 'pause' then true when 'resume' then false else t.paused end,
+    owner_priority=case when p_operation like 'priority_%' then pg_catalog.substr(p_operation,10) else t.owner_priority end,
+    control_version=t.control_version+1,updated_at=pg_catalog.clock_timestamp()
+    where t.request_id=p_request_id returning t.* into v_row;
+  insert into private.fam_owner_request_control_events(request_id,operation_id,control_version,operation)
+    values(p_request_id,p_operation_id,v_row.control_version,p_operation);
+  return query select v_row.request_id,case when v_row.paused then 'paused' else v_row.status end,
+    v_row.owner_priority,v_row.control_version,false;
+end;
+$function$;
+revoke all on function public.control_fam_owner_chat_request(uuid,uuid,integer,text) from public,anon,authenticated;
+grant execute on function public.control_fam_owner_chat_request(uuid,uuid,integer,text) to authenticated;
+
 commit;
