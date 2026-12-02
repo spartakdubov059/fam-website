@@ -46,6 +46,10 @@ test("QA failure accepts both pre-QA and already-recorded QA states", () => {
 });
 
 test("PR number, URL, and commit SHA are recorded together with the lifecycle event", () => {
+  assert.match(qaFailureMigration, /add column if not exists pr_url text/i);
+  assert.match(qaFailureMigration, /add column if not exists commit_sha text/i);
+  assert.match(qaFailureMigration, /pr_url = coalesce\(p_pr_url, t\.pr_url\)/);
+  assert.match(qaFailureMigration, /commit_sha = coalesce\(p_commit_sha, t\.commit_sha\)/);
   assert.match(qaFailureMigration, /drop function if exists public\.advance_fam_agent_coder_task\(uuid, text, text, integer\)/);
   assert.match(qaFailureMigration, /p_pr_url text default null/);
   assert.match(qaFailureMigration, /p_commit_sha text default null/);
