@@ -43,6 +43,8 @@ test("QA failure accepts both pre-QA and already-recorded QA states", () => {
   assert.match(qaFailureMigration, /v_status := 'blocked'/);
   assert.match(qaFailureMigration, /v_event := 'blocked'/);
   assert.match(qaFailureMigration, /when v_status in \('completed','failed','blocked'\) or p_stage = 'pr_created' then null/);
+  assert.match(qaFailureMigration, /check \(status in \('queued','claimed','in_progress','awaiting_approval'/);
+  assert.match(qaFailureMigration, /when 'pr_created' then[\s\S]*?v_status := 'awaiting_approval'/);
 });
 
 test("PR number, URL, and commit SHA are recorded together with the lifecycle event", () => {
