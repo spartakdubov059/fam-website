@@ -251,7 +251,7 @@ Deno.serve(async (req: Request) => {
        (body.stage !== "pr_created" && body.pr_number === undefined)) &&
       ((body.pr_url === undefined && body.commit_sha === undefined) ||
        (body.stage === "pr_created" && typeof body.pr_url === "string" &&
-        new RegExp("^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/" + body.pr_number + "$").test(body.pr_url) &&
+        new RegExp("^https://github\\.com/spartakdubov059/fam-website/pull/" + body.pr_number + "$").test(body.pr_url) &&
         typeof body.commit_sha === "string" && /^[0-9a-f]{40}$/.test(body.commit_sha)))
     ) {
       const advanced = await rpc("advance_fam_agent_coder_task", {
