@@ -68,7 +68,7 @@ begin
   end if;
   if p_pr_url is not null and (
       p_stage <> 'pr_created'
-      or p_pr_url !~ '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]{0,7}$'
+      or p_pr_url !~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$'
       or pg_catalog.regexp_replace(p_pr_url, '^.*/', '') <> p_pr_number::text
       or p_commit_sha !~ '^[0-9a-f]{40}$'
   ) then
