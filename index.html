@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-T3HDZV8T9WuE/bl96RWpqLSIsCrEAGdQYFLgsuaRhJk=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-omful/PqupAAg3gLzwxrFnag8YQMejwjmdIyreW3BgY=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <script>
     // Netlify is the primary FAM address. Probe it before leaving this fallback copy.
     // If the phone's network cannot reach Netlify, keep the GitHub Pages app open.
@@ -1769,6 +1769,7 @@ const FAM_DIAGNOSTIC_CODES = new Set([
 const FAM_DIAGNOSTIC_AREAS = new Set(["auth", "listings", "notifications", "database", "other"]);
 
 function reportFamSiteError(eventCode, pageArea) {
+  if (window.FAMPreviewSandbox === true) return;
   if (!FAM_DIAGNOSTIC_CODES.has(eventCode) || !FAM_DIAGNOSTIC_AREAS.has(pageArea)) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   fetch(FAM_SUPABASE_URL + "/rest/v1/rpc/report_fam_site_error", {
@@ -2356,6 +2357,12 @@ window.onunhandledrejection = function() {
 
   async function refreshNotificationFeed() {
     const requestId = ++notificationRefreshSeq;
+    if (window.FAMPreviewDemoData) {
+      notificationsCache = window.FAMPreviewDemoData.notifications.map(item => ({ ...item, text:item.body, time:Date.parse(item.created_at), isRead:!!item.is_read }));
+      updateBellBadge();
+      if (notifOpen) renderNotifPanel();
+      return;
+    }
     if (!user?.id) {
       notificationsCache = [];
       updateBellBadge();
@@ -2669,6 +2676,7 @@ window.onunhandledrejection = function() {
   }
 
   async function updateChatBadge() {
+    if (window.FAMPreviewDemoData) { setBadge(0); return; }
     if (!user?.id) {
       setBadge(0);
       return;
@@ -2695,6 +2703,12 @@ window.onunhandledrejection = function() {
   async function loadDialogsList() {
     if (!user) return;
     const dialogsList = $("dialogsList");
+    if (window.FAMPreviewDemoData) {
+      const message = window.FAMPreviewDemoData.messages[0];
+      const listing = listings.find(item => item.id === message?.listing_id);
+      dialogsList.innerHTML = message ? `<div class="idea-card chat-dialog-card" data-action="open-dialog" data-user-id="${esc(message.sender_id)}" data-listing-id="${esc(message.listing_id || "")}" style="cursor:pointer;margin-bottom:8px;"><div class="chat-dialog-heading"><b style="font-size:12px;">Переписка по объявлению «${esc(listing?.title || "Объявление")}"</b></div><div style="font-size:11px;color:var(--muted);margin-top:4px;">${esc(message.body)}</div><div style="font-size:10px;color:var(--muted);margin-top:4px;">${timeAgo(message.created_at)}</div></div>` : '<div class="empty-state"><div class="empty-icon">💬</div><p style="font-size:12px;margin:0;">Нет активных диалогов</p></div>';
+      return;
+    }
     dialogsList.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:12px;">Загрузка чатов...</p>';
     try {
       const [sentResult, receivedResult, unreadMessagesResult] = await Promise.all([
@@ -2883,6 +2897,18 @@ window.onunhandledrejection = function() {
   function hideAIThinking(containerId) { const c = $(containerId); if (c) c.innerHTML = ''; }
 
   async function loadAll() {
+    if (window.FAMPreviewDemoData && user) {
+      const demo = window.FAMPreviewDemoData;
+      listings = demo.listings.map(row => ({ ...row }));
+      regs = demo.registrations.map(row => ({ ...row }));
+      occupancy = demo.occupancy.map(row => ({ ...row }));
+      ideas = demo.ideas.map(row => ({ ...row }));
+      favorites = demo.favorites.map(row => ({ ...row }));
+      listingsLoadFailed = false;
+      if (!heroRendered) { renderHero(); heroRendered = true; }
+      renderListings(); renderFavorites(); updateBellBadge(); updateChatBadge(); refreshNotificationFeed();
+      return;
+    }
     try {
       const listingsQuery = user && user.id
         ? sb.from("listings").select("*").or("status.eq.active,user_id.eq." + user.id)
@@ -3258,6 +3284,12 @@ window.onunhandledrejection = function() {
     if (!user || !otherId || otherId === 'undefined' || curChat?.userId !== otherId || curChat?.listingId !== (listingId || null)) return;
     const requestSeq = ++chatLoadSeq;
     const c = $("chatMessages");
+    if (window.FAMPreviewDemoData) {
+      const rows = window.FAMPreviewDemoData.messages.filter(item => (item.sender_id === user.id || item.receiver_id === user.id) && item.listing_id === (listingId || null));
+      c.innerHTML = rows.length ? rows.map(m => `<div style="align-self:${m.sender_id === user.id ? 'flex-end' : 'flex-start'};background:${m.sender_id === user.id ? 'var(--gradient-violet)' : 'var(--bg)'};color:#fff;padding:10px 14px;border-radius:16px;max-width:80%;font-size:12px;word-break:break-word;">${esc(m.body)}</div>`).join("") : '<p style="color:var(--muted);text-align:center;font-size:12px;margin-top:20px;">История пуста. Напишите первое сообщение!</p>';
+      c.scrollTop = c.scrollHeight;
+      return;
+    }
     try {
       // Each direction is fetched independently; merge and retain the newest 100 overall.
       const [sentResult, receivedResult] = await Promise.all([
@@ -5547,13 +5579,17 @@ window.onunhandledrejection = function() {
     if (user) openModal('listingModal'); else openModal('authModal');
   };
 
-  sb.auth.getSession().then(res => {
-    user = res.data?.session?.user || null;
-    if(user) return sb.from("profiles")
-      .select("id,avatar_url,created_at,city,school_id,role,first_name,last_name,class_name,person_type,staff_position,staff_verification_status")
-      .eq("id", user.id).maybeSingle();
-    return null;
-  }).then(res => {
+  const previewDemo = window.FAMPreviewDemoData;
+  const initialProfile = previewDemo
+    ? Promise.resolve().then(() => { user = previewDemo.user; profile = previewDemo.profile; return { data: profile, error: null }; })
+    : sb.auth.getSession().then(res => {
+      user = res.data?.session?.user || null;
+      if(user) return sb.from("profiles")
+        .select("id,avatar_url,created_at,city,school_id,role,first_name,last_name,class_name,person_type,staff_position,staff_verification_status")
+        .eq("id", user.id).maybeSingle();
+      return null;
+    });
+  initialProfile.then(res => {
     if (res && res.data) profile = res.data;
     if (user && !profile) {
       console.warn("FAM: own profile could not be loaded; account data are not reset.");

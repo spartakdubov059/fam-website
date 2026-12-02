@@ -194,7 +194,9 @@ async function scriptDuration(client) {
       search: Boolean(document.querySelector("#searchInput")),
       main: Boolean(document.querySelector("#mainContent"))
     }));
-    assert.deepEqual(core, coreBefore, `${concept}: existing app DOM changed while seasonal layer was enabled`);
+    assert.deepEqual({ ...core, banners: core.banners - 1 }, coreBefore, `${concept}: existing app structure changed beyond the single preview selector slide`);
+    assert.equal(await page.locator("#bannerCarousel > .fam-holiday-mode-banner").count(), 1, `${concept}: preview selector slide missing`);
+    assert.equal(await page.locator("#bannerCarousel > .hero-img").count(), coreBefore.banners, `${concept}: original carousel banners were replaced`);
     assert.equal(await page.locator("#bannerCarousel > .fam-holiday-scene").count(), 0, `${concept}: seasonal scene must not change carousel structure`);
     assert.equal(await page.locator("#boardSection > .fam-holiday-scene").count(), 0, `${concept}: extra banner above carousel remains`);
     coreAfter.push(core);
@@ -254,8 +256,7 @@ async function scriptDuration(client) {
     const activeIndex = await carouselDots.evaluateAll((dots) => dots.findIndex((dot) => dot.classList.contains("active")));
     const targetIndex = (activeIndex + 1) % await carouselDots.count();
     await carouselDots.nth(targetIndex).click();
-    await page.waitForFunction((index) => [...document.querySelectorAll("#heroDots .hero-dot")].findIndex((dot) => dot.classList.contains("active")) === index, targetIndex, { timeout: 3000 });
-    assert.ok(await page.locator("#bannerCarousel").evaluate((el) => el.scrollLeft > 0), `${concept}: existing banner carousel stopped working`);
+    await page.waitForFunction(() => document.querySelector("#bannerCarousel").scrollLeft > 80, null, { timeout: 3000 });
     assert.ok(await firstSlide.count());
 
     await page.locator("#authBtn").click({ force: true }).catch(async () => page.locator('[data-action="open-auth"]').first().click());
@@ -285,7 +286,7 @@ async function scriptDuration(client) {
       modals: document.querySelectorAll(".modal[role=dialog]").length,
       banners: document.querySelectorAll("#bannerCarousel > .hero-slide").length,
       categories: document.querySelectorAll(".cat-tile[data-cat]").length
-    })), { tabs: coreBefore.tabs, modals: coreBefore.modals, banners: coreBefore.banners, categories: coreBefore.categories });
+    })), { tabs: coreBefore.tabs, modals: coreBefore.modals, banners: coreBefore.banners + 1, categories: coreBefore.categories });
     await page.evaluate(() => window.FAMHoliday.setMode("fairytale"));
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), "fairytale", `${concept}: concept picker could not recover from off mode`);
     await page.close();

@@ -2,27 +2,37 @@
 (() => {
   'use strict';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const test = window.FAMPreviewSandbox === true && new URLSearchParams(location.search).get('fam-ambient-test') === '1';
+  const query = new URLSearchParams(location.search);
+  const test = window.FAMPreviewSandbox === true && (query.get('fam-ambient-test') === '1' || query.get('fam-demo') === '1');
   const assets = './holiday-preview/assets/ambient/';
   const catalogue = {
     fairytale: {
       animal: { asset: 'animal.webp', motion: 'cross', group: 'traveller', time: 16000, tier: 'rare' },
-      santa_sleigh: { asset: 'santa-sleigh.webp', motion: 'fly', group: 'traveller', time: 19000, tier: 'rare' },
+      santa_sleigh: { asset: 'santa-sleigh-sprite.webp', sprite: true, motion: 'fly', group: 'traveller', time: 23000, tier: 'rare' },
       aurora: { motion: 'aurora', group: 'weather', time: 14000, tier: 'periodic' },
+      shooting_star: { motion: 'shooting-star', group: 'sky', time: 7200, tier: 'periodic' },
       snow_fall: { motion: 'snow-fall', group: 'weather', time: 9000, tier: 'periodic' }
     },
     soviet: {
       tram: { asset: 'tram.webp', motion: 'cross', group: 'traveller', time: 26000, tier: 'rare' },
       car: { asset: 'car.webp', motion: 'cross', group: 'traveller', time: 16000, tier: 'rare' },
       shimmer: { motion: 'shimmer', group: 'light', time: 12000, tier: 'periodic' },
+      window_lights: { motion: 'window-lights', group: 'light', time: 10000, tier: 'periodic' },
       snow_fall: { motion: 'snow-fall', group: 'weather', time: 9000, tier: 'periodic' }
     },
     evening: {
       horse_sleigh: { asset: 'horse-sleigh.webp', motion: 'cross', group: 'traveller', time: 22000, tier: 'rare' },
       moon_cloud: { motion: 'moon-cloud', group: 'weather', time: 18000, tier: 'periodic' },
+      chimney_glow: { motion: 'chimney-glow', group: 'light', time: 11000, tier: 'periodic' },
+      footprints: { motion: 'footprints', group: 'ground', time: 12000, tier: 'periodic' },
       flurry: { motion: 'flurry', group: 'weather', time: 12000, tier: 'periodic' },
       snow_fall: { motion: 'snow-fall', group: 'weather', time: 9000, tier: 'periodic' }
     }
+  };
+  const sceneEvents = {
+    animal: 'enchanted-glow', santa_sleigh: 'enchanted-glow', aurora: 'enchanted-glow', shooting_star: 'shooting-star', snow_fall: 'snow-gust',
+    tram: 'vintage-shimmer', car: 'vintage-lights', shimmer: 'vintage-shimmer', window_lights: 'vintage-lights',
+    horse_sleigh: 'snow-gust', moon_cloud: 'moon-cloud', chimney_glow: 'chimney-glow', footprints: 'footprints', flurry: 'snow-gust'
   };
   let mode = 'off', world = null, timers = new Set(), active = new Map(), generation = 0, pointerController = null, lastByTier = new Map();
   const random = (a, b) => a + Math.random() * (b - a);
@@ -33,21 +43,30 @@
     pointerController?.abort(); pointerController = null;
     timers.forEach(clearTimeout); timers.clear();
     active.forEach(({node, timer}) => { clearTimeout(timer); node.remove(); }); active.clear();
+    window.FAMHoliday?.setWorldEvent(null, 0);
     world?.remove(); world = null;
+  }
+  function syncSceneEvent() {
+    const current = [...active.keys()].reverse().find(id => sceneEvents[id]);
+    window.FAMHoliday?.setWorldEvent(current ? sceneEvents[current] : null, 0);
   }
   function available() { return world && !document.hidden && !reduced.matches && mode !== 'off'; }
   function play(id) {
     const spec = catalogue[mode]?.[id];
     if (!available() || !spec || active.has(id) || active.size >= 2 || [...active.values()].some(item => item.group === spec.group)) return false;
-    const node = document.createElement(spec.asset ? 'img' : 'span');
+    const node = document.createElement(spec.asset && !spec.sprite ? 'img' : 'span');
     node.className = `fam-ambient-object fam-ambient-${spec.motion} fam-ambient-${id}`;
     node.dataset.event = id;
     node.setAttribute('aria-hidden', 'true');
-    if (spec.asset) { node.alt = ''; node.decoding = 'async'; node.src = assets + spec.asset; }
+    if (spec.sprite) {
+      node.style.setProperty('--ambient-sprite', `url("${assets + spec.asset}")`);
+      node.setAttribute('role', 'presentation');
+    } else if (spec.asset) { node.alt = ''; node.decoding = 'async'; node.src = assets + spec.asset; }
     node.style.setProperty('--ambient-duration', `${spec.time}ms`);
     world.append(node);
-    const timer = setTimeout(() => { node.remove(); active.delete(id); }, spec.time);
+    const timer = setTimeout(() => { node.remove(); active.delete(id); syncSceneEvent(); }, spec.time);
     active.set(id, { node, timer, group: spec.group });
+    syncSceneEvent();
     return true;
   }
   function loop(tier, first = false) {
@@ -100,5 +119,10 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true}); else start();
   document.addEventListener('visibilitychange', () => { const saved = mode; clear(); mode = 'off'; if (!document.hidden) setMode(saved); });
   reduced.addEventListener?.('change', () => { const saved = mode; clear(); mode = 'off'; if (!reduced.matches) setMode(saved); });
-  if (test) window.FAMAmbientWorld = Object.freeze({ play, list: () => Object.keys(catalogue[mode] || {}), destroy: () => { clear(); mode = 'off'; } });
+  if (test) window.FAMAmbientWorld = Object.freeze({
+    play,
+    list: () => Object.keys(catalogue[mode] || {}),
+    reset: () => { const saved = mode; clear(); mode = 'off'; setMode(saved); },
+    destroy: () => { clear(); mode = 'off'; }
+  });
 })();
