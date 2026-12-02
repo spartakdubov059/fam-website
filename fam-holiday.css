@@ -289,3 +289,39 @@ body.fam-holiday--fairytale .fam-campaign-copy strong { font-family:Georgia,seri
 body.fam-holiday--soviet .fam-campaign-copy strong { font-family:Georgia,serif; font-weight:900; letter-spacing:.005em; text-shadow:1px 2px 0 #652f25,0 3px 10px #1c2528; }
 body.fam-holiday--evening .fam-campaign-copy strong { font-family:Georgia,serif; font-style:italic; font-weight:600; letter-spacing:-.03em; }
 body.fam-holiday--evening .fam-campaign-light-art .fam-campaign-copy { color:#172633; text-shadow:0 1px 1px #fffaef,0 0 8px #fff3df,0 0 20px #f4e3cc; }
+/* Each image retains its own open composition; lettering is set directly on it. */
+.fam-campaign-copy strong { white-space:pre-line; text-wrap:balance; overflow-wrap:normal; }
+body.fam-holiday--evening .fam-campaign-copy strong { font-size:clamp(16px,3vw,40px); line-height:1.13; }
+body.fam-holiday--evening .fam-campaign-copy strong small { font-style:normal; font-size:.32em; letter-spacing:.08em; }
+body.fam-holiday--fairytale .fam-campaign-copy strong { font-size:clamp(17px,3.55vw,47px); }
+body.fam-holiday--soviet .fam-campaign-copy strong { font-size:clamp(17px,3.55vw,47px); }
+body.fam-holiday--evening [data-campaign-design="1"] .fam-campaign-copy strong { font-family:Georgia,serif; font-style:normal; font-weight:500; }
+body.fam-holiday--evening [data-campaign-design="2"] .fam-campaign-copy strong { font-family:"Palatino Linotype",Palatino,serif; font-style:italic; }
+body.fam-holiday--evening [data-campaign-design="3"] .fam-campaign-copy strong { font-family:"Times New Roman",serif; font-style:normal; letter-spacing:.015em; }
+body.fam-holiday--soviet [data-campaign-design="1"] .fam-campaign-copy strong { font-family:"Trebuchet MS",Arial,sans-serif; font-weight:900; letter-spacing:-.03em; }
+body.fam-holiday--soviet [data-campaign-design="2"] .fam-campaign-copy strong { font-family:Georgia,serif; font-style:italic; }
+body.fam-holiday--soviet [data-campaign-design="3"] .fam-campaign-copy strong { font-family:"Arial Narrow",Arial,sans-serif; text-transform:uppercase; letter-spacing:.02em; }
+body.fam-holiday--fairytale [data-campaign-design="1"] .fam-campaign-copy strong { font-family:"Palatino Linotype",Palatino,serif; font-style:italic; }
+body.fam-holiday--fairytale [data-campaign-design="2"] .fam-campaign-copy strong { font-family:"Trebuchet MS",Arial,sans-serif; letter-spacing:-.04em; }
+body.fam-holiday--fairytale [data-campaign-design="3"] .fam-campaign-copy strong { font-family:"Times New Roman",serif; font-style:italic; }
+body.fam-holiday--fairytale [data-campaign-design="0"] .fam-campaign-copy strong::after,
+body.fam-holiday--evening [data-campaign-design="0"] .fam-campaign-copy strong::after { content:""; display:block; width:clamp(50px,10vw,130px); height:clamp(12px,2.4vw,27px); margin-top:.22em; background:center / contain no-repeat; opacity:.72; }
+body.fam-holiday--fairytale [data-campaign-design="0"] .fam-campaign-copy strong::after { background-image:url('./holiday-preview/assets/lettering/fairytale.webp'); }
+body.fam-holiday--evening [data-campaign-design="0"] .fam-campaign-copy strong::after { background-image:url('./holiday-preview/assets/lettering/evening.webp'); filter:brightness(.5) sepia(.35); }
+@media (max-width:600px) {
+ body.fam-holiday--evening .fam-campaign-copy strong { font-size:clamp(13px,3.9vw,18px); }
+ body.fam-holiday--fairytale .fam-campaign-copy strong,body.fam-holiday--soviet .fam-campaign-copy strong { font-size:clamp(14px,4.4vw,21px); }
+ .fam-campaign-copy strong small { margin-top:.3em; font-size:.5em !important; }
+ .fam-campaign-copy span { font-size:clamp(10px,2.8vw,12px); }
+}
+@media (prefers-reduced-motion:no-preference) {
+ body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.is-active .fam-campaign-copy strong { animation:famLetterReveal .9s ease-out both; }
+ body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.is-active[data-campaign-design="1"] .fam-campaign-copy strong { animation-name:famLetterDrift; }
+ body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.is-active[data-campaign-design="3"] .fam-campaign-copy strong { animation-duration:1.3s; }
+}
+@keyframes famLetterReveal { from { opacity:.2; } to { opacity:1; } }
+@keyframes famLetterDrift { from { opacity:.25; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+/* Small typographic variations distinguish the twelve illustrated cards. */
+.fam-campaign-copy strong { font-kerning:normal; }
+[data-campaign-number="4"] .fam-campaign-copy strong,[data-campaign-number="5"] .fam-campaign-copy strong,[data-campaign-number="6"] .fam-campaign-copy strong,[data-campaign-number="7"] .fam-campaign-copy strong { letter-spacing:.01em !important; }
+[data-campaign-number="8"] .fam-campaign-copy strong,[data-campaign-number="9"] .fam-campaign-copy strong,[data-campaign-number="10"] .fam-campaign-copy strong,[data-campaign-number="11"] .fam-campaign-copy strong { letter-spacing:-.015em !important; font-weight:600 !important; }

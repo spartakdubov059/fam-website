@@ -135,9 +135,22 @@
       'banner-clean-6': ['Ученический совет', 'Инициативы, помощь, развитие школьной жизни.']
     };
     const seasonalTitles = {
-      fairytale: ['Вместе начинается чудо', 'Истории оживают', 'Навстречу зимним открытиям', 'Открываем новые миры', 'Твори свою сказку', 'Время ярких встреч', 'Найди своих', 'Школьные события', 'Вещи, которые пригодятся', 'Расти и открывай', 'Идеи объединяют', 'Добрые дела вместе'],
-      soviet: ['Хорошо, когда мы вместе', 'Снимаем! Пишем! Создаём!', 'В путь за открытиями!', 'Знания открывают мир', 'Мастерская добрых идей', 'Приглашаем на праздник!', 'Друзья всегда рядом', 'Школьная афиша', 'Полезные вещи и услуги', 'Учимся и растём', 'Творим вместе', 'Совет добрых дел'],
-      evening: ['Друзья, прекрасен наш союз!', 'Истории при свечах', 'Мороз и солнце; день чудесный!', 'Свет знаний', 'Время вдохновения', 'Встречи зимнего вечера', 'Тепло дружбы', 'Школьные вести', 'Вещи и услуги', 'Учёба и развитие', 'Творчество и идеи', 'Добрые дела вместе']
+      fairytale: ['Там, где дружба зажигает звёзды', 'У каждой истории есть свой огонёк', 'За тропой открывается чудо', 'Открой страницу зимних открытий', 'Из искры рождается сказка', 'Вечер, в котором встречаются чудеса', 'Вместе теплее даже в метель', 'Новости из нашего зимнего мира', 'Пусть нужные вещи находят хозяев', 'Каждое открытие — маленькое волшебство', 'Идеи расправляют снежные крылья', 'Добрые дела освещают путь'],
+      soviet: ['В Новый год — с друзьями!', 'Кадр за кадром — к новым историям!', 'В добрый путь, к зимним открытиям!', 'Новый год — новые знания!', 'Мастерская праздничных идей', 'На огонёк! Встречаем праздник вместе', 'Пусть друзей становится больше!', 'Новогодняя школьная афиша', 'Полезные вещи — в добрые руки', 'Учиться, мечтать, открывать!', 'Творческим идеям — зелёный свет!', 'Добрые дела — общая забота'],
+      evening: [
+        ['Здравствуй, гостья-зима!\nПросим милости к нам', 'И. С. Никитин'],
+        ['Мама! глянь-ка из окошка…', 'А. А. Фет'],
+        ['Мороз и солнце;\nдень чудесный!', 'А. С. Пушкин'],
+        ['Чудная картина,\nКак ты мне родна:', 'А. А. Фет'],
+        ['Буря мглою небо кроет,\nВихри снежные крутя;', 'А. С. Пушкин'],
+        ['Серебро, огни и блестки, —\nЦелый мир из серебра!', 'В. Я. Брюсов'],
+        ['Поет зима — аукает,\nМохнатый лес баюкает', 'С. А. Есенин'],
+        ['Чародейкою Зимою\nОколдован, лес стоит —', 'Ф. И. Тютчев'],
+        ['Белый снег, пушистый\nВ воздухе кружится', 'И. З. Суриков'],
+        ['Сквозь волнистые туманы\nПробирается луна,', 'А. С. Пушкин'],
+        ['Белая берёза\nПод моим окном', 'С. А. Есенин'],
+        ['Вот север, тучи нагоняя,\nДохнул, завыл — и вот сама', 'А. С. Пушкин']
+      ]
     };
     const campaignOrder = [...Array.from({ length: 6 }, (_, i) => `banner-original-${i + 1}`), ...Array.from({ length: 6 }, (_, i) => `banner-clean-${i + 1}`)];
     const artwork = {
@@ -171,12 +184,17 @@
               if (!slide.isConnected || slide.dataset.famCampaignRequested !== desiredMode) return;
               campaignBase.setAttribute('src', src);
               let copy = slide.querySelector(':scope > .fam-campaign-copy');
-              if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; copy.setAttribute('aria-hidden', 'true'); slide.append(copy); }
+              if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; slide.append(copy); }
+              copy.removeAttribute('aria-hidden');
               copy.replaceChildren();
-              const title = document.createElement('strong'); title.textContent = seasonalTitles[desiredMode]?.[campaignOrder.indexOf(name)] || campaignCopy[name][0];
+              const index = campaignOrder.indexOf(name);
+              const text = seasonalTitles[desiredMode]?.[index];
+              slide.dataset.campaignDesign = String(index % 4);
+              slide.dataset.campaignNumber = String(index);
+              const title = document.createElement('strong'); title.textContent = Array.isArray(text) ? text[0] : (text || campaignCopy[name][0]);
               const detail = document.createElement('span'); detail.textContent = campaignCopy[name][1];
-              if (desiredMode === 'evening' && (name === 'banner-original-1' || name === 'banner-original-3')) {
-                const credit = document.createElement('small'); credit.textContent = 'А. С. Пушкин'; title.append(credit);
+              if (Array.isArray(text)) {
+                const credit = document.createElement('small'); credit.textContent = text[1]; title.append(credit);
               }
               copy.append(title, detail);
               slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
