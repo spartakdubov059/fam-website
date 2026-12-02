@@ -24,11 +24,13 @@
       snow_fall: { motion: 'snow-fall', group: 'weather', time: 9000, tier: 'periodic' }
     }
   };
-  let mode = 'off', world = null, timers = new Set(), active = new Map(), generation = 0;
+  let mode = 'off', world = null, timers = new Set(), active = new Map(), generation = 0, pointerController = null, lastByTier = new Map();
   const random = (a, b) => a + Math.random() * (b - a);
   function later(fn, ms) { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); }
   function clear() {
     generation++;
+    lastByTier.clear();
+    pointerController?.abort(); pointerController = null;
     timers.forEach(clearTimeout); timers.clear();
     active.forEach(({node, timer}) => { clearTimeout(timer); node.remove(); }); active.clear();
     world?.remove(); world = null;
@@ -48,13 +50,17 @@
     active.set(id, { node, timer, group: spec.group });
     return true;
   }
-  function loop(tier) {
+  function loop(tier, first = false) {
     const token = generation;
-    const delay = tier === 'rare' ? random(45000, 105000) : random(14000, 30000);
+    const delay = first
+      ? (tier === 'rare' ? random(11000, 18000) : random(3800, 6200))
+      : (tier === 'rare' ? random(28000, 58000) : random(8500, 15500));
     later(() => {
       if (token !== generation || !available()) return;
       const options = Object.keys(catalogue[mode]).filter(id => catalogue[mode][id].tier === tier);
-      play(options[Math.floor(Math.random() * options.length)]);
+      const candidates = options.length > 1 ? options.filter(id => id !== lastByTier.get(tier)) : options;
+      const choice = candidates[Math.floor(Math.random() * candidates.length)];
+      if (play(choice)) lastByTier.set(tier, choice);
       loop(tier);
     }, delay);
   }
@@ -67,13 +73,22 @@
     world = document.createElement('div'); world.className = `fam-ambient-world fam-ambient-world--${mode}`;
     world.setAttribute('aria-hidden', 'true');
     const branch = document.createElement('img'); branch.className = 'fam-ambient-branch'; branch.src = assets + 'branch.webp'; branch.alt = ''; branch.decoding = 'async'; world.append(branch);
-    if (mode !== 'soviet') {
-      const smoke = document.createElement('span'); smoke.className = 'fam-ambient-smoke';
-      for (let i=0; i<4; i++) { const plume=document.createElement('i'); plume.style.setProperty('--plume', i); smoke.append(plume); }
-      world.append(smoke);
-    }
+    const smoke = document.createElement('span'); smoke.className = 'fam-ambient-smoke';
+    for (let i=0; i<4; i++) { const plume=document.createElement('i'); plume.style.setProperty('--plume', i); smoke.append(plume); }
+    world.append(smoke);
     parent.append(world);
-    loop('periodic'); loop('rare');
+    pointerController = new AbortController();
+    document.addEventListener('pointermove', (event) => {
+      if (!available() || event.pointerType === 'touch' || reduced.matches) return;
+      if (event.clientX < 4 || event.clientY < 4 || event.clientX > innerWidth - 4 || event.clientY > innerHeight - 4) {
+        parent.style.removeProperty('--depth-x'); parent.style.removeProperty('--depth-y'); return;
+      }
+      const x = (event.clientX / Math.max(1, innerWidth) - .5) * -16;
+      const y = (event.clientY / Math.max(1, innerHeight) - .5) * -10;
+      parent.style.setProperty('--depth-x', `${x.toFixed(1)}px`);
+      parent.style.setProperty('--depth-y', `${y.toFixed(1)}px`);
+    }, { passive: true, signal: pointerController.signal });
+    loop('periodic', true); loop('rare', true);
   }
   function sync() {
     const body = document.body;

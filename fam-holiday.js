@@ -4,9 +4,9 @@
   const config = window.FAMHolidayConfig || { enabled: false, defaultConcept: null, emergencyOff: true };
   const concepts = {
     fairytale: {
-      name: "Зимняя сказка",
-      title: "Зимняя сказка",
-      description: "Мягкий свет, тихий снег и место, где всем рады.",
+      name: "Новогодняя сказка",
+      title: "Новогодняя сказка",
+      description: "Таинственный лес, тёплые огни и зимнее чудо в духе «Морозко».",
       art: "./holiday-preview/assets/fairytale-diorama.webp",
       caption: "Зимняя сказка"
     },
@@ -20,7 +20,7 @@
     evening: {
       name: "Зимний вечер",
       title: "Зимний вечер",
-      description: "Мороз за окном, тепло в доме и тихая зимняя ночь.",
+      description: "«Буря мглою небо кроет…» — вьюга снаружи, тёплый свет в доме.",
       art: "./holiday-preview/assets/winter-evening.webp",
       caption: "Зимний вечер"
     }
@@ -83,10 +83,9 @@
   }
   let scene = null;
   let carouselObserver = null;
-  let carouselPosition = 0;
-  let restoringCarousel = false;
   let feedbackObserver = null;
   let tools = null;
+  let modeToggle = null;
   let status = null;
 
   const seasonActive = () => !season || season.isHolidaySeasonActive(new Date());
@@ -121,7 +120,7 @@
     if (!tools) {
       tools = document.createElement("section");
       tools.className = "fam-holiday-tools";
-      tools.hidden = !designPreview;
+      tools.hidden = true;
       tools.setAttribute("aria-label", "Предпросмотр новогоднего оформления");
       tools.innerHTML = '<span class="fam-holiday-tools-label">Выберите зимнее оформление</span>' +
         Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("");
@@ -129,7 +128,24 @@
         const button = event.target.closest("button");
         if (!button || button.disabled) return;
         setMode(button.dataset.famHolidayMode);
+        tools.hidden = true;
+        modeToggle?.setAttribute("aria-expanded", "false");
       });
+      const actions = document.querySelector(".header-actions");
+      if (actions && !modeToggle) {
+        modeToggle = document.createElement("button");
+        modeToggle.type = "button";
+        modeToggle.className = "fam-holiday-mode-toggle";
+        modeToggle.setAttribute("aria-label", "Выбрать зимний режим предпросмотра");
+        modeToggle.setAttribute("aria-expanded", "false");
+        modeToggle.innerHTML = svgIcon("crystal");
+        modeToggle.hidden = !designPreview;
+        modeToggle.addEventListener("click", () => {
+          tools.hidden = !tools.hidden;
+          modeToggle.setAttribute("aria-expanded", String(!tools.hidden));
+        });
+        actions.prepend(modeToggle);
+      }
     }
 
     if (!scene) {
@@ -143,7 +159,7 @@
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
-      scene.append(tools);
+      if (designPreview) document.body.append(tools);
       scene.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" || reduceMotion.matches) return;
         const rect = scene.getBoundingClientRect();
@@ -172,14 +188,7 @@
         });
       });
     }
-    const carousel = hero.querySelector("#bannerCarousel");
-    if (carousel && scene.parentNode !== carousel) {
-      restoringCarousel = true;
-      const position = carouselPosition;
-      carousel.prepend(scene);
-      carousel.scrollTo({ left: position, behavior: "instant" });
-      requestAnimationFrame(() => { carousel.scrollTo({ left: position, behavior: "instant" }); restoringCarousel = false; });
-    }
+    if (scene.parentNode !== document.body) document.body.append(scene);
     ensureBankCanvas();
     if (!status) {
       status = document.createElement("div");
@@ -255,8 +264,8 @@
     bankContext.fill();
     bankContext.shadowBlur = 0;
     bankContext.shadowOffsetY = 0;
-    bankContext.strokeStyle = "rgba(255,255,255,.66)";
-    bankContext.lineWidth = 1;
+    bankContext.strokeStyle = "rgba(255,255,255,.24)";
+    bankContext.lineWidth = .8;
     bankContext.stroke();
   }
 
@@ -273,7 +282,7 @@
     accumulation = new Float32Array(points);
     for (let i = 0; i < points; i++) {
       const src = Math.round(i / Math.max(1, points - 1) * Math.max(0, old.length - 1));
-      accumulation[i] = old[src] || (6 + Math.sin(i * .1) * 1.1 + Math.sin(i * .035) * 1.2);
+      accumulation[i] = old[src] || (1.4 + Math.sin(i * .1) * .35 + Math.sin(i * .035) * .5);
     }
     const weakDevice = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
     flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake(true));
@@ -582,19 +591,7 @@
   }
   const carousel = document.getElementById("bannerCarousel");
   if (carousel) {
-    carousel.addEventListener("scroll", () => {
-      if (!restoringCarousel && scene?.parentNode === carousel) carouselPosition = carousel.scrollLeft;
-    }, { passive: true });
-    carouselObserver = new MutationObserver(() => {
-      if (mode !== "off" && scene && scene.parentNode !== carousel) {
-        restoringCarousel = true;
-        const position = carouselPosition;
-        carousel.prepend(scene);
-        carousel.scrollTo({ left: position, behavior: "instant" });
-        requestAnimationFrame(() => { carousel.scrollTo({ left: position, behavior: "instant" }); restoringCarousel = false; });
-      }
-      syncSeasonalDots();
-    });
+    carouselObserver = new MutationObserver(syncSeasonalDots);
     carouselObserver.observe(carousel, { childList: true });
   }
   if (queryPreview || initialMode !== "off") ensureUI();

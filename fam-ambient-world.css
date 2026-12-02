@@ -8,18 +8,26 @@
 .fam-ambient-tram { width:clamp(140px,26vw,370px); bottom:9%; }
 .fam-ambient-horse_sleigh { width:clamp(110px,21vw,290px); bottom:12%; }
 .fam-ambient-animal { width:clamp(48px,8vw,110px); bottom:12%; }
+.fam-ambient-car,.fam-ambient-tram,.fam-ambient-horse_sleigh { animation-name:famAmbientRide; }
+.fam-ambient-animal { animation-name:famAmbientAnimal; }
 .fam-ambient-fly { width:clamp(105px,19vw,250px); height:auto; left:-25%; top:13%; animation-name:famAmbientFly; filter:brightness(.8) drop-shadow(0 4px 8px #10172a99); }
 .fam-ambient-aurora { inset:2% 12% 54%; background:linear-gradient(165deg,transparent 30%,rgba(104,227,192,.15) 48%,rgba(154,177,255,.1) 60%,transparent 73%); filter:blur(16px); animation-name:famAmbientWave; }
 .fam-ambient-shimmer { inset:0; background:radial-gradient(ellipse at 75% 30%,rgba(255,199,112,.25),transparent 30%); animation-name:famAmbientWave; }
 .fam-ambient-moon-cloud { inset:0; background:linear-gradient(110deg,transparent 37%,rgba(171,197,225,.2) 53%,transparent 70%); filter:blur(18px); animation-name:famAmbientWave; }
-.fam-ambient-flurry,.fam-ambient-snow-fall { inset:0; background:repeating-linear-gradient(165deg,transparent 0 62px,rgba(218,234,255,.07) 64px,transparent 66px 120px); filter:blur(2px); animation-name:famAmbientWave; }
-.fam-ambient-smoke { position:absolute; width:4%; height:24%; top:4%; left:16%; opacity:.38; }
-.fam-ambient-world--fairytale .fam-ambient-smoke { left:69%; top:16%; opacity:.18; }
+.fam-ambient-flurry,.fam-ambient-snow-fall { inset:-12% 0; background-image:radial-gradient(circle,rgba(232,242,255,.54) 0 1px,transparent 1.8px),radial-gradient(circle,rgba(224,238,255,.38) 0 1.4px,transparent 2.2px),radial-gradient(circle,rgba(255,255,255,.28) 0 .8px,transparent 1.7px),radial-gradient(circle,rgba(206,226,250,.34) 0 1px,transparent 2px); background-size:118px 136px,173px 184px,92px 110px,211px 166px; background-repeat:repeat; filter:drop-shadow(0 1px 2px rgba(205,226,255,.12)); animation-name:famAmbientSnow; animation-timing-function:linear; animation-duration:12s; }
+.fam-ambient-flurry { animation-duration:var(--ambient-duration); }
+.fam-ambient-smoke { position:absolute; width:4%; height:24%; top:4%; left:24%; opacity:.38; }
+.fam-ambient-world--fairytale .fam-ambient-smoke { left:20%; top:36%; opacity:.42; }
+.fam-ambient-world--soviet .fam-ambient-smoke { left:21%; top:4%; opacity:.34; }
+.fam-ambient-world--evening .fam-ambient-smoke { left:90%; top:0%; width:3%; height:27%; opacity:.48; }
 .fam-ambient-smoke i { position:absolute; display:block; width:80%; aspect-ratio:1; bottom:0; background:radial-gradient(ellipse,rgba(211,224,237,.32),transparent 70%); filter:blur(3px); animation:famAmbientSmoke 12s ease-out infinite; animation-delay:calc(var(--plume) * -3s); }
 @keyframes famAmbientBranch { from { transform:rotate(-1.5deg); } to { transform:rotate(1.2deg); } }
 @keyframes famAmbientSmoke { from { transform:translate(0,0) scale(.5); opacity:0; } 20% { opacity:.8; } to { transform:translate(35px,-130px) scale(2.8); opacity:0; } }
 @keyframes famAmbientCross { 0% { transform:translateX(0); opacity:0; } 8% { opacity:.9; } 90% { opacity:.9; } 100% { transform:translateX(145vw); opacity:0; } }
+@keyframes famAmbientRide { 0% { transform:translate3d(0,2px,0) scale(.78) rotate(.16deg); opacity:0; } 8% { opacity:.9; } 24% { transform:translate3d(33vw,-1px,0) scale(.84) rotate(-.14deg); } 50% { transform:translate3d(74vw,1px,0) scale(.94) rotate(.12deg); } 76% { transform:translate3d(112vw,-1px,0) scale(1.02) rotate(-.12deg); opacity:.9; } 100% { transform:translate3d(145vw,1px,0) scale(1.08) rotate(.1deg); opacity:0; } }
+@keyframes famAmbientAnimal { 0% { transform:translate3d(0,2px,0) rotate(1deg); opacity:0; } 8% { opacity:.9; } 24% { transform:translate3d(33vw,-3px,0) rotate(-1deg); } 50% { transform:translate3d(74vw,2px,0) rotate(1deg); } 76% { transform:translate3d(112vw,-2px,0) rotate(-.8deg); opacity:.9; } 100% { transform:translate3d(145vw,1px,0) rotate(.6deg); opacity:0; } }
 @keyframes famAmbientFly { 0% { transform:translate(0,30px) rotate(-3deg); opacity:0; } 12% { opacity:.85; } 88% { opacity:.85; } 100% { transform:translate(145vw,-20px) rotate(2deg); opacity:0; } }
 @keyframes famAmbientWave { 0%,100% { opacity:0; transform:translateX(-2%); } 25%,75% { opacity:1; } 100% { transform:translateX(4%); } }
+@keyframes famAmbientSnow { from { opacity:.15; background-position:0 -120px,40px -60px,20px -40px,90px -100px; transform:translate3d(-1%,0,0) rotate(-5deg); } 18%,82% { opacity:.82; } to { opacity:.18; background-position:-26px 260px,70px 300px,-8px 250px,118px 280px; transform:translate3d(5%,32%,0) rotate(-5deg); } }
 @media (max-width:600px) { .fam-ambient-branch { opacity:.45; } .fam-ambient-cross { bottom:16%; } .fam-ambient-smoke { opacity:.24; } }
 @media (prefers-reduced-motion:reduce) { .fam-ambient-world { display:none!important; } }

@@ -125,6 +125,7 @@ async function scriptDuration(client) {
     tabs: document.querySelectorAll("#tabbar [data-tab]").length,
     modals: document.querySelectorAll(".modal[role=dialog]").length,
     banners: document.querySelectorAll("#bannerCarousel > .hero-slide").length,
+    carousel: { width: Math.round(document.querySelector("#bannerCarousel").getBoundingClientRect().width), height: Math.round(document.querySelector("#bannerCarousel").getBoundingClientRect().height) },
     categories: document.querySelectorAll(".cat-tile[data-cat]").length,
     search: Boolean(document.querySelector("#searchInput")),
     main: Boolean(document.querySelector("#mainContent"))
@@ -188,23 +189,46 @@ async function scriptDuration(client) {
       tabs: document.querySelectorAll("#tabbar [data-tab]").length,
       modals: document.querySelectorAll(".modal[role=dialog]").length,
       banners: document.querySelectorAll("#bannerCarousel > .hero-slide").length,
+      carousel: { width: Math.round(document.querySelector("#bannerCarousel").getBoundingClientRect().width), height: Math.round(document.querySelector("#bannerCarousel").getBoundingClientRect().height) },
       categories: document.querySelectorAll(".cat-tile[data-cat]").length,
       search: Boolean(document.querySelector("#searchInput")),
       main: Boolean(document.querySelector("#mainContent"))
     }));
-    assert.deepEqual(core, { ...coreBefore, banners: coreBefore.banners + 1 }, `${concept}: existing app DOM changed while seasonal layer was enabled`);
-    assert.equal(await page.locator("#bannerCarousel > .fam-holiday-scene").count(), 1, `${concept}: winter slide must be inside carousel`);
+    assert.deepEqual(core, coreBefore, `${concept}: existing app DOM changed while seasonal layer was enabled`);
+    assert.equal(await page.locator("#bannerCarousel > .fam-holiday-scene").count(), 0, `${concept}: seasonal scene must not change carousel structure`);
     assert.equal(await page.locator("#boardSection > .fam-holiday-scene").count(), 0, `${concept}: extra banner above carousel remains`);
     coreAfter.push(core);
 
     const image = await page.locator(".fam-holiday-scene-art").evaluate((img) => ({ width: img.naturalWidth, height: img.naturalHeight }));
     assert.ok(image.width >= 1600, `${concept}: generated art did not load at expected resolution`);
+    const carouselVisual = await page.locator("#bannerCarousel").evaluate((el) => ({
+      width: Math.round(el.getBoundingClientRect().width), height: Math.round(el.getBoundingClientRect().height),
+      imageFit: getComputedStyle(el.querySelector(".hero-slide.hero-img img")).objectFit,
+      seasonSlides: el.querySelectorAll(".fam-holiday-scene").length
+    }));
+    assert.deepEqual({width:carouselVisual.width,height:carouselVisual.height},coreBefore.carousel,`${concept}: carousel dimensions changed from ordinary version`);
+    assert.equal(carouselVisual.imageFit, "contain", `${concept}: banner artwork is cropped`);
+    assert.equal(carouselVisual.seasonSlides, 0, `${concept}: holiday scene creates a carousel spacer`);
+    assert.equal(await page.locator(".fam-holiday-mode-toggle").count(), 1, `${concept}: preview concept switcher is missing`);
+    assert.equal(await page.locator(".fam-holiday-mode-toggle").isVisible(), true);
+    await page.locator(".fam-holiday-mode-toggle").click();
+    assert.equal(await page.locator(".fam-holiday-tools").isVisible(), true, `${concept}: preview concept menu did not open`);
+    await page.locator(".fam-holiday-mode-toggle").click();
+    assert.equal(await page.locator(".fam-holiday-tools").isVisible(), false, `${concept}: preview concept menu did not close`);
     for (const width of widths) {
       await page.setViewportSize({ width, height: width < 600 ? 844 : 960 });
       const viewport = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth }));
       assert.ok(viewport.scroll <= viewport.width + 1, `${concept} at ${width}px: horizontal overflow ${viewport.scroll} > ${viewport.width}`);
+      if (width === 390) {
+        const ratio = await page.locator("#bannerCarousel").evaluate((el) => el.getBoundingClientRect().width / el.getBoundingClientRect().height);
+        assert.ok(Math.abs(ratio - 16 / 9) < .04, `${concept}: mobile banner proportions changed`);
+      }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForFunction(() => {
+      const event = document.querySelector(".fam-ambient-object");
+      return event && Number.parseFloat(getComputedStyle(event).opacity) > .1;
+    }, null, { timeout: 10_000 });
     await page.screenshot({ path: path.join(screenshots, `${concept}-desktop.png`), fullPage: true, animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(screenshots, `${concept}-mobile.png`), fullPage: true, animations: "disabled" });
@@ -218,21 +242,20 @@ async function scriptDuration(client) {
     assert.ok(runEnd - runStart >= 3, `${concept}: seasonal motion did not continue (${runEnd - runStart} frames)`);
     frameStats.push({ concept, framesWhileRunning: runEnd - runStart });
 
-    const scene = page.locator(".fam-holiday-scene");
     await page.locator("#heroDots .hero-dot").first().click();
     await page.waitForTimeout(500);
-    await scene.scrollIntoViewIfNeeded();
-    const sceneBounds = await scene.boundingBox();
-    await page.mouse.move(sceneBounds.x + sceneBounds.width * .78, sceneBounds.y + sceneBounds.height * .38);
-    assert.notEqual(await scene.evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: 3D parallax did not respond to pointer movement`);
+    await page.mouse.move(1100, 340);
+    assert.notEqual(await page.locator(".fam-holiday-atmosphere").evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: background parallax did not respond to pointer movement`);
     await page.mouse.move(0, 0);
-    assert.equal(await scene.evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: parallax state did not reset after leaving the scene`);
+    assert.equal(await page.locator(".fam-holiday-atmosphere").evaluate((el) => el.style.getPropertyValue("--depth-x")), "", `${concept}: parallax state did not reset after leaving the scene`);
 
     const firstSlide = page.locator("#bannerCarousel > .hero-slide").first();
-    const beforeCarousel = await page.locator("#bannerCarousel").evaluate((el) => el.scrollLeft);
-    await page.locator("#heroDots .hero-dot").nth(1).click();
-    await page.waitForTimeout(350);
-    assert.ok(await page.locator("#bannerCarousel").evaluate((el, before) => el.scrollLeft > before, beforeCarousel), `${concept}: existing banner carousel stopped working`);
+    const carouselDots = page.locator("#heroDots .hero-dot");
+    const activeIndex = await carouselDots.evaluateAll((dots) => dots.findIndex((dot) => dot.classList.contains("active")));
+    const targetIndex = (activeIndex + 1) % await carouselDots.count();
+    await carouselDots.nth(targetIndex).click();
+    await page.waitForFunction((index) => [...document.querySelectorAll("#heroDots .hero-dot")].findIndex((dot) => dot.classList.contains("active")) === index, targetIndex, { timeout: 3000 });
+    assert.ok(await page.locator("#bannerCarousel").evaluate((el) => el.scrollLeft > 0), `${concept}: existing banner carousel stopped working`);
     assert.ok(await firstSlide.count());
 
     await page.locator("#authBtn").click({ force: true }).catch(async () => page.locator('[data-action="open-auth"]').first().click());
