@@ -113,15 +113,14 @@ export async function verifyGitHubOwnerIdentity({
   ) return deny("token_time_or_issuer_invalid");
 
   const [repositoryOwner] = expectedRepository.split("/");
-  const immutableSubject = `repo:${repositoryOwner}@${expectedRepositoryOwnerId}/${expectedRepository.split("/")[1]}@${expectedRepositoryId}:ref:refs/heads/main`;
-  const legacySubject = `repo:${expectedRepository}:ref:refs/heads/main`;
   if (
     claims.repository !== expectedRepository || claims.repository_owner !== repositoryOwner ||
     claims.repository_id !== expectedRepositoryId || claims.repository_owner_id !== expectedRepositoryOwnerId ||
     claims.actor !== expectedOwnerLogin || claims.actor_id !== expectedOwnerId || claims.event_name !== "workflow_dispatch" ||
-    claims.ref !== "refs/heads/main" || ![legacySubject, immutableSubject].includes(claims.sub) ||
+    claims.ref !== "refs/heads/main" || typeof claims.sub !== "string" || claims.sub.length < 1 || claims.sub.length > 1000 ||
     claims.workflow_ref !== expectedWorkflowRef || !isPositiveIntegerString(claims.run_id) ||
-    !isPositiveIntegerString(claims.run_attempt) || typeof claims.sha !== "string" || !SHA.test(claims.sha)
+    !isPositiveIntegerString(claims.run_attempt) || typeof claims.sha !== "string" || !SHA.test(claims.sha) ||
+    claims.workflow_sha !== claims.sha
   ) return deny("owner_run_claims_invalid");
 
   return Object.freeze({
