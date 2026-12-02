@@ -63,6 +63,7 @@ alter table private.fam_owner_request_triage_events enable row level security;
 alter table private.fam_owner_request_triage_events force row level security;
 revoke all on table private.fam_owner_request_triage, private.fam_owner_request_triage_events
   from public, anon, authenticated, service_role;
+grant usage on schema private to service_role;
 grant select, insert, update on table private.fam_owner_request_triage to service_role;
 grant select, insert on table private.fam_owner_request_triage_events to service_role;
 

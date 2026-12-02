@@ -19,8 +19,12 @@ on:
       - "supabase/migrations/*fam_owner_request_inbox.sql"
       - "supabase/migrations/*fam_owner_request_boss_triage.sql"
       - "supabase/functions/fam-agent-worker/owner-triage.mjs"
+      - "supabase/functions/fam-agent-worker/index.ts"
       - "tests/security/fam-owner-task-intake.test.mjs"
       - "tests/security/fam-owner-boss-triage.test.mjs"
+      - "tests/sql/fam-owner-triage-*.sql"
+      - "docs/FAM_OWNER_TASK_INTAKE.md"
+      - "docs/sql/fam-owner-request-boss-triage-disable.sql"
   workflow_dispatch:
     inputs:
       synthetic_signal:
@@ -43,7 +47,23 @@ jobs:
   test:
     name: Независимые тесты штаба агентов
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fam_owner_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fam_owner_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
         with:
@@ -52,6 +72,15 @@ jobs:
         with:
           node-version: "22"
       - run: node --test tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - name: Подготовить одноразовый стенд PostgreSQL
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Применить миграции и испытать очередь на синтетических данных
+        run: |
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-fixture.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
+            -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
+            -f tests/sql/fam-owner-triage-replay.sql
 
   governance:
     name: Арбитр, инспектор и рекрутер
