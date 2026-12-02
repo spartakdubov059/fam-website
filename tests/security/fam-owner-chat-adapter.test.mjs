@@ -34,7 +34,7 @@ test("two chat adapters share the existing RPC contract and real Boss routing, w
 test("rejects unapproved operations, identity, raw text and malformed commands before RPC",async()=>{
   let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
   for(const a of [{...args,request_text:"free text"},{...args,owner_id:id},{...args,command:"__proto__"},{...args,idempotency_key:"bad"}])assert.equal((await call("submit_task",a)).ok,false);
-  for(const op of ["pause_task","change_priority","approve","reject","history","preview","merge","deploy"])assert.equal((await call(op,{request_id:id})).code,"operation_not_enabled");
+  for(const op of ["approve","reject","preview","merge","deploy"])assert.equal((await call(op,{request_id:id})).code,"operation_not_enabled");
   assert.equal(n,0);
 });
 test("unknown transport outcome is never retried automatically, and errors are sanitized",async()=>{
@@ -48,4 +48,37 @@ test("rejects wrong receipt or unrecognized task states and projects only fixed 
   assert.equal(result.ok,true);assert.equal(result.task_result,null);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
   const bad=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:task,triage_status:"task_queued"}]});
   assert.equal((await bad("get_task",{request_id:id})).ok,false);
+});
+
+test("history is bounded, projects only safe fields, and reports control versions",async()=>{
+ const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+   assert.equal(name,"list_fam_owner_chat_requests");assert.deepEqual(p,{p_limit:10});
+   return [{request_id:id,scope:"FAM_CURRENT",triage_status:"paused",task_id:null,task_status:null,priority:"high",control_version:2,request_text:"PRIVATE"}];
+ }});
+ const result=await call("history",{limit:10});
+ assert.equal(result.ok,true);assert.equal(result.items[0].control_version,2);assert.equal(result.items[0].triage_status,"paused");
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+ for(const limit of [0,21,1.1,null])assert.equal((await call("history",{limit})).ok,false);
+});
+test("control uses stable operation ID and expected version, rejects active/stale or malformed replies",async()=>{
+ let n=0;
+ const operation_id="77777777-7777-4777-8777-777777777777";
+ const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+   n++;assert.equal(name,"control_fam_owner_chat_request");
+   assert.deepEqual(p,{p_request_id:id,p_operation_id:operation_id,p_expected_version:1,p_operation:"pause"});
+   return [{request_id:id,triage_status:"paused",priority:"high",control_version:2,duplicate:n===2}];
+ }});
+ const a={request_id:id,operation_id,expected_version:1};
+ assert.equal((await call("pause_task",a)).duplicate,false);
+ assert.equal((await call("pause_task",a)).duplicate,true);
+ assert.equal((await call("pause_task",{...a,owner_id:id})).ok,false);
+ assert.equal(n,2);
+ const stale=createOwnerChatAdapter({ownerRpc:async()=>[]});
+ assert.equal((await stale("pause_task",a)).code,"control_not_applied_refresh_history");
+ const malformed=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"queued",priority:"high",control_version:2,duplicate:false}]});
+ assert.equal((await malformed("pause_task",a)).code,"control_receipt_unverified");
+});
+test("chat execution is limited to the currently implemented FAM_CURRENT worker",async()=>{
+ let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
+ assert.equal((await call("submit_task",{...args,scope:"FAM_RU"})).ok,false);assert.equal(n,0);
 });
