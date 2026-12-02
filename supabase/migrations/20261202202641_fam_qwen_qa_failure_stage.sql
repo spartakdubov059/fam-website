@@ -1,6 +1,42 @@
 -- QA failure can happen before or after the qa_passed RPC response is recorded.
 -- In both cases the owning task must move to blocked instead of waiting for lease expiry.
 -- Replace the previous four-argument RPC with one that can atomically retain PR evidence.
+alter table private.fam_agent_tasks
+  add column if not exists pr_url text,
+  add column if not exists commit_sha text;
+
+do $constraints$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'private.fam_agent_tasks'::regclass
+      and conname = 'fam_agent_tasks_pr_evidence_pair_check'
+  ) then
+    alter table private.fam_agent_tasks
+      add constraint fam_agent_tasks_pr_evidence_pair_check
+      check ((pr_url is null) = (commit_sha is null));
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'private.fam_agent_tasks'::regclass
+      and conname = 'fam_agent_tasks_pr_url_check'
+  ) then
+    alter table private.fam_agent_tasks
+      add constraint fam_agent_tasks_pr_url_check
+      check (pr_url is null or pr_url ~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$');
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'private.fam_agent_tasks'::regclass
+      and conname = 'fam_agent_tasks_commit_sha_check'
+  ) then
+    alter table private.fam_agent_tasks
+      add constraint fam_agent_tasks_commit_sha_check
+      check (commit_sha is null or commit_sha ~ '^[0-9a-f]{40}$');
+  end if;
+end;
+$constraints$;
+
 drop function if exists public.advance_fam_agent_coder_task(uuid, text, text, integer);
 
 create or replace function public.advance_fam_agent_coder_task(
@@ -78,6 +114,8 @@ begin
   update private.fam_agent_tasks as t
   set status = v_status,
       result_summary = v_summary,
+      pr_url = coalesce(p_pr_url, t.pr_url),
+      commit_sha = coalesce(p_commit_sha, t.commit_sha),
       finished_at = case when v_status = 'completed' then pg_catalog.now() else null end,
       lease_expires_at = case
         when v_status in ('completed','failed','blocked') or p_stage = 'pr_created' then null
