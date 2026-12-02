@@ -515,6 +515,8 @@ jobs:
             node scripts/fam-agent-bridge.mjs advance
             export FAM_RESULT_STAGE="pr_created"
             export FAM_PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
+            export FAM_PR_URL="$PR_URL"
+            export FAM_COMMIT_SHA="$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)"
             node scripts/fam-agent-bridge.mjs advance
           fi
         if: success()
