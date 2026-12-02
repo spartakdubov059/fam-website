@@ -70,14 +70,15 @@ export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
     if (!row || typeof row.agent_key !== "string" ||
-        !["completed", "failed", "queued", "claimed", "in_progress", "blocked", "cancelled"].includes(row.status)) continue;
-    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0 };
+        !["completed", "failed", "queued", "claimed", "in_progress", "awaiting_approval", "blocked", "cancelled"].includes(row.status)) continue;
+    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0, awaiting_approval: 0 };
     const count = Number(row.count);
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
     if (row.status === "completed") item.completed += count;
     if (row.status === "failed") item.failed += count;
     if (["queued", "claimed", "in_progress"].includes(row.status)) item.active += count;
+    if (row.status === "awaiting_approval") item.awaiting_approval += count;
     map.set(row.agent_key, item);
   }
   return Object.freeze([...map.values()].map((item) => Object.freeze(item)));
@@ -257,7 +258,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
   lines.push("", "## Метрики работы агентов");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ", ждут одобрения " + (item.awaiting_approval || 0) + ".");
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     for (const pr of qwenMetrics.open_prs || []) {
