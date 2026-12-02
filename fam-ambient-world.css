@@ -40,3 +40,32 @@
 @keyframes famAmbientSnow { from { opacity:.15; background-position:0 -120px,40px -60px,20px -40px,90px -100px; transform:translate3d(-1%,0,0) rotate(-5deg); } 18%,82% { opacity:.82; } to { opacity:.18; background-position:-26px 260px,70px 300px,-8px 250px,118px 280px; transform:translate3d(5%,32%,0) rotate(-5deg); } }
 @media (max-width:600px) { .fam-ambient-branch { opacity:.45; } .fam-ambient-cross { bottom:16%; } .fam-ambient-smoke { opacity:.24; } .fam-ambient-santa_sleigh { width:clamp(84px,24vw,132px); top:10%; } }
 @media (prefers-reduced-motion:reduce) { .fam-ambient-world { display:none!important; } }
+
+/* The artwork plane follows the same cover geometry as the selected wallpaper.
+   Coordinates are authored separately for each composition and aspect ratio. */
+.fam-ambient-artwork { position:absolute; width:max(100vw,177.7778vh); height:max(100vh,56.25vw); left:50%; top:50%; transform:translate(-50%,-50%); }
+.fam-ambient-smoke,.fam-ambient-world--fairytale .fam-ambient-smoke,.fam-ambient-world--soviet .fam-ambient-smoke,.fam-ambient-world--evening .fam-ambient-smoke { left:var(--chimney-x); top:var(--chimney-y); width:4%; height:18%; opacity:.8; transform:translate(-50%,-100%); }
+.fam-ambient-world--fairytale { --chimney-x:12%; --chimney-y:17%; --w1x:8%; --w1y:52%; --w2x:20%; --w2y:36%; --w3x:47%; --w3y:50%; }
+.fam-ambient-world--soviet { --chimney-x:32%; --chimney-y:15%; --w1x:14%; --w1y:26%; --w2x:26%; --w2y:55%; --w3x:21%; --w3y:28%; }
+.fam-ambient-world--evening { --chimney-x:22%; --chimney-y:25%; --w1x:17%; --w1y:60%; --w2x:26%; --w2y:60%; --w3x:33%; --w3y:61%; }
+.fam-ambient-smoke i { width:85%; height:30%; bottom:0; border-radius:45%; background:radial-gradient(ellipse at 38% 50%,rgba(228,232,231,.55),rgba(211,219,224,.18) 45%,transparent 72%); filter:blur(4px); animation:famSmokeRise 11s linear infinite; animation-delay:calc(var(--plume) * -1.833s); }
+@keyframes famSmokeRise { 0% { transform:translate(0,0) scale(.25); opacity:0; } 15% { opacity:.9; } 60% { opacity:.55; } 100% { transform:translate(45%,-360%) scale(2.4,1.8); opacity:0; } }
+.fam-ambient-house-light { position:absolute; width:4%; height:9%; left:var(--x); top:var(--y); transform:translate(-50%,-50%); background:radial-gradient(ellipse,rgba(255,195,91,.58),rgba(255,179,73,.14) 48%,transparent 72%); mix-blend-mode:screen; animation:famHouseGlow 8s ease-in-out infinite alternate; }
+.fam-ambient-house-light--1 { --x:var(--w1x); --y:var(--w1y); animation-delay:-2s; }
+.fam-ambient-house-light--2 { --x:var(--w2x); --y:var(--w2y); animation-duration:11s; animation-delay:-6s; }
+.fam-ambient-house-light--3 { --x:var(--w3x); --y:var(--w3y); animation-duration:13s; animation-delay:-9s; }
+@keyframes famHouseGlow { 0%,12% { opacity:.05; } 42%,66% { opacity:.9; } 100% { opacity:.3; } }
+@media (max-aspect-ratio: 4/5) and (min-aspect-ratio: 2/3) {
+ .fam-ambient-artwork { width:max(100vw,75vh); height:max(100vh,133.333vw); }
+ .fam-ambient-world--fairytale { --chimney-x:11%; --chimney-y:36%; --w1x:13%; --w1y:52%; --w2x:24%; --w2y:46%; --w3x:28%; --w3y:53%; }
+ .fam-ambient-world--soviet { --chimney-x:91%; --chimney-y:9%; --w1x:83%; --w1y:21%; --w2x:96%; --w2y:28%; --w3x:83%; --w3y:39%; }
+ .fam-ambient-world--evening { --chimney-x:30%; --chimney-y:36%; --w1x:20%; --w1y:60%; --w2x:29%; --w2y:60%; --w3x:38%; --w3y:60%; }
+}
+@media (max-aspect-ratio: 2/3) {
+ .fam-ambient-artwork { width:max(100vw,56.25vh); height:max(100vh,177.7778vw); }
+ .fam-ambient-world--fairytale { --chimney-x:57%; --chimney-y:57%; --w1x:6%; --w1y:62%; --w2x:15%; --w2y:62%; --w3x:61%; --w3y:63%; }
+ .fam-ambient-world--soviet { --chimney-x:87%; --chimney-y:23%; --w1x:9%; --w1y:38%; --w2x:80%; --w2y:31%; --w3x:96%; --w3y:28%; }
+ .fam-ambient-world--evening { --chimney-x:8%; --chimney-y:32%; --w1x:11%; --w1y:61%; --w2x:25%; --w2y:61%; --w3x:71%; --w3y:48%; }
+ .fam-ambient-smoke,.fam-ambient-world--fairytale .fam-ambient-smoke,.fam-ambient-world--soviet .fam-ambient-smoke,.fam-ambient-world--evening .fam-ambient-smoke { width:8%; }
+ .fam-ambient-house-light { width:8%; height:7%; }
+}

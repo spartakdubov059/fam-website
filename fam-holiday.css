@@ -263,3 +263,6 @@ body .fam-holiday-choice[aria-pressed="true"] { background:var(--gradient-violet
   .fam-holiday-demo { left:9px; bottom:calc(92px + env(safe-area-inset-bottom,0px)); width:min(320px,calc(100vw - 18px)); }
 }
 @media (max-width:380px) { .fam-holiday-mode-banner { padding-right:40px; } .fam-holiday-mode-card span { padding:6px; font-size:11px; } .fam-holiday-demo-events button { font-size:11px; } }
+.fam-campaign-media-copy { position:absolute; z-index:3; left:7.5%; top:13%; height:72%; width:36%; color:#fff9e9; display:flex; flex-direction:column; justify-content:space-between; text-shadow:0 2px 8px #18342dcc; pointer-events:none; }
+.fam-campaign-media-copy strong { font:700 clamp(18px,4.2vw,56px)/1.08 Georgia,serif; letter-spacing:-.025em; }
+.fam-campaign-media-copy span { font:500 clamp(9px,1.7vw,21px)/1.3 system-ui,sans-serif; }

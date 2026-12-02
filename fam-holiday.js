@@ -129,6 +129,20 @@
     if (!banner) return;
     document.body.dataset.famHolidayMode = nextMode;
     banner.querySelectorAll(":scope > .hero-slide.hero-img").forEach((slide) => {
+      const base = slide.querySelector(':scope > img[src*="banner-original-2"], :scope > img[data-fam-media-original]');
+      if (base) {
+        if (!base.dataset.famMediaOriginal) base.dataset.famMediaOriginal = base.getAttribute('src');
+        const isRetroMedia = nextMode === 'soviet';
+        const desired = isRetroMedia ? './holiday-preview/assets/campaign/soviet-media.webp' : base.dataset.famMediaOriginal;
+        if (base.getAttribute('src') !== desired) base.setAttribute('src', desired);
+        let copy = slide.querySelector(':scope > .fam-campaign-media-copy');
+        if (isRetroMedia && !copy) {
+          copy = document.createElement('div'); copy.className = 'fam-campaign-media-copy'; copy.setAttribute('aria-hidden', 'true');
+          copy.innerHTML = '<strong>ФАМ ближе<br>к медиа</strong><span>Школьный медиацентр.<br>Снимаем, пишем, создаём.</span>';
+          slide.append(copy);
+        }
+        if (!isRetroMedia) copy?.remove();
+      }
       const pending = slide.querySelector(":scope > .fam-holiday-banner-art.is-entering");
       if (nextMode !== "off" && pending?.dataset.asset === artwork[nextMode].join("|")) return;
       pending?.remove();

@@ -72,11 +72,14 @@
   function loop(tier, first = false) {
     const token = generation;
     const delay = first
-      ? (tier === 'rare' ? random(11000, 18000) : random(3800, 6200))
-      : (tier === 'rare' ? random(28000, 58000) : random(8500, 15500));
+      ? (tier === 'rare' ? random(30000, 45000) : random(3000, 5000))
+      : (tier === 'rare' ? random(30000, 90000) : random(3000, 8000));
     later(() => {
       if (token !== generation || !available()) return;
-      const options = Object.keys(catalogue[mode]).filter(id => catalogue[mode][id].tier === tier);
+      // Travellers have no scene-specific path or occlusion yet. Keep them out of
+      // automatic playback until their routes can be matched to the artwork.
+      const options = Object.keys(catalogue[mode]).filter(id => catalogue[mode][id].tier === tier && catalogue[mode][id].group !== 'traveller');
+      if (!options.length) return;
       const candidates = options.length > 1 ? options.filter(id => id !== lastByTier.get(tier)) : options;
       const choice = candidates[Math.floor(Math.random() * candidates.length)];
       if (play(choice)) lastByTier.set(tier, choice);
@@ -91,10 +94,11 @@
     if (!parent) return;
     world = document.createElement('div'); world.className = `fam-ambient-world fam-ambient-world--${mode}`;
     world.setAttribute('aria-hidden', 'true');
-    const branch = document.createElement('img'); branch.className = 'fam-ambient-branch'; branch.src = assets + 'branch.webp'; branch.alt = ''; branch.decoding = 'async'; world.append(branch);
+    const artwork = document.createElement('div'); artwork.className = 'fam-ambient-artwork';
+    for (let i=0; i<3; i++) { const light=document.createElement('span'); light.className=`fam-ambient-house-light fam-ambient-house-light--${i+1}`; artwork.append(light); }
     const smoke = document.createElement('span'); smoke.className = 'fam-ambient-smoke';
-    for (let i=0; i<4; i++) { const plume=document.createElement('i'); plume.style.setProperty('--plume', i); smoke.append(plume); }
-    world.append(smoke);
+    for (let i=0; i<6; i++) { const plume=document.createElement('i'); plume.style.setProperty('--plume', i); smoke.append(plume); }
+    artwork.append(smoke); world.append(artwork);
     parent.append(world);
     pointerController = new AbortController();
     document.addEventListener('pointermove', (event) => {
