@@ -6,6 +6,10 @@ const migration = readFileSync(new URL(
   "../../supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql",
   import.meta.url,
 ), "utf8");
+const qaFailureMigration = readFileSync(new URL(
+  "../../supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql",
+  import.meta.url,
+), "utf8");
 const workflow = readFileSync(new URL(
   "../../.github/workflows/fam-codex-developer.yml",
   import.meta.url,
@@ -30,6 +34,15 @@ test("model generation and QA do not mark an issue with a patch completed", () =
   assert.ok(modelStage && qaStage && prStage);
   assert.doesNotMatch(modelStage + qaStage + prStage, /v_status := 'completed'/);
   assert.match(migration, /when p_stage in \('model_generated','qa_passed'\) then[\s\S]*?make_interval\(secs => 7200\)/);
+});
+
+test("QA failure accepts both pre-QA and already-recorded QA states", () => {
+  const failureStage = qaFailureMigration.match(/when 'qa_failed' then([\s\S]*?)(?=when 'model_no_patch')/)?.[1] ?? "";
+  assert.match(failureStage, /v_expected := 'Модель подготовила предложение; независимая QA ещё не подтверждена\.'/);
+  assert.match(qaFailureMigration, /p_stage = 'qa_failed' and t\.result_summary = 'Независимая QA прошла; PR ещё не создан\.'/);
+  assert.match(qaFailureMigration, /v_status := 'blocked'/);
+  assert.match(qaFailureMigration, /v_event := 'blocked'/);
+  assert.match(qaFailureMigration, /when v_status in \('completed','failed','blocked'\) or p_stage = 'pr_created' then null/);
 });
 
 test("Qwen's bridge cannot claim owner approval, merge, or post-merge verification", () => {
