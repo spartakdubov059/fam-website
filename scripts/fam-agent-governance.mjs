@@ -34,7 +34,7 @@ const CODER_JOB = "Локальная модель готовит исправл
 
 export function describeInspectorPipelineResult(pipeline = {}) {
   if (pipeline.status === "admission_deferred") {
-    return { text: "; новое поручение отложено: " + (pipeline.reason || "queue_capacity") + "; существующая очередь сохраняется", warnings: [] };
+    return { text: "; новое поручение отложено: " + (pipeline.reason || "unknown") + "; существующая очередь сохраняется", warnings: [] };
   }
   if (pipeline.status === "inspector_denied") {
     return { text: "; постановка остановлена проверкой полномочий INSPECTOR: " + (pipeline.reason || "unknown"), warnings: [] };
@@ -819,6 +819,7 @@ export async function main() {
     }
   }));
   const lifecycle = await collectCoderLifecycle({
+    independentReviewers: (process.env.FAM_INDEPENDENT_REVIEWERS || "").split(",").map(name => name.trim()).filter(Boolean),
     runs: runDetails,
     repository: process.env.GITHUB_REPOSITORY,
     read: (path) => api(path, token),

@@ -35,6 +35,21 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   assert.equal(runs.model_generated, 1);
   assert.equal(runs.qa_passed, 1);
   assert.equal(runs.pr_created, 1);
+  const failedBeforeModel = summarizeQwenRuns([
+    { ...base, id: 3, status: "failure", jobs: [{
+      name: "Локальная модель готовит исправление",
+      conclusion: "failure",
+      started_at: base.created_at,
+      completed_at: base.updated_at,
+      steps: [
+        { name: "Проверить настройки затрат до сборки модели", conclusion: "success" },
+        { name: "Установить Node.js", conclusion: "failure" },
+        { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" },
+      ],
+    }] },
+  ]);
+  assert.equal(failedBeforeModel.no_task, 0, "an earlier setup failure is not an empty queue");
+  assert.equal(failedBeforeModel.failed, 1);
   const agents = summarizeAgentQueue([
     { agent_key: "technical", status: "completed", count: 2 },
     { agent_key: "technical", status: "failed", count: 1 },

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectCoderLifecycle, ownerApproval, exactPostMergeCI, exactBranchCI, formatCoderLifecycle } from "../../scripts/fam-agent-lifecycle.mjs";
+import { collectCoderLifecycle, ownerApproval, exactPostMergeCI, exactBranchCI, formatCoderLifecycle, independentApproval, classifyReviewState, lifecycleStagesForRow } from "../../scripts/fam-agent-lifecycle.mjs";
 
 const repository = "owner/fam";
 const head = "a".repeat(40), merged = "b".repeat(40);
@@ -53,7 +53,7 @@ test("lifecycle reconciles only trusted bot PR and independently verified stages
   assert.equal(calls.length,6);
   assert.equal(result.rows.length,1);
   assert.deepEqual(result.rows[0],{run_id:123,pr_number:7,pr_created:true,
-    owner_approved:true,merged:true,pr_state:"merged",draft:false,head_sha:head,
+    owner_approved:true,independent_review:false,base_current:false,production_verified:false,merged:true,pr_state:"merged",draft:false,head_sha:head,
     merge_commit_sha:merged,branch_ci:"verified",postmerge:"verified",evidence:"review_checked",
     reopened_at:null,review_history_complete:true,persistence:{status:"not_attempted"}});
   assert.match(formatCoderLifecycle(result), /PR #7/);
@@ -115,4 +115,50 @@ test("new PR head cannot inherit successful CI or owner approval from earlier re
   assert.equal(result.rows[0].owner_approved,false);
   assert.equal(result.rows[0].branch_ci,"unconfirmed");
   assert.equal(result.rows[0].merged,false);
+});
+
+test("independent approval excludes owner, PR authors and all commit authors, requires exact head", () => {
+  const reviewer = { ...review, id:2, user:{login:"independent"} };
+  const proposal = {...pr, commits:1};
+  const commits = [{sha:head,author:{login:"github-actions[bot]"},committer:{login:"github-actions[bot]"}}];
+  const evidence = {reviews:[review,reviewer],reviewers:["independent"],commits,pr:proposal,owner:"owner"};
+  assert.equal(independentApproval(evidence),true);
+  for (const change of [
+    {reviewers:["owner"]}, {reviewers:[]},
+    {commits:[{...commits[0],author:{login:"independent"}}]},
+    {commits:[{...commits[0],committer:null}]},
+    {reviews:[review,{...reviewer,commit_id:merged}]},
+    {reviews:[review,{...reviewer,state:"CHANGES_REQUESTED"}]},
+  ]) assert.equal(independentApproval({...evidence,...change}),false);
+});
+
+test("lifecycle requires fresh base, independent review and exact CI before persisting merge readiness", async () => {
+  const mainSha="d".repeat(40);
+  const proposal={...pr, commits:1, state:"open",merged:false,merged_at:null,
+    base:{...pr.base,sha:mainSha},body:"FAM task ID: `11111111-1111-4111-8111-111111111111`"};
+  const independent={...review,id:2,user:{login:"independent"}};
+  const read=async path=>{
+    if(path.startsWith("/pulls?"))return [proposal];
+    if(path==="/pulls/7")return proposal;
+    if(path.startsWith("/issues/7/timeline"))return [];
+    if(path.startsWith("/pulls/7/reviews"))return [review,independent];
+    if(path.startsWith("/pulls/7/commits"))return [{sha:head,author:{login:"github-actions[bot]"},committer:{login:"github-actions[bot]"}}];
+    if(path.startsWith("/compare/"))return {status:"ahead",behind_by:0,merge_base_commit:{sha:mainSha}};
+    if(path==="/git/ref/heads/main")return {object:{sha:mainSha}};
+    if(path.includes("event=workflow_dispatch"))return {workflow_runs:[branchCI]};
+    throw Error("unexpected endpoint");
+  };
+  const input={runs:[run],repository,read,independentReviewers:["independent"]};
+  const row=(await collectCoderLifecycle(input)).rows[0];
+  assert.equal(row.independent_review,true);
+  assert.equal(row.base_current,true);
+  assert.equal(row.production_verified,false);
+  assert.equal(classifyReviewState(row),"approved_waiting_merge");
+  assert.deepEqual(lifecycleStagesForRow(row).map(s=>s.stage),["owner_approved"]);
+  const noReview=(await collectCoderLifecycle({...input,independentReviewers:[]})).rows[0];
+  assert.equal(classifyReviewState(noReview),"waiting_review_or_ci");
+  assert.equal(lifecycleStagesForRow(noReview).length,0);
+  const stale=(await collectCoderLifecycle({...input,read:async path=>path==="/git/ref/heads/main"?{object:{sha:merged}}:read(path)})).rows[0];
+  assert.equal(classifyReviewState(stale),"waiting_review_or_ci");
+  assert.equal(lifecycleStagesForRow(stale).length,0);
 });

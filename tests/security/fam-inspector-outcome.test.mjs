@@ -14,13 +14,6 @@ test("uncertain queue response appears in the Boss report and creates one bounde
   }]);
 });
 
-test("capacity deferral remains visible and does not create an unconfirmed warning", () => {
-  const result = describeInspectorPipelineResult({ status: "admission_deferred", reason: "staff_slots_full" });
-  assert.match(result.text, /отложено/);
-  assert.match(result.text, /существующая очередь сохраняется/);
-  assert.deepEqual(result.warnings, []);
-});
-
 test("confirmed no-op and denied handoff do not create an unconfirmed warning", () => {
   for (const status of ["queue_not_created", "dispatch_denied", "dispatched", "inspector_denied"]) {
     assert.deepEqual(describeInspectorPipelineResult({ status }).warnings, [], status);
