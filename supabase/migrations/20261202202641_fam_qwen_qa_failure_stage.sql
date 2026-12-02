@@ -2,6 +2,12 @@
 -- In both cases the owning task must move to blocked instead of waiting for lease expiry.
 -- Replace the previous four-argument RPC with one that can atomically retain PR evidence.
 alter table private.fam_agent_tasks
+  drop constraint if exists fam_agent_tasks_status_check;
+alter table private.fam_agent_tasks
+  add constraint fam_agent_tasks_status_check
+  check (status in ('queued','claimed','in_progress','awaiting_approval','blocked','completed','failed','cancelled'));
+
+alter table private.fam_agent_tasks
   add column if not exists pr_url text,
   add column if not exists commit_sha text;
 
@@ -72,6 +78,7 @@ begin
     when 'pr_created' then
       v_expected := 'Независимая QA прошла; PR ещё не создан.';
       v_summary := 'PR создан после независимой QA; ожидает решения владельца.';
+      v_status := 'awaiting_approval';
     when 'qa_failed' then
       v_expected := 'Модель подготовила предложение; независимая QA ещё не подтверждена.';
       v_summary := 'Независимая QA не прошла; изменение не считается выполненным.';
