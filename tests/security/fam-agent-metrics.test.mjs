@@ -39,8 +39,10 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
     { agent_key: "technical", status: "completed", count: 2 },
     { agent_key: "technical", status: "failed", count: 1 },
     { agent_key: "technical", status: "in_progress", count: 1 },
+    { agent_key: "technical", status: "blocked", count: 2 },
+    { agent_key: "technical", status: "cancelled", count: 1 },
   ]);
-  assert.deepEqual(agents, [{ agent: "technical", total: 4, completed: 2, failed: 1, active: 1 }]);
+  assert.deepEqual(agents, [{ agent: "technical", total: 7, completed: 2, failed: 1, blocked: 2, cancelled: 1, active: 1 }]);
   const report = makeReport({ agentMetrics: agents, qwenMetrics: runs });
   assert.match(report, /анализ без patch 0/);
   assert.match(report, /QA прошла 1/);

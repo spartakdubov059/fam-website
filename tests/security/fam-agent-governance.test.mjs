@@ -156,10 +156,12 @@ test("daily Boss report lists all nine approved roles and marks missing measurem
     "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
     assert.ok(connected.includes(role), `missing role ${role}`);
   }
-  assert.match(connected, /Босс — очередь: всего 2, успешно 2/);
+  assert.match(connected, /Босс — очередь: всего 2, завершено 2, ошибка 0, заблокировано 0, отменено 0, активно 0/);
+  assert.doesNotMatch(connected, /Босс — очередь: всего 2, успешно/);
   assert.match(connected, /Юрист — нет отдельной метрики очереди/);
   assert.match(connected, /в очереди нет записей; другие источники этой роли не проверяются здесь/);
   assert.match(connected, /Технический ключ очереди «database» \(не отдельная утверждённая роль\)/);
+  assert.match(connected, /Технический ключ очереди «database»[^\n]*ошибка 1/);
 
   const unavailable = makeReport({ queueLink: "unavailable" });
   assert.match(unavailable, /состояние очереди неизвестно: защищённые агрегаты недоступны/);

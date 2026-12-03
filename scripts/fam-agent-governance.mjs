@@ -67,12 +67,14 @@ export function summarizeAgentQueue(rows = []) {
   for (const row of rows) {
     if (!row || typeof row.agent_key !== "string" ||
         !["completed", "failed", "queued", "claimed", "in_progress", "blocked", "cancelled"].includes(row.status)) continue;
-    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0 };
+    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, blocked: 0, cancelled: 0, active: 0 };
     const count = Number(row.count);
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
     if (row.status === "completed") item.completed += count;
     if (row.status === "failed") item.failed += count;
+    if (row.status === "blocked") item.blocked += count;
+    if (row.status === "cancelled") item.cancelled += count;
     if (["queued", "claimed", "in_progress"].includes(row.status)) item.active += count;
     map.set(row.agent_key, item);
   }
@@ -262,7 +264,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     } else {
       const item = metricsByKey.get(role.key);
       state = item
-        ? "очередь: всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + "; " + role.activity + "."
+        ? "очередь: всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + "; " + role.activity + "."
         : "в очереди нет записей; другие источники этой роли не проверяются здесь; " + role.activity + ".";
     }
     lines.push("- " + role.name + " — " + state);
@@ -270,7 +272,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   const rosterKeys = new Set(APPROVED_STAFF_ROSTER.map((role) => role.key).filter(Boolean));
   const extraMetrics = agentMetrics.filter((item) => !rosterKeys.has(item.agent));
   for (const item of extraMetrics) {
-    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ".");
   }
   if (queueLink !== "connected") lines.push("Нулевые показатели не подставляются при недоступном источнике.");
   if (qwenMetrics) {
