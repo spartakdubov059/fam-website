@@ -197,13 +197,14 @@
   }
 
   function updateBannerTheme(nextMode) {
+    const brand = designPreview ? "Волна" : "ФАМ";
     const campaignCopy = {
-      'banner-original-1': ['ФАМ ближе, чем кажется', 'Это не просто сообщество. Это — мы.'],
-      'banner-original-2': ['ФАМ ближе к медиа', 'Школьный медиацентр. Снимаем, пишем, создаём.'],
-      'banner-original-3': ['ФАМ ближе к природе', 'Походы, новые маршруты, лучшие компании.'],
-      'banner-original-4': ['ФАМ ближе к знаниям', 'Учёба, проекты, развитие, которое вдохновляет.'],
-      'banner-original-5': ['ФАМ ближе к творчеству', 'Идеи, проекты, люди, которые вдохновляют.'],
-      'banner-original-6': ['ФАМ ближе к событиям', 'Концерты, квизы, встречи, мероприятия. Всегда рядом.'],
+      'banner-original-1': [`${brand} ближе, чем кажется`, 'Это не просто сообщество. Это — мы.'],
+      'banner-original-2': [`${brand} ближе к медиа`, 'Школьный медиацентр. Снимаем, пишем, создаём.'],
+      'banner-original-3': [`${brand} ближе к природе`, 'Походы, новые маршруты, лучшие компании.'],
+      'banner-original-4': [`${brand} ближе к знаниям`, 'Учёба, проекты, развитие, которое вдохновляет.'],
+      'banner-original-5': [`${brand} ближе к творчеству`, 'Идеи, проекты, люди, которые вдохновляют.'],
+      'banner-original-6': [`${brand} ближе к событиям`, 'Концерты, квизы, встречи, мероприятия. Всегда рядом.'],
       'banner-clean-1': ['Найди своих', 'Общайся, обменивайся, создавай вместе.'],
       'banner-clean-2': ['Анонсы и события', 'Мероприятия, активности, жизнь школы.'],
       'banner-clean-3': ['Вещи и услуги', 'Покупай, продавай, обменивайся.'],
@@ -437,6 +438,7 @@
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
       if (designPreview) document.body.append(tools);
+      if (designPreview) scene.querySelector(".fam-holiday-kicker").textContent = "ВОЛНА · новогодняя история";
       scene.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" || reduceMotion.matches) return;
         const rect = scene.getBoundingClientRect();
@@ -858,6 +860,17 @@
     if (config.emergencyOff || !seasonActive() || !Object.hasOwn(concepts, nextMode)) nextMode = "off";
     const wasActive = mode !== "off";
     mode = nextMode;
+    if (designPreview) {
+      const mark = document.querySelector(".logo-mark");
+      const title = document.querySelector(".logo-title");
+      const logo = document.querySelector(".logo");
+      const eyebrow = document.querySelector(".pulse-eyebrow");
+      if (mark) mark.textContent = "В.";
+      if (title) title.textContent = "Волна";
+      logo?.setAttribute("aria-label", "Волна — Свои рядом");
+      if (eyebrow) eyebrow.textContent = "ВОЛНА / СЕГОДНЯ";
+      document.title = `Волна — ${concepts[mode]?.name || "зимний предпросмотр"}`;
+    }
     updateBannerTheme(mode);
     if (mode !== "off") targetWind = random(-16, 16);
     document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday--evening", "fam-holiday-season-off");
