@@ -40,7 +40,7 @@ try{
     await tx`INSERT INTO fam_listings
       (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
       VALUES (${eventId},${ownerId},${schoolId},'synthetic event','synthetic event description','Мероприятия','0',true,'','',
-        'request',Unwrap(CAST(0 AS Uint32)),'','none','active',CAST(${timestamp} AS Timestamp));`;
+        'request',Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST(${timestamp} AS Timestamp)));`;
   });
   const importer=createEventRegistrationYdbImporter(sql);
   assert.deepEqual(await importer.importBatch(mapped,occupancy),{
