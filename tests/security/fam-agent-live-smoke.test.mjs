@@ -36,7 +36,7 @@ test("smoke task is a zero-occurrence aggregate-only audit, not a fabricated inc
     task: {
       id: "123e4567-e89b-42d3-a456-426614174000",
       task_key: "audit_accessibility",
-      event_code: "owner_request",
+      event_code: "js_runtime",
       page_area: "other",
       occurrences: 0,
       user_id: "must-never-reach-Qwen",
