@@ -442,6 +442,7 @@ begin
 end;
 $function$;
 
+revoke all on function public.claim_fam_agent_coder_tasks(text,integer,integer) from public, anon, authenticated;
 grant execute on function public.claim_fam_agent_coder_tasks(text,integer,integer) to service_role;
 
 -- Chat control is limited to not-yet-claimed triage. No active lease is interrupted.

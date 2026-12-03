@@ -239,6 +239,7 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /task_key'<>\s*'owner_code_request'[\s\S]*?t\.source='owner_request'[\s\S]*?page_area'='other'[\s\S]*?occurrences'\)::integer=0/i);
   assert.match(dispatchMigration, /case when c\.payload->>'task_key'='owner_code_request' then c\.description else null end/i);
   assert.match(dispatchMigration, /returning t\.id,t\.payload,t\.description/i);
+  assert.match(dispatchMigration, /revoke all on function public\.claim_fam_agent_coder_tasks\(text,integer,integer\) from public, anon, authenticated;/i);
   assert.match(dispatchMigration, /summary in \([\s\S]*?Ограниченное поручение по публичному интерфейсу передано Qwen; независимая QA обязательна\./i);
   assert.match(dispatchMigration, /claim_fam_agent_coder_tasks\([\s\S]*?task_instruction text/i);
   assert.match(dispatchMigration, /request_scope text/i);
