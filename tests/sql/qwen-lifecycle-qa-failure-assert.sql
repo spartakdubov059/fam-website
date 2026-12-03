@@ -110,7 +110,7 @@ insert into private.fam_agent_tasks (
 ) values (
   'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false,
   'system', 'claimed', 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
-  'fam-agent-qwen-coder-v1-1001-1', now() - interval '3 hours', now() - interval '1 second'
+  'fam-agent-qwen-coder-v1-1001-1', now() - interval '3 hours', now() + interval '1 hour'
 ) on conflict (id) do update set
   status = excluded.status,
   result_summary = excluded.result_summary,
