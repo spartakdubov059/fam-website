@@ -9,7 +9,19 @@ const MAX_PRS = 25;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_JOB = "Локальная модель готовит исправление";
 
-export function summarizeQwenRuns(runs = []) {
+export function summarizeQwenRuns(runs = [], pulls = [], repository = process.env.GITHUB_REPOSITORY || "") {
+  const qwenPulls = new Map();
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) && Array.isArray(pulls)) {
+    for (const pr of pulls) {
+      const match = typeof pr?.head?.ref === "string" && /^codex\/fam-run-([1-9][0-9]*)$/.exec(pr.head.ref);
+      const number = Number(pr?.number);
+      if (!match || !Number.isSafeInteger(number) || number < 1 ||
+          !Number.isSafeInteger(Number(match[1])) ||
+          pr.html_url !== "https://github.com/" + repository + "/pull/" + number ||
+          typeof pr.head.sha !== "string" || !/^[0-9a-f]{40}$/.test(pr.head.sha)) continue;
+      qwenPulls.set(Number(match[1]), Object.freeze({ number, url: pr.html_url, commit_sha: pr.head.sha }));
+    }
+  }
   const rows = [];
   for (const run of runs) {
     const job = (run.jobs || []).find((item) => item.name === CODER_JOB);
@@ -27,7 +39,9 @@ export function summarizeQwenRuns(runs = []) {
       model_outcome: modelOutcome || "not_run",
       generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
       qa_passed: verifyJob?.conclusion === "success",
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
+      qa_failed: verifyJob?.conclusion === "failure",
+      pr_created: qwenPulls.has(Number(run.id)),
+      pr: qwenPulls.get(Number(run.id)) || null,
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -44,7 +58,9 @@ export function summarizeQwenRuns(runs = []) {
     model_generated: count((row) => row.generated),
     model_no_patch: count((row) => row.model_outcome === "success" && !row.generated && !row.no_task),
     qa_passed: count((row) => row.qa_passed),
+    qa_failed: count((row) => row.qa_failed),
     pr_created: count((row) => row.pr_created),
+    open_prs: Object.freeze(rows.filter((row) => row.pr).map((row) => row.pr).slice(0, 20)),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
   });
@@ -66,8 +82,8 @@ export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
     if (!row || typeof row.agent_key !== "string" ||
-        !["completed", "failed", "queued", "claimed", "in_progress", "blocked", "cancelled"].includes(row.status)) continue;
-    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, blocked: 0, cancelled: 0, active: 0 };
+        !["completed", "failed", "queued", "claimed", "in_progress", "awaiting_approval", "blocked", "cancelled"].includes(row.status)) continue;
+    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, blocked: 0, cancelled: 0, active: 0, awaiting_approval: 0 };
     const count = Number(row.count);
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
@@ -76,6 +92,7 @@ export function summarizeAgentQueue(rows = []) {
     if (row.status === "blocked") item.blocked += count;
     if (row.status === "cancelled") item.cancelled += count;
     if (["queued", "claimed", "in_progress"].includes(row.status)) item.active += count;
+    if (row.status === "awaiting_approval") item.awaiting_approval += count;
     map.set(row.agent_key, item);
   }
   return Object.freeze([...map.values()].map((item) => Object.freeze(item)));
@@ -264,7 +281,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     } else {
       const item = metricsByKey.get(role.key);
       state = item
-        ? "очередь: всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + "; " + role.activity + "."
+        ? "очередь: всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + "; " + role.activity + "."
         : "в очереди нет записей; другие источники этой роли не проверяются здесь; " + role.activity + ".";
     }
     lines.push("- " + role.name + " — " + state);
@@ -272,11 +289,14 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   const rosterKeys = new Set(APPROVED_STAFF_ROSTER.map((role) => role.key).filter(Boolean));
   const extraMetrics = agentMetrics.filter((item) => !rosterKeys.has(item.agent));
   for (const item of extraMetrics) {
-    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ".");
+    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
   }
   if (queueLink !== "connected") lines.push("Нулевые показатели не подставляются при недоступном источнике.");
   if (qwenMetrics) {
-    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", открытых PR " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    for (const pr of qwenMetrics.open_prs || []) {
+      lines.push("- PR Qwen #" + pr.number + ": " + pr.url + " (commit " + pr.commit_sha + ").");
+    }
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", "## RECRUITER — предложения по найму");
@@ -457,7 +477,7 @@ export async function main() {
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, queueHealth, queueLink, agentMetrics,
-    qwenMetrics: summarizeQwenRuns(runDetails), count: selected.length,
+    qwenMetrics: summarizeQwenRuns(runDetails, pulls, process.env.GITHUB_REPOSITORY), count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
