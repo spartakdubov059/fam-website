@@ -224,8 +224,8 @@ reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select count(*)=1 as owner_ui_waits_for_owner
-from private.fam_agent_tasks where id=:'owner_ui_task_id'::uuid and status='awaiting_approval'
-  and commit_sha='0123456789abcdef0123456789abcdef01234567' \gset
+from public.get_fam_owner_request_triage(:'owner_ui_request_id'::uuid)
+where task_status='awaiting_approval' and task_result='pr_created' and pr_number=4243 \gset
 \if :owner_ui_waits_for_owner
 \else
   \echo 'owner UI change did not stop at the owner-approval boundary'
