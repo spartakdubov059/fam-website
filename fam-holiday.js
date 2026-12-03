@@ -70,6 +70,12 @@
   let snowMultiplier = 1;
   let bankMultiplier = 1;
   let demoPanel = null;
+  let timeOverride = null;
+  let timeUpdateTimer = 0;
+  let daytimeResizeAttached = false;
+  const dayParts = ["morning", "day", "evening", "night"];
+  const dayPartLabels = { morning: "Утро", day: "День", evening: "Вечер", night: "Ночь" };
+  const daytimeArtwork = { fairytale: "fairytale", soviet: "soviet", evening: "evening" };
   const bankLayouts = {
     fairytale: [{x:.13,y:.79,w:.34,h:.078,seed:3},{x:.79,y:.76,w:.28,h:.072,seed:9},{x:.55,y:.91,w:.48,h:.052,seed:14}],
     soviet: [{x:.12,y:.82,w:.27,h:.064,seed:5},{x:.89,y:.78,w:.23,h:.06,seed:12},{x:.52,y:.92,w:.54,h:.048,seed:17}],
@@ -110,6 +116,70 @@
 
   const seasonActive = () => !season || season.isHolidaySeasonActive(new Date());
   const random = (min, max) => min + Math.random() * (max - min);
+
+  function localDayPart(date = new Date()) {
+    const hour = date.getHours();
+    if (hour >= 5 && hour < 10) return "morning";
+    if (hour >= 10 && hour < 17) return "day";
+    if (hour >= 17 && hour < 21) return "evening";
+    return "night";
+  }
+
+  function setTimeOfDay(value = "auto") {
+    timeOverride = dayParts.includes(value) ? value : null;
+    const current = timeOverride || localDayPart();
+    document.body.dataset.famHolidayTime = current;
+    if (atmosphere) atmosphere.dataset.time = current;
+    if (scene) scene.dataset.time = current;
+    if (current !== "day") atmosphere?.style.removeProperty("--holiday-current-wallpaper");
+    syncDaytimeArtwork();
+    if (demoPanel) {
+      demoPanel.querySelectorAll("[data-fam-holiday-time-choice]").forEach((button) => {
+        const selected = button.dataset.famHolidayTimeChoice === (timeOverride || "auto");
+        button.setAttribute("aria-pressed", String(selected));
+      });
+      const currentLabel = demoPanel.querySelector(".fam-holiday-time-current");
+      if (currentLabel) currentLabel.textContent = `Сейчас: ${dayPartLabels[current]}${timeOverride ? " · вручную" : " · по местному времени"}`;
+    }
+    if (mode !== "off" && !timeOverride && !timeUpdateTimer) {
+      timeUpdateTimer = window.setTimeout(() => {
+        timeUpdateTimer = 0;
+        setTimeOfDay("auto");
+      }, 60_000);
+    } else if (timeOverride && timeUpdateTimer) {
+      window.clearTimeout(timeUpdateTimer);
+      timeUpdateTimer = 0;
+    }
+    return current;
+  }
+
+  function daytimeArtworkSource(concept) {
+    if (!daytimeArtwork[concept]) return "";
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const format = aspect <= 2 / 3 ? "mobile" : (aspect <= 4 / 5 ? "tablet" : "wide");
+    return `./holiday-preview/assets/time-of-day/${concept}-day-${format}.webp`;
+  }
+
+  function syncDaytimeArtwork() {
+    if (!atmosphere || atmosphere.dataset.time !== "day" || mode === "off") return;
+    const image = atmosphere.querySelector(".fam-holiday-day-art");
+    if (!image) return;
+    const source = daytimeArtworkSource(mode);
+    if (!source || image.dataset.requested === source) return;
+    image.dataset.requested = source;
+    atmosphere.style.removeProperty("--holiday-current-wallpaper");
+    image.classList.remove("is-ready");
+    const preload = new Image();
+    preload.onload = () => {
+      if (!image.isConnected || image.dataset.requested !== source) return;
+      image.src = source;
+      image.dataset.asset = source;
+      atmosphere.style.setProperty("--holiday-current-wallpaper", `url("${source}")`);
+      requestAnimationFrame(() => image.classList.add("is-ready"));
+    };
+    preload.onerror = () => { if (image.dataset.requested === source) image.dataset.requested = ""; };
+    preload.src = source;
+  }
 
   function announce(message) {
     if (!status) return;
@@ -276,6 +346,31 @@
       atmosphere.setAttribute("aria-hidden", "true");
       document.body.prepend(atmosphere);
     }
+    if (!daytimeResizeAttached) {
+      window.addEventListener("resize", () => {
+        const source = daytimeArtworkSource(mode);
+        const image = atmosphere?.querySelector(".fam-holiday-day-art");
+        if (image && source !== image.dataset.requested && atmosphere.dataset.time === "day") syncDaytimeArtwork();
+      }, { passive: true });
+      daytimeResizeAttached = true;
+    }
+    if (!atmosphere.querySelector(".fam-holiday-time-layers")) {
+      const dayArt = document.createElement("img");
+      dayArt.className = "fam-holiday-day-art";
+      dayArt.alt = "";
+      dayArt.decoding = "async";
+      dayArt.setAttribute("aria-hidden", "true");
+      atmosphere.append(dayArt);
+      const timeLayers = document.createElement("div");
+      timeLayers.className = "fam-holiday-time-layers";
+      timeLayers.setAttribute("aria-hidden", "true");
+      dayParts.forEach((part) => {
+        const layer = document.createElement("span");
+        layer.className = `fam-holiday-time-layer fam-holiday-time--${part}`;
+        timeLayers.append(layer);
+      });
+      atmosphere.append(timeLayers);
+    }
     if (!tools) {
       tools = document.createElement("section");
       tools.className = "fam-holiday-tools";
@@ -400,9 +495,15 @@
     demoPanel.className = "fam-holiday-demo";
     demoPanel.innerHTML = '<summary>События зимнего мира</summary>' +
       '<div class="fam-holiday-demo-body"><p class="fam-holiday-demo-title">Проверка событий · объявления и профиль синтетические</p><div class="fam-holiday-demo-events" aria-live="polite"></div>' +
+      '<fieldset class="fam-holiday-time-picker"><legend>Время зимнего мира</legend><div class="fam-holiday-time-choices">' +
+      '<button type="button" data-fam-holiday-time-choice="auto" aria-pressed="true">Авто</button>' +
+      dayParts.map((part) => `<button type="button" data-fam-holiday-time-choice="${part}" aria-pressed="false">${dayPartLabels[part]}</button>`).join("") +
+      '</div><p class="fam-holiday-time-current" aria-live="polite"></p></fieldset>' +
       '<label class="fam-holiday-demo-range">Скорость накопления снега <input type="range" min="1" max="5" step="0.5" value="1" aria-label="Скорость накопления снега"><output>×1</output></label>' +
       '<button type="button" class="fam-holiday-demo-reset">Вернуть естественный ритм</button></div>';
     demoPanel.addEventListener("click", (event) => {
+      const timeButton = event.target.closest("[data-fam-holiday-time-choice]");
+      if (timeButton) { setTimeOfDay(timeButton.dataset.famHolidayTimeChoice); return; }
       const eventButton = event.target.closest("[data-demo-event]");
       if (eventButton) {
         const eventId = eventButton.dataset.demoEvent;
@@ -432,6 +533,7 @@
     });
     document.body.append(demoPanel);
     refreshDemoEvents();
+    setTimeOfDay(timeOverride || "auto");
   }
 
   function refreshDemoEvents() {
@@ -758,6 +860,7 @@
     if (mode !== "off") {
       document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
       ensureUI();
+      setTimeOfDay(timeOverride || "auto");
       if (!wasActive) {
         ensureBankCanvas();
         mountEffects();
@@ -782,6 +885,8 @@
       window.setTimeout(refreshDemoEvents, 90);
       if (snowEnabled) startLoop();
     } else {
+      window.clearTimeout(timeUpdateTimer);
+      timeUpdateTimer = 0;
       removeEffects();
       atmosphere?.remove(); atmosphere = null;
       scene?.remove();
@@ -808,6 +913,7 @@
       next.searchParams.set("fam-holiday", mode);
       history.replaceState(history.state, "", next);
     }
+    document.dispatchEvent(new CustomEvent("fam-holiday-mode-change", { detail: { mode } }));
   }
 
   function setMode(nextMode) {
@@ -830,12 +936,13 @@
     expiryId = window.setTimeout(scheduleExpiryCheck, Math.min(remaining, 2_147_000_000));
   }
 
-  window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode, setWorldEvent });
+  window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode, getTime: () => document.body.dataset.famHolidayTime || localDayPart(), setWorldEvent });
   if (demoMode) window.FAMHolidayDebug = Object.freeze({
     setSnowRate: (value) => { bankMultiplier = Math.max(1, Math.min(5, Number(value) || 1)); paintBank(); },
     getSnowLevels: () => Array.from(accumulation),
     getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, bankMode, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})), levels: Array.from(accumulation) }),
     trigger: (name) => setWorldEvent(name, 0),
+    setTime: (value) => setTimeOfDay(value),
     reset: () => { accumulation.fill(2.4); bankMultiplier = 1; snowMultiplier = 1; targetWind = 0; paintBank(); setWorldEvent(null, 0); }
   });
   function syncSeasonalDots() {

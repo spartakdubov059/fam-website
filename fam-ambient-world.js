@@ -78,7 +78,15 @@
       if (token !== generation || !available()) return;
       // Travellers have no scene-specific path or occlusion yet. Keep them out of
       // automatic playback until their routes can be matched to the artwork.
-      const options = Object.keys(catalogue[mode]).filter(id => catalogue[mode][id].tier === tier && catalogue[mode][id].group !== 'traveller');
+      const time = document.body.dataset.famHolidayTime || 'night';
+      const options = Object.keys(catalogue[mode]).filter(id => {
+        const event = catalogue[mode][id];
+        if (event.tier !== tier || event.group === 'traveller') return false;
+        if (id === 'shooting_star' || id === 'aurora' || id === 'moon_cloud') return time === 'night';
+        if (id === 'window_lights' || id === 'shimmer' || id === 'chimney_glow') return time === 'evening' || time === 'night';
+        if (id === 'footprints') return time === 'morning' || time === 'day';
+        return true;
+      });
       if (!options.length) return;
       const candidates = options.length > 1 ? options.filter(id => id !== lastByTier.get(tier)) : options;
       const choice = candidates[Math.floor(Math.random() * candidates.length)];
@@ -95,11 +103,23 @@
     world = document.createElement('div'); world.className = `fam-ambient-world fam-ambient-world--${mode}`;
     world.setAttribute('aria-hidden', 'true');
     const artwork = document.createElement('div'); artwork.className = 'fam-ambient-artwork';
+    const branch = document.createElement('img');
+    branch.className = 'fam-ambient-branch'; branch.alt = ''; branch.decoding = 'async';
+    branch.src = assets + 'branch.webp'; branch.setAttribute('aria-hidden', 'true');
+    artwork.append(branch);
+    const cloud = document.createElement('span'); cloud.className = 'fam-ambient-clouds'; cloud.setAttribute('aria-hidden', 'true');
+    artwork.append(cloud);
     for (let i=0; i<3; i++) { const light=document.createElement('span'); light.className=`fam-ambient-house-light fam-ambient-house-light--${i+1}`; artwork.append(light); }
     const smoke = document.createElement('span'); smoke.className = 'fam-ambient-smoke';
-    for (let i=0; i<6; i++) { const plume=document.createElement('i'); plume.style.setProperty('--plume', i); smoke.append(plume); }
+    for (let i=0; i<4; i++) {
+      const plume=document.createElement('i');
+      plume.style.setProperty('--plume', i);
+      plume.style.setProperty('--plume-x', `${(i - 1.5) * 12}px`);
+      smoke.append(plume);
+    }
     artwork.append(smoke); world.append(artwork);
     parent.append(world);
+    setTimeOfDay(document.body.dataset.famHolidayTime || 'night');
     pointerController = new AbortController();
     document.addEventListener('pointermove', (event) => {
       if (!available() || event.pointerType === 'touch' || reduced.matches) return;
@@ -116,10 +136,17 @@
   function sync() {
     const body = document.body;
     const next = ['fairytale', 'soviet', 'evening'].find(key => body.classList.contains(`fam-holiday--${key}`)) || 'off';
+    setTimeOfDay(body.dataset.famHolidayTime || 'night');
     setMode(next);
   }
   const observer = new MutationObserver(sync);
-  function start() { observer.observe(document.body, { attributes: true, attributeFilter: ['class'] }); sync(); }
+  function setTimeOfDay(value) {
+    if (world) world.dataset.time = value;
+  }
+  function start() {
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-fam-holiday-time'] });
+    sync();
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true}); else start();
   document.addEventListener('visibilitychange', () => { const saved = mode; clear(); mode = 'off'; if (!document.hidden) setMode(saved); });
   reduced.addEventListener?.('change', () => { const saved = mode; clear(); mode = 'off'; if (!reduced.matches) setMode(saved); });
