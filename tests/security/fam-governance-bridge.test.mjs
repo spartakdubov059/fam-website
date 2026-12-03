@@ -17,11 +17,14 @@ import {
   fetchLegalEvidenceBaseline,
   validateLegalEvidenceAppendResponse,
   appendLegalEvidenceObservation,
+  fetchLegalDraftBaseline,
+  appendLegalDraftObservation,
+  fetchLegalDraftSummary,
   enqueueInspectorTask,
   mapInspectorWarning,
   validateInspectorEnqueueResponse,
 } from "../../scripts/fam-governance-bridge.mjs";
-import { buildModeratorRecommendations, inspectLegalEvidenceWarnings, makeReport, renderLegalObservationStatus, renderMinjustMonitorStatus, renderModerationStatus, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
+import { buildModeratorRecommendations, inspectLegalEvidenceWarnings, makeReport, renderLegalObservationStatus, renderMinjustMonitorStatus, renderRegulationDraftStatus, renderModerationStatus, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
 
 const values = Object.freeze({
   queued: 2,
@@ -285,6 +288,45 @@ test("LEGAL MinJust baseline and append use fixed scopes, URLs, source and integ
     url: "https://example.invalid", token: "test-integrator-token",
     observation: { ...observation, source_url: "https://evil.example/" },
   }));
+});
+
+test("draft-law archive bridge accepts only fixed hashed metadata and reports pending human review", async () => {
+  const hash = "c".repeat(64);
+  const baseline = { document_id: "snapshot-" + hash, document_sha256: hash, checked_at: "2026-12-01T04:00:00Z" };
+  let request;
+  const fetched = await fetchLegalDraftBaseline({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge", token: "test-integrator-token", scope: "FAM_CURRENT",
+    fetchImpl: async (_url, options) => { request = options; return { ok: true, json: async () => ({ ok: true, baseline, diagnostic_id: "11111111-1111-4111-8111-111111111111" }) }; },
+  });
+  assert.deepEqual(fetched, baseline);
+  assert.deepEqual(JSON.parse(request.body), { action: "legal_draft_baseline", scope: "FAM_CURRENT" });
+  const observation = {
+    scope: "FAM_CURRENT", revision: "d".repeat(40), criterion_id: "official_source_review",
+    source_id: "regulation_draft_catalog",
+    source_url: "https://regulation.gov.ru/api/npalist/?limit=100&sort=desc&fields=id,projectId,date,publishDate,status,stage,kind,department",
+    status: "change_detected", document_id: "snapshot-" + hash, document_sha256: hash,
+  };
+  const appended = await appendLegalDraftObservation({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge", token: "test-integrator-token", observation,
+    fetchImpl: async (_url, options) => { request = options; return { ok: true, json: async () => ({ ok: true, inserted: true, status: "change_detected", decision: "pending_human_review", diagnostic_id: "11111111-1111-4111-8111-111111111111" }) }; },
+  });
+  assert.equal(appended.inserted, true);
+  assert.deepEqual(JSON.parse(request.body), { action: "legal_draft_append", ...observation });
+  await assert.rejects(() => appendLegalDraftObservation({
+    url: "https://example.invalid", token: "test-integrator-token", observation: { ...observation, source_id: "minjust_document_catalog" },
+  }));
+  const rows = ["FAM_CURRENT", "FAM_RU"].map((scope) => ({ scope, latest_checked_at: null, latest_status: "not_assessed", pending_changes: 0 }));
+  const summary = await fetchLegalDraftSummary({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge", token: "test-integrator-token",
+    fetchImpl: async (_url, options) => { request = options; return { ok: true, json: async () => ({ ok: true, scopes: rows }) }; },
+  });
+  assert.deepEqual(summary, rows);
+  assert.deepEqual(JSON.parse(request.body), { action: "legal_draft_summary" });
+  const report = makeReport({ legalDraftMonitor: { status: "source_checked", item_count: 100, new_changes: 1 }, legalDraftSummary: rows });
+  assert.match(report, /только последние 100 проектов/);
+  assert.match(renderRegulationDraftStatus({ status: "source_checked", item_count: 100, new_changes: 0 }, rows), /не юридическое заключение/);
+  assert.match(edge, /append_fam_legal_draft_observation/);
+  assert.match(edge, /get_fam_legal_draft_summary/);
 });
 
 test("LEGAL report keeps catalog changes advisory and human-reviewed", () => {
