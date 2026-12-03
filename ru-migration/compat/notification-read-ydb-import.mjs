@@ -70,7 +70,7 @@ export function createNotificationReadYdbImporter(sql){
             unchanged++;continue;
           }
           await tx`INSERT INTO fam_notification_reads (user_id,notification_key,read_at)
-            VALUES (${row.user_id},${row.notification_key},CAST(${targetReadAt} AS Timestamp));`;
+            VALUES (${row.user_id},${row.notification_key},Unwrap(CAST(${targetReadAt} AS Timestamp)));`;
           const confirmed=rows(await tx`SELECT read_at = CAST(${targetReadAt} AS Timestamp) AS exact_timestamp
             FROM fam_notification_reads WHERE user_id = ${row.user_id} AND notification_key = ${row.notification_key} LIMIT 2;`);
           if(confirmed.length!==1||confirmed[0].exact_timestamp!==true)throw Error('notification read timestamp postcondition failed');
