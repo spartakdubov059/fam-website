@@ -186,11 +186,13 @@ test("owner history shows only bounded structured statuses and opens the selecte
   const inline = page.split("<script>").slice(1).map((part) => part.split("</script>")[0]);
   assert.equal(inline.length, 1);
   class FakeElement {
-    constructor(id) { this.id = id; this.disabled = id === "submitRequest" || id === "refreshTriage" || id === "refreshHistory"; this.children = []; this.listeners = {}; this.textContent = ""; }
+    constructor(id) { this.id = id; this.disabled = id === "submitRequest" || id === "refreshTriage" || id === "refreshHistory"; this.children = []; this.listeners = {}; this.textContent = ""; this.value = ""; this.checked = false; }
     addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
     append(...items) { this.children.push(...items); }
     replaceChildren(...items) { this.children = [...items]; }
     click() { if (this.disabled) return; for (const listener of this.listeners.click || []) listener({ preventDefault() {} }); }
+    async dispatch(type) { for (const listener of this.listeners[type] || []) await listener({ preventDefault() {} }); }
+    reportValidity() { return true; }
   }
   const elements = new Map();
   const document = {
@@ -214,7 +216,13 @@ test("owner history shows only bounded structured statuses and opens the selecte
       throw new Error("unexpected RPC");
     },
   }; } } };
-  runInNewContext(inline[0], { window, document });
+  let submitted;
+  const crypto = { randomUUID: () => "33333333-3333-4333-8333-333333333333" };
+  const fetch = async (url, options) => {
+    submitted = { url, options };
+    return { status: 200, ok: true, async json() { return { ok: true, duplicate: false, request_id: "44444444-4444-4444-8444-444444444444" }; } };
+  };
+  runInNewContext(inline[0], { window, document, crypto, fetch });
   await new Promise((resolve) => setImmediate(resolve));
   const list = document.getElementById("historyList");
   assert.equal(list.children.length, 1);
@@ -225,4 +233,19 @@ test("owner history shows only bounded structured statuses and opens the selecte
   assert.ok(document.getElementById("triageStatus").textContent.includes("ожидает решения владельца"));
   assert.deepEqual(calls.map((call) => call.name), ["list_fam_owner_chat_requests", "get_fam_owner_request_triage"]);
   assert.equal(calls[1].args.p_request_id, requestId);
+  const requestField = document.getElementById("requestText");
+  requestField.value = "Проверить синтетический маршрут поручения штаба";
+  document.getElementById("privacyConfirmed").checked = true;
+  document.getElementById("ownerTaskForm").reset = () => { requestField.value = ""; };
+  await document.getElementById("ownerTaskForm").dispatch("submit");
+  assert.equal(submitted.url, "https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-owner-task-intake");
+  assert.equal(submitted.options.headers.Authorization, "Bearer synthetic-session");
+  assert.deepEqual(JSON.parse(submitted.options.body), {
+    request_text: "Проверить синтетический маршрут поручения штаба",
+    scope: "FAM_CURRENT",
+    idempotency_key: "33333333-3333-4333-8333-333333333333",
+  });
+  assert.match(document.getElementById("status").textContent, /Поручение принято/);
+  assert.match(document.getElementById("status").textContent, /Исполнение ещё не началось/);
+  assert.equal(requestField.value, "");
 });
