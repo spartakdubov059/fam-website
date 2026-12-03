@@ -87,6 +87,7 @@ async function main(){
 }
 async function cleanup(driver,users,ids){
  const client=query(driver),sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
+ sql.begin=client.begin.bind(client);
  await sql.begin(async tx=>{
   for(const id of ids)await tx`DELETE FROM fam_account_suspension_open WHERE suspension_id=${id};`;
   for(const id of ids)await tx`DELETE FROM fam_account_suspensions WHERE suspension_id=${id};`;
