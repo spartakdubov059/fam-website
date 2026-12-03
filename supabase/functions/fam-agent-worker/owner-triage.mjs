@@ -1,6 +1,9 @@
 import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
+const OWNER_UI_ACTION = /^(?:создай|создать|добавь|добавить|исправь|исправить|разработай|разработать|сделай|сделать|улучши|улучшить)(?![\p{L}\p{N}_])/iu;
+const OWNER_UI_SCOPE = /(?:сайт|главн\w*\s+страниц|публичн\w*\s+страниц|интерфейс|кнопк|форм|навигац|оформлен|html|css|javascript|объявлен|предпросмотр)/iu;
+const OWNER_HIGH_RISK = /(?:auth|авторизац|rls|модерац|роль|персональн|личн\s+данн|данн\s+учен|секрет|токен|парол|платеж|удалени|заблокир|санкци|sql|баз[аы]\s+данн|production|продакшн)/iu;
 const ROUTES = Object.freeze([
   {
     match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит доступности(?: интерфейса)?|(?:проверь|проверить|оцени|оценить) доступность(?: интерфейса)?|(?:сделай|сделать) аудит доступности(?: интерфейса)?|(?:проверь|проверить),?\s*(?:доступен ли|открывается ли) сайт(?: fam)?|(?:убедись|убедиться),?\s*что сайт(?: fam)? доступен|сайт(?: fam)? открывается ли)(?: сайта(?: fam)?)?[.!?]?$/i,
@@ -46,12 +49,21 @@ const ROUTES = Object.freeze([
     reason_code: "security_scope",
   },
   {
-    match: /ошибк|сбой|не работает|не открыва|не груз|bug|broken|исправ/i,
+    match: /ошибк|сбой|не работает|не открыва|не груз|bug|broken/i,
     lead_role: "safety",
     support_roles: ["technical", "quality", "orchestrator"],
     next_step: "confirm_technical_issue",
     risk: "medium",
     reason_code: "technical_issue",
+  },
+  {
+    match: (text) => text.length <= 1600 && OWNER_UI_ACTION.test(text) && OWNER_UI_SCOPE.test(text) && !OWNER_HIGH_RISK.test(text),
+    lead_role: "technical",
+    support_roles: ["growth", "quality", "safety"],
+    next_step: "queue_owner_ui_change",
+    executor_task_key: "owner_code_request",
+    risk: "low",
+    reason_code: "product_improvement",
   },
   {
     match: /новогод|зимн|дизайн|оформлен|вариант|макет|preview|интерфейс|новая функция|новую функцию/i,
@@ -85,9 +97,10 @@ const clarification = (reasonCode, risk = "medium") => Object.freeze({
 });
 
 /**
- * Creates a deterministic, rule-based route. Only a narrowly allowlisted,
- * unambiguous phrase for one fixed audit can request a task key; SQL inserts that
- * fixed task atomically and never copies the free-text request to the model queue.
+ * Creates a deterministic, rule-based route. Only allowlisted audits or a
+ * narrowly scoped public-interface request can receive an executor task key.
+ * SQL links owner text to its private request and reveals it only on a validated
+ * service-role claim for the matching owner_code_request task.
  */
 export function triageOwnerRequest(request) {
   if (!request || typeof request !== "object" || typeof request.request_text !== "string") {
@@ -114,7 +127,7 @@ export function triageOwnerRequest(request) {
 
   const text = validation.request.request_text;
   for (const route of ROUTES) {
-    if (!route.match.test(text)) continue;
+    if (!(typeof route.match === "function" ? route.match(text) : route.match.test(text))) continue;
     return Object.freeze({
       status: route.executor_task_key ? "task_queued" : "plan_ready",
       plan: Object.freeze({

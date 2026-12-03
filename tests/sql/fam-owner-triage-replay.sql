@@ -149,6 +149,76 @@ where triage_status='task_queued' and task_status='completed' and task_result='n
   \quit 1
 \endif
 
+-- General public-interface work is forwarded as private task text only to Qwen's service-role claim.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select request_id as owner_ui_request_id
+from public.submit_fam_owner_request(
+  'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Создай кнопку обратной связи на странице проекта'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select request_id as owner_ui_triage_request_id, lease_token as owner_ui_triage_lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
+select public.finish_fam_owner_request_triage(
+  :'owner_ui_triage_request_id'::uuid, 'fam-agent-worker-v1', :'owner_ui_triage_lease'::uuid, 'task_queued',
+  '{"lead_role":"technical","support_roles":["growth","quality","safety"],"next_step":"queue_owner_ui_change","executor_task_key":"owner_code_request","risk":"low","confidence":"high","reason_code":"product_improvement"}'::jsonb
+) as owner_ui_task_created \gset
+\if :owner_ui_task_created
+\else
+  \echo 'safe owner UI request was not dispatched to Qwen'
+  \quit 1
+\endif
+select count(*)=1 as owner_ui_request_is_private_and_linked
+from private.fam_agent_tasks t
+join private.fam_owner_request_triage q on q.agent_task_id=t.id
+join private.fam_owner_requests r on r.id=q.request_id
+where q.request_id=:'owner_ui_request_id'::uuid
+  and q.status='task_queued' and q.request_scope='FAM_CURRENT'
+  and t.source='owner_request'
+  and t.payload=jsonb_build_object('task_key','owner_code_request','event_code','owner_request','page_area','other','occurrences',0)
+  and t.description=r.request_text
+  and t.title='Изменение публичного интерфейса по поручению владельца' \gset
+\if :owner_ui_request_is_private_and_linked
+\else
+  \echo 'owner UI request was not linked to its private request or exact safe task payload'
+  \quit 1
+\endif
+create temp table owner_ui_qwen_claim as
+select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200);
+select count(*)=1 as owner_ui_instruction_reaches_qwen
+from owner_ui_qwen_claim where task_key='owner_code_request'
+  and event_code='owner_request' and page_area='other' and occurrences=0
+  and task_instruction='Создай кнопку обратной связи на странице проекта' \gset
+\if :owner_ui_instruction_reaches_qwen
+\else
+  \echo 'allowlisted owner task instruction was not returned to the run-scoped Qwen claim'
+  \quit 1
+\endif
+select count(*)=0 as authenticated_cannot_claim_owner_instructions
+where has_function_privilege('authenticated','public.claim_fam_agent_coder_tasks(text,integer,integer)','EXECUTE') \gset
+\if :authenticated_cannot_claim_owner_instructions
+\else
+  \echo 'authenticated users can execute the private coder claim RPC'
+  \quit 1
+\endif
+select id as owner_ui_task_id from owner_ui_qwen_claim \gset
+select public.start_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as owner_ui_started \gset
+select public.advance_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_generated',null) as owner_ui_patch_proposed \gset
+select public.advance_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','qa_passed',null) as owner_ui_qa_passed \gset
+select public.advance_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','pr_created',4243,
+  'https://github.com/spartakdubov059/fam-website/pull/4243','0123456789abcdef0123456789abcdef01234567') as owner_ui_pr_created \gset
+select count(*)=1 as owner_ui_waits_for_owner
+from private.fam_agent_tasks where id=:'owner_ui_task_id'::uuid and status='awaiting_approval'
+  and commit_sha='0123456789abcdef0123456789abcdef01234567' \gset
+\if :owner_ui_waits_for_owner
+\else
+  \echo 'owner UI change did not stop at the owner-approval boundary'
+  \quit 1
+\endif
+
 -- A second exact owner task proves proposal handoff, retry, and the two-attempt stop.
 select request_id as retry_qwen_owner_request
 from public.submit_fam_owner_request(

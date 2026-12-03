@@ -7,6 +7,7 @@ import { assertRequiredFields, parseJson } from "./local-model-json.mjs";
 import { normalizeUnifiedDiffHunkCounts } from "./local-model-patch.mjs";
 import { isAllowedAgentPath } from "./validate-local-agent-patch.mjs";
 import { verifyModelEvidence } from "./local-model-evidence.mjs";
+import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 
 const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
@@ -189,8 +190,20 @@ function planningSourceContext(path, task) {
 
 const root = process.env.GITHUB_WORKSPACE || process.cwd();
 process.chdir(root);
-const task = (process.env.FAM_TASK || "").trim() || DEFAULT_AUDIT_TASK;
-if (task.length > 3000) throw new Error("Задача превышает безопасный лимит 3000 символов.");
+const encodedTask = process.env.FAM_TASK_B64 || "";
+if (encodedTask && (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encodedTask) || encodedTask.length > 16000)) {
+  throw new Error("Кодированный формат задачи некорректен.");
+}
+const decodedTask = encodedTask ? Buffer.from(encodedTask, "base64").toString("utf8") : "";
+if (encodedTask && Buffer.from(decodedTask, "utf8").toString("base64") !== encodedTask) {
+  throw new Error("Кодированный формат задачи некорректен.");
+}
+const task = (decodedTask || process.env.FAM_TASK || "").trim() || DEFAULT_AUDIT_TASK;
+const privateOwnerTask = process.env.FAM_TASK_PRIVATE_OWNER_REQUEST === "true";
+const publicTaskSummary = privateOwnerTask
+  ? "Техническое поручение владельца по публичному интерфейсу; исходный текст не включён в отчёт."
+  : task;
+if (task.length > 8000) throw new Error("Задача превышает безопасный лимит 8000 символов.");
 
 const tracked = git(["ls-files"]).split(/\r?\n/).filter(Boolean);
 const inventory = tracked
@@ -267,7 +280,7 @@ const plan = narrowTimeAgo ? {
 if (!narrowTimeAgo) {
   // These fields come from the user's task or stay empty. The model's plan and
   // selected files are never fabricated by the harness.
-  plan.problem_summary = task;
+  plan.problem_summary = publicTaskSummary;
   plan.root_cause = "";
   plan.evidence = [];
   plan.keywords = taskTokens(task).filter((term) => !STOP_WORDS.has(term)).slice(0, 14);
@@ -280,12 +293,12 @@ if (plan.finding_status !== "issue_found" || !Array.isArray(plan.files) || plan.
   const report = buildAgentReport({
     model: MODEL_ID,
     finding_status: plan.finding_status,
-    summary: plan.plan,
-    problem_summary: plan.problem_summary,
-    root_cause: plan.root_cause,
+    summary: privateOwnerTask ? "Предложение не подготовлено; требуется отдельный разбор." : plan.plan,
+    problem_summary: publicTaskSummary,
+    root_cause: privateOwnerTask ? "Подробности поручения не включаются в публичный отчёт." : plan.root_cause,
     evidence: plan.evidence,
     selected_files: plan.files,
-    proposed_change: plan.plan,
+    proposed_change: privateOwnerTask ? "Изменения не предложены." : plan.plan,
     risk: plan.finding_status === "no_issue" ? "low" : "high",
     requires_approval: true,
     tests: [],
@@ -447,7 +460,7 @@ async function requestPatch(messages) {
   const acceptedDiff = diff && evidence.length ? diff : "";
   return {
     finding_status: acceptedDiff ? "issue_found" : (diff ? "needs_research" : "blocked"),
-    problem_summary: task,
+    problem_summary: publicTaskSummary,
     root_cause: String(response.root_cause || ""),
     evidence,
     unified_diff: acceptedDiff,
@@ -484,6 +497,25 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "base.sha"), git(["rev-parse", "HEAD"]).trim() + "\n");
 
 let patch = String(result.unified_diff || "").trim();
+if (privateOwnerTask && containsPrivateTaskOutput(JSON.stringify({
+  patch,
+  problem_summary: result.problem_summary,
+  root_cause: result.root_cause,
+  evidence: result.evidence,
+  summary: result.summary,
+  proposed_change: result.proposed_change,
+}))) {
+  patch = "";
+  result = {
+    ...result,
+    finding_status: "blocked",
+    root_cause: "Результат не прошёл автоматическую проверку на личные данные или секреты; предложение отклонено.",
+    evidence: [],
+    unified_diff: "",
+    summary: "Изменение остановлено проверкой приватности.",
+    proposed_change: "Изменения не предложены.",
+  };
+}
 let patchCheckError = "";
 
 if (patch) {
@@ -565,11 +597,15 @@ if (patch && patchCheckError) {
 const summary = buildAgentReport({
   model: MODEL_ID,
   finding_status: result.finding_status,
-  problem_summary: result.problem_summary,
-  root_cause: result.root_cause,
+  problem_summary: publicTaskSummary,
+  root_cause: privateOwnerTask ? "Подробности поручения не включаются в публичный отчёт." : result.root_cause,
   evidence: result.evidence,
-  summary: result.summary,
-  proposed_change: result.proposed_change,
+  summary: privateOwnerTask
+    ? (patch ? "Кандидат подготовлен; требуется независимая QA и решение владельца." : "Изменение не предложено; см. безопасный статус задания.")
+    : result.summary,
+  proposed_change: privateOwnerTask
+    ? (patch ? "Кандидат ограничен разрешённой областью публичного интерфейса." : "Изменения не предложены.")
+    : result.proposed_change,
   selected_files: selected,
   unified_diff: patch,
   risk: patch ? result.risk : "high",

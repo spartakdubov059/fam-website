@@ -13,6 +13,7 @@ on:
       - "docs/**"
       - "tests/**"
       - "scripts/run-local-coder.mjs"
+      - "scripts/fam-private-output-safety.mjs"
       - "scripts/local-model-http.mjs"
       - "scripts/fam-agent-bridge.mjs"
       - "supabase/functions/fam-agent-coder-bridge/**"
@@ -248,7 +249,8 @@ jobs:
             RUNNER_TEMP="$RUNNER_TEMP" \
             GITHUB_OUTPUT="$GITHUB_OUTPUT" \
             FAM_MODEL_ID="Qwen3.8-27B-IQ2_XS" \
-            FAM_TASK="${FAM_TASK:-}" \
+            FAM_TASK_B64="${FAM_TASK_B64:-}" \
+            FAM_TASK_PRIVATE_OWNER_REQUEST="${FAM_TASK_PRIVATE_OWNER_REQUEST:-false}" \
             node scripts/run-local-coder.mjs
           if [[ -n "$HEARTBEAT_PID" ]] && ! kill -0 "$HEARTBEAT_PID" 2>/dev/null; then
             echo "::error::Heartbeat process stopped before model work finished."

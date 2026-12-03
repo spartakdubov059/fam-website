@@ -1,5 +1,6 @@
--- Connect an exact allowlisted owner audit request to the existing Qwen queue.
--- The original request text stays in the private inbox and is never copied to a model task.
+-- Connect fixed owner audits and narrowly scoped public-interface requests to Qwen.
+-- Owner text stays private and is returned only on a validated service-role claim
+-- linked to the exact owner_code_request task; it is never put in the task payload.
 begin;
 
 alter table private.fam_owner_request_triage
@@ -121,6 +122,7 @@ as $function$
 declare
   v_attempt_count integer;
   v_request_scope text;
+  v_request_text text;
   v_event_type text;
   v_summary text;
   v_task_key text;
@@ -157,7 +159,8 @@ begin
      or p_plan->>'next_step' is null
      or p_plan->>'next_step' not in (
        'legal_advisory','security_review','confirm_technical_issue','prepare_safe_preview_options',
-       'inspect_aggregate_operations','ask_owner_to_clarify_or_split_request','queue_fixed_qwen_audit'
+       'inspect_aggregate_operations','ask_owner_to_clarify_or_split_request','queue_fixed_qwen_audit',
+       'queue_owner_ui_change'
      )
      or p_plan->>'risk' is null or p_plan->>'risk' not in ('low','medium','high')
      or p_plan->>'confidence' is null or p_plan->>'confidence' not in ('low','high')
@@ -170,14 +173,21 @@ begin
 
   v_task_key := p_plan->>'executor_task_key';
   if p_status = 'task_queued' then
-    if v_task_key is null or v_task_key not in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility')
-       or p_plan->>'next_step' <> 'queue_fixed_qwen_audit'
-       or p_plan->>'lead_role' <> 'technical'
-       or p_plan->>'risk' <> 'low' then
+    if v_task_key in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility') then
+      if p_plan->>'next_step' <> 'queue_fixed_qwen_audit'
+         or p_plan->>'lead_role' <> 'technical' or p_plan->>'risk' <> 'low' then
+        raise exception 'fixed owner audit plan is invalid' using errcode = '22023';
+      end if;
+    elsif v_task_key = 'owner_code_request' then
+      if p_plan->>'next_step' <> 'queue_owner_ui_change'
+         or p_plan->>'lead_role' <> 'technical' or p_plan->>'risk' <> 'low' then
+        raise exception 'owner UI change plan is invalid' using errcode = '22023';
+      end if;
+    else
       raise exception 'owner execution task is outside the fixed allowlist' using errcode = '22023';
     end if;
     v_page_area := case when v_task_key = 'audit_client_resilience' then 'listings' else 'other' end;
-  elsif v_task_key is not null or p_plan->>'next_step' = 'queue_fixed_qwen_audit' then
+  elsif v_task_key is not null or p_plan->>'next_step' in ('queue_fixed_qwen_audit','queue_owner_ui_change') then
     raise exception 'only task_queued may create a fixed Qwen task' using errcode = '22023';
   end if;
   if p_status = 'needs_clarification'
@@ -190,8 +200,9 @@ begin
     raise exception 'plan_ready cannot request clarification' using errcode = '22023';
   end if;
 
-  select t.attempt_count, t.request_scope into v_attempt_count, v_request_scope
+  select t.attempt_count, t.request_scope, r.request_text into v_attempt_count, v_request_scope, v_request_text
   from private.fam_owner_request_triage as t
+  join private.fam_owner_requests as r on r.id = t.request_id
   where t.request_id = p_request_id and t.status = 'claimed'
     and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
     and t.lease_expires_at > pg_catalog.clock_timestamp()
@@ -200,6 +211,9 @@ begin
 
   if p_status = 'task_queued' and v_request_scope is distinct from 'FAM_CURRENT' then
     raise exception 'fixed Qwen owner audits are available only in FAM_CURRENT' using errcode = '22023';
+  end if;
+  if v_task_key = 'owner_code_request' and (v_request_text is null or pg_catalog.length(v_request_text) > 1600) then
+    raise exception 'owner code request exceeds the safe prompt limit' using errcode = '22023';
   end if;
 
   if p_status = 'task_queued' then
@@ -210,12 +224,14 @@ begin
       case v_task_key
         when 'audit_accessibility' then 'Аудит доступности по поручению владельца'
         when 'audit_client_resilience' then 'Аудит устойчивости объявлений по поручению владельца'
-        else 'Аудит клиентских ошибок по поручению владельца'
+        when 'audit_frontend_runtime' then 'Аудит клиентских ошибок по поручению владельца'
+        else 'Изменение публичного интерфейса по поручению владельца'
       end,
       case v_task_key
         when 'audit_accessibility' then 'Выполнить фиксированный безопасный аудит доступности публичного интерфейса. Не получать и не использовать исходный текст владельца.'
         when 'audit_client_resilience' then 'Выполнить фиксированный безопасный аудит устойчивости загрузки публичных объявлений. Не получать и не использовать исходный текст владельца.'
-        else 'Выполнить фиксированный безопасный аудит обработки ошибок клиентского JavaScript. Не получать и не использовать исходный текст владельца.'
+        when 'audit_frontend_runtime' then 'Выполнить фиксированный безопасный аудит обработки ошибок клиентского JavaScript. Не получать и не использовать исходный текст владельца.'
+        else v_request_text
       end,
       'normal','queued','owner_request',false,
       pg_catalog.jsonb_build_object('task_key',v_task_key,'event_code','owner_request','page_area',v_page_area,'occurrences',0),
@@ -238,7 +254,9 @@ begin
 
   v_event_type := p_status;
   v_summary := case p_status
-    when 'task_queued' then 'Поддерживаемое поручение передано Qwen по фиксированному шаблону.'
+    when 'task_queued' then case when v_task_key = 'owner_code_request'
+      then 'Ограниченное поручение по публичному интерфейсу передано Qwen; независимая QA обязательна.'
+      else 'Поддерживаемое поручение передано Qwen по фиксированному шаблону.' end
     when 'plan_ready' then 'Разбор завершён: подготовлен предварительный план без запуска исполнителей.'
     else 'Нужно уточнение: безопасный маршрут не подтверждён.' end;
   insert into private.fam_owner_request_triage_events(request_id,event_type,actor,attempt_number,summary)
@@ -311,12 +329,13 @@ revoke all on function public.get_fam_owner_request_triage(uuid) from public,ano
 grant execute on function public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb) to service_role;
 grant execute on function public.get_fam_owner_request_triage(uuid) to authenticated;
 
-create or replace function public.claim_fam_agent_coder_tasks(
+drop function public.claim_fam_agent_coder_tasks(text,integer,integer);
+create function public.claim_fam_agent_coder_tasks(
   p_worker_id text,
   p_limit integer default 1,
   p_lease_seconds integer default 7200
 )
-returns table(id uuid,task_key text,event_code text,page_area text,occurrences integer)
+returns table(id uuid,task_key text,event_code text,page_area text,occurrences integer,task_instruction text)
 language plpgsql
 security invoker
 set search_path = ''
@@ -388,7 +407,7 @@ begin
       and pg_catalog.jsonb_typeof(t.payload)='object'
       and t.payload ?& array['task_key','event_code','page_area','occurrences']
       and (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(t.payload))=4
-      and t.payload->>'task_key' in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility','audit_agent_infrastructure')
+        and t.payload->>'task_key' in ('audit_frontend_runtime','audit_client_resilience','audit_accessibility','audit_agent_infrastructure','owner_code_request')
       and t.payload->>'event_code' in (
         'js_runtime','unhandled_rejection','supabase_sdk_unavailable','listings_load_failed',
         'notifications_load_failed','database_request_failed','auth_backend_failed','owner_request',
@@ -399,6 +418,9 @@ begin
       and (t.payload->>'occurrences') ~ '^[0-9]{1,4}$'
       and ((t.source='owner_request' and t.payload->>'event_code'='owner_request' and (t.payload->>'occurrences')::integer=0)
         or (t.source<>'owner_request' and t.payload->>'event_code'<>'owner_request' and (t.payload->>'occurrences')::integer between 1 and 1000))
+      and (t.payload->>'task_key'<>'owner_code_request' or
+        (t.source='owner_request' and t.payload->>'event_code'='owner_request'
+          and t.payload->>'page_area'='other' and (t.payload->>'occurrences')::integer=0))
       and ((t.payload->>'task_key')='audit_agent_infrastructure') = ((t.payload->>'page_area')='agent_infrastructure')
     order by case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,t.created_at
     for update skip locked limit least(greatest(coalesce(p_limit,1),1),1)
@@ -412,8 +434,10 @@ begin
     insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
     select c.id,'claimed',p_worker_id,'Ограниченное техническое задание передано локальному анализатору.' from claimed c returning task_id
   )
-  select c.id,c.payload->>'task_key',c.payload->>'event_code',c.payload->>'page_area',
-    (c.payload->>'occurrences')::integer from claimed c join logged l on l.task_id=c.id;
+    select c.id,c.payload->>'task_key',c.payload->>'event_code',c.payload->>'page_area',
+      (c.payload->>'occurrences')::integer,
+      case when c.payload->>'task_key'='owner_code_request' then c.description else null end
+    from claimed c join logged l on l.task_id=c.id;
 end;
 $function$;
 
@@ -606,7 +630,8 @@ as $function$
       and t.payload in (
         pg_catalog.jsonb_build_object('task_key','audit_accessibility','event_code','owner_request','page_area','other','occurrences',0),
         pg_catalog.jsonb_build_object('task_key','audit_client_resilience','event_code','owner_request','page_area','listings','occurrences',0),
-        pg_catalog.jsonb_build_object('task_key','audit_frontend_runtime','event_code','owner_request','page_area','other','occurrences',0)
+        pg_catalog.jsonb_build_object('task_key','audit_frontend_runtime','event_code','owner_request','page_area','other','occurrences',0),
+        pg_catalog.jsonb_build_object('task_key','owner_code_request','event_code','owner_request','page_area','other','occurrences',0)
       )
   );
 $function$;

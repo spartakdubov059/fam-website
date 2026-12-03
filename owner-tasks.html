@@ -134,7 +134,8 @@
                 "apikey": KEY,
                 "Content-Type": "application/json",
               },
-              body: JSON.stringify({ request_text: requestText, scope, idempotency_key: pendingKey }),
+              body: JSON.stringify({ request_text: requestText, scope, idempotency_key: pendingKey,
+                privacy_confirmed: document.getElementById("privacyConfirmed").checked }),
             });
             const body = await result.json().catch(() => ({}));
             if (result.status === 401) throw new Error("session_expired");

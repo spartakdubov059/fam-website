@@ -64,6 +64,28 @@ test("only narrow safe audit requests create a Qwen task; expanded requests rema
   assert.equal(expanded.plan.executor_task_key, null);
 });
 
+test("safe explicit public-interface requests create bounded owner-code tasks", () => {
+  for (const request_text of [
+    "Создай зимний вариант оформления главной страницы",
+    "Добавь кнопку обратной связи на страницу проекта",
+    "Исправь отображение блока объявлений на сайте",
+  ]) {
+    const result = triageOwnerRequest(make(request_text));
+    assert.equal(result.status, "task_queued", request_text);
+    assert.equal(result.plan.executor_task_key, "owner_code_request");
+    assert.equal(result.plan.next_step, "queue_owner_ui_change");
+    assert.deepEqual(result.plan.support_roles, ["growth", "quality", "safety"]);
+  }
+  for (const request_text of [
+    "Создай экран модерации на сайте",
+    "Добавь вход через авторизацию на главной странице",
+    "Создай страницу для просмотра данных учеников",
+    "Создай зимний вариант дизайна",
+  ]) {
+    assert.notEqual(triageOwnerRequest(make(request_text)).status, "task_queued", request_text);
+  }
+});
+
 test("FAM_RU requests never enter the FAM_CURRENT Qwen executor", () => {
   const result = triageOwnerRequest(make("Проведи аудит доступности интерфейса", "FAM_RU"));
   assert.equal(result.status, "needs_clarification");
@@ -213,6 +235,9 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
   assert.match(dispatchMigration, /t\.source='owner_request' and t\.payload->>'event_code'='owner_request'/i);
+  assert.match(dispatchMigration, /task_key'<>\s*'owner_code_request'[\s\S]*?t\.source='owner_request'[\s\S]*?page_area'='other'[\s\S]*?occurrences'\)::integer=0/i);
+  assert.match(dispatchMigration, /case when c\.payload->>'task_key'='owner_code_request' then c\.description else null end/i);
+  assert.match(dispatchMigration, /claim_fam_agent_coder_tasks\([\s\S]*?task_instruction text/i);
   assert.match(dispatchMigration, /request_scope text/i);
   assert.match(dispatchMigration, /v_request_scope is distinct from 'FAM_CURRENT'/i);
   assert.match(dispatchMigration, /request_id, request_scope\)[\s\S]*?values \(new\.id, new\.scope\)/i);
@@ -226,10 +251,13 @@ test("owner PR evidence accepts only fixed or run-scoped Qwen actors", () => {
   assert.match(qwenEvidenceMigration, /manual review required/);
 });
 
-test("owner Qwen tasks can use lifecycle RPCs only through the linked fixed FAM_CURRENT payload", () => {
+test("owner Qwen tasks can use lifecycle RPCs only through a linked allowlisted FAM_CURRENT payload", () => {
   assert.match(dispatchMigration, /create or replace function private\.fam_owner_request_coder_task_is_safe\(p_task_id uuid\)/i);
   assert.match(dispatchMigration, /r\.request_scope = 'FAM_CURRENT'/i);
-  assert.match(dispatchMigration, /t\.payload in \([\s\S]*'audit_accessibility'[\s\S]*'audit_client_resilience'[\s\S]*'audit_frontend_runtime'/i);
+  assert.match(dispatchMigration, /t\.payload in \([\s\S]*'audit_accessibility'[\s\S]*'audit_client_resilience'[\s\S]*'audit_frontend_runtime'[\s\S]*'owner_code_request'/i);
+  assert.match(dispatchMigration, /case when c\.payload->>'task_key'='owner_code_request' then c\.description else null end/i);
+  assert.match(dispatchMigration, /task_instruction text/i);
+  assert.match(dispatchMigration, /length\(v_request_text\) > 1600/i);
   assert.match(dispatchMigration, /revoke all on function private\.fam_owner_request_coder_task_is_safe\(uuid\) from public,anon,authenticated,service_role/i);
   assert.match(dispatchMigration, /grant execute on function private\.fam_owner_request_coder_task_is_safe\(uuid\) to service_role/i);
   for (const signature of [

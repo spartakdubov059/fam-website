@@ -10,6 +10,7 @@ const payload = Object.freeze({
   request_text: "Провести безопасный аудит синтетической очереди агентов",
   scope: "FAM_CURRENT",
   idempotency_key: "4f4f0114-d465-44bd-bbb5-4448d2bb7b42",
+  privacy_confirmed: true,
 });
 const env = { SUPABASE_URL: "https://fam.example.invalid", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" };
 const post = (body = payload, headers = {}) => new Request("https://fam.example.invalid/functions/v1/fam-owner-task-intake", {
@@ -56,17 +57,21 @@ test("scope, sensitive requests, obvious personal data and malformed fields fail
   let fetches = 0;
   const handler = createOwnerTaskIntakeHandler({ env, fetchImpl: async () => { fetches++; throw new Error("unexpected"); } });
   const bad = [
+    { ...payload, privacy_confirmed: false },
     { ...payload, scope: "SHARED" },
     { ...payload, scope: "FAM_RU" },
     { ...payload, request_text: "Покажи личные данные учеников" },
     { ...payload, request_text: "Контакт test.person@example.org для проекта" },
     { ...payload, request_text: "Поручение для Анны Ивановой" },
+    { ...payload, request_text: "Создай страницу для ученика 7А класса" },
+    { ...payload, request_text: "Создай страницу с датой рождения 12.04.2012" },
     { ...payload, request_text: "Сделать аудит без изменения кода", unexpected: true },
     { ...payload, idempotency_key: "not-a-uuid" },
   ];
   for (const body of bad) assert.equal((await handler(post(body))).status, 400);
   assert.equal(fetches, 0);
   assert.equal(validateOwnerTaskRequest({ ...payload, request_text: "Позвонить +7 999 123-45-67" }).accepted, false);
+  assert.equal(validateOwnerTaskRequest({ ...payload, privacy_confirmed: "true" }).code, "privacy_confirmation_required");
 });
 
 test("valid owner request is sent only to authenticated RPC and response stays pending triage", async () => {
@@ -258,6 +263,7 @@ test("owner history shows only bounded structured statuses and opens the selecte
     request_text: "Проверить синтетический маршрут поручения штаба",
     scope: "FAM_CURRENT",
     idempotency_key: "33333333-3333-4333-8333-333333333333",
+    privacy_confirmed: true,
   });
   assert.equal(storedRequest.url, "https://tfacqpljrvfpcrhdovbu.supabase.co/rest/v1/rpc/submit_fam_owner_request");
   assert.equal(storedRequest.options.headers.Authorization, "Bearer synthetic.session.token-123456");
