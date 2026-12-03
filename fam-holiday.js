@@ -31,12 +31,14 @@
   const url = new URL(window.location.href);
   const requestedMode = url.searchParams.get("fam-holiday");
   const queryMode = requestedMode === "cinematic" ? "soviet" : (requestedMode === "youth" ? "evening" : requestedMode);
-  const previewSession = queryMode !== null && window.FAMPreviewSandbox === true;
+  // A hosted sandbox is always a preview session; the default URL must show the update,
+  // while production remains controlled exclusively by the seasonal config.
+  const previewSession = window.FAMPreviewSandbox === true;
   const queryPreview = previewSession && (Object.hasOwn(concepts, queryMode) || queryMode === "off");
   const designPreview = previewSession;
   const demoMode = previewSession && new URLSearchParams(window.location.search).get("fam-demo") === "1";
   const initialMode = config.emergencyOff ? "off" : (
-    queryPreview ? queryMode : (config.enabled && Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "off")
+    queryPreview ? queryMode : (previewSession ? (Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "fairytale") : (config.enabled && Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "off"))
   );
   const season = window.FamHolidaySeason;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -46,6 +48,9 @@
   let rafId = 0;
   let expiryId = 0;
   let statusTimer = 0;
+  let countdownTimer = 0;
+  let bannerThemeFrame = 0;
+  let countdownEl = null;
   let flakes = [];
   let sparks = [];
   let accumulation = new Float32Array(0);
@@ -113,6 +118,20 @@
   let ornamentToggle = null;
   let status = null;
   let selectorSlide = null;
+
+  const countdownTarget = Date.UTC(2026, 11, 31, 21, 0, 0); // 2027-01-01 00:00 Moscow (UTC+3)
+  const countdownCopy = {
+    fairytale: { lead: "До зимнего чуда", note: "Пусть в полночь откроется новая история", cheer: "С Новым годом! Пусть чудеса найдут дорогу к тебе." },
+    soviet: { lead: "До боя курантов", note: "Зажигаем огни и встречаем праздник вместе", cheer: "С Новым годом! Тепла, дружбы и добрых встреч." },
+    evening: { lead: "До зимней полуночи", note: "«Мороз и солнце; день чудесный!» — А. С. Пушкин", cheer: "С Новым годом! Пусть в доме будет светло и спокойно." }
+  };
+  const getCountdown = (now = Date.now()) => {
+    let seconds = Math.max(0, Math.floor((countdownTarget - Number(now)) / 1000));
+    const days = Math.floor(seconds / 86400); seconds -= days * 86400;
+    const hours = Math.floor(seconds / 3600); seconds -= hours * 3600;
+    const minutes = Math.floor(seconds / 60); seconds -= minutes * 60;
+    return { days, hours, minutes, seconds, complete: Number(now) >= countdownTarget };
+  };
 
   const seasonActive = () => !season || season.isHolidaySeasonActive(new Date());
   const random = (min, max) => min + Math.random() * (max - min);
@@ -188,6 +207,45 @@
     preload.src = source;
   }
 
+  function ensureCountdown() {
+    const hero = document.querySelector("#boardSection .hero-wrap");
+    if (!hero) return;
+    if (!countdownEl) {
+      countdownEl = document.createElement("section");
+      countdownEl.className = "fam-holiday-countdown";
+      countdownEl.setAttribute("aria-label", "Обратный отсчёт до Нового года");
+      countdownEl.innerHTML = '<div class="fam-countdown-heading"><span class="fam-countdown-lead"></span><span class="fam-countdown-note"></span></div><div class="fam-countdown-values" aria-hidden="true"><span><b data-count="days">0</b><i>дн.</i></span><span><b data-count="hours">00</b><i>ч</i></span><span><b data-count="minutes">00</b><i>мин</i></span><span><b data-count="seconds">00</b><i>сек</i></span></div><button class="fam-countdown-message" type="button" aria-expanded="false"></button><p class="fam-countdown-expanded" hidden></p>';
+      countdownEl.querySelector(".fam-countdown-message").addEventListener("click", () => {
+        const button = countdownEl.querySelector(".fam-countdown-message");
+        const details = countdownEl.querySelector(".fam-countdown-expanded");
+        const expanded = button.getAttribute("aria-expanded") !== "true";
+        button.setAttribute("aria-expanded", String(expanded));
+        details.hidden = !expanded;
+      });
+    }
+    if (countdownEl.parentNode !== hero) hero.append(countdownEl);
+  }
+
+  function updateCountdown() {
+    window.clearTimeout(countdownTimer);
+    if (mode === "off" || document.hidden) return;
+    ensureCountdown();
+    if (!countdownEl) return;
+    countdownEl.dataset.mode = mode;
+    const copy = countdownCopy[mode];
+    countdownEl.querySelector(".fam-countdown-lead").textContent = copy.lead;
+    countdownEl.querySelector(".fam-countdown-note").textContent = copy.note;
+    const remaining = getCountdown();
+    countdownEl.querySelector('[data-count="days"]').textContent = String(remaining.days);
+    countdownEl.querySelector('[data-count="hours"]').textContent = String(remaining.hours).padStart(2, "0");
+    countdownEl.querySelector('[data-count="minutes"]').textContent = String(remaining.minutes).padStart(2, "0");
+    countdownEl.querySelector('[data-count="seconds"]').textContent = String(remaining.seconds).padStart(2, "0");
+    const button = countdownEl.querySelector(".fam-countdown-message");
+    button.textContent = remaining.complete ? "Открыть поздравление" : "Открыть зимнее пожелание";
+    countdownEl.querySelector(".fam-countdown-expanded").textContent = remaining.complete ? copy.cheer : copy.note;
+    countdownTimer = window.setTimeout(updateCountdown, 1000 - (Date.now() % 1000));
+  }
+
   function announce(message) {
     if (!status) return;
     status.textContent = message;
@@ -239,6 +297,8 @@
     const banner = document.querySelector("#bannerCarousel");
     if (!banner) return;
     document.body.dataset.famHolidayMode = nextMode;
+    const carouselStep = (banner.firstElementChild?.getBoundingClientRect().width || 1) + 14;
+    const activeSlideIndex = Math.round(banner.scrollLeft / carouselStep);
     banner.querySelectorAll(":scope > .hero-slide.hero-img").forEach((slide) => {
       const campaignBase = slide.querySelector(':scope > img:not(.fam-holiday-banner-art)');
       if (campaignBase) {
@@ -257,9 +317,19 @@
             if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
           } else {
             const src = `./holiday-preview/assets/campaign/${desiredMode}-${name}.webp`;
+            const slideIndex = Array.prototype.indexOf.call(banner.children, slide);
+            if (Math.abs(slideIndex - activeSlideIndex) > 1 && campaignBase.dataset.famCampaignRendered !== desiredMode) {
+              slide.dataset.famCampaignLazySource = src;
+            } else if ((campaignBase.dataset.famCampaignRendered !== desiredMode || campaignBase.getAttribute("src") !== src) && campaignBase.dataset.famCampaignLoading !== desiredMode) {
+            slide.dataset.famCampaignLazySource = "";
+            campaignBase.dataset.famCampaignLoading = desiredMode;
             const preload = new Image();
             preload.onload = () => {
-              if (!slide.isConnected || slide.dataset.famCampaignRequested !== desiredMode) return;
+              if (!slide.isConnected) return;
+              if (slide.dataset.famCampaignRequested !== desiredMode) {
+                if (campaignBase.dataset.famCampaignLoading === desiredMode) campaignBase.dataset.famCampaignLoading = "";
+                return;
+              }
               campaignBase.setAttribute('src', src);
               let copy = slide.querySelector(':scope > .fam-campaign-copy');
               if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; slide.append(copy); }
@@ -280,13 +350,17 @@
               slide.classList.toggle('fam-campaign-copy-right', copyRight);
               slide.classList.toggle('fam-campaign-light-art', desiredMode === 'evening' && name !== 'banner-original-2');
               slide.classList.add('has-fam-campaign');
+              campaignBase.dataset.famCampaignRendered = desiredMode;
+              campaignBase.dataset.famCampaignLoading = "";
             };
             preload.onerror = () => {
+              if (campaignBase.dataset.famCampaignLoading === desiredMode) campaignBase.dataset.famCampaignLoading = "";
               if (slide.dataset.famCampaignRequested !== desiredMode) return;
               clearCampaign();
               if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
             };
             preload.src = src;
+            }
           }
         }
       }
@@ -425,6 +499,7 @@
       }
     }
     if (designPreview) ensureSelectorSlide(hero);
+    ensureCountdown();
 
     if (!scene) {
       scene = document.createElement("section");
@@ -572,7 +647,9 @@
   function sizeCanvas(canvas, context) {
     if (!canvas || !context) return { width: 0, height: 0 };
     const rect = canvas.getBoundingClientRect();
-    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
+    const lowMemory = Number(navigator.deviceMemory || 8) <= 2;
+    const lowCoreCount = Number(navigator.hardwareConcurrency || 8) <= 4;
+    const ratio = Math.min(lowMemory || lowCoreCount ? 1 : 1.5, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(rect.width * ratio));
     canvas.height = Math.max(1, Math.round(rect.height * ratio));
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -649,7 +726,7 @@
     }
     bankMode = mode;
     snowLevels[mode] = accumulation;
-    const weakDevice = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
+    const weakDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 2);
     flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake());
     paintBank();
   }
@@ -821,9 +898,10 @@
       else burstAt(control, "light", 7);
     }, { passive: true, signal: activeController.signal });
     document.addEventListener("visibilitychange", () => {
+      document.body.classList.toggle("fam-holiday-hidden", document.hidden);
       if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      else if (!document.hidden) startLoop();
-      if (document.hidden) stopAmbient();
+      else if (!document.hidden) { startLoop(); updateCountdown(); }
+      if (document.hidden) { stopAmbient(); window.clearTimeout(countdownTimer); }
     }, { signal: activeController.signal });
     resize();
     watchSuccessfulFeedback();
@@ -880,6 +958,7 @@
     if (mode !== "off") {
       document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
       ensureUI();
+      updateCountdown();
       setTimeOfDay(timeOverride || "auto");
       if (!wasActive) {
         ensureBankCanvas();
@@ -906,10 +985,13 @@
       if (snowEnabled) startLoop();
     } else {
       window.clearTimeout(timeUpdateTimer);
+      window.clearTimeout(countdownTimer);
       timeUpdateTimer = 0;
+      countdownTimer = 0;
       removeEffects();
       atmosphere?.remove(); atmosphere = null;
       scene?.remove();
+      countdownEl?.remove();
       syncSeasonalDots();
       scene?.classList.remove("is-unlit");
       scene?.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
@@ -963,7 +1045,8 @@
     getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, bankMode, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})), levels: Array.from(accumulation) }),
     trigger: (name) => setWorldEvent(name, 0),
     setTime: (value) => setTimeOfDay(value),
-    reset: () => { accumulation.fill(2.4); bankMultiplier = 1; snowMultiplier = 1; targetWind = 0; paintBank(); setWorldEvent(null, 0); }
+    reset: () => { accumulation.fill(2.4); bankMultiplier = 1; snowMultiplier = 1; targetWind = 0; paintBank(); setWorldEvent(null, 0); },
+    getCountdown
   });
   function syncSeasonalDots() {
     const carousel = document.getElementById("bannerCarousel");
@@ -985,6 +1068,10 @@
   }
   const carousel = document.getElementById("bannerCarousel");
   if (carousel) {
+    carousel.addEventListener("scroll", () => {
+      if (mode === "off" || bannerThemeFrame) return;
+      bannerThemeFrame = requestAnimationFrame(() => { bannerThemeFrame = 0; updateBannerTheme(mode); });
+    }, { passive: true });
     carouselObserver = new MutationObserver((records) => {
       syncSeasonalDots();
       if (mode !== "off" && records.some(record => [...record.addedNodes].some(node => node.nodeType === 1 && node.matches('.hero-slide.hero-img')))) updateBannerTheme(mode);

@@ -48,3 +48,13 @@ test("sandbox rewrites live Supabase fetches to the same-origin synthetic route"
   assert.equal(new URL(result).pathname, "/__fam-synthetic/rest/v1/profiles");
   assert.equal(new URL(state.requests[0]).origin, "https://127.0.0.1");
 });
+
+
+test("hosted private previews show only synthetic sample content by default", () => {
+  const hosted = initialize("odnoshkolniki-winter-review-dec2026.lunaraloha.chatgpt.site");
+  assert.equal(Boolean(hosted.window.FAMPreviewDemoData), true);
+  const optedOut = initialize("odnoshkolniki-winter-review-dec2026.lunaraloha.chatgpt.site", "?fam-demo=0");
+  assert.equal(Boolean(optedOut.window.FAMPreviewDemoData), false);
+  const localGuest = initialize("127.0.0.1", "?fam-preview=sandbox");
+  assert.equal(Boolean(localGuest.window.FAMPreviewDemoData), false);
+});

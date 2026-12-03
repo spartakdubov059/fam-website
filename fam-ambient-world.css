@@ -85,14 +85,16 @@
 .fam-ambient-house-light {
   inset:0; width:auto; height:auto; left:0; top:0; transform:none;
   background-image:var(--holiday-current-wallpaper,var(--holiday-wallpaper)); background-size:100% 100%; background-repeat:no-repeat;
-  mix-blend-mode:normal; opacity:1; filter:brightness(.38) saturate(.72);
+  mix-blend-mode:normal; opacity:1; filter:brightness(.92) saturate(.96);
   animation:famWindowOn 12s ease-in-out infinite;
 }
 .fam-ambient-house-light--1 { clip-path:polygon(var(--window-one)); animation-delay:0s; }
 .fam-ambient-house-light--2 { clip-path:polygon(var(--window-two)); animation-name:famWindowOff; animation-delay:0s; }
 .fam-ambient-house-light--3 { clip-path:polygon(var(--window-three)); animation-delay:-4s; animation-duration:17s; }
-@keyframes famWindowOn { 0%,8% { filter:brightness(.34) saturate(.7); } 38%,62% { filter:brightness(1.02) saturate(1); } 95%,100% { filter:brightness(.4) saturate(.72); } }
-@keyframes famWindowOff { 0%,8% { filter:brightness(1) saturate(1); } 38%,62% { filter:brightness(.3) saturate(.68); } 95%,100% { filter:brightness(1) saturate(1); } }
+/* Keep the duplicated artwork close to the source luminance. Earlier low values
+   (0.3–0.4) made the clipped pane masks read as opaque black rectangles. */
+@keyframes famWindowOn { 0%,8% { filter:brightness(.92) saturate(.96); } 38%,62% { filter:brightness(1.12) saturate(1.08); } 95%,100% { filter:brightness(.94) saturate(.98); } }
+@keyframes famWindowOff { 0%,8% { filter:brightness(1.12) saturate(1.08); } 38%,62% { filter:brightness(.92) saturate(.96); } 95%,100% { filter:brightness(1.08) saturate(1.04); } }
 .fam-ambient-world--evening { --window-one:14.8% 53.8%,18.7% 53.8%,18.7% 62.2%,14.8% 62.2%; --window-two:23.1% 54.2%,26.3% 54.2%,26.3% 62.5%,23.1% 62.5%; --window-three:30.3% 55.2%,33.5% 55.2%,33.5% 63.2%,30.3% 63.2%; }
 .fam-ambient-world--fairytale { --window-one:6.4% 45.4%,10.5% 45.4%,10.5% 51.6%,6.4% 51.6%; --window-two:15.3% 47.8%,19.1% 47.8%,19.1% 54.1%,15.3% 54.1%; --window-three:43.1% 45.2%,47.2% 45.2%,47.2% 50.2%,43.1% 50.2%; }
 .fam-ambient-world--soviet { --window-one:12.3% 18.5%,15.7% 18.5%,15.7% 33.4%,12.3% 33.4%; --window-two:19.3% 22.7%,21.9% 22.7%,21.9% 36.2%,19.3% 36.2%; --window-three:25.2% 26%,27.9% 26%,27.9% 37.2%,25.2% 37.2%; }
@@ -142,9 +144,9 @@ body.fam-holiday--evening .fam-holiday-atmosphere { --sunrise-x:72%; --sunrise-y
 .fam-holiday-atmosphere[data-time="evening"] .fam-ambient-house-light--1 { animation-name:famWindowEvening; }
 .fam-holiday-atmosphere[data-time="evening"] .fam-ambient-house-light--2 { animation-name:famWindowOff; }
 .fam-holiday-atmosphere[data-time="night"] .fam-ambient-house-light--1 { animation-name:famWindowNight; }
-@keyframes famWindowDay { 0%,100% { filter:brightness(.38) saturate(.72); } }
-@keyframes famWindowMorning { 0%,8% { filter:brightness(.34) saturate(.7); } 32%,55% { filter:brightness(1.14) saturate(1.04); } 100% { filter:brightness(.46) saturate(.78); } }
-@keyframes famWindowEvening { 0%,22% { filter:brightness(.34) saturate(.7); } 48%,72% { filter:brightness(1.2) saturate(1.08); } 100% { filter:brightness(.48) saturate(.8); } }
-@keyframes famWindowNight { 0%,100% { filter:brightness(.88) saturate(.94); } 48%,72% { filter:brightness(1.16) saturate(1.05); } }
+@keyframes famWindowDay { 0%,100% { filter:brightness(.98) saturate(1); } }
+@keyframes famWindowMorning { 0%,8% { filter:brightness(.94) saturate(.97); } 32%,55% { filter:brightness(1.14) saturate(1.04); } 100% { filter:brightness(1) saturate(1); } }
+@keyframes famWindowEvening { 0%,22% { filter:brightness(.94) saturate(.97); } 48%,72% { filter:brightness(1.17) saturate(1.06); } 100% { filter:brightness(.98) saturate(1); } }
+@keyframes famWindowNight { 0%,100% { filter:brightness(.98) saturate(.98); } 48%,72% { filter:brightness(1.14) saturate(1.04); } }
 @media (max-aspect-ratio:2/3) { .fam-ambient-clouds { top:18%; height:20%; opacity:.15; } }
 @media (prefers-reduced-motion:reduce) { .fam-holiday-time-layer,.fam-ambient-clouds,.fam-holiday-day-art { animation:none!important; transition:none!important; } }

@@ -5,7 +5,12 @@
   var isSitesPreview = /\.chatgpt\.site$/i.test(host);
   var isLocalSandbox = window.location.search.indexOf("fam-preview=sandbox") !== -1;
   var sandbox = isDeployPreview || isSitesPreview || isLocalSandbox;
-  var demoMode = sandbox && /(?:[?&])fam-demo=1(?:&|$)/.test(window.location.search);
+  var explicitDemoMatch = /(?:[?&])fam-demo=([^&]*)/.exec(window.location.search);
+  var explicitDemo = explicitDemoMatch ? explicitDemoMatch[1] : null;
+  // Hosted private previews use synthetic read-only content by default so the
+  // shared link looks like a real populated board. Local unit/browser tests keep
+  // their empty guest baseline unless fam-demo=1 is explicitly requested.
+  var demoMode = sandbox && (explicitDemo === "1" || (explicitDemo !== "0" && !isLocalSandbox));
 
   window.FAMPreviewSandbox = sandbox;
   if (demoMode) {

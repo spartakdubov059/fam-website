@@ -118,13 +118,15 @@ async function scriptDuration(client) {
   assert.equal(await baseline.evaluate(() => window.__blockedActionProbe), true, "non-allowlisted business actions must be blocked in preview");
   await baseline.waitForSelector("#boardSection #bannerCarousel");
   await baseline.waitForTimeout(500);
-  assert.equal(await baseline.locator("body").evaluate((body) => body.classList.contains("fam-holiday-enabled")), false);
-  assert.equal(await baseline.locator(".fam-holiday-scene").count(), 0);
-  assert.equal(await baseline.locator(".fam-holiday-tools").count(), 0, "concept picker must stay out of the regular interface");
+  assert.equal(await baseline.locator("body").evaluate((body) => body.classList.contains("fam-holiday-enabled")), true, "a sandbox preview opened without a query must show the current holiday build");
+  assert.equal(await baseline.locator(".fam-holiday-scene").count(), 1);
+  assert.equal(await baseline.locator(".fam-holiday-countdown").count(), 1);
+  assert.equal(await baseline.locator(".fam-holiday-tools").count(), 1, "concept picker exists but stays collapsed until requested");
+  assert.equal(await baseline.locator(".fam-holiday-tools").isVisible(), false);
   const coreBefore = await baseline.evaluate(() => ({
     tabs: document.querySelectorAll("#tabbar [data-tab]").length,
     modals: document.querySelectorAll(".modal[role=dialog]").length,
-    banners: document.querySelectorAll("#bannerCarousel > .hero-slide").length,
+    banners: document.querySelectorAll("#bannerCarousel > .hero-slide:not(.fam-holiday-mode-banner)").length,
     carousel: { width: Math.round(document.querySelector("#bannerCarousel").getBoundingClientRect().width), height: Math.round(document.querySelector("#bannerCarousel").getBoundingClientRect().height) },
     categories: document.querySelectorAll(".cat-tile[data-cat]").length,
     search: Boolean(document.querySelector("#searchInput")),
@@ -284,9 +286,9 @@ async function scriptDuration(client) {
     assert.deepEqual(await page.evaluate(() => ({
       tabs: document.querySelectorAll("#tabbar [data-tab]").length,
       modals: document.querySelectorAll(".modal[role=dialog]").length,
-      banners: document.querySelectorAll("#bannerCarousel > .hero-slide").length,
+      banners: document.querySelectorAll("#bannerCarousel > .hero-slide:not(.fam-holiday-mode-banner)").length,
       categories: document.querySelectorAll(".cat-tile[data-cat]").length
-    })), { tabs: coreBefore.tabs, modals: coreBefore.modals, banners: coreBefore.banners + 1, categories: coreBefore.categories });
+    })), { tabs: coreBefore.tabs, modals: coreBefore.modals, banners: coreBefore.banners, categories: coreBefore.categories });
     await page.evaluate(() => window.FAMHoliday.setMode("fairytale"));
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), "fairytale", `${concept}: concept picker could not recover from off mode`);
     await page.close();
