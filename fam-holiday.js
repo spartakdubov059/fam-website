@@ -131,7 +131,7 @@
     document.body.dataset.famHolidayTime = current;
     if (atmosphere) atmosphere.dataset.time = current;
     if (scene) scene.dataset.time = current;
-    if (current !== "day") atmosphere?.style.removeProperty("--holiday-current-wallpaper");
+    if (current === "night") atmosphere?.style.removeProperty("--holiday-current-wallpaper");
     syncDaytimeArtwork();
     if (demoPanel) {
       demoPanel.querySelectorAll("[data-fam-holiday-time-choice]").forEach((button) => {
@@ -156,22 +156,29 @@
   function daytimeArtworkSource(concept) {
     if (!daytimeArtwork[concept]) return "";
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const format = aspect <= 2 / 3 ? "mobile" : (aspect <= 4 / 5 ? "tablet" : "wide");
+    // Keep scene art, window masks and the selected wallpaper on the same
+    // composition. Tablet artwork is the active source from 2:3 through 4:3.
+    const format = aspect <= 2 / 3 ? "mobile" : (aspect <= 4 / 3 ? "tablet" : "wide");
     return `./holiday-preview/assets/time-of-day/${concept}-day-${format}.webp`;
   }
 
   function syncDaytimeArtwork() {
-    if (!atmosphere || atmosphere.dataset.time !== "day" || mode === "off") return;
+    if (!atmosphere || !["morning", "day", "evening"].includes(atmosphere.dataset.time) || mode === "off") return;
     const image = atmosphere.querySelector(".fam-holiday-day-art");
     if (!image) return;
     const source = daytimeArtworkSource(mode);
-    if (!source || image.dataset.requested === source) return;
+    if (!source) return;
+    if (image.dataset.requested === source && image.dataset.asset === source && image.complete && image.naturalWidth > 0) {
+      atmosphere.style.setProperty("--holiday-current-wallpaper", `url("${source}")`);
+      image.classList.add("is-ready");
+      return;
+    }
     image.dataset.requested = source;
     atmosphere.style.removeProperty("--holiday-current-wallpaper");
     image.classList.remove("is-ready");
     const preload = new Image();
     preload.onload = () => {
-      if (!image.isConnected || image.dataset.requested !== source) return;
+      if (!image.isConnected || image.dataset.requested !== source || !["morning", "day", "evening"].includes(atmosphere.dataset.time)) return;
       image.src = source;
       image.dataset.asset = source;
       atmosphere.style.setProperty("--holiday-current-wallpaper", `url("${source}")`);
@@ -350,7 +357,7 @@
       window.addEventListener("resize", () => {
         const source = daytimeArtworkSource(mode);
         const image = atmosphere?.querySelector(".fam-holiday-day-art");
-        if (image && source !== image.dataset.requested && atmosphere.dataset.time === "day") syncDaytimeArtwork();
+        if (image && source !== image.dataset.requested && ["morning", "day", "evening"].includes(atmosphere.dataset.time)) syncDaytimeArtwork();
       }, { passive: true });
       daytimeResizeAttached = true;
     }

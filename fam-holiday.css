@@ -20,7 +20,7 @@ body.fam-holiday-enabled {
   background-image:none;
 }
 .fam-holiday-atmosphere { position:fixed; z-index:0; inset:0; background-image:var(--holiday-wallpaper); background-size:cover; background-position:var(--holiday-position,center center); background-repeat:no-repeat; pointer-events:none; overflow:hidden; transition:background-position .35s ease-out; }
-body.fam-holiday-enabled::before { position:fixed; z-index:1; inset:-18vh -16vw auto; height:62vh; content:""; pointer-events:none; opacity:.72; transform:translate3d(0,0,0); }
+body.fam-holiday-enabled::before { position:fixed; z-index:0; inset:-18vh -16vw auto; height:62vh; content:""; pointer-events:none; opacity:.72; transform:translate3d(0,0,0); }
 body.fam-holiday--fairytale::before { background:radial-gradient(ellipse at 18% 72%,rgba(255,178,91,.2),transparent 52%),radial-gradient(ellipse at 86% 30%,rgba(255,224,167,.13),transparent 38%); animation:famWarmWindowGlow 18s ease-in-out infinite alternate; }
 body.fam-holiday--soviet::before { background:radial-gradient(ellipse at 35% 82%,rgba(213,101,64,.18),transparent 48%),radial-gradient(ellipse at 75% 62%,rgba(252,193,98,.16),transparent 44%); animation:famAuroraDrift 24s ease-in-out infinite alternate; }
 body.fam-holiday--evening::before { background:radial-gradient(ellipse at 18% 78%,rgba(255,181,96,.18),transparent 45%),radial-gradient(ellipse at 77% 42%,rgba(136,171,231,.18),transparent 44%); animation:famStageGlow 20s ease-in-out infinite alternate; }
@@ -28,7 +28,7 @@ body.fam-holiday--evening::before { background:radial-gradient(ellipse at 18% 78
 @keyframes famAuroraDrift { to { transform:translate3d(-2vw,3vh,0) scale(1.1); opacity:.9; } }
 @keyframes famStageGlow { to { transform:translate3d(2vw,-1vh,0) scale(1.06); opacity:.88; } }
 body.fam-holiday-enabled .bg-decor { opacity:0!important; }
-body.fam-holiday-enabled .container { position:relative; }
+body.fam-holiday-enabled .container { position:relative; z-index:1; }
 body.fam-holiday-enabled .bg-decor::before,
 body.fam-holiday-enabled .bg-decor::after,
 body.fam-holiday-enabled .bg-decor .ring2,
@@ -36,8 +36,8 @@ body.fam-holiday-enabled .bg-decor .slash { display:none!important; }
 body.fam-holiday-enabled .header { border-bottom-color:var(--season-border); box-shadow:0 6px 26px var(--season-glow); }
 body.fam-holiday-enabled .logo-mark { border-color:var(--season-border); box-shadow:0 0 0 1px var(--season-border),0 8px 26px var(--season-glow); }
 body.fam-holiday-enabled .hero-slide { border-color:var(--season-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.11),0 18px 48px var(--season-glow); }
-body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img > img { object-fit:cover!important; object-position:center; transform:none; animation:none; filter:brightness(1.28) saturate(1.04); transition:filter .5s ease; }
-body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img { height:auto; aspect-ratio:16 / 9; }
+body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img > img { object-fit:contain!important; object-position:center; transform:none; animation:none; filter:brightness(1.28) saturate(1.04); transition:filter .5s ease; }
+body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img { height:300px; aspect-ratio:auto; }
 body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img .fam-holiday-banner-art { position:absolute; z-index:2; inset:0; pointer-events:none; opacity:.82; transition:opacity .55s ease; }
 body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img .fam-holiday-banner-art.is-entering { opacity:0; }
 body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img .fam-holiday-banner-art.is-leaving { opacity:0; }
@@ -170,7 +170,7 @@ body.fam-holiday-season-off { background-image:none!important; background-color:
   .fam-holiday-ornaments { position:absolute; z-index:3; right:5px; bottom:0; gap:5px; padding:7px; }
   .fam-holiday-ornament { width:44px; height:44px; }
 }
-@media (min-aspect-ratio: 3 / 4) and (max-aspect-ratio: 4 / 3) {
+@media (min-aspect-ratio: 2 / 3) and (max-aspect-ratio: 4 / 3) {
   body.fam-holiday-enabled .fam-holiday-atmosphere { background-image:var(--holiday-tablet-wallpaper); background-size:cover; background-position:center center; }
 }
 @media (max-aspect-ratio: 2 / 3) {
@@ -281,6 +281,16 @@ body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign > img { filter:none
 body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign .fam-holiday-banner-art { display:none; }
 body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign::after { display:none; }
 .fam-campaign-copy { position:absolute; z-index:3; inset:12% auto 13% 7%; width:39%; display:flex; flex-direction:column; justify-content:space-between; color:#fff9ed; text-shadow:0 2px 6px #102623,0 1px 14px #102623; pointer-events:none; }
+@media (min-width:768px) {
+  /* The 16:9 artwork is letterboxed inside the original 300px desktop stage.
+     Keep its literary copy inside that image canvas instead of floating over
+     the exposed winter backdrop at either side. */
+  body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign .fam-campaign-copy { left:27%; width:19.5%; }
+  body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.fam-campaign-copy-right .fam-campaign-copy { right:27%; left:auto; width:19.5%; }
+  body.fam-holiday-enabled .fam-campaign-copy strong { font-size:clamp(16px,1.9vw,25px); line-height:1.08; }
+  body.fam-holiday-enabled .fam-campaign-copy span { font-size:clamp(9px,.8vw,11px); }
+  body.fam-holiday-enabled .fam-campaign-copy strong small { font-size:clamp(10px,.85vw,12px); }
+}
 .fam-campaign-copy strong { font:700 clamp(19px,4vw,53px)/1.07 Georgia,serif; letter-spacing:-.025em; }
 .fam-campaign-copy span { font:500 clamp(9px,1.55vw,19px)/1.3 system-ui,sans-serif; max-width:95%; }
 body.fam-holiday--fairytale .fam-campaign-copy strong { font-family:Georgia,serif; }
@@ -326,6 +336,11 @@ body.fam-holiday--evening [data-campaign-design="0"] .fam-campaign-copy strong::
  body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.is-active .fam-campaign-copy strong { animation:famLetterReveal .9s ease-out both; }
  body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.is-active[data-campaign-design="1"] .fam-campaign-copy strong { animation-name:famLetterDrift; }
  body.fam-holiday-enabled #bannerCarousel > .has-fam-campaign.is-active[data-campaign-design="3"] .fam-campaign-copy strong { animation-duration:1.3s; }
+}
+@media (min-width:768px) {
+  body.fam-holiday-enabled .fam-campaign-copy strong { font-size:clamp(16px,1.9vw,25px)!important; line-height:1.08; }
+  body.fam-holiday-enabled .fam-campaign-copy span { font-size:clamp(9px,.8vw,11px)!important; }
+  body.fam-holiday-enabled .fam-campaign-copy strong small { font-size:clamp(10px,.85vw,12px)!important; }
 }
 @keyframes famLetterReveal { from { opacity:.2; } to { opacity:1; } }
 @keyframes famLetterDrift { from { opacity:.25; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
