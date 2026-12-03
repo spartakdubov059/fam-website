@@ -8,6 +8,7 @@ const migration = await readFile(new URL("../../supabase/migrations/202612022029
 const dispatchMigration = await readFile(new URL("../../supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql", import.meta.url), "utf8");
 const qwenEvidenceMigration = await readFile(new URL("../../supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql", import.meta.url), "utf8");
 const ownerTaskRetentionMigration = await readFile(new URL("../../supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql", import.meta.url), "utf8");
+const ownerWorkerRoleFallbackMigration = await readFile(new URL("../../supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
 const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
@@ -232,6 +233,15 @@ test("owner task duplicate text is scrubbed after terminal handoff without losin
   assert.match(workflow, /20261203143000_fam_owner_request_task_text_retention\.sql/);
   assert.match(replay, /owner_ui_task_text_scrubbed[\s\S]*?description='Поручение завершено; текст удалён.'/i);
   assert.match(replay, /text_preserved_for_retry/);
+});
+test("owner worker RPC fallback accepts effective service_role but preserves authenticated execute denial", () => {
+  assert.match(ownerWorkerRoleFallbackMigration, /claim_fam_owner_request_triage\(text,integer,integer\)/);
+  assert.match(ownerWorkerRoleFallbackMigration, /finish_fam_owner_request_triage\(uuid,text,uuid,text,jsonb\)/);
+  assert.match(ownerWorkerRoleFallbackMigration, /current_user is distinct from 'service_role'/);
+  assert.match(ownerWorkerRoleFallbackMigration, /has_function_privilege\('authenticated'/);
+  assert.match(workflow, /20261203153000_fam_owner_worker_role_fallback\.sql/);
+  assert.match(replay, /authenticated_cannot_call_boss_worker_rpc/);
+  assert.match(replay, /set_config\('request\.jwt\.claim\.role', 'authenticated', false\)[\s\S]*?set role service_role[\s\S]*?claim_fam_owner_request_triage/);
 });
 test("owner-facing status RPC returns only the caller's structured plan and task status", () => {
   const getter = dispatchMigration.match(/create function public\.get_fam_owner_request_triage\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
