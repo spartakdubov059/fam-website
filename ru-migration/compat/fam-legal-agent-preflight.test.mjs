@@ -81,3 +81,16 @@ test('LEGAL classifies account-deletion routes as personal-data and access-contr
   assert.equal(guidance.scope_assessments[0].scope, 'FAM_CURRENT');
   assert.equal(guidance.scope_assessments[0].release_gate, 'review_required_for_affected_scope');
 });
+
+test('LEGAL classifies account deletion migrations before schema or data changes', () => {
+  const guidance = buildLegalConsultation({
+    scope: 'FAM_RU',
+    branch: 'codex/famru-account-deletion-migration',
+    revision: 'c'.repeat(40),
+    changedFiles: ['supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql'],
+  });
+  assert.deepEqual(guidance.risk_categories, ['access_control', 'database_change', 'student_data_handling']);
+  assert.equal(guidance.status, 'advisory_review_pending');
+  assert.equal(guidance.legal_opinion, false);
+  assert.equal(guidance.release_authority, false);
+});

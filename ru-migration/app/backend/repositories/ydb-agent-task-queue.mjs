@@ -78,17 +78,19 @@ export function createYdbAgentTaskQueue(sql) {
           || occurrences > 1000) {
         throw new TypeError('invalid inspector signal');
       }
+      const signature = signalCode === 'synthetic_ci_workflow_failure' && eventId.startsWith('runtime_smoke:')
+        ? `${signalCode}:runtime_smoke` : signalCode;
       return sql.begin({ idempotent: true }, async tx => {
         const existing = await tx`SELECT outcome FROM fam_agent_inspector_signals WHERE event_id = ${eventId} LIMIT 1;`;
         if (existing?.[0]?.[0]) return { ok: true, task_created: false, reason: 'duplicate_event' };
 
         const cooldown = await tx`SELECT event_id FROM fam_agent_inspector_signals
-          WHERE signal_code = ${signalCode} AND outcome = 'queued'
+          WHERE signature = ${signature} AND outcome = 'queued'
             AND created_at > CurrentUtcTimestamp() - Interval('P7D') LIMIT 1;`;
         if (cooldown?.[0]?.[0]) {
           await tx`INSERT INTO fam_agent_inspector_signals
             (event_id, signal_code, signature, outcome, task_id, created_at)
-            VALUES (${eventId}, ${signalCode}, ${signalCode}, 'deduped', CAST(NULL AS Utf8?), CurrentUtcTimestamp());`;
+            VALUES (${eventId}, ${signalCode}, ${signature}, 'deduped', CAST(NULL AS Utf8?), CurrentUtcTimestamp());`;
           return { ok: true, task_created: false, reason: 'signal_cooldown' };
         }
 
@@ -98,7 +100,7 @@ export function createYdbAgentTaskQueue(sql) {
         if (active?.[0]?.[0]) {
           await tx`INSERT INTO fam_agent_inspector_signals
             (event_id, signal_code, signature, outcome, task_id, created_at)
-            VALUES (${eventId}, ${signalCode}, ${signalCode}, 'active_task', CAST(NULL AS Utf8?), CurrentUtcTimestamp());`;
+            VALUES (${eventId}, ${signalCode}, ${signature}, 'active_task', CAST(NULL AS Utf8?), CurrentUtcTimestamp());`;
           return { ok: true, task_created: false, reason: 'coder_task_already_active' };
         }
 
@@ -122,7 +124,7 @@ export function createYdbAgentTaskQueue(sql) {
             NULL, NULL, NULL, NULL, NULL, CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
         await tx`INSERT INTO fam_agent_inspector_signals
           (event_id, signal_code, signature, outcome, task_id, created_at)
-          VALUES (${eventId}, ${signalCode}, ${signalCode}, 'queued', ${taskId}, CurrentUtcTimestamp());`;
+          VALUES (${eventId}, ${signalCode}, ${signature}, 'queued', ${taskId}, CurrentUtcTimestamp());`;
         await tx`INSERT INTO fam_agent_task_events
           (id, task_id, event_type, actor, summary, created_at)
           VALUES (${randomUUID()}, ${taskId}, 'created', 'fam-agent-inspector',

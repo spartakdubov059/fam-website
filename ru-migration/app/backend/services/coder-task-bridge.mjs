@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { buildLegalConsultation } from './fam-legal-consultation.mjs';
 
 const WORKER_ID = 'fam-agent-qwen-coder-v1';
 const MAX_BODY_BYTES = 2048;
@@ -89,7 +90,16 @@ export function createCoderTaskBridge({ queue, token } = {}) {
         )) return json(502, { ok: false, error: 'invalid_task_metrics' });
         return json(200, { ok: true, metrics: metrics.map(({ agent_key, status, count }) => ({ agent_key, status, count })) });
       }
-      if (body.action === 'claim' && Object.keys(body).length === 1) {
+      if (body.action === 'claim' && Object.keys(body).length === 3
+          && typeof body.target_branch === 'string' && typeof body.target_revision === 'string') {
+        // Validate the caller's exact target before consuming a queued task.
+        // The task-specific advisory is attached below before it is returned.
+        try {
+          buildLegalConsultation({ scope: 'FAM_RU', branch: body.target_branch,
+            revision: body.target_revision, changedFiles: [] });
+        } catch {
+          return json(400, { ok: false, error: 'legal_preflight_context_invalid' });
+        }
         stage = 'claim';
         const task = await queue.claimSafeCoderTask({ workerId: WORKER_ID, leaseSeconds: 7200 });
         if (!task) return json(200, { ok: true, task: null });
@@ -100,9 +110,18 @@ export function createCoderTaskBridge({ queue, token } = {}) {
             || !Number.isInteger(task.occurrences) || task.occurrences < 0 || task.occurrences > 1000) {
           return json(502, { ok: false, error: 'invalid_task_shape' });
         }
+        let legalConsultation;
+        try {
+          legalConsultation = buildLegalConsultation({ scope: 'FAM_RU', branch: body.target_branch,
+            revision: body.target_revision, changedFiles: [], taskKey: task.task_key });
+        } catch {
+          console.error('fam_ru_agent_bridge_failed', JSON.stringify({ diagnostic_id: diagnosticId,
+            stage: 'legal_preflight', error_code: 'legal_preflight_unavailable' }));
+          return json(503, { ok: false, error: 'legal_preflight_unavailable' });
+        }
         return json(200, { ok: true, task: { id: task.id, task_key: task.task_key,
           event_code: task.event_code, page_area: task.page_area, occurrences: task.occurrences,
-          claim_token: task.claim_token } });
+          claim_token: task.claim_token, legal_consultation: legalConsultation } });
       }
       if (body.action === 'inspector_enqueue' && Object.keys(body).length === 4
           && INSPECTOR_SIGNALS.has(body.signal_code)
