@@ -277,7 +277,7 @@ from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120)
 where request_id=:'adversarial_owner_request'::uuid \gset
 create or replace function pg_temp.fam_owner_request_code_request_rejects_non_template(
   p_request_id uuid, p_lease_token uuid
-) returns boolean language plpgsql as $
+) returns boolean language plpgsql as $owner_test$
 begin
   perform public.finish_fam_owner_request_triage(
     p_request_id, 'fam-agent-worker-v1', p_lease_token, 'task_queued',
@@ -287,7 +287,7 @@ begin
 exception when sqlstate '22023' then
   return true;
 end;
-$;
+$owner_test$;
 select pg_temp.fam_owner_request_code_request_rejects_non_template(
   :'adversarial_triage_request'::uuid, :'adversarial_triage_lease'::uuid
 ) as owner_code_allowlist_rejects_modified_request \gset
