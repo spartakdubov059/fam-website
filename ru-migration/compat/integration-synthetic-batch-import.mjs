@@ -174,7 +174,8 @@ try {
   assert.equal((await commit('fam_notification_reads',chunks[0])).code,'COMMITTED_PREFIX_TARGET_MISMATCH','modified prior target row blocks replay');
   const checkpointBeforeRepair=(await sql`SELECT batch_offset FROM fam_migration_rehearsal_batches WHERE snapshot_id = ${plan.snapshot_id};`)[0];
   assert.deepEqual(checkpointBeforeRepair.map(row=>Number(row.batch_offset)),[0]);
-  await sql`UPDATE fam_notification_reads SET read_at = ${priorReadAt} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  await sql`UPDATE fam_notification_reads SET read_at = Unwrap(CAST(${prior.read_at} AS Timestamp))
+    WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
   assert.equal((await commit('fam_notification_reads',chunks[0])).code,'SYNTHETIC_BATCH_REPLAY_VERIFIED');
   await sql`DELETE FROM fam_migration_rehearsal_plan_tables
     WHERE snapshot_id = ${plan.snapshot_id} AND table_name = 'fam_favorites';`;
