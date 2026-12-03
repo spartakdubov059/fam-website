@@ -1,5 +1,5 @@
 const MAX_TEXT_LENGTH = 4000;
-const ALLOWED_SCOPES = new Set(["FAM_CURRENT", "FAM_RU"]);
+const ALLOWED_SCOPES = new Set(["FAM_CURRENT"]);
 const EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
 const PHONE_VALUE = /(?<!\d)(?:\+|00)?\d(?:[\s().-]*\d){9,14}(?!\d)/;
 const CREDENTIAL_VALUE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sb_secret_[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/i;
