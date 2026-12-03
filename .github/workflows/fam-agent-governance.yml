@@ -35,6 +35,7 @@ on:
       - "tests/security/fam-owner-boss-triage.test.mjs"
       - "tests/security/fam-agent-worker-schedule.test.mjs"
       - "tests/sql/fam-owner-triage-*.sql"
+      - "tests/sql/fam-owner-control-claim-race.sh"
       - "tests/sql/fam-owner-worker-schedule-replay.sql"
       - "tests/sql/fam-owner-worker-schedule-existing.sql"
       - "tests/sql/fam-owner-worker-schedule-unsafe-existing.sql"
@@ -137,6 +138,8 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-triage-replay.log
           grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED' /tmp/fam-owner-triage-replay.log
+          bash tests/sql/fam-owner-control-claim-race.sh | tee /tmp/fam-owner-control-claim-race.log
+          grep -Fxq 'FAM_OWNER_CONTROL_CLAIM_RACE_PASSED' /tmp/fam-owner-control-claim-race.log
 
   governance:
     name: Арбитр, инспектор и рекрутер

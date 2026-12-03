@@ -28,6 +28,23 @@ from public.submit_fam_owner_request(
   \quit 1
 \endif
 
+do $idempotency_replay$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform 1 from public.submit_fam_owner_request(
+      '22222222-2222-4222-8222-222222222222', 'FAM_CURRENT', 'Другой текст с тем же ключом'
+    );
+  exception when sqlstate '22023' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'idempotency key reuse with changed text was not rejected';
+  end if;
+end
+$idempotency_replay$;
+
 -- The authenticated owner sees only the structured plan for the owner's own request.
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
@@ -581,12 +598,14 @@ from private.fam_owner_request_triage_events where request_id = :'retry_request_
 
 -- Owner chat controls: real DB, same queue. No raw text in the history shape.
 insert into auth.users(id) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') on conflict do nothing;
-insert into private.fam_owner_authorizations(user_id,enabled) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true);
+insert into private.fam_owner_authorizations(user_id,enabled)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true)
+on conflict (user_id) do update set enabled=true;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
 select set_config('request.jwt.claim.role','authenticated',false);
 set role authenticated;
 select request_id as chat_request_id from public.submit_fam_owner_request(
- '55555555-5555-4555-8555-555555555555','FAM_CURRENT','Провести аудит доступности интерфейса') \gset
+ '66666666-6666-4666-8666-666666666666','FAM_CURRENT','Проверить синтетический маршрут поручения') \gset
 select count(*)=1 as chat_history_visible from public.list_fam_owner_chat_requests(20) where request_id=:'chat_request_id'::uuid \gset
 \if :chat_history_visible
 \else
@@ -632,9 +651,35 @@ reset role;
 select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',false);
 select set_config('request.jwt.claim.role','authenticated',false);
 set role authenticated;
-select count(*)=0 as other_owner_history from public.list_fam_owner_chat_requests(20) \gset
-\if :other_owner_history
+select request_id as other_owner_request_id from public.submit_fam_owner_request(
+ '55555555-5555-4555-8555-555555555555','FAM_CURRENT','Провести аудит доступности интерфейса') \gset
+select count(*)=1 as other_owner_reads_own_triage
+from public.get_fam_owner_request_triage(:'other_owner_request_id'::uuid) \gset
+\if :other_owner_reads_own_triage
 \else
+ \echo 'authorized owner cannot read their own triage status'
+ \quit 1
+\endif
+select count(*)=0 as other_owner_cannot_read_chat_request
+from public.list_fam_owner_chat_requests(20) where request_id=:'chat_request_id'::uuid \gset
+\if :other_owner_cannot_read_chat_request
+\else
+ \echo 'owner saw a chat request from another owner'
+ \quit 1
+\endif
+select count(*)=1 as other_owner_history_visible
+from public.list_fam_owner_chat_requests(20) where request_id=:'other_owner_request_id'::uuid \gset
+\if :other_owner_history_visible
+\else
+ \echo 'owner cannot see their own chat request'
+ \quit 1
+\endif
+select count(*)=1 as other_owner_paused
+from public.control_fam_owner_chat_request(:'other_owner_request_id'::uuid,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',0,'pause')
+where triage_status='paused' and control_version=1 \gset
+\if :other_owner_paused
+\else
+ \echo 'owner cannot safely pause their own synthetic request'
  \quit 1
 \endif
 select count(*)=0 as other_owner_control from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'88888888-8888-4888-8888-888888888888',2,'resume') \gset
