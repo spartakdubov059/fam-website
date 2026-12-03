@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { appendLegalEvidenceObservation, enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceBaseline, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
+import { appendLegalDraftObservation, appendLegalEvidenceObservation, enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalDraftBaseline, fetchLegalDraftSummary, fetchLegalEvidenceBaseline, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { monitorMinjustDocuments } from "./fam-legal-minjust-monitor.mjs";
+import { monitorRegulationDrafts } from "./fam-regulation-draft-monitor.mjs";
 import { runInspectorPipeline } from "./fam-agent-orchestration.mjs";
 import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 import {
@@ -33,43 +34,6 @@ const CODER_RUNS_DETAIL_LIMIT = 20;
 const CODER_RUNS_LOOKBACK_MS = 7 * DAY;
 const CODER_JOB = "Локальная модель готовит исправление";
 
-export function describeInspectorPipelineResult(pipeline = {}) {
-  if (pipeline.status === "admission_deferred") {
-    return { text: "; новое поручение отложено: " + (pipeline.reason || "unknown") + "; существующая очередь сохраняется", warnings: [] };
-  }
-  if (pipeline.status === "inspector_denied") {
-    return { text: "; постановка остановлена проверкой полномочий INSPECTOR: " + (pipeline.reason || "unknown"), warnings: [] };
-  }
-  if (pipeline.status === "queue_response_unverified") {
-    return {
-      text: "; ответ очереди не подтверждён; повторная постановка и запуск Qwen не выполнялись",
-      warnings: [{
-        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
-        message: "Результат постановки INSPECTOR в очередь не подтверждён; автоматический повтор не выполнялся",
-      }],
-    };
-  }
-  if (pipeline.status === "queue_not_created") {
-    return { text: "; новое задание не создано (дубликат или отказ очереди)", warnings: [] };
-  }
-  if (pipeline.status === "dispatch_denied") {
-    return { text: "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди", warnings: [] };
-  }
-  if (pipeline.status === "dispatch_unconfirmed") {
-    return {
-      text: "; принятие запуска GitHub не подтверждено; повторный dispatch не выполнялся",
-      warnings: [{
-        code: "inspector_handoff_unconfirmed", severity: "medium", count: 1,
-        message: "INSPECTOR создал задачу, но принятие запуска Qwen не подтверждено; требуется сверка очереди и Actions",
-      }],
-    };
-  }
-  if (pipeline.status === "dispatched") {
-    return { text: "; очередь подтвердила задание; GitHub принял запрос запуска Qwen", warnings: [] };
-  }
-  return { text: "", warnings: [] };
-}
-
 export function summarizeQwenRuns(runs = []) {
   const rows = [];
   for (const run of runs) {
@@ -79,28 +43,22 @@ export function summarizeQwenRuns(runs = []) {
     const modelOutcome = (job.steps || []).find((step) => step.name === "Запустить локальную модель и подготовить patch")?.conclusion;
     const preflight = (job.steps || []).find((step) => step.name === "Проверить настройки затрат до сборки модели");
     const modelDownload = (job.steps || []).find((step) => step.name === "Скачать бесплатную модель с лицензией Apache 2.0");
-    const noTask = job.status === "completed" && job.conclusion === "success" &&
-      preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped" && modelOutcome !== "success";
+    const noTask = preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped";
     const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
       no_task: noTask,
       model_outcome: modelOutcome || "not_run",
-      generated: modelOutcome === "success" && Boolean(verifyJob) && verifyJob.conclusion !== "skipped",
-      no_patch: job.status === "completed" && job.conclusion === "success" && modelOutcome === "success" &&
-        verifyJob?.status === "completed" && verifyJob.conclusion === "skipped",
+      generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
+      no_patch: modelOutcome === "success" && verifyJob?.conclusion === "skipped",
       result_unconfirmed: modelOutcome === "success" &&
-        !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
-        !(verifyJob?.status === "completed" && ["success", "failure"].includes(verifyJob.conclusion)),
-      qa_passed: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success",
-      qa_failed: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "failure",
-      qa_unconfirmed: modelOutcome === "success" &&
-        !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
-        !(verifyJob?.status === "completed" && ["success", "failure"].includes(verifyJob.conclusion)),
-      pr_created: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success" &&
-        (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" &&
-          item.status === "completed" && item.conclusion === "success"),
+        (!verifyJob || !["success", "failure", "skipped"].includes(verifyJob.conclusion)),
+      qa_passed: verifyJob?.conclusion === "success",
+      qa_failed: modelOutcome === "success" && verifyJob?.conclusion === "failure",
+      qa_unconfirmed: modelOutcome === "success" && Boolean(verifyJob) &&
+        !["success", "failure", "skipped"].includes(verifyJob.conclusion),
+      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -526,7 +484,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
   ].join("\n");
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", legalSourceMonitor = null, moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", legalSourceMonitor = null, legalDraftMonitor = null, legalDraftSummary = null, moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -609,6 +567,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
   lines.push("", renderLegalScopeStatus(legalScopes));
   lines.push("", renderLegalObservationStatus(legalEvidenceSummary, legalEvidenceLink));
   lines.push("", renderMinjustMonitorStatus(legalSourceMonitor));
+  lines.push("", renderRegulationDraftStatus(legalDraftMonitor, legalDraftSummary));
   lines.push("", renderModerationStatus(moderationSummary, moderationLink));
   lines.push("", renderStaffSnapshot(staffSignals));
   lines.push("", "## Полномочия и ограничения",
@@ -701,6 +660,25 @@ export function renderMinjustMonitorStatus(result = null) {
       ". Это не юридическое заключение; записи ожидают проверки человеком.");
   }
   lines.push("Сохраняются только хеш и техническая метаинформация; названия и тексты документов не передаются модели или штабу.");
+  return lines.join("\n");
+}
+
+export function renderRegulationDraftStatus(result = null, summary = null) {
+  const heading = "### Официальный каталог проектов нормативных актов";
+  const states = {
+    source_checked: "каталог проектов проверен; это не монитор принятых законов и не юридическое заключение.",
+    source_unavailable: "каталог недоступен; правовые изменения не оценены.",
+    baseline_unavailable: "каталог получен, но сохранённая контрольная точка недоступна.",
+    failed: "проверка завершилась технической ошибкой; правовой статус неизвестен.",
+    not_configured: "проверка не настроена или защищённое подключение недоступно.",
+  };
+  if (!result || !Object.hasOwn(states, result.status)) return [heading, states.not_configured].join("\n");
+  const lines = [heading, states[result.status]];
+  if (result.status === "source_checked") lines.push("Проверено записей: " + Math.min(Number(result.item_count) || 0, 100) + " из ограниченного окна каталога.");
+  const pending = Array.isArray(summary) ? summary.reduce((sum, row) => sum + Math.min(100_000, Number(row.pending_changes) || 0), 0) : 0;
+  if (pending) lines.push("Ожидают человеческой юридической проверки: " + Math.min(pending, 100_000) + " зафиксированных изменений.");
+  if (result.status === "source_checked" && result.new_changes > 0) lines.push("Новых изменений окна каталога: " + Math.min(result.new_changes, 2) + "; это требует проверки человеком.");
+  lines.push("Сохраняются только хеши и технические поля. Источник покрывает только последние 100 проектов, поэтому отсутствие изменений не означает отсутствие новых проектов вне этого окна.");
   return lines.join("\n");
 }
 
@@ -845,7 +823,6 @@ export async function main() {
     }
   }));
   const lifecycle = await collectCoderLifecycle({
-    independentReviewers: (process.env.FAM_INDEPENDENT_REVIEWERS || "").split(",").map(name => name.trim()).filter(Boolean),
     runs: runDetails,
     repository: process.env.GITHUB_REPOSITORY,
     read: (path) => api(path, token),
@@ -882,6 +859,8 @@ export async function main() {
   let legalEvidenceSummary = null;
   let legalEvidenceLink = "not_configured";
   let legalSourceMonitor = { status: "not_configured", new_changes: 0 };
+  let legalDraftMonitor = { status: "not_configured", new_changes: 0 };
+  let legalDraftSummary = null;
   if (bridgeUrl && bridgeToken) {
     try {
       queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
@@ -953,6 +932,33 @@ export async function main() {
       });
     }
     try {
+      legalDraftMonitor = await monitorRegulationDrafts({
+        revision: process.env.GITHUB_SHA,
+        getBaseline: (scope) => fetchLegalDraftBaseline({ url: bridgeUrl, token: integratorToken, scope }),
+        appendObservation: (observation) => appendLegalDraftObservation({
+          url: bridgeUrl, token: integratorToken, observation,
+        }),
+      });
+      if (legalDraftMonitor.status === "baseline_unavailable") warnings.push({
+        code: "legal_draft_baseline_unavailable", severity: "medium", count: 1,
+        message: "LEGAL: контрольная точка каталога проектов недоступна; изменение не оценено",
+      });
+    } catch {
+      legalDraftMonitor = { status: "failed", new_changes: 0 };
+      warnings.push({
+        code: "legal_draft_monitor_failed", severity: "medium", count: 1,
+        message: "LEGAL: проверка каталога проектов не завершена; правовой статус неизвестен",
+      });
+    }
+    try {
+      legalDraftSummary = await fetchLegalDraftSummary({ url: bridgeUrl, token: integratorToken });
+    } catch {
+      warnings.push({
+        code: "legal_draft_summary_unavailable", severity: "medium", count: 1,
+        message: "LEGAL: невозможно подтвердить ожидающие человеческой проверки изменения проектов",
+      });
+    }
+    try {
       legalEvidenceSummary = await fetchLegalEvidenceSummary({ url: bridgeUrl, token: integratorToken });
       warnings.push(...inspectLegalEvidenceWarnings(legalEvidenceSummary));
       legalEvidenceLink = "connected";
@@ -1021,7 +1027,6 @@ export async function main() {
     const pipeline = await runInspectorPipeline({
       signal: selectedSignal,
       scope: "FAM_CURRENT",
-      readQueueHealth: () => fetchQueueHealth({ url: bridgeUrl, token: bridgeToken }),
       enqueue: (signal) => enqueueInspectorTask({
         url: bridgeUrl,
         token: bridgeToken,
@@ -1034,9 +1039,17 @@ export async function main() {
         body: JSON.stringify({ ref: "main" }),
       }),
     });
-    const outcome = describeInspectorPipelineResult(pipeline);
-    inspectorOutcome += outcome.text;
-    warnings.push(...outcome.warnings);
+    if (pipeline.status === "inspector_denied") {
+      inspectorOutcome += "; постановка остановлена проверкой полномочий INSPECTOR: " + pipeline.reason;
+    } else if (pipeline.status === "queue_response_unverified") {
+      inspectorOutcome += "; ответ очереди не подтверждён; Qwen не запущен";
+    } else if (pipeline.status === "queue_not_created") {
+      inspectorOutcome += "; новое задание не создано (дубликат или отказ очереди)";
+    } else if (pipeline.status === "dispatch_denied") {
+      inspectorOutcome += "; Qwen не запущен: проверка полномочий Босса отклонила ответ очереди";
+    } else if (pipeline.status === "dispatched") {
+      inspectorOutcome += "; очередь подтвердила задание; Босс запустил Qwen";
+    }
   }
   const qwenMetrics = summarizeQwenRuns(runDetails);
   const integrationPlan = buildIntegrationPlan({
@@ -1095,7 +1108,8 @@ export async function main() {
   };
   const report = makeReport({
     disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, legalSourceMonitor, moderationSummary, moderationLink,
+    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, legalSourceMonitor,
+    legalDraftMonitor, legalDraftSummary, moderationSummary, moderationLink,
     developmentScopes: {
       FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       FAM_RU: "no_data",
