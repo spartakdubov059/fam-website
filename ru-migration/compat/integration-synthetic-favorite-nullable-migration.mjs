@@ -40,7 +40,7 @@ try{
       assert.equal(mapped.ok,true,JSON.stringify(mapped));
       const row=mapped.rows[0];
       await sql`INSERT INTO fam_favorites (user_id,listing_id,legacy_source_id,created_at)
-        VALUES (${row.user_id},${row.listing_id},${row.legacy_source_id},CAST(${null} AS Timestamp?));`;
+        VALUES (${row.user_id},${row.listing_id},${row.legacy_source_id},CAST(NULL AS Timestamp?));`;
       const migrated=await sql`SELECT legacy_source_id,created_at IS NULL AS timestamp_is_null
         FROM fam_favorites WHERE user_id=${legacyUser} AND listing_id=${legacyListing};`;
       assert.deepEqual(migrated?.[0],[{legacy_source_id:legacySourceId,timestamp_is_null:true}],
