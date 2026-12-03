@@ -18,6 +18,7 @@ on:
       - "supabase/functions/fam-owner-task-intake/**"
       - "supabase/migrations/*fam_owner_request_inbox.sql"
       - "supabase/migrations/*fam_owner_request_boss_triage.sql"
+      - "supabase/migrations/*fam_owner_request_active_capacity.sql"
       - "supabase/migrations/*fam_agent_worker_cron_dispatch.sql"
       - "supabase/migrations/*fam_owner_request_executor_dispatch.sql"
       - "supabase/migrations/*fam_owner_request_task_text_retention.sql"
@@ -99,6 +100,7 @@ jobs:
             -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql \
             -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
             -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
+            -f supabase/migrations/20261204100000_fam_owner_request_active_capacity.sql \
             -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
             -f supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql \
             -f supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql \
@@ -137,6 +139,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-triage-replay.log
           grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED' /tmp/fam-owner-triage-replay.log
+          grep -Fxq 'OWNER_ACTIVE_CAPACITY_PASSED' /tmp/fam-owner-triage-replay.log
 
   governance:
     name: Арбитр, инспектор и рекрутер
