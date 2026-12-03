@@ -97,7 +97,8 @@ try{
   };
   let mapped=await migrate();assert.equal(mapped.ok,true,JSON.stringify(mapped));
   assert.equal(mapped.live_import_authorized,false);assert.equal(mapped.listings.length,2);
-  const firstKey=mapped.listings[0].image_key,pendingKey=mapped.listings.find(row=>row.id===pendingListingId).image_key;
+  const firstKey=mapped.listings.find(row=>row.id===listingId).image_key;
+  const pendingKey=mapped.listings.find(row=>row.id===pendingListingId).image_key;
   const stagedPendingImage=objects.get(pendingKey);
   assert.ok(stagedPendingImage,'the converted private WebP should be staged before YDB linkage');
   assert.deepEqual(mapped.listing_media.find(row=>row.listing_id===pendingListingId),{
