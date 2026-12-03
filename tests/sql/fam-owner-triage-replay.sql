@@ -168,7 +168,7 @@ select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select request_id as owner_ui_request_id
 from public.submit_fam_owner_request(
-  'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Создай кнопку обратной связи на странице проекта'
+  'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Добавь кнопку обратной связи на страницу проекта'
 ) \gset
 reset role;
 select set_config('request.jwt.claim.role', 'service_role', false);
@@ -204,7 +204,7 @@ select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1
 select count(*)=1 as owner_ui_instruction_reaches_qwen
 from owner_ui_qwen_claim where task_key='owner_code_request'
   and event_code='owner_request' and page_area='other' and occurrences=0
-  and task_instruction='Создай кнопку обратной связи на странице проекта' \gset
+  and task_instruction='Добавь кнопку обратной связи на страницу проекта' \gset
 \if :owner_ui_instruction_reaches_qwen
 \else
   \echo 'allowlisted owner task instruction was not returned to the run-scoped Qwen claim'
