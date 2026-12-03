@@ -12,14 +12,14 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const submit = readFileSync(resolve(root, "supabase/functions/submit-content/index.ts"), "utf8");
 const worker = readFileSync(resolve(root, "supabase/functions/fam-listing-image-worker/index.ts"), "utf8");
 const migration = readFileSync(
-  resolve(root, "supabase/migrations/20261112140000_fam_media_resilience_and_student_identity.sql"),
+  resolve(root, "supabase/migrations/20261112113511_fam_media_resilience_and_student_identity.sql"),
   "utf8",
 );
 const reviewer = readFileSync(resolve(root, "supabase/functions/moderate/dispute-reviewer.ts"), "utf8");
 const moderate = readFileSync(resolve(root, "supabase/functions/moderate/index.ts"), "utf8");
 const contentSafety = readFileSync(resolve(root, "supabase/functions/moderate/content-safety.js"), "utf8");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
-const identityMigration = readFileSync(resolve(root, "supabase/migrations/20261116120000_fam_person_types_and_school_applicant_privacy.sql"), "utf8");
+const identityMigration = readFileSync(resolve(root, "supabase/migrations/20261116215736_fam_person_types_and_school_applicant_privacy.sql"), "utf8");
 
 test("avatar uploads are enqueued privately instead of being deleted on quota/provider errors", () => {
   const start = submit.indexOf('if (kind === "avatar") {');

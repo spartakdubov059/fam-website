@@ -1,0 +1,384 @@
+{
+  "snapshot_date": "2026-11-30",
+  "project_ref": "tfacqpljrvfpcrhdovbu",
+  "source": "Read-only Supabase applied migration history",
+  "applied": [
+    {
+      "version": "20261108001537",
+      "name": "harden_fam_core_access_policies"
+    },
+    {
+      "version": "20261108001609",
+      "name": "tighten_fam_ideas_and_event_registrations"
+    },
+    {
+      "version": "20261108001631",
+      "name": "secure_fam_storage_buckets"
+    },
+    {
+      "version": "20261108001707",
+      "name": "move_message_rate_limit_to_private_schema"
+    },
+    {
+      "version": "20261108001714",
+      "name": "tighten_listing_image_object_ownership"
+    },
+    {
+      "version": "20261108002701",
+      "name": "replace_event_occupancy_with_atomic_counter"
+    },
+    {
+      "version": "20261108003114",
+      "name": "add_explicit_deny_policies_to_internal_tables"
+    },
+    {
+      "version": "20261108003444",
+      "name": "consolidate_favorites_feedback_policies_and_fk_indexes"
+    },
+    {
+      "version": "20261108004943",
+      "name": "enforce_server_side_content_moderation"
+    },
+    {
+      "version": "20261108005454",
+      "name": "add_deny_policy_for_private_content_rate_limits"
+    },
+    {
+      "version": "20261108011736",
+      "name": "restrict_school_catalog_and_constrain_registrations"
+    },
+    {
+      "version": "20261108011855",
+      "name": "limit_public_event_occupancy_visibility"
+    },
+    {
+      "version": "20261108012533",
+      "name": "revoke_legacy_client_message_limiter"
+    },
+    {
+      "version": "20261108012658",
+      "name": "revoke_legacy_client_message_limiter"
+    },
+    {
+      "version": "20261108014322",
+      "name": "normalize_school_ids_and_repair_council_profile"
+    },
+    {
+      "version": "20261108152037",
+      "name": "normalize_school_names_for_profile_display"
+    },
+    {
+      "version": "20261108161943",
+      "name": "revoke_client_truncate_privileges"
+    },
+    {
+      "version": "20261108162645",
+      "name": "remove_unneeded_client_table_privileges"
+    },
+    {
+      "version": "20261108164403",
+      "name": "add_verified_school_admin_request_workflow"
+    },
+    {
+      "version": "20261108164949",
+      "name": "add_explicit_deny_policy_school_admin_requests"
+    },
+    {
+      "version": "20261108165233",
+      "name": "add_same_school_request_review_details"
+    },
+    {
+      "version": "20261108171742",
+      "name": "add_school_admin_request_reviewing_state"
+    },
+    {
+      "version": "20261108182135",
+      "name": "council_role_permissions_and_audit"
+    },
+    {
+      "version": "20261108194342",
+      "name": "account_deletion_requests_and_cleanup"
+    },
+    {
+      "version": "20261108195321",
+      "name": "account_deletion_request_cancelled_status"
+    },
+    {
+      "version": "20261108200521",
+      "name": "atomic_admin_self_deletion_guard"
+    },
+    {
+      "version": "20261108202805",
+      "name": "add_fam_safety_incidents_and_private_image_staging"
+    },
+    {
+      "version": "20261108204559",
+      "name": "add_private_avatar_staging"
+    },
+    {
+      "version": "20261108211102",
+      "name": "restrict_listing_deletion_to_ordinary_users"
+    },
+    {
+      "version": "20261108211716",
+      "name": "lock_fam_safety_incidents_to_server"
+    },
+    {
+      "version": "20261108212628",
+      "name": "add_listing_source_to_fam_safety_incidents"
+    },
+    {
+      "version": "20261108215655",
+      "name": "add_temporary_account_suspensions"
+    },
+    {
+      "version": "20261109041811",
+      "name": "block_suspended_users_from_storage_writes"
+    },
+    {
+      "version": "20261109121716",
+      "name": "enforce_atomic_last_school_admin_guard"
+    },
+    {
+      "version": "20261109132440",
+      "name": "create_private_fam_agent_task_queue"
+    },
+    {
+      "version": "20261109134017",
+      "name": "add_fam_agent_worker_rpcs_and_fk_indexes"
+    },
+    {
+      "version": "20261109134551",
+      "name": "restore_safe_event_registration_cancellation"
+    },
+    {
+      "version": "20261109134709",
+      "name": "correct_event_registration_cancellation_rpc"
+    },
+    {
+      "version": "20261109134755",
+      "name": "add_missing_school_workflow_foreign_key_indexes"
+    },
+    {
+      "version": "20261109135927",
+      "name": "tighten_event_cancellation_and_private_agent_queue_rls"
+    },
+    {
+      "version": "20261109140920",
+      "name": "secure_public_image_write_paths"
+    },
+    {
+      "version": "20261109142627",
+      "name": "make_suspended_storage_guards_restrictive"
+    },
+    {
+      "version": "20261109144741",
+      "name": "create_fam_agent_daily_reports"
+    },
+    {
+      "version": "20261109152842",
+      "name": "school_scoped_agent_reports_and_free_analysts"
+    },
+    {
+      "version": "20261110163213",
+      "name": "enable_pg_net_for_fam_agent_worker"
+    },
+    {
+      "version": "20261110163415",
+      "name": "add_fam_agent_queue_health_rpc"
+    },
+    {
+      "version": "20261110165908",
+      "name": "notification_read_states"
+    },
+    {
+      "version": "20261110170529",
+      "name": "route_daily_operational_report_to_orchestrator"
+    },
+    {
+      "version": "20261110170718",
+      "name": "fix_daily_digest_report_date_validation"
+    },
+    {
+      "version": "20261110171353",
+      "name": "add_read_only_fam_technical_health_agent"
+    },
+    {
+      "version": "20261110171530",
+      "name": "grant_worker_read_only_cron_schema_access"
+    },
+    {
+      "version": "20261110173255",
+      "name": "fam_site_error_monitoring"
+    },
+    {
+      "version": "20261110174043",
+      "name": "fam_admin_technical_alerts"
+    },
+    {
+      "version": "20261110181754",
+      "name": "20261110180500_fam_agent_moscow_morning_schedule"
+    },
+    {
+      "version": "20261110210025",
+      "name": "add_persistent_listing_image_review_queue"
+    },
+    {
+      "version": "20261110215715",
+      "name": "harden_private_queue_and_index_user"
+    },
+    {
+      "version": "20261110220017",
+      "name": "revoke_school_admin_technical_alert_rpc"
+    },
+    {
+      "version": "20261111052812",
+      "name": "fam_site_error_telemetry_anon_only"
+    },
+    {
+      "version": "20261111052856",
+      "name": "fam_agent_worker_cron_read_access"
+    },
+    {
+      "version": "20261111153059",
+      "name": "fam_agent_coder_queue_bridge"
+    },
+    {
+      "version": "20261111164217",
+      "name": "restrict_unapproved_ideas_from_council"
+    },
+    {
+      "version": "20261111182622",
+      "name": "recover_expired_fam_coder_tasks_after_final_attempt"
+    },
+    {
+      "version": "20261111183253",
+      "name": "monitor_qwen_coder_producer_schedule"
+    },
+    {
+      "version": "20261111184531",
+      "name": "scope_qwen_retry_reaper_to_claimed_system_tasks"
+    },
+    {
+      "version": "20261111224209",
+      "name": "allow_text_only_listing_after_image_quota"
+    },
+    {
+      "version": "20261112043343",
+      "name": "enrich_fam_safety_incidents_with_actor_and_evidence"
+    },
+    {
+      "version": "20261112113511",
+      "name": "fam_media_resilience_and_student_identity"
+    },
+    {
+      "version": "20261112162143",
+      "name": "listing_photo_status_and_mobile_details"
+    },
+    {
+      "version": "20261112164032",
+      "name": "listing_photo_status_on_enqueue"
+    },
+    {
+      "version": "20261112231634",
+      "name": "fam_announcements_open_events_school_polls"
+    },
+    {
+      "version": "20261113205818",
+      "name": "20261113090000_idea_image_attachments"
+    },
+    {
+      "version": "20261113215610",
+      "name": "20261114090000_fam_student_identity_chat_privacy"
+    },
+    {
+      "version": "20261115192429",
+      "name": "add_private_idea_photo_moderation_queue"
+    },
+    {
+      "version": "20261115193221",
+      "name": "support_multiple_private_idea_photo_review_jobs"
+    },
+    {
+      "version": "20261115193309",
+      "name": "preserve_pending_until_all_idea_photos_reviewed"
+    },
+    {
+      "version": "20261116215736",
+      "name": "fam_person_types_and_school_applicant_privacy"
+    },
+    {
+      "version": "20261116215913",
+      "name": "harden_profile_identity_trigger"
+    },
+    {
+      "version": "20261116222047",
+      "name": "remove_orphan_idea_image_worker_cron"
+    },
+    {
+      "version": "20261117212030",
+      "name": "add_fam_fk_lookup_indexes"
+    },
+    {
+      "version": "20261120045732",
+      "name": "expand_school_poll_options"
+    },
+    {
+      "version": "20261121191342",
+      "name": "restrict_listings_to_authenticated_same_school"
+    },
+    {
+      "version": "20261123000850",
+      "name": "restrict_listing_image_reads_to_school_members"
+    },
+    {
+      "version": "20261123001553",
+      "name": "fam_qwen_lease_and_lifecycle"
+    },
+    {
+      "version": "20261123031859",
+      "name": "fam_qwen_retry_recovery"
+    },
+    {
+      "version": "20261123031905",
+      "name": "fam_agent_task_metrics"
+    },
+    {
+      "version": "20261123195217",
+      "name": "fam_inspector_bounded_coder_enqueue"
+    },
+    {
+      "version": "20261123201531",
+      "name": "fam_qwen_bounded_failure_retry"
+    },
+    {
+      "version": "20261123202252",
+      "name": "fam_qwen_retry_scope_and_stale_queue"
+    },
+    {
+      "version": "20261123204308",
+      "name": "fam_qwen_runtime_smoke_dedupe"
+    },
+    {
+      "version": "20261124193434",
+      "name": "make_fam_avatars_private"
+    },
+    {
+      "version": "20261124193801",
+      "name": "guard_same_school_message_recipients"
+    },
+    {
+      "version": "20261124194006",
+      "name": "make_fam_event_images_private"
+    }
+  ],
+  "source_missing": [],
+  "repository_unapplied": [
+    "20261118212000_restore_own_profile_identity_field_grants.sql"
+  ],
+  "source_recovered": [
+    "20261115192429_add_private_idea_photo_moderation_queue.sql",
+    "20261115193221_support_multiple_private_idea_photo_review_jobs.sql",
+    "20261115193309_preserve_pending_until_all_idea_photos_reviewed.sql"
+  ]
+}

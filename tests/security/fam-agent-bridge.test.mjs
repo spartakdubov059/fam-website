@@ -10,6 +10,8 @@ import {
   chooseResultCode,
   readTaskSummary,
   bridgeRequest,
+  coderBridgeRequest,
+  isRunScopedWorkerId,
 } from "../../scripts/fam-agent-bridge.mjs";
 
 const id = "123e4567-e89b-42d3-a456-426614174000";
@@ -30,12 +32,40 @@ test("accepts a single allowlisted aggregate task", () => {
   assert.match(task.prompt, /index\.html/);
   assert.match(task.prompt, /window\.onerror/);
   assert.match(task.prompt, /window\.onunhandledrejection/);
-  assert.equal(Object.keys(TASK_PROMPTS).length, 4);
+  assert.equal(Object.keys(TASK_PROMPTS).length, 5);
   assert.equal(task.contract, TASK_CONTRACT);
   assert.match(task.prompt, /Карточка задачи:/);
   assert.match(task.prompt, /required_checks/);
   assert.ok(task.contract.acceptance.includes("При отсутствии подтверждённого дефекта вернуть no_patch."));
   assert.ok(task.contract.limits.some((item) => item.includes("Нет секретов")));
+});
+
+test("accepts a bounded private owner code request only with the exact owner queue shape", () => {
+  const instruction = "Создай зимний вариант оформления главной страницы без пользовательских данных";
+  const task = validateClaimResponse({ ok: true, task: {
+    id,
+    task_key: "owner_code_request",
+    event_code: "owner_request",
+    page_area: "other",
+    occurrences: 0,
+    task_instruction: instruction,
+  } });
+  assert.equal(task.privateOwnerRequest, true);
+  assert.match(task.prompt, /недоверенный текст/);
+  assert.match(task.prompt, /Создай зимний вариант/);
+  assert.ok(task.contract.acceptance.includes("Patch ожидает независимую QA и решения владельца; auto-merge запрещён."));
+  for (const overrides of [
+    { event_code: "js_runtime" },
+    { page_area: "auth" },
+    { occurrences: 1 },
+    { task_instruction: "" },
+    { task_instruction: "x".repeat(1601) },
+  ]) {
+    assert.throws(() => validateClaimResponse({ ok: true, task: {
+      id, task_key: "owner_code_request", event_code: "owner_request", page_area: "other", occurrences: 0,
+      task_instruction: instruction, ...overrides,
+    } }));
+  }
 });
 
 test("accepts only fixed INSPECTOR infrastructure signals and rejects scope mismatch", () => {
@@ -128,6 +158,35 @@ test("bridge request never logs or returns the supplied token", async () => {
   assert.equal(JSON.stringify(data).includes("secret-test-token"), false);
 });
 
+test("each Qwen bridge action requires and forwards a run-scoped worker identity", async () => {
+  const workerId = "fam-agent-qwen-coder-v1-123456789-2";
+  assert.equal(isRunScopedWorkerId(workerId), true);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1"), false);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1-123-0"), false);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1-123-extra"), false);
+
+  let captured;
+  const result = await coderBridgeRequest({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "secret-test-token",
+    workerId,
+    body: { action: "claim" },
+    fetchImpl: async (_url, options) => {
+      captured = options;
+      return { ok: true, json: async () => ({ ok: true, task: null }) };
+    },
+  });
+  assert.equal(result.task, null);
+  assert.deepEqual(JSON.parse(captured.body), { action: "claim", worker_id: workerId });
+  await assert.rejects(coderBridgeRequest({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "secret-test-token",
+    workerId: "fam-agent-qwen-coder-v1",
+    body: { action: "claim" },
+    fetchImpl: async () => { throw new Error("must not send a request"); },
+  }), /run-scoped Qwen worker identity/);
+});
+
 test("finish request logs only fixed diagnostics when the edge rejects it", async () => {
   const messages = [];
   const originalError = console.error;
@@ -166,6 +225,10 @@ const edgeSource = readFileSync(
   new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url),
   "utf8",
 );
+const workflow = readFileSync(new URL(
+  "../../.github/workflows/fam-codex-developer.yml",
+  import.meta.url,
+), "utf8");
 
 test("SQL bridge functions are invoker-only and restricted to service_role", () => {
   assert.match(migration, /security invoker/gi);
@@ -200,6 +263,27 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
   assert.doesNotMatch(edgeSource, /owner_approved|postmerge_verified|body\.action === "merge"/);
   assert.doesNotMatch(edgeSource, /rpc\(body\./);
   assert.match(edgeSource, /sameSecret/);
+  assert.match(edgeSource, /WORKER_ID_RE = \/\^fam-agent-qwen-coder-v1-/);
+  assert.match(edgeSource, /p_worker_id: body\.worker_id/);
+  assert.doesNotMatch(edgeSource, /const WORKER_ID = "fam-agent-qwen-coder-v1"/);
+});
+
+test("private owner request text is encoded and bridge credentials are absent from inference environment", () => {
+  const inferenceEnv = workflow.match(/env -i \\\n[\s\S]*?node scripts\/run-local-coder\.mjs/)?.[0] ?? "";
+  assert.ok(inferenceEnv, "expected an isolated model-controller environment");
+  assert.match(inferenceEnv, /FAM_TASK_B64=/);
+  assert.doesNotMatch(inferenceEnv, /FAM_AGENT_BRIDGE_TOKEN|FAM_AGENT_WORKER_TOKEN|SUPABASE_/);
+  assert.doesNotMatch(inferenceEnv, /FAM_TASK=/);
+  assert.match(edgeSource, /task_instruction: task\.task_instruction \?\? null/);
+});
+
+test("PR lifecycle metadata is narrowly validated and sent to the fixed RPC", () => {
+  assert.match(edgeSource, /p_pr_url: body\.pr_url \?\? null/);
+  assert.match(edgeSource, /p_commit_sha: body\.commit_sha \?\? null/);
+  assert.match(edgeSource, /spartakdubov059\/fam-website\/pull/);
+  assert.match(edgeSource, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(workflow, /FAM_PR_URL="\$PR_URL"/);
+  assert.match(workflow, /--json headRefOid --jq \.headRefOid/);
 });
 
 test("rejects unrecognized telemetry enum values before building a model prompt", () => {

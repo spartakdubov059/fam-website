@@ -101,6 +101,7 @@ export function createOwnerTaskIntakeHandler({ env, fetchImpl = globalThis.fetch
     }
     const validation = validateOwnerTaskRequest(body);
     if (!validation.accepted) return response({ ok: false, error: validation.code }, 400, origin);
+    if (body.privacy_confirmed !== true) return response({ ok: false, error: "privacy_confirmation_required" }, 400, origin);
 
     const headers = {
       apikey: publicKey,
