@@ -846,7 +846,7 @@ test('listing submissions combine legacy hour-bucket rows before the rolling quo
     if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return [legacyRows.slice()];
     if (text.includes('DELETE FROM fam_submission_quotas')) { legacyRows.length = 0; return [[]]; }
     if (text.includes('UPSERT INTO fam_submission_quotas')) {
-      legacyRows.push({ window_start: values.find(value => value instanceof Date), submission_count: values.find(Number.isInteger) });
+      legacyRows.push({ window_start: new Date(values[2]), submission_count: values.find(Number.isInteger) });
       return [[]];
     }
     return [[]];

@@ -1226,9 +1226,9 @@ try {
   const firstLegacyWindow = new Date(Date.now() - 40 * 60_000);
   const secondLegacyWindow = new Date(Date.now() - 10 * 60_000);
   await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-    VALUES (${legacyBucketUserId}, 'listing', ${firstLegacyWindow}, Unwrap(CAST(3 AS Uint32)));`;
+    VALUES (${legacyBucketUserId}, 'listing', Unwrap(CAST(${firstLegacyWindow.toISOString()} AS Timestamp)), Unwrap(CAST(3 AS Uint32)));`;
   await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-    VALUES (${legacyBucketUserId}, 'listing', ${secondLegacyWindow}, Unwrap(CAST(1 AS Uint32)));`;
+    VALUES (${legacyBucketUserId}, 'listing', Unwrap(CAST(${secondLegacyWindow.toISOString()} AS Timestamp)), Unwrap(CAST(1 AS Uint32)));`;
   assert.ok((await repo.createListing(legacyBucketListing)).id,
     'one remaining listing is allowed after aggregating both active legacy hour buckets');
   const consolidatedLegacyQuota = await sql`SELECT window_start, submission_count FROM fam_submission_quotas

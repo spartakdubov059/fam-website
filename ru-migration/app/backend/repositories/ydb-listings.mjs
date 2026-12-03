@@ -38,9 +38,11 @@ async function consumeSubmissionQuota(tx, userId, action, limit, windowMs = 3_60
     if (windowMs === 60_000) {
       await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
         VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(${current + 1} AS Uint32)));`;
-    } else if (earliestWindowStart.value instanceof Date) {
+    } else {
+      const start = earliestWindowStart.value instanceof Date
+        ? earliestWindowStart.value.toISOString() : earliestWindowStart.value;
       await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-        VALUES (${userId}, ${action}, ${earliestWindowStart.value}, Unwrap(CAST(${current + 1} AS Uint32)));`;
+        VALUES (${userId}, ${action}, Unwrap(CAST(${start} AS Timestamp)), Unwrap(CAST(${current + 1} AS Uint32)));`;
     } else {
       await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
         VALUES (${userId}, ${action}, Unwrap(CAST(${earliestWindowStart.value} AS Timestamp)), Unwrap(CAST(${current + 1} AS Uint32)));`;
