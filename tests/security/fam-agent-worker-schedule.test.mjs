@@ -15,6 +15,7 @@ test("worker cron is bounded, Vault-authenticated, idempotent, and fail-closed",
   assert.match(migration, /Required Vault secret .* is missing/);
   assert.match(migration, /Duplicate .* jobs require manual review/);
   assert.match(migration, /differs from the safe contract; manual review required/);
+  assert.match(migration, /v_job\.active is distinct from true/);
   assert.doesNotMatch(migration, /(?:service_role|anon|authenticated).*grant/i);
   assert.doesNotMatch(migration, /(?:sk-[A-Za-z0-9]{12,}|eyJ[A-Za-z0-9_-]{20,})/);
 });

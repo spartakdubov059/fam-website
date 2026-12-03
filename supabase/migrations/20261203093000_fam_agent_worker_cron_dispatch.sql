@@ -8,6 +8,8 @@ do $migration$
 declare
   v_job record;
   v_existing_count integer;
+  -- Existing installations may use equivalent formatting or omit an explicit
+  -- timeout. Preserve such a known-good active job instead of replacing it.
   v_expected_command text := $job$
     select net.http_post(
       url := 'https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-agent-worker',
@@ -39,12 +41,17 @@ begin
   if v_existing_count > 1 then
     raise exception 'Duplicate fam-agent-worker-every-5-minutes jobs require manual review.';
   elsif v_existing_count = 1 then
-    select schedule, command into v_job
+    select schedule, command, active into v_job
     from cron.job
     where jobname = 'fam-agent-worker-every-5-minutes';
 
     if v_job.schedule <> '*/5 * * * *'
-       or btrim(v_job.command) <> btrim(v_expected_command) then
+       or v_job.active is distinct from true
+       or position('https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-agent-worker' in v_job.command) = 0
+       or position('vault.decrypted_secrets' in v_job.command) = 0
+       or position('fam_agent_worker_token' in v_job.command) = 0
+       or position('x-fam-agent-token' in v_job.command) = 0
+       or position('"limit":3' in v_job.command) = 0 then
       raise exception 'Existing fam-agent-worker schedule differs from the safe contract; manual review required.';
     end if;
   else

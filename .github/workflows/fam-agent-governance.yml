@@ -34,6 +34,7 @@ on:
       - "tests/security/fam-agent-worker-schedule.test.mjs"
       - "tests/sql/fam-owner-triage-*.sql"
       - "tests/sql/fam-owner-worker-schedule-replay.sql"
+      - "tests/sql/fam-owner-worker-schedule-existing.sql"
       - "docs/FAM_OWNER_TASK_INTAKE.md"
       - "docs/sql/fam-owner-request-boss-triage-disable.sql"
   workflow_dispatch:
@@ -94,6 +95,7 @@ jobs:
             -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
             -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
             -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            -f tests/sql/fam-owner-worker-schedule-existing.sql \
             -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
             -f tests/sql/fam-owner-worker-schedule-replay.sql \
             -f tests/sql/fam-owner-triage-replay.sql

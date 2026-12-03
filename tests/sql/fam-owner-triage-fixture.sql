@@ -24,7 +24,8 @@ create table if not exists cron.job(
   jobid bigserial primary key,
   jobname text,
   schedule text not null,
-  command text not null
+  command text not null,
+  active boolean not null default true
 );
 create or replace function cron.unschedule(p_jobid bigint)
 returns boolean language plpgsql as $$
