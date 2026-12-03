@@ -148,6 +148,10 @@ jobs:
             echo "Applying schema/$migration"
             docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "ru-migration/app/backend/schema/$migration")"
           done
+      - name: Confirm nullable source columns in disposable YDB schema
+        run: |
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_polls
       - name: Verify the favorite schema migration preserves existing and legacy rows
         run: node ru-migration/compat/integration-synthetic-favorite-nullable-migration.mjs verify
       - name: Rehearse transactional favorite import on synthetic target rows
