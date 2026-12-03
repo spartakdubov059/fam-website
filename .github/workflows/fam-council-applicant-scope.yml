@@ -9,6 +9,8 @@ on:
       - 'tests/sql/fam-council-applicant-scope-*.sql'
       - 'tests/moderation/fam-media-resilience.test.mjs'
       - 'index.html'
+      - 'netlify.toml'
+      - 'tests/security/netlify-security-headers.test.mjs'
       - '.github/workflows/fam-council-applicant-scope.yml'
   workflow_dispatch:
 

@@ -96,7 +96,7 @@ do $$ declare v_count integer; v_staff_positions integer; begin
   end if;
 end $$;
 select created_at as admin_after_created_at, registration_id as admin_after_id
-from admin_applicant_page_1 order by created_at desc, registration_id desc limit 1 \gset
+from admin_applicant_page_1 order by created_at asc, registration_id asc limit 1 \gset
 create temp table admin_applicant_page_2 as
 select * from public.list_school_event_applicants_page(
   :'admin_after_created_at'::timestamptz, :'admin_after_id'::uuid, 2
