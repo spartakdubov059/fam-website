@@ -58,7 +58,7 @@ async function run(){
     const rollback=mapLegacyAgentDailyReports(fixtures.slice(2));
     const conflict=mapLegacyAgentDailyReports([{...fixtures[3],metrics:metrics(8)}]).reports[0];
     await sql`INSERT INTO fam_agent_daily_reports (report_date,generated_at,summary,metrics_json)
-      VALUES (${conflict.report_date},CAST(${conflict.generated_at} AS Timestamp),${conflict.summary},${conflict.metrics_json});`;
+      VALUES (${conflict.report_date},Unwrap(CAST(${conflict.generated_at} AS Timestamp)),${conflict.summary},${conflict.metrics_json});`;
     assert.equal((await importer.importBatch(rollback)).code,'AGENT_DAILY_REPORT_TARGET_CONFLICT');
     const partial=(await sql`SELECT report_date FROM fam_agent_daily_reports WHERE report_date = ${fixtures[2].report_date};`)[0];
     assert.equal(partial.length,0,'a prior row in the failed batch must roll back');
