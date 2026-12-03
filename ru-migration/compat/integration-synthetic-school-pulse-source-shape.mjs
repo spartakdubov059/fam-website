@@ -34,7 +34,8 @@ try {
   const client = query(driver);
   sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
-  await sql.begin(async tx => {
+  try {
+    await sql.begin(async tx => {
     await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
       VALUES (${issuer},${authorId},${authorId},${schoolId},'school_admin',true);`;
     await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
@@ -55,7 +56,11 @@ try {
       await tx`INSERT INTO fam_school_poll_votes (poll_id,voter_id,school_id,choice_index,created_at)
         VALUES (${row.poll_id},${row.voter_id},${row.school_id},Unwrap(CAST(${row.choice_index} AS Uint32)),Unwrap(CAST(${row.created_at} AS Timestamp)));`;
     }
-  });
+    });
+  } catch (error) {
+    console.error('YDB_SYNTHETIC_SCHOOL_PULSE_WRITE_ISSUES', JSON.stringify(error?.cause?.issues ?? error?.issues ?? []));
+    throw error;
+  }
   const announcement = (await sql`SELECT author_id IS NULL AS author_is_null,
       created_at=CAST(${createdAt} AS Timestamp?) AS original_created_at,
       published_at=CAST(${publishedAt} AS Timestamp) AS published_at_preserved
