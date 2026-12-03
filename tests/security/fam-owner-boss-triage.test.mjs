@@ -80,6 +80,8 @@ test("safe explicit public-interface requests create bounded owner-code tasks", 
     "Создай экран модерации на сайте",
     "Добавь вход через авторизацию на главной странице",
     "Создай страницу для просмотра данных учеников",
+    "Добавь форму для учащихся на сайте",
+    "Создай список контактов детей на сайте",
     "Создай зимний вариант дизайна",
   ]) {
     assert.notEqual(triageOwnerRequest(make(request_text)).status, "task_queued", request_text);
