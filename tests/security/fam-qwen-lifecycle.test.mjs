@@ -6,6 +6,10 @@ const migration = readFileSync(new URL(
   "../../supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql",
   import.meta.url,
 ), "utf8");
+const qaFailureMigration = readFileSync(new URL(
+  "../../supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql",
+  import.meta.url,
+), "utf8");
 const workflow = readFileSync(new URL(
   "../../.github/workflows/fam-codex-developer.yml",
   import.meta.url,
@@ -30,6 +34,32 @@ test("model generation and QA do not mark an issue with a patch completed", () =
   assert.ok(modelStage && qaStage && prStage);
   assert.doesNotMatch(modelStage + qaStage + prStage, /v_status := 'completed'/);
   assert.match(migration, /when p_stage in \('model_generated','qa_passed'\) then[\s\S]*?make_interval\(secs => 7200\)/);
+});
+
+test("QA failure accepts both pre-QA and already-recorded QA states", () => {
+  const failureStage = qaFailureMigration.match(/when 'qa_failed' then([\s\S]*?)(?=when 'model_no_patch')/)?.[1] ?? "";
+  assert.match(failureStage, /v_expected := 'Модель подготовила предложение; независимая QA ещё не подтверждена\.'/);
+  assert.match(qaFailureMigration, /p_stage = 'qa_failed' and t\.result_summary = 'Независимая QA прошла; PR ещё не создан\.'/);
+  assert.match(qaFailureMigration, /v_status := 'blocked'/);
+  assert.match(qaFailureMigration, /v_event := 'blocked'/);
+  assert.match(qaFailureMigration, /when v_status in \('completed','failed','blocked'\) or p_stage = 'pr_created' then null/);
+  assert.match(qaFailureMigration, /check \(status in \('queued','claimed','in_progress','awaiting_approval'/);
+  assert.match(qaFailureMigration, /when 'pr_created' then[\s\S]*?v_status := 'awaiting_approval'/);
+});
+
+test("PR number, URL, and commit SHA are recorded together with the lifecycle event", () => {
+  assert.match(qaFailureMigration, /add column if not exists pr_url text/i);
+  assert.match(qaFailureMigration, /add column if not exists commit_sha text/i);
+  assert.match(qaFailureMigration, /pr_url = coalesce\(p_pr_url, t\.pr_url\)/);
+  assert.match(qaFailureMigration, /commit_sha = coalesce\(p_commit_sha, t\.commit_sha\)/);
+  assert.match(qaFailureMigration, /drop function if exists public\.advance_fam_agent_coder_task\(uuid, text, text, integer\)/);
+  assert.match(qaFailureMigration, /p_pr_url text default null/);
+  assert.match(qaFailureMigration, /p_commit_sha text default null/);
+  assert.match(qaFailureMigration, /jsonb_build_object\('pr_url',p_pr_url,'commit_sha',p_commit_sha\)/);
+  assert.match(qaFailureMigration, /github\\\.com\/spartakdubov059\/fam-website\/pull/);
+  assert.match(qaFailureMigration, /grant execute on function public\.advance_fam_agent_coder_task\(uuid,text,text,integer,text,text\) to service_role/i);
+  assert.match(workflow, /FAM_PR_URL="\$PR_URL"/);
+  assert.match(workflow, /FAM_COMMIT_SHA=.*headRefOid/);
 });
 
 test("Qwen's bridge cannot claim owner approval, merge, or post-merge verification", () => {

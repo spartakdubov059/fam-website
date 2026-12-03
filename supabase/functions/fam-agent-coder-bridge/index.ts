@@ -245,18 +245,24 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "advance" &&
-      (Object.keys(body).length === 3 || Object.keys(body).length === 4) &&
+      [3, 4, 6].includes(Object.keys(body).length) &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       ["model_generated", "qa_passed", "pr_created", "qa_failed", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
       ((body.stage === "pr_created" && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000) ||
-       (body.stage !== "pr_created" && body.pr_number === undefined))
+       (body.stage !== "pr_created" && body.pr_number === undefined)) &&
+      ((body.pr_url === undefined && body.commit_sha === undefined) ||
+       (body.stage === "pr_created" && typeof body.pr_url === "string" &&
+        new RegExp("^https://github\\.com/spartakdubov059/fam-website/pull/" + body.pr_number + "$").test(body.pr_url) &&
+        typeof body.commit_sha === "string" && /^[0-9a-f]{40}$/.test(body.commit_sha)))
     ) {
       const advanced = await rpc("advance_fam_agent_coder_task", {
         p_task_id: body.task_id,
         p_worker_id: WORKER_ID,
         p_stage: body.stage,
         p_pr_number: body.pr_number ?? null,
+        p_pr_url: body.pr_url ?? null,
+        p_commit_sha: body.commit_sha ?? null,
       });
       return json({ ok: true, advanced: advanced === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }

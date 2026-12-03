@@ -185,6 +185,10 @@ const edgeSource = readFileSync(
   new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url),
   "utf8",
 );
+const workflow = readFileSync(new URL(
+  "../../.github/workflows/fam-codex-developer.yml",
+  import.meta.url,
+), "utf8");
 
 test("SQL bridge functions are invoker-only and restricted to service_role", () => {
   assert.match(migration, /security invoker/gi);
@@ -219,6 +223,15 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
   assert.doesNotMatch(edgeSource, /owner_approved|postmerge_verified|body\.action === "merge"/);
   assert.doesNotMatch(edgeSource, /rpc\(body\./);
   assert.match(edgeSource, /sameSecret/);
+});
+
+test("PR lifecycle metadata is narrowly validated and sent to the fixed RPC", () => {
+  assert.match(edgeSource, /p_pr_url: body\.pr_url \?\? null/);
+  assert.match(edgeSource, /p_commit_sha: body\.commit_sha \?\? null/);
+  assert.match(edgeSource, /spartakdubov059\/fam-website\/pull/);
+  assert.match(edgeSource, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(workflow, /FAM_PR_URL="\$PR_URL"/);
+  assert.match(workflow, /--json headRefOid --jq \.headRefOid/);
 });
 
 test("rejects unrecognized telemetry enum values before building a model prompt", () => {

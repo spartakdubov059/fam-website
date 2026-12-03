@@ -222,6 +222,10 @@ async function main() {
     if (["pr_created", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
       body.pr_number = Number(process.env.FAM_PR_NUMBER);
     }
+    if (stage === "pr_created" && process.env.FAM_PR_URL && process.env.FAM_COMMIT_SHA) {
+      body.pr_url = process.env.FAM_PR_URL;
+      body.commit_sha = process.env.FAM_COMMIT_SHA;
+    }
     const result = await bridgeRequest({ url, token, body });
     if (result?.ok !== true || result?.advanced !== true) {
       throw new Error("Bridge did not accept the task stage.");

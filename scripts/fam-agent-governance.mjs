@@ -17,6 +17,7 @@ export function summarizeQwenRuns(runs = [], pulls = [], repository = process.en
       const number = Number(pr?.number);
       if (!match || !Number.isSafeInteger(number) || number < 1 ||
           !Number.isSafeInteger(Number(match[1])) ||
+          !Number.isSafeInteger(Number(match[1])) ||
           pr.html_url !== "https://github.com/" + repository + "/pull/" + number ||
           typeof pr.head.sha !== "string" || !/^[0-9a-f]{40}$/.test(pr.head.sha)) continue;
       qwenPulls.set(Number(match[1]), Object.freeze({ number, url: pr.html_url, commit_sha: pr.head.sha }));
