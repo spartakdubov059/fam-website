@@ -43,6 +43,13 @@
       <button id="refreshTriage" type="button" disabled>Проверить последний запрос</button>
       <div id="triageStatus" class="status" role="status" aria-live="polite"></div>
     </section>
+    <section aria-labelledby="historyTitle">
+      <h2 id="historyTitle">Мои последние поручения</h2>
+      <p>Показываются только поручения этой учётной записи; исходный текст здесь не отображается.</p>
+      <button id="refreshHistory" type="button" disabled>Обновить историю</button>
+      <div id="historyStatus" class="status" role="status" aria-live="polite"></div>
+      <ul id="historyList" aria-label="Последние поручения"></ul>
+    </section>
     <p><a href="./">Вернуться на FAM</a></p>
   </main>
   <script>
@@ -55,6 +62,31 @@
       const status = document.getElementById("status");
       const refreshTriage = document.getElementById("refreshTriage");
       const triageStatus = document.getElementById("triageStatus");
+      const refreshHistory = document.getElementById("refreshHistory");
+      const historyStatus = document.getElementById("historyStatus");
+      const historyList = document.getElementById("historyList");
+      const triageLabels = {
+        triage_pending: "Ожидает разбора Боссом",
+        queued: "Ожидает Босса",
+        claimed: "Босс разбирает запрос",
+        plan_ready: "План подготовлен; исполнители ещё не запущены",
+        task_queued: "Безопасное задание передано Разработчику (Qwen)",
+        needs_clarification: "Нужно уточнение владельца",
+        failed: "Разбор остановлен после ограниченных попыток",
+        blocked: "Разбор остановлен защитной проверкой",
+        paused: "Поручение приостановлено владельцем",
+      };
+      const taskStatusLabels = {
+        queued: "ожидает запуска Qwen",
+        claimed: "получено Qwen",
+        in_progress: "в работе у Qwen",
+        completed: "этап задания завершён",
+        awaiting_approval: "PR ожидает решения владельца",
+        blocked: "остановлено защитной проверкой",
+        failed: "завершено с ошибкой",
+        cancelled: "отменено",
+        expired: "срок аренды истёк; состояние проверяется очередью",
+      };
       if (!window.supabase?.createClient) {
         state.textContent = "Не удалось загрузить безопасный модуль входа. Обновите страницу позже.";
         return;
@@ -70,6 +102,8 @@
         state.textContent = "Учётная запись подтверждена. Доступ к штабу проверит сервер.";
         button.disabled = false;
         refreshTriage.disabled = false;
+        refreshHistory.disabled = false;
+        loadHistory();
       }).catch(() => {
         state.textContent = "Не удалось проверить вход. Запрос не отправлен.";
       });
@@ -110,6 +144,7 @@
               "Статус: ожидает разбора Боссом. Номер: " + body.request_id + ". Исполнение ещё не началось.";
             latestRequestId = body.request_id;
             triageStatus.textContent = "Нажмите «Проверить последний запрос», чтобы узнать результат разбора.";
+            loadHistory();
             form.reset();
             pendingFingerprint = "";
             pendingKey = "";
@@ -125,6 +160,50 @@
           }
         }
       });
+      async function loadHistory() {
+        refreshHistory.disabled = true;
+        historyStatus.textContent = "Загружаем историю…";
+        historyList.replaceChildren();
+        try {
+          const { data: sessionData } = await client.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (!token) throw new Error("session_expired");
+          const { data, error } = await client.rpc("list_fam_owner_chat_requests", { p_limit: 20 });
+          if (error || !Array.isArray(data) || data.length > 20) throw new Error("history_unavailable");
+          const seen = new Set();
+          for (const row of data) {
+            if (!row || typeof row.request_id !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.request_id) ||
+                seen.has(row.request_id) || row.scope !== "FAM_CURRENT" ||
+                !Object.hasOwn(triageLabels, row.triage_status) ||
+                (row.task_status != null && !Object.hasOwn(taskStatusLabels, row.task_status))) {
+              throw new Error("history_unavailable");
+            }
+            seen.add(row.request_id);
+            const item = document.createElement("li");
+            const summary = document.createElement("span");
+            summary.textContent = "Поручение " + row.request_id.slice(0, 8) + ": " + triageLabels[row.triage_status] +
+              (row.task_status ? "; Qwen: " + taskStatusLabels[row.task_status] : "");
+            const open = document.createElement("button");
+            open.type = "button";
+            open.textContent = "Показать подробный статус";
+            open.addEventListener("click", () => {
+              latestRequestId = row.request_id;
+              triageStatus.textContent = "Проверяем статус поручения…";
+              refreshTriage.click();
+            });
+            item.append(summary, document.createTextNode(" "), open);
+            historyList.append(item);
+          }
+          historyStatus.textContent = data.length ? "Показаны последние " + data.length + " поручений." : "Поручений пока нет.";
+        } catch {
+          historyList.replaceChildren();
+          historyStatus.textContent = "Не удалось безопасно загрузить историю. Попробуйте позже.";
+        } finally {
+          refreshHistory.disabled = false;
+        }
+      }
+      refreshHistory.addEventListener("click", loadHistory);
       refreshTriage.addEventListener("click", async () => {
         if (!latestRequestId) {
           triageStatus.textContent = "В этой вкладке пока нет принятого запроса для проверки.";
@@ -138,14 +217,7 @@
           const { data, error } = await client.rpc("get_fam_owner_request_triage", { p_request_id: latestRequestId });
           if (error || !Array.isArray(data) || data.length !== 1) throw new Error("status_unavailable");
           const row = data[0];
-          const labels = {
-            queued: "Ожидает Босса",
-            claimed: "Босс разбирает запрос",
-            plan_ready: "План подготовлен; исполнители ещё не запущены",
-            task_queued: "Безопасное задание передано Разработчику (Qwen)",
-            needs_clarification: "Нужно уточнение владельца",
-            failed: "Разбор остановлен после ограниченных попыток",
-          };
+          const labels = triageLabels;
           const roleLabels = {
             orchestrator: "Босс", technical: "Разработчик", database: "Специалист по данным",
             moderation: "Надзиратель", safety: "Проверяющий", quality: "Испытатель",
