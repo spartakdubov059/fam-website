@@ -317,7 +317,7 @@ select count(*)=3 as control_journal_retained from private.fam_owner_request_con
 reset role;
 select set_config('request.jwt.claim.role','authenticated',false);
 set role authenticated;
-do $
+do $owner_scope_test$
 declare
   v_rejected boolean := false;
 begin
@@ -337,7 +337,7 @@ begin
   ) then
     raise exception 'rejected FAM_RU request was persisted in the FAM_CURRENT inbox';
   end if;
-end $;
+end $owner_scope_test$;
 reset role;
 
 update private.fam_owner_authorizations set enabled=false where user_id='11111111-1111-4111-8111-111111111111';
