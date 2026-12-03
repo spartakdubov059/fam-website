@@ -38,7 +38,7 @@ let sql,connected=false,reserved=false;
 try{
   await driver.ready();connected=true;
   const client=query(driver);
-  sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',()=>{});return statement;};
+  sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',error=>console.error('YDB_SYNTHETIC_SCHOOL_PULSE_IMPORT_ISSUES',JSON.stringify(error?.issues??[])));return statement;};
   sql.begin=client.begin.bind(client);
   const collision=(await sql`SELECT announcement_id FROM fam_school_announcements WHERE announcement_id=${announcementId};`)[0].length
     +(await sql`SELECT poll_id FROM fam_school_polls WHERE poll_id IN (${pollId},${conflictPollId});`)[0].length
