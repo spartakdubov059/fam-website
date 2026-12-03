@@ -35,6 +35,7 @@ on:
       - "tests/sql/fam-owner-triage-*.sql"
       - "tests/sql/fam-owner-worker-schedule-replay.sql"
       - "tests/sql/fam-owner-worker-schedule-existing.sql"
+      - "tests/sql/fam-owner-worker-schedule-unsafe-existing.sql"
       - "docs/FAM_OWNER_TASK_INTAKE.md"
       - "docs/sql/fam-owner-request-boss-triage-disable.sql"
   workflow_dispatch:
@@ -96,10 +97,26 @@ jobs:
             -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
             -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
             -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
-            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f tests/sql/fam-owner-worker-schedule-existing.sql \
             -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
-            -f tests/sql/fam-owner-worker-schedule-replay.sql \
+            -f tests/sql/fam-owner-worker-schedule-replay.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-worker-schedule-unsafe-existing.sql
+          if psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            > /tmp/fam-owner-worker-unsafe-migration.log 2>&1; then
+            echo "Worker schedule migration accepted an extra SQL statement" >&2
+            exit 1
+          fi
+          grep -Fq 'Existing fam-agent-worker schedule differs from the safe contract; manual review required.' \
+            /tmp/fam-owner-worker-unsafe-migration.log
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-worker-schedule-existing.sql \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            -f tests/sql/fam-owner-worker-schedule-replay.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-triage-replay.log
           grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED' /tmp/fam-owner-triage-replay.log
 

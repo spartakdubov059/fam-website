@@ -8,8 +8,8 @@ do $migration$
 declare
   v_job record;
   v_existing_count integer;
-  -- Existing installations may use equivalent formatting or omit an explicit
-  -- timeout. Preserve such a known-good active job instead of replacing it.
+  -- Preserve the currently deployed command and this migration's exact command.
+  -- Unknown SQL is rejected for manual review; matching a few substrings is not enough.
   v_expected_command text := $job$
     select net.http_post(
       url := 'https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-agent-worker',
@@ -24,6 +24,20 @@ declare
       timeout_milliseconds := 30000
     );
   $job$;
+  v_existing_legacy_command text := $job$
+  select net.http_post(
+    url := 'https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-agent-worker',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-fam-agent-token',
+      (select decrypted_secret
+       from vault.decrypted_secrets
+       where name = 'fam_agent_worker_token')
+    ),
+    body := '{"limit":3}'::jsonb,
+    timeout_milliseconds := 10000
+  ) as request_id;
+$job$;
 begin
   if not exists (
     select 1
@@ -47,11 +61,10 @@ begin
 
     if v_job.schedule <> '*/5 * * * *'
        or v_job.active is distinct from true
-       or position('https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-agent-worker' in v_job.command) = 0
-       or position('vault.decrypted_secrets' in v_job.command) = 0
-       or position('fam_agent_worker_token' in v_job.command) = 0
-       or position('x-fam-agent-token' in v_job.command) = 0
-       or position('"limit":3' in v_job.command) = 0 then
+       or regexp_replace(v_job.command, '^[[:space:]]+|[[:space:]]+$', '', 'g') not in (
+         regexp_replace(v_expected_command, '^[[:space:]]+|[[:space:]]+$', '', 'g'),
+         regexp_replace(v_existing_legacy_command, '^[[:space:]]+|[[:space:]]+$', '', 'g')
+       ) then
       raise exception 'Existing fam-agent-worker schedule differs from the safe contract; manual review required.';
     end if;
   else

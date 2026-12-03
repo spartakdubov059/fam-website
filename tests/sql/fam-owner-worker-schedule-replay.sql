@@ -19,5 +19,15 @@ begin
   if position('synthetic-only-test-token' in v_job.command) > 0 then
     raise exception 'Worker cron command must look up the token at invocation time';
   end if;
+  if exists (
+    select 1
+    from fam_owner_worker_schedule_before as old
+    where old.jobid = v_job.jobid
+      and old.schedule is not distinct from v_job.schedule
+      and old.command is not distinct from v_job.command
+      and old.active is not distinct from v_job.active
+  ) is false then
+    raise exception 'Reapplying the worker migration changed the known-good active schedule';
+  end if;
 end
 $$;
