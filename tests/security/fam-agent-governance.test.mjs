@@ -131,7 +131,7 @@ test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
   const report = makeReport({
-    now: NOW,
+    now: Date.parse("2026-12-03T04:00:00Z"),
     count: 2,
     limited: true,
     disputes: [{
@@ -144,6 +144,7 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(!report.includes("<script>"));
   assert.ok(report.includes("отчёт неполный"));
   assert.ok(report.includes("одобрения владельца"));
+  assert.match(report, /Отчёт на 03\.12\.2026, 07:00 МСК\./);
   assert.ok(report.includes("#1 ↔ #2"));
 });
 
