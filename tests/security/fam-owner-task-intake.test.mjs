@@ -204,9 +204,11 @@ test("owner history shows only bounded structured statuses and opens the selecte
   const submittedRequestId = "44444444-4444-4444-8444-444444444444";
   const calls = [];
   let storedRequest;
+  let storeCalls = 0;
   const intakeHandler = createOwnerTaskIntakeHandler({
     env: { SUPABASE_URL: "https://tfacqpljrvfpcrhdovbu.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" },
     fetchImpl: async (url, options) => {
+      storeCalls++;
       storedRequest = { url, options };
       return jsonResponse([{ request_id: submittedRequestId, request_status: "triage_pending", inserted: true }]);
     },
@@ -269,4 +271,11 @@ test("owner history shows only bounded structured statuses and opens the selecte
   assert.match(document.getElementById("status").textContent, /Поручение принято/);
   assert.match(document.getElementById("status").textContent, /Исполнение ещё не началось/);
   assert.equal(requestField.value, "");
+
+  const rejectedSensitiveText = "Контакт test.person@example.org для поручения";
+  requestField.value = rejectedSensitiveText;
+  await document.getElementById("ownerTaskForm").dispatch("submit");
+  assert.equal(storeCalls, 1, "sensitive text must be rejected before the storage RPC");
+  assert.match(document.getElementById("status").textContent, /Не удалось подтвердить сохранение/);
+  assert.doesNotMatch(document.getElementById("status").textContent, /test\.person@example\.org/);
 });
