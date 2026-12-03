@@ -91,6 +91,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-fixture.sql
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261109132440_create_private_fam_agent_task_queue.sql \
+            -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
             -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
             -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
             -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
