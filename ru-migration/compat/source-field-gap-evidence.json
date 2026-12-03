@@ -19,7 +19,7 @@
     "ru-migration/app/backend/schema/43_announcement_nullable_author.yql": "ad5868a6102ca61d152dd7497699a4cc9fc51b46",
     "ru-migration/app/backend/schema/44_poll_nullable_author.yql": "e05a22e522661afda0f4429783947178f0d7a909",
     "ru-migration/app/backend/schema/45_announcement_created_at.yql": "4e8b7fb5c6846175312cfc5757bb40096e7d5a6b",
-    "ru-migration/app/backend/schema/47_suspension_source_parity.yql": "7165da4feb352383ba713f0ea62ea7c65afc7f77"
+    "ru-migration/app/backend/schema/47_suspension_source_parity.yql": "2a4c74defe1c78a7471028cb7f1db91d1f5e521a"
   },
   "verified_technical_gaps": [
     {
