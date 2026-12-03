@@ -145,7 +145,7 @@ export function createListingYdbImporter(sql){
           unchanged++;continue;
         }
         await tx`INSERT INTO fam_listings (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at,city)
-          VALUES (${row.id},${row.user_id},${row.school_id},${row.title},${row.description},${row.category},${row.price_text},${row.is_event},${row.event_date},${row.event_time},${row.event_type},Unwrap(CAST(${row.max_seats} AS Uint32)),${row.image_key},${row.photo_status},${row.status},CAST(${createdAt} AS Timestamp),IF(${row.city===null},CAST(NULL AS Utf8?),CAST(${row.city} AS Utf8?)));`;
+          VALUES (${row.id},${row.user_id},${row.school_id},${row.title},${row.description},${row.category},${row.price_text},${row.is_event},${row.event_date},${row.event_time},${row.event_type},Unwrap(CAST(${row.max_seats} AS Uint32)),${row.image_key},${row.photo_status},${row.status},Unwrap(CAST(${createdAt} AS Timestamp)),IF(${row.city===null},CAST(NULL AS Utf8?),CAST(${row.city} AS Utf8?)));`;
         const media=plan.mediaByListing.get(row.id);
         if(media)await linkListingMedia(tx,rows,row,media,abort);
         inserted++;
@@ -171,7 +171,7 @@ async function linkListingMedia(tx,rows,listing,media,abort){
       WHERE object_key = ${media.image_key} AND user_id = ${listing.user_id} AND status = 'pending';`;
   }else{
     await tx`INSERT INTO fam_pending_media (object_key,user_id,created_at,status,claim_token,claim_until)
-      VALUES (${media.image_key},${listing.user_id},CAST(${timestampParameter(listing.created_at)} AS Timestamp),'linked','',CurrentUtcTimestamp());`;
+      VALUES (${media.image_key},${listing.user_id},Unwrap(CAST(${timestampParameter(listing.created_at)} AS Timestamp)),'linked','',CurrentUtcTimestamp());`;
   }
   const confirmed=rows(await tx`SELECT user_id,status FROM fam_pending_media WHERE object_key = ${media.image_key} LIMIT 2;`);
   if(confirmed.length!==1||confirmed[0].user_id!==listing.user_id||confirmed[0].status!=='linked')
