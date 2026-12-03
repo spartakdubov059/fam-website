@@ -67,7 +67,7 @@ try {
     FROM fam_school_announcements WHERE announcement_id=${announcementId};`)[0][0];
   assert.deepEqual(announcement, { author_is_null: true, original_created_at: true, published_at_preserved: true });
   const poll = (await sql`SELECT author_id IS NULL AS author_is_null,
-      created_at=CAST(${createdAt} AS Timestamp) AS original_created_at
+      created_at=CAST(${publishedAt} AS Timestamp) AS original_created_at
     FROM fam_school_polls WHERE poll_id=${pollId};`)[0][0];
   assert.deepEqual(poll, { author_is_null: true, original_created_at: true });
   const vote = (await sql`SELECT school_id,choice_index=1 AS choice_preserved,
