@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `public.listings` | `fam_listings`; медиа → `fam_pending_media` | Writer объявлений существует | Полная связь исходных путей фото, объектная копия и вся исходная выборка |
 | `public.favorites` | `fam_favorites` | Writer есть; синтетический YDB сценарий | Полный экспорт, все orphan/удалённые объявления |
-| `public.feedbacks` | `fam_feedbacks` | Mapper, транзакционный writer и disposable YDB rehearsal добавлены; авторство хранится только на сервере | Новый YDB rehearsal ждёт CI; полный source export, согласование срока хранения и сквозной отзыв без раскрытия автора |
+| `public.feedbacks` | `fam_feedbacks` | Mapper, транзакционный writer и disposable YDB rehearsal прошли; авторство хранится только на сервере | Полный source export, согласование срока хранения и сквозной отзыв без раскрытия автора |
 | `public.messages` | `fam_messages` | Writer есть; синтетический YDB сценарий | Юридическое основание/срок хранения и полный экспорт истории |
 | `public.profiles` | `fam_user_profiles`; временный legacy-stage не является импортом основной таблицы | Безопасная репетиция связывания профиля | Writer основной таблицы, auth identity и все роли/поля |
 | `public.school_accounts` | Не установлено; возможная связь с профилем/ролью требует ручного решения | Нет writer-а | Значение записей, действующие школьные роли и достоверный источник школ |
@@ -82,6 +82,9 @@
 На дату проверки свободные объёмы Yandex Cloud — квоты с тарифом сверх лимита, а budget — уведомление, не жёсткая остановка. По заданному критерию нельзя называть размещение гарантированно бесплатным. Функции, YDB, S3 и Yandex ID не подключены к рабочему RU backend. Публичный staging под эти условия не создавался.
 
 ## Доказательства этой итерации
+
+- Ревизия `e1357c865d15be4ef04a40879335339f8aa64334`: все четыре GitHub Actions завершились успехом, включая `FAM RU local YDB integration` [run 698](https://github.com/spartakdubov059/fam-website/actions/runs/47089213108), `FAM RU SDK compatibility` [run 726](https://github.com/spartakdubov059/fam-website/actions/runs/47089213076), agent governance [run 90](https://github.com/spartakdubov059/fam-website/actions/runs/47089213030) и moderation regression [run 1744](https://github.com/spartakdubov059/fam-website/actions/runs/47089213082).
+- Disposable YDB feedback rehearsal подтвердил транзакционную запись, точное повторное воспроизведение, проверку конфликтов с откатом и отсутствие публичной выдачи автора; CI step 32 завершился успехом.
 
 - PR #167, branch `codex/fam-ru-synthetic-account-rehearsal-20261124`, ревизия `a8dc28c06d290482ca5e7f06196b4151a47a9717`: все четыре GitHub Actions завершились успехом, включая `FAM RU local YDB integration` и импорт событий с occupancy.
 - Изменение изолировало квотные фикстуры от ранее существовавших synthetic YDB записей с другим предназначением; проверки не ослаблялись.
