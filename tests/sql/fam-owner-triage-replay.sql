@@ -240,6 +240,59 @@ where task_status='awaiting_approval' and task_result='pr_created' and pr_number
   \quit 1
 \endif
 
+-- Owner code text remains available for one permitted retry, then is scrubbed on completion.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select request_id as text_retry_owner_request
+from public.submit_fam_owner_request(
+  'bbbb1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Добавь кнопку обратной связи на страницу проекта'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select request_id as text_retry_triage_request, lease_token as text_retry_triage_lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
+select public.finish_fam_owner_request_triage(
+  :'text_retry_triage_request'::uuid, 'fam-agent-worker-v1', :'text_retry_triage_lease'::uuid, 'task_queued',
+  '{"lead_role":"technical","support_roles":["growth","quality","safety"],"next_step":"queue_owner_ui_change","executor_task_key":"owner_code_request","risk":"low","confidence":"high","reason_code":"product_improvement"}'::jsonb
+) as text_retry_queued \gset
+select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1002-1',1,7200) \gset
+select public.finish_fam_agent_coder_task(:'id'::uuid,'fam-agent-qwen-coder-v1-1002-1','model_failed') as text_retry_failed \gset
+select count(*)=1 as text_preserved_for_retry
+from private.fam_agent_tasks
+where id=:'id'::uuid and status='failed' and attempt_count=1
+  and description='Добавь кнопку обратной связи на страницу проекта' \gset
+\if :text_preserved_for_retry
+\else
+  \echo 'retryable owner task text was scrubbed before its allowed retry'
+  \quit 1
+\endif
+create temp table owner_text_retry_claim as
+select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1003-2',1,7200);
+select count(*)=1 as text_reaches_retry
+from owner_text_retry_claim
+where task_key='owner_code_request' and task_instruction='Добавь кнопку обратной связи на страницу проекта' \gset
+\if :text_reaches_retry
+\else
+  \echo 'owner task text was unavailable to its permitted retry'
+  \quit 1
+\endif
+select public.finish_fam_agent_coder_task(
+  (select id from owner_text_retry_claim),
+  'fam-agent-qwen-coder-v1-1003-2',
+  'model_no_patch'
+) as text_retry_completed \gset
+select count(*)=1 as text_scrubbed_after_retry_completion
+from private.fam_agent_tasks
+where id=(select id from owner_text_retry_claim) and status='completed'
+  and description='Поручение завершено; текст удалён.' \gset
+\if :text_scrubbed_after_retry_completion
+\else
+  \echo 'owner task text was not scrubbed after retry completion'
+  \quit 1
+\endif
+
 -- A second exact owner task proves proposal handoff, retry, and the two-attempt stop.
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
