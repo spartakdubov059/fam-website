@@ -39,10 +39,9 @@ try{
   await driver.ready();connected=true;
   const client=query(driver);
   sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',error=>console.error('YDB_SYNTHETIC_SCHOOL_PULSE_IMPORT_ISSUES',JSON.stringify(error?.issues??[])));return statement;};
-  sql.begin=callback=>client.begin(tx=>callback((strings,...values)=>{
-    const statement=tx(strings,...values);
-    statement.on('error',error=>console.error('YDB_SYNTHETIC_SCHOOL_PULSE_TX_ISSUES',JSON.stringify(error?.issues??[])));
-    return statement;
+  sql.begin=callback=>client.begin(tx=>callback(async(strings,...values)=>{
+    try{return await tx(strings,...values);}
+    catch(error){console.error('YDB_SYNTHETIC_SCHOOL_PULSE_TX_ISSUES',JSON.stringify(error?.issues??error?.cause?.issues??[]));throw error;}
   }));
   const collision=(await sql`SELECT announcement_id FROM fam_school_announcements WHERE announcement_id=${announcementId};`)[0].length
     +(await sql`SELECT poll_id FROM fam_school_polls WHERE poll_id IN (${pollId},${conflictPollId});`)[0].length
