@@ -257,7 +257,9 @@ test("owner PR evidence accepts only fixed or run-scoped Qwen actors", () => {
   assert.match(qwenEvidenceMigration, /get_fam_owner_request_triage\(uuid\)/);
   assert.match(qwenEvidenceMigration, /e\.actor ~ .*fam-agent-qwen-coder-v1/);
   assert.match(qwenEvidenceMigration, /\[0-9\]\{1,20\}.*\[1-9\]\[0-9\]\{0,8\}/);
-  assert.match(qwenEvidenceMigration, /v_occurrences <> 1/);
+  assert.match(qwenEvidenceMigration, /v_old_occurrences = 1 and v_new_occurrences = 0/);
+  assert.match(qwenEvidenceMigration, /v_old_occurrences = 0 and v_new_occurrences = 1/);
+  assert.match(qwenEvidenceMigration, /Unexpected owner triage PR evidence guard; manual review required/);
   assert.match(qwenEvidenceMigration, /manual review required/);
 });
 
