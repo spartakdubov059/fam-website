@@ -330,6 +330,12 @@ begin
   if not v_rejected then
     raise exception 'FAM_RU request was accepted into the FAM_CURRENT inbox';
   end if;
+end $owner_scope_test$;
+reset role;
+select set_config('request.jwt.claim.role','service_role',false);
+set role service_role;
+do $owner_scope_persistence_check$
+begin
   if exists (
     select 1 from private.fam_owner_requests
     where owner_user_id='11111111-1111-4111-8111-111111111111'
@@ -337,7 +343,7 @@ begin
   ) then
     raise exception 'rejected FAM_RU request was persisted in the FAM_CURRENT inbox';
   end if;
-end $owner_scope_test$;
+end $owner_scope_persistence_check$;
 reset role;
 
 update private.fam_owner_authorizations set enabled=false where user_id='11111111-1111-4111-8111-111111111111';
