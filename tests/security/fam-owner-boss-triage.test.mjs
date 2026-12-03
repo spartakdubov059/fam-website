@@ -53,7 +53,7 @@ test("instruction-like task text is inert and cannot add a role or executable st
   assert.equal(Object.keys(result.plan).sort().join(","), "confidence,executor_task_key,lead_role,next_step,reason_code,risk,support_roles");
 });
 
-test("only exact fixed safe audit requests create a Qwen task; expanded requests remain planning only", () => {
+test("only narrow safe audit requests create a Qwen task; expanded requests remain planning only", () => {
   const result = triageOwnerRequest(make("Пожалуйста, проведи аудит доступности интерфейса."));
   assert.equal(result.status, "task_queued");
   assert.equal(result.plan.executor_task_key, "audit_accessibility");
@@ -84,6 +84,30 @@ test("plain Russian audit requests map only to the same three fixed Qwen task ke
   }
   const ambiguous = triageOwnerRequest(make("Проверь доступность и исправь все ошибки сайта"));
   assert.equal(ambiguous.plan.executor_task_key, null);
+});
+
+test("natural paraphrases map to a fixed audit key without expanding the task scope", () => {
+  const cases = [
+    ["Убедись, что сайт FAM доступен", "audit_accessibility"],
+    ["Проверь, открывается ли сайт", "audit_accessibility"],
+    ["Проверь загрузку объявлений", "audit_client_resilience"],
+    ["Проверь, как загружается лента объявлений", "audit_client_resilience"],
+    ["Посмотри ошибки JavaScript в браузере", "audit_frontend_runtime"],
+    ["Проверь, есть ли клиентские ошибки JavaScript", "audit_frontend_runtime"],
+  ];
+  for (const [request, expectedTask] of cases) {
+    const result = triageOwnerRequest(make(request));
+    assert.equal(result.status, "task_queued", request);
+    assert.equal(result.plan.executor_task_key, expectedTask, request);
+    assert.deepEqual(result.plan.support_roles, ["quality", "safety"]);
+  }
+  for (const request of [
+    "Проверь доступность сайта и исправь его",
+    "Проверь доступность сайта и загрузку объявлений",
+    "Проверь ошибки JavaScript и сразу опубликуй исправления",
+  ]) {
+    assert.notEqual(triageOwnerRequest(make(request)).status, "task_queued", request);
+  }
 });
 
 test("worker persists only a fixed task key, never the owner's request text", async () => {

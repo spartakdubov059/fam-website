@@ -3,7 +3,7 @@ import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
 const ROUTES = Object.freeze([
   {
-    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит доступности(?: интерфейса)?|(?:проверь|проверить|оцени|оценить) доступность(?: интерфейса)?|(?:сделай|сделать) аудит доступности(?: интерфейса)?)(?: сайта(?: fam)?)?[.!?]?$/i,
+    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит доступности(?: интерфейса)?|(?:проверь|проверить|оцени|оценить) доступность(?: интерфейса)?|(?:сделай|сделать) аудит доступности(?: интерфейса)?|(?:проверь|проверить),?\s*(?:доступен ли|открывается ли) сайт(?: fam)?|(?:убедись|убедиться),?\s*что сайт(?: fam)? доступен|сайт(?: fam)? открывается ли)(?: сайта(?: fam)?)?[.!?]?$/i,
     lead_role: "technical",
     support_roles: ["quality", "safety"],
     next_step: "queue_fixed_qwen_audit",
@@ -12,7 +12,7 @@ const ROUTES = Object.freeze([
     reason_code: "technical_issue",
   },
   {
-    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит устойчивости загрузки объявлений|(?:проверь|проверить) устойчивость загрузки объявлений|(?:проверь|проверить),? как загружаются объявления)[.!?]?$/i,
+    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит устойчивости загрузки объявлений|(?:проверь|проверить) устойчивость загрузки объявлений|(?:проверь|проверить) загрузку объявлений|(?:проверь|проверить),?\s*как загружаются объявления|(?:проверь|проверить),?\s*как загружается лента объявлений|(?:проверь|проверить),?\s*загружаются ли объявления|(?:посмотри|убедись),?\s*(?:что )?объявления загружаются)[.!?]?$/i,
     lead_role: "technical",
     support_roles: ["quality", "safety"],
     next_step: "queue_fixed_qwen_audit",
@@ -21,7 +21,7 @@ const ROUTES = Object.freeze([
     reason_code: "technical_issue",
   },
   {
-    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит клиентских ошибок javascript|(?:проверь|проверить) клиентские ошибки javascript|(?:проверь|проверить) обработку ошибок javascript(?: на стороне клиента)?)[.!?]?$/i,
+    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит клиентских ошибок javascript|(?:проверь|проверить|посмотри|посмотреть) клиентские ошибки javascript|(?:проверь|проверить) обработку ошибок javascript(?: на стороне клиента)?|(?:проверь|проверить|посмотри|посмотреть) ошибки javascript в браузере|(?:проверь|проверить),?\s*есть ли клиентские ошибки javascript|(?:проверь|проверить) клиентские ошибки сайта)[.!?]?$/i,
     lead_role: "technical",
     support_roles: ["quality", "safety"],
     next_step: "queue_fixed_qwen_audit",
@@ -85,9 +85,9 @@ const clarification = (reasonCode, risk = "medium") => Object.freeze({
 });
 
 /**
- * Creates a deterministic, rule-based route. Only an exact fixed audit command
- * can request a task key; SQL inserts that fixed task atomically and never copies
- * the free-text request to the model queue.
+ * Creates a deterministic, rule-based route. Only a narrowly allowlisted,
+ * unambiguous phrase for one fixed audit can request a task key; SQL inserts that
+ * fixed task atomically and never copies the free-text request to the model queue.
  */
 export function triageOwnerRequest(request) {
   if (!request || typeof request !== "object" || typeof request.request_text !== "string") {
