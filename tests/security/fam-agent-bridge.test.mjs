@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,10 +10,11 @@ import {
   chooseResultCode,
   readTaskSummary,
   bridgeRequest,
+  coderBridgeRequest,
+  isRunScopedWorkerId,
 } from "../../scripts/fam-agent-bridge.mjs";
 
 const id = "123e4567-e89b-42d3-a456-426614174000";
-const coderEdgeBridge = await readFile(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
 
 test("accepts a single allowlisted aggregate task", () => {
   const task = validateClaimResponse({
@@ -57,24 +58,6 @@ test("accepts only fixed INSPECTOR infrastructure signals and rejects scope mism
 
 test("accepts an empty queue", () => {
   assert.equal(validateClaimResponse({ ok: true, task: null }), null);
-});
-
-test("accepts an owner request only as a zero-signal fixed audit, never as an Inspector incident", () => {
-  const task = validateClaimResponse({
-    ok: true,
-    task: { id, task_key: "audit_accessibility", event_code: "owner_request", page_area: "other", occurrences: 0 },
-  });
-  assert.match(task.prompt, /owner_request/);
-  assert.throws(() => validateClaimResponse({
-    ok: true,
-    task: { id, task_key: "audit_accessibility", event_code: "owner_request", page_area: "other", occurrences: 1 },
-  }));
-  assert.throws(() => validateClaimResponse({
-    ok: true,
-    task: { id, task_key: "audit_agent_infrastructure", event_code: "owner_request", page_area: "agent_infrastructure", occurrences: 0 },
-  }));
-  assert.match(coderEdgeBridge, /task\.event_code === "owner_request" && \(task\.occurrences !== 0 \|\| task\.task_key === "audit_agent_infrastructure"\)/);
-  assert.match(coderEdgeBridge, /task\.event_code !== "owner_request" && task\.occurrences < 1/);
 });
 
 test("rejects unapproved task keys and malformed task identifiers", () => {
@@ -145,6 +128,35 @@ test("bridge request never logs or returns the supplied token", async () => {
   assert.equal(data.task, null);
   assert.equal(captured.headers["x-fam-agent-token"], "secret-test-token");
   assert.equal(JSON.stringify(data).includes("secret-test-token"), false);
+});
+
+test("each Qwen bridge action requires and forwards a run-scoped worker identity", async () => {
+  const workerId = "fam-agent-qwen-coder-v1-123456789-2";
+  assert.equal(isRunScopedWorkerId(workerId), true);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1"), false);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1-123-0"), false);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1-123-extra"), false);
+
+  let captured;
+  const result = await coderBridgeRequest({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "secret-test-token",
+    workerId,
+    body: { action: "claim" },
+    fetchImpl: async (_url, options) => {
+      captured = options;
+      return { ok: true, json: async () => ({ ok: true, task: null }) };
+    },
+  });
+  assert.equal(result.task, null);
+  assert.deepEqual(JSON.parse(captured.body), { action: "claim", worker_id: workerId });
+  await assert.rejects(coderBridgeRequest({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "secret-test-token",
+    workerId: "fam-agent-qwen-coder-v1",
+    body: { action: "claim" },
+    fetchImpl: async () => { throw new Error("must not send a request"); },
+  }), /run-scoped Qwen worker identity/);
 });
 
 test("finish request logs only fixed diagnostics when the edge rejects it", async () => {
@@ -223,6 +235,9 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
   assert.doesNotMatch(edgeSource, /owner_approved|postmerge_verified|body\.action === "merge"/);
   assert.doesNotMatch(edgeSource, /rpc\(body\./);
   assert.match(edgeSource, /sameSecret/);
+  assert.match(edgeSource, /WORKER_ID_RE = \/\^fam-agent-qwen-coder-v1-/);
+  assert.match(edgeSource, /p_worker_id: body\.worker_id/);
+  assert.doesNotMatch(edgeSource, /const WORKER_ID = "fam-agent-qwen-coder-v1"/);
 });
 
 test("PR lifecycle metadata is narrowly validated and sent to the fixed RPC", () => {

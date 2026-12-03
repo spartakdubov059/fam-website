@@ -6,6 +6,7 @@ const workflow = readFileSync(
   new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url),
   "utf8",
 );
+const bridgeScript = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
 const testWorkflow = readFileSync(
   new URL("../../.github/workflows/moderation-regression.yml", import.meta.url),
   "utf8",
@@ -51,7 +52,7 @@ test("local FAM coding agent permits the owner and trusted inspector dispatch", 
   assert.ok(workflow.includes("branches: [main]"));
   assert.match(workflow, /github\.event_name == 'push'/);
   assert.match(workflow, /schedule:/);
-  assert.match(workflow, /cron: ["\']17 \* \* \*["\']?/);
+  assert.match(workflow, /cron: ["']15 3 \* \* \*["']/);
   assert.match(workflow, /github\.actor == 'spartakdubov059'/);
   assert.match(workflow, /github\.actor == 'github-actions\[bot\]'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
@@ -99,8 +100,16 @@ test("inference runs under an isolated uid and receives no bridge credentials", 
   const controllerLaunch = inferenceStep.match(/env -i[\s\S]*?node scripts\/run-local-coder\.mjs/)?.[0] ?? "";
   assert.ok(controllerLaunch, "model controller must launch through an environment allowlist");
   assert.doesNotMatch(controllerLaunch, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_CODER_TASK_ID/);
+  assert.doesNotMatch(controllerLaunch, /FAM_QWEN_WORKER_ID/);
   assert.match(inferenceStep, /node scripts\/fam-agent-bridge\.mjs heartbeat/);
   assert.match(inferenceStep, /kill "\$SERVER_PID"/);
+});
+
+test("worker lease ownership is unique to one GitHub workflow attempt", () => {
+  assert.match(workflow, /FAM_QWEN_WORKER_ID: fam-agent-qwen-coder-v1-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /fam_worker_id: \$\{\{ steps\.coder-queue\.outputs\.worker_id \}\}/);
+  assert.match(workflow, /FAM_QWEN_WORKER_ID: \$\{\{ needs\.generate\.outputs\.fam_worker_id \}\}/);
+  assert.match(bridgeScript, /worker_id=" \+ workerId/);
 });
 
 test("model receives read-only repository access and can only propose allowlisted paths", () => {

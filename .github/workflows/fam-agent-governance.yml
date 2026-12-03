@@ -98,6 +98,7 @@ jobs:
             -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
             -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
             -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
+            -f supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql \
             -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f tests/sql/qwen-lifecycle-qa-failure-assert.sql

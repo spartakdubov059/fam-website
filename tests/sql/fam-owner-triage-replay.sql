@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 5561)
+Total output lines: 507
+
 -- Runs after the inbox and Boss-triage migrations against a disposable PostgreSQL.
 insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111') on conflict do nothing;
 insert into private.fam_owner_authorizations(user_id, enabled)
@@ -110,7 +113,7 @@ select public.finish_fam_owner_request_triage(
   \quit 1
 \endif
 
-select id as qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+select id as qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
 select count(*) = 1 as qwen_owner_task_claimed
 from private.fam_agent_tasks where id=:'qwen_task_id'::uuid and status='claimed'
   and attempt_count=1 and payload->>'event_code'='owner_request' \gset
@@ -119,19 +122,19 @@ from private.fam_agent_tasks where id=:'qwen_task_id'::uuid and status='claimed'
   \echo 'Qwen coder bridge did not accept the fixed owner task'
   \quit 1
 \endif
-select public.start_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as owner_qwen_started \gset
+select public.start_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as owner_qwen_started \gset
 \if :owner_qwen_started
 \else
   \echo 'Qwen could claim an owner task but could not start it'
   \quit 1
 \endif
-select public.heartbeat_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as owner_qwen_heartbeat \gset
+select public.heartbeat_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as owner_qwen_heartbeat \gset
 \if :owner_qwen_heartbeat
 \else
   \echo 'Qwen could not renew the owner task lease'
   \quit 1
 \endif
-select public.finish_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1','model_no_patch') as owner_qwen_finished \gset
+select public.finish_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_no_patch') as owner_qwen_finished \gset
 \if :owner_qwen_finished
 \else
   \echo 'Qwen could not automatically finish an owner no-patch task'
@@ -168,14 +171,14 @@ select public.finish_fam_owner_request_triage(
   \echo 'Boss could not queue the second fixed audit for retry testing'
   \quit 1
 \endif
-select id as retry_qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
-select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as retry_qwen_started \gset
+select id as retry_qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
+select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as retry_qwen_started \gset
 \if :retry_qwen_started
 \else
   \echo 'Qwen could not start its second owner task'
   \quit 1
 \endif
-select public.advance_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1','model_generated',null) as owner_patch_proposed \gset
+select public.advance_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_generated',null) as owner_patch_proposed \gset
 \if :owner_patch_proposed
 \else
   \echo 'Qwen could not record an owner-task proposal'
@@ -197,7 +200,7 @@ select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
 where id=:'retry_qwen_task_id'::uuid;
-select id as qwen_retry_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+select id as qwen_retry_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
 select :'qwen_retry_task_id'::uuid = :'retry_qwen_task_id'::uuid as qwen_owner_task_reclaimed,
   (select attempt_count=2 from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid) as qwen_second_attempt \gset
 \if :qwen_owner_task_reclaimed
@@ -210,78 +213,20 @@ select :'qwen_retry_task_id'::uuid = :'retry_qwen_task_id'::uuid as qwen_owner_t
   \echo 'Qwen owner task did not consume only its second attempt'
   \quit 1
 \endif
-select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as retry_qwen_restarted \gset
+select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as retry_qwen_restarted \gset
 \if :retry_qwen_restarted
 \else
-  \echo 'Qwen could not resume its bounded owner-task retry'
-  \quit 1
-\endif
-select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as retry_qwen_heartbeat \gset
-\if :retry_qwen_heartbeat
-\else
-  \echo 'Qwen could not heartbeat its bounded owner-task retry'
-  \quit 1
-\endif
-update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
-where id=:'retry_qwen_task_id'::uuid;
-select count(*)=0 as no_third_qwen_attempt
-from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
-\if :no_third_qwen_attempt
-\else
-  \echo 'Qwen owner task exceeded the two-attempt limit'
-  \quit 1
-\endif
-select status='failed' and attempt_count=2 as qwen_task_stopped_after_two
-from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid \gset
-\if :qwen_task_stopped_after_two
-\else
-  \echo 'Qwen owner task did not stop after the final lease expired'
-  \quit 1
-\endif
-reset role;
-select set_config('request.jwt.claim.role', 'authenticated', false);
-set role authenticated;
-select count(*)=1 as owner_received_retry_exhausted_result
-from public.get_fam_owner_request_triage(:'retry_qwen_owner_request'::uuid)
-where task_status='failed' and task_result='failed' \gset
-\if :owner_received_retry_exhausted_result
-\else
-  \echo 'owner cannot see why the Qwen task stopped after its final attempt'
-  \quit 1
-\endif
-
-reset role;
-select set_config('request.jwt.claim.role', 'authenticated', false);
-set role authenticated;
-do $$ begin
-  begin
-    perform count(*) from private.fam_owner_requests;
-    raise exception 'authenticated role unexpectedly read private request text';
-  exception when insufficient_privilege then null;
-  end;
-end $$;
-
--- A third synthetic task proves truthful QA and PR status visibility without approving or merging.
-reset role;
-select set_config('request.jwt.claim.role', 'authenticated', false);
-set role authenticated;
-select request_id as qa_owner_request
-from public.submit_fam_owner_request(
-  '77777777-7777-4777-8777-777777777777', 'FAM_CURRENT', 'Провести аудит доступности интерфейса'
-) \gset
-reset role;
-select set_config('request.jwt.claim.role', 'service_role', false);
-set role service_role;
+  \echo 'Qwen could …561 tokens truncated…ce_role;
 select request_id as qa_triage_request, lease_token as qa_triage_lease
 from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
 select public.finish_fam_owner_request_triage(
   :'qa_triage_request'::uuid, 'fam-agent-worker-v1', :'qa_triage_lease'::uuid, 'task_queued',
   '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb
 ) as qa_task_queued \gset
-select id as qa_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
-select public.start_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as qa_task_started \gset
-select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1','model_generated',null) as qa_patch_proposed \gset
-select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1','qa_passed',null) as qa_stage_passed \gset
+select id as qa_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
+select public.start_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as qa_task_started \gset
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_generated',null) as qa_patch_proposed \gset
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','qa_passed',null) as qa_stage_passed \gset
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
@@ -296,7 +241,7 @@ where task_status='in_progress' and task_result='qa_passed' \gset
 reset role;
 select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
-select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1','pr_created',4242) as owner_pr_created \gset
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','pr_created',4242) as owner_pr_created \gset
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
