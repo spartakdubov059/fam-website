@@ -94,7 +94,7 @@ function prepare(mapped,schoolIds){
 
 // Transactional target writer for a reviewed offline mapper result only.
 // This module has no source connection and cannot authorize live import or cutover.
-export function createSchoolPulseYdbImporter(sql,{schoolIds}={}){
+export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
   const allowedSchools=schoolIds instanceof Set?new Set(schoolIds):null;
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid school pulse query result');return result[0];};
@@ -199,6 +199,6 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds}={}){
         return {ok:true,code:'SCHOOL_PULSE_BATCH_IMPORTED',inserted:{announcements:insertedAnnouncements,polls:insertedPolls,votes:insertedVotes},
           unchanged:{announcements:unchangedAnnouncements,polls:unchangedPolls,votes:unchangedVotes},live_import_authorized:false};
       });
-    }catch(error){return fail(importCodeOf(error)??'SCHOOL_PULSE_IMPORT_ROLLED_BACK');}
+    }catch(error){if(typeof onError==='function')onError(error);return fail(importCodeOf(error)??'SCHOOL_PULSE_IMPORT_ROLLED_BACK');}
   }});
 }

@@ -57,7 +57,7 @@ try{
       VALUES (${conflictPollId},${schoolId},${authorId},'Target poll question','["Synthetic yes","Synthetic no"]',
         Unwrap(CAST(${conflictPollCloses} AS Timestamp)),Unwrap(CAST(${conflictPollCreated} AS Timestamp)));`;
   });
-  const importer=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([schoolId])});
+  const importer=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([schoolId]),onError:error=>console.error('YDB_SYNTHETIC_SCHOOL_PULSE_IMPORT_FAILURE',JSON.stringify({message:error?.message,stack:error?.stack,cause:error?.cause?.message,issues:error?.issues??error?.cause?.issues??[]}))});
   assert.deepEqual(await importer.importBatch(mapped),{
     ok:true,code:'SCHOOL_PULSE_BATCH_IMPORTED',inserted:{announcements:1,polls:1,votes:1},
     unchanged:{announcements:0,polls:0,votes:0},live_import_authorized:false,
