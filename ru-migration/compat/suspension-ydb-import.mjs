@@ -66,10 +66,9 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
           const linked=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${actor} LIMIT 2;`);
           if(linked.length!==1||linked[0].school_id!==row.school_id)abort('SUSPENSION_ACTOR_PROFILE_MISSING_OR_CONFLICT');
         }
-        const competing=rows(await tx`SELECT suspension_id FROM fam_account_suspensions
-          WHERE target_id = ${row.target_id} AND status = 'active' AND expires_at > Unwrap(CAST(${plan.snapshot} AS Timestamp))
-            AND suspension_id != ${row.suspension_id} LIMIT 2;`);
-        if(competing.length)abort('SUSPENSION_TARGET_ALREADY_RESTRICTED');
+        const activeRows=rows(await tx`SELECT suspension_id FROM fam_account_suspensions
+          WHERE target_id = ${row.target_id} AND status = 'active' AND expires_at > Unwrap(CAST(${plan.snapshot} AS Timestamp)) LIMIT 2;`);
+        if(activeRows.some(existing=>existing.suspension_id!==row.suspension_id))abort('SUSPENSION_TARGET_ALREADY_RESTRICTED');
         const sameSourceId=rows(await tx`SELECT target_id FROM fam_account_suspensions WHERE suspension_id = ${row.suspension_id} LIMIT 2;`);
         if(sameSourceId.some(existing=>existing.target_id!==row.target_id))abort('SUSPENSION_SOURCE_ID_CONFLICT');
         const existing=rows(await tx`SELECT suspension_id FROM fam_account_suspensions WHERE target_id = ${row.target_id}
