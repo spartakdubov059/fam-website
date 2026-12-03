@@ -220,6 +220,14 @@ select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 update private.fam_agent_tasks set result_summary='another synthetic summary wording change'
 where id=:'owner_ui_task_id'::uuid and status='awaiting_approval';
+select count(*)=1 as owner_ui_task_text_scrubbed
+from private.fam_agent_tasks
+where id=:'owner_ui_task_id'::uuid and status='awaiting_approval' and description is null \gset
+\if :owner_ui_task_text_scrubbed
+\else
+  \echo 'owner task retained a duplicate free-text copy after PR handoff'
+  \quit 1
+\endif
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
