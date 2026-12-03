@@ -33,7 +33,8 @@ begin
 
   return query
   select r.id, e.id, e.title, p.first_name, p.last_name, p.class_name,
-         p.person_type, p.staff_position, r.status, r.created_at,
+         p.person_type, case when v_viewer.role = 'school_admin' then p.staff_position else null end,
+         r.status, r.created_at,
          e.user_id = auth.uid()
   from public.event_registrations r
   join public.listings e on e.id = r.event_id and e.is_event
