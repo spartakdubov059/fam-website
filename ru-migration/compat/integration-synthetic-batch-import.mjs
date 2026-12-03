@@ -119,7 +119,7 @@ try {
       assert.ok(mappedRow,'every planner digest must resolve to its mapped synthetic source row');
       assert.equal(row.id,'synthetic-'+createHash('sha256').update(JSON.stringify(mappedRow)).digest('hex').slice(0,32),'mapped fields must bind to planner ID');
       await tx`INSERT INTO fam_notification_reads (user_id, notification_key, read_at)
-        VALUES (${mappedRow.user_id}, ${mappedRow.notification_key}, CAST(${mappedRow.read_at} AS Timestamp));`;
+        VALUES (${mappedRow.user_id}, ${mappedRow.notification_key}, Unwrap(CAST(${mappedRow.read_at} AS Timestamp)));`;
     }
   };
   const verifyRows = async (tx, batchRows, table='fam_notification_reads') => {
