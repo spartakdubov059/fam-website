@@ -19,7 +19,7 @@ const SUPABASE_SECRET_KEY =
   Deno.env.get("SUPABASE_SECRET_KEY") ||
   "";
 const LEGACY_SECRET_IS_JWT = SUPABASE_SECRET_KEY.startsWith("eyJ");
-const WORKER_ID = "fam-agent-qwen-coder-v1";
+const WORKER_ID_RE = /^fam-agent-qwen-coder-v1-[0-9]{1,20}-[1-9][0-9]{0,8}$/;
 const MAX_BODY_BYTES = 2048;
 const EVENT_CODES = new Set([
   "js_runtime", "unhandled_rejection", "supabase_sdk_unavailable",
@@ -175,9 +175,10 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, metrics: safe, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
-    if (body.action === "claim" && Object.keys(body).length === 1) {
+    if (body.action === "claim" && Object.keys(body).length === 2 &&
+        typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id)) {
       const tasks = await rpc("claim_fam_agent_coder_tasks", {
-        p_worker_id: WORKER_ID,
+        p_worker_id: body.worker_id,
         p_limit: 1,
         p_lease_seconds: 7200,
       });
@@ -217,11 +218,12 @@ Deno.serve(async (req: Request) => {
       body.action === "start" &&
       Object.keys(body).length === 2 &&
       typeof body.task_id === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id)
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id)
     ) {
       const started = await rpc("start_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: body.worker_id,
         p_lease_seconds: 1800,
       });
       return json({ ok: true, started: started === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
@@ -229,13 +231,14 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "heartbeat" &&
-      Object.keys(body).length === 2 &&
+      Object.keys(body).length === 3 &&
       typeof body.task_id === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id)
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id)
     ) {
       const renewed = await rpc("heartbeat_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: body.worker_id,
         p_lease_seconds: 1800,
       });
       return json({ ok: true, renewed: renewed === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
@@ -243,9 +246,10 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "advance" &&
-      [3, 4, 6].includes(Object.keys(body).length) &&
+      [4, 5, 7].includes(Object.keys(body).length) &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id) &&
       ["model_generated", "qa_passed", "pr_created", "qa_failed", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
       ((body.stage === "pr_created" && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000) ||
        (body.stage !== "pr_created" && body.pr_number === undefined)) &&
@@ -256,7 +260,7 @@ Deno.serve(async (req: Request) => {
     ) {
       const advanced = await rpc("advance_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: body.worker_id,
         p_stage: body.stage,
         p_pr_number: body.pr_number ?? null,
         p_pr_url: body.pr_url ?? null,
@@ -267,14 +271,15 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "finish" &&
-      Object.keys(body).length === 3 &&
+      Object.keys(body).length === 4 &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id) &&
       ["model_no_patch", "model_failed", "model_blocked"].includes(body.result_code)
     ) {
       const saved = await rpc("finish_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: body.worker_id,
         p_result_code: body.result_code,
       });
       return json({ ok: true, saved: saved === true, diagnostic_id: diagnosticId }, 200, diagnosticId);

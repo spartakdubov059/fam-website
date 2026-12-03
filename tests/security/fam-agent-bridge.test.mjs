@@ -10,6 +10,8 @@ import {
   chooseResultCode,
   readTaskSummary,
   bridgeRequest,
+  coderBridgeRequest,
+  isRunScopedWorkerId,
 } from "../../scripts/fam-agent-bridge.mjs";
 
 const id = "123e4567-e89b-42d3-a456-426614174000";
@@ -128,6 +130,35 @@ test("bridge request never logs or returns the supplied token", async () => {
   assert.equal(JSON.stringify(data).includes("secret-test-token"), false);
 });
 
+test("each Qwen bridge action requires and forwards a run-scoped worker identity", async () => {
+  const workerId = "fam-agent-qwen-coder-v1-123456789-2";
+  assert.equal(isRunScopedWorkerId(workerId), true);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1"), false);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1-123-0"), false);
+  assert.equal(isRunScopedWorkerId("fam-agent-qwen-coder-v1-123-extra"), false);
+
+  let captured;
+  const result = await coderBridgeRequest({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "secret-test-token",
+    workerId,
+    body: { action: "claim" },
+    fetchImpl: async (_url, options) => {
+      captured = options;
+      return { ok: true, json: async () => ({ ok: true, task: null }) };
+    },
+  });
+  assert.equal(result.task, null);
+  assert.deepEqual(JSON.parse(captured.body), { action: "claim", worker_id: workerId });
+  await assert.rejects(coderBridgeRequest({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "secret-test-token",
+    workerId: "fam-agent-qwen-coder-v1",
+    body: { action: "claim" },
+    fetchImpl: async () => { throw new Error("must not send a request"); },
+  }), /run-scoped Qwen worker identity/);
+});
+
 test("finish request logs only fixed diagnostics when the edge rejects it", async () => {
   const messages = [];
   const originalError = console.error;
@@ -204,6 +235,9 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
   assert.doesNotMatch(edgeSource, /owner_approved|postmerge_verified|body\.action === "merge"/);
   assert.doesNotMatch(edgeSource, /rpc\(body\./);
   assert.match(edgeSource, /sameSecret/);
+  assert.match(edgeSource, /WORKER_ID_RE = \/\^fam-agent-qwen-coder-v1-/);
+  assert.match(edgeSource, /p_worker_id: body\.worker_id/);
+  assert.doesNotMatch(edgeSource, /const WORKER_ID = "fam-agent-qwen-coder-v1"/);
 });
 
 test("PR lifecycle metadata is narrowly validated and sent to the fixed RPC", () => {

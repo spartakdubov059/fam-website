@@ -1,9 +1,10 @@
 insert into private.fam_agent_tasks (
   id, agent_key, task_type, approval_required, source, status, claimed_by, lease_expires_at
 ) values
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour'),
-  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
 
 do $permissions$
 begin
@@ -25,16 +26,16 @@ declare
   after_qa uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   with_pr uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 begin
-  if not public.start_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1', 1800)
-     or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1', 'model_generated', null)
-     or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1', 'qa_failed', null) then
+  if not public.start_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 1800)
+     or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 'model_generated', null)
+     or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 'qa_failed', null) then
     raise exception 'QA failure before qa_passed was not recorded';
   end if;
 
-  if not public.start_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1', 1800)
-     or not public.advance_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1', 'model_generated', null)
-     or not public.advance_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1', 'qa_passed', null)
-     or not public.advance_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1', 'qa_failed', null) then
+  if not public.start_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1-1001-1', 1800)
+     or not public.advance_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1-1001-1', 'model_generated', null)
+     or not public.advance_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1-1001-1', 'qa_passed', null)
+     or not public.advance_fam_agent_coder_task(after_qa, 'fam-agent-qwen-coder-v1-1001-1', 'qa_failed', null) then
     raise exception 'QA failure after qa_passed was not recorded';
   end if;
 
@@ -54,11 +55,11 @@ begin
     raise exception 'QA failure audit events missing';
   end if;
 
-  if not public.start_fam_agent_coder_task(with_pr, 'fam-agent-qwen-coder-v1', 1800)
-     or not public.advance_fam_agent_coder_task(with_pr, 'fam-agent-qwen-coder-v1', 'model_generated', null)
-     or not public.advance_fam_agent_coder_task(with_pr, 'fam-agent-qwen-coder-v1', 'qa_passed', null)
+  if not public.start_fam_agent_coder_task(with_pr, 'fam-agent-qwen-coder-v1-1001-1', 1800)
+     or not public.advance_fam_agent_coder_task(with_pr, 'fam-agent-qwen-coder-v1-1001-1', 'model_generated', null)
+     or not public.advance_fam_agent_coder_task(with_pr, 'fam-agent-qwen-coder-v1-1001-1', 'qa_passed', null)
      or not public.advance_fam_agent_coder_task(
-       with_pr, 'fam-agent-qwen-coder-v1', 'pr_created', 42,
+       with_pr, 'fam-agent-qwen-coder-v1-1001-1', 'pr_created', 42,
        'https://github.com/spartakdubov059/fam-website/pull/42',
        '0123456789abcdef0123456789abcdef01234567'
      ) then
@@ -88,7 +89,7 @@ begin
 
   begin
     perform public.advance_fam_agent_coder_task(
-      with_pr, 'fam-agent-qwen-coder-v1', 'pr_created', 42,
+      with_pr, 'fam-agent-qwen-coder-v1-1001-1', 'pr_created', 42,
       'https://github.com/example.invalid/other/pull/42',
       'not-a-commit-sha'
     );
@@ -98,4 +99,63 @@ begin
   end;
 end;
 $check$;
+reset role;
+
+-- A re-claimed task receives a new run-scoped owner. The prior run cannot
+-- heartbeat, advance or finish it even though the task ID is unchanged.
+set role service_role;
+insert into private.fam_agent_tasks (
+  id, agent_key, task_type, approval_required, source, status, result_summary,
+  claimed_by, claimed_at, lease_expires_at
+) values (
+  'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false,
+  'system', 'claimed', 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
+  'fam-agent-qwen-coder-v1-1001-1', now() - interval '3 hours', now() - interval '1 second'
+) on conflict (id) do update set
+  status = excluded.status,
+  result_summary = excluded.result_summary,
+  claimed_by = excluded.claimed_by,
+  claimed_at = excluded.claimed_at,
+  lease_expires_at = excluded.lease_expires_at;
+
+do $fencing$
+declare
+  task_id uuid := 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  old_worker text := 'fam-agent-qwen-coder-v1-1001-1';
+  new_worker text := 'fam-agent-qwen-coder-v1-1002-1';
+begin
+  if not public.start_fam_agent_coder_task(task_id, old_worker, 1800) then
+    raise exception 'Initial Qwen run did not start';
+  end if;
+
+  update private.fam_agent_tasks
+  set lease_expires_at = now() - interval '1 second'
+  where id = task_id;
+
+  -- Model the next claim attempt replacing the lease owner.
+  update private.fam_agent_tasks
+  set status = 'in_progress', claimed_by = new_worker,
+      claimed_at = now(), lease_expires_at = now() + interval '1 hour'
+  where id = task_id and lease_expires_at <= now();
+
+  if public.heartbeat_fam_agent_coder_task(task_id, old_worker, 1800) then
+    raise exception 'Stale Qwen run renewed a later run lease';
+  end if;
+  if public.advance_fam_agent_coder_task(task_id, old_worker, 'model_no_patch', null) then
+    raise exception 'Stale Qwen run advanced a later run task';
+  end if;
+  if public.finish_fam_agent_coder_task(task_id, old_worker, 'model_no_patch') then
+    raise exception 'Stale Qwen run finished a later run task';
+  end if;
+  if not public.heartbeat_fam_agent_coder_task(task_id, new_worker, 1800) then
+    raise exception 'Current Qwen run could not renew its own lease';
+  end if;
+  if not exists (
+    select 1 from private.fam_agent_tasks
+    where id = task_id and status = 'in_progress' and claimed_by = new_worker
+  ) then
+    raise exception 'Stale Qwen calls changed the current task state';
+  end if;
+end;
+$fencing$;
 reset role;

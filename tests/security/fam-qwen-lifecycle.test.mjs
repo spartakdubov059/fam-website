@@ -10,6 +10,10 @@ const qaFailureMigration = readFileSync(new URL(
   "../../supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql",
   import.meta.url,
 ), "utf8");
+const runFenceMigration = readFileSync(new URL(
+  "../../supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql",
+  import.meta.url,
+), "utf8");
 const workflow = readFileSync(new URL(
   "../../.github/workflows/fam-codex-developer.yml",
   import.meta.url,
@@ -22,6 +26,18 @@ test("lease heartbeat is short, owner-bound, and cannot revive expired leases", 
   assert.match(workflow, /while sleep 300; do/);
   assert.match(workflow, /Qwen lease heartbeat failed; stopping model work/);
   assert.match(workflow, /timeout-minutes: 165/);
+});
+
+test("each Qwen run gets a fencing identity that changes on retry", () => {
+  assert.match(runFenceMigration, /fam-agent-qwen-coder-v1-\[0-9\]\{1,20\}-\[1-9\]\[0-9\]\{0,8\}/);
+  assert.match(runFenceMigration, /heartbeat_fam_agent_coder_task/);
+  assert.match(runFenceMigration, /finish_fam_agent_coder_task/);
+  assert.match(workflow, /FAM_QWEN_WORKER_ID: fam-agent-qwen-coder-v1-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /fam_worker_id: \$\{\{ steps\.coder-queue\.outputs\.worker_id \}\}/);
+  assert.match(workflow, /FAM_QWEN_WORKER_ID: \$\{\{ needs\.generate\.outputs\.fam_worker_id \}\}/);
+  const controllerLaunch = workflow.match(/env -i[\s\S]*?node scripts\/run-local-coder\.mjs/)?.[0] ?? "";
+  assert.ok(controllerLaunch);
+  assert.doesNotMatch(controllerLaunch, /FAM_QWEN_WORKER_ID/);
 });
 
 test("model generation and QA do not mark an issue with a patch completed", () => {
