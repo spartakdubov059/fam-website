@@ -1,0 +1,3 @@
+-- Preserve nullable deleted actors and the source lift explanation before import.
+ALTER TABLE fam_account_suspensions ALTER COLUMN issued_by DROP NOT NULL;
+ALTER TABLE fam_account_suspensions ADD COLUMN lift_reason Utf8?;

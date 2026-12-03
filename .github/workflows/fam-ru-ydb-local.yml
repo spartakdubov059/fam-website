@@ -149,6 +149,7 @@ jobs:
             docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "ru-migration/app/backend/schema/$migration")"
           done
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/46_feedbacks.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/47_suspension_source_parity.yql)"
       - name: Confirm nullable source columns in disposable YDB schema
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
@@ -199,6 +200,8 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-inspector.mjs
       - name: Rehearse remaining operational table restoration
         run: node ru-migration/compat/integration-synthetic-operational-restore.mjs
+      - name: Rehearse preserving temporary account restrictions and rebuilding open locks
+        run: node ru-migration/compat/integration-synthetic-suspension-import.mjs
       - name: Rehearse checkpointed synthetic batch import and resume
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/synthetic-migration-checkpoint-schema.yql)"

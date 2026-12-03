@@ -5,7 +5,7 @@
 Утверждение «перенос всех таблиц готов» не подтверждается кодом. Число 41 относится к текущему каталогу целевых YDB-таблиц после добавления `fam_feedbacks`, а не к проверенному экспорту 32 исходных таблиц Supabase.
 Свежая read-only сверка подключённой исходной базы уточнила схему: 32 таблицы public/private и 92 версии миграций. Локальная миграционная папка содержит 80 SQL-файлов и имеет точечные расхождения с журналом базы; см. [снимок каталога источника от 3 декабря](VALIDATION_2026-12-03_LIVE_SOURCE_CATALOG.md). Это обновляет историческую формулировку ниже о шести базовых таблицах: она относилась к более узкой предыдущей выборке.
 
-В `ru-migration/compat/` есть 11 доменных YDB import-модулей, которые вместе пишут в 14 целевых таблиц. Они принимают подготовленные строки, но не читают Supabase и не разрешают живой импорт. Одна таблица затрагивается только как staging или побочное состояние. Для остальных 26 нет отдельного writer-а миграции.
+В `ru-migration/compat/` есть 12 доменных YDB import-модулей, которые вместе пишут в 16 целевых таблиц. Они принимают подготовленные строки, но не читают Supabase и не разрешают живой импорт. Одна таблица затрагивается только как staging или побочное состояние. Для остальных 24 нет отдельного writer-а миграции.
 
 ## Как проверено
 
@@ -15,7 +15,8 @@
 - `node --test ru-migration/compat/fam-table-migration-policy.test.mjs`: **3/3 passed**. Это подтверждает точность целевого каталога и наличие юридического disposition для каждой целевой таблицы. Тест не проверяет миграцию строк.
 - Сфокусированные тесты мапперов профиля, объявлений/фото, идей/фото, переписки, избранного, регистраций, опросов, визуального паритета и политики таблиц: **90/90 passed** на Node `v24.22.3`. Полный backend suite и реальный YDB сценарий в этой итерации не запускались.
 - Добавление `public.feedbacks` → `fam_feedbacks`: полный offline compatibility suite **244/244 passed**. Disposable YDB интеграционный сценарий прошёл в [CI run 698](https://github.com/spartakdubov059/fam-website/actions/runs/47089213108), шаг 32: транзакция, идемпотентность, точные поля и откат при конфликте. Самостоятельно локально повторить YDB не удалось: Docker не установлен.
-- `public.ideas` → `fam_ideas`, `fam_idea_images` и `fam_pending_media`: новый офлайн mapper и единый YDB writer связывают текст, историю статусов и приватные изображения одной транзакцией; проверяются owner/school связи и digest исходного пути фото. Сценарий рассчитан на synthetic YDB CI; до зелёного прогона этот пункт остаётся непроверенным.
+- `public.ideas` → `fam_ideas`, `fam_idea_images` и `fam_pending_media`: офлайн mapper и единый YDB writer связывают текст, историю статусов и приватные изображения одной транзакцией. Синтетический прогон подтвердил exact retry, сохранение отклонённого статуса и откат при конфликте в [CI run](https://github.com/spartakdubov059/fam-website/actions/runs/47115974179) для коммита `19f50e5`. Это не проверяет экспорт реальных строк или bucket.
+- `public.account_suspensions` → `fam_account_suspensions` и производный `fam_account_suspension_open`: добавлены nullable `issued_by`, поле `lift_reason`, mapper и транзакционный importer. Шесть offline-тестов проходят; YDB CI должен проверить исходные статусы, удалённых авторов, историю до активного ограничения, восстановление active lock, конфликт и атомарный rollback. Журнал `fam_account_suspension_audit` не заполняется искусственными событиями: в исходной таблице хранится текущее состояние, а не журнал событий.
 - Позднее synthetic YDB интеграция регистраций подтвердила атомарную запись целевых регистраций и occupancy, exact retry и отказ при расхождении исходного счётчика; это снимает ранее записанное сомнение о покрытии `fam_event_occupancy`, но не доказывает полный source export.
 - Все writers остаются с `live_import_authorized:false`; источника реальных данных они не подключают.
 
@@ -29,10 +30,12 @@
 
 ## Статус по таблицам
 
-**Есть mapper-backed writer (13 целевых таблиц через 10 import-модулей):**
+**Есть mapper-backed writer (16 целевых таблиц через 12 import-модулей):**
 
 | Целевая таблица | Writer |
 |---|---|
+| `fam_account_suspensions` | `suspension-ydb-import.mjs` (nullable actor, lift reason, source states) |
+| `fam_account_suspension_open` | `suspension-ydb-import.mjs` (derived only for active rows not expired at the bound snapshot time) |
 | `fam_agent_daily_reports` | `agent-daily-report-ydb-import.mjs` |
 | `fam_event_registrations` | `event-registration-ydb-import.mjs` |
 | `fam_event_occupancy` | `event-registration-ydb-import.mjs` (derived count, source parity, atomic write) |
@@ -48,14 +51,13 @@
 | `fam_school_polls` | `school-pulse-ydb-import.mjs` |
 | `fam_submission_quotas` | `submission-quota-ydb-import.mjs` |
 
-**Есть только часть или служебный эффект (2):**
+**Есть только часть или служебный эффект (1):**
 
-- `fam_pending_media` — staging для переноса медиа, а не перенос исторической таблицы источника.
 - `fam_pending_media` — writer идеи использует эту таблицу только для приватных медиа-файлов идей; общая медиа-история других типов объектов не считается перенесённой.
 
-**Нет отдельного writer-а переноса (26):**
+**Нет отдельного writer-а переноса (24):**
 
-`fam_account_deletion_jobs`, `fam_account_deletion_open`, `fam_account_deletion_requests`, `fam_account_suspension_audit`, `fam_account_suspension_open`, `fam_account_suspensions`, `fam_agent_daily_digest_tasks`, `fam_agent_ideas`, `fam_agent_inspector_signals`, `fam_agent_school_daily_reports`, `fam_agent_task_events`, `fam_agent_tasks`, `fam_avatar_reviews`, `fam_initial_school_admin_bootstrap`, `fam_pending_messages`, `fam_profile_requests`, `fam_role_email_verifications`, `fam_safety_incidents`, `fam_school_admin_audit`, `fam_school_content_audit`, `fam_school_role_request_audit`, `fam_school_role_requests`, `fam_site_error_counts`, `fam_site_error_digest_tasks`, `fam_step_up_email_challenges`, `fam_user_profiles`.
+`fam_account_deletion_jobs`, `fam_account_deletion_open`, `fam_account_deletion_requests`, `fam_account_suspension_audit`, `fam_agent_daily_digest_tasks`, `fam_agent_ideas`, `fam_agent_inspector_signals`, `fam_agent_school_daily_reports`, `fam_agent_task_events`, `fam_agent_tasks`, `fam_avatar_reviews`, `fam_initial_school_admin_bootstrap`, `fam_pending_messages`, `fam_profile_requests`, `fam_role_email_verifications`, `fam_safety_incidents`, `fam_school_admin_audit`, `fam_school_content_audit`, `fam_school_role_request_audit`, `fam_school_role_requests`, `fam_site_error_counts`, `fam_site_error_digest_tasks`, `fam_step_up_email_challenges`, `fam_user_profiles`.
 
 Отдельные функции регистрации/удаления аккаунта и безопасная репетиция связывания профиля не являются writer-ами переноса этих таблиц. Секреты и старые подтверждения входа должны быть перевыпущены, а очереди, блокировки и юридически значимые журналы требуют отдельной сверки по текущей политике.
 
@@ -64,7 +66,7 @@
 1. Расширить read-only сверку на auth identity-метаданные и object-storage buckets; public/private каталог зафиксирован, но архив миграций и расхождения с локальными версиями требуют полного сравнения.
 2. Разобрать unresolved field/retention gaps, включая nullable/deleted actors, отменённые регистрации, TTL и историю модерации. Не менять их ради прохождения тестов.
 3. Согласовать с LEGAL и уполномоченным владельцем dispositions, полномочия проверки и доказательства по каждому домену.
-4. Реализовать и проверить недостающие mapper-backed writers, производные rebuild-процедуры, контроль внешних ключей и полное восстановление после остановки.
+4. Реализовать и проверить недостающие mapper-backed writers и производные rebuild-процедуры, закрыть контроль внешних ключей и полное восстановление после остановки.
 5. Только затем выполнить end-to-end source export → target import → независимая сверка → restore rehearsal на разрешённых синтетических данных.
 
 Полнота, резервное восстановление и откат всех 41 целевой таблицы не подтверждены. В Supabase читались только метаданные схемы; строки, схема, основная ветка и облачные ресурсы не изменялись.
