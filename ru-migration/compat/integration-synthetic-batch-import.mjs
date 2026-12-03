@@ -20,14 +20,15 @@ assert.equal(mapped.ok,true);
 const mappedById=new Map(mapped.rows.map(row=>['synthetic-'+createHash('sha256').update(JSON.stringify(row)).digest('hex').slice(0,32),row]));
 const fixtureRows=[...mappedById.keys()].map(id=>({id}));
 const userId=mapped.rows[0].user_id;
+const quotaUserId='edededed-eded-4ded-8ded-edededed0099';
 const notificationKeys=rows=>rows.map(row=>mappedById.get(row.id).notification_key).sort();
 const quotaNow=Date.now();
 const quotaMapped=mapLegacySubmissionQuotas([
   // Source counters keep increasing after quota denial; the target must retain that
   // exhausted state instead of failing migration or resetting it to the configured cap.
-  {user_id:userId,kind:'listing',window_started_at:new Date(quotaNow-30*60_000).toISOString(),submission_count:6},
-  {user_id:userId,kind:'idea',window_started_at:new Date(quotaNow-20*60_000).toISOString(),submission_count:1},
-  {user_id:userId,kind:'message',window_started_at:new Date(quotaNow-20_000).toISOString(),submission_count:3},
+  {user_id:quotaUserId,kind:'listing',window_started_at:new Date(quotaNow-30*60_000).toISOString(),submission_count:6},
+  {user_id:quotaUserId,kind:'idea',window_started_at:new Date(quotaNow-20*60_000).toISOString(),submission_count:1},
+  {user_id:quotaUserId,kind:'message',window_started_at:new Date(quotaNow-20_000).toISOString(),submission_count:3},
 ],{now:quotaNow});
 assert.equal(quotaMapped.ok,true);
 const quotaById=new Map(quotaMapped.rows.map(row=>['synthetic-'+createHash('sha256').update(JSON.stringify(row)).digest('hex').slice(0,32),row]));
@@ -133,10 +134,7 @@ try {
         const found=await tx`SELECT window_start = CAST(${targetTime} AS Timestamp) AS exact_window,
           submission_count = Unwrap(CAST(${mappedRow.submission_count} AS Uint32)) AS exact_count
           FROM fam_submission_quotas WHERE user_id = ${mappedRow.user_id} AND action = ${mappedRow.action};`;
-        if(found[0].length!==1||found[0][0].exact_window!==true||found[0][0].exact_count!==true){
-          console.log('SYNTHETIC_QUOTA_VERIFY_DIAGNOSTIC',JSON.stringify({expected:{action:mappedRow.action,window_start:targetTime,submission_count:mappedRow.submission_count},found:found[0]}));
-          return false;
-        }
+        if(found[0].length!==1||found[0][0].exact_window!==true||found[0][0].exact_count!==true)return false;
         continue;
       }
       const mappedRow=mappedById.get(row.id);
@@ -231,7 +229,7 @@ try {
     WHERE user_id = ${userId} ORDER BY notification_key;`)[0];
   assert.deepEqual(finalRows.map(row => row.notification_key).sort(), notificationKeys(fixtureRows));
   const finalQuotas=(await sql`SELECT action, window_start, submission_count FROM fam_submission_quotas
-    WHERE user_id = ${userId} ORDER BY action;`)[0];
+    WHERE user_id = ${quotaUserId} ORDER BY action;`)[0];
   assert.deepEqual(finalQuotas.map(row=>[row.action,Number(row.submission_count)]),
     quotaMapped.rows.map(row=>[row.action,row.submission_count]).sort((a,b)=>a[0].localeCompare(b[0])),
     'the complete rolling quota records are present in YDB');
@@ -244,7 +242,7 @@ try {
   try {
     if (connected) await sql.begin(async tx => {
       await tx`DELETE FROM fam_notification_reads WHERE user_id = ${userId};`;
-      await tx`DELETE FROM fam_submission_quotas WHERE user_id = ${userId};`;
+      await tx`DELETE FROM fam_submission_quotas WHERE user_id = ${quotaUserId};`;
       await tx`DELETE FROM fam_migration_rehearsal_batches WHERE snapshot_id = ${plan.snapshot_id};`;
       await tx`DELETE FROM fam_migration_rehearsal_plan_tables WHERE snapshot_id = ${plan.snapshot_id};`;
       await tx`DELETE FROM fam_migration_rehearsal_plans WHERE snapshot_id = ${plan.snapshot_id};`;
