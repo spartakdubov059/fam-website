@@ -22,7 +22,7 @@ create table private.fam_owner_requests (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   owner_user_id uuid not null references auth.users(id) on delete restrict,
   idempotency_key uuid not null,
-  scope text not null check (scope in ('FAM_CURRENT', 'FAM_RU')),
+  scope text not null check (scope = 'FAM_CURRENT'),
   request_text text not null check (char_length(pg_catalog.btrim(request_text)) between 10 and 4000),
   status text not null default 'triage_pending' check (status = 'triage_pending'),
   created_at timestamptz not null default pg_catalog.clock_timestamp(),
@@ -81,7 +81,7 @@ begin
 
   if p_idempotency_key is null
      or p_scope is null
-     or p_scope not in ('FAM_CURRENT', 'FAM_RU')
+     or p_scope <> 'FAM_CURRENT'
      or p_request_text is null
      or pg_catalog.char_length(pg_catalog.btrim(p_request_text)) not between 10 and 4000 then
     raise exception 'owner request outside fixed intake contract' using errcode = '22023';
