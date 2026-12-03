@@ -1,2 +1,5 @@
 -- Preserve source announcements whose author was deleted (ON DELETE SET NULL).
+-- Rebuild the lookup index so its internal key type follows the nullable column.
+ALTER TABLE fam_school_announcements DROP INDEX fam_school_announcements_author_id_idx;
 ALTER TABLE fam_school_announcements ALTER COLUMN author_id DROP NOT NULL;
+ALTER TABLE fam_school_announcements ADD INDEX fam_school_announcements_author_id_idx GLOBAL ON (author_id);
