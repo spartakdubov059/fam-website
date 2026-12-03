@@ -18,6 +18,14 @@ begin
 end;
 $permissions$;
 
+insert into private.fam_agent_tasks (
+  id, agent_key, task_type, approval_required, source, status, claimed_by, lease_expires_at
+) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour')
+on conflict (id) do nothing;
+
 set role service_role;
 do $check$
 declare

@@ -616,16 +616,32 @@ grant execute on function private.fam_owner_request_coder_task_is_safe(uuid) to 
 do $migration$
 declare
   v_function pg_catalog.regprocedure;
+  v_advance pg_catalog.regprocedure;
   v_definition text;
   v_old_predicate text := $old$t.source in ('system','scheduled_audit')$old$;
   v_new_predicate text := $new$(t.source in ('system','scheduled_audit')
     or (t.source = 'owner_request' and private.fam_owner_request_coder_task_is_safe(p_task_id)))$new$;
   v_occurrences integer;
 begin
+  -- PR #249 replaces the original four-argument RPC with a six-argument
+  -- version that records PR evidence. Select whichever version the ordered
+  -- migration chain has created; never silently skip the source guard.
+  v_advance := pg_catalog.to_regprocedure(
+    'public.advance_fam_agent_coder_task(uuid,text,text,integer,text,text)'
+  );
+  if v_advance is null then
+    v_advance := pg_catalog.to_regprocedure(
+      'public.advance_fam_agent_coder_task(uuid,text,text,integer)'
+    );
+  end if;
+  if v_advance is null then
+    raise exception 'Qwen lifecycle advance RPC is missing; owner task dispatch cannot be enabled.';
+  end if;
+
   foreach v_function in array array[
     'public.start_fam_agent_coder_task(uuid,text,integer)'::pg_catalog.regprocedure,
     'public.heartbeat_fam_agent_coder_task(uuid,text,integer)'::pg_catalog.regprocedure,
-    'public.advance_fam_agent_coder_task(uuid,text,text,integer)'::pg_catalog.regprocedure,
+    v_advance,
     'public.finish_fam_agent_coder_task(uuid,text,text)'::pg_catalog.regprocedure
   ] loop
     v_definition := pg_catalog.pg_get_functiondef(v_function);

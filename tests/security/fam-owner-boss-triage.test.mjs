@@ -202,9 +202,10 @@ test("owner Qwen tasks can use lifecycle RPCs only through the linked fixed FAM_
   for (const signature of [
     "start_fam_agent_coder_task(uuid,text,integer)",
     "heartbeat_fam_agent_coder_task(uuid,text,integer)",
-    "advance_fam_agent_coder_task(uuid,text,text,integer)",
     "finish_fam_agent_coder_task(uuid,text,text)",
   ]) assert.ok(dispatchMigration.includes(`'public.${signature}'::pg_catalog.regprocedure`), signature);
+  assert.match(dispatchMigration, /to_regprocedure\(\s*'public\.advance_fam_agent_coder_task\(uuid,text,text,integer,text,text\)'/i);
+  assert.match(dispatchMigration, /to_regprocedure\(\s*'public\.advance_fam_agent_coder_task\(uuid,text,text,integer\)'/i);
   assert.match(dispatchMigration, /private\.fam_owner_request_coder_task_is_safe\(p_task_id\)/i);
   assert.match(dispatchMigration, /'Локальный анализатор исчерпал число попыток после истечения аренды\.' then 'failed'/i);
   assert.match(dispatchMigration, /'Независимая QA не прошла; изменение не считается выполненным\.' then 'blocked'/i);
