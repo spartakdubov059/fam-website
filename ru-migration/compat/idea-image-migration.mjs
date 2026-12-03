@@ -8,6 +8,7 @@ const MIME_EXT=new Map([['jpg','image/jpeg'],['png','image/png'],['webp','image/
 const MAX_SOURCE_IMAGE_BYTES=2*1024*1024;
 const MAX_BATCH_BYTES=32*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const digestText=value=>createHash('sha256').update(value,'utf8').digest('hex');
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
 const exact=(row,fields)=>row!==null&&typeof row==='object'&&!Array.isArray(row)
   &&Object.keys(row).length===fields.length&&fields.every(field=>Object.hasOwn(row,field));
@@ -34,10 +35,13 @@ export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject
   }
   const ideaIds=new Set(),sourceKeys=new Set(),refs=[];
   for(const idea of sourceIdeas){
-    if(!exact(idea,['id','user_id','school_id','created_at','image_paths'])||!UUID.test(idea.id)||!UUID.test(idea.user_id)
+    const hasReviewStatus=idea&&Object.hasOwn(idea,'ai_status');
+    if(!exact(idea,hasReviewStatus?['id','user_id','school_id','created_at','image_paths','ai_status']
+        :['id','user_id','school_id','created_at','image_paths'])||!UUID.test(idea.id)||!UUID.test(idea.user_id)
         ||typeof idea.school_id!=='string'||!idea.school_id.trim()||typeof idea.created_at!=='string'
         ||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(idea.created_at)
         ||!Number.isFinite(Date.parse(idea.created_at))||!Array.isArray(idea.image_paths)||idea.image_paths.length>3
+        ||(hasReviewStatus&&!['pending','rejected'].includes(idea.ai_status))
         ||ideaIds.has(idea.id)||schoolByUser.get(idea.user_id)!==idea.school_id)return fail('INVALID_IDEA_IMAGE_ROW');
     ideaIds.add(idea.id);
     for(let imageIndex=0;imageIndex<idea.image_paths.length;imageIndex++){
@@ -82,12 +86,14 @@ export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject
       ideaImages.push(Object.freeze({idea_id:idea.id,image_index:imageIndex,object_key:stored.key,
         user_id:idea.user_id,school_id:idea.school_id,created_at:idea.created_at}));
       imageIntegrity.push(Object.freeze({idea_id:idea.id,image_index:imageIndex,object_key:stored.key,
-        source_sha256:sourceSha256,target_sha256:stored.sha256,byte_length:stored.bytes}));
+        source_key_sha256:digestText(source.key),source_sha256:sourceSha256,
+        target_sha256:stored.sha256,byte_length:stored.bytes}));
       pendingMedia.push(Object.freeze({object_key:stored.key,user_id:idea.user_id,created_at:idea.created_at,
         status:'linked',claim_token:'',claim_until:idea.created_at}));
     }
     const ideaReviewStates=sourceIdeas.filter(idea=>ideasWithImages.has(idea.id))
-      .map(idea=>Object.freeze({idea_id:idea.id,image_status:'pending',ai_status:'pending'}));
+      .map(idea=>Object.freeze({idea_id:idea.id,image_status:'pending',
+        ai_status:idea.ai_status==='rejected'?'rejected':'pending'}));
     return Object.freeze({ok:true,code:'IDEA_IMAGE_MAPPING_READY',idea_images:Object.freeze(ideaImages),
       pending_media:Object.freeze(pendingMedia),idea_review_states:Object.freeze(ideaReviewStates),
       image_integrity:Object.freeze(imageIntegrity),live_import_authorized:false});

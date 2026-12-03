@@ -185,7 +185,7 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-event-occupancy.mjs
       - name: Rehearse copying private listing images and pending moderation state
         run: node ru-migration/compat/integration-synthetic-listing-media-import.mjs
-      - name: Rehearse private idea image import, idempotent resume and rollback
+      - name: Rehearse atomic idea text and image import, idempotent resume and rollback
         run: node ru-migration/compat/integration-synthetic-idea-image-import.mjs
       - name: Rehearse preserving synthetic event registrations and nullable timestamps
         run: node ru-migration/compat/integration-synthetic-event-registration-import.mjs

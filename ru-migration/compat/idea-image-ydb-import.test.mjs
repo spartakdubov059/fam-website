@@ -10,7 +10,7 @@ const plan=()=>({ok:true,code:'IDEA_IMAGE_MAPPING_READY',live_import_authorized:
   idea_images:[{idea_id:idea,image_index:0,object_key:object,user_id:user,school_id:'lyceum_3',created_at:timestamp}],
   pending_media:[{object_key:object,user_id:user,created_at:timestamp,status:'linked',claim_token:'',claim_until:timestamp}],
   idea_review_states:[{idea_id:idea,image_status:'pending',ai_status:'pending'}],
-  image_integrity:[{idea_id:idea,image_index:0,object_key:object,source_sha256:'a'.repeat(64),target_sha256:'b'.repeat(64),byte_length:64}]});
+  image_integrity:[{idea_id:idea,image_index:0,object_key:object,source_key_sha256:'c'.repeat(64),source_sha256:'a'.repeat(64),target_sha256:'b'.repeat(64),byte_length:64}]});
 
 test('rejects malformed or inconsistent image plans before opening a YDB transaction',async()=>{
   let begins=0;

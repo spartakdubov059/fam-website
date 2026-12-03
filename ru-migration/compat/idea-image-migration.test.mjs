@@ -35,11 +35,19 @@ test('copies owner-scoped idea images to a private target and always requires RU
   assert.equal(result.idea_images[0].image_index,0);assert.equal(result.idea_images[0].school_id,'school-synthetic');
   assert.deepEqual(Object.keys(result.idea_images[0]),['idea_id','image_index','object_key','user_id','school_id','created_at']);
   assert.equal(result.image_integrity[0].source_sha256,hash(f.sourceBytes));
+  assert.equal(result.image_integrity[0].source_key_sha256,hash(Buffer.from(`${user}/idea_${imageId}.jpg`)));
   assert.equal(result.image_integrity[0].target_sha256,hash(await f.mediaStore.get(result.idea_images[0].object_key)));
   assert.equal(result.image_integrity[0].byte_length,result.idea_images[0].object_key?Buffer.byteLength(`webp:${f.sourceBytes}`):0);
   assert.equal(result.pending_media[0].status,'linked');
   assert.deepEqual(result.idea_review_states,[{idea_id:ideaId,image_status:'pending',ai_status:'pending'}]);
   assert.equal(result.idea_images[0].object_key.startsWith(`pending/${user}/`),true);
+});
+
+test('preserves a rejected text moderation state while importing its image for a separate review',async()=>{
+  const f=fixtures();const result=await mapLegacyIdeaImages([{...idea(),ai_status:'rejected'}],
+    {profiles,readSourceObject:f.readSourceObject,mediaStore:f.mediaStore});
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.idea_review_states,[{idea_id:ideaId,image_status:'pending',ai_status:'rejected'}]);
 });
 
 test('cleans a newly-created target object when the store response fails validation',async()=>{
