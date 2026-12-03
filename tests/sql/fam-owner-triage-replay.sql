@@ -236,6 +236,18 @@ where id=:'owner_ui_task_id'::uuid and status='awaiting_approval' and descriptio
   \echo 'owner task retained a duplicate free-text copy after PR handoff'
   \quit 1
 \endif
+update private.fam_agent_tasks
+set description='synthetic reintroduced text'
+where id=:'owner_ui_task_id'::uuid and status='awaiting_approval';
+select count(*)=1 as owner_ui_task_text_stays_scrubbed
+from private.fam_agent_tasks
+where id=:'owner_ui_task_id'::uuid and status='awaiting_approval'
+  and description='Поручение завершено; текст удалён.' \gset
+\if :owner_ui_task_text_stays_scrubbed
+\else
+  \echo 'terminal owner task accepted reintroduced free text'
+  \quit 1
+\endif
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;

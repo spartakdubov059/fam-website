@@ -230,6 +230,7 @@ test("owner task duplicate text is scrubbed after terminal handoff without losin
   assert.match(ownerTaskRetentionMigration, /new\.status in \('awaiting_approval','blocked','completed','cancelled'\)/i);
   assert.match(ownerTaskRetentionMigration, /new\.status = 'failed' and new\.attempt_count >= new\.max_attempts/i);
   assert.doesNotMatch(ownerTaskRetentionMigration, /request_text/i);
+  assert.match(ownerTaskRetentionMigration, /before insert or update on private\.fam_agent_tasks/i);
   assert.match(workflow, /20261203143000_fam_owner_request_task_text_retention\.sql/);
   assert.match(replay, /owner_ui_task_text_scrubbed[\s\S]*?description='Поручение завершено; текст удалён.'/i);
   assert.match(replay, /text_preserved_for_retry/);

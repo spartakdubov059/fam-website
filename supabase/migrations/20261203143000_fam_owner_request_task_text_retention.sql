@@ -26,7 +26,7 @@ grant execute on function private.fam_scrub_terminal_owner_task_text() to servic
 
 drop trigger if exists fam_scrub_terminal_owner_task_text on private.fam_agent_tasks;
 create trigger fam_scrub_terminal_owner_task_text
-before update of status, attempt_count, source, task_type on private.fam_agent_tasks
+before insert or update on private.fam_agent_tasks
 for each row execute function private.fam_scrub_terminal_owner_task_text();
 
 comment on function private.fam_scrub_terminal_owner_task_text() is
