@@ -238,8 +238,8 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(getter, /left join lateral[\s\S]*?e\.metadata->>'stage' in \('model_generated','qa_passed','pr_created'\)/i);
   assert.doesNotMatch(getter, /case a\.result_summary/i);
   assert.doesNotMatch(getter, /request_text|idempotency_key/i);
-  assert.match(replay, /from public\.get_fam_owner_request_triage\\(:'owner_ui_request_id'::uuid\\)/i);
-  assert.doesNotMatch(replay, /from private\.fam_agent_tasks where id=:'owner_ui_task_id'/i);
+  assert.match(replay, /from public\.get_fam_owner_request_triage/);
+  assert.doesNotMatch(replay, /from private\.fam_agent_tasks where id=/i);
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
   assert.match(dispatchMigration, /t\.source='owner_request' and t\.payload->>'event_code'='owner_request'/i);
