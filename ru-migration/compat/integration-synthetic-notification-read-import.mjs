@@ -54,7 +54,7 @@ async function run(){
     assert.equal(rollback.ok,true);
     const conflict=rollbackRows[1];
     await sql`INSERT INTO fam_notification_reads (user_id,notification_key,read_at)
-      VALUES (${user},${conflict.notification_key},CAST('2026-11-27T12:03:00.333333Z' AS Timestamp));`;
+      VALUES (${user},${conflict.notification_key},Unwrap(CAST('2026-11-27T12:03:00.333333Z' AS Timestamp)));`;
     const refused=await importer.importBatch(rollback);
     assert.equal(refused.code,'NOTIFICATION_READ_TARGET_CONFLICT');
     const after=(await sql`SELECT notification_key FROM fam_notification_reads WHERE user_id = ${user}
