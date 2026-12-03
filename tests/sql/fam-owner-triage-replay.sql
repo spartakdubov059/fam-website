@@ -119,11 +119,87 @@ from private.fam_agent_tasks where id=:'qwen_task_id'::uuid and status='claimed'
   \echo 'Qwen coder bridge did not accept the fixed owner task'
   \quit 1
 \endif
+select public.start_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as owner_qwen_started \gset
+\if :owner_qwen_started
+\else
+  \echo 'Qwen could claim an owner task but could not start it'
+  \quit 1
+\endif
+select public.heartbeat_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as owner_qwen_heartbeat \gset
+\if :owner_qwen_heartbeat
+\else
+  \echo 'Qwen could not renew the owner task lease'
+  \quit 1
+\endif
+select public.finish_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-coder-v1','model_no_patch') as owner_qwen_finished \gset
+\if :owner_qwen_finished
+\else
+  \echo 'Qwen could not automatically finish an owner no-patch task'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_received_no_patch_result
+from public.get_fam_owner_request_triage(:'qwen_owner_request_id'::uuid)
+where triage_status='task_queued' and task_status='completed' and task_result='no_patch' \gset
+\if :owner_received_no_patch_result
+\else
+  \echo 'owner cannot read the automatic Qwen no-patch result'
+  \quit 1
+\endif
+
+-- A second exact owner task proves proposal handoff, retry, and the two-attempt stop.
+select request_id as retry_qwen_owner_request
+from public.submit_fam_owner_request(
+  '99999999-9999-4999-8999-999999999999', 'FAM_CURRENT', 'Провести аудит доступности интерфейса'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select request_id as retry_qwen_triage_request, lease_token as retry_qwen_triage_lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
+select public.finish_fam_owner_request_triage(
+  :'retry_qwen_triage_request'::uuid, 'fam-agent-worker-v1', :'retry_qwen_triage_lease'::uuid, 'task_queued',
+  '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb
+) as retry_qwen_task_queued \gset
+\if :retry_qwen_task_queued
+\else
+  \echo 'Boss could not queue the second fixed audit for retry testing'
+  \quit 1
+\endif
+select id as retry_qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as retry_qwen_started \gset
+\if :retry_qwen_started
+\else
+  \echo 'Qwen could not start its second owner task'
+  \quit 1
+\endif
+select public.advance_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1','model_generated',null) as owner_patch_proposed \gset
+\if :owner_patch_proposed
+\else
+  \echo 'Qwen could not record an owner-task proposal'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_received_patch_proposal
+from public.get_fam_owner_request_triage(:'retry_qwen_owner_request'::uuid)
+where triage_status='task_queued' and task_status='in_progress' and task_result='patch_proposed' \gset
+\if :owner_received_patch_proposal
+\else
+  \echo 'owner cannot read the Qwen proposal state'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
 update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
-where id=:'qwen_task_id'::uuid;
+where id=:'retry_qwen_task_id'::uuid;
 select id as qwen_retry_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
-select :'qwen_retry_task_id'::uuid = :'qwen_task_id'::uuid as qwen_owner_task_reclaimed,
-  (select attempt_count=2 from private.fam_agent_tasks where id=:'qwen_task_id'::uuid) as qwen_second_attempt \gset
+select :'qwen_retry_task_id'::uuid = :'retry_qwen_task_id'::uuid as qwen_owner_task_reclaimed,
+  (select attempt_count=2 from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid) as qwen_second_attempt \gset
 \if :qwen_owner_task_reclaimed
 \else
   \echo 'Qwen owner task did not recover after lease expiry'
@@ -134,8 +210,20 @@ select :'qwen_retry_task_id'::uuid = :'qwen_task_id'::uuid as qwen_owner_task_re
   \echo 'Qwen owner task did not consume only its second attempt'
   \quit 1
 \endif
+select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as retry_qwen_restarted \gset
+\if :retry_qwen_restarted
+\else
+  \echo 'Qwen could not resume its bounded owner-task retry'
+  \quit 1
+\endif
+select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as retry_qwen_heartbeat \gset
+\if :retry_qwen_heartbeat
+\else
+  \echo 'Qwen could not heartbeat its bounded owner-task retry'
+  \quit 1
+\endif
 update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
-where id=:'qwen_task_id'::uuid;
+where id=:'retry_qwen_task_id'::uuid;
 select count(*)=0 as no_third_qwen_attempt
 from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
 \if :no_third_qwen_attempt
@@ -144,10 +232,21 @@ from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
   \quit 1
 \endif
 select status='failed' and attempt_count=2 as qwen_task_stopped_after_two
-from private.fam_agent_tasks where id=:'qwen_task_id'::uuid \gset
+from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid \gset
 \if :qwen_task_stopped_after_two
 \else
   \echo 'Qwen owner task did not stop after the final lease expired'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_received_retry_exhausted_result
+from public.get_fam_owner_request_triage(:'retry_qwen_owner_request'::uuid)
+where task_status='failed' and task_result='failed' \gset
+\if :owner_received_retry_exhausted_result
+\else
+  \echo 'owner cannot see why the Qwen task stopped after its final attempt'
   \quit 1
 \endif
 

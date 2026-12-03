@@ -188,6 +188,23 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /request_id, request_scope\)[\s\S]*?values \(new\.id, new\.scope\)/i);
 });
 
+test("owner Qwen tasks can use lifecycle RPCs only through the linked fixed FAM_CURRENT payload", () => {
+  assert.match(dispatchMigration, /create or replace function private\.fam_owner_request_coder_task_is_safe\(p_task_id uuid\)/i);
+  assert.match(dispatchMigration, /r\.request_scope = 'FAM_CURRENT'/i);
+  assert.match(dispatchMigration, /t\.payload in \([\s\S]*'audit_accessibility'[\s\S]*'audit_client_resilience'[\s\S]*'audit_frontend_runtime'/i);
+  assert.match(dispatchMigration, /revoke all on function private\.fam_owner_request_coder_task_is_safe\(uuid\) from public,anon,authenticated,service_role/i);
+  assert.match(dispatchMigration, /grant execute on function private\.fam_owner_request_coder_task_is_safe\(uuid\) to service_role/i);
+  for (const signature of [
+    "start_fam_agent_coder_task(uuid,text,integer)",
+    "heartbeat_fam_agent_coder_task(uuid,text,integer)",
+    "advance_fam_agent_coder_task(uuid,text,text,integer)",
+    "finish_fam_agent_coder_task(uuid,text,text)",
+  ]) assert.ok(dispatchMigration.includes(`'public.${signature}'::pg_catalog.regprocedure`), signature);
+  assert.match(dispatchMigration, /private\.fam_owner_request_coder_task_is_safe\(p_task_id\)/i);
+  assert.match(dispatchMigration, /'Локальный анализатор исчерпал число попыток после истечения аренды\.' then 'failed'/i);
+  assert.match(dispatchMigration, /'Независимая QA не прошла; изменение не считается выполненным\.' then 'blocked'/i);
+});
+
 test("chat history and control expose bounded structured fields and never return owner text", () => {
   const history=dispatchMigration.match(/create function public\.list_fam_owner_chat_requests\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
   const control=dispatchMigration.match(/create function public\.control_fam_owner_chat_request\([\s\S]*?\n\$function\$;/)?.[0] ?? "";

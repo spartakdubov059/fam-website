@@ -280,6 +280,9 @@ begin
       when 'Локальная модель завершила анализ; изменения ожидают независимой проверки.' then 'patch_proposed'
       when 'Локальный анализатор завершился с ошибкой.' then 'failed'
       when 'Задача остановлена защитными ограничениями.' then 'blocked'
+      when 'Независимая QA не прошла; изменение не считается выполненным.' then 'blocked'
+      when 'Локальный анализатор исчерпал число попыток после истечения аренды.' then 'failed'
+      when 'Задача закрыта: техническое задание устарело в очереди.' then 'failed'
       else null
     end,
     t.updated_at
@@ -564,5 +567,63 @@ end;
 $function$;
 revoke all on function public.control_fam_owner_chat_request(uuid,uuid,integer,text) from public,anon,authenticated;
 grant execute on function public.control_fam_owner_chat_request(uuid,uuid,integer,text) to authenticated;
+
+-- The existing Qwen lifecycle RPCs originally accepted only system/scheduled tasks.
+-- Extend their source guard only for a Boss-linked, fixed-schema FAM_CURRENT task.
+create or replace function private.fam_owner_request_coder_task_is_safe(p_task_id uuid)
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from private.fam_agent_tasks as t
+    join private.fam_owner_request_triage as r on r.agent_task_id = t.id
+    where t.id = p_task_id
+      and t.agent_key = 'technical'
+      and t.task_type = 'coder_patch_request'
+      and t.approval_required = false
+      and t.source = 'owner_request'
+      and t.status in ('claimed','in_progress')
+      and r.status = 'task_queued'
+      and r.request_scope = 'FAM_CURRENT'
+      and t.payload in (
+        pg_catalog.jsonb_build_object('task_key','audit_accessibility','event_code','owner_request','page_area','other','occurrences',0),
+        pg_catalog.jsonb_build_object('task_key','audit_client_resilience','event_code','owner_request','page_area','listings','occurrences',0),
+        pg_catalog.jsonb_build_object('task_key','audit_frontend_runtime','event_code','owner_request','page_area','other','occurrences',0)
+      )
+  );
+$function$;
+revoke all on function private.fam_owner_request_coder_task_is_safe(uuid) from public,anon,authenticated,service_role;
+grant execute on function private.fam_owner_request_coder_task_is_safe(uuid) to service_role;
+
+do $migration$
+declare
+  v_function pg_catalog.regprocedure;
+  v_definition text;
+  v_old_predicate text := $old$t.source in ('system','scheduled_audit')$old$;
+  v_new_predicate text := $new$(t.source in ('system','scheduled_audit')
+    or (t.source = 'owner_request' and private.fam_owner_request_coder_task_is_safe(p_task_id)))$new$;
+  v_occurrences integer;
+begin
+  foreach v_function in array array[
+    'public.start_fam_agent_coder_task(uuid,text,integer)'::pg_catalog.regprocedure,
+    'public.heartbeat_fam_agent_coder_task(uuid,text,integer)'::pg_catalog.regprocedure,
+    'public.advance_fam_agent_coder_task(uuid,text,text,integer)'::pg_catalog.regprocedure,
+    'public.finish_fam_agent_coder_task(uuid,text,text)'::pg_catalog.regprocedure
+  ] loop
+    v_definition := pg_catalog.pg_get_functiondef(v_function);
+    v_occurrences := (pg_catalog.char_length(v_definition) -
+      pg_catalog.char_length(pg_catalog.replace(v_definition, v_old_predicate, ''))) /
+      pg_catalog.char_length(v_old_predicate);
+    if v_occurrences <> 1 then
+      raise exception 'Qwen lifecycle RPC % has an unexpected source guard.', v_function;
+    end if;
+    execute pg_catalog.replace(v_definition, v_old_predicate, v_new_predicate);
+  end loop;
+end
+$migration$;
 
 commit;
