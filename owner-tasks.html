@@ -28,14 +28,10 @@
   <main>
     <h1>Поручение штабу FAM</h1>
     <p>Эта закрытая форма отправляет запрос от вашей действующей учётной записи. Сначала он попадёт в защищённый список на разбор Боссом. Одна отправка пока не запускает Разработчика и не означает, что задача выполнена.</p>
-    <p class="note">Не указывайте данные учеников, контакты, пароли, ключи или другие личные сведения. Проверка распознаёт только распространённые шаблоны и не заменяет полную проверку приватности. При приёме текст не передаётся модели.</p>
+    <p class="note">Эта форма принимает поручения только для действующего FAM. Для FAM RU нужна отдельная очередь. Не указывайте данные учеников, контакты, пароли, ключи или другие личные сведения. Проверка распознаёт только распространённые шаблоны и не заменяет полную проверку приватности. При приёме текст не передаётся модели.</p>
     <p id="sessionState" role="status">Проверяем вход…</p>
     <form id="ownerTaskForm">
-      <label for="scope">Проект</label>
-      <select id="scope" name="scope" required>
-        <option value="FAM_CURRENT">Действующий FAM</option>
-        <option value="FAM_RU">FAM RU</option>
-      </select>
+      <p><strong>Проект:</strong> Действующий FAM</p>
       <label for="requestText">Что нужно сделать?</label>
       <textarea id="requestText" name="request_text" maxlength="4000" minlength="10" required placeholder="Опишите цель обычными словами"></textarea>
       <label class="check"><input id="privacyConfirmed" type="checkbox" required> Подтверждаю, что текст не содержит данных учеников, личных контактов или секретов.</label>
@@ -75,7 +71,7 @@
         event.preventDefault();
         status.textContent = "";
         const requestText = document.getElementById("requestText").value.trim();
-        const scope = document.getElementById("scope").value;
+        const scope = "FAM_CURRENT";
         if (!form.reportValidity()) return;
         if (!button.disabled && requestText) {
           const fingerprint = scope + "\n" + requestText;
