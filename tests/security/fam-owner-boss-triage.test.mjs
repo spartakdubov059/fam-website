@@ -6,6 +6,7 @@ import { processOwnerTriage, triageOwnerRequest } from "../../supabase/functions
 const make = (request_text, scope = "FAM_CURRENT") => ({ request_text, scope });
 const migration = await readFile(new URL("../../supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql", import.meta.url), "utf8");
 const dispatchMigration = await readFile(new URL("../../supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql", import.meta.url), "utf8");
+const qwenEvidenceMigration = await readFile(new URL("../../supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
 const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
@@ -215,6 +216,14 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /request_scope text/i);
   assert.match(dispatchMigration, /v_request_scope is distinct from 'FAM_CURRENT'/i);
   assert.match(dispatchMigration, /request_id, request_scope\)[\s\S]*?values \(new\.id, new\.scope\)/i);
+});
+
+test("owner PR evidence accepts only fixed or run-scoped Qwen actors", () => {
+  assert.match(qwenEvidenceMigration, /get_fam_owner_request_triage\(uuid\)/);
+  assert.match(qwenEvidenceMigration, /e\.actor ~ .*fam-agent-qwen-coder-v1/);
+  assert.match(qwenEvidenceMigration, /\[0-9\]\{1,20\}.*\[1-9\]\[0-9\]\{0,8\}/);
+  assert.match(qwenEvidenceMigration, /v_occurrences <> 1/);
+  assert.match(qwenEvidenceMigration, /manual review required/);
 });
 
 test("owner Qwen tasks can use lifecycle RPCs only through the linked fixed FAM_CURRENT payload", () => {
