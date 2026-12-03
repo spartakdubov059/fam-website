@@ -5,6 +5,7 @@ import { validateForwardMigrationPlan } from "../../scripts/fam-forward-migratio
 const read = name => JSON.parse(readFileSync(new URL("../fixtures/"+name,import.meta.url),"utf8"));
 const ledger = read("supabase-migration-ledger-2026-11-30.json");
 const plan = read("fam-forward-migration-plan-2026-12-01.json");
+const reviewPacket = readFileSync(new URL("../../docs/fam-pr223-independent-review.md", import.meta.url), "utf8");
 const files = () => [...ledger.applied.map(x=>({filename:x.version+"_"+x.name+".sql"})),
   ...plan.excluded_historical.map(filename=>({filename})), ...structuredClone(plan.pending)];
 test("exact ledger and pinned candidates produce a plan, not a release or replay",()=>{
@@ -14,6 +15,12 @@ test("exact ledger and pinned candidates produce a plan, not a release or replay
   assert.equal(result.excluded,1);
   assert.equal(result.forwardReplay,"not_run");
   assert.equal(result.releaseAuthorized,false);
+});
+test("review instructions resolve the live PR head and checks instead of pinning a stale review SHA",()=>{
+  assert.match(reviewPacket,/gh pr view 223 --repo spartakdubov059\\/fam-website --json headRefOid,baseRefOid,url/);
+  assert.match(reviewPacket,/gh pr checks 223 --repo spartakdubov059\\/fam-website/);
+  assert.match(reviewPacket,/git fetch origin refs\\/pull\\/223\\/head[\\s\\S]*git checkout --detach FETCH_HEAD[\\s\\S]*git rev-parse HEAD/);
+  assert.doesNotMatch(reviewPacket,/6ab01ae8efc0a8ef702f1924b91535fdf7edb6b9|46612267140/);
 });
 test("ledger drift or duplicate versions fail closed",()=>{
   assert.throws(()=>validateForwardMigrationPlan(plan,ledger,ledger.applied.slice(1),files()),/ledger drift/);
