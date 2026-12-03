@@ -22,8 +22,8 @@ on:
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
   schedule:
-    # Poll the safe task queue every 15 minutes; preflight skips all model setup when empty.
-    - cron: "*/15 * * * *"
+    # Stagger queue polling away from the top of the hour; skip all model setup when empty.
+    - cron: "7/15 * * * *"
 
 permissions:
   contents: read
