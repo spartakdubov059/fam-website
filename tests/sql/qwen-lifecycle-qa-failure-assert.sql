@@ -1,10 +1,3 @@
-insert into private.fam_agent_tasks (
-  id, agent_key, task_type, approval_required, source, status, claimed_by, lease_expires_at
-) values
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour'),
-  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1', now() + interval '1 hour');
-
 do $permissions$
 begin
   if has_function_privilege('anon', 'public.advance_fam_agent_coder_task(uuid,text,text,integer,text,text)', 'EXECUTE')
