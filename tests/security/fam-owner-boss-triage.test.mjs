@@ -7,6 +7,7 @@ const make = (request_text, scope = "FAM_CURRENT") => ({ request_text, scope });
 const migration = await readFile(new URL("../../supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql", import.meta.url), "utf8");
 const dispatchMigration = await readFile(new URL("../../supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql", import.meta.url), "utf8");
 const qwenEvidenceMigration = await readFile(new URL("../../supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql", import.meta.url), "utf8");
+const ownerTaskRetentionMigration = await readFile(new URL("../../supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
 const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
@@ -224,6 +225,13 @@ test("migration records bounded retry and exhausted attempts without deleting hi
   assert.doesNotMatch(migration, /drop table|truncate table|delete from/i);
 });
 
+test("owner task duplicate text is scrubbed after terminal handoff without losing retryable text", () => {
+  assert.match(ownerTaskRetentionMigration, /new\.status in \('awaiting_approval','blocked','completed','cancelled'\)/i);
+  assert.match(ownerTaskRetentionMigration, /new\.status = 'failed' and new\.attempt_count >= new\.max_attempts/i);
+  assert.doesNotMatch(ownerTaskRetentionMigration, /request_text/i);
+  assert.match(workflow, /20261203143000_fam_owner_request_task_text_retention\.sql/);
+  assert.match(replay, /owner_ui_task_text_scrubbed[\s\S]*?description is null/i);
+}
 test("owner-facing status RPC returns only the caller's structured plan and task status", () => {
   const getter = dispatchMigration.match(/create function public\.get_fam_owner_request_triage\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
   assert.match(getter, /v_owner_id uuid := auth\.uid\(\)/i);
