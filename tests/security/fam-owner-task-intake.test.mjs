@@ -154,6 +154,12 @@ test("owner page explains the pending boundary and never writes an automatic-com
   assert.equal(page.includes('option value="FAM_RU"'), false);
   assert.equal(page.includes('const scope = "FAM_RU"'), false);
   assert.match(page, /get_fam_owner_request_triage/);
+  assert.match(page, /list_fam_owner_chat_requests/);
+  assert.match(page, /p_limit: 20/);
+  assert.match(page, /Мои последние поручения/);
+  assert.match(page, /исходный текст здесь не отображается/i);
+  assert.match(page, /historyList\.append\(item\)/);
+  assert.doesNotMatch(page, /historyList\.innerHTML/);
   assert.match(page, /task_queued/);
   assert.match(page, /row\.task_status/);
   assert.match(page, /awaiting_approval: "PR создан; ожидает решения владельца"/);
