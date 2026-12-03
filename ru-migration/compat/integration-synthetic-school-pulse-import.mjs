@@ -52,7 +52,7 @@ try{
       VALUES (${issuer},${voterId},${voterId},${schoolId},'student',true);`;
     await tx`INSERT INTO fam_school_polls (poll_id,school_id,author_id,question,options_json,closes_at,created_at)
       VALUES (${conflictPollId},${schoolId},${authorId},'Target poll question','["Synthetic yes","Synthetic no"]',
-        CAST(${conflictPollCloses} AS Timestamp),CAST(${conflictPollCreated} AS Timestamp));`;
+        Unwrap(CAST(${conflictPollCloses} AS Timestamp)),Unwrap(CAST(${conflictPollCreated} AS Timestamp)));`;
   });
   const importer=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([schoolId])});
   assert.deepEqual(await importer.importBatch(mapped),{
