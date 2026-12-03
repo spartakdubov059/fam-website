@@ -4,7 +4,7 @@
 
 ## Исходная схема → целевая схема
 
-Каталог источника фиксирует 32 таблицы (21 `public`, 11 `private`). Каталог RU содержит 40 целевых таблиц. Для 11 целевых таблиц есть mapper-backed writer, 3 затрагиваются частично/как служебное состояние, у 26 нет отдельного writer-а — всего 40. Наличие таблицы в плане из 40 элементов само по себе не означает, что исходная таблица выгружается.
+Каталог источника фиксирует 32 таблицы (21 `public`, 11 `private`). Каталог RU содержит 40 целевых таблиц. В коде есть 9 доменных YDB import-модулей, которые записывают 12 целевых таблиц; ещё 2 таблицы затрагиваются частично/как staging, у 26 нет отдельного writer-а — всего 40. В предыдущем снимке `fam_event_occupancy` ошибочно оставили частичной, хотя importer регистраций уже проверяет исходный счётчик и атомарно пишет целевое значение. Наличие таблицы в плане из 40 элементов само по себе не означает, что исходная таблица выгружается.
 
 | Источник | Кандидат в целевую таблицу / правило | Состояние кода | Что не доказано |
 |---|---|---|---|
@@ -16,10 +16,10 @@
 | `public.events` | Возможно `fam_listings` с event-полями; регистрации → `fam_event_registrations` | Есть writer регистраций, не source-event writer | Точное сопоставление ID, содержимого, фото и жизненного цикла |
 | `public.schools` | Отдельный target не подтверждён; `school_id` хранится в доменных строках | Нет writer-а | Полный справочник/соответствие идентификаторов школ |
 | `public.message_limits` | Объединение с `private.content_rate_limits` → `fam_submission_quotas` | Mapper и writer есть | Извлечение обеих таблиц и end-to-end объединение на полном наборе |
-| `public.event_registrations` | `fam_event_registrations`; occupancy пересчитывается в `fam_event_occupancy` | Writer и synthetic YDB сценарий есть | Сверка полной occupancy и всех внешних связей |
+| `public.event_registrations` | `fam_event_registrations`; occupancy пересчитывается в `fam_event_occupancy` | Writer и synthetic YDB сценарий есть | Полный source export и все реальные внешние связи |
 | `public.ideas` | `fam_ideas`; изображения → `fam_idea_images` | Есть writer изображений и частичное обновление идеи | Writer текста, полной модерационной истории и статусов идеи |
 | `public.feedbacks` | Соответствие не найдено | Нет writer-а/целевого назначения | Решение о сохранении/исключении и законное основание |
-| `public.event_occupancy` | `fam_event_occupancy`, только производный пересчёт из регистраций | Частично; пересчёт при импорте регистраций | Сверка значения источника и восстановление независимо от registrations |
+| `public.event_occupancy` | `fam_event_occupancy` через атомарный import регистраций | Полный доменный writer; source counts сверяются с pending/confirmed registrations, вместимостью и target count; synthetic YDB retry проходит | Подключённый экспорт обеих исходных таблиц из одного согласованного snapshot и полная сверка строк |
 | `private.content_rate_limits` | Вместе с `public.message_limits` → `fam_submission_quotas` | Mapper и writer есть | Экспорт двух источников одним согласованным snapshot |
 | `public.school_admin_requests` | Кандидат `fam_school_role_requests` и audit | Нет writer-а | Сопоставление состояний/аудита и подтверждение полномочий |
 | `public.council_admin_audit` | Кандидат `fam_school_admin_audit` / role-request audit | Нет writer-а | Разделение типов событий, допустимость и полнота деталей |
@@ -75,7 +75,7 @@
 
 ## Доказательства этой итерации
 
-- PR #167, branch `codex/fam-ru-synthetic-account-rehearsal-20261124`, ревизия `a8dc28c06d290482ca5e7f06196b4151a47a9717`: все четыре GitHub Actions завершились успехом, включая `FAM RU local YDB integration`.
+- PR #167, branch `codex/fam-ru-synthetic-account-rehearsal-20261124`, ревизия `a8dc28c06d290482ca5e7f06196b4151a47a9717`: все четыре GitHub Actions завершились успехом, включая `FAM RU local YDB integration` и импорт событий с occupancy.
 - Изменение изолировало квотные фикстуры от ранее существовавших synthetic YDB записей с другим предназначением; проверки не ослаблялись.
 - Реальная схема и строки Supabase не менялись; импорта персональных данных не было.
 - Источники каталогизации и существующего подсчёта: [`VALIDATION_2026-12-03_LIVE_SOURCE_CATALOG.md`](VALIDATION_2026-12-03_LIVE_SOURCE_CATALOG.md), [`VALIDATION_2026-12-03_TABLE_IMPORT_COVERAGE.md`](VALIDATION_2026-12-03_TABLE_IMPORT_COVERAGE.md), [`fam-table-migration-policy.mjs`](compat/fam-table-migration-policy.mjs), [`synthetic-batch-migration.mjs`](compat/synthetic-batch-migration.mjs).
