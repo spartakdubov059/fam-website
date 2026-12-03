@@ -63,8 +63,9 @@ do $$ declare v_count integer; v_is_own_event boolean; v_position_hidden boolean
   if not exists (
     select 1 from council_applicant_page_1 a cross join council_applicant_page_2 b
     where (b.created_at,b.registration_id) < (a.created_at,a.registration_id)
-      and a.created_at > b.created_at
-  ) then raise exception 'council cursor order is not stable'; end if;
+      and b.created_at = a.created_at
+      and b.registration_id < a.registration_id
+  ) then raise exception 'council cursor did not use registration ID to order equal timestamps'; end if;
 end $$;
 select created_at as council_after2_created_at, registration_id as council_after2_id
 from council_applicant_page_2 limit 1 \gset
