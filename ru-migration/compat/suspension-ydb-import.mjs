@@ -48,8 +48,9 @@ function prepare(mapped){
 
 // Imports only prepared source records. Profile activity, roles and audit history
 // are untouched; live_source access is deliberately absent.
-export function createSuspensionYdbImporter(sql){
+export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
+  if(typeof onError!=='function')throw new TypeError('suspension import error observer must be a function');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid suspension query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
   return Object.freeze({async importBatch(mapped){
@@ -121,6 +122,6 @@ export function createSuspensionYdbImporter(sql){
       }
       return {ok:true,code:'SUSPENSION_BATCH_IMPORTED',inserted,unchanged,open_inserted:openInserted,
         open_unchanged:openUnchanged,live_import_authorized:false};
-    });}catch(error){return fail(importCode(error)??'SUSPENSION_IMPORT_ROLLED_BACK');}
+    });}catch(error){try{onError(error);}catch{}return fail(importCode(error)??'SUSPENSION_IMPORT_ROLLED_BACK');}
   }});
 }
