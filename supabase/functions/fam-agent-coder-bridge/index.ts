@@ -37,6 +37,7 @@ const INSPECTOR_SIGNALS = new Set([
 ]);
 const LEGAL_ARCHIVE_ACTIONS = new Set([
   "legal_evidence_summary", "legal_evidence_baseline", "legal_evidence_append",
+  "legal_draft_summary", "legal_draft_baseline", "legal_draft_append",
 ]);
 
 function json(body: Record<string, unknown>, status = 200, diagnosticId = crypto.randomUUID()): Response {
@@ -315,6 +316,56 @@ Deno.serve(async (req: Request) => {
       }
       return json({ ok: true, inserted: rows[0].inserted, status: rows[0].status,
         decision: rows[0].decision, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "legal_draft_baseline" && Object.keys(body).length === 2 &&
+        ["FAM_CURRENT", "FAM_RU"].includes(body.scope)) {
+      const rows = await rpc("get_fam_legal_draft_baseline", { p_scope: body.scope });
+      if (!Array.isArray(rows) || rows.length > 1 || rows.some((row) =>
+        !row || Object.keys(row).length !== 3 || typeof row.document_id !== "string" ||
+        !/^snapshot-[0-9a-f]{64}$/.test(row.document_id) || typeof row.document_sha256 !== "string" ||
+        row.document_id !== "snapshot-" + row.document_sha256 || typeof row.checked_at !== "string" ||
+        !Number.isFinite(Date.parse(row.checked_at)))) {
+        return json({ ok: false, error_code: "invalid_legal_draft_baseline", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, baseline: rows[0] ?? null, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "legal_draft_append" && Object.keys(body).length === 9 &&
+        ["FAM_CURRENT", "FAM_RU"].includes(body.scope) &&
+        typeof body.revision === "string" && /^[0-9a-fA-F]{40}$/.test(body.revision) &&
+        body.criterion_id === "official_source_review" && body.source_id === "regulation_draft_catalog" &&
+        body.source_url === "https://regulation.gov.ru/api/npalist/?limit=100&sort=desc&fields=id,projectId,date,publishDate,status,stage,kind,department" &&
+        ["source_checked", "change_detected", "source_unavailable"].includes(body.status) &&
+        typeof body.document_id === "string" && typeof body.document_sha256 === "string" &&
+        ((body.status === "source_unavailable" && body.document_id === "" && body.document_sha256 === "") ||
+          (body.status !== "source_unavailable" && /^snapshot-[0-9a-f]{64}$/.test(body.document_id) &&
+            /^[0-9a-f]{64}$/.test(body.document_sha256) && body.document_id === "snapshot-" + body.document_sha256))) {
+      const rows = await rpc("append_fam_legal_draft_observation", {
+        p_scope: body.scope, p_revision: body.revision, p_status: body.status,
+        p_document_id: body.document_id, p_document_sha256: body.document_sha256,
+      });
+      if (!Array.isArray(rows) || rows.length !== 1 || !rows[0] || Object.keys(rows[0]).length !== 4 ||
+          typeof rows[0].record_id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rows[0].record_id) ||
+          typeof rows[0].inserted !== "boolean" || rows[0].status !== body.status || rows[0].decision !== "pending_human_review") {
+        return json({ ok: false, error_code: "invalid_legal_draft_append", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, inserted: rows[0].inserted, status: rows[0].status,
+        decision: rows[0].decision, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "legal_draft_summary" && Object.keys(body).length === 1) {
+      const rows = await rpc("get_fam_legal_draft_summary", {});
+      if (!Array.isArray(rows) || rows.length !== 2 || rows.some((row) =>
+        !row || Object.keys(row).length !== 4 || !["FAM_CURRENT", "FAM_RU"].includes(row.scope) ||
+        (row.latest_checked_at !== null && (typeof row.latest_checked_at !== "string" || !Number.isFinite(Date.parse(row.latest_checked_at)))) ||
+        !["not_assessed", "source_checked", "change_detected", "source_unavailable"].includes(row.latest_status) ||
+        !Number.isSafeInteger(row.pending_changes) || row.pending_changes < 0 || row.pending_changes > 100_000) ||
+        new Set(rows.map((row) => row.scope)).size !== 2) {
+        return json({ ok: false, error_code: "invalid_legal_draft_summary", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, scopes: rows, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (body.action === "claim" && Object.keys(body).length === 1) {

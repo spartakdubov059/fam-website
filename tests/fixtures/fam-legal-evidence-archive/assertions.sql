@@ -185,6 +185,45 @@ begin
   select * into v_baseline from public.get_fam_legal_evidence_source_baseline('FAM_RU');
   if found then raise exception 'FAM_CURRENT baseline leaked into FAM_RU scope'; end if;
 
+  if has_table_privilege('authenticated', 'private.fam_legal_draft_observation_archive', 'SELECT') or
+     has_table_privilege('authenticated', 'private.fam_legal_draft_observation_archive', 'INSERT') or
+     has_table_privilege('service_role', 'private.fam_legal_draft_observation_archive', 'INSERT') or
+     has_function_privilege('authenticated', 'public.append_fam_legal_draft_observation(text,text,text,text,text)', 'EXECUTE') then
+    raise exception 'draft-law archive permissions are too broad';
+  end if;
+  select * into v_first from public.append_fam_legal_draft_observation(
+    'FAM_CURRENT', repeat('a', 40), 'source_checked', 'snapshot-' || repeat('a', 64), repeat('a', 64));
+  if v_first.inserted is distinct from true or v_first.decision <> 'pending_human_review' then
+    raise exception 'draft-law baseline was not safely stored';
+  end if;
+  select * into v_baseline from public.get_fam_legal_draft_baseline('FAM_CURRENT');
+  if v_baseline.document_sha256 <> repeat('a', 64) then
+    raise exception 'draft-law baseline was not returned';
+  end if;
+  select * into v_first from public.append_fam_legal_draft_observation(
+    'FAM_CURRENT', repeat('b', 40), 'change_detected', 'snapshot-' || repeat('b', 64), repeat('b', 64));
+  select * into v_second from public.append_fam_legal_draft_observation(
+    'FAM_CURRENT', repeat('e', 40), 'change_detected', 'snapshot-' || repeat('b', 64), repeat('b', 64));
+  if v_second.inserted is distinct from false then
+    raise exception 'repeat draft-law change was not idempotent';
+  end if;
+  select * into v_second from public.append_fam_legal_draft_observation(
+    'FAM_CURRENT', repeat('c', 40), 'source_checked', 'snapshot-' || repeat('b', 64), repeat('b', 64));
+  select * into v_summary from public.get_fam_legal_draft_summary() where scope = 'FAM_CURRENT';
+  if v_summary.latest_status <> 'source_checked' or v_summary.pending_changes <> 1 then
+    raise exception 'pending draft-law change was not retained for human review';
+  end if;
+  select * into v_baseline from public.get_fam_legal_draft_baseline('FAM_RU');
+  if found then raise exception 'FAM_CURRENT draft-law baseline leaked into FAM_RU'; end if;
+
+  v_failed := false;
+  begin
+    perform * from public.append_fam_legal_draft_observation(
+      'FAM_CURRENT', repeat('d', 40), 'source_checked', 'https://evil.example', repeat('d', 64));
+  exception when sqlstate '22023' then v_failed := true;
+  end;
+  if not v_failed then raise exception 'invalid draft-law observation was accepted'; end if;
+
   begin
     perform * from public.append_fam_legal_evidence_observation(
       'FAM_CURRENT', repeat('a', 40), 'official_source_review', 'official_portal_government',
