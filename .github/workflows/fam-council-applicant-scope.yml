@@ -1,0 +1,42 @@
+name: FAM council applicant privacy scope
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql'
+      - 'tests/sql/fam-council-applicant-scope-*.sql'
+      - '.github/workflows/fam-council-applicant-scope.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: fam_scope_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fam_scope_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply synthetic schema fixture
+        env:
+          PGPASSWORD: local-test-only
+        run: psql -h 127.0.0.1 -U postgres -d fam_scope_test -v ON_ERROR_STOP=1 -f tests/sql/fam-council-applicant-scope-fixture.sql
+      - name: Replay privacy migration and assert role scopes
+        env:
+          PGPASSWORD: local-test-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d fam_scope_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql
+          psql -h 127.0.0.1 -U postgres -d fam_scope_test -v ON_ERROR_STOP=1 -f tests/sql/fam-council-applicant-scope-replay.sql

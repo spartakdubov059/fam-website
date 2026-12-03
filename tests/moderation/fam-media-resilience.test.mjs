@@ -20,6 +20,7 @@ const moderate = readFileSync(resolve(root, "supabase/functions/moderate/index.t
 const contentSafety = readFileSync(resolve(root, "supabase/functions/moderate/content-safety.js"), "utf8");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const identityMigration = readFileSync(resolve(root, "supabase/migrations/20261116120000_fam_person_types_and_school_applicant_privacy.sql"), "utf8");
+const councilApplicantScopeMigration = readFileSync(resolve(root, "supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql"), "utf8");
 
 test("avatar uploads are enqueued privately instead of being deleted on quota/provider errors", () => {
   const start = submit.indexOf('if (kind === "avatar") {');
@@ -138,6 +139,14 @@ test("person categories never grant roles and school personal data stays behind 
   const staffReview = identityMigration.slice(identityMigration.indexOf("create or replace function public.list_pending_school_staff_verifications"));
   assert.match(staffReview, /v_admin\.role <> 'school_admin'/);
   assert.match(staffReview, /grant execute on function public\.review_school_staff_verification\(uuid, text\) to authenticated/i);
+});
+
+test("council members can see only their own event applicants while school admins keep same-school review", () => {
+  assert.match(councilApplicantScopeMigration, /v_viewer\.role = 'school_admin' or e\.user_id = auth\.uid\(\)/i);
+  assert.match(councilApplicantScopeMigration, /e\.school_id = v_viewer\.school_id/i);
+  assert.match(councilApplicantScopeMigration, /p\.school_id = v_viewer\.school_id/i);
+  assert.match(councilApplicantScopeMigration, /revoke all on function public\.list_school_event_applicants\(\) from public, anon, authenticated/i);
+  assert.match(councilApplicantScopeMigration, /grant execute on function public\.list_school_event_applicants\(\) to authenticated/i);
 });
 
 test("student identity is visible to school admins only through same-school admin queries", () => {
