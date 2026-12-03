@@ -3,7 +3,7 @@
 ## Проверяемая ревизия
 
 - PR: [#229](https://github.com/spartakdubov059/fam-website/pull/229), draft, stacked on #225.
-- Target branch: `codex/fam-legal-minjust-monitor-20261201` at `67c7b10f6f45ceafaa8d869ad177fcd89d1bfba1`.
+- Target branch: `codex/fam-legal-minjust-monitor-20261201` at current #225 head `cf8757e46a48ef5024bdebdebdddfbb06e88e9cb`.
 - Candidate head is the current head of PR #229. Reviewers should use the exact SHA shown by GitHub at review time.
 - No production database, main, user data, or Auth configuration is touched by this PR.
 
