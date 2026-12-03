@@ -10,17 +10,21 @@ class Element {
   setAttribute(name, val) { this.attributes[name] = val; }
   getAttribute(name) { return this.attributes[name] ?? null; }
   replaceChildren(...children) { this.children = children; }
-  click() { this.handlers.click?.(); }
+  click() { return this.handlers.click?.(); }
+  focus() {}
+  select() {}
   scrollIntoView() {}
 }
 function el(id) { return elements[id] ||= new Element(); }
 const elements = {};
 const choices = ['minimal','modern','original'].map(style => new Element({style}));
 const feedbackButtons = ['discuss','revise','more','reject'].map(feedback => new Element({feedback}));
+let copiedText = '';
+let clipboardFails = false;
 const selectors = {
-  '#preview':()=>el('preview'), '#kicker':()=>el('kicker'), '#headline':()=>el('headline'), '#copy':()=>el('copy'), '#status':()=>el('status'), '#owner-feedback-status':()=>el('owner-feedback-status'), '.snow':()=>el('snow'), '#login':()=>el('login'), '#discover':()=>el('discover'), '#events':()=>el('events'), '#about':()=>el('about'), '.note':()=>el('note'), '[data-style="minimal"]':()=>choices[0]
+  '#preview':()=>el('preview'), '#kicker':()=>el('kicker'), '#headline':()=>el('headline'), '#copy':()=>el('copy'), '#status':()=>el('status'), '#owner-feedback-status':()=>el('owner-feedback-status'), '#owner-feedback-receipt':()=>el('owner-feedback-receipt'), '#copy-owner-feedback':()=>el('copy-owner-feedback'), '.snow':()=>el('snow'), '#login':()=>el('login'), '#discover':()=>el('discover'), '#events':()=>el('events'), '#about':()=>el('about'), '.note':()=>el('note'), '[data-style="minimal"]':()=>choices[0]
 };
-const context = { document:{ querySelector:s=>selectors[s]?.(), querySelectorAll:s=>s==='[data-style]'?choices:s==='[data-feedback]'?feedbackButtons:[], createElement:()=>new Element() }, alert:()=>{}, matchMedia:()=>({matches:true}), Date, Object, Array, String, Math };
+const context = { document:{ documentElement:{dataset:{previewRevision:'sha256:'+'a'.repeat(64)}}, querySelector:s=>selectors[s]?.(), querySelectorAll:s=>s==='[data-style]'?choices:s==='[data-feedback]'?feedbackButtons:[], createElement:()=>new Element() }, navigator:{clipboard:{writeText:async text=>{if(clipboardFails) throw new Error('clipboard unavailable'); copiedText=text;}}}, alert:()=>{}, matchMedia:()=>({matches:true}), Date, Object, Array, String, Math };
 const html = await readFile(new URL('./index.html', import.meta.url),'utf8');
 const controller = await readFile(new URL('./preview-controller.mjs', import.meta.url),'utf8');
 
@@ -62,17 +66,44 @@ test('season interval follows Moscow midnight and returns to the ordinary design
   assert.equal(isPreviewSeasonActive(new Date('invalid')), false);
 });
 
-test('owner feedback demo shows choose, revise, request new variants and reject without publishing', () => {
+test('owner feedback creates exact-version receipts without authenticating, submitting or authorizing release', async () => {
   choices[1].click();
   feedbackButtons[0].click();
-  assert.match(el('owner-feedback-status').textContent, /Праздничный свет/);
-  assert.match(el('owner-feedback-status').textContent, /не разрешение на выпуск/);
+  let receipt = JSON.parse(el('owner-feedback-receipt').value);
+  assert.equal(receipt.action, 'selected_for_discussion');
+  assert.equal(receipt.variant_id, 'modern');
+  assert.equal(receipt.preview_revision, 'sha256:'+'a'.repeat(64));
+  assert.equal(receipt.release_authorization, false);
+  assert.equal(receipt.authenticated_owner, false);
+  assert.equal(receipt.network_submission, false);
+  assert.equal(receipt.requires_owner_confirmation_via_trusted_channel, true);
+  assert.match(el('owner-feedback-status').textContent, /не является подтверждением владельца/);
   feedbackButtons[1].click();
-  assert.match(el('owner-feedback-status').textContent, /задача не отправлена/);
+  receipt = JSON.parse(el('owner-feedback-receipt').value);
+  assert.equal(receipt.action, 'request_revision');
+  assert.equal(receipt.variant_id, 'modern');
   feedbackButtons[2].click();
-  assert.match(el('owner-feedback-status').textContent, /генерация не запускалась/);
+  receipt = JSON.parse(el('owner-feedback-receipt').value);
+  assert.equal(receipt.action, 'request_new_variants');
+  assert.equal(receipt.variant_id, null);
   feedbackButtons[3].click();
-  assert.match(el('owner-feedback-status').textContent, /не сохранено и не опубликовано/);
-  assert.match(html, /Текст не сохраняется и не отправляется штабу/);
+  receipt = JSON.parse(el('owner-feedback-receipt').value);
+  assert.equal(receipt.action, 'reject_update');
+  assert.equal(receipt.variant_id, null);
+  assert.equal(el('owner-feedback-receipt').hidden, false);
+  assert.equal(el('copy-owner-feedback').hidden, false);
+  assert.match(html, /не подтверждает личность владельца/);
+  assert.match(html, /не отправляется штабу/);
   assert.doesNotMatch(controller, /\bfetch\s*\(|localStorage|sessionStorage/);
+});
+
+test('copy control copies only the local receipt and provides a manual fallback', async () => {
+  el('owner-feedback-receipt').value = '{"schema_version":"fam.owner-feedback.v1"}';
+  await el('copy-owner-feedback').click();
+  assert.equal(copiedText, el('owner-feedback-receipt').value);
+  assert.match(el('owner-feedback-status').textContent, /скопирована локально/);
+  clipboardFails = true;
+  await el('copy-owner-feedback').click();
+  assert.match(el('owner-feedback-status').textContent, /скопировать вручную/);
+  clipboardFails = false;
 });
