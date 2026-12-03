@@ -6,6 +6,14 @@ on conflict (user_id) do update set enabled = true;
 select set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', false);
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
+select not has_function_privilege('authenticated','public.claim_fam_owner_request_triage(text,integer,integer)','EXECUTE')
+  and not has_function_privilege('authenticated','public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb)','EXECUTE')
+  as authenticated_cannot_call_boss_worker_rpc \gset
+\if :authenticated_cannot_call_boss_worker_rpc
+\else
+  \echo 'authenticated role can execute a protected Boss worker RPC'
+  \quit 1
+\endif
 
 select request_id as first_request_id
 from public.submit_fam_owner_request(
@@ -22,7 +30,7 @@ from public.submit_fam_owner_request(
 
 -- The authenticated owner sees only the structured plan for the owner's own request.
 reset role;
-select set_config('request.jwt.claim.role', 'service_role', false);
+select set_config('request.jwt.claim.role', 'authenticated', false);
 set role service_role;
 select request_id as claimed_request_id, lease_token as first_lease_token
 from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
