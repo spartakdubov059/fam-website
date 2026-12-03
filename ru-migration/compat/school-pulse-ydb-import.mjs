@@ -141,12 +141,31 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
             if(matches.length!==1||Object.values(matches[0]).some(value=>value!==true))abort('SCHOOL_ANNOUNCEMENT_TARGET_CONFLICT');
             unchangedAnnouncements++;continue;
           }
-          await tx`INSERT INTO fam_school_announcements
-            (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
-            VALUES (${row.announcement_id},${row.school_id},
-              IF(${row.author_id===null},CAST(NULL AS Utf8?),CAST(${row.author_id} AS Utf8?)),${row.title},${row.body},${row.kind},
-              IF(${event===null},CAST(NULL AS Timestamp?),CAST(${event} AS Timestamp?)),Unwrap(CAST(${published} AS Timestamp)),
-              Unwrap(CAST(${expires} AS Timestamp)),Unwrap(CAST(${created} AS Timestamp)));`;
+          if(row.author_id===null&&event===null){
+            await tx`INSERT INTO fam_school_announcements
+              (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
+              VALUES (${row.announcement_id},${row.school_id},CAST(NULL AS Utf8?),${row.title},${row.body},${row.kind},
+                CAST(NULL AS Timestamp?),Unwrap(CAST(${published} AS Timestamp)),Unwrap(CAST(${expires} AS Timestamp)),
+                Unwrap(CAST(${created} AS Timestamp)));`;
+          }else if(row.author_id===null){
+            await tx`INSERT INTO fam_school_announcements
+              (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
+              VALUES (${row.announcement_id},${row.school_id},CAST(NULL AS Utf8?),${row.title},${row.body},${row.kind},
+                CAST(${event} AS Timestamp?),Unwrap(CAST(${published} AS Timestamp)),Unwrap(CAST(${expires} AS Timestamp)),
+                Unwrap(CAST(${created} AS Timestamp)));`;
+          }else if(event===null){
+            await tx`INSERT INTO fam_school_announcements
+              (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
+              VALUES (${row.announcement_id},${row.school_id},CAST(${row.author_id} AS Utf8?),${row.title},${row.body},${row.kind},
+                CAST(NULL AS Timestamp?),Unwrap(CAST(${published} AS Timestamp)),Unwrap(CAST(${expires} AS Timestamp)),
+                Unwrap(CAST(${created} AS Timestamp)));`;
+          }else{
+            await tx`INSERT INTO fam_school_announcements
+              (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
+              VALUES (${row.announcement_id},${row.school_id},CAST(${row.author_id} AS Utf8?),${row.title},${row.body},${row.kind},
+                CAST(${event} AS Timestamp?),Unwrap(CAST(${published} AS Timestamp)),Unwrap(CAST(${expires} AS Timestamp)),
+                Unwrap(CAST(${created} AS Timestamp)));`;
+          }
           insertedAnnouncements++;
         }
 
@@ -167,9 +186,15 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
             if(matches.length!==1||Object.values(matches[0]).some(value=>value!==true))abort('SCHOOL_POLL_TARGET_CONFLICT');
             unchangedPolls++;continue;
           }
-          await tx`INSERT INTO fam_school_polls (poll_id,school_id,author_id,question,options_json,closes_at,created_at)
-            VALUES (${row.poll_id},${row.school_id},IF(${row.author_id===null},CAST(NULL AS Utf8?),CAST(${row.author_id} AS Utf8?)),
-              ${row.question},${row.options_json},Unwrap(CAST(${closes} AS Timestamp)),Unwrap(CAST(${created} AS Timestamp)));`;
+          if(row.author_id===null){
+            await tx`INSERT INTO fam_school_polls (poll_id,school_id,author_id,question,options_json,closes_at,created_at)
+              VALUES (${row.poll_id},${row.school_id},CAST(NULL AS Utf8?),${row.question},${row.options_json},
+                Unwrap(CAST(${closes} AS Timestamp)),Unwrap(CAST(${created} AS Timestamp)));`;
+          }else{
+            await tx`INSERT INTO fam_school_polls (poll_id,school_id,author_id,question,options_json,closes_at,created_at)
+              VALUES (${row.poll_id},${row.school_id},CAST(${row.author_id} AS Utf8?),${row.question},${row.options_json},
+                Unwrap(CAST(${closes} AS Timestamp)),Unwrap(CAST(${created} AS Timestamp)));`;
+          }
           insertedPolls++;
         }
 
