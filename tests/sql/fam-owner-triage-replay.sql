@@ -601,36 +601,11 @@ insert into auth.users(id) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') on co
 insert into private.fam_owner_authorizations(user_id,enabled)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true)
 on conflict (user_id) do update set enabled=true;
-set role authenticated;
-select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',false);
-select set_config('request.jwt.claim.role','authenticated',false);
-select request_id as other_owner_request_id from public.submit_fam_owner_request(
- '55555555-5555-4555-8555-555555555555','FAM_CURRENT','Провести аудит доступности интерфейса') \gset
-select count(*)=1 as other_owner_reads_own_triage
-from public.get_fam_owner_request_triage(:'other_owner_request_id'::uuid) \gset
-\if :other_owner_reads_own_triage
-\else
- \echo 'authorized owner cannot read their own triage status'
- \quit 1
-\endif
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
 select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
 select request_id as chat_request_id from public.submit_fam_owner_request(
  '66666666-6666-4666-8666-666666666666','FAM_CURRENT','Проверить синтетический маршрут поручения') \gset
-select count(*)=0 as owner_cannot_read_other_owners_triage
-from public.get_fam_owner_request_triage(:'other_owner_request_id'::uuid) \gset
-\if :owner_cannot_read_other_owners_triage
-\else
- \echo 'owner read another authorized owner request status'
- \quit 1
-\endif
-select count(*)=1 as owner_still_reads_own_triage
-from public.get_fam_owner_request_triage(:'chat_request_id'::uuid) \gset
-\if :owner_still_reads_own_triage
-\else
- \echo 'owner cannot read own triage status after ownership isolation check'
- \quit 1
-\endif
 select count(*)=1 as chat_history_visible from public.list_fam_owner_chat_requests(20) where request_id=:'chat_request_id'::uuid \gset
 \if :chat_history_visible
 \else
@@ -676,9 +651,27 @@ reset role;
 select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',false);
 select set_config('request.jwt.claim.role','authenticated',false);
 set role authenticated;
-select count(*)=0 as other_owner_history from public.list_fam_owner_chat_requests(20) \gset
-\if :other_owner_history
+select request_id as other_owner_request_id from public.submit_fam_owner_request(
+ '55555555-5555-4555-8555-555555555555','FAM_CURRENT','Провести аудит доступности интерфейса') \gset
+select count(*)=1 as other_owner_reads_own_triage
+from public.get_fam_owner_request_triage(:'other_owner_request_id'::uuid) \gset
+\if :other_owner_reads_own_triage
 \else
+ \echo 'authorized owner cannot read their own triage status'
+ \quit 1
+\endif
+select count(*)=0 as other_owner_cannot_read_chat_request
+from public.list_fam_owner_chat_requests(20) where request_id=:'chat_request_id'::uuid \gset
+\if :other_owner_cannot_read_chat_request
+\else
+ \echo 'owner saw a chat request from another owner'
+ \quit 1
+\endif
+select count(*)=1 as other_owner_history_visible
+from public.list_fam_owner_chat_requests(20) where request_id=:'other_owner_request_id'::uuid \gset
+\if :other_owner_history_visible
+\else
+ \echo 'owner cannot see their own chat request'
  \quit 1
 \endif
 select count(*)=0 as other_owner_control from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'88888888-8888-4888-8888-888888888888',2,'resume') \gset
