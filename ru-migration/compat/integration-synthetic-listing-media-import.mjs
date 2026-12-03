@@ -98,10 +98,12 @@ try{
   let mapped=await migrate();assert.equal(mapped.ok,true,JSON.stringify(mapped));
   assert.equal(mapped.live_import_authorized,false);assert.equal(mapped.listings.length,2);
   const firstKey=mapped.listings[0].image_key,pendingKey=mapped.listings.find(row=>row.id===pendingListingId).image_key;
+  const stagedPendingImage=objects.get(pendingKey);
+  assert.ok(stagedPendingImage,'the converted private WebP should be staged before YDB linkage');
   assert.deepEqual(mapped.listing_media.find(row=>row.listing_id===pendingListingId),{
     listing_id:pendingListingId,user_id:userId,image_key:pendingKey,
     source_sha256:createHash('sha256').update(pendingImage).digest('hex'),
-    target_sha256:createHash('sha256').update(pendingImage).digest('hex'),byte_length:pendingImage.length,
+    target_sha256:createHash('sha256').update(stagedPendingImage.body).digest('hex'),byte_length:stagedPendingImage.body.length,
     source_review_status:'processing',source_review_created_at:createdAt});
   cleanupKey=firstKey;cleanupPendingKey=pendingKey;
   assert.equal((await importListingsWithInterruption(mapped)).code,'LISTING_IMPORT_ROLLED_BACK');
