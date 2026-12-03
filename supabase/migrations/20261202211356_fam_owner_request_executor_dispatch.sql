@@ -429,7 +429,7 @@ begin
       lease_expires_at=pg_catalog.now()+pg_catalog.make_interval(secs=>least(greatest(coalesce(p_lease_seconds,7200),300),7200)),
       attempt_count=t.attempt_count+1,started_at=null,
       result_summary='Ограниченное техническое задание принято локальным анализатором.',updated_at=pg_catalog.now()
-    from candidates c where t.id=c.id returning t.id,t.payload
+    from candidates c where t.id=c.id returning t.id,t.payload,t.description
   ), logged as (
     insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
     select c.id,'claimed',p_worker_id,'Ограниченное техническое задание передано локальному анализатору.' from claimed c returning task_id

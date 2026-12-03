@@ -238,6 +238,7 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /join private\.fam_owner_requests as r[\s\S]*?for update of t;/i);
   assert.match(dispatchMigration, /task_key'<>\s*'owner_code_request'[\s\S]*?t\.source='owner_request'[\s\S]*?page_area'='other'[\s\S]*?occurrences'\)::integer=0/i);
   assert.match(dispatchMigration, /case when c\.payload->>'task_key'='owner_code_request' then c\.description else null end/i);
+  assert.match(dispatchMigration, /returning t\.id,t\.payload,t\.description/i);
   assert.match(dispatchMigration, /claim_fam_agent_coder_tasks\([\s\S]*?task_instruction text/i);
   assert.match(dispatchMigration, /request_scope text/i);
   assert.match(dispatchMigration, /v_request_scope is distinct from 'FAM_CURRENT'/i);
