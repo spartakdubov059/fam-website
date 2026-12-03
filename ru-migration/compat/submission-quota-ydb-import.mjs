@@ -81,7 +81,7 @@ export function createSubmissionQuotaYdbImporter(sql){
             unchanged++;continue;
           }
           await tx`INSERT INTO fam_submission_quotas (user_id,action,window_start,submission_count)
-            VALUES (${row.user_id},${row.action},CAST(${targetTime} AS Timestamp),Unwrap(CAST(${row.submission_count} AS Uint32)));`;
+            VALUES (${row.user_id},${row.action},Unwrap(CAST(${targetTime} AS Timestamp)),Unwrap(CAST(${row.submission_count} AS Uint32)));`;
           const confirmed=rows(await tx`SELECT window_start = CAST(${targetTime} AS Timestamp) AS exact_window,
             submission_count = Unwrap(CAST(${row.submission_count} AS Uint32)) AS exact_count
             FROM fam_submission_quotas WHERE user_id = ${row.user_id} AND action = ${row.action}

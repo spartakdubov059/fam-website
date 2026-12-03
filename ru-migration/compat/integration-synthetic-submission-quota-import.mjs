@@ -20,7 +20,7 @@ try{
     for(const userId of users)await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
       VALUES (${issuer},${userId},${userId},${school},'student',true);`;
     await tx`INSERT INTO fam_submission_quotas (user_id,action,window_start,submission_count)
-      VALUES (${users[2]},'listing',CAST(${windowStartedAt} AS Timestamp),Unwrap(CAST(4 AS Uint32)));`;
+      VALUES (${users[2]},'listing',Unwrap(CAST(${windowStartedAt} AS Timestamp)),Unwrap(CAST(4 AS Uint32)));`;
   });
   const importer=createSubmissionQuotaYdbImporter(sql);
   const sourceRows=[
