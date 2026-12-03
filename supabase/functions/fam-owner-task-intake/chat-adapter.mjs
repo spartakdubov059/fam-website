@@ -38,10 +38,13 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
         if(!row||row.request_id!==args.request_id||!triageStates.has(row.triage_status))return deny("status_unverified");
         if(row.task_id!=null&&!uuid(row.task_id))return deny("status_unverified");
         if(row.task_status!=null&&!taskStates.has(row.task_status))return deny("status_unverified");
+        if(row.pr_number!=null&&(!Number.isSafeInteger(row.pr_number)||row.pr_number<1||row.pr_number>99999999))return deny("status_unverified");
         const plan=row.plan && typeof row.plan==="object"?row.plan:{};
         // Explicit projection; never pass arbitrary result summaries, raw request text, or backend errors to chat.
         return Object.freeze({ok:true,request_id:row.request_id,triage_status:row.triage_status,
           task_id:row.task_id??null,task_status:row.task_status??null,task_result:pick(results,row.task_result),
+          pr_number:row.task_result==="pr_created"?(row.pr_number??null):null,
+          pr_url:row.task_result==="pr_created"&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }

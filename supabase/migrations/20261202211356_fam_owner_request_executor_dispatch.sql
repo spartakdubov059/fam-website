@@ -259,7 +259,7 @@ alter table private.fam_owner_request_triage
 
 drop function public.get_fam_owner_request_triage(uuid);
 create function public.get_fam_owner_request_triage(p_request_id uuid)
-returns table(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, updated_at timestamptz)
+returns table(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, pr_number integer, updated_at timestamptz)
 language plpgsql
 security definer
 set search_path = ''
@@ -288,6 +288,17 @@ begin
       when 'Задача закрыта: техническое задание устарело в очереди.' then 'failed'
       else null
     end,
+    case when a.result_summary = 'PR создан после независимой QA; ожидает решения владельца.' then (
+      select (e.metadata->>'pr_number')::integer
+      from private.fam_agent_task_events as e
+      where e.task_id = a.id
+        and e.event_type = 'progress'
+        and e.actor = 'fam-agent-qwen-coder-v1'
+        and e.metadata->>'stage' = 'pr_created'
+        and e.metadata->>'pr_number' ~ '^[1-9][0-9]{0,7}$'
+      order by e.created_at desc, e.id desc
+      limit 1
+    ) else null end,
     t.updated_at
   from private.fam_owner_request_triage as t
   join private.fam_owner_requests as r on r.id = t.request_id

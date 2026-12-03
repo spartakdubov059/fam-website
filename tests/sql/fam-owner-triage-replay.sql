@@ -302,7 +302,7 @@ select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select count(*)=1 as owner_sees_pr_waiting_for_decision
 from public.get_fam_owner_request_triage(:'qa_owner_request'::uuid)
-where task_status='in_progress' and task_result='pr_created' \gset
+where task_status='in_progress' and task_result='pr_created' and pr_number=4242 \gset
 \if :owner_sees_pr_waiting_for_decision
 \else
   \echo 'owner cannot read the PR awaiting their decision'

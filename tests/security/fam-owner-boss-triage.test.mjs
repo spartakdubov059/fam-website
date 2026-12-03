@@ -180,7 +180,10 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(getter, /v_owner_id uuid := auth\.uid\(\)/i);
   assert.match(getter, /a\.user_id = v_owner_id and a\.enabled/i);
   assert.match(getter, /r\.owner_user_id = v_owner_id/i);
-  assert.match(getter, /returns table\(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, updated_at timestamptz\)/i);
+  assert.match(getter, /returns table\(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, pr_number integer, updated_at timestamptz\)/i);
+  assert.match(getter, /e\.actor = 'fam-agent-qwen-coder-v1'/i);
+  assert.match(getter, /e\.metadata->>'stage' = 'pr_created'/i);
+  assert.match(getter, /e\.metadata->>'pr_number' ~ '\^\[1-9\]\[0-9\]\{0,7\}\$'/i);
   assert.doesNotMatch(getter, /request_text|idempotency_key/i);
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);

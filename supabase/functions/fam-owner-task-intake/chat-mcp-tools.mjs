@@ -16,8 +16,8 @@ function spec(name,description,properties,scope){
 }
 const tools=[
   spec("submit_task","Принять одну из трёх фиксированных команд аудита. Повторять только с прежним UUID. Принятие не означает выполнение.",{command:{type:"string",enum:["audit_accessibility","audit_client_resilience","audit_frontend_runtime"]},scope:{type:"string",enum:["FAM_CURRENT"]},idempotency_key:v4},WRITE),
-  spec("get_task","Подтверждённое состояние одного поручения по его UUID.",{request_id:uuid},READ),
-  spec("get_boss_report","Краткий подтверждённый доклад по одному поручению; не сводный отчёт всего штаба.",{request_id:uuid},READ),
+  spec("get_task","Подтверждённое состояние одного поручения; ссылка на PR только после независимой QA и создания PR.",{request_id:uuid},READ),
+  spec("get_boss_report","Краткий подтверждённый доклад по одному поручению, включая PR-ссылку после QA; не сводный отчёт всего штаба.",{request_id:uuid},READ),
   spec("history","До 20 последних поручений и версии управления. Не возвращает исходный текст.",{limit:{type:"integer",minimum:1,maximum:20}},READ),
   spec("pause_task","Приостановить только поручение до захвата Боссом; не останавливает запущенную работу.",controls,WRITE),
   spec("resume_task","Возобновить приостановленное поручение с текущей версией.",controls,WRITE),

@@ -199,6 +199,14 @@
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
               : " Исполнение, создание PR и публикация этим разбором не выполняются.");
+          if (row.task_result === "pr_created" && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
+            const prLink = document.createElement("a");
+            prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
+            prLink.target = "_blank";
+            prLink.rel = "noopener noreferrer";
+            prLink.textContent = "Открыть PR №" + row.pr_number;
+            triageStatus.append(document.createTextNode(" "), prLink);
+          }
         } catch (error) {
           triageStatus.textContent = error?.message === "session_expired"
             ? "Сессия истекла. Войдите снова и повторите проверку."

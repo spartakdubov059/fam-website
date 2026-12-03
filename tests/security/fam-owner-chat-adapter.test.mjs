@@ -54,8 +54,13 @@ test("owner status projection accepts only truthful QA and PR lifecycle codes",a
   const call=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"qa_passed",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
   const qa=await call("get_task",{request_id:id});
   assert.equal(qa.task_result,"qa_passed");
-  const pr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
-  assert.equal((await pr("get_task",{request_id:id})).task_result,"pr_created");
+  const pr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:4242,plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  const prStatus=await pr("get_task",{request_id:id});
+  assert.equal(prStatus.task_result,"pr_created");
+  assert.equal(prStatus.pr_number,4242);
+  assert.equal(prStatus.pr_url,"https://github.com/spartakdubov059/fam-website/pull/4242");
+  const invalidPr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:0,plan:{}}]});
+  assert.equal((await invalidPr("get_task",{request_id:id})).code,"status_unverified");
   const untrusted=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"owner_approved",plan:{}}]});
   assert.equal((await untrusted("get_task",{request_id:id})).task_result,null);
 });
