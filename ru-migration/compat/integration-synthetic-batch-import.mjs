@@ -133,7 +133,10 @@ try {
         const found=await tx`SELECT window_start = CAST(${targetTime} AS Timestamp) AS exact_window,
           submission_count = Unwrap(CAST(${mappedRow.submission_count} AS Uint32)) AS exact_count
           FROM fam_submission_quotas WHERE user_id = ${mappedRow.user_id} AND action = ${mappedRow.action};`;
-        if(found[0].length!==1||found[0][0].exact_window!==true||found[0][0].exact_count!==true)return false;
+        if(found[0].length!==1||found[0][0].exact_window!==true||found[0][0].exact_count!==true){
+          console.log('SYNTHETIC_QUOTA_VERIFY_DIAGNOSTIC',JSON.stringify({expected:{action:mappedRow.action,window_start:targetTime,submission_count:mappedRow.submission_count},found:found[0]}));
+          return false;
+        }
         continue;
       }
       const mappedRow=mappedById.get(row.id);
