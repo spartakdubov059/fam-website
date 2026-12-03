@@ -56,6 +56,7 @@ test("scope, sensitive requests, obvious personal data and malformed fields fail
   const handler = createOwnerTaskIntakeHandler({ env, fetchImpl: async () => { fetches++; throw new Error("unexpected"); } });
   const bad = [
     { ...payload, scope: "SHARED" },
+    { ...payload, scope: "FAM_RU" },
     { ...payload, request_text: "Покажи личные данные учеников" },
     { ...payload, request_text: "Контакт test.person@example.org для проекта" },
     { ...payload, request_text: "Поручение для Анны Ивановой" },
@@ -121,6 +122,9 @@ test("unauthorized owner, storage errors and malformed backend responses fail cl
 
 test("migration keeps owner inbox private and requires explicit user allowlisting", async () => {
   const migration = await readFile(new URL("../../supabase/migrations/20261202201152_fam_owner_request_inbox.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("scope text not null check (scope = 'FAM_CURRENT')"));
+  assert.ok(migration.includes("p_scope <> 'FAM_CURRENT'"));
+  assert.equal(migration.includes("FAM_RU"), false);
   assert.match(migration, /create table private\.fam_owner_authorizations[\s\S]*?user_id uuid primary key references auth\.users/i);
   assert.match(migration, /create table private\.fam_owner_requests[\s\S]*?owner_user_id uuid not null references auth\.users/i);
   assert.match(migration, /alter table private\.fam_owner_requests enable row level security/i);
@@ -146,6 +150,9 @@ test("owner page explains the pending boundary and never writes an automatic-com
   assert.match(page, /данные учеников/i);
   assert.match(page, /owner_not_provisioned/);
   assert.match(page, /fam-owner-task-intake/);
+  assert.match(page, /только для действующего FAM/i);
+  assert.equal(page.includes('option value="FAM_RU"'), false);
+  assert.equal(page.includes('const scope = "FAM_RU"'), false);
   assert.doesNotMatch(page, /service_role|FAM_AGENT_BRIDGE_TOKEN|completed.*завершен/i);
   const disable = await readFile(new URL("../../docs/sql/fam-owner-request-inbox-disable.sql", import.meta.url), "utf8");
   assert.match(disable, /revoke all on function public\.submit_fam_owner_request/i);
