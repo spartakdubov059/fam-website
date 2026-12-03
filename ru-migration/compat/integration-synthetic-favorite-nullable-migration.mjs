@@ -22,7 +22,7 @@ try{
   if(phase==='prepare'){
     await sql`DELETE FROM fam_favorites WHERE user_id=${nativeUser} AND listing_id=${nativeListing};`;
     await sql`INSERT INTO fam_favorites (user_id,listing_id,created_at)
-      VALUES (${nativeUser},${nativeListing},CAST(${createdAt} AS Timestamp));`;
+      VALUES (${nativeUser},${nativeListing},Unwrap(CAST(${createdAt} AS Timestamp)));`;
     const rows=await sql`SELECT created_at=CAST(${createdAt} AS Timestamp) AS exact_timestamp
       FROM fam_favorites WHERE user_id=${nativeUser} AND listing_id=${nativeListing};`;
     assert.deepEqual(rows?.[0],[{exact_timestamp:true}],
