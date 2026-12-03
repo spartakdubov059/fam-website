@@ -50,6 +50,18 @@ export function summarizeQwenRuns(runs = []) {
   });
 }
 
+const APPROVED_STAFF_ROSTER = Object.freeze([
+  Object.freeze({ name: "Босс", key: "orchestrator", activity: "агрегат очереди" }),
+  Object.freeze({ name: "Проверяющий (INSPECTOR)", key: "safety", activity: "сигналы описаны в разделе INSPECTOR; агрегат очереди" }),
+  Object.freeze({ name: "Юрист", key: null, activity: "отдельный источник результатов не подключён" }),
+  Object.freeze({ name: "Разработчик (Qwen)", key: "technical", activity: "очередь и метрики запусков Qwen" }),
+  Object.freeze({ name: "Испытатель (QA)", key: "quality", activity: "очередь; QA-результаты отражены в метриках Qwen" }),
+  Object.freeze({ name: "Связной (INTEGRATOR)", key: null, activity: "сверка PR описана в разделе INTEGRATOR; отдельная очередь не подключена" }),
+  Object.freeze({ name: "Советник (RECRUITER)", key: null, activity: "предложения описаны ниже; отдельная очередь не подключена" }),
+  Object.freeze({ name: "Надзиратель (MODERATOR)", key: "moderation", activity: "техническая очередь; рабочие показатели модерации здесь не читаются" }),
+  Object.freeze({ name: "Советник по развитию", key: "growth", activity: "агрегат технической очереди; продуктовые предложения здесь не проверяются" }),
+]);
+
 export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
@@ -239,9 +251,28 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Связь Supabase → GitHub недоступна или ответ отклонён; здоровье очереди не подтверждено.");
   }
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
-  lines.push("", "## Метрики работы агентов");
-  if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  lines.push("", "## Состояние девяти ролей штаба");
+  const metricsByKey = new Map(agentMetrics.map((item) => [item.agent, item]));
+  for (const role of APPROVED_STAFF_ROSTER) {
+    let state;
+    if (!role.key) {
+      state = "нет отдельной метрики очереди; " + role.activity + ".";
+    } else if (queueLink !== "connected") {
+      state = "состояние очереди неизвестно: защищённые агрегаты недоступны.";
+    } else {
+      const item = metricsByKey.get(role.key);
+      state = item
+        ? "очередь: всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + "; " + role.activity + "."
+        : "в очереди нет записей; другие источники этой роли не проверяются здесь; " + role.activity + ".";
+    }
+    lines.push("- " + role.name + " — " + state);
+  }
+  const rosterKeys = new Set(APPROVED_STAFF_ROSTER.map((role) => role.key).filter(Boolean));
+  const extraMetrics = agentMetrics.filter((item) => !rosterKeys.has(item.agent));
+  for (const item of extraMetrics) {
+    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  }
+  if (queueLink !== "connected") lines.push("Нулевые показатели не подставляются при недоступном источнике.");
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");

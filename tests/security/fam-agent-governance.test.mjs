@@ -147,6 +147,26 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(report.includes("#1 ↔ #2"));
 });
 
+test("daily Boss report lists all nine approved roles and marks missing measurements honestly", () => {
+  const connected = makeReport({ queueLink: "connected", agentMetrics: summarizeAgentQueue([
+    { agent_key: "orchestrator", status: "completed", count: 2 },
+    { agent_key: "database", status: "failed", count: 1 },
+  ]) });
+  for (const role of ["Босс", "Проверяющий (INSPECTOR)", "Юрист", "Разработчик (Qwen)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
+    assert.ok(connected.includes(role), `missing role ${role}`);
+  }
+  assert.match(connected, /Босс — очередь: всего 2, успешно 2/);
+  assert.match(connected, /Юрист — нет отдельной метрики очереди/);
+  assert.match(connected, /в очереди нет записей; другие источники этой роли не проверяются здесь/);
+  assert.match(connected, /Технический ключ очереди «database» \(не отдельная утверждённая роль\)/);
+
+  const unavailable = makeReport({ queueLink: "unavailable" });
+  assert.match(unavailable, /состояние очереди неизвестно: защищённые агрегаты недоступны/);
+  assert.match(unavailable, /Нулевые показатели не подставляются при недоступном источнике/);
+  assert.doesNotMatch(unavailable, /Босс — в очереди нет записей/);
+});
+
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
   const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
   assert.equal(warnings[0].code, "postmerge_workflow_failure");
