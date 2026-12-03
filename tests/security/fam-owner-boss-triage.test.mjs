@@ -235,6 +235,7 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
   assert.match(dispatchMigration, /t\.source='owner_request' and t\.payload->>'event_code'='owner_request'/i);
+  assert.match(dispatchMigration, /join private\.fam_owner_requests as r[\s\S]*?for update of t;/i);
   assert.match(dispatchMigration, /task_key'<>\s*'owner_code_request'[\s\S]*?t\.source='owner_request'[\s\S]*?page_area'='other'[\s\S]*?occurrences'\)::integer=0/i);
   assert.match(dispatchMigration, /case when c\.payload->>'task_key'='owner_code_request' then c\.description else null end/i);
   assert.match(dispatchMigration, /claim_fam_agent_coder_tasks\([\s\S]*?task_instruction text/i);

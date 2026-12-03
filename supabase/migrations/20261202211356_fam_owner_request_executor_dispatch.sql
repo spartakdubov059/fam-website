@@ -206,7 +206,7 @@ begin
   where t.request_id = p_request_id and t.status = 'claimed'
     and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
     and t.lease_expires_at > pg_catalog.clock_timestamp()
-  for update;
+  for update of t;
   if v_attempt_count is null then return false; end if;
 
   if p_status = 'task_queued' and v_request_scope is distinct from 'FAM_CURRENT' then
