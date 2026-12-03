@@ -79,19 +79,22 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
         const lifted=row.lifted_at===null?null:toYdbTimestamp(row.lifted_at);
         const same=rows(await tx`SELECT school_id = ${row.school_id} AND target_role = ${row.target_role}
           AND duration_hours = Unwrap(CAST(${row.duration_hours} AS Uint32)) AND reason = ${row.reason} AND status = ${row.status}
-          AND ((issued_by IS NULL AND CAST(${row.issued_by} AS Utf8?) IS NULL) OR issued_by = CAST(${row.issued_by} AS Utf8?))
+          AND ((issued_by IS NULL AND ${row.issued_by===null}) OR issued_by = CAST(${row.issued_by??''} AS Utf8?))
           AND created_at = Unwrap(CAST(${created} AS Timestamp)) AND expires_at = Unwrap(CAST(${expires} AS Timestamp))
-          AND ((lifted_by IS NULL AND CAST(${row.lifted_by} AS Utf8?) IS NULL) OR lifted_by = CAST(${row.lifted_by} AS Utf8?))
-          AND ((lifted_at IS NULL AND CAST(${lifted} AS Timestamp?) IS NULL) OR lifted_at = CAST(${lifted} AS Timestamp?))
-          AND ((lift_reason IS NULL AND CAST(${row.lift_reason} AS Utf8?) IS NULL) OR lift_reason = CAST(${row.lift_reason} AS Utf8?)) AS exact_row
+          AND ((lifted_by IS NULL AND ${row.lifted_by===null}) OR lifted_by = CAST(${row.lifted_by??''} AS Utf8?))
+          AND ((lifted_at IS NULL AND ${lifted===null}) OR lifted_at = CAST(${lifted??'1970-01-01T00:00:00.000000Z'} AS Timestamp?))
+          AND ((lift_reason IS NULL AND ${row.lift_reason===null}) OR lift_reason = CAST(${row.lift_reason??''} AS Utf8?)) AS exact_row
           FROM fam_account_suspensions WHERE target_id = ${row.target_id} AND suspension_id = ${row.suspension_id} LIMIT 2;`);
         if(existing.length){if(same.length!==1||same[0].exact_row!==true)abort('SUSPENSION_TARGET_CONFLICT');unchanged++;}
         else{
           await tx`INSERT INTO fam_account_suspensions
             (school_id,target_id,suspension_id,target_role,duration_hours,reason,status,issued_by,created_at,expires_at,lifted_by,lifted_at,lift_reason)
             VALUES (${row.school_id},${row.target_id},${row.suspension_id},${row.target_role},Unwrap(CAST(${row.duration_hours} AS Uint32)),
-              ${row.reason},${row.status},CAST(${row.issued_by} AS Utf8?),Unwrap(CAST(${created} AS Timestamp)),Unwrap(CAST(${expires} AS Timestamp)),
-              CAST(${row.lifted_by} AS Utf8?),CAST(${lifted} AS Timestamp?),CAST(${row.lift_reason} AS Utf8?));`;
+              ${row.reason},${row.status},IF(${row.issued_by===null},CAST(NULL AS Utf8?),CAST(${row.issued_by??''} AS Utf8?)),
+              Unwrap(CAST(${created} AS Timestamp)),Unwrap(CAST(${expires} AS Timestamp)),
+              IF(${row.lifted_by===null},CAST(NULL AS Utf8?),CAST(${row.lifted_by??''} AS Utf8?)),
+              IF(${lifted===null},CAST(NULL AS Timestamp?),CAST(${lifted??'1970-01-01T00:00:00.000000Z'} AS Timestamp?)),
+              IF(${row.lift_reason===null},CAST(NULL AS Utf8?),CAST(${row.lift_reason??''} AS Utf8?)));`;
           const confirmed=rows(await tx`SELECT suspension_id FROM fam_account_suspensions WHERE target_id = ${row.target_id}
             AND suspension_id = ${row.suspension_id} LIMIT 2;`);
           if(confirmed.length!==1)throw Error('suspension row postcondition failed');inserted++;
