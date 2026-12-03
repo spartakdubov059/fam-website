@@ -106,6 +106,12 @@ export function triageOwnerRequest(request) {
     return clarification(reasonCode, "high");
   }
 
+  // The FAM_CURRENT worker must never dispatch a FAM_RU request into its queue.
+  // The Russian environment needs its own inbox and executor before it can run work.
+  if (validation.request.scope !== "FAM_CURRENT") {
+    return clarification("no_allowlisted_route");
+  }
+
   const text = validation.request.request_text;
   for (const route of ROUTES) {
     if (!route.match.test(text)) continue;

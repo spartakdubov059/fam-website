@@ -61,6 +61,14 @@ test("only exact fixed safe audit requests create a Qwen task; expanded requests
   assert.equal(expanded.plan.executor_task_key, null);
 });
 
+test("FAM_RU requests never enter the FAM_CURRENT Qwen executor", () => {
+  const result = triageOwnerRequest(make("Проведи аудит доступности интерфейса", "FAM_RU"));
+  assert.equal(result.status, "needs_clarification");
+  assert.equal(result.plan.reason_code, "no_allowlisted_route");
+  assert.equal(result.plan.executor_task_key, null);
+  assert.equal(result.plan.next_step, "ask_owner_to_clarify_or_split_request");
+});
+
 test("worker persists only a fixed task key, never the owner's request text", async () => {
   const calls = [];
   const original = "Провести аудит доступности интерфейса";

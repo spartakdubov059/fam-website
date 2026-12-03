@@ -312,6 +312,49 @@ select count(*)=3 as control_journal_retained from private.fam_owner_request_con
 \else
  \quit 1
 \endif
+
+-- FAM_RU has no connected executor; it must not dispatch into FAM_CURRENT.
+reset role;
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+select request_id as fam_ru_request_id from public.submit_fam_owner_request(
+ 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','FAM_RU','Проведи аудит доступности интерфейса') \gset
+reset role;
+select set_config('request.jwt.claim.role','service_role',false);
+set role service_role;
+do $$
+declare
+  v_request record;
+  v_dispatch_denied boolean := false;
+begin
+  select request_id, lease_token into v_request
+  from public.claim_fam_owner_request_triage('fam-agent-worker-v1',3,120)
+  where scope='FAM_RU';
+  if v_request.request_id is null or v_request.lease_token is null then
+    raise exception 'FAM_RU request was not claimed for the isolation check';
+  end if;
+  begin
+    perform public.finish_fam_owner_request_triage(
+      v_request.request_id,'fam-agent-worker-v1',v_request.lease_token,'task_queued',
+      '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb
+    );
+  exception when sqlstate '22023' then
+    v_dispatch_denied := true;
+  end;
+  if not v_dispatch_denied then
+    raise exception 'FAM_RU request was allowed into the FAM_CURRENT Qwen queue';
+  end if;
+  if exists (
+    select 1 from private.fam_agent_tasks
+    where source='owner_request' and payload->>'event_code'='owner_request'
+      and payload->>'task_key'='audit_accessibility' and id in (
+        select agent_task_id from private.fam_owner_request_triage where request_id=v_request.request_id
+      )
+  ) then
+    raise exception 'FAM_RU request created a FAM_CURRENT Qwen task';
+  end if;
+end $$;
+
 update private.fam_owner_authorizations set enabled=false where user_id='11111111-1111-4111-8111-111111111111';
 set role authenticated;
 do $$ begin

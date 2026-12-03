@@ -89,6 +89,7 @@ set search_path = ''
 as $function$
 declare
   v_attempt_count integer;
+  v_request_scope text;
   v_event_type text;
   v_summary text;
   v_task_key text;
@@ -158,13 +159,17 @@ begin
     raise exception 'plan_ready cannot request clarification' using errcode = '22023';
   end if;
 
-  select t.attempt_count into v_attempt_count
+  select t.attempt_count, t.scope into v_attempt_count, v_request_scope
   from private.fam_owner_request_triage as t
   where t.request_id = p_request_id and t.status = 'claimed'
     and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
     and t.lease_expires_at > pg_catalog.clock_timestamp()
   for update;
   if v_attempt_count is null then return false; end if;
+
+  if p_status = 'task_queued' and v_request_scope is distinct from 'FAM_CURRENT' then
+    raise exception 'fixed Qwen owner audits are available only in FAM_CURRENT' using errcode = '22023';
+  end if;
 
   if p_status = 'task_queued' then
     insert into private.fam_agent_tasks(
