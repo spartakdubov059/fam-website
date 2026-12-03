@@ -230,9 +230,13 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(getter, /a\.user_id = v_owner_id and a\.enabled/i);
   assert.match(getter, /r\.owner_user_id = v_owner_id/i);
   assert.match(getter, /returns table\(request_id uuid, triage_status text, plan jsonb, task_id uuid, task_status text, task_result text, pr_number integer, updated_at timestamptz\)/i);
-  assert.match(getter, /e\.actor = 'fam-agent-qwen-coder-v1'/i);
-  assert.match(getter, /e\.metadata->>'stage' = 'pr_created'/i);
-  assert.match(getter, /e\.metadata->>'pr_number' ~ '\^\[1-9\]\[0-9\]\{0,7\}\$'/i);
+  assert.match(getter, /when a\.status = 'completed' then 'no_patch'/i);
+  assert.match(getter, /lifecycle\.stage = 'model_generated' then 'patch_proposed'/i);
+  assert.match(getter, /lifecycle\.stage = 'qa_passed' then 'qa_passed'/i);
+  assert.match(getter, /lifecycle\.stage = 'pr_created' then 'pr_created'/i);
+  assert.match(getter, /e\.actor ~ '\^fam-agent-qwen-coder-v1\(-\[0-9\]\{1,20\}-\[1-9\]\[0-9\]\{0,8\}\)\?\$'/i);
+  assert.match(getter, /left join lateral[\s\S]*?e\.metadata->>'stage' in \('model_generated','qa_passed','pr_created'\)/i);
+  assert.doesNotMatch(getter, /case a\.result_summary/i);
   assert.doesNotMatch(getter, /request_text|idempotency_key/i);
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
@@ -274,8 +278,8 @@ test("owner Qwen tasks can use lifecycle RPCs only through a linked allowlisted 
   assert.match(dispatchMigration, /to_regprocedure\(\s*'public\.advance_fam_agent_coder_task\(uuid,text,text,integer,text,text\)'/i);
   assert.match(dispatchMigration, /to_regprocedure\(\s*'public\.advance_fam_agent_coder_task\(uuid,text,text,integer\)'/i);
   assert.match(dispatchMigration, /private\.fam_owner_request_coder_task_is_safe\(p_task_id\)/i);
-  assert.match(dispatchMigration, /'Локальный анализатор исчерпал число попыток после истечения аренды\.' then 'failed'/i);
-  assert.match(dispatchMigration, /'Независимая QA не прошла; изменение не считается выполненным\.' then 'blocked'/i);
+  assert.match(dispatchMigration, /when a\.status = 'failed' then 'failed'/i);
+  assert.match(dispatchMigration, /when a\.status = 'blocked' then 'blocked'/i);
 });
 
 test("chat history and control expose bounded structured fields and never return owner text", () => {

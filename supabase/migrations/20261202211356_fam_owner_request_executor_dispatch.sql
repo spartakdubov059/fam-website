@@ -294,34 +294,30 @@ begin
   end if;
   return query
   select t.request_id,case when t.paused then 'paused' else t.status end,t.plan,t.agent_task_id,a.status,
-    case a.result_summary
-      when 'Локальная модель не предложила подтверждённое исправление.' then 'no_patch'
-      when 'Локальная модель завершила анализ; изменения ожидают независимой проверки.' then 'patch_proposed'
-      when 'Модель подготовила предложение; независимая QA ещё не подтверждена.' then 'patch_proposed'
-      when 'Независимая QA прошла; PR ещё не создан.' then 'qa_passed'
-      when 'PR создан после независимой QA; ожидает решения владельца.' then 'pr_created'
-      when 'Локальный анализатор завершился с ошибкой.' then 'failed'
-      when 'Задача остановлена защитными ограничениями.' then 'blocked'
-      when 'Независимая QA не прошла; изменение не считается выполненным.' then 'blocked'
-      when 'Локальный анализатор исчерпал число попыток после истечения аренды.' then 'failed'
-      when 'Задача закрыта: техническое задание устарело в очереди.' then 'failed'
+    case
+      when a.status = 'completed' then 'no_patch'
+      when a.status = 'failed' then 'failed'
+      when a.status = 'blocked' then 'blocked'
+      when lifecycle.stage = 'pr_created' then 'pr_created'
+      when lifecycle.stage = 'qa_passed' then 'qa_passed'
+      when lifecycle.stage = 'model_generated' then 'patch_proposed'
       else null
     end,
-    case when a.result_summary = 'PR создан после независимой QA; ожидает решения владельца.' then (
-      select (e.metadata->>'pr_number')::integer
-      from private.fam_agent_task_events as e
-      where e.task_id = a.id
-        and e.event_type = 'progress'
-        and e.actor = 'fam-agent-qwen-coder-v1'
-        and e.metadata->>'stage' = 'pr_created'
-        and e.metadata->>'pr_number' ~ '^[1-9][0-9]{0,7}$'
-      order by e.created_at desc, e.id desc
-      limit 1
-    ) else null end,
+    case when lifecycle.stage = 'pr_created' and lifecycle.pr_number ~ '^[1-9][0-9]{0,7}$'
+      then lifecycle.pr_number::integer else null end,
     t.updated_at
   from private.fam_owner_request_triage as t
   join private.fam_owner_requests as r on r.id = t.request_id
   left join private.fam_agent_tasks as a on a.id = t.agent_task_id
+  left join lateral (
+    select e.metadata->>'stage' as stage, e.metadata->>'pr_number' as pr_number
+    from private.fam_agent_task_events as e
+    where e.task_id = a.id and e.event_type = 'progress'
+      and e.actor ~ '^fam-agent-qwen-coder-v1(-[0-9]{1,20}-[1-9][0-9]{0,8})?$'
+      and e.metadata->>'stage' in ('model_generated','qa_passed','pr_created')
+    order by e.created_at desc, e.id desc
+    limit 1
+  ) as lifecycle on true
   where t.request_id = p_request_id and r.owner_user_id = v_owner_id;
 end;
 $function$;

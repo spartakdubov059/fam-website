@@ -138,6 +138,11 @@ select public.finish_fam_agent_coder_task(:'qwen_task_id'::uuid,'fam-agent-qwen-
   \quit 1
 \endif
 reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+update private.fam_agent_tasks set result_summary='synthetic summary wording changed'
+where id=:'qwen_task_id'::uuid and status='completed';
+reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select count(*)=1 as owner_received_no_patch_result
@@ -210,6 +215,14 @@ select public.advance_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-
 select public.advance_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','qa_passed',null) as owner_ui_qa_passed \gset
 select public.advance_fam_agent_coder_task(:'owner_ui_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','pr_created',4243,
   'https://github.com/spartakdubov059/fam-website/pull/4243','0123456789abcdef0123456789abcdef01234567') as owner_ui_pr_created \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+update private.fam_agent_tasks set result_summary='another synthetic summary wording change'
+where id=:'owner_ui_task_id'::uuid and status='awaiting_approval';
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
 select count(*)=1 as owner_ui_waits_for_owner
 from private.fam_agent_tasks where id=:'owner_ui_task_id'::uuid and status='awaiting_approval'
   and commit_sha='0123456789abcdef0123456789abcdef01234567' \gset
