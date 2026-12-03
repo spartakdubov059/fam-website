@@ -6,6 +6,37 @@ alter table private.fam_owner_request_triage
   add column if not exists agent_task_id uuid references private.fam_agent_tasks(id) on delete restrict;
 
 alter table private.fam_owner_request_triage
+  add column if not exists request_scope text;
+update private.fam_owner_request_triage as t
+set request_scope = r.scope
+from private.fam_owner_requests as r
+where r.id = t.request_id and t.request_scope is null;
+alter table private.fam_owner_request_triage
+  alter column request_scope set not null;
+alter table private.fam_owner_request_triage
+  drop constraint if exists fam_owner_request_triage_request_scope_check;
+alter table private.fam_owner_request_triage
+  add constraint fam_owner_request_triage_request_scope_check
+  check (request_scope in ('FAM_CURRENT','FAM_RU'));
+
+create or replace function private.initialize_fam_owner_request_triage()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  insert into private.fam_owner_request_triage(request_id, request_scope)
+  values (new.id, new.scope)
+  on conflict (request_id) do nothing;
+  insert into private.fam_owner_request_triage_events(request_id, event_type, actor, attempt_number, summary)
+  values (new.id, 'queued', 'owner', 0, 'Поручение поставлено в очередь Босса.')
+  on conflict on constraint fam_owner_triage_event_dedupe do nothing;
+  return new;
+end;
+$function$;
+
+alter table private.fam_owner_request_triage
   drop constraint if exists fam_owner_request_triage_status_check;
 alter table private.fam_owner_request_triage
   add constraint fam_owner_request_triage_status_check
@@ -159,9 +190,8 @@ begin
     raise exception 'plan_ready cannot request clarification' using errcode = '22023';
   end if;
 
-  select t.attempt_count, r.scope into v_attempt_count, v_request_scope
+  select t.attempt_count, t.request_scope into v_attempt_count, v_request_scope
   from private.fam_owner_request_triage as t
-  join private.fam_owner_requests as r on r.id = t.request_id
   where t.request_id = p_request_id and t.status = 'claimed'
     and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
     and t.lease_expires_at > pg_catalog.clock_timestamp()

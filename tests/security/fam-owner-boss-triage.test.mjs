@@ -168,6 +168,9 @@ test("owner-facing status RPC returns only the caller's structured plan and task
   assert.match(dispatchMigration, /source in \('system','scheduled_audit','user_approved_idea','manual','owner_request'\)/i);
   assert.match(dispatchMigration, /event_code','owner_request','page_area',v_page_area,'occurrences',0/i);
   assert.match(dispatchMigration, /t\.source='owner_request' and t\.payload->>'event_code'='owner_request'/i);
+  assert.match(dispatchMigration, /request_scope text/i);
+  assert.match(dispatchMigration, /v_request_scope is distinct from 'FAM_CURRENT'/i);
+  assert.match(dispatchMigration, /request_id, request_scope\)[\s\S]*?values \(new\.id, new\.scope\)/i);
 });
 
 test("chat history and control expose bounded structured fields and never return owner text", () => {
