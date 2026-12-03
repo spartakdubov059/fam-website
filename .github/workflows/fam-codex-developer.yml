@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 6879)
-Total output lines: 535
-
 name: FAM local AI developer
 
 on:
@@ -210,7 +207,156 @@ jobs:
                 if ! node scripts/fam-agent-bridge.mjs heartbeat; then
                   echo "::error::Qwen lease heartbeat failed; stopping model work."
                   kill "$SERVER_PID" 2>/dev/null || true
-                  ex…1879 tokens truncated…ago.test.mjs
+                  exit 1
+                fi
+              done
+            ) &
+            HEARTBEAT_PID=$!
+          fi
+          cleanup() {
+            if [[ -n "$HEARTBEAT_PID" ]]; then kill "$HEARTBEAT_PID" 2>/dev/null || true; fi
+            kill "$SERVER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          READY=false
+          for attempt in $(seq 1 180); do
+            if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then
+              READY=true
+              break
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "::error::Локальный сервер модели завершился до готовности."
+              tail -n 80 "$RUNNER_TEMP/fam-llama-server.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          if [[ "$READY" != "true" ]]; then
+            echo "::error::Локальная модель не запустилась за отведённое время."
+            tail -n 80 "$RUNNER_TEMP/fam-llama-server.log"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/fam-agent"
+          git rev-parse HEAD > "$RUNNER_TEMP/fam-agent-base.sha"
+          # The model controller needs repository paths and output locations only.
+          # Keep bridge credentials out of its environment even though this step
+          # also runs a separate heartbeat process that requires them.
+          env -i \
+            PATH="$PATH" \
+            GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_OUTPUT="$GITHUB_OUTPUT" \
+            FAM_MODEL_ID="Qwen3.8-27B-IQ2_XS" \
+            FAM_TASK="${FAM_TASK:-}" \
+            node scripts/run-local-coder.mjs
+          if [[ -n "$HEARTBEAT_PID" ]] && ! kill -0 "$HEARTBEAT_PID" 2>/dev/null; then
+            echo "::error::Heartbeat process stopped before model work finished."
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/fam-agent-base.sha" "$RUNNER_TEMP/fam-agent/base.sha"
+          if [[ "$(node -e "const s=require(process.argv[1]); process.stdout.write(String(s.patch_available))" "$RUNNER_TEMP/fam-agent/summary.json")" == "true" ]]; then
+            git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          fi
+
+      - name: Зафиксировать сбой генерации без публикации
+        if: always() && steps.preflight.outputs.schedule_enabled == 'true' && steps.coder-queue.outputs.claimed == 'true' && steps.agent.outcome == 'failure'
+        run: |
+          echo "## FAM Qwen3.8 — генерация не прошла" >> "$GITHUB_STEP_SUMMARY"
+          echo "Исправление не публикуется. Проверьте журнал модели; независимая проверка и PR не запускаются без валидного patch." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Вернуть результат задания в очередь
+        if: always() && steps.coder-queue.outputs.claimed == 'true'
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ steps.coder-queue.outputs.task_id }}
+          FAM_MODEL_STEP_OUTCOME: ${{ steps.agent.outcome }}
+          FAM_SUMMARY_PATH: ${{ runner.temp }}/fam-agent/summary.json
+        run: node scripts/fam-agent-bridge.mjs finish
+
+      - name: Показать структурированный результат модели
+        if: always() && steps.preflight.outputs.schedule_enabled == 'true' && steps.agent.outcome == 'success'
+        run: node scripts/render-fam-agent-report.mjs "$RUNNER_TEMP/fam-agent/summary.json" "$GITHUB_STEP_SUMMARY"
+
+      - name: Сохранить patch и отчёт модели
+        if: always() && steps.preflight.outputs.schedule_enabled == 'true' && steps.agent.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact v4
+        with:
+          name: fam-local-agent-result
+          path: ${{ runner.temp }}/fam-agent/
+          if-no-files-found: error
+          retention-days: 3
+
+  verify:
+    name: Независимая проверка без модели и секретов
+    needs: generate
+    if: needs.generate.result == 'success' && needs.generate.outputs.has_patch == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      FAM_QWEN_WORKER_ID: ${{ needs.generate.outputs.fam_worker_id }}
+    outputs:
+      requires_approval: ${{ steps.safety.outputs.requires_approval }}
+    steps:
+      - name: Получить чистую основную ветку
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Скачать предложенный patch
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # actions/download-artifact v4
+        with:
+          name: fam-local-agent-result
+          path: ${{ runner.temp }}/fam-agent
+
+      - name: Проверить базовую ревизию и разрешённые файлы
+        id: safety
+        run: |
+          set -euo pipefail
+          EXPECTED_BASE_SHA="$(cat "$RUNNER_TEMP/fam-agent/base.sha")"
+          ACTUAL_BASE_SHA="$(git rev-parse HEAD)"
+          if [[ "$EXPECTED_BASE_SHA" != "$ACTUAL_BASE_SHA" ]]; then
+            echo "::error::Основная ветка изменилась после генерации. Patch устарел; подготовка PR отменена."
+            exit 1
+          fi
+          git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          # Validator CLI already writes requires_approval and changed_paths to GITHUB_OUTPUT.
+          node scripts/validate-local-agent-patch.mjs \
+            "$RUNNER_TEMP/fam-agent/fam-agent.patch" \
+            "$RUNNER_TEMP/fam-agent/summary.json" > "$RUNNER_TEMP/fam-agent/safety.json"
+          git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          mapfile -d '' changed_files < <(git diff --name-only -z HEAD)
+          if (( ${#changed_files[@]} == 0 )); then
+            echo "::error::Patch не содержит изменений."
+            exit 1
+          fi
+          for file in "${changed_files[@]}"; do
+            case "$file" in
+              index.html|css/*|js/*|assets/*|docs/*|tests/*) ;;
+              *)
+                echo "::error::Запрещённый путь в patch: $file"
+                exit 1
+                ;;
+            esac
+          done
+          has_behavior_code=false
+          has_tests=false
+          for file in "${changed_files[@]}"; do
+            case "$file" in
+              index.html|js/*) has_behavior_code=true ;;
+              tests/*) has_tests=true ;;
+            esac
+          done
+          if [[ "$has_behavior_code" == "true" && "$has_tests" != "true" ]]; then
+            # Exception only for a single, existing timeAgo function with a
+            # committed independent benchmark; all other HTML/JS changes
+            # still require a regression test in the proposed patch.
+            if (( ${#changed_files[@]} == 1 )) && [[ "${changed_files[0]}" == "index.html" ]]; then
+              node scripts/validate-local-agent-time-ago.mjs
+              node --test tests/agent-benchmark/time-ago.test.mjs
             else
               echo "::error::Изменение HTML/JavaScript не содержит регрессионного теста."
               exit 1

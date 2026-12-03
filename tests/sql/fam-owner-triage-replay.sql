@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 5561)
-Total output lines: 507
-
 -- Runs after the inbox and Boss-triage migrations against a disposable PostgreSQL.
 insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111') on conflict do nothing;
 insert into private.fam_owner_authorizations(user_id, enabled)
@@ -216,7 +213,65 @@ select :'qwen_retry_task_id'::uuid = :'retry_qwen_task_id'::uuid as qwen_owner_t
 select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as retry_qwen_restarted \gset
 \if :retry_qwen_restarted
 \else
-  \echo 'Qwen could …561 tokens truncated…ce_role;
+  \echo 'Qwen could not resume its bounded owner-task retry'
+  \quit 1
+\endif
+select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as retry_qwen_heartbeat \gset
+\if :retry_qwen_heartbeat
+\else
+  \echo 'Qwen could not heartbeat its bounded owner-task retry'
+  \quit 1
+\endif
+update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
+where id=:'retry_qwen_task_id'::uuid;
+select count(*)=0 as no_third_qwen_attempt
+from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
+\if :no_third_qwen_attempt
+\else
+  \echo 'Qwen owner task exceeded the two-attempt limit'
+  \quit 1
+\endif
+select status='failed' and attempt_count=2 as qwen_task_stopped_after_two
+from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid \gset
+\if :qwen_task_stopped_after_two
+\else
+  \echo 'Qwen owner task did not stop after the final lease expired'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_received_retry_exhausted_result
+from public.get_fam_owner_request_triage(:'retry_qwen_owner_request'::uuid)
+where task_status='failed' and task_result='failed' \gset
+\if :owner_received_retry_exhausted_result
+\else
+  \echo 'owner cannot see why the Qwen task stopped after its final attempt'
+  \quit 1
+\endif
+
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+do $$ begin
+  begin
+    perform count(*) from private.fam_owner_requests;
+    raise exception 'authenticated role unexpectedly read private request text';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- A third synthetic task proves truthful QA and PR status visibility without approving or merging.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select request_id as qa_owner_request
+from public.submit_fam_owner_request(
+  '77777777-7777-4777-8777-777777777777', 'FAM_CURRENT', 'Провести аудит доступности интерфейса'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
 select request_id as qa_triage_request, lease_token as qa_triage_lease
 from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
 select public.finish_fam_owner_request_triage(
