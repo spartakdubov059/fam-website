@@ -43,6 +43,7 @@ jobs:
           while IFS= read -r -d '' file; do
             if ! node --check "$file" > "$RUNNER_TEMP/fam-ru-syntax.log" 2>&1; then
               printf 'Invalid syntax in tracked module: %s\n' "$file" >&2
+              cat "$RUNNER_TEMP/fam-ru-syntax.log" >&2
               exit 1
             fi
           done < <(git ls-files -z -- 'ru-migration/app/backend/*.mjs' 'ru-migration/compat/*.mjs')
@@ -154,6 +155,7 @@ jobs:
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_polls
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_account_suspensions
       - name: Verify the favorite schema migration preserves existing and legacy rows
         run: node ru-migration/compat/integration-synthetic-favorite-nullable-migration.mjs verify
       - name: Rehearse transactional favorite import on synthetic target rows
