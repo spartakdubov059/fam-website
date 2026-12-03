@@ -37,7 +37,7 @@ try{
     await tx`INSERT INTO fam_listings
       (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
       VALUES (${listingId},${receiverId},${schoolId},'Synthetic listing','Synthetic listing description','Учёба','Бесплатно',false,'','','',
-        Unwrap(CAST(0 AS Uint32)),'','none','active',CAST('2026-11-20T09:00:00Z' AS Timestamp));`;
+        Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST('2026-11-20T09:00:00Z' AS Timestamp)));`;
   });
   const importer=createMessageYdbImporter(sql);
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:2,unchanged:0,live_import_authorized:false});
