@@ -765,3 +765,20 @@ test("Lifecycle fails closed when decisive owner review evidence is malformed or
   assert.equal(ownerApproval([approval, { ...revoked, state: "PENDING", submitted_at: null }], owner, head), true);
   assert.equal(ownerApproval([approval], owner, head), true);
 });
+
+test("llama loader smoke is opt-in and does not enqueue tasks or load model weights", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  const lines = workflow.split("\n");
+  const jobsIndex = lines.indexOf("jobs:");
+  const start = lines.findIndex((line, index) => index > jobsIndex && line === "  qwen_loader_smoke:");
+  const nextJob = lines.findIndex((line, index) => index > start && /^  [a-z_]+:$/.test(line));
+  const job = lines.slice(start, nextJob < 0 ? undefined : nextJob).join("\n");
+  assert.match(workflow, /qwen_loader_smoke:\n\s+description:.*без весов модели и Supabase[\s\S]*?type: boolean[\s\S]*?default: false/);
+  assert.match(job, /if: github\.event_name == 'workflow_dispatch' && inputs\.qwen_loader_smoke == true/);
+  assert.match(job, /2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2/);
+  assert.match(job, /libllama-server-impl\.so/);
+  assert.match(job, /env -i[\s\S]*?LD_LIBRARY_PATH="\$INFERENCE_HOME"[\s\S]*?"\$INFERENCE_SERVER" --help/);
+  assert.match(job, /timeout 20s/);
+  assert.doesNotMatch(job, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_CODER_TASK_ID|\.gguf|Qwen3\.8|node scripts\/fam-agent-governance\.mjs/);
+});
+

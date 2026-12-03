@@ -78,6 +78,23 @@ test("llama.cpp server builds without unnecessary web UI assets", () => {
   assert.match(workflow, /cmake --build "\$RUNNER_TEMP\/llama\.cpp\/build" --config Release --target llama-server/);
 });
 
+test("llama.cpp cache retains the server implementation library required by the executable", () => {
+  const cacheStep = workflow.match(/- name: Восстановить сборку llama\.cpp из кэша[\s\S]*?(?=\n      - name:)/)?.[0] ?? "";
+  assert.ok(cacheStep, "llama.cpp cache step must exist");
+  assert.match(cacheStep, /path:\s*\$\{\{ runner\.temp \}\}\/llama\.cpp\/build\/bin\//);
+  assert.match(cacheStep, /2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2/);
+
+  const inferenceStep = workflow.match(/- name: Запустить локальную модель и подготовить patch[\s\S]*?(?=\n      - name:)/)?.[0] ?? "";
+  assert.match(inferenceStep, /SERVER_IMPL="\$RUNNER_TEMP\/llama\.cpp\/build\/bin\/libllama-server-impl\.so"/);
+  assert.match(inferenceStep, /-s "\$SERVER_IMPL"/);
+  assert.match(inferenceStep, /sudo install -o fam-inference -g fam-inference -m 400 "\$SERVER_IMPL" "\$INFERENCE_SERVER_IMPL"/);
+  assert.match(inferenceStep, /for executable in "\$SERVER" "\$SERVER_IMPL"/);
+  assert.match(inferenceStep, /ldd "\$executable"/);
+  assert.match(inferenceStep, /for executable in "\$INFERENCE_SERVER" "\$INFERENCE_SERVER_IMPL"/);
+  assert.match(inferenceStep, /LD_LIBRARY_PATH="\$INFERENCE_HOME" ldd "\$executable" \| awk '\/not found\//);
+  assert.match(inferenceStep, /Inference runtime is missing shared libraries/);
+});
+
 test("inference runs under an isolated uid and receives no bridge credentials", () => {
   const inferenceStep = workflow.match(/- name: Запустить локальную модель и подготовить patch[\s\S]*?(?=\n      - name:)/)?.[0] ?? "";
   assert.ok(inferenceStep, "model execution step must be present");
@@ -87,7 +104,6 @@ test("inference runs under an isolated uid and receives no bridge credentials", 
   assert.doesNotMatch(inferenceStep, /INFERENCE_HOME="\$RUNNER_TEMP\//);
   assert.match(inferenceStep, /sudo install -d -o fam-inference -g fam-inference -m 700 "\$INFERENCE_HOME"/);
   assert.match(inferenceStep, /sudo install -o fam-inference -g fam-inference -m 500 "\$SERVER" "\$INFERENCE_SERVER"/);
-  assert.match(inferenceStep, /ldd "\$SERVER" \| awk/);
   assert.match(inferenceStep, /sudo install -o fam-inference -g fam-inference -m 400 "\$library" "\$INFERENCE_HOME\/\$\(basename "\$library"\)"/);
   assert.match(inferenceStep, /LD_LIBRARY_PATH="\$INFERENCE_HOME"/);
   assert.match(inferenceStep, /sudo chmod 644 "\$MODEL"/);
@@ -169,6 +185,10 @@ test("workflow does not run database migrations or modify production Supabase", 
 test("Qwen benchmark mode remains opt-in and cannot bypass production approvals", () => {
   assert.match(runner, /FAM_NARROW_TIMEAGO_BENCHMARK === "1"/);
   assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : patchSchema/);
+  assert.match(runner, /const sourceByPath = \{ "index\.html": readFileSync\("index\.html", "utf8"\) \}/);
+  assert.match(runner, /const evidence = verifyModelEvidence\(response\.evidence, sourceByPath\)/);
+  assert.match(runner, /required: \["unified_diff", "root_cause", "evidence"\]/);
+  assert.match(runner, /Model proposed a patch without verifiable source evidence; patch withheld/);
   assert.match(runner, /requires_approval: true/);
   assert.match(workflow, /timeout-minutes: 180/);
   assert.match(workflow, /gh pr create --draft/);
@@ -189,6 +209,7 @@ test("PR126 general planner runtime test cannot write or alter production", () =
   assert.match(integrationTrialWorkflow, /permissions:\n\s+contents: read/);
   assert.match(integrationTrialWorkflow, /FAM_NARROW_TIMEAGO_BENCHMARK: "0"/);
   assert.match(integrationTrialWorkflow, /uses: actions\/cache\/restore@[0-9a-f]{40} # actions\/cache restore v4/);
+  assert.match(integrationTrialWorkflow, /node --test tests\/security\/local-model-evidence\.test\.mjs/);
   assert.doesNotMatch(integrationTrialWorkflow, /uses: actions\/cache@[0-9a-f]{40}/);
   assert.match(integrationTrialWorkflow, /key: fam-qwen38-27b-iq2xs-v1/);
   assert.match(integrationTrialWorkflow, /if \[\[ "\$CACHED_SHA" == "\$MODEL_SHA256" \]\]/);
@@ -269,13 +290,13 @@ test("GitHub approval output uses one validated writer and protects PR creation"
 });
 
 test("Qwen cache includes runtime libraries and rejects incomplete cache hits", () => {
-  assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/llama\.cpp\/build\/bin\n\s+key: [^\n]+-v2-runtime/);
+  assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/llama\.cpp\/build\/bin\/\n\s+key: [^\n]+-v2\n/);
   assert.match(workflow, /id: llama-runtime-cache/);
-  assert.match(workflow, /dependencies="\$\(ldd "\$SERVER" 2>&1\)" && ! grep -q 'not found'/);
+  assert.match(workflow, /dependencies="\$\(ldd "\$SERVER" "\$SERVER_IMPL" 2>&1\)" && ! grep -q 'not found'/);
   assert.match(workflow, /steps\.llama-runtime-cache\.outputs\.usable != 'true'/);
   assert.match(workflow, /rm -rf -- "\$RUNNER_TEMP\/llama\.cpp"\n\s+git clone/);
   const isolatedSmoke = workflow.indexOf('"$INFERENCE_SERVER" --version');
-  assert.ok(isolatedSmoke > workflow.indexOf('done < <(ldd "$SERVER" | awk'));
+  assert.ok(isolatedSmoke > workflow.indexOf('done < <(ldd "$executable" | awk'));
   assert.ok(isolatedSmoke < workflow.indexOf('"$INFERENCE_SERVER" -m "$INFERENCE_MODEL"'));
 });
 
