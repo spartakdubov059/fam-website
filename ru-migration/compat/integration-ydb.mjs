@@ -32,6 +32,19 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  const issueAccountSuspension = repo.issueAccountSuspension.bind(repo);
+  repo.issueAccountSuspension = async input => {
+    try { return await issueAccountSuspension(input); }
+    catch (error) {
+      const chain = [];
+      for (let current = error, depth = 0; current && depth < 4; current = current.cause, depth += 1) {
+        chain.push(`${current?.name || 'Error'}: ${String(current?.message || 'unknown')}`);
+        if (Array.isArray(current?.issues)) chain.push(JSON.stringify(current.issues));
+      }
+      console.error('YDB_SYNTHETIC_SUSPENSION_ISSUE_ERROR:', chain.join(' <- ').slice(0, 2400));
+      throw error;
+    }
+  };
   const schemaHealth = await createYdbSchemaHealthCheck(sql, { identifier, fragment, join })();
   assert.deepEqual(schemaHealth, { ok: true, tables_checked: 40, content_read: false, write_permissions_checked: false });
   const stepClock = Math.floor(Date.now() / 1000) - 10;
