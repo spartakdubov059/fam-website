@@ -17,10 +17,14 @@ test("exact ledger and pinned candidates produce a plan, not a release or replay
   assert.equal(result.releaseAuthorized,false);
 });
 test("review instructions resolve the live PR head and checks instead of pinning a stale review SHA",()=>{
-  assert.match(reviewPacket,/gh pr view 223 --repo spartakdubov059\\/fam-website --json headRefOid,baseRefOid,url/);
-  assert.match(reviewPacket,/gh pr checks 223 --repo spartakdubov059\\/fam-website/);
-  assert.match(reviewPacket,/git fetch origin refs\\/pull\\/223\\/head[\\s\\S]*git checkout --detach FETCH_HEAD[\\s\\S]*git rev-parse HEAD/);
-  assert.doesNotMatch(reviewPacket,/6ab01ae8efc0a8ef702f1924b91535fdf7edb6b9|46612267140/);
+  assert.ok(reviewPacket.includes("gh pr view 223 --repo spartakdubov059/fam-website --json headRefOid,baseRefOid,url"));
+  assert.ok(reviewPacket.includes("gh pr checks 223 --repo spartakdubov059/fam-website"));
+  const fetchIndex=reviewPacket.indexOf("git fetch origin refs/pull/223/head");
+  const checkoutIndex=reviewPacket.indexOf("git checkout --detach FETCH_HEAD");
+  const shaIndex=reviewPacket.indexOf("git rev-parse HEAD");
+  assert.ok(fetchIndex >= 0 && fetchIndex < checkoutIndex && checkoutIndex < shaIndex);
+  assert.ok(!reviewPacket.includes("6ab01ae8efc0a8ef702f1924b91535fdf7edb6b9"));
+  assert.ok(!reviewPacket.includes("46612267140"));
 });
 test("ledger drift or duplicate versions fail closed",()=>{
   assert.throws(()=>validateForwardMigrationPlan(plan,ledger,ledger.applied.slice(1),files()),/ledger drift/);
