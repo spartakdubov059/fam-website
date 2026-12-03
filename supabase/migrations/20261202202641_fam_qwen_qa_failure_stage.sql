@@ -106,6 +106,9 @@ begin
       (p_pr_number is null or p_pr_number < 1 or p_pr_number > 99999999) then
     raise exception 'invalid pull request number';
   end if;
+  if p_stage = 'pr_created' and (p_pr_url is null or p_commit_sha is null) then
+    raise exception 'PR URL and commit SHA are required for pr_created';
+  end if;
   if (p_pr_url is null) <> (p_commit_sha is null) then
     raise exception 'pull request URL and commit SHA must be supplied together';
   end if;

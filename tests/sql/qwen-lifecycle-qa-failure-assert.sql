@@ -4,7 +4,8 @@ insert into private.fam_agent_tasks (
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
   ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
 
 do $permissions$
 begin
@@ -25,6 +26,7 @@ declare
   before_qa uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   after_qa uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   with_pr uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  without_pr_evidence uuid := 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 begin
   if not public.start_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 1800)
      or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 'model_generated', null)
@@ -97,6 +99,42 @@ begin
   exception when others then
     if sqlerrm = 'Invalid PR evidence was accepted' then raise; end if;
   end;
+
+  if not public.start_fam_agent_coder_task(without_pr_evidence, 'fam-agent-qwen-coder-v1-1001-1', 1800)
+     or not public.advance_fam_agent_coder_task(without_pr_evidence, 'fam-agent-qwen-coder-v1-1001-1', 'model_generated', null)
+     or not public.advance_fam_agent_coder_task(without_pr_evidence, 'fam-agent-qwen-coder-v1-1001-1', 'qa_passed', null) then
+    raise exception 'Task without PR evidence did not reach independent QA';
+  end if;
+
+  begin
+    perform public.advance_fam_agent_coder_task(
+      without_pr_evidence, 'fam-agent-qwen-coder-v1-1001-1', 'pr_created', 43, null, null
+    );
+    raise exception 'PR stage without URL and commit SHA was accepted';
+  exception when others then
+    if sqlerrm = 'PR stage without URL and commit SHA was accepted' then raise; end if;
+  end;
+
+  if not exists (
+    select 1 from private.fam_agent_tasks
+    where id = without_pr_evidence
+      and status = 'in_progress'
+      and result_summary = 'Независимая QA прошла; PR ещё не создан.'
+      and pr_url is null and commit_sha is null
+      and claimed_by = 'fam-agent-qwen-coder-v1-1001-1'
+      and lease_expires_at > now()
+  ) or exists (
+    select 1 from private.fam_agent_task_events
+    where task_id = without_pr_evidence and metadata->>'stage' = 'pr_created'
+  ) then
+    raise exception 'Rejected PR evidence changed task state or audit history';
+  end if;
+
+  if not public.advance_fam_agent_coder_task(
+    without_pr_evidence, 'fam-agent-qwen-coder-v1-1001-1', 'qa_failed', null
+  ) then
+    raise exception 'Task was not safely closed after rejected PR evidence';
+  end if;
 end;
 $check$;
 reset role;
