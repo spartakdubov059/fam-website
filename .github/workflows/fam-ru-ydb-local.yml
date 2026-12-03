@@ -144,16 +144,10 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-favorite-nullable-migration.mjs prepare
       - name: Apply source favorite identity and timestamp migrations
         run: |
-          schema="$(cat ru-migration/app/backend/schema/41_favorite_legacy_source_id.yql)"
-          schema+=$'\n'
-          schema+="$(cat ru-migration/app/backend/schema/42_favorite_nullable_source_timestamp.yql)"
-          schema+=$'\n'
-          schema+="$(cat ru-migration/app/backend/schema/43_announcement_nullable_author.yql)"
-          schema+=$'\n'
-          schema+="$(cat ru-migration/app/backend/schema/44_poll_nullable_author.yql)"
-          schema+=$'\n'
-          schema+="$(cat ru-migration/app/backend/schema/45_announcement_created_at.yql)"
-          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$schema"
+          for migration in 41_favorite_legacy_source_id.yql 42_favorite_nullable_source_timestamp.yql 43_announcement_nullable_author.yql 44_poll_nullable_author.yql 45_announcement_created_at.yql; do
+            echo "Applying schema/$migration"
+            docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "ru-migration/app/backend/schema/$migration")"
+          done
       - name: Verify the favorite schema migration preserves existing and legacy rows
         run: node ru-migration/compat/integration-synthetic-favorite-nullable-migration.mjs verify
       - name: Rehearse transactional favorite import on synthetic target rows
