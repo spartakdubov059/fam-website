@@ -15,7 +15,7 @@ begin
        new.status in ('awaiting_approval','blocked','completed','cancelled')
        or (new.status = 'failed' and new.attempt_count >= new.max_attempts)
      ) then
-    new.description := null;
+    new.description := 'Поручение завершено; текст удалён.';
   end if;
   return new;
 end;
