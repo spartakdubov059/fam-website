@@ -156,6 +156,8 @@ test("owner page explains the pending boundary and never writes an automatic-com
   assert.match(page, /get_fam_owner_request_triage/);
   assert.match(page, /task_queued/);
   assert.match(page, /row\.task_status/);
+  assert.match(page, /qa_passed: "Независимая QA прошла; PR ещё не создан и решение о внедрении не принималось\."/);
+  assert.match(page, /pr_created: "PR создан после независимой QA и ожидает решения владельца; слияние не выполнено\."/);
   assert.match(page, /Исходный текст поручения не передаётся модели/);
   assert.match(page, /prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра"/);
   assert.match(page, /Риск: " \+ risk/);

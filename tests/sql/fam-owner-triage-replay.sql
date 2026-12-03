@@ -261,6 +261,54 @@ do $$ begin
   end;
 end $$;
 
+-- A third synthetic task proves truthful QA and PR status visibility without approving or merging.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select request_id as qa_owner_request
+from public.submit_fam_owner_request(
+  '77777777-7777-4777-8777-777777777777', 'FAM_CURRENT', 'Провести аудит доступности интерфейса'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select request_id as qa_triage_request, lease_token as qa_triage_lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
+select public.finish_fam_owner_request_triage(
+  :'qa_triage_request'::uuid, 'fam-agent-worker-v1', :'qa_triage_lease'::uuid, 'task_queued',
+  '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb
+) as qa_task_queued \gset
+select id as qa_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1',1,7200) \gset
+select public.start_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1',1800) as qa_task_started \gset
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1','model_generated',null) as qa_patch_proposed \gset
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1','qa_passed',null) as qa_stage_passed \gset
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_sees_qa_passed
+from public.get_fam_owner_request_triage(:'qa_owner_request'::uuid)
+where task_status='in_progress' and task_result='qa_passed' \gset
+\if :owner_sees_qa_passed
+\else
+  \echo 'owner cannot read the independent QA result'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1','pr_created',4242) as owner_pr_created \gset
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as owner_sees_pr_waiting_for_decision
+from public.get_fam_owner_request_triage(:'qa_owner_request'::uuid)
+where task_status='in_progress' and task_result='pr_created' \gset
+\if :owner_sees_pr_waiting_for_decision
+\else
+  \echo 'owner cannot read the PR awaiting their decision'
+  \quit 1
+\endif
+
 -- A second request is reclaimed once after expiry and then stops after attempt two.
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
@@ -456,3 +504,4 @@ do $$ begin
 end $$;
 reset role;
 \echo 'Chat history, owner isolation, pause/resume, priority, version and durable idempotency checks passed.'
+\echo FAM_OWNER_TRIAGE_REPLAY_PASSED

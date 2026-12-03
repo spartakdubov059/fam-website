@@ -50,6 +50,16 @@ test("rejects wrong receipt or unrecognized task states and projects only fixed 
   assert.equal((await bad("get_task",{request_id:id})).ok,false);
 });
 
+test("owner status projection accepts only truthful QA and PR lifecycle codes",async()=>{
+  const call=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"qa_passed",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  const qa=await call("get_task",{request_id:id});
+  assert.equal(qa.task_result,"qa_passed");
+  const pr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  assert.equal((await pr("get_task",{request_id:id})).task_result,"pr_created");
+  const untrusted=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"owner_approved",plan:{}}]});
+  assert.equal((await untrusted("get_task",{request_id:id})).task_result,null);
+});
+
 test("history is bounded, projects only safe fields, and reports control versions",async()=>{
  const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
    assert.equal(name,"list_fam_owner_chat_requests");assert.deepEqual(p,{p_limit:10});

@@ -88,6 +88,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
       - name: Применить миграции и испытать очередь на синтетических данных
         run: |
+          set -o pipefail
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-fixture.sql
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261109132440_create_private_fam_agent_task_queue.sql \
@@ -99,7 +100,8 @@ jobs:
             -f tests/sql/fam-owner-worker-schedule-existing.sql \
             -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
             -f tests/sql/fam-owner-worker-schedule-replay.sql \
-            -f tests/sql/fam-owner-triage-replay.sql
+            -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-triage-replay.log
+          grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED' /tmp/fam-owner-triage-replay.log
 
   governance:
     name: Арбитр, инспектор и рекрутер

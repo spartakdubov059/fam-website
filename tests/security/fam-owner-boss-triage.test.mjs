@@ -7,6 +7,8 @@ const make = (request_text, scope = "FAM_CURRENT") => ({ request_text, scope });
 const migration = await readFile(new URL("../../supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql", import.meta.url), "utf8");
 const dispatchMigration = await readFile(new URL("../../supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
+const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
 const triageModule = await readFile(new URL("../../supabase/functions/fam-agent-worker/owner-triage.mjs", import.meta.url), "utf8");
 
  test("Boss routes a product preview to the development advisor with bounded support roles", () => {
@@ -218,4 +220,9 @@ test("chat history and control expose bounded structured fields and never return
   assert.match(control,/for update of t/);
   assert.match(control,/v_row\.status<>'queued'/);
   assert.match(control,/v_row\.control_version<>p_expected_version/);
+});
+
+test("PostgreSQL replay requires its final success marker so ignored psql quit arguments cannot hide failures", () => {
+  assert.match(replay, /\\echo FAM_OWNER_TRIAGE_REPLAY_PASSED\s*$/);
+  assert.match(workflow, /set -o pipefail[\s\S]*?fam-owner-triage-replay\.sql \| tee \/tmp\/fam-owner-triage-replay\.log[\s\S]*?grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED'/);
 });
