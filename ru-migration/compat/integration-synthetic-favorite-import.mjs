@@ -23,7 +23,7 @@ try{
       await tx`INSERT INTO fam_listings
         (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
         VALUES (${listings[i]},${users[i]},${school},'Synthetic favorite listing','Synthetic favorite description','Учёба','Бесплатно',false,'','','',
-          Unwrap(CAST(0 AS Uint32)),'','none','active',CAST('2026-11-30T12:00:00Z' AS Timestamp));`;
+          Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST('2026-11-30T12:00:00Z' AS Timestamp)));`;
     }
   });
   const sourceRows=users.map((user_id,index)=>({id:sourceIds[index],user_id,listing_id:listings[index],created_at:createdAt[index]}));
