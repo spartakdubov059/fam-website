@@ -273,7 +273,7 @@ create temp table owner_text_retry_claim as
 select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1003-2',1,7200);
 select coalesce((select status||'/'||attempt_count::text||'/'||max_attempts::text||'/'||result_summary
   from private.fam_agent_tasks where id=:'text_retry_task_id'::uuid),'missing') as owner_retry_debug \gset
-\\echo owner-retry-state=:owner_retry_debug
+\echo owner-retry-state=:owner_retry_debug
 select count(*)=1 as text_reaches_retry
 from owner_text_retry_claim
 where task_key='owner_code_request' and task_instruction='Добавь кнопку обратной связи на страницу проекта' \gset
