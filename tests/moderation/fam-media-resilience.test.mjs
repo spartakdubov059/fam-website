@@ -21,6 +21,7 @@ const contentSafety = readFileSync(resolve(root, "supabase/functions/moderate/co
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const identityMigration = readFileSync(resolve(root, "supabase/migrations/20261116120000_fam_person_types_and_school_applicant_privacy.sql"), "utf8");
 const councilApplicantScopeMigration = readFileSync(resolve(root, "supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql"), "utf8");
+const councilApplicantPageMigration = readFileSync(resolve(root, "supabase/migrations/20261203162000_add_council_applicant_keyset_pagination.sql"), "utf8");
 
 test("avatar uploads are enqueued privately instead of being deleted on quota/provider errors", () => {
   const start = submit.indexOf('if (kind === "avatar") {');
@@ -148,6 +149,12 @@ test("council members can see only their own event applicants while school admin
   assert.match(councilApplicantScopeMigration, /p\.school_id = v_viewer\.school_id/i);
   assert.match(councilApplicantScopeMigration, /revoke all on function public\.list_school_event_applicants\(\) from public, anon, authenticated/i);
   assert.match(councilApplicantScopeMigration, /grant execute on function public\.list_school_event_applicants\(\) to authenticated/i);
+  assert.match(councilApplicantPageMigration, /p_limit not between 1 and 50/i);
+  assert.match(councilApplicantPageMigration, /\(r\.created_at, r\.id\) < \(p_after_created_at, p_after_registration_id\)/i);
+  assert.match(councilApplicantPageMigration, /order by r\.created_at desc, r\.id desc/i);
+  assert.match(councilApplicantPageMigration, /revoke all on function public\.list_school_event_applicants_page\(timestamptz,uuid,integer\) from public, anon, authenticated/i);
+  assert.match(html, /list_school_event_applicants_page/);
+  assert.match(html, /Показать ещё заявки/);
 });
 
 test("student identity is visible to school admins only through same-school admin queries", () => {

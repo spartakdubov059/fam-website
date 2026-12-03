@@ -7,6 +7,8 @@ on:
       - 'supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql'
       - 'supabase/migrations/20261203162000_add_council_applicant_keyset_pagination.sql'
       - 'tests/sql/fam-council-applicant-scope-*.sql'
+      - 'tests/moderation/fam-media-resilience.test.mjs'
+      - 'index.html'
       - '.github/workflows/fam-council-applicant-scope.yml'
   workflow_dispatch:
 
