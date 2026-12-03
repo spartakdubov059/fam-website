@@ -135,6 +135,7 @@ test("person categories never grant roles and school personal data stays behind 
   assert.match(applicants, /v_viewer\.role not in \('school_admin', 'council_member'\)/);
   assert.match(applicants, /e\.school_id = v_viewer\.school_id/);
   assert.match(applicants, /p\.school_id = v_viewer\.school_id/);
+  assert.match(councilApplicantScopeMigration, /case when v_viewer\.role = 'school_admin' then p\.staff_position else null end/i);
   assert.doesNotMatch(applicants, /email/i);
   const staffReview = identityMigration.slice(identityMigration.indexOf("create or replace function public.list_pending_school_staff_verifications"));
   assert.match(staffReview, /v_admin\.role <> 'school_admin'/);
