@@ -34,7 +34,7 @@ create table public.event_registrations(
   created_at timestamptz not null default now()
 );
 
-insert into public.profiles(id,role,school_id,first_name,last_name,class_name,person_type)
+insert into public.profiles(id,role,school_id,first_name,last_name,class_name,person_type,staff_position)
 values
  ('10000000-0000-4000-8000-000000000001','council_member','20000000-0000-4000-8000-000000000001','Совет','Ученик','8А','student'),
  ('10000000-0000-4000-8000-000000000002','school_admin','20000000-0000-4000-8000-000000000001','Админ','Школы',null,'school_staff'),
