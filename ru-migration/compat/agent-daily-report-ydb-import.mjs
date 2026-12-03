@@ -63,7 +63,7 @@ export function createAgentDailyReportYdbImporter(sql){
             unchanged++;continue;
           }
           await tx`INSERT INTO fam_agent_daily_reports (report_date,generated_at,summary,metrics_json)
-            VALUES (${report.report_date},CAST(${report.generated_at} AS Timestamp),${report.summary},${report.metrics_json});`;
+            VALUES (${report.report_date},Unwrap(CAST(${report.generated_at} AS Timestamp)),${report.summary},${report.metrics_json});`;
           const stored=rows(await tx`SELECT generated_at = CAST(${report.generated_at} AS Timestamp) AS exact_timestamp,
               summary = ${report.summary} AS exact_summary, metrics_json = ${report.metrics_json} AS exact_metrics
             FROM fam_agent_daily_reports WHERE report_date = ${report.report_date} LIMIT 2;`);
