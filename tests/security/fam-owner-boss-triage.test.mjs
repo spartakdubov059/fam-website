@@ -110,7 +110,7 @@ test("only exact pre-reviewed public-interface templates can reach Qwen", () => 
   for (const request_text of adversarial) {
     assert.notEqual(triageOwnerRequest(make(request_text)).plan.executor_task_key, "owner_code_request", request_text);
   }
-  assert.match(dispatchMigration, /pg_catalog\\.lower\\(v_request_text\\) not in/);
+  assert.ok(dispatchMigration.includes("pg_catalog.lower(v_request_text) not in ("), "SQL repeats the exact Qwen text allowlist");
 });
 
 test("FAM_RU requests never enter the FAM_CURRENT Qwen executor", () => {
