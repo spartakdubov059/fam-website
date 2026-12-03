@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql'
+      - 'supabase/migrations/20261203162000_add_council_applicant_keyset_pagination.sql'
       - 'tests/sql/fam-council-applicant-scope-*.sql'
       - '.github/workflows/fam-council-applicant-scope.yml'
   workflow_dispatch:
@@ -39,4 +40,5 @@ jobs:
           PGPASSWORD: local-test-only
         run: |
           psql -h 127.0.0.1 -U postgres -d fam_scope_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql
+          psql -h 127.0.0.1 -U postgres -d fam_scope_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203162000_add_council_applicant_keyset_pagination.sql
           psql -h 127.0.0.1 -U postgres -d fam_scope_test -v ON_ERROR_STOP=1 -f tests/sql/fam-council-applicant-scope-replay.sql
