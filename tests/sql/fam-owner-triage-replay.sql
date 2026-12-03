@@ -674,6 +674,14 @@ from public.list_fam_owner_chat_requests(20) where request_id=:'other_owner_requ
  \echo 'owner cannot see their own chat request'
  \quit 1
 \endif
+select count(*)=1 as other_owner_paused
+from public.control_fam_owner_chat_request(:'other_owner_request_id'::uuid,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',0,'pause')
+where triage_status='paused' and control_version=1 \gset
+\if :other_owner_paused
+\else
+ \echo 'owner cannot safely pause their own synthetic request'
+ \quit 1
+\endif
 select count(*)=0 as other_owner_control from public.control_fam_owner_chat_request(:'chat_request_id'::uuid,'88888888-8888-4888-8888-888888888888',2,'resume') \gset
 \if :other_owner_control
 \else
