@@ -160,6 +160,11 @@ test("natural paraphrases map to a fixed audit key without expanding the task sc
   }
 });
 
+test("SQL replay rejects modified owner task text even with a forged worker plan", () => {
+  assert.match(replay, /owner_code_allowlist_rejects_modified_request/);
+  assert.match(replay, /fam_owner_request_code_request_rejects_non_template/);
+});
+
 test("worker persists only a fixed task key, never the owner's request text", async () => {
   const calls = [];
   const original = "Провести аудит доступности интерфейса";
