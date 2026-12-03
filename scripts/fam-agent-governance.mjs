@@ -233,7 +233,10 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
     "",
-    "Отчёт на " + new Date(now).toISOString().slice(0, 16).replace("T", " ") + " UTC.",
+    "Отчёт на " + new Intl.DateTimeFormat("ru-RU", {
+      timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).format(new Date(now)) + " МСК.",
     "Проверено открытых PR: " + count + (limited ? " (достигнут лимит выборки; отчёт неполный)" : "") + ".",
     "",
     "## ARBITER — конфликты изменений",
