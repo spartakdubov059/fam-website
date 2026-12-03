@@ -189,7 +189,7 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds}={}){
             unchangedVotes++;continue;
           }
           await tx`INSERT INTO fam_school_poll_votes (poll_id,voter_id,school_id,choice_index,created_at)
-            VALUES (${row.poll_id},${row.voter_id},${row.school_id},${row.choice_index},CAST(${created} AS Timestamp));`;
+            VALUES (${row.poll_id},${row.voter_id},${row.school_id},Unwrap(CAST(${row.choice_index} AS Uint32)),Unwrap(CAST(${created} AS Timestamp)));`;
           const confirmed=rows(await tx`SELECT school_id = ${row.school_id} AS school,
             choice_index = ${row.choice_index} AS choice,created_at = CAST(${created} AS Timestamp) AS created
             FROM fam_school_poll_votes WHERE poll_id = ${row.poll_id} AND voter_id = ${row.voter_id} LIMIT 2;`);

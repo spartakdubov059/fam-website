@@ -53,7 +53,7 @@ try {
     }
     for (const row of mapped.votes) {
       await tx`INSERT INTO fam_school_poll_votes (poll_id,voter_id,school_id,choice_index,created_at)
-        VALUES (${row.poll_id},${row.voter_id},${row.school_id},CAST(${row.choice_index} AS Uint32),CAST(${row.created_at} AS Timestamp));`;
+        VALUES (${row.poll_id},${row.voter_id},${row.school_id},Unwrap(CAST(${row.choice_index} AS Uint32)),Unwrap(CAST(${row.created_at} AS Timestamp)));`;
     }
   });
   const announcement = (await sql`SELECT author_id IS NULL AS author_is_null,
