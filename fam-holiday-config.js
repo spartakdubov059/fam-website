@@ -1,4 +1,4 @@
-/* Seasonal preview defaults to off. Hosted and local previews use synthetic data only. */
+/* The production winter season starts in the fairy-tale theme; all preview hosts remain sandboxed. */
 (function () {
   var host = window.location.hostname;
   var isDeployPreview = /^deploy-preview-\d+--famru\.netlify\.app$/i.test(host);
@@ -37,8 +37,8 @@
     });
   }
   window.FAMHolidayConfig = window.FAMHolidayConfig || Object.freeze({
-    enabled: false,
-    defaultConcept: null,
+    enabled: true,
+    defaultConcept: "fairytale",
     emergencyOff: false
   });
 

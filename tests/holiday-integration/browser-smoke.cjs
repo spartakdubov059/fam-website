@@ -123,6 +123,44 @@ async function scriptDuration(client) {
   assert.equal(await baseline.locator(".fam-holiday-countdown").count(), 1);
   assert.equal(await baseline.locator(".fam-holiday-tools").count(), 1, "concept picker exists but stays collapsed until requested");
   assert.equal(await baseline.locator(".fam-holiday-tools").isVisible(), false);
+
+  // Exercise the real production configuration without sending requests to the
+  // live project: every Supabase request is intercepted and answered locally.
+  const productionMode = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const productionApiRequests = [];
+  productionMode.on("pageerror", (error) => consoleErrors.push(error.message));
+  productionMode.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  await productionMode.route("https://tfacqpljrvfpcrhdovbu.supabase.co/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    productionApiRequests.push({ method: request.method(), pathname: url.pathname });
+    const headers = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "apikey, authorization, x-client-info, content-type, accept, accept-profile, content-profile, prefer, range, x-upsert",
+      "access-control-allow-methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS",
+      "content-type": "application/json",
+      "cache-control": "no-store"
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (url.pathname.startsWith("/auth/v1/")) return route.fulfill({ status: 401, headers, body: JSON.stringify({ code: "synthetic_guest", message: "Synthetic guest session" }) });
+    if (url.pathname.startsWith("/storage/v1/")) return route.fulfill({ status: 404, headers, body: JSON.stringify({ message: "No synthetic media uploaded" }) });
+    return route.fulfill({ status: 200, headers, body: "[]" });
+  });
+  await productionMode.goto(baseUrl, { waitUntil: "networkidle" });
+  await productionMode.waitForSelector(".fam-holiday-scene");
+  assert.equal(await productionMode.evaluate(() => window.FAMPreviewSandbox), false, "production mode must run outside the preview sandbox");
+  assert.equal(await productionMode.evaluate(() => window.FAMHoliday.getMode()), "fairytale", "the enabled production season must start in its configured default theme");
+  assert.equal(await productionMode.locator(".fam-holiday-mode-toggle").isVisible(), true, "production theme switcher must be available");
+  assert.equal(await productionMode.locator("#bannerCarousel > .fam-holiday-mode-banner").count(), 0, "the comparison card remains preview-only");
+  await productionMode.locator(".fam-holiday-mode-toggle").click();
+  assert.equal(await productionMode.locator(".fam-holiday-tools").isVisible(), true);
+  assert.equal(await productionMode.locator(".fam-holiday-tools [data-fam-holiday-mode]").count(), 3, "production offers the three winter modes");
+  assert.equal(await productionMode.locator('.fam-holiday-tools [data-fam-holiday-mode="off"], .fam-holiday-tools [data-fam-holiday-motion-toggle]').count(), 0, "production offers no normal-view or pause action");
+  await productionMode.locator('.fam-holiday-tools [data-fam-holiday-mode="soviet"]').click();
+  assert.equal(await productionMode.evaluate(() => window.FAMHoliday.getMode()), "soviet", "production mode switch did not change the winter theme");
+  assert.ok(productionApiRequests.length > 0, "production shell should be exercised with the intercepted synthetic backend");
+  await productionMode.close();
+
   const coreBefore = await baseline.evaluate(() => ({
     tabs: document.querySelectorAll("#tabbar [data-tab]").length,
     modals: document.querySelectorAll(".modal[role=dialog]").length,

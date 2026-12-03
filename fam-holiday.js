@@ -457,7 +457,7 @@
       tools = document.createElement("section");
       tools.className = "fam-holiday-tools";
       tools.hidden = true;
-      tools.setAttribute("aria-label", "Предпросмотр новогоднего оформления");
+      tools.setAttribute("aria-label", "Выбор новогоднего оформления");
       tools.innerHTML = '<span class="fam-holiday-tools-label">Выберите зимнее оформление</span>' +
         Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("");
       tools.addEventListener("click", (event) => {
@@ -472,10 +472,10 @@
         modeToggle = document.createElement("button");
         modeToggle.type = "button";
         modeToggle.className = "fam-holiday-mode-toggle";
-        modeToggle.setAttribute("aria-label", "Выбрать зимний режим предпросмотра");
+        modeToggle.setAttribute("aria-label", "Выбрать зимний режим");
         modeToggle.setAttribute("aria-expanded", "false");
         modeToggle.innerHTML = svgIcon("crystal");
-        modeToggle.hidden = !designPreview;
+        modeToggle.hidden = !(designPreview || config.enabled);
         modeToggle.addEventListener("click", () => {
           tools.hidden = !tools.hidden;
           modeToggle.setAttribute("aria-expanded", String(!tools.hidden));
@@ -512,7 +512,7 @@
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
-      if (designPreview) document.body.append(tools);
+      if (designPreview || config.enabled) document.body.append(tools);
       if (designPreview) scene.querySelector(".fam-holiday-kicker").textContent = "ВОЛНА · новогодняя история";
       scene.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" || reduceMotion.matches) return;
