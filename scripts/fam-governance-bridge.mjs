@@ -362,3 +362,74 @@ export async function appendLegalEvidenceObservation({ url, token, observation, 
   if (!response?.ok) throw new Error("FAM legal evidence append request failed");
   return validateLegalEvidenceAppendResponse(await response.json(), observation.status);
 }
+
+const REGULATION_DRAFT_URL = "https://regulation.gov.ru/api/npalist/?limit=100&sort=desc&fields=id,projectId,date,publishDate,status,stage,kind,department";
+const REGULATION_DRAFT_ID = "regulation_draft_catalog";
+
+export function validateLegalDraftBaselineResponse(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || body.ok !== true ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.diagnostic_id || "") ||
+      (body.baseline != null && (!body.baseline || Object.keys(body.baseline).length !== 3 ||
+        typeof body.baseline.document_id !== "string" || !/^snapshot-[0-9a-f]{64}$/.test(body.baseline.document_id) ||
+        typeof body.baseline.document_sha256 !== "string" || body.baseline.document_id !== "snapshot-" + body.baseline.document_sha256 ||
+        typeof body.baseline.checked_at !== "string" || !Number.isFinite(Date.parse(body.baseline.checked_at))))) {
+    throw new Error("Invalid legal draft baseline response");
+  }
+  return body.baseline ? Object.freeze({ ...body.baseline }) : null;
+}
+
+export async function fetchLegalDraftBaseline({ url, token, scope, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
+      !["FAM_CURRENT", "FAM_RU"].includes(scope)) throw new Error("FAM governance bridge credentials unavailable");
+  const response = await fetchImpl(url, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_draft_baseline", scope }), signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("FAM legal draft baseline request failed");
+  return validateLegalDraftBaselineResponse(await response.json());
+}
+
+export async function appendLegalDraftObservation({ url, token, observation, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
+      !observation || typeof observation !== "object" || Array.isArray(observation) || Object.keys(observation).length !== 8 ||
+      !["FAM_CURRENT", "FAM_RU"].includes(observation.scope) || !/^[0-9a-f]{40}$/i.test(observation.revision || "") ||
+      observation.criterion_id !== "official_source_review" || observation.source_id !== REGULATION_DRAFT_ID ||
+      observation.source_url !== REGULATION_DRAFT_URL ||
+      !["source_checked", "change_detected", "source_unavailable"].includes(observation.status) ||
+      typeof observation.document_id !== "string" || typeof observation.document_sha256 !== "string" ||
+      (observation.status === "source_unavailable" && (observation.document_id !== "" || observation.document_sha256 !== "")) ||
+      (observation.status !== "source_unavailable" && (!/^snapshot-[0-9a-f]{64}$/.test(observation.document_id) ||
+        observation.document_id !== "snapshot-" + observation.document_sha256 || !/^[0-9a-f]{64}$/.test(observation.document_sha256)))) {
+    throw new Error("Invalid legal draft evidence observation");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_draft_append", ...observation }), signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("FAM legal draft append request failed");
+  return validateLegalEvidenceAppendResponse(await response.json(), observation.status);
+}
+
+export function validateLegalDraftSummaryResponse(body) {
+  if (!body || body.ok !== true || !Array.isArray(body.scopes) || body.scopes.length !== 2 ||
+      new Set(body.scopes.map((row) => row?.scope)).size !== 2 || body.scopes.some((row) =>
+        !row || Object.keys(row).length !== 4 || !["FAM_CURRENT", "FAM_RU"].includes(row.scope) ||
+        (row.latest_checked_at !== null && (typeof row.latest_checked_at !== "string" || !Number.isFinite(Date.parse(row.latest_checked_at)))) ||
+        !["not_assessed", "source_checked", "change_detected", "source_unavailable"].includes(row.latest_status) ||
+        !Number.isSafeInteger(row.pending_changes) || row.pending_changes < 0 || row.pending_changes > 100_000)) {
+    throw new Error("Invalid legal draft summary response");
+  }
+  return Object.freeze(body.scopes.map((row) => Object.freeze({ ...row })));
+}
+
+export async function fetchLegalDraftSummary({ url, token, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {
+    throw new Error("FAM governance bridge credentials unavailable");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_draft_summary" }), signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("FAM legal draft summary request failed");
+  return validateLegalDraftSummaryResponse(await response.json());
+}

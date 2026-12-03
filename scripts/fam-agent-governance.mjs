@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { appendLegalEvidenceObservation, enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceBaseline, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
+import { appendLegalDraftObservation, appendLegalEvidenceObservation, enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalDraftBaseline, fetchLegalDraftSummary, fetchLegalEvidenceBaseline, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { monitorMinjustDocuments } from "./fam-legal-minjust-monitor.mjs";
+import { monitorRegulationDrafts } from "./fam-regulation-draft-monitor.mjs";
 import { runInspectorPipeline } from "./fam-agent-orchestration.mjs";
 import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
 import {
@@ -526,7 +527,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
   ].join("\n");
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", legalSourceMonitor = null, moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", legalSourceMonitor = null, legalDraftMonitor = null, legalDraftSummary = null, moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -609,6 +610,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
   lines.push("", renderLegalScopeStatus(legalScopes));
   lines.push("", renderLegalObservationStatus(legalEvidenceSummary, legalEvidenceLink));
   lines.push("", renderMinjustMonitorStatus(legalSourceMonitor));
+  lines.push("", renderRegulationDraftStatus(legalDraftMonitor, legalDraftSummary));
   lines.push("", renderModerationStatus(moderationSummary, moderationLink));
   lines.push("", renderStaffSnapshot(staffSignals));
   lines.push("", "## Полномочия и ограничения",
@@ -701,6 +703,25 @@ export function renderMinjustMonitorStatus(result = null) {
       ". Это не юридическое заключение; записи ожидают проверки человеком.");
   }
   lines.push("Сохраняются только хеш и техническая метаинформация; названия и тексты документов не передаются модели или штабу.");
+  return lines.join("\n");
+}
+
+export function renderRegulationDraftStatus(result = null, summary = null) {
+  const heading = "### Официальный каталог проектов нормативных актов";
+  const states = {
+    source_checked: "каталог проектов проверен; это не монитор принятых законов и не юридическое заключение.",
+    source_unavailable: "каталог недоступен; правовые изменения не оценены.",
+    baseline_unavailable: "каталог получен, но сохранённая контрольная точка недоступна.",
+    failed: "проверка завершилась технической ошибкой; правовой статус неизвестен.",
+    not_configured: "проверка не настроена или защищённое подключение недоступно.",
+  };
+  if (!result || !Object.hasOwn(states, result.status)) return [heading, states.not_configured].join("\n");
+  const lines = [heading, states[result.status]];
+  if (result.status === "source_checked") lines.push("Проверено записей: " + Math.min(Number(result.item_count) || 0, 100) + " из ограниченного окна каталога.");
+  const pending = Array.isArray(summary) ? summary.reduce((sum, row) => sum + Math.min(100_000, Number(row.pending_changes) || 0), 0) : 0;
+  if (pending) lines.push("Ожидают человеческой юридической проверки: " + Math.min(pending, 100_000) + " зафиксированных изменений.");
+  if (result.status === "source_checked" && result.new_changes > 0) lines.push("Новых изменений окна каталога: " + Math.min(result.new_changes, 2) + "; это требует проверки человеком.");
+  lines.push("Сохраняются только хеши и технические поля. Источник покрывает только последние 100 проектов, поэтому отсутствие изменений не означает отсутствие новых проектов вне этого окна.");
   return lines.join("\n");
 }
 
@@ -882,6 +903,8 @@ export async function main() {
   let legalEvidenceSummary = null;
   let legalEvidenceLink = "not_configured";
   let legalSourceMonitor = { status: "not_configured", new_changes: 0 };
+  let legalDraftMonitor = { status: "not_configured", new_changes: 0 };
+  let legalDraftSummary = null;
   if (bridgeUrl && bridgeToken) {
     try {
       queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
@@ -950,6 +973,33 @@ export async function main() {
       warnings.push({
         code: "legal_source_monitor_failed", severity: "medium", count: 1,
         message: "LEGAL: не удалось безопасно завершить сравнение официального каталога; правовой статус неизвестен",
+      });
+    }
+    try {
+      legalDraftMonitor = await monitorRegulationDrafts({
+        revision: process.env.GITHUB_SHA,
+        getBaseline: (scope) => fetchLegalDraftBaseline({ url: bridgeUrl, token: integratorToken, scope }),
+        appendObservation: (observation) => appendLegalDraftObservation({
+          url: bridgeUrl, token: integratorToken, observation,
+        }),
+      });
+      if (legalDraftMonitor.status === "baseline_unavailable") warnings.push({
+        code: "legal_draft_baseline_unavailable", severity: "medium", count: 1,
+        message: "LEGAL: контрольная точка каталога проектов недоступна; изменение не оценено",
+      });
+    } catch {
+      legalDraftMonitor = { status: "failed", new_changes: 0 };
+      warnings.push({
+        code: "legal_draft_monitor_failed", severity: "medium", count: 1,
+        message: "LEGAL: проверка каталога проектов не завершена; правовой статус неизвестен",
+      });
+    }
+    try {
+      legalDraftSummary = await fetchLegalDraftSummary({ url: bridgeUrl, token: integratorToken });
+    } catch {
+      warnings.push({
+        code: "legal_draft_summary_unavailable", severity: "medium", count: 1,
+        message: "LEGAL: невозможно подтвердить ожидающие человеческой проверки изменения проектов",
       });
     }
     try {
@@ -1095,7 +1145,8 @@ export async function main() {
   };
   const report = makeReport({
     disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, legalSourceMonitor, moderationSummary, moderationLink,
+    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, legalSourceMonitor,
+    legalDraftMonitor, legalDraftSummary, moderationSummary, moderationLink,
     developmentScopes: {
       FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       FAM_RU: "no_data",
