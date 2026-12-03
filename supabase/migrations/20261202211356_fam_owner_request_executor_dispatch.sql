@@ -213,8 +213,13 @@ begin
   if p_status = 'task_queued' and v_request_scope is distinct from 'FAM_CURRENT' then
     raise exception 'fixed Qwen owner audits are available only in FAM_CURRENT' using errcode = '22023';
   end if;
-  if v_task_key = 'owner_code_request' and (v_request_text is null or pg_catalog.length(v_request_text) > 1600) then
-    raise exception 'owner code request exceeds the safe prompt limit' using errcode = '22023';
+  if v_task_key = 'owner_code_request' and (v_request_text is null or pg_catalog.length(v_request_text) > 1600
+     or pg_catalog.lower(v_request_text) not in (
+       'создай зимний вариант оформления главной страницы',
+       'добавь кнопку обратной связи на страницу проекта',
+       'исправь отображение блока объявлений на сайте'
+     )) then
+    raise exception 'owner code request is outside the exact safe template allowlist' using errcode = '22023';
   end if;
 
   if p_status = 'task_queued' then

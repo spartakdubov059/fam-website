@@ -1,8 +1,7 @@
 import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
-const OWNER_UI_ACTION = /^(?:создай|создать|добавь|добавить|исправь|исправить|разработай|разработать|сделай|сделать|улучши|улучшить)(?![\p{L}\p{N}_])/iu;
-const OWNER_UI_SCOPE = /(?:сайт|главн\w*\s+страниц|публичн\w*\s+страниц|интерфейс|кнопк|форм|навигац|оформлен|html|css|javascript|объявлен|предпросмотр)/iu;
+const OWNER_CODE_REQUEST = /^(?:создай зимний вариант оформления главной страницы|добавь кнопку обратной связи на страницу проекта|исправь отображение блока объявлений на сайте)$/iu;
 const OWNER_HIGH_RISK = /(?:auth|авторизац|rls|модерац|роль|персональн|личн\s+данн|данн\s+учен|учащ|ученик|школьник|школьниц|реб[её]нок|дет(?:и|ей|ям|ьми)?|student|pupil|schoolchildren|children|child|контакт|contact\s+details|секрет|токен|парол|платеж|удалени|заблокир|санкци|sql|баз[аы]\s+данн|production|продакшн)/iu;
 const ROUTES = Object.freeze([
   {
@@ -57,7 +56,7 @@ const ROUTES = Object.freeze([
     reason_code: "technical_issue",
   },
   {
-    match: (text) => text.length <= 1600 && OWNER_UI_ACTION.test(text) && OWNER_UI_SCOPE.test(text) && !OWNER_HIGH_RISK.test(text),
+    match: (text) => text.length <= 1600 && OWNER_CODE_REQUEST.test(text) && !OWNER_HIGH_RISK.test(text),
     lead_role: "technical",
     support_roles: ["growth", "quality", "safety"],
     next_step: "queue_owner_ui_change",
@@ -98,9 +97,8 @@ const clarification = (reasonCode, risk = "medium") => Object.freeze({
 
 /**
  * Creates a deterministic, rule-based route. Only allowlisted audits or a
- * narrowly scoped public-interface request can receive an executor task key.
- * SQL links owner text to its private request and reveals it only on a validated
- * service-role claim for the matching owner_code_request task.
+ * one of three exact, pre-reviewed public-interface request templates can receive
+ * an executor task key. Arbitrary owner text is never dispatched to Qwen.
  */
 export function triageOwnerRequest(request) {
   if (!request || typeof request !== "object" || typeof request.request_text !== "string") {
