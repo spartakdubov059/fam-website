@@ -2982,21 +2982,20 @@ window.onunhandledrejection = function() {
     const box = $("bannerCarousel");
     let html = [];
     const banners = [
-      { src: "banner-original-1", alt: "Баннер FAM: ФАМ ближе, чем кажется; друзья вместе проводят время." },
-      { src: "banner-original-2", alt: "Баннер FAM о школьном медиацентре: снимаем, пишем и создаём." },
-      { src: "banner-original-3", alt: "Баннер FAM о походах, новых маршрутах и прогулках на природе." },
-      { src: "banner-original-4", alt: "Баннер FAM об учёбе, проектах и знаниях." },
-      { src: "banner-original-5", alt: "Баннер FAM о творчестве, идеях и вдохновляющих проектах." },
-      { src: "banner-original-6", alt: "Баннер FAM о концертах, квизах и встречах." },
-      { src: "banner-clean-1", alt: "Найди своих на закате." },
-      { src: "banner-clean-2", alt: "Школьная площадка FAM: анонсы и события." },
-      { src: "banner-clean-3", alt: "Вещи и услуги: техника для учёбы." },
-      { src: "banner-clean-4", alt: "Учёба и развитие за чашкой кофе." },
-      { src: "banner-clean-5", alt: "Творчество и идеи: камера и вдохновение." },
-      { src: "banner-clean-6", alt: "Ученический совет: команда волонтёров." }
+      { src: "volna-banner-01", alt: "Стеклянный знак Волны над школой и пальмами в Сочи. Слоган: На волне лицея." },
+      { src: "volna-banner-02", alt: "Радиостудия лицея: микрофоны и пульт. Голос Лицея." },
+      { src: "volna-banner-03", alt: "Маршрут прогулки по Сочи и природе вокруг лицея." },
+      { src: "volna-banner-04", alt: "Ученический совет: идеи учеников становятся общими решениями." },
+      { src: "volna-banner-05", alt: "КиноДумка: смотрим фильмы и обсуждаем их вместе." },
+      { src: "volna-banner-06", alt: "Лицейский формат: сцена для встреч и школьных событий." },
+      { src: "volna-banner-07", alt: "Тихая встреча школьного сообщества после уроков." },
+      { src: "volna-banner-08", alt: "Лига внешкольных достижений: активность класса в творчестве, волонтёрстве, науке и спорте." },
+      { src: "volna-banner-10", alt: "Открывай новое: призма света на фоне школьного двора." },
+      { src: "volna-banner-11", alt: "Лицей в объективе: фотоаппарат и кадры школьных историй." },
+      { src: "volna-banner-12", alt: "Волонтёрский отряд Агрегатор счастья: добрые дела и помощь." }
     ];
     banners.forEach(({ src, alt }, index) => {
-      html.push(`<div class="hero-slide hero-img">${index === 0 ? '<h1 class="hero-script">Найди своих.</h1>' : ''}<img src="${src}.webp" width="1200" height="675" loading="lazy" decoding="async" alt="${alt}"></div>`);
+      html.push(`<div class="hero-slide hero-img">${index === 0 ? '<h1 class="hero-script">На волне лицея</h1>' : ''}<img src="${src}.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="${alt}"></div>`);
     });
     box.innerHTML = html.join("");
     // Keep error handling outside HTML attributes for a stricter Content Security Policy.
