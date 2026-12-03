@@ -15,7 +15,7 @@ export const SECURITY_HEADERS = Object.freeze({
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   'strict-transport-security': 'max-age=31536000',
 });
-const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://storage.yandexcloud.net; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'], ['.json', 'application/json; charset=utf-8'],
@@ -90,6 +90,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     }
   }
   if ((req.method === 'POST' && url.pathname === '/api/v1/media/pending')
+      || (req.method === 'GET' && /^\/api\/v1\/me\/archived-event-images(?:\/[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif))?$/i.test(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/ideas/media/pending')
       || (req.method === 'POST' && url.pathname === '/api/v1/avatars/media/pending')
       || (req.method === 'DELETE' && /^\/api\/v1\/media\/pending\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
@@ -132,6 +133,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'GET' && url.pathname === '/api/v1/school/admin/agent-dashboard')
       || (req.method === 'PATCH' && /^\/api\/v1\/school\/admin\/agent-ideas\/[a-f0-9]{64}$/.test(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/me/listings')
+      || (req.method === 'GET' && url.pathname === '/api/v1/me/ideas')
       || (req.method === 'GET' && url.pathname === '/api/v1/event-registrations')
       || (req.method === 'GET' && url.pathname === '/api/v1/event-registrations/review')
       || (req.method === 'GET' && url.pathname === '/api/v1/schools')
@@ -144,6 +146,8 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'GET' && url.pathname === '/api/v1/suspensions')
       || (req.method === 'GET' && url.pathname === '/api/v1/suspensions/targets')
       || (req.method === 'PATCH' && /^\/api\/v1\/suspensions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
+      || (req.method === 'GET' && url.pathname === '/api/v1/role-management/targets')
+      || (req.method === 'PATCH' && /^\/api\/v1\/role-management\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/me/suspension')
       || (req.method === 'GET' && ['/api/v1/deletion-requests', '/api/v1/deletion-requests/targets', '/api/v1/deletion-requests/review'].includes(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/deletion-requests')

@@ -32,6 +32,71 @@ export function createSyntheticYdbBatchWriter({
   }
 
   return Object.freeze({
+    async repairPlanManifest({ plan, expectedPlanDigest } = {}) {
+      if (!validCompletePlan(plan, expectedPlanDigest)) return fail('INVALID_BATCH_PLAN');
+      plan=freezePlan(plan);
+      return sql.begin(async tx => {
+        const planRows = rows(await tx`SELECT plan_digest, table_count, batch_count
+          FROM fam_migration_rehearsal_plans WHERE snapshot_id = ${plan.snapshot_id};`);
+        if (planRows.length !== 1 || planRows[0].plan_digest !== expectedPlanDigest
+            || Number(planRows[0].table_count) !== plan.table_count
+            || Number(planRows[0].batch_count) !== plan.batch_count) return fail('STORED_PLAN_MISMATCH');
+
+        const expectedTables = plan.table_counts.map(item => ({
+          table: item.table,
+          count: item.count,
+          batches: plan.batches.filter(batch => batch.table === item.table).length,
+        }));
+        const tableRows = rows(await tx`SELECT table_name, row_count, batch_count, plan_digest
+          FROM fam_migration_rehearsal_plan_tables WHERE snapshot_id = ${plan.snapshot_id};`);
+        if (tableRows.length > expectedTables.length) return fail('STORED_PLAN_TABLES_MISMATCH');
+        const storedTables = new Map();
+        for (const item of tableRows) {
+          if (storedTables.has(item.table_name)) return fail('DUPLICATE_STORED_PLAN_TABLE');
+          storedTables.set(item.table_name, item);
+        }
+        for (const [table, item] of storedTables) {
+          const expected = expectedTables.find(candidate => candidate.table === table);
+          if (!expected || Number(item.row_count) !== expected.count
+              || Number(item.batch_count) !== expected.batches || item.plan_digest !== expectedPlanDigest) {
+            return fail('STORED_PLAN_TABLES_MISMATCH');
+          }
+        }
+
+        const storedReceipts = rows(await tx`SELECT table_name, batch_offset, row_count, batch_digest
+          FROM fam_migration_rehearsal_batches WHERE snapshot_id = ${plan.snapshot_id};`);
+        const receipts = storedReceipts.map(row => ({
+          table: row.table_name,
+          offset: Number(row.batch_offset),
+          count: Number(row.row_count),
+          digest: row.batch_digest,
+        }));
+        if (!verifySyntheticBatchRecovery(plan, receipts, receipts.length - 1, expectedPlanDigest).ok) {
+          return fail('STORED_CHECKPOINT_MISMATCH');
+        }
+
+        const missing = expectedTables.filter(item => !storedTables.has(item.table));
+        if (!missing.length) {
+          return { ok: true, code: 'SYNTHETIC_PLAN_MANIFEST_ALREADY_COMPLETE', repaired: 0, live_cutover_authorized: false };
+        }
+        for (const item of missing) {
+          await tx`INSERT INTO fam_migration_rehearsal_plan_tables
+            (snapshot_id, table_name, row_count, batch_count, plan_digest, created_at)
+            VALUES (${plan.snapshot_id}, ${item.table}, Unwrap(CAST(${item.count} AS Uint32)),
+              Unwrap(CAST(${item.batches} AS Uint32)), ${expectedPlanDigest}, CurrentUtcTimestamp());`;
+        }
+        const repairedRows = rows(await tx`SELECT table_name, row_count, batch_count, plan_digest
+          FROM fam_migration_rehearsal_plan_tables WHERE snapshot_id = ${plan.snapshot_id};`);
+        const repairedByName = new Map(repairedRows.map(row => [row.table_name, row]));
+        if (repairedRows.length !== expectedTables.length || repairedByName.size !== expectedTables.length
+            || expectedTables.some(item => {
+              const row = repairedByName.get(item.table);
+              return !row || Number(row.row_count) !== item.count || Number(row.batch_count) !== item.batches
+                || row.plan_digest !== expectedPlanDigest;
+            })) throw new Error('synthetic manifest repair postcondition failed');
+        return { ok: true, code: 'SYNTHETIC_PLAN_MANIFEST_REPAIRED', repaired: missing.length, live_cutover_authorized: false };
+      });
+    },
     async initializePlan({ plan, expectedPlanDigest } = {}) {
       if (!validCompletePlan(plan, expectedPlanDigest)) return fail('INVALID_BATCH_PLAN');
       plan=freezePlan(plan);

@@ -1,11 +1,25 @@
+import { execFileSync } from 'node:child_process';
 import {
   runIsolatedAgentGovernanceRehearsal,
 } from './fam-agent-governance-rehearsal.mjs';
 import { executeAgentQaEvidence, executeDeveloperPatchEvidence } from './fam-agent-execution-evidence.mjs';
+import { createRuLegalPreflight } from './fam-legal-agent-preflight.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const legalPreflight = createRuLegalPreflight({
+  scope: 'FAM_RU',
+  branch: process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || git('branch', '--show-current'),
+  revision: git('rev-parse', 'HEAD'),
+  changedFiles: [],
+  taskKey: 'audit_agent_infrastructure',
+});
+if (!legalPreflight.ok) {
+  console.error(JSON.stringify({ ok: false, code: legalPreflight.code, production_access: false }));
+  process.exit(1);
+}
 
 const developer = executeDeveloperPatchEvidence({
   cwd,
@@ -33,20 +47,7 @@ const rehearsal = runIsolatedAgentGovernanceRehearsal({
   ],
   queue: { failed_last_24h: 0, expired_leases: 0 },
   warnings: [],
-  legalConsultation: {
-    scope: 'FAM_RU',
-    revision_sha256: developer.ok ? developer.revision_sha256 : '0'.repeat(64),
-    impact: 'possible',
-    classifier: 'arbiter',
-    guidance: {
-      role: 'legal_advisor', scope: 'FAM_RU',
-      revision_sha256: developer.ok ? developer.revision_sha256 : '0'.repeat(64),
-      advice_status: 'advisory_only', human_review: 'pending_human_review',
-      requirement_codes: ['minimize_data'], alternative_codes: ['synthetic_only', 'defer_live_transfer'],
-      source_checks: [{ url: 'https://publication.pravo.gov.ru/', checked_at: new Date().toISOString(), source_digest: '0'.repeat(64) }],
-      decision_digest: '0'.repeat(64), synthetic_only: true,
-    },
-  },
+  legalPreflight,
   developerPatch: developer.ok
     ? {
         approved_scope: developer.approved_scope,

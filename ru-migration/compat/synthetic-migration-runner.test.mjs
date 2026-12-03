@@ -57,7 +57,7 @@ function fixture() {
     listing_event_fields: [{ id: listingId, is_event: true, event_date: '2026-11-25', event_time: '10:00', event_type: 'limited', max_seats: 1 }],
     event_registrations: [{ event_id: listingId, user_id: b, school_id: school, status: 'confirmed', created_at: createdAt }],
     event_occupancy: [{ event_id: listingId, taken: 1 }],
-    announcements: [{ announcement_id: 'synthetic-news', school_id: school, author_id: a, title: 'synthetic:news', body: 'synthetic:body', kind: 'news', event_starts_at: null, published_at: createdAt, expires_at: expiresAt }],
+    announcements: [{ announcement_id: 'synthetic-news', school_id: school, author_id: a, title: 'synthetic:news', body: 'synthetic:body', kind: 'news', event_starts_at: null, created_at: createdAt, published_at: createdAt, expires_at: expiresAt }],
     polls: [{ poll_id: 'synthetic-poll', school_id: school, author_id: a, question: 'synthetic:question', options: ['synthetic:yes', 'synthetic:no'], created_at: createdAt, closes_at: expiresAt }],
     votes: [{ poll_id: 'synthetic-poll', voter_id: b, school_id: school, choice_index: 1, created_at: createdAt }],
   };

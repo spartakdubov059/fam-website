@@ -1,0 +1,2 @@
+-- Preserve the source favorite UUID; RU-native favorites have no legacy ID.
+ALTER TABLE fam_favorites ADD COLUMN legacy_source_id Utf8?;

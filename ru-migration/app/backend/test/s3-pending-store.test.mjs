@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import sharp from 'sharp';
 import { createS3PendingImageStore } from '../media/s3-pending-store.mjs';
 const env = { FAM_RU_S3_ENDPOINT: 'https://storage.example.invalid', FAM_RU_S3_BUCKET: 'private-test', FAM_RU_S3_ACCESS_KEY_ID: 'synthetic', FAM_RU_S3_SECRET_ACCESS_KEY: 'synthetic' };
+async function archivedEventImage(ownerId, sourceKey = `${ownerId}/event-1/photo.png`) {
+  const bytes = await sharp({ create: { width: 20, height: 12, channels: 3, background: '#336699' } }).png().toBuffer();
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const keyDigest = createHash('sha256').update(sourceKey).digest('hex').slice(0, 20);
+  return { source_key: sourceKey, owner_id: ownerId,
+    target_key: `legacy-event-images/${ownerId}/${keyDigest}-${digest}.png`,
+    content_type: 'image/png', size: bytes.length, sha256: digest, bytes };
+}
 test('S3 adapter passes transformed image to the configured private bucket', async () => {
   let request;
   const store = createS3PendingImageStore(env, { send: async (input) => { request = input; } });
@@ -16,9 +25,151 @@ test('S3 adapter passes transformed image to the configured private bucket', asy
   assert.match(result.key, /^pending\//);
   await store.close();
 });
+
+test('S3 archive writer preserves validated event image bytes under a private owner key', async () => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const image = await archivedEventImage(ownerId);
+  let request;
+  const store = createS3PendingImageStore(env, { send: async input => { request = input; } });
+  const result = await store.putArchivedEventImage(image);
+  assert.equal(result.created, true);
+  assert.equal(result.owner_id, ownerId);
+  assert.equal(result.target_key, image.target_key);
+  assert.deepEqual(request.Body, image.bytes, 'archived source bytes are not resized or re-encoded');
+  assert.equal(request.Bucket, env.FAM_RU_S3_BUCKET);
+  assert.equal(request.Key, image.target_key);
+  assert.equal(request.ContentType, 'image/png');
+  assert.equal(request.ServerSideEncryption, 'AES256');
+  assert.equal(request.IfNoneMatch, '*');
+  await store.close();
+});
+
+test('S3 archive writer rejects forged ownership, digest, key, format, and oversized input before writes', async () => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const image = await archivedEventImage(ownerId);
+  let writes = 0;
+  const store = createS3PendingImageStore(env, { send: async () => { writes++; } });
+  await assert.rejects(store.putArchivedEventImage({ ...image, source_key: '22222222-2222-4222-8222-222222222222/event/photo.png' }), /owner mismatch/);
+  await assert.rejects(store.putArchivedEventImage({ ...image, bytes: Buffer.from('different') }), /invalid archived event image/);
+  await assert.rejects(store.putArchivedEventImage({ ...image, target_key: `pending/${ownerId}/image.webp` }), /invalid archived event image target key/);
+  await assert.rejects(store.putArchivedEventImage({ ...image, content_type: 'image/svg+xml' }), /invalid archived event image format/);
+  await assert.rejects(store.putArchivedEventImage({ ...image, bytes: Buffer.alloc(16 * 1024 * 1024 + 1), size: 16 * 1024 * 1024 + 1 }), /invalid archived event image/);
+  assert.equal(writes, 0);
+  await store.close();
+});
+
+test('S3 archive retry verifies existing bytes and refuses a conflicting private object', async () => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const image = await archivedEventImage(ownerId);
+  const store = createS3PendingImageStore(env, {
+    send: async () => { const error = new Error('conditional write conflict'); error.name = 'PreconditionFailed'; throw error; },
+    get: async input => {
+      assert.equal(input.Bucket, env.FAM_RU_S3_BUCKET);
+      assert.equal(input.Key, image.target_key);
+      return { ContentType: image.content_type, ContentLength: image.bytes.length, Body: Readable.from([image.bytes]) };
+    },
+  });
+  assert.equal((await store.putArchivedEventImage(image)).created, false);
+  await store.close();
+
+  const conflict = createS3PendingImageStore(env, {
+    send: async () => { const error = new Error('conditional write conflict'); error.name = 'PreconditionFailed'; throw error; },
+    get: async () => ({ ContentType: image.content_type, ContentLength: image.bytes.length, Body: Readable.from([Buffer.from('different')]) }),
+  });
+  await assert.rejects(conflict.putArchivedEventImage(image), /different or invalid bytes/);
+  await conflict.close();
+});
+
+test('S3 archive listing and download URL stay under one owner prefix and expire quickly', async () => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  const requests = [];
+  const store = createS3PendingImageStore(env, {
+    list: async input => { requests.push(['list', input]); return { Contents: [{ Key: `legacy-event-images/${ownerId}/${id}` }], IsTruncated: false }; },
+    head: async input => { requests.push(['head', input]); return { ContentType: 'image/png', ContentLength: 2048 }; },
+    signUrl: async (input, expiresIn) => { requests.push(['sign', input, expiresIn]); return `https://storage.example.invalid/${input.Key}?X-Amz-Expires=${expiresIn}`; },
+  });
+  assert.deepEqual(await store.listArchivedEventImageIds(ownerId), [id]);
+  const url = await store.createArchivedEventImageUrl(ownerId, id);
+  assert.equal(url, `https://storage.example.invalid/legacy-event-images/${ownerId}/${id}?X-Amz-Expires=60`);
+  assert.equal(requests[0][1].Prefix, `legacy-event-images/${ownerId}/`);
+  assert.equal(requests[1][1].Key, `legacy-event-images/${ownerId}/${id}`);
+  assert.equal(requests[2][1].ResponseCacheControl, 'private, no-store');
+  assert.equal(requests[2][2], 60);
+  await assert.rejects(store.createArchivedEventImageUrl(ownerId, '../private.png'), /invalid archived event image reference/);
+  await store.close();
+});
+
+test('S3 archive inventory rejects keys outside the authenticated owner prefix', async () => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const store = createS3PendingImageStore(env, { list: async () => ({ Contents: [
+    { Key: `legacy-event-images/22222222-2222-4222-8222-222222222222/${'a'.repeat(20)}-${'b'.repeat(64)}.png` },
+  ], IsTruncated: false }) });
+  await assert.rejects(store.listArchivedEventImageIds(ownerId), /unexpected archived event image key/);
+  await assert.rejects(store.listArchivedEventImageIds('../../other'), /invalid archived image owner/);
+  await store.close();
+});
+
+test('pinned AWS signer produces a short-lived Yandex Object Storage GET URL without network access', async () => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  const store = createS3PendingImageStore({ ...env, FAM_RU_S3_ENDPOINT: 'https://storage.yandexcloud.net' }, {
+    head: async () => ({ ContentType: 'image/png', ContentLength: 2048 }),
+  });
+  const url = new URL(await store.createArchivedEventImageUrl(ownerId, id));
+  assert.equal(url.origin, 'https://storage.yandexcloud.net');
+  assert.equal(url.pathname, `/private-test/legacy-event-images/${ownerId}/${id}`);
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '60');
+  assert.equal(url.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
+  assert.equal(url.searchParams.get('X-Amz-Credential')?.split('/')[2], 'ru-central1');
+  assert.ok(url.searchParams.get('X-Amz-Signature'));
+  assert.equal(url.searchParams.get('response-cache-control'), 'private, no-store');
+  await store.close();
+});
 test('S3 adapter fails closed without explicit credentials or with unsafe remote HTTP', () => {
   assert.throws(() => createS3PendingImageStore({}), /not configured/);
   assert.throws(() => createS3PendingImageStore({ ...env, FAM_RU_S3_ENDPOINT: 'http://storage.example.invalid' }), /HTTPS/);
+});
+
+test('S3 idempotent retry accepts only the same private object after a conditional-write conflict', async () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const bytes = await sharp({ create: { width: 20, height: 12, channels: 3, background: '#336699' } }).png().toBuffer();
+  let stored;
+  let putCount = 0;
+  const store = createS3PendingImageStore(env, {
+    send: async input => {
+      putCount += 1;
+      if (stored) {
+        const error = new Error('precondition failed'); error.name = 'PreconditionFailed'; error.$metadata = { httpStatusCode: 412 }; throw error;
+      }
+      stored = { body: Buffer.from(input.Body), contentType: input.ContentType };
+    },
+    get: async input => {
+      assert.equal(input.Bucket, env.FAM_RU_S3_BUCKET);
+      assert.ok(stored);
+      return { ContentType: stored.contentType, ContentLength: stored.body.length, Body: Readable.from([stored.body]) };
+    },
+  });
+  const input = { userId, bytes, contentType: 'image/png', idempotencyKey: 'b'.repeat(32) };
+  const first = await store.put(input);
+  const retry = await store.put(input);
+  assert.equal(first.key, retry.key);
+  assert.equal(first.created, true);
+  assert.equal(retry.created, false);
+  assert.equal(putCount, 2);
+  await store.close();
+});
+
+test('S3 idempotent retry rejects a conflicting object at the same deterministic key', async () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const bytes = await sharp({ create: { width: 20, height: 12, channels: 3, background: '#336699' } }).png().toBuffer();
+  const store = createS3PendingImageStore(env, {
+    send: async () => { const error = new Error('precondition failed'); error.name = 'PreconditionFailed'; throw error; },
+    get: async () => ({ ContentType: 'image/webp', ContentLength: 3, Body: Readable.from([Buffer.from('bad')]) }),
+  });
+  await assert.rejects(store.put({ userId, bytes, contentType: 'image/png', idempotencyKey: 'c'.repeat(32) }),
+    /different bytes|incompatible object/);
+  await store.close();
 });
 
 test('S3 photo reads validate scoped keys and byte content before returning bytes', async () => {

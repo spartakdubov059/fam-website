@@ -17,6 +17,32 @@ export function createMediaApi({ authenticate, resolveActor, pendingImages, repo
   };
   return async function handle(req) {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    const archiveImageMatch = pathname.match(/^\/api\/v1\/me\/archived-event-images\/([a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif))$/i);
+    if (req.method === 'GET' && (pathname === '/api/v1/me/archived-event-images' || archiveImageMatch)) {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor || !UUID.test(actor.id || '')) return { status: 403, body: { ok: false, error: 'forbidden' } };
+      if (pathname === '/api/v1/me/archived-event-images') {
+        if (typeof pendingImages?.listArchivedEventImageIds !== 'function') return { status: 503, body: { ok: false, error: 'media_unavailable' } };
+        try {
+          const ids = await pendingImages.listArchivedEventImageIds(actor.id);
+          if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !/^[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif)$/i.test(id))) {
+            return { status: 503, body: { ok: false, error: 'media_unavailable' } };
+          }
+          return { status: 200, body: { ok: true, images: ids.map(id => ({ id,
+            url: `/api/v1/me/archived-event-images/${id}` })) } };
+        } catch { return { status: 503, body: { ok: false, error: 'media_unavailable' } }; }
+      }
+      if (typeof pendingImages?.createArchivedEventImageUrl !== 'function') return { status: 503, body: { ok: false, error: 'media_unavailable' } };
+      try {
+        const url = await pendingImages.createArchivedEventImageUrl(actor.id, archiveImageMatch[1]);
+        const signed = new URL(url);
+        if (signed.protocol !== 'https:' || signed.hostname !== 'storage.yandexcloud.net'
+            || signed.username || signed.password || signed.hash) return { status: 503, body: { ok: false, error: 'media_unavailable' } };
+        return { status: 200, body: { ok: true, url: signed.href, expires_in_seconds: 60 } };
+      } catch { return { status: 404, body: { ok: false, error: 'archived_image_unavailable' } }; }
+    }
     const ideaPhotoMatch = pathname.match(/^\/api\/v1\/ideas\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/images\/([0-2])$/i);
     if (req.method === 'GET' && ideaPhotoMatch) {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }

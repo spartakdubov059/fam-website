@@ -11,6 +11,8 @@ const expires = '2026-11-25T12:00:00.000Z';
 const createdAt = new Date(created);
 const expiresAt = new Date(expires);
 const driver = new Driver('grpc://127.0.0.1:2136/local');
+let sql;
+let connected = false;
 
 async function seedOperationalTables(sql, snapshot) {
   const suspension = snapshot.suspensions[0];
@@ -85,12 +87,13 @@ async function verifyOperationalTables(sql, snapshot) {
 try {
   await driver.ready();
   const client = query(driver);
-  const sql = (strings, ...values) => {
+  sql = (strings, ...values) => {
     const statement = client(strings, ...values);
     statement.on('error', () => {});
     return statement;
   };
   sql.begin = client.begin.bind(client);
+  connected = true;
 
   const operationalSnapshot = {
     snapshot_id: 'synthetic-operational-restore',
@@ -142,5 +145,19 @@ try {
 
   console.log('YDB_SYNTHETIC_OPERATIONAL_RESTORE_PASS: notifications, suspensions, deletion/role requests, audits and safety incidents restored atomically');
 } finally {
-  await driver.close();
+  try {
+    if (connected) await sql.begin(async tx => {
+      await tx`DELETE FROM fam_notification_reads WHERE user_id = ${target};`;
+      await tx`DELETE FROM fam_school_role_request_audit WHERE request_id = 'synthetic-role-1';`;
+      await tx`DELETE FROM fam_school_admin_audit WHERE event_id = 'synthetic-admin-audit-1';`;
+      await tx`DELETE FROM fam_safety_incidents WHERE school_id = ${school};`;
+      await tx`DELETE FROM fam_account_suspension_open WHERE target_id = ${target};`;
+      await tx`DELETE FROM fam_account_suspensions WHERE target_id = ${target};`;
+      await tx`DELETE FROM fam_account_deletion_open WHERE target_id = ${target};`;
+      await tx`DELETE FROM fam_account_deletion_requests WHERE target_id = ${target};`;
+      await tx`DELETE FROM fam_school_role_requests WHERE user_id = ${target};`;
+    });
+  } finally {
+    await driver.close();
+  }
 }

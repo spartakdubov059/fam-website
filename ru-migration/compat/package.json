@@ -7,6 +7,7 @@
     "node": ">=22.15.0 <23"
   },
   "scripts": {
+    "test": "node --test *.test.mjs",
     "check": "node verify.mjs"
   },
   "dependencies": {

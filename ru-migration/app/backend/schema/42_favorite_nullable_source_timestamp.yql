@@ -1,0 +1,3 @@
+-- Preserve source favorites with an unknown timestamp without inventing time.
+-- RU-native favorite creation continues to provide created_at explicitly.
+ALTER TABLE fam_favorites ALTER COLUMN created_at DROP NOT NULL;

@@ -819,10 +819,11 @@ test('listing insert binds user content as data and writes only pending status',
 
 test('listing submissions enforce a durable per-user hourly quota before insertion', async () => {
   let count = 0;
+  const windowStart = new Date(Date.now() - 30 * 60_000);
   const tx = async (strings, ...values) => {
     const text = strings.join('?');
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return count ? [[{ submission_count: count }]] : [[]];
-    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger); return [[]]; }
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
+    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -834,12 +835,41 @@ test('listing submissions enforce a durable per-user hourly quota before inserti
   assert.equal(count, 5);
 });
 
-test('idea submissions enforce the upstream five-per-hour durable quota', async () => {
-  let count = 0;
+test('listing submissions combine legacy hour-bucket rows before the rolling quota check', async () => {
+  const earliest = new Date(Date.now() - 40 * 60_000);
+  const legacyRows = [
+    { window_start: earliest, submission_count: 3 },
+    { window_start: new Date(Date.now() - 10 * 60_000), submission_count: 1 },
+  ];
   const tx = async (strings, ...values) => {
     const text = strings.join('?');
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return count ? [[{ submission_count: count }]] : [[]];
-    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger); return [[]]; }
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return [legacyRows.slice()];
+    if (text.includes('DELETE FROM fam_submission_quotas')) { legacyRows.length = 0; return [[]]; }
+    if (text.includes('UPSERT INTO fam_submission_quotas')) {
+      legacyRows.push({ window_start: values.find(value => value instanceof Date), submission_count: values.find(Number.isInteger) });
+      return [[]];
+    }
+    return [[]];
+  };
+  const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
+  const repo = createYdbListingsRepository(sql);
+  const listing = { user_id: 'synthetic-user', school_id: 'synthetic-school', title: 'Книга', description: 'Учебник',
+    category: 'Учёба', price_text: 'Бесплатно', is_event: false, max_seats: 0, status: 'pending' };
+
+  assert.ok((await repo.createListing(listing)).id);
+  assert.equal(legacyRows.length, 1, 'overlapping legacy buckets are folded into one active row');
+  assert.equal(legacyRows[0].submission_count, 5, 'counts from both active buckets are preserved');
+  assert.equal(legacyRows[0].window_start.getTime(), earliest.getTime(), 'the oldest active window boundary is preserved');
+  assert.deepEqual(await repo.createListing(listing), { ok: false, code: 'rate_limited' });
+});
+
+test('idea submissions enforce the upstream five-per-hour durable quota', async () => {
+  let count = 0;
+  const windowStart = new Date(Date.now() - 30 * 60_000);
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?');
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
+    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -943,7 +973,7 @@ test('avatar upload is atomically queued as linked private media and only same-s
   const imageKey = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
   const request = await repo.createAvatarReview({ userId: '11111111-1111-4111-8111-111111111111', schoolId: 'school-a', imageKey });
   assert.equal(request.status, 'pending');
-  assert.ok(calls.some(call => call.text.includes('SELECT submission_count FROM fam_submission_quotas')
+  assert.ok(calls.some(call => call.text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')
     && call.values.includes('listing')), 'avatar review consumes the shared listing quota');
   assert.ok(calls.some(call => call.text.includes('INSERT INTO fam_avatar_reviews')));
   assert.ok(calls.some(call => call.text.includes("UPDATE fam_pending_media SET status = 'linked'")));
@@ -963,7 +993,7 @@ test('avatar review rejects an exhausted shared listing quota before linking the
     const text = strings.join('?'); calls.push({ text, values });
     if (text.includes('SELECT user_id, status FROM fam_pending_media')) return [[{ user_id: '11111111-1111-4111-8111-111111111111', status: 'pending' }]];
     if (text.includes('SELECT id FROM fam_avatar_reviews WHERE user_id')) return [[]];
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return [[{ submission_count: 5 }]];
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return [[{ window_start: new Date(), submission_count: 5 }]];
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -1068,7 +1098,7 @@ test('message repository verifies same-school active recipient before inserting 
   assert.ok(calls.some(call => call.values.includes('school-id')));
   assert.ok(calls.some(call => call.values.includes('recipient-id')));
   assert.ok(calls.some(call => call.values.includes('Привет')));
-  const quotaRead = calls.find(call => call.text.includes('SELECT submission_count FROM fam_submission_quotas'));
+  const quotaRead = calls.find(call => call.text.includes('SELECT window_start, submission_count FROM fam_submission_quotas'));
   assert.ok(quotaRead.values.includes('message'));
   assert.match(quotaRead.text, /window_start > CurrentUtcTimestamp\(\) - Interval\('PT1M'\)/, 'message quota rolls from the last message');
 
@@ -1122,10 +1152,12 @@ test('message repository blocks cross-school participants and listings unrelated
   assert.equal(inserts.length, 0, 'a listing outside the sender/recipient pair is rejected before insert');
 });
 
-test('directly delivered messages enforce a rolling eight-per-minute durable account quota', async () => {
+test('direct messages enforce the source-compatible eight messages until a full quiet minute', async () => {
   const statements = [];
   let count = 0;
   let now = Date.now();
+  const firstMessageTime = now;
+  let windowStart = null;
   const sql = (strings, ...values) => {
     const text = strings.join('?');
     statements.push({ text, values });
@@ -1134,24 +1166,27 @@ test('directly delivered messages enforce a rolling eight-per-minute durable acc
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]]);
     if (text.includes('FROM fam_listings')) return Promise.resolve([[{ user_id: 'recipient-id', school_id: 'school-id' }]]);
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) {
-      return Promise.resolve(now - lastSentAt < 60_000 && count ? [[{ submission_count: count }]] : [[]]);
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) {
+      return Promise.resolve(windowStart !== null && now - windowStart < 60_000
+        ? [[{ window_start: new Date(windowStart), submission_count: count }]] : [[]]);
     }
-    if (text.includes('DELETE FROM fam_submission_quotas')) { count = 0; return Promise.resolve([[]]); }
     if (text.includes('UPSERT INTO fam_submission_quotas')) {
-      count = values.find(Number.isInteger);
-      lastSentAt = now;
+      count = values.find(Number.isInteger) ?? 1;
+      const preservedWindow = values.find(value => value instanceof Date);
+      windowStart = preservedWindow?.getTime() ?? now;
+      if (text.includes('CurrentUtcTimestamp()')) windowStart = now;
       return Promise.resolve([[]]);
     }
     return Promise.resolve([[]]);
   };
-  let lastSentAt = 0;
   sql.begin = callback => callback(sql);
   const repo = createYdbListingsRepository(sql);
   for (let index = 0; index < 8; index++) {
+    now += 10_000;
     assert.match((await repo.createMessage({ sender_id: 'sender-id', receiver_id: 'recipient-id',
       school_id: 'school-id', body: `Message ${index}` })).id, /^[0-9a-f-]{36}$/);
   }
+  assert.ok(now - firstMessageTime > 60_000, 'the burst spans more than one minute from its first message');
   assert.deepEqual(await repo.createMessage({ sender_id: 'sender-id', receiver_id: 'recipient-id',
     school_id: 'school-id', body: 'Message 9' }), { ok: false, code: 'rate_limited' });
   assert.equal(statements.filter(statement => statement.text.includes('INSERT INTO fam_messages')).length, 8);
@@ -1164,6 +1199,7 @@ test('directly delivered messages enforce a rolling eight-per-minute durable acc
 test('pending messages share the upstream eight-per-minute quota with delivered messages', async () => {
   const statements = [];
   let count = 0;
+  const windowStart = new Date(Date.now() - 20_000);
   const tx = async (strings, ...values) => {
     const text = strings.join('?');
     statements.push({ text, values });
@@ -1172,9 +1208,8 @@ test('pending messages share the upstream eight-per-minute quota with delivered 
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]];
     if (text.includes('FROM fam_listings')) return [[{ user_id: 'recipient-id', school_id: 'school-id' }]];
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return count ? [[{ submission_count: count }]] : [[]];
-    if (text.includes('DELETE FROM fam_submission_quotas')) { count = 0; return [[]]; }
-    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger); return [[]]; }
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
+    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -1183,7 +1218,7 @@ test('pending messages share the upstream eight-per-minute quota with delivered 
   for (let index = 0; index < 8; index++) assert.ok((await repo.createPendingMessage(pending)).id);
   await assert.rejects(repo.createPendingMessage(pending), error => error.code === 'rate_limited');
   assert.equal(statements.filter(statement => statement.text.includes('INSERT INTO fam_pending_messages')).length, 8);
-  assert.equal(statements.filter(statement => statement.text.includes('SELECT submission_count FROM fam_submission_quotas')
+  assert.equal(statements.filter(statement => statement.text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')
     && statement.values.includes('message')).length, 9);
   assert.deepEqual(await repo.createMessage({ ...pending }), { ok: false, code: 'rate_limited' },
     'pending submissions consume the same message quota as messages sent directly to the inbox');

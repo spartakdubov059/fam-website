@@ -5,7 +5,28 @@ import test from 'node:test';
 const html = await readFile(new URL('../../web/index.html', import.meta.url), 'utf8');
 const bootstrap = await readFile(new URL('../../web/shell-bootstrap.js', import.meta.url), 'utf8');
 const shellCss = await readFile(new URL('../../web/shell.css', import.meta.url), 'utf8');
+const boardCss = await readFile(new URL('../../web/public-board.css', import.meta.url), 'utf8');
+const originalHtml = await readFile(new URL('../../../../index.html', import.meta.url), 'utf8');
 const shell = `${html}\n${bootstrap}\n${shellCss}`;
+
+function keyframes(text) {
+  const found = new Map();
+  const pattern = /@keyframes\s+([\w-]+)\s*\{/g;
+  let match;
+  while ((match = pattern.exec(text))) {
+    let cursor = pattern.lastIndex;
+    let depth = 1;
+    while (cursor < text.length && depth > 0) {
+      if (text[cursor] === '{') depth += 1;
+      else if (text[cursor] === '}') depth -= 1;
+      cursor += 1;
+    }
+    assert.equal(depth, 0, `unclosed @keyframes ${match[1]}`);
+    found.set(match[1], text.slice(pattern.lastIndex, cursor - 1).replace(/\s+/g, ' ').trim());
+    pattern.lastIndex = cursor;
+  }
+  return found;
+}
 
 test('Russian shell has no dormant direct Supabase client path', () => {
   assert.doesNotMatch(shell, /window\.supabase|supabase\.createClient|\bsb\.(?:from|auth|functions|storage)\b/);
@@ -18,6 +39,7 @@ test('Russian shell loads its user flows only from same-origin modules', () => {
   for (const path of [
     '/public-board.js',
     '/messages.js',
+    '/notifications.js',
     '/listing-submit.js',
     '/category-hints.js',
     '/description-helper.js',
@@ -33,7 +55,9 @@ test('Russian shell loads its user flows only from same-origin modules', () => {
     assert.ok(shell.includes(path), `missing local module ${path}`);
   }
   assert.match(shell, /Войти через Яндекс ID/);
-  assert.match(shell, /Российская копия работает отдельно от основного FAM/);
+  assert.match(bootstrap, /FAM RU\./);
+  assert.match(bootstrap, /class="hero-slide hero-brand"/);
+  assert.match(bootstrap, /class="cat-tiles"/);
   assert.match(html, /<script src="\/shell-bootstrap\.js"><\/script>/);
   assert.doesNotMatch(html, /<script\s*>[\s\S]*?<\/script>/i);
   assert.match(html, /<link rel="stylesheet" href="\/shell\.css">/);
@@ -44,13 +68,13 @@ test('Russian shell loads its user flows only from same-origin modules', () => {
   assert.match(bootstrap, /id="ruHeroTrack"/);
   assert.match(bootstrap, /id="ruTabbar"/);
   assert.match(bootstrap, /id="ruAfishaFeed"[\s\S]*id="ruPulse"[\s\S]*id="publicListings"/);
-  assert.match(bootstrap, /data-ru-view="afisha"/);
+  assert.match(bootstrap, /data-ru-category="Мероприятия"/);
 });
 
-test('Russian shell includes all twelve same-origin FAM photo banners', async () => {
+test('Russian shell uses the six original hero banners and retains the complete local banner set', async () => {
   const bannerPaths = [...bootstrap.matchAll(/src="\/assets\/(banner-\d+\.webp)"/g)].map(match => match[1]);
-  assert.deepEqual(bannerPaths, Array.from({ length: 12 }, (_, index) => `banner-${index + 1}.webp`));
-  for (const banner of bannerPaths) {
+  assert.deepEqual(bannerPaths, Array.from({ length: 6 }, (_, index) => `banner-${index + 1}.webp`));
+  for (const banner of Array.from({ length: 12 }, (_, index) => `banner-${index + 1}.webp`)) {
     const bytes = await readFile(new URL(`../../web/assets/${banner}`, import.meta.url));
     assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', `${banner} must be a local RIFF image`);
     assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', `${banner} must be WebP`);
@@ -58,4 +82,21 @@ test('Russian shell includes all twelve same-origin FAM photo banners', async ()
   }
   assert.match(shellCss, /#ruHeroTrack\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*9/s);
   assert.match(shellCss, /#ruHeroTrack > \.hero-slide\.hero-img > img\s*\{[^}]*object-fit:\s*cover/s);
+  assert.match(bootstrap, /ru-promo-create[\s\S]*ru-promo-things[\s\S]*ru-promo-safety[\s\S]*ru-promo-study/);
+  assert.match(bootstrap, /ru-promo-create[^\n]*Размести объявление[^\n]*бесплатно!/);
+  assert.match(bootstrap, /ru-promo-safety[^\n]*>🤖<[^\n]*Проверка публикаций[^\n]*Автофильтр спама и личных данных/);
+});
+
+test('Russian shell preserves every original animation keyframe exactly', () => {
+  const original = keyframes(originalHtml);
+  const russian = keyframes(`${shellCss}\n${boardCss}`);
+  assert.ok(original.size > 0, 'original animation inventory must not be empty');
+  assert.deepEqual([...russian.entries()].sort(([a], [b]) => a.localeCompare(b)),
+    [...original.entries()].sort(([a], [b]) => a.localeCompare(b)));
+});
+
+test('social preview declares the actual WebP banner format', () => {
+  assert.match(html, /<meta property="og:image" content="\/assets\/banner-1\.webp">/);
+  assert.match(html, /<meta property="og:image:type" content="image\/webp">/);
+  assert.match(html, /<meta name="twitter:image" content="\/assets\/banner-1\.webp">/);
 });

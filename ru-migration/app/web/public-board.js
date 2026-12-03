@@ -467,7 +467,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
           || typeof listing.description !== 'string' || typeof listing.category !== 'string') continue;
       const card = element(document, 'article', 'ru-listing-card');
       card.append(element(document, 'p', 'ru-listing-category', listing.category));
-      card.append(element(document, 'h2', 'ru-listing-title', listing.title));
+      const imageWrap = element(document, 'div', 'l-imgwrap');
       if (listing.photo_url === `/api/v1/listings/${listing.id}/photo`) {
         const photo = document.createElement('img');
         photo.className = 'ru-listing-photo';
@@ -475,15 +475,22 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
         photo.alt = `Фото: ${listing.title}`;
         photo.loading = 'lazy';
         photo.referrerPolicy = 'no-referrer';
-        card.append(photo);
+        imageWrap.append(photo);
+      } else {
+        imageWrap.append(element(document, 'div', 'card-placeholder'));
       }
-      card.append(element(document, 'p', 'ru-listing-description', listing.description));
-      card.append(element(document, 'p', 'ru-listing-price', typeof listing.price_text === 'string' ? listing.price_text : ''));
+      imageWrap.append(element(document, 'span', 'l-badge', listing.category));
+      card.append(imageWrap);
+      const body = element(document, 'div', 'l-body');
+      body.append(element(document, 'h2', 'ru-listing-title l-title', listing.title));
+      body.append(element(document, 'p', 'ru-listing-description l-description', listing.description));
+      body.append(element(document, 'p', 'ru-listing-price l-price', typeof listing.price_text === 'string' ? listing.price_text : ''));
       const detailsButton = element(document, 'button', 'l-details-btn', 'Подробнее');
       detailsButton.type = 'button';
       detailsButton.setAttribute('aria-label', `Подробнее об объявлении ${listing.title}`);
       detailsButton.addEventListener('click', event => details.open(listing, event.currentTarget || detailsButton));
-      card.append(detailsButton);
+      body.append(detailsButton);
+      card.append(body);
       addOwnListingDeleteControl({ card, listing, document, fetchImpl, ownListingIds, confirmImpl });
       addFavoriteControl({ card, listing, document, fetchImpl, favorites, location, onChange: () => updateResults() });
       addListingContactForm({ card, listing, document, fetchImpl, favorites, location });

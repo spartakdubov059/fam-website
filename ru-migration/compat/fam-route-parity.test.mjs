@@ -26,8 +26,8 @@ test('FAM RU core routes cover listings, ideas, messages, profile, pulse and adm
   for (const route of coreRoutes) assert.ok(server.includes(route), `missing core route ${route}`);
 });
 
-test('FAM RU mobile shell keeps board, afisha, messages and profile navigation', () => {
-  for (const fragment of ['ru-tabbar', 'Афиша', 'Сообщения', 'Профиль', 'Доска']) {
+test('FAM RU mobile shell keeps the original tab bar and category access to Afisha', () => {
+  for (const fragment of ['ruTabbar', 'data-ru-category="Мероприятия"', 'Афиша', 'Чат', 'Профиль', 'Доска']) {
     assert.match(`${web}\n${shell}`, new RegExp(fragment, 'i'), `missing mobile fragment ${fragment}`);
   }
 });

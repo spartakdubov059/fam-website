@@ -1,14 +1,18 @@
-const VIEWS = new Set(['board', 'afisha', 'favorites', 'messages', 'profile']);
+const VIEWS = new Set(['board', 'favorites', 'messages', 'profile']);
 
 export function initializeNavigation({ document = globalThis.document } = {}) {
   const navigation = document?.getElementById?.('ruTabbar');
   if (!navigation || typeof navigation.querySelectorAll !== 'function') return;
   const buttons = [...navigation.querySelectorAll('button[data-ru-view]')];
+  const activeIndex = buttons.findIndex(button => button.getAttribute('aria-pressed') === 'true');
+  navigation.setAttribute('data-active-index', String(Math.max(0, activeIndex)));
   for (const button of buttons) {
     const view = button.getAttribute('data-ru-view');
     if (!VIEWS.has(view)) continue;
     button.addEventListener('click', () => {
       for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+      buttons.forEach(item => item.classList?.toggle?.('active', item === button));
+      navigation.setAttribute('data-active-index', String(buttons.indexOf(button)));
       let target = null;
       if (view === 'board') target = document.getElementById('publicListings');
       if (view === 'favorites') {
@@ -16,10 +20,6 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
         listings?.setAttribute?.('data-ru-board-view', 'favorites');
         document.querySelector?.('#publicListings .ru-board-views button[data-view="favorites"]')?.click?.();
         target = listings;
-      }
-      if (view === 'afisha') {
-        document.getElementById('ruBoardCategoryAfisha')?.click?.();
-        target = document.getElementById('ruAfishaFeed') || document.getElementById('ruPulse') || document.getElementById('publicListings');
       }
       if (view === 'messages') {
         document.getElementById('ruOpenMessages')?.click?.();
@@ -37,6 +37,9 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     });
   }
+  (document.querySelectorAll?.('[data-ru-category="Мероприятия"]') || []).forEach(button => button.addEventListener('click', () => {
+    document.getElementById('ruBoardCategoryAfisha')?.click?.();
+  }));
 }
 
 if (globalThis.document) initializeNavigation();

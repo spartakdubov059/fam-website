@@ -10,7 +10,16 @@ test('maps exact legacy notification read fields and preserves timestamp',()=>{
  const result=mapLegacyNotificationReads([source()]);
  assert.equal(result.ok,true);
  assert.equal(result.live_import_authorized,false);
- assert.deepEqual(result.rows,[{user_id:uuid,notification_key:'listing:synthetic-1',read_at:new Date('2026-11-27T12:00:00.000Z')}]);
+ assert.deepEqual(result.rows,[{user_id:uuid,notification_key:'listing:synthetic-1',read_at:'2026-11-27T12:00:00.000Z'}]);
+});
+
+test('preserves PostgreSQL microseconds and timezone text without Date rounding',()=>{
+ const values=['2026-11-27T12:00:00.123456Z','2026-11-27T15:00:00.654321+03:00'];
+ for(const read_at of values){
+  const result=mapLegacyNotificationReads([{...source(),read_at}]);
+  assert.equal(result.ok,true);
+  assert.equal(result.rows[0].read_at,read_at);
+ }
 });
 
 test('rejects malformed, extra, duplicate and overlong source rows',()=>{
@@ -21,6 +30,12 @@ test('rejects malformed, extra, duplicate and overlong source rows',()=>{
   assert.equal(result.ok,false);
   assert.equal(result.live_import_authorized,false);
  }
+});
+
+test('rejects source timestamp precision beyond microseconds',()=>{
+ const result=mapLegacyNotificationReads([{...source(),read_at:'2026-11-27T12:00:00.1234567Z'}]);
+ assert.equal(result.ok,false);
+ assert.equal(result.code,'INVALID_NOTIFICATION_READ_ROW');
 });
 
 test('field mapper stays aligned with source and YDB notification read schemas',()=>{

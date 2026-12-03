@@ -1,11 +1,12 @@
 import { isSafeRehearsalScope } from './fam-agent-execution-evidence.mjs';
+// Reuse the shared LEGAL implementation verbatim from PR #185 head 688ee27a.
+import { verifyRuLegalPreflight } from './fam-legal-agent-preflight.mjs';
 import {
   findAgentDisputes,
   buildAgentIntegrationPlan,
   inspectInfrastructureSignals,
   proposeHumanRecruitment,
   validateInspectorSignal,
-  evaluateLegalConsultation,
 } from './fam-agent-team-governance.mjs';
 
 function exactKeys(value, keys) {
@@ -15,19 +16,22 @@ function exactKeys(value, keys) {
 
 export function runIsolatedAgentGovernanceRehearsal(input) {
   const fail = code => ({ ok: false, code, production_access: false, live_cutover_authorized: false });
-  if (!exactKeys(input, ['pulls', 'queue', 'warnings', 'legalConsultation', 'developerPatch', 'qaResult'])) return fail('INVALID_REHEARSAL_INPUT');
+  if (!exactKeys(input, ['pulls', 'queue', 'warnings', 'legalPreflight', 'developerPatch', 'qaResult'])) return fail('INVALID_REHEARSAL_INPUT');
   if (!Array.isArray(input.pulls) || !input.pulls.length || input.pulls.length > 25
       || !Array.isArray(input.warnings)
       || typeof input.queue !== 'object' || input.queue === null
-      || typeof input.legalConsultation !== 'object' || input.legalConsultation === null
+      || typeof input.legalPreflight !== 'object' || input.legalPreflight === null
       || typeof input.developerPatch !== 'object' || input.developerPatch === null
       || typeof input.qaResult !== 'object' || input.qaResult === null) return fail('INVALID_REHEARSAL_INPUT');
 
-  // The legal scope check precedes developer result processing. The rehearsal
-  // accepts only synthetic advisory receipts and never grants release authority.
-  const legalConsultation = evaluateLegalConsultation(input.legalConsultation);
-  if (!legalConsultation.ok) return fail(legalConsultation.code);
-  if (legalConsultation.scope !== 'FAM_RU') return fail('LEGAL_SCOPE_MISMATCH');
+  // Verify a revision-bound LEGAL receipt before processing Qwen's result.
+  // It is a technical risk screen only, never a legal opinion or release approval.
+  if (input.legalPreflight.request?.scope && input.legalPreflight.request.scope !== 'FAM_RU') {
+    return fail('LEGAL_SCOPE_MISMATCH');
+  }
+  const checkedPreflight = verifyRuLegalPreflight(input.legalPreflight);
+  if (!checkedPreflight.ok) return fail(checkedPreflight.code);
+  const legalPreflight = checkedPreflight.guidance;
 
   const disputed = findAgentDisputes(input.pulls);
   const plan = buildAgentIntegrationPlan({ pulls: input.pulls, disputes: disputed.disputes });
@@ -78,7 +82,7 @@ export function runIsolatedAgentGovernanceRehearsal(input) {
 
   const stages = [
     { role: 'inspector', status: inspectorSignal ? 'signal_ready' : 'no_signal' },
-    { role: 'legal_advisor', status: legalConsultation.status },
+    { role: 'legal_advisor', status: legalPreflight.status },
     { role: 'developer', status: patch.has_patch ? 'patch_ready' : 'no_patch' },
     { role: 'qa', status: qa.passed ? 'passed' : 'failed' },
     { role: 'arbiter', status: disputed.disputes.length ? 'conflicts_detected' : 'no_conflicts' },
@@ -93,7 +97,8 @@ export function runIsolatedAgentGovernanceRehearsal(input) {
     stages: Object.freeze(stages.map(stage => Object.freeze(stage))),
     disputes: Object.freeze(disputed),
     integrationPlan: Object.freeze(plan),
-    legalConsultation: Object.freeze(legalConsultation),
+    legalPreflight,
+    qwenGuidance: legalPreflight.qwen_guidance,
     inspectorSignal: inspectorSignal ? Object.freeze(inspectorSignal) : null,
     recruitment: Object.freeze(recruitment),
     production_access: false,

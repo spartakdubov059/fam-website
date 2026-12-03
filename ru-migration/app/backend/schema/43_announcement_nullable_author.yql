@@ -1,0 +1,2 @@
+-- Preserve source announcements whose author was deleted (ON DELETE SET NULL).
+ALTER TABLE fam_school_announcements ALTER COLUMN author_id DROP NOT NULL;

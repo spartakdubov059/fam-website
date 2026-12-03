@@ -887,6 +887,12 @@
 }
 body { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
 
+.ru-archive { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border); }
+.ru-archive h3 { margin: 0 0 8px; font-size: 18px; }
+.ru-archive-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-top: 14px; }
+.ru-archive-photo { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #101018; border: 1px solid var(--border); border-radius: 14px; }
+.ru-archive button:disabled { opacity: .6; cursor: wait; }
+
 /* Keep the full FAM photo set edge-to-edge at its source 16:9 ratio on phones. */
 @media (max-width: 767px) {
   #ruHeroTrack {

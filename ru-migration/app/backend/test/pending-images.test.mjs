@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createPendingImageStore } from '../media/pending-images.mjs';
 
 test('private image store enforces per-upload limits on both source and converted WebP bytes', async () => {
@@ -65,4 +66,27 @@ test('private image store refuses output that cannot fit the configured gateway 
     bucket: 'private-test', maxOutputBytes: 10 });
   await assert.rejects(store.put({ userId: '11111111-1111-4111-8111-111111111111', contentType: 'image/webp',
     bytes: Buffer.from([1, 2, 3]), maxBytes: 20 }), error => error.code === 'image_too_large');
+});
+
+test('migration uploads use a stable owner-scoped key and conditional write', async () => {
+  const writes = [];
+  const bytes = Buffer.from('synthetic source bytes');
+  const webp = Buffer.from('synthetic webp bytes');
+  const sha256 = value => createHash('sha256').update(value).digest('hex');
+  const sharp = () => ({ metadata: async () => ({ format: 'png' }), rotate() { return this; }, resize() { return this; },
+    webp() { return this; }, toBuffer: async () => webp });
+  const store = createPendingImageStore({ sharp, putObject: async input => { writes.push(input); return { created: writes.length === 1 }; }, bucket: 'private-test' });
+  const input = { userId: '11111111-1111-4111-8111-111111111111', bytes, contentType: 'image/png',
+    idempotencyKey: 'a'.repeat(32), sourceSha256: sha256(bytes) };
+  const first = await store.put(input), retry = await store.put(input);
+  assert.equal(first.key, retry.key);
+  assert.match(first.key, /^pending\/11111111-1111-4111-8111-111111111111\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}\.webp$/);
+  assert.equal(first.created, true);
+  assert.equal(retry.created, false);
+  assert.equal(first.sha256, sha256(webp));
+  assert.equal(first.sourceSha256, sha256(bytes));
+  assert.equal(writes[0].IfNoneMatch, '*');
+  assert.equal(writes[1].IfNoneMatch, '*');
+  await assert.rejects(store.put({ ...input, idempotencyKey: 'not-a-digest' }), /invalid image idempotency key/);
+  await assert.rejects(store.put({ ...input, sourceSha256: '0'.repeat(64) }), /invalid source image digest/);
 });

@@ -15,8 +15,55 @@
     "ru-migration/app/backend/schema/15_school_pulse.yql": "1b4c6e99da3f1754d2ccaaab87dd2b78fa798c44",
     "ru-migration/app/backend/schema/26_notification_reads.yql": "9aa4775044c82e2e01da734caf16a491ebdf19ef",
     "ru-migration/app/backend/schema/11_account_deletion_requests.yql": "ca3ebdebcda174cdb8ad6e9afddf49c104b0cc95",
-    "ru-migration/app/backend/schema/08_account_suspensions.yql": "1c05feb9a4c25b9b98420621dd543e892b850cf4"
+    "ru-migration/app/backend/schema/08_account_suspensions.yql": "1c05feb9a4c25b9b98420621dd543e892b850cf4",
+    "ru-migration/app/backend/schema/43_announcement_nullable_author.yql": "b1e56527543ea0895548ef2c894340543b4186c4",
+    "ru-migration/app/backend/schema/44_poll_nullable_author.yql": "af32b72eafffef6a98ee07a0a64113c4960954c9",
+    "ru-migration/app/backend/schema/45_announcement_created_at.yql": "4e8b7fb5c6846175312cfc5757bb40096e7d5a6b"
   },
+  "verified_technical_gaps": [
+    {
+      "id": "poll_vote_scope",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "supabase/migrations/20261120045732_expand_school_poll_options.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "scope_note": "Synthetic mapper and disposable YDB insert derive school_id from the reconciled poll and require a matching supplied profile school plus poll-specific choice bounds. The mapper does not prove account activity. No real rows or final production catalog were inspected."
+    },
+    {
+      "id": "announcement_deleted_author",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/43_announcement_nullable_author.yql"
+      ]
+    },
+    {
+      "id": "announcement_created_at",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/45_announcement_created_at.yql"
+      ]
+    },
+    {
+      "id": "poll_deleted_author",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/44_poll_nullable_author.yql"
+      ]
+    }
+  ],
   "gaps": [
     {
       "id": "notification_read_retention",
@@ -31,30 +78,6 @@
       "status": "unresolved"
     },
     {
-      "id": "announcement_deleted_author",
-      "source_table": "fam_school_announcements",
-      "target_table": "fam_school_announcements",
-      "evidence_files": [
-        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
-        "ru-migration/app/backend/schema/15_school_pulse.yql"
-      ],
-      "observation": "Source nullable author_id with ON DELETE SET NULL; target NOT NULL.",
-      "required_review": "Resolve without inventing identities or attributing historical content to a different person.",
-      "status": "unresolved"
-    },
-    {
-      "id": "announcement_created_at",
-      "source_table": "fam_school_announcements",
-      "target_table": "fam_school_announcements",
-      "evidence_files": [
-        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
-        "ru-migration/app/backend/schema/15_school_pulse.yql"
-      ],
-      "observation": "Source created_at field absent in target declaration.",
-      "required_review": "Review purpose and evidence requirement; avoid silently substituting published_at.",
-      "status": "unresolved"
-    },
-    {
       "id": "announcement_retention",
       "source_table": "fam_school_announcements",
       "target_table": "fam_school_announcements",
@@ -64,31 +87,6 @@
       ],
       "observation": "Target TTL one day after expires_at; no corresponding TTL in source declaration.",
       "required_review": "Check final retention and operator-approved lawful disposition; do not extend or shorten by assumption.",
-      "status": "unresolved"
-    },
-    {
-      "id": "poll_deleted_author",
-      "source_table": "fam_school_polls",
-      "target_table": "fam_school_polls",
-      "evidence_files": [
-        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
-        "ru-migration/app/backend/schema/15_school_pulse.yql"
-      ],
-      "observation": "Source nullable author_id with ON DELETE SET NULL; target NOT NULL.",
-      "required_review": "Review historical author representation without synthetic replacement.",
-      "status": "unresolved"
-    },
-    {
-      "id": "poll_vote_scope",
-      "source_table": "fam_school_poll_votes",
-      "target_table": "fam_school_poll_votes",
-      "evidence_files": [
-        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
-        "supabase/migrations/20261120045732_expand_school_poll_options.sql",
-        "ru-migration/app/backend/schema/15_school_pulse.yql"
-      ],
-      "observation": "Target requires school_id absent from source vote declaration; options expanded to 2–8, index 0–7 in subsequent SQL.",
-      "required_review": "Validate school from poll and eligible verified account, composite key and poll-specific choice bound; review historical membership conflicts.",
       "status": "unresolved"
     },
     {

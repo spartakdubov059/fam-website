@@ -16,7 +16,7 @@ export function verifySyntheticSchoolActivity(metadata, source, target) {
     listing_event_fields:['id','is_event','event_date','event_time','event_type','max_seats'],
     event_registrations:['event_id','user_id','school_id','status','created_at'],
     event_occupancy:['event_id','taken'],
-    announcements:['announcement_id','school_id','author_id','title','body','kind','event_starts_at','published_at','expires_at'],
+    announcements:['announcement_id','school_id','author_id','title','body','kind','event_starts_at','created_at','published_at','expires_at'],
     polls:['poll_id','school_id','author_id','question','options','closes_at','created_at'],
     votes:['poll_id','voter_id','school_id','choice_index','created_at']
   };
@@ -56,8 +56,8 @@ export function verifySyntheticSchoolActivity(metadata, source, target) {
     }
     for(const [eventId,count] of active)if(count>0&&!maps.event_occupancy.has(eventId))return fail('MISSING_OCCUPANCY','event_occupancy');
     for(const a of manifest.announcements){
-      if(!id(a.school_id)||users.get(a.author_id)!==a.school_id||!dummy(a.title)||!dummy(a.body)||
-          !['news','important','open_event'].includes(a.kind)||!ts(a.published_at)||!ts(a.expires_at)||a.expires_at<=a.published_at||
+      if(!id(a.school_id)||(a.author_id!==null&&users.get(a.author_id)!==a.school_id)||!dummy(a.title)||!dummy(a.body)||
+          !['news','important','open_event'].includes(a.kind)||!ts(a.created_at)||!ts(a.published_at)||!ts(a.expires_at)||a.expires_at<=a.published_at||
           (a.kind==='open_event'?(!ts(a.event_starts_at)||a.expires_at<=a.event_starts_at):a.event_starts_at!==null))return fail('INVALID_ANNOUNCEMENT','announcements');
     }
     for(const q of manifest.polls){

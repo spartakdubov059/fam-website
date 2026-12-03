@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+
+const rootHtml=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+const rootStyle=rootHtml.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+const ruStyle=readFileSync(new URL('../app/web/shell.css',import.meta.url),'utf8');
+const ruShell=readFileSync(new URL('../app/web/shell-bootstrap.js',import.meta.url),'utf8');
+
+function normalizedRule(css,selector){
+  let start=-1,open=-1,searchFrom=0;
+  while((start=css.indexOf(selector,searchFrom))!==-1){
+    const previousBoundary=Math.max(css.lastIndexOf('}',start-1),css.lastIndexOf('{',start-1));
+    const prefix=css.slice(previousBoundary+1,start).replace(/\/\*[\s\S]*?\*\//g,'').trim();
+    const candidateOpen=css.indexOf('{',start+selector.length);
+    if(candidateOpen!==-1){
+      const suffix=css.slice(start+selector.length,candidateOpen).replace(/\/\*[\s\S]*?\*\//g,'').trim();
+      if(prefix===''&&suffix===''){open=candidateOpen;break;}
+    }
+    searchFrom=start+selector.length;
+  }
+  assert.notEqual(start,-1,`missing exact design rule ${selector}`);
+  assert.notEqual(open,-1,`missing declaration block for ${selector}`);
+  let depth=0;
+  for(let index=open;index<css.length;index++){
+    if(css[index]==='{')depth++;
+    else if(css[index]==='}'&&--depth===0)
+      return css.slice(start,index+1).replace(/\s+/g,' ').trim();
+  }
+  assert.fail(`unclosed design rule ${selector}`);
+}
+
+function normalizedAtRule(css,atRule){
+  const start=css.indexOf(atRule);
+  assert.notEqual(start,-1,`missing responsive rule ${atRule}`);
+  const open=css.indexOf('{',start+atRule.length);
+  assert.notEqual(open,-1,`missing block for responsive rule ${atRule}`);
+  let depth=0;
+  for(let index=open;index<css.length;index++){
+    if(css[index]==='{')depth++;
+    else if(css[index]==='}'&&--depth===0)
+      return css.slice(start,index+1).replace(/\s+/g,' ').trim();
+  }
+  assert.fail(`unclosed responsive rule ${atRule}`);
+}
+
+function normalizedTopLevelRules(css){
+  const rules=new Map();
+  let ruleStart=0;
+  for(let index=0;index<css.length;index++){
+    if(css[index]!=='{')continue;
+    const selector=css.slice(ruleStart,index).replace(/\/\*[\s\S]*?\*\//g,'').trim();
+    let depth=1,end=index+1;
+    for(;end<css.length&&depth>0;end++){
+      if(css[end]==='{')depth++;
+      else if(css[end]==='}')depth--;
+    }
+    if(!selector.startsWith('@')&&selector&&!rules.has(selector)){
+      rules.set(selector,css.slice(ruleStart,end).replace(/\s+/g,' ').trim());
+    }
+    index=end-1;
+    ruleStart=end;
+  }
+  return rules;
+}
+
+test('visual parity matcher selects complete CSS selectors, not substrings',()=>{
+  const css='.body-copy { color: red; } body { margin: 0; } .hero-script { font-size: 4px; } .hero { display: flex; }';
+  assert.equal(normalizedRule(css,'body'),'body { margin: 0; }');
+  assert.equal(normalizedRule(css,'.hero'),'.hero { display: flex; }');
+});
+
+test('FAM RU keeps the original site design rules for shared visual components',()=>{
+  assert.ok(rootStyle,'original FAM inline design stylesheet is present');
+  const sharedRules=[
+    ':root','body','.bg-decor','.header','.header-inner','.logo','.logo-mark','.logo-title',
+    '.logo-slogan','.header-actions','.icon-round','.button','.button-primary','.button-secondary',
+    'main','.hero-wrap','.hero','.hero-slide','.hero-slide.hero-img','.hero-slide.hero-img img',
+    '.hero-slide.hero-brand','.hero-crown','.hero-script','.hero-script span','.hero-sub','.hero-cta',
+    '.hero-cta svg','.hero-spark','.hero-graffiti','.ai-live','.ai-live i','.hero-event',
+    '.hero-dots','.hero-dot','.hero-dot.active','.search-pill','.cat-tiles','.cat-tile',
+    '.foryou-row','.l-grid','.l-card','.l-imgwrap','.l-title','.l-price','.tabbar',
+    '.tab-btn','.tab-ico','.tab-label','.tabbar-indicator','.modal','.modal.open','.modal-content',
+    '.footer','.footer-brand',
+  ];
+  for(const selector of sharedRules){
+    assert.equal(normalizedRule(ruStyle,selector),normalizedRule(rootStyle,selector),
+      `FAM RU visual rule differs from original: ${selector}`);
+  }
+  const originalAnimations=[...rootStyle.matchAll(/@keyframes\s+([\w-]+)/g)].map(match=>match[1]);
+  for(const name of originalAnimations){
+    const selector=`@keyframes ${name}`;
+    assert.equal(normalizedRule(ruStyle,selector),normalizedRule(rootStyle,selector),
+      `FAM RU animation differs from original: ${name}`);
+  }
+});
+
+test('FAM RU preserves every top-level selector and rule from the original stylesheet',()=>{
+  assert.ok(rootStyle,'original FAM inline design stylesheet is present');
+  const original=normalizedTopLevelRules(rootStyle);
+  const russian=normalizedTopLevelRules(ruStyle);
+  for(const [selector,rule] of original){
+    assert.equal(russian.get(selector),rule,`FAM RU visual rule differs from original: ${selector}`);
+  }
+});
+
+test('FAM RU hero preserves the original brand slide and all six source banners',()=>{
+  assert.match(rootHtml,/class="hero-slide hero-brand"[\s\S]*?class="hero-crown"[\s\S]*?class="hero-script"/,
+    'original FAM hero source includes the branded slide');
+  assert.match(ruShell,/class="hero-slide hero-brand"[\s\S]*?class="hero-crown"[\s\S]*?class="hero-script"/,
+    'FAM RU keeps the original branded slide structure');
+  const bannerNames=[...ruShell.matchAll(/src="\/assets\/(banner-\d+\.webp)"/g)].map(match=>match[1]);
+  assert.deepEqual(bannerNames,Array.from({length:6},(_,index)=>`banner-${index+1}.webp`),
+    'FAM RU shows the original banner set in source order');
+});
+
+test('FAM RU keeps the original phone and reduced-motion rules',()=>{
+  assert.ok(rootStyle,'original FAM inline design stylesheet is present');
+  for(const atRule of [
+    '@media (max-width: 520px)',
+    '@media (max-width: 767px)',
+    '@media (prefers-reduced-motion: reduce)',
+  ]){
+    assert.equal(normalizedAtRule(ruStyle,atRule),normalizedAtRule(rootStyle,atRule),
+      `FAM RU responsive design rule differs from original: ${atRule}`);
+  }
+});
+
+test('FAM RU serves the exact six original banner image files',()=>{
+  for(let index=1;index<=6;index++){
+    const name=`banner-${index}.webp`;
+    const original=readFileSync(new URL(`../../${name}`,import.meta.url));
+    const russian=readFileSync(new URL(`../app/web/assets/${name}`,import.meta.url));
+    assert.equal(createHash('sha256').update(russian).digest('hex'),
+      createHash('sha256').update(original).digest('hex'),`${name} differs from original FAM`);
+  }
+});

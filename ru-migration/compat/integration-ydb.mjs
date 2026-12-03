@@ -1221,6 +1221,26 @@ try {
   const quotaUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab';
   const quotaListing = { user_id: quotaUserId, school_id: 'synthetic-school', title: 'Синтетическое объявление',    description: 'Проверка ограничения количества', category: 'Учёба', price_text: 'Бесплатно', is_event: false,
     max_seats: 0, status: 'pending' };
+  const legacyBucketUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad';
+  const legacyBucketListing = { ...quotaListing, user_id: legacyBucketUserId, title: 'Синтетическая проверка старых окон' };
+  const firstLegacyWindow = new Date(Date.now() - 40 * 60_000);
+  const secondLegacyWindow = new Date(Date.now() - 10 * 60_000);
+  await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+    VALUES (${legacyBucketUserId}, 'listing', ${firstLegacyWindow}, Unwrap(CAST(3 AS Uint32)));`;
+  await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+    VALUES (${legacyBucketUserId}, 'listing', ${secondLegacyWindow}, Unwrap(CAST(1 AS Uint32)));`;
+  assert.ok((await repo.createListing(legacyBucketListing)).id,
+    'one remaining listing is allowed after aggregating both active legacy hour buckets');
+  const consolidatedLegacyQuota = await sql`SELECT window_start, submission_count FROM fam_submission_quotas
+    WHERE user_id = ${legacyBucketUserId} AND action = 'listing' ORDER BY window_start;`;
+  assert.equal(consolidatedLegacyQuota[0].length, 1, 'legacy quota buckets are consolidated in YDB');
+  assert.equal(Number(consolidatedLegacyQuota[0][0].submission_count), 5, 'legacy quota counts are preserved');
+  assert.equal(new Date(consolidatedLegacyQuota[0][0].window_start).getTime(), firstLegacyWindow.getTime(),
+    'consolidation retains the earliest active quota window');
+  assert.deepEqual(await repo.createListing(legacyBucketListing), { ok: false, code: 'rate_limited' },
+    'the next listing remains blocked after legacy buckets are consolidated');
+  await sql`DELETE FROM fam_listings WHERE user_id = ${legacyBucketUserId};`;
+  await sql`DELETE FROM fam_submission_quotas WHERE user_id = ${legacyBucketUserId};`;
   for (let i = 0; i < 5; i++) await repo.createListing(quotaListing);
   const listingQuotaState = await sql`SELECT action, submission_count, window_start FROM fam_submission_quotas WHERE user_id = ${quotaUserId};`;
   assert.equal(Number(listingQuotaState[0].find(row => row.action === 'listing')?.submission_count), 5,

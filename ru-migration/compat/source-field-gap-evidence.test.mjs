@@ -18,7 +18,7 @@ test('field-gap register preserves unresolved status and cannot approve import',
  assert.equal(manifest.live_import_authorized,false);
  assert.equal(manifest.source_catalog_complete,false);
  assert.match(manifest.baseline_revision,/^[a-f0-9]{40}$/);
- assert.equal(manifest.gaps.length,12);
+ assert.equal(manifest.gaps.length,8);
  assert.equal(new Set(manifest.gaps.map(g=>g.id)).size,manifest.gaps.length);
  for(const gap of manifest.gaps){
   assert.equal(gap.status,'unresolved');
@@ -27,4 +27,16 @@ test('field-gap register preserves unresolved status and cannot approve import',
   assert.ok(gap.evidence_files.every(p=>Object.hasOwn(manifest.files,p)));
   assert.ok(gap.required_review.length>30);
  }
+ assert.equal(manifest.verified_technical_gaps.length,4);
+ for(const gap of manifest.verified_technical_gaps){
+  assert.equal(gap.status,'verified_in_disposable_ydb_ci');
+  assert.match(gap.verified_commit,/^[a-f0-9]{40}$/);
+  assert.equal(gap.verified_commit,'fad914cfa69f73825b6be5298ebe4b2eefde7025');
+  assert.equal(gap.verification_run,'https://github.com/spartakdubov059/fam-website/actions/runs/46769772865');
+  assert.ok(gap.evidence_files.every(p=>Object.hasOwn(manifest.files,p)));
+ }
+ const voteScope=manifest.verified_technical_gaps.find(gap=>gap.id==='poll_vote_scope');
+ assert.ok(voteScope);
+ assert.match(voteScope.scope_note,/does not prove account activity/);
+ assert.match(voteScope.scope_note,/No real rows or final production catalog were inspected/);
 });

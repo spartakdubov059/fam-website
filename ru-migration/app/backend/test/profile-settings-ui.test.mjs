@@ -5,6 +5,7 @@ import { initializeProfileSettings } from '../../web/profile-settings.js';
 class Element {
   constructor(tagName = 'div') { this.tagName = tagName; this.children = []; this.attributes = {}; this.textContent = ''; this.hidden = false; this.listeners = {}; this.value = ''; }
   append(...items) { this.children.push(...items); }
+  replaceChildren(...items) { this.children = [...items]; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, handler) { (this.listeners[name] ||= []).push(handler); }
   async dispatch(name, event = {}) { return Promise.all((this.listeners[name] || []).map(handler => handler({ ...event, type: name }))); }
@@ -105,4 +106,43 @@ test('an approved school staff position is visibly confirmed', async () => {
   const form = section.children.find(item => item.tagName === 'form');
   assert.match(form.children[5].textContent, /подтверждена администратором школы/);
   assert.equal(form.children[5].hidden, false);
+});
+
+test('owner can load their archived event photos using fresh short-lived Yandex links', async () => {
+  const f = fixture();
+  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.jpg`;
+  const calls = [];
+  await initializeProfileSettings({ ...f, fetchImpl: async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true,
+      profile: { id: 'student-user', first_name: 'Аня', person_type: 'student' } }) };
+    if (url === '/api/v1/me/archived-event-images') return { ok: true, json: async () => ({ ok: true, images: [{ id, url: `/api/v1/me/archived-event-images/${id}` }] }) };
+    return { ok: true, json: async () => ({ ok: true, url: `https://storage.yandexcloud.net/private/photo?X-Amz-Expires=60`, expires_in_seconds: 60 }) };
+  } });
+  const section = f.shell.children[0];
+  const gallery = section.children.find(item => item.className === 'ru-archive');
+  const button = gallery.children.find(item => item.tagName === 'button');
+  await button.dispatch('click');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].init.cache, 'no-store');
+  assert.equal(calls[2].url, `/api/v1/me/archived-event-images/${id}`);
+  const images = gallery.children.find(item => item.className === 'ru-archive-grid');
+  assert.equal(images.children.length, 1);
+  assert.equal(images.children[0].referrerPolicy, 'no-referrer');
+  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Показано фотографий: 1/);
+});
+
+test('archive gallery rejects a signed URL outside Yandex Object Storage', async () => {
+  const f = fixture();
+  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.jpg`;
+  await initializeProfileSettings({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true,
+      profile: { id: 'student-user', person_type: 'student' } }) };
+    if (url === '/api/v1/me/archived-event-images') return { ok: true, json: async () => ({ ok: true, images: [{ id, url: `/api/v1/me/archived-event-images/${id}` }] }) };
+    return { ok: true, json: async () => ({ ok: true, url: 'https://attacker.example/photo', expires_in_seconds: 60 }) };
+  } });
+  const gallery = f.shell.children[0].children.find(item => item.className === 'ru-archive');
+  await gallery.children.find(item => item.tagName === 'button').dispatch('click');
+  assert.equal(gallery.children.find(item => item.className === 'ru-archive-grid').children.length, 0);
+  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Не удалось получить доступные фотографии/);
 });

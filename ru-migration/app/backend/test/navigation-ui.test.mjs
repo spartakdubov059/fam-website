@@ -14,11 +14,11 @@ class Node {
   click() { this.clicked++; this.listeners.click?.(); }
 }
 function fixture() {
-  const buttons = ['board', 'afisha', 'favorites', 'messages', 'profile'].map(view => {
+  const buttons = ['board', 'favorites', 'messages', 'profile'].map(view => {
     const button = new Node(); button.setAttribute('data-ru-view', view); return button;
   });
   const nodes = new Map([
-    ['ruTabbar', { querySelectorAll: () => buttons }],
+    ['ruTabbar', { setAttribute(name, value) { this[name] = value; }, querySelectorAll: () => buttons }],
     ['publicListings', new Node('publicListings')],
     ['ruAfishaFeed', new Node('ruAfishaFeed')],
     ['ruPulse', new Node('ruPulse')],
@@ -33,38 +33,29 @@ function fixture() {
     get favoriteClicked() { return favoriteClicked; } } };
 }
 
-test('mobile navigation layout allocates one grid column for each of its five tabs', () => {
-  assert.match(shellCss, /\.ru-tabbar\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
-});
-
-test('mobile Afisha navigation selects events and opens the combined school feed', () => {
-  const f = fixture();
-  initializeNavigation({ document: f.document });
-  f.buttons[1].listeners.click();
-  assert.equal(f.nodes.get('ruBoardCategoryAfisha').clicked, 1);
-  assert.deepEqual(f.nodes.get('ruAfishaFeed').scrolled, { behavior: 'smooth', block: 'start' });
-  assert.equal(f.buttons[1].getAttribute('aria-pressed'), 'true');
-  assert.equal(f.buttons[0].getAttribute('aria-pressed'), 'false');
+test('mobile navigation retains the original floating glass tab bar styling', () => {
+  assert.match(shellCss, /\.tabbar\s*\{[^}]*backdrop-filter:\s*blur\(36px\)/s);
+  assert.match(shellCss, /\.tabbar-indicator\s*\{[^}]*var\(--spring\)/s);
 });
 
 test('mobile messages and profile navigation open or locate their same-page sections', () => {
   const f = fixture();
   initializeNavigation({ document: f.document });
-  f.buttons[3].listeners.click();
+  f.buttons[2].listeners.click();
   assert.equal(f.nodes.get('ruOpenMessages').clicked, 1);
   assert.deepEqual(f.nodes.get('ruMessages').scrolled, { behavior: 'smooth', block: 'start' });
-  f.buttons[4].listeners.click();
+  f.buttons[3].listeners.click();
   assert.deepEqual(f.nodes.get('ruProfileSettings').scrolled, { behavior: 'smooth', block: 'start' });
 });
 
 test('mobile favorites navigation selects the saved-only board view', () => {
   const f = fixture();
   initializeNavigation({ document: f.document });
-  f.buttons[2].listeners.click();
+  f.buttons[1].listeners.click();
   assert.equal(f.document.favoriteClicked, 1);
   assert.equal(f.nodes.get('publicListings').getAttribute('data-ru-board-view'), 'favorites');
   assert.deepEqual(f.nodes.get('publicListings').scrolled, { behavior: 'smooth', block: 'start' });
-  assert.equal(f.buttons[2].getAttribute('aria-pressed'), 'true');
+  assert.equal(f.buttons[1].getAttribute('aria-pressed'), 'true');
 });
 
 
@@ -73,6 +64,6 @@ test('profile tab opens the signed-in idea history before settings', () => {
   const history = new Node('ruIdeaHistory'); history.hidden = false;
   f.nodes.set('ruIdeaHistory', history);
   initializeNavigation({ document: f.document });
-  f.buttons[4].listeners.click();
+  f.buttons[3].listeners.click();
   assert.deepEqual(history.scrolled, { behavior: 'smooth', block: 'start' });
 });
