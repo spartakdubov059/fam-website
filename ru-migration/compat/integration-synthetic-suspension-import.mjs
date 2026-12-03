@@ -50,7 +50,14 @@ async function main(){
   ];
   const mapped=mapLegacySuspensions(rows,{profiles:profiles.map(({user_id,school_id})=>({user_id,school_id})),snapshotAt:snapshot});
   assert.equal(mapped.ok,true,JSON.stringify(mapped));assert.equal(mapped.open.length,1);
-  const importer=createSuspensionYdbImporter(sql);
+  const importer=createSuspensionYdbImporter(sql,{onError(error){
+    const chain=[];
+    for(let current=error,depth=0;current&&depth<4;current=current.cause,depth++){
+      chain.push(`${current?.name||'Error'}: ${String(current?.message||'unknown')}`);
+      if(Array.isArray(current?.issues))chain.push(JSON.stringify(current.issues));
+    }
+    console.error('YDB_SYNTHETIC_SUSPENSION_IMPORT_ERROR:',chain.join(' <- ').slice(0,2400));
+  }});
   const expected={ok:true,code:'SUSPENSION_BATCH_IMPORTED',inserted:4,unchanged:0,open_inserted:1,open_unchanged:0,live_import_authorized:false};
   assert.deepEqual(await importer.importBatch(mapped),expected);
   assert.deepEqual(await importer.importBatch(mapped),{...expected,inserted:0,unchanged:4,open_inserted:0,open_unchanged:1});
