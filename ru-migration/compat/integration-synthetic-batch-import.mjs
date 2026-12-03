@@ -168,12 +168,13 @@ try {
 
   assert.equal((await commit('fam_notification_reads',chunks[0])).code, 'SYNTHETIC_BATCH_COMMITTED');
   const prior=mappedById.get(chunks[0].rows[0].id);
-  await sql`UPDATE fam_notification_reads SET read_at = ${new Date(prior.read_at.getTime()+1000)} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  const priorReadAt=new Date(prior.read_at);
+  await sql`UPDATE fam_notification_reads SET read_at = ${new Date(priorReadAt.getTime()+1000)} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
   assert.equal((await commit('fam_notification_reads',chunks[1])).code,'COMMITTED_PREFIX_TARGET_MISMATCH','modified prior target row blocks advancement');
   assert.equal((await commit('fam_notification_reads',chunks[0])).code,'COMMITTED_PREFIX_TARGET_MISMATCH','modified prior target row blocks replay');
   const checkpointBeforeRepair=(await sql`SELECT batch_offset FROM fam_migration_rehearsal_batches WHERE snapshot_id = ${plan.snapshot_id};`)[0];
   assert.deepEqual(checkpointBeforeRepair.map(row=>Number(row.batch_offset)),[0]);
-  await sql`UPDATE fam_notification_reads SET read_at = ${prior.read_at} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  await sql`UPDATE fam_notification_reads SET read_at = ${priorReadAt} WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
   assert.equal((await commit('fam_notification_reads',chunks[0])).code,'SYNTHETIC_BATCH_REPLAY_VERIFIED');
   await sql`DELETE FROM fam_migration_rehearsal_plan_tables
     WHERE snapshot_id = ${plan.snapshot_id} AND table_name = 'fam_favorites';`;
