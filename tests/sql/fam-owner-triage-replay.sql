@@ -674,6 +674,84 @@ select count(*)=3 as control_journal_retained from private.fam_owner_request_con
  \quit 1
 \endif
 
+-- Historical inbox receipts must not permanently consume the 20-item Boss queue cap.
+reset role;
+insert into auth.users(id) values ('ffffffff-ffff-4fff-8fff-ffffffffffff') on conflict do nothing;
+insert into private.fam_owner_authorizations(user_id, enabled)
+values ('ffffffff-ffff-4fff-8fff-ffffffffffff', true)
+on conflict (user_id) do update set enabled = true;
+insert into private.fam_owner_requests(owner_user_id, idempotency_key, scope, request_text, created_at, updated_at)
+select 'ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid,
+       ('f0000000-0000-4000-8000-' || pg_catalog.lpad(g::text, 12, '0'))::uuid,
+       'FAM_CURRENT', 'Synthetic pending request ' || g,
+       pg_catalog.clock_timestamp() - interval '2 hours',
+       pg_catalog.clock_timestamp() - interval '2 hours'
+from pg_catalog.generate_series(1, 20) as g;
+update private.fam_owner_request_triage as t
+set status = 'claimed', claimed_by = 'fam-agent-worker-v1',
+    lease_token = pg_catalog.gen_random_uuid(), claimed_at = pg_catalog.clock_timestamp(),
+    lease_expires_at = pg_catalog.clock_timestamp() + interval '2 minutes',
+    attempt_count = 1, updated_at = pg_catalog.clock_timestamp()
+where t.request_id = (
+  select t2.request_id from private.fam_owner_request_triage as t2
+  join private.fam_owner_requests as r on r.id = t2.request_id
+  where r.owner_user_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff' and t2.status = 'queued'
+  order by t2.created_at limit 1
+);
+select count(*) = 20 as synthetic_queue_is_full
+from private.fam_owner_request_triage as t
+join private.fam_owner_requests as r on r.id = t.request_id
+where r.owner_user_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  and t.status in ('queued', 'claimed') \gset
+\if :synthetic_queue_is_full
+\else
+  \echo 'synthetic Boss queue did not reach its 20-item cap'
+  \quit 1
+\endif
+select set_config('request.jwt.claim.sub','ffffffff-ffff-4fff-8fff-ffffffffffff',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+do $full_owner_queue$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform * from public.submit_fam_owner_request(
+      'f1111111-0000-4111-8111-000000000001', 'FAM_CURRENT', 'Synthetic request at full queue');
+  exception when sqlstate '54000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'owner intake accepted a 21st active triage request';
+  end if;
+end
+$full_owner_queue$;
+reset role;
+update private.fam_owner_request_triage as t
+set status = 'plan_ready', claimed_by = null, lease_token = null,
+    claimed_at = null, lease_expires_at = null, finished_at = pg_catalog.clock_timestamp(),
+    updated_at = pg_catalog.clock_timestamp()
+where t.request_id = (
+  select t2.request_id from private.fam_owner_request_triage as t2
+  join private.fam_owner_requests as r on r.id = t2.request_id
+  where r.owner_user_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff' and t2.status = 'queued'
+  order by t2.created_at limit 1
+);
+select set_config('request.jwt.claim.sub','ffffffff-ffff-4fff-8fff-ffffffffffff',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+select inserted and request_status = 'triage_pending' as queue_slot_released
+from public.submit_fam_owner_request(
+  'f1111111-0000-4111-8111-000000000001', 'FAM_CURRENT', 'Synthetic request after triage') \gset
+\if :queue_slot_released
+\else
+  \echo 'completed Boss triage did not release an intake queue slot'
+  \quit 1
+\endif
+reset role;
+select 'owner active capacity replay passed' as owner_capacity_result;
+\echo OWNER_ACTIVE_CAPACITY_PASSED
+
 -- FAM_RU is rejected at intake until it has a separate project inbox.
 reset role;
 select set_config('request.jwt.claim.role','authenticated',false);
@@ -708,6 +786,7 @@ end $owner_scope_persistence_check$;
 reset role;
 
 update private.fam_owner_authorizations set enabled=false where user_id='11111111-1111-4111-8111-111111111111';
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
 set role authenticated;
 do $$ begin
   begin
