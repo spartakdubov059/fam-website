@@ -72,7 +72,7 @@ export function createMessageYdbImporter(sql){
           await tx`INSERT INTO fam_messages
             (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
             VALUES (${row.id},${row.sender_id},${row.receiver_id},${row.school_id},${row.listing_id},${row.body},
-              ${row.is_read},CAST(${timestamp} AS Timestamp));`;
+              ${row.is_read},Unwrap(CAST(${timestamp} AS Timestamp)));`;
           const stored=rows(await tx`SELECT sender_id = ${row.sender_id} AS exact_sender,
               receiver_id = ${row.receiver_id} AS exact_receiver, school_id = ${row.school_id} AS exact_school,
               listing_id = ${row.listing_id} AS exact_listing, body = ${row.body} AS exact_body,
