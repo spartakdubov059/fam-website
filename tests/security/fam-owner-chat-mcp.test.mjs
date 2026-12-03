@@ -1,3 +1,4 @@
+import "./fam-owner-request-enablement.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createOwnerChatMcpDispatcher,listOwnerChatMcpTools} from "../../supabase/functions/fam-owner-task-intake/chat-mcp-tools.mjs";
@@ -21,7 +22,7 @@ test("missing, expired, wrong-audience or unprivileged grant cannot call queue",
  for(const value of [null,{...session,audience:"https://other.invalid/mcp"},{...session,expiresAt:1000},{...session,principalType:"student"},{...session,scopes:[]}]){
    assert.equal((await invoke(make(async()=>value?{...value,ownerRpc:rpc}:null))).isError,true);
  }
- assert.equal((await invoke(make(async()=>{throw Error("secret")}),"history",{limit:10},"")).isError,true);
+ assert.equal((await invoke(make(async()=>{throw Error("secret")} ),"history",{limit:10},"")).isError,true);
  const deny=await invoke(make(async()=>{throw Error("secret")}));
  assert.doesNotMatch(JSON.stringify(deny),/secret/);
  assert.equal(n,0);
