@@ -69,6 +69,21 @@ test("FAM_RU requests never enter the FAM_CURRENT Qwen executor", () => {
   assert.equal(result.plan.next_step, "ask_owner_to_clarify_or_split_request");
 });
 
+test("plain Russian audit requests map only to the same three fixed Qwen task keys", () => {
+  const cases = [
+    ["Проверь доступность сайта FAM", "audit_accessibility"],
+    ["Пожалуйста, проверь, как загружаются объявления", "audit_client_resilience"],
+    ["Проверь обработку ошибок JavaScript на стороне клиента", "audit_frontend_runtime"],
+  ];
+  for (const [request, expectedTask] of cases) {
+    const result = triageOwnerRequest(make(request));
+    assert.equal(result.status, "task_queued", request);
+    assert.equal(result.plan.executor_task_key, expectedTask, request);
+  }
+  const ambiguous = triageOwnerRequest(make("Проверь доступность и исправь все ошибки сайта"));
+  assert.equal(ambiguous.plan.executor_task_key, null);
+});
+
 test("worker persists only a fixed task key, never the owner's request text", async () => {
   const calls = [];
   const original = "Провести аудит доступности интерфейса";

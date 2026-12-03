@@ -3,7 +3,7 @@ import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
 const ROUTES = Object.freeze([
   {
-    match: /^(?:пожалуйста,?\s*)?(?:провести|проведи) аудит доступности(?: интерфейса)?[.!]?$/i,
+    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит доступности(?: интерфейса)?|(?:проверь|проверить|оцени|оценить) доступность(?: интерфейса)?|(?:сделай|сделать) аудит доступности(?: интерфейса)?)(?: сайта(?: fam)?)?[.!?]?$/i,
     lead_role: "technical",
     support_roles: ["quality", "safety"],
     next_step: "queue_fixed_qwen_audit",
@@ -12,7 +12,7 @@ const ROUTES = Object.freeze([
     reason_code: "technical_issue",
   },
   {
-    match: /^(?:пожалуйста,?\s*)?(?:провести|проведи) аудит устойчивости загрузки объявлений[.!]?$/i,
+    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит устойчивости загрузки объявлений|(?:проверь|проверить) устойчивость загрузки объявлений|(?:проверь|проверить),? как загружаются объявления)[.!?]?$/i,
     lead_role: "technical",
     support_roles: ["quality", "safety"],
     next_step: "queue_fixed_qwen_audit",
@@ -21,7 +21,7 @@ const ROUTES = Object.freeze([
     reason_code: "technical_issue",
   },
   {
-    match: /^(?:пожалуйста,?\s*)?(?:провести|проведи) аудит клиентских ошибок JavaScript[.!]?$/i,
+    match: /^(?:пожалуйста,?\s*)?(?:(?:провести|проведи) аудит клиентских ошибок javascript|(?:проверь|проверить) клиентские ошибки javascript|(?:проверь|проверить) обработку ошибок javascript(?: на стороне клиента)?)[.!?]?$/i,
     lead_role: "technical",
     support_roles: ["quality", "safety"],
     next_step: "queue_fixed_qwen_audit",
