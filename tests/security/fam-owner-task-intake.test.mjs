@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 import { createOwnerTaskIntakeHandler } from "../../supabase/functions/fam-owner-task-intake/handler.mjs";
 import { validateOwnerTaskRequest } from "../../supabase/functions/fam-owner-task-intake/policy.mjs";
 
@@ -178,4 +179,50 @@ test("owner page explains the pending boundary and never writes an automatic-com
   const disable = await readFile(new URL("../../docs/sql/fam-owner-request-inbox-disable.sql", import.meta.url), "utf8");
   assert.match(disable, /revoke all on function public\.submit_fam_owner_request/i);
   assert.doesNotMatch(disable.replace(/--[^\n]*/g, ""), /drop table|truncate|delete from/i);
+});
+
+test("owner history shows only bounded structured statuses and opens the selected request safely", async () => {
+  const page = await readFile(new URL("../../owner-tasks.html", import.meta.url), "utf8");
+  const inline = page.split("<script>").slice(1).map((part) => part.split("</script>")[0]);
+  assert.equal(inline.length, 1);
+  class FakeElement {
+    constructor(id) { this.id = id; this.disabled = id === "submitRequest" || id === "refreshTriage" || id === "refreshHistory"; this.children = []; this.listeners = {}; this.textContent = ""; }
+    addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) { this.children = [...items]; }
+    click() { if (this.disabled) return; for (const listener of this.listeners.click || []) listener({ preventDefault() {} }); }
+  }
+  const elements = new Map();
+  const document = {
+    getElementById(id) { if (!elements.has(id)) elements.set(id, new FakeElement(id)); return elements.get(id); },
+    createElement(tag) { return new FakeElement(tag); },
+    createTextNode(text) { return { textContent: text }; },
+  };
+  const requestId = "11111111-1111-4111-8111-111111111111";
+  const calls = [];
+  const triage = {
+    request_id: requestId, triage_status: "task_queued", task_id: "22222222-2222-4222-8222-222222222222",
+    task_status: "awaiting_approval", task_result: "pr_created", pr_number: 250,
+    plan: { lead_role: "technical", next_step: "queue_fixed_qwen_audit", risk: "low", support_roles: [] },
+  };
+  const window = { supabase: { createClient() { return {
+    auth: { async getSession() { return { data: { session: { access_token: "synthetic-session" } }, error: null }; } },
+    async rpc(name, args) {
+      calls.push({ name, args });
+      if (name === "list_fam_owner_chat_requests") return { data: [{ request_id: requestId, scope: "FAM_CURRENT", triage_status: "task_queued", task_id: triage.task_id, task_status: "awaiting_approval" }], error: null };
+      if (name === "get_fam_owner_request_triage") return { data: [triage], error: null };
+      throw new Error("unexpected RPC");
+    },
+  }; } } };
+  runInNewContext(inline[0], { window, document });
+  await new Promise((resolve) => setImmediate(resolve));
+  const list = document.getElementById("historyList");
+  assert.equal(list.children.length, 1);
+  assert.match(list.children[0].children[0].textContent, /PR ожидает решения владельца/);
+  assert.doesNotMatch(list.children[0].children[0].textContent, /синтетический-session|данные ученика/);
+  list.children[0].children[2].click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(document.getElementById("triageStatus").textContent.includes("ожидает решения владельца"));
+  assert.deepEqual(calls.map((call) => call.name), ["list_fam_owner_chat_requests", "get_fam_owner_request_triage"]);
+  assert.equal(calls[1].args.p_request_id, requestId);
 });
