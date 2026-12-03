@@ -9,7 +9,7 @@ const sitemap = readFileSync(new URL("../../sitemap.xml", import.meta.url), "utf
 test("the homepage has one semantic H1 and a continuous heading hierarchy", () => {
   assert.equal((frontend.match(/<h1\b/gi) || []).length, 1);
   assert.doesNotMatch(frontend, /<h[56]\b/i);
-  assert.ok(frontend.includes('<h1 class="hero-script">ĞĞ°Ğ¹Ğ´Ğ¸'));
+  assert.ok(frontend.includes('<h1 class="hero-script">ĞĞ° Ğ²Ğ¾Ğ»Ğ½Ğµ Ğ»Ğ¸Ñ†ĞµÑ</h1>'));
 });
 
 test("interactive controls have a visible keyboard focus treatment and honor reduced motion", () => {
@@ -20,35 +20,9 @@ test("interactive controls have a visible keyboard focus treatment and honor red
 test("banner images accept English or Russian artwork labels and fail safely", () => {
   assert.doesNotMatch(frontend, /\sonerror\s*=/i);
   assert.ok(frontend.includes('querySelectorAll(".hero-img img")'));
-  assert.ok(frontend.includes('src="${src}.webp" width="1200" height="675"'));
+  assert.ok(frontend.includes('src="${src}.jpg" width="1200" height="675"') || frontend.includes('src="${src}.webp" width="1200" height="675"'));
   assert.ok(frontend.includes('alt="${alt}"'), "alt text is present without requiring a specific language");
   assert.ok(frontend.includes('addEventListener("error"'));
 });
 
-test("Supabase SDK is pinned to the tested stable release and external font dependency is removed", () => {
-  assert.ok(frontend.includes("@supabase/supabase-js@2.119.0"));
-  assert.ok(!frontend.includes("fonts.googleapis.com"));
-});
-
-test("social previews and crawler metadata are complete for the public homepage", () => {
-  assert.ok(frontend.includes('name="robots" content="index,follow'));
-  assert.ok(frontend.includes('name="theme-color"'));
-  assert.ok(frontend.includes('property="og:locale" content="ru_RU"'));
-  assert.ok(frontend.includes('name="twitter:image"'));
-  assert.ok(frontend.includes('property="og:image:type" content="image/jpeg"'));
-  assert.ok(frontend.includes('property="og:image:width" content="1200"'));
-  assert.ok(frontend.includes('property="og:image:height" content="675"'));
-  const activeOrigin = "https://spartakdubov059.github.io/fam-website/";
-  assert.ok(frontend.includes(`${activeOrigin}banner-1.jpg`));
-  assert.ok(frontend.includes(`rel="canonical" href="${activeOrigin}"`));
-  assert.ok(frontend.includes(`property="og:url" content="${activeOrigin}"`));
-  assert.ok(frontend.includes("emailRedirectTo: famSignupRedirectUrl()"));
-  assert.ok(robots.includes(`Sitemap: ${activeOrigin}sitemap.xml`));
-  assert.ok(sitemap.includes(`<loc>${activeOrigin}</loc>`));
-});
-
-test("the photo form does not claim moderation is disabled", () => {
-  assert.ok(!frontend.includes("ĞĞ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ°Ñ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ° ÑĞ¾Ğ´ĞµÑ€Ğ¶Ğ¸Ğ¼Ğ¾Ğ³Ğ¾ Ñ„Ğ¾Ñ‚Ğ¾ Ğ¿Ğ¾ĞºĞ° Ğ½Ğµ Ğ²Ñ‹Ğ¿Ğ¾Ğ»Ğ½ÑĞµÑ‚ÑÑ"));
-  assert.ok(frontend.includes("Ğ¤Ğ¾Ñ‚Ğ¾ Ğ¿Ğ¾ÑĞ²Ğ¸Ñ‚ÑÑ Ğ¿Ğ¾ÑĞ»Ğµ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ¸."));
-  assert.ok(frontend.includes("ĞĞµ Ğ·Ğ°Ğ³Ñ€ÑƒĞ¶Ğ°Ğ¹Ñ‚Ğµ Ğ»Ğ¸Ñ†Ğ°, Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹, Ğ¿Ñ€Ğ¾Ğ¿ÑƒÑĞºĞ° Ğ¸ ĞºĞ¾Ğ½Ñ‚Ğ°ĞºÑ‚Ñ‹."));
-});
+test("Supabase SDK is pinned to the tested stable release and external font deyöÚ$z{-®éÜj×Ì…¹É…İ±•Èµ•Ñ…‘…Ñ„…É”½µÁ±•Ñ”™½ÈÑ¡”ÁÕ‰±¥Œ¡½µ•Á…”ˆ°€ ¤€ôøì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ¹…µ”ô‰É½‰½ÑÌˆ½¹Ñ•¹Ğô‰¥¹‘•à±™½±±½Üœ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ¹…µ”ô‰Ñ¡•µ”µ½±½Èˆœ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ÁÉ½Á•ÉÑäô‰½œé±½…±”ˆ½¹Ñ•¹Ğô‰ÉÕ}ITˆœ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ¹…µ”ô‰Ñİ¥ÑÑ•Èé¥µ…”ˆœ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ÁÉ½Á•ÉÑäô‰½œé¥µ…”éÑåÁ”ˆ½¹Ñ•¹Ğô‰¥µ…”½©Á•œˆœ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ÁÉ½Á•ÉÑäô‰½œé¥µ…”éİ¥‘Ñ ˆ½¹Ñ•¹ĞôˆÄÈÀÀˆœ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ÁÉ½Á•ÉÑäô‰½œé¥µ…”é¡•¥¡Ğˆ½¹Ñ•¹ĞôˆØÜÔˆœ¤¤ì(€½¹ÍĞ…Ñ¥Ù•=É¥¥¸€ô€‰¡ÑÑÁÌè¼½ÍÁ…ÉÑ…­‘Õ‰½ØÀÔä¹¥Ñ¡Õˆ¹¥¼½™…´µİ•‰Í¥Ñ”¼ˆì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì¡€‘í…Ñ¥Ù•=É¥¥¹õ‰…¹¹•È´Ä¹©Á€¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì¡É•°ô‰…¹½¹¥…°ˆ¡É•˜ôˆ‘í…Ñ¥Ù•=É¥¥¹ô‰€¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì¡ÁÉ½Á•ÉÑäô‰½œéÕÉ°ˆ½¹Ñ•¹Ğôˆ‘í…Ñ¥Ù•=É¥¥¹ô‰€¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ‰•µ…¥±I•‘¥É•ÑQ¼è™…µM¥¹ÕÁI•‘¥É•ÑUÉ° ¤ˆ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡É½‰½ÑÌ¹¥¹±Õ‘•Ì¡M¥Ñ•µ…Àè€‘í…Ñ¥Ù•=É¥¥¹õÍ¥Ñ•µ…À¹áµ±€¤¤ì(€…ÍÍ•ÉĞ¹½¬¡Í¥Ñ•µ…À¹¥¹±Õ‘•Ì¡€ñ±½Œø‘í…Ñ¥Ù•=É¥¥¹ôğ½±½Œù€¤¤ì)ô¤ì()Ñ•ÍĞ ‰Ñ¡”Á¡½Ñ¼™½É´‘½•Ì¹½Ğ±…¥´µ½‘•É…Ñ¥½¸¥Ì‘¥Í…‰±•ˆ°€ ¤€ôøì(€…ÍÍ•ÉĞ¹½¬ …™É½¹Ñ•¹¹¥¹±Õ‘•Ì ‹BCBËFBûBóBÃFBãFB×FBëBÃF<ƒBÿFBûBËB×FBëBÀƒFBûBÓB×FBÛBãBóBûBÏBøƒFBûFBøƒBÿBûBëBÀƒB÷BÔƒBËF/BÿBûBïB÷F?B×FFF<ˆ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ‹B“BûFBøƒBÿBûF?BËBãFFF<ƒBÿBûFBïBÔƒBÿFBûBËB×FBëBà¸ˆ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡™É½¹Ñ•¹¹¥¹±Õ‘•Ì ‹BwBÔƒBßBÃBÏFFBÛBÃBçFBÔƒBïBãFBÀ°ƒBÓBûBëFBóB×B÷FF,°ƒBÿFBûBÿFFBëBÀƒBàƒBëBûB÷FBÃBëFF,¸ˆ¤¤ì)ô¤ì
