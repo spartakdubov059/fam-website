@@ -21,7 +21,7 @@ test("single daily governance report is scheduled for 07:00 Moscow time", () => 
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123202252_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);
   assert.match(migration, /created_at >= pg_catalog\.now\(\)-interval '7 days'/);
   assert.match(migration, /status='queued' and t\.created_at < pg_catalog\.now\(\)-interval '7 days'/);
@@ -30,7 +30,7 @@ test("Qwen retry recovery is restricted to recent infrastructure signals and ret
 });
 
 test("Qwen model failures are retried only within the configured attempt budget", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123203000_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123201531_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
   assert.match(migration, /status='failed'[\s\S]*?result_summary='Локальный анализатор завершился с ошибкой\.'/);
   assert.match(migration, /attempt_count<t\.max_attempts/);
   assert.match(migration, /status='queued'[\s\S]*?retry_scheduled/);
@@ -51,7 +51,7 @@ test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
 
 test("runtime smoke test has a separate seven-day deduplication key", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123220000_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123204308_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
   const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
   assert.match(workflow, /synthetic_qwen_runtime_smoke/);
   assert.match(governanceScript, /"runtime_smoke:"/);

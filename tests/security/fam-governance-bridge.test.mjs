@@ -32,7 +32,7 @@ const workflow = readFileSync(
 );
 const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
 const inspectorMigration = readFileSync(new URL(
-  "../../supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql",
+  "../../supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql",
   import.meta.url,
 ), "utf8");
 
