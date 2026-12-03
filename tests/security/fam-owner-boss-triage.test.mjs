@@ -231,6 +231,7 @@ test("owner task duplicate text is scrubbed after terminal handoff without losin
   assert.doesNotMatch(ownerTaskRetentionMigration, /request_text/i);
   assert.match(workflow, /20261203143000_fam_owner_request_task_text_retention\.sql/);
   assert.match(replay, /owner_ui_task_text_scrubbed[\s\S]*?description='Поручение завершено; текст удалён.'/i);
+  assert.match(replay, /text_preserved_for_retry/);
 });
 test("owner-facing status RPC returns only the caller's structured plan and task status", () => {
   const getter = dispatchMigration.match(/create function public\.get_fam_owner_request_triage\([\s\S]*?\n\$function\$;/)?.[0] ?? "";
