@@ -257,11 +257,12 @@ select public.finish_fam_owner_request_triage(
   :'text_retry_triage_request'::uuid, 'fam-agent-worker-v1', :'text_retry_triage_lease'::uuid, 'task_queued',
   '{"lead_role":"technical","support_roles":["growth","quality","safety"],"next_step":"queue_owner_ui_change","executor_task_key":"owner_code_request","risk":"low","confidence":"high","reason_code":"product_improvement"}'::jsonb
 ) as text_retry_queued \gset
-select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1002-1',1,7200) \gset
-select public.finish_fam_agent_coder_task(:'id'::uuid,'fam-agent-qwen-coder-v1-1002-1','model_failed') as text_retry_failed \gset
+select id as text_retry_task_id, task_instruction as text_retry_instruction
+from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1002-1',1,7200) \gset
+select public.finish_fam_agent_coder_task(:'text_retry_task_id'::uuid,'fam-agent-qwen-coder-v1-1002-1','model_failed') as text_retry_failed \gset
 select count(*)=1 as text_preserved_for_retry
 from private.fam_agent_tasks
-where id=:'id'::uuid and status='failed' and attempt_count=1
+where id=:'text_retry_task_id'::uuid and status='failed' and attempt_count=1
   and description='Добавь кнопку обратной связи на страницу проекта' \gset
 \if :text_preserved_for_retry
 \else
@@ -270,6 +271,9 @@ where id=:'id'::uuid and status='failed' and attempt_count=1
 \endif
 create temp table owner_text_retry_claim as
 select * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1003-2',1,7200);
+select coalesce((select status||'/'||attempt_count::text||'/'||max_attempts::text||'/'||result_summary
+  from private.fam_agent_tasks where id=:'text_retry_task_id'::uuid),'missing') as owner_retry_debug \gset
+\\echo owner-retry-state=:owner_retry_debug
 select count(*)=1 as text_reaches_retry
 from owner_text_retry_claim
 where task_key='owner_code_request' and task_instruction='Добавь кнопку обратной связи на страницу проекта' \gset
