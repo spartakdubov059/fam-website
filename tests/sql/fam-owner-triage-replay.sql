@@ -222,7 +222,7 @@ update private.fam_agent_tasks set result_summary='another synthetic summary wor
 where id=:'owner_ui_task_id'::uuid and status='awaiting_approval';
 select count(*)=1 as owner_ui_task_text_scrubbed
 from private.fam_agent_tasks
-where id=:'owner_ui_task_id'::uuid and status='awaiting_approval' and description is null \gset
+where id=:'owner_ui_task_id'::uuid and status='awaiting_approval' and description='Поручение завершено; текст удалён.' \gset
 \if :owner_ui_task_text_scrubbed
 \else
   \echo 'owner task retained a duplicate free-text copy after PR handoff'
