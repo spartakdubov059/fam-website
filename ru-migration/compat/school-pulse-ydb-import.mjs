@@ -145,8 +145,8 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds}={}){
             (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
             VALUES (${row.announcement_id},${row.school_id},
               IF(${row.author_id===null},CAST(NULL AS Utf8?),CAST(${row.author_id} AS Utf8?)),${row.title},${row.body},${row.kind},
-              IF(${event===null},CAST(NULL AS Timestamp?),CAST(${event} AS Timestamp?)),CAST(${published} AS Timestamp),
-              CAST(${expires} AS Timestamp),CAST(${created} AS Timestamp));`;
+              IF(${event===null},CAST(NULL AS Timestamp?),CAST(${event} AS Timestamp?)),Unwrap(CAST(${published} AS Timestamp)),
+              Unwrap(CAST(${expires} AS Timestamp)),Unwrap(CAST(${created} AS Timestamp)));`;
           insertedAnnouncements++;
         }
 
@@ -169,7 +169,7 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds}={}){
           }
           await tx`INSERT INTO fam_school_polls (poll_id,school_id,author_id,question,options_json,closes_at,created_at)
             VALUES (${row.poll_id},${row.school_id},IF(${row.author_id===null},CAST(NULL AS Utf8?),CAST(${row.author_id} AS Utf8?)),
-              ${row.question},${row.options_json},CAST(${closes} AS Timestamp),CAST(${created} AS Timestamp));`;
+              ${row.question},${row.options_json},Unwrap(CAST(${closes} AS Timestamp)),Unwrap(CAST(${created} AS Timestamp)));`;
           insertedPolls++;
         }
 

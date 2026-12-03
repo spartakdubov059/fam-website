@@ -43,13 +43,13 @@ try {
       await tx`INSERT INTO fam_school_announcements
         (announcement_id,school_id,author_id,title,body,kind,event_starts_at,published_at,expires_at,created_at)
         VALUES (${row.announcement_id},${row.school_id},CAST(NULL AS Utf8?),${row.title},${row.body},${row.kind},
-          CAST(NULL AS Timestamp?),CAST(${row.published_at} AS Timestamp),CAST(${row.expires_at} AS Timestamp),CAST(${row.created_at} AS Timestamp?));`;
+          CAST(NULL AS Timestamp?),Unwrap(CAST(${row.published_at} AS Timestamp)),Unwrap(CAST(${row.expires_at} AS Timestamp)),CAST(${row.created_at} AS Timestamp?));`;
     }
     for (const row of mapped.polls) {
       await tx`INSERT INTO fam_school_polls
         (poll_id,school_id,author_id,question,options_json,closes_at,created_at)
         VALUES (${row.poll_id},${row.school_id},CAST(NULL AS Utf8?),${row.question},${row.options_json},
-          CAST(${row.closes_at} AS Timestamp),CAST(${row.created_at} AS Timestamp));`;
+          Unwrap(CAST(${row.closes_at} AS Timestamp)),Unwrap(CAST(${row.created_at} AS Timestamp)));`;
     }
     for (const row of mapped.votes) {
       await tx`INSERT INTO fam_school_poll_votes (poll_id,voter_id,school_id,choice_index,created_at)
