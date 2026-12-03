@@ -12,7 +12,7 @@ declare
     and current_user is distinct from 'service_role')$new$;
   v_old_occurrences integer;
   v_new_occurrences integer;
-  v_security_type "char";
+  v_security_definer boolean;
 begin
   foreach v_signature in array array[
     'public.claim_fam_owner_request_triage(text,integer,integer)',
@@ -23,10 +23,10 @@ begin
       raise exception 'Required owner worker RPC % is missing; role fallback cannot be enabled.', v_signature;
     end if;
 
-    select p.prosecdef into v_security_type
+    select p.prosecdef into v_security_definer
     from pg_catalog.pg_proc as p
     where p.oid = v_function;
-    if v_security_type is distinct from false then
+    if v_security_definer is distinct from false then
       raise exception 'Owner worker RPC % must remain SECURITY INVOKER; refusing role fallback.', v_signature;
     end if;
 
