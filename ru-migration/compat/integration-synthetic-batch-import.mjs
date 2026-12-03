@@ -6,6 +6,7 @@ import { RU_MIGRATION_TABLES, prepareCompleteSyntheticBatchPlan, prepareSyntheti
 import { createSyntheticYdbBatchWriter } from './synthetic-ydb-batch-writer.mjs';
 import { mapLegacyNotificationReads } from './notification-read-migration.mjs';
 import { mapLegacySubmissionQuotas } from './submission-quota-migration.mjs';
+import { toYdbSubmissionQuotaTimestamp } from './submission-quota-ydb-import.mjs';
 
 const sourceFixtureRows=Array.from({length:5},(_,index)=>({
   user_id:'edededed-eded-4ded-8ded-edededed0001',
@@ -111,8 +112,9 @@ try {
         const mappedRow=quotaById.get(row.id);
         assert.ok(mappedRow,'every quota planner digest must resolve to its mapped synthetic source row');
         assert.equal(row.id,'synthetic-'+createHash('sha256').update(JSON.stringify(mappedRow)).digest('hex').slice(0,32),'mapped quota fields must bind to planner ID');
+        const targetTime=toYdbSubmissionQuotaTimestamp(mappedRow.window_start);
         await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-          VALUES (${mappedRow.user_id}, ${mappedRow.action}, ${new Date(mappedRow.window_start)}, Unwrap(CAST(${mappedRow.submission_count} AS Uint32)));`;
+          VALUES (${mappedRow.user_id}, ${mappedRow.action}, Unwrap(CAST(${targetTime} AS Timestamp)), Unwrap(CAST(${mappedRow.submission_count} AS Uint32)));`;
         continue;
       }
       const mappedRow=mappedById.get(row.id);
@@ -127,10 +129,11 @@ try {
       if(table==='fam_submission_quotas'){
         const mappedRow=quotaById.get(row.id);
         if(!mappedRow||row.id!=='synthetic-'+createHash('sha256').update(JSON.stringify(mappedRow)).digest('hex').slice(0,32))return false;
-        const found=await tx`SELECT window_start, submission_count FROM fam_submission_quotas
-          WHERE user_id = ${mappedRow.user_id} AND action = ${mappedRow.action};`;
-        if(found[0].length!==1||Number(found[0][0].submission_count)!==mappedRow.submission_count
-          ||new Date(found[0][0].window_start).getTime()!==new Date(mappedRow.window_start).getTime())return false;
+        const targetTime=toYdbSubmissionQuotaTimestamp(mappedRow.window_start);
+        const found=await tx`SELECT window_start = CAST(${targetTime} AS Timestamp) AS exact_window,
+          submission_count = Unwrap(CAST(${mappedRow.submission_count} AS Uint32)) AS exact_count
+          FROM fam_submission_quotas WHERE user_id = ${mappedRow.user_id} AND action = ${mappedRow.action};`;
+        if(found[0].length!==1||found[0][0].exact_window!==true||found[0][0].exact_count!==true)return false;
         continue;
       }
       const mappedRow=mappedById.get(row.id);
