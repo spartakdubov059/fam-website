@@ -88,7 +88,7 @@ export function createFavoriteYdbImporter(sql){
               VALUES (${row.user_id},${row.listing_id},${row.legacy_source_id},CAST(NULL AS Timestamp?));`;
           }else{
             await tx`INSERT INTO fam_favorites (user_id,listing_id,legacy_source_id,created_at)
-              VALUES (${row.user_id},${row.listing_id},${row.legacy_source_id},CAST(${targetTime} AS Timestamp));`;
+              VALUES (${row.user_id},${row.listing_id},${row.legacy_source_id},Unwrap(CAST(${targetTime} AS Timestamp)));`;
           }
           const confirmed=row.created_at===null
             ?rows(await tx`SELECT legacy_source_id = ${row.legacy_source_id} AS exact_source,
