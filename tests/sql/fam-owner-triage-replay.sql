@@ -220,6 +220,9 @@ from private.fam_agent_tasks where id=:'owner_ui_task_id'::uuid and status='awai
 \endif
 
 -- A second exact owner task proves proposal handoff, retry, and the two-attempt stop.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
 select request_id as retry_qwen_owner_request
 from public.submit_fam_owner_request(
   '99999999-9999-4999-8999-999999999999', 'FAM_CURRENT', 'Провести аудит доступности интерфейса'
