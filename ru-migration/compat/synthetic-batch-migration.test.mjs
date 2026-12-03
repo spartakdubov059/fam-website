@@ -8,7 +8,7 @@ import {
 } from './synthetic-batch-migration.mjs';
 
 test('batch migration covers the RU table catalog and creates bounded chunks', () => {
-  assert.equal(RU_MIGRATION_TABLES.length, 40);
+  assert.equal(RU_MIGRATION_TABLES.length, 41);
   const rows = Array.from({ length: 205 }, (_, index) => ({ id: `synthetic-row-${index}` }));
   const plan = prepareSyntheticBatchPlan({
     snapshot_id: 'synthetic-batch-1',
@@ -22,14 +22,14 @@ test('batch migration covers the RU table catalog and creates bounded chunks', (
   assert.equal(plan.live_cutover_authorized, false);
 });
 
-test('complete migration rehearsal requires an explicit entry for all 40 target tables', () => {
+test('complete migration rehearsal requires an explicit entry for all 41 target tables', () => {
   const tables=Object.fromEntries(RU_MIGRATION_TABLES.map(table=>[table,[]]));
   tables.fam_messages=[{id:'synthetic-message-1'}];
   const plan=prepareCompleteSyntheticBatchPlan({snapshot_id:'synthetic-complete-catalog',tables},{batchSize:1});
   assert.equal(plan.ok,true);
-  assert.equal(plan.table_count,40);
+  assert.equal(plan.table_count,41);
   assert.deepEqual(plan.table_counts.map(row=>row.table),[...RU_MIGRATION_TABLES].sort());
-  assert.equal(plan.table_counts.filter(row=>row.count===0).length,39);
+  assert.equal(plan.table_counts.filter(row=>row.count===0).length,40);
   assert.equal(plan.live_cutover_authorized,false);
   const incomplete={...tables};delete incomplete.fam_messages;
   assert.equal(prepareCompleteSyntheticBatchPlan({snapshot_id:'synthetic-incomplete-catalog',tables:incomplete}).code,'INCOMPLETE_TABLE_CATALOG');

@@ -42,7 +42,7 @@ const plan = prepareCompleteSyntheticBatchPlan({
   tables: tableSnapshot,
 }, { batchSize: 2 });
 assert.equal(plan.ok, true);
-assert.equal(plan.table_count, 40);
+assert.equal(plan.table_count, 41);
 const driver = new Driver('grpc://127.0.0.1:2136/local');
 let sql;
 let connected = false;
@@ -94,7 +94,7 @@ try {
   assert.equal((await writer.initializePlan({ plan, expectedPlanDigest: plan.plan_digest })).code, 'SYNTHETIC_PLAN_REPLAY_VERIFIED');
   const boundTables = (await sql`SELECT table_name, row_count, batch_count, plan_digest
     FROM fam_migration_rehearsal_plan_tables WHERE snapshot_id = ${plan.snapshot_id} ORDER BY table_name;`)[0];
-  assert.equal(boundTables.length, 40, 'the manifest explicitly binds every classified target table');
+  assert.equal(boundTables.length, 41, 'the manifest explicitly binds every classified target table');
   assert.deepEqual(boundTables.map(row => [row.table_name, Number(row.row_count), Number(row.batch_count)]),
     [...RU_MIGRATION_TABLES].sort().map(table => [table,
       table === 'fam_notification_reads' ? fixtureRows.length : table === 'fam_submission_quotas' ? quotaFixtureRows.length : 0,

@@ -148,6 +148,7 @@ jobs:
             echo "Applying schema/$migration"
             docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "ru-migration/app/backend/schema/$migration")"
           done
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/46_feedbacks.yql)"
       - name: Confirm nullable source columns in disposable YDB schema
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
@@ -190,6 +191,8 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-event-registration-import.mjs
       - name: Rehearse synthetic message history import and rollback
         run: node ru-migration/compat/integration-synthetic-message-import.mjs
+      - name: Rehearse privacy-preserving feedback history import
+        run: node ru-migration/compat/integration-synthetic-feedback-import.mjs
       - name: Rehearse generated WebP avatar migration and private access
         run: node ru-migration/compat/integration-synthetic-avatar-restore.mjs
       - name: Rehearse infrastructure inspector signal lifecycle

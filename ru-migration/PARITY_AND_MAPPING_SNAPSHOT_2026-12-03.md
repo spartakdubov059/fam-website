@@ -4,21 +4,21 @@
 
 ## Исходная схема → целевая схема
 
-Каталог источника фиксирует 32 таблицы (21 `public`, 11 `private`). Каталог RU содержит 40 целевых таблиц. В коде есть 9 доменных YDB import-модулей, которые записывают 12 целевых таблиц; ещё 2 таблицы затрагиваются частично/как staging, у 26 нет отдельного writer-а — всего 40. В предыдущем снимке `fam_event_occupancy` ошибочно оставили частичной, хотя importer регистраций уже проверяет исходный счётчик и атомарно пишет целевое значение. Наличие таблицы в плане из 40 элементов само по себе не означает, что исходная таблица выгружается.
+Каталог источника фиксирует 32 таблицы (21 `public`, 11 `private`). Каталог RU содержит 41 целевую таблицу после добавления изолированного `fam_feedbacks`. В коде есть 10 доменных YDB import-модулей, которые записывают 13 целевых таблиц; ещё 2 таблицы затрагиваются частично/как staging, у 26 нет отдельного writer-а — всего 41. `fam_feedbacks` сохраняет автора только для серверной обработки; публичная выдача без проверки доступа не реализована. Наличие таблицы в плане само по себе не означает, что исходная таблица выгружается.
 
 | Источник | Кандидат в целевую таблицу / правило | Состояние кода | Что не доказано |
 |---|---|---|---|
 | `public.listings` | `fam_listings`; медиа → `fam_pending_media` | Writer объявлений существует | Полная связь исходных путей фото, объектная копия и вся исходная выборка |
 | `public.favorites` | `fam_favorites` | Writer есть; синтетический YDB сценарий | Полный экспорт, все orphan/удалённые объявления |
+| `public.feedbacks` | `fam_feedbacks` | Mapper, транзакционный writer и disposable YDB rehearsal добавлены; авторство хранится только на сервере | Новый YDB rehearsal ждёт CI; полный source export, согласование срока хранения и сквозной отзыв без раскрытия автора |
 | `public.messages` | `fam_messages` | Writer есть; синтетический YDB сценарий | Юридическое основание/срок хранения и полный экспорт истории |
 | `public.profiles` | `fam_user_profiles`; временный legacy-stage не является импортом основной таблицы | Безопасная репетиция связывания профиля | Writer основной таблицы, auth identity и все роли/поля |
 | `public.school_accounts` | Не установлено; возможная связь с профилем/ролью требует ручного решения | Нет writer-а | Значение записей, действующие школьные роли и достоверный источник школ |
-| `public.events` | Возможно `fam_listings` с event-полями; регистрации → `fam_event_registrations` | Есть writer регистраций, не source-event writer | Точное сопоставление ID, содержимого, фото и жизненного цикла |
+| `public.events` | Кандидат в `fam_listings`, регистрации → `fam_event_registrations` | Есть writer регистраций, нет source-event mapper/writer | `school_id` — UUID против RU school key; нет event_type/max_seats; `participants_needed` и timestamp события требуют точного правила |
 | `public.schools` | Отдельный target не подтверждён; `school_id` хранится в доменных строках | Нет writer-а | Полный справочник/соответствие идентификаторов школ |
 | `public.message_limits` | Объединение с `private.content_rate_limits` → `fam_submission_quotas` | Mapper и writer есть | Извлечение обеих таблиц и end-to-end объединение на полном наборе |
 | `public.event_registrations` | `fam_event_registrations`; occupancy пересчитывается в `fam_event_occupancy` | Writer и synthetic YDB сценарий есть | Полный source export и все реальные внешние связи |
 | `public.ideas` | `fam_ideas`; изображения → `fam_idea_images` | Есть writer изображений и частичное обновление идеи | Writer текста, полной модерационной истории и статусов идеи |
-| `public.feedbacks` | Соответствие не найдено | Нет writer-а/целевого назначения | Решение о сохранении/исключении и законное основание |
 | `public.event_occupancy` | `fam_event_occupancy` через атомарный import регистраций | Полный доменный writer; source counts сверяются с pending/confirmed registrations, вместимостью и target count; synthetic YDB retry проходит | Подключённый экспорт обеих исходных таблиц из одного согласованного snapshot и полная сверка строк |
 | `private.content_rate_limits` | Вместе с `public.message_limits` → `fam_submission_quotas` | Mapper и writer есть | Экспорт двух источников одним согласованным snapshot |
 | `public.school_admin_requests` | Кандидат `fam_school_role_requests` и audit | Нет writer-а | Сопоставление состояний/аудита и подтверждение полномочий |

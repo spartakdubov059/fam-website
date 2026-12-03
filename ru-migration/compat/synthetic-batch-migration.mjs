@@ -17,6 +17,7 @@ export const RU_MIGRATION_TABLES = Object.freeze([
   'fam_avatar_reviews',
   'fam_event_occupancy',
   'fam_event_registrations',
+  'fam_feedbacks',
   'fam_favorites',
   'fam_idea_images',
   'fam_ideas',

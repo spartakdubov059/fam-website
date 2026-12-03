@@ -21,7 +21,7 @@ const tableRows = table => rows.get(table).map(({id})=>({id}));
 const catalog = Object.fromEntries(RU_MIGRATION_TABLES.map(table=>[table,rows.has(table)?tableRows(table):[]]));
 const plan = prepareCompleteSyntheticBatchPlan({snapshot_id:snapshot,tables:catalog},{batchSize:2});
 assert.equal(plan.ok,true);
-assert.equal(plan.table_count,40);
+assert.equal(plan.table_count,41);
 assert.equal(plan.batch_count,4);
 const driver1 = new Driver('grpc://127.0.0.1:2136/local');
 const driver2 = new Driver('grpc://127.0.0.1:2136/local');

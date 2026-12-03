@@ -82,6 +82,11 @@ const rows=[
     "Preserve eligible registration status, event/user/school links and timestamps; check capacity and duplicates."
   ],
   [
+    "fam_feedbacks",
+    "retain_reviewed",
+    "Preserve source feedback ID, listing link, rating, text and timestamp only after review of lawful purpose and retention; keep author identity private and never expose it in public responses."
+  ],
+  [
     "fam_favorites",
     "retain_reviewed",
     "Preserve lawful user/listing links with timestamps and same-school scope; do not resurrect deleted targets."
