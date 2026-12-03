@@ -201,14 +201,23 @@ test("owner history shows only bounded structured statuses and opens the selecte
     createTextNode(text) { return { textContent: text }; },
   };
   const requestId = "11111111-1111-4111-8111-111111111111";
+  const submittedRequestId = "44444444-4444-4444-8444-444444444444";
   const calls = [];
+  let storedRequest;
+  const intakeHandler = createOwnerTaskIntakeHandler({
+    env: { SUPABASE_URL: "https://tfacqpljrvfpcrhdovbu.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" },
+    fetchImpl: async (url, options) => {
+      storedRequest = { url, options };
+      return jsonResponse([{ request_id: submittedRequestId, request_status: "triage_pending", inserted: true }]);
+    },
+  });
   const triage = {
     request_id: requestId, triage_status: "task_queued", task_id: "22222222-2222-4222-8222-222222222222",
     task_status: "awaiting_approval", task_result: "pr_created", pr_number: 250,
     plan: { lead_role: "technical", next_step: "queue_fixed_qwen_audit", risk: "low", support_roles: [] },
   };
   const window = { supabase: { createClient() { return {
-    auth: { async getSession() { return { data: { session: { access_token: "synthetic-session" } }, error: null }; } },
+    auth: { async getSession() { return { data: { session: { access_token: "synthetic.session.token-123456" } }, error: null }; } },
     async rpc(name, args) {
       calls.push({ name, args });
       if (name === "list_fam_owner_chat_requests") return { data: [{ request_id: requestId, scope: "FAM_CURRENT", triage_status: "task_queued", task_id: triage.task_id, task_status: "awaiting_approval" }], error: null };
@@ -220,14 +229,17 @@ test("owner history shows only bounded structured statuses and opens the selecte
   const crypto = { randomUUID: () => "33333333-3333-4333-8333-333333333333" };
   const fetch = async (url, options) => {
     submitted = { url, options };
-    return { status: 200, ok: true, async json() { return { ok: true, duplicate: false, request_id: "44444444-4444-4444-8444-444444444444" }; } };
+    return intakeHandler(new Request(url, {
+      ...options,
+      headers: { ...options.headers, origin },
+    }));
   };
   runInNewContext(inline[0], { window, document, crypto, fetch });
   await new Promise((resolve) => setImmediate(resolve));
   const list = document.getElementById("historyList");
   assert.equal(list.children.length, 1);
   assert.match(list.children[0].children[0].textContent, /PR ожидает решения владельца/);
-  assert.doesNotMatch(list.children[0].children[0].textContent, /синтетический-session|данные ученика/);
+  assert.doesNotMatch(list.children[0].children[0].textContent, /synthetic\.session|данные ученика/);
   list.children[0].children[2].click();
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(document.getElementById("triageStatus").textContent.includes("ожидает решения владельца"));
@@ -239,11 +251,20 @@ test("owner history shows only bounded structured statuses and opens the selecte
   document.getElementById("ownerTaskForm").reset = () => { requestField.value = ""; };
   await document.getElementById("ownerTaskForm").dispatch("submit");
   assert.equal(submitted.url, "https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-owner-task-intake");
-  assert.equal(submitted.options.headers.Authorization, "Bearer synthetic-session");
+  assert.equal(submitted.options.headers.Authorization, "Bearer synthetic.session.token-123456");
   assert.deepEqual(JSON.parse(submitted.options.body), {
     request_text: "Проверить синтетический маршрут поручения штаба",
     scope: "FAM_CURRENT",
     idempotency_key: "33333333-3333-4333-8333-333333333333",
+  });
+  assert.equal(storedRequest.url, "https://tfacqpljrvfpcrhdovbu.supabase.co/rest/v1/rpc/submit_fam_owner_request");
+  assert.equal(storedRequest.options.headers.Authorization, "Bearer synthetic.session.token-123456");
+  assert.equal(storedRequest.options.headers.apikey, "sb_publishable_test");
+  assert.equal(JSON.stringify(storedRequest.options.headers).includes("service_role"), false);
+  assert.deepEqual(JSON.parse(storedRequest.options.body), {
+    p_idempotency_key: "33333333-3333-4333-8333-333333333333",
+    p_scope: "FAM_CURRENT",
+    p_request_text: "Проверить синтетический маршрут поручения штаба",
   });
   assert.match(document.getElementById("status").textContent, /Поручение принято/);
   assert.match(document.getElementById("status").textContent, /Исполнение ещё не началось/);
