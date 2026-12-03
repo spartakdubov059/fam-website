@@ -9,6 +9,7 @@ const dispatchMigration = await readFile(new URL("../../supabase/migrations/2026
 const qwenEvidenceMigration = await readFile(new URL("../../supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql", import.meta.url), "utf8");
 const ownerTaskRetentionMigration = await readFile(new URL("../../supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql", import.meta.url), "utf8");
 const ownerWorkerRoleFallbackMigration = await readFile(new URL("../../supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql", import.meta.url), "utf8");
+const ownerActiveCapacityMigration = await readFile(new URL("../../supabase/migrations/20261204100000_fam_owner_request_active_capacity.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
 const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
@@ -352,4 +353,15 @@ test("chat history and control expose bounded structured fields and never return
 test("PostgreSQL replay requires its final success marker so ignored psql quit arguments cannot hide failures", () => {
   assert.match(replay, /\\echo FAM_OWNER_TRIAGE_REPLAY_PASSED\s*$/);
   assert.match(workflow, /set -o pipefail[\s\S]*?fam-owner-triage-replay\.sql \| tee \/tmp\/fam-owner-triage-replay\.log[\s\S]*?grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED'/);
+});
+
+test("owner intake capacity follows active Boss triage instead of retained receipt rows", () => {
+  assert.match(ownerActiveCapacityMigration, /join private\.fam_owner_requests as r[\s\S]*?t\.status in \('queued', 'claimed'\)/i);
+  assert.doesNotMatch(ownerActiveCapacityMigration, /r\.status\s*=\s*'triage_pending'/i);
+  assert.match(ownerActiveCapacityMigration, /security definer[\s\S]*?set search_path = ''/i);
+  assert.match(ownerActiveCapacityMigration, /revoke all on function public\.submit_fam_owner_request\(uuid,text,text\) from public, anon, authenticated/i);
+  assert.match(ownerActiveCapacityMigration, /grant execute on function public\.submit_fam_owner_request\(uuid,text,text\) to authenticated/i);
+  assert.match(replay, /owner intake accepted a 21st active triage request/);
+  assert.match(replay, /completed Boss triage did not release an intake queue slot/);
+  assert.match(workflow, /grep -Fxq 'OWNER_ACTIVE_CAPACITY_PASSED'/);
 });
