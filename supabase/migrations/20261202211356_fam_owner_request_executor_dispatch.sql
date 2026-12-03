@@ -159,8 +159,9 @@ begin
     raise exception 'plan_ready cannot request clarification' using errcode = '22023';
   end if;
 
-  select t.attempt_count, t.scope into v_attempt_count, v_request_scope
+  select t.attempt_count, r.scope into v_attempt_count, v_request_scope
   from private.fam_owner_request_triage as t
+  join private.fam_owner_requests as r on r.id = t.request_id
   where t.request_id = p_request_id and t.status = 'claimed'
     and t.claimed_by = p_worker_id and t.lease_token = p_lease_token
     and t.lease_expires_at > pg_catalog.clock_timestamp()
