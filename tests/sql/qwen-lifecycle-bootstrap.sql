@@ -8,6 +8,8 @@ create table private.fam_agent_tasks (
   id uuid primary key,
   agent_key text not null,
   task_type text not null,
+  title text not null,
+  description text not null,
   approval_required boolean not null,
   source text not null,
   status text not null check (status in ('queued','claimed','in_progress','blocked','completed','failed','cancelled')),
