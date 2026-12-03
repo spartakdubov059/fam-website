@@ -3,7 +3,7 @@ set -euo pipefail
 
 export PGPASSWORD="${PGPASSWORD:-postgres}"
 PG_ARGS=(-h "${PGHOST:-127.0.0.1}" -U "${PGUSER:-postgres}" -d "${PGDATABASE:-fam_owner_test}" -v ON_ERROR_STOP=1 -Atq)
-OWNER_ID="11111111-1111-4111-8111-111111111111"
+OWNER_ID="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/fam-owner-race.XXXXXX")"
 PAUSE_PID=""
 CLAIM_PID=""
