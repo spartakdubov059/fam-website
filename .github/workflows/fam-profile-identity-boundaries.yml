@@ -1,0 +1,54 @@
+name: FAM profile identity boundary SQL test
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fam-profile-identity-boundaries.yml"
+      - "supabase/migrations/20261116215736_fam_person_types_and_school_applicant_privacy.sql"
+      - "tests/sql/fam-profile-identity-boundaries-*.sql"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fam-profile-identity-boundaries-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  synthetic-postgres:
+    name: Изолированные проверки ролей и школ
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fam_profile_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fam_profile_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          persist-credentials: false
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Apply synthetic fixture and the recovered migration
+        run: |
+          psql -h 127.0.0.1 -U postgres -d fam_profile_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-profile-identity-boundaries-fixture.sql \
+            -f supabase/migrations/20261116215736_fam_person_types_and_school_applicant_privacy.sql
+      - name: Verify role, school, status, and repeated-review boundaries
+        run: |
+          set -o pipefail
+          psql -h 127.0.0.1 -U postgres -d fam_profile_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-profile-identity-boundaries-replay.sql
