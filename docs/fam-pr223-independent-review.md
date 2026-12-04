@@ -2,15 +2,19 @@
 
 **Статус:** материал для review; не является одобрением, разрешением на merge или подтверждением production-совместимости.
 
-## Точные ревизии
+## Как зафиксировать проверяемые ревизии
 
 - Репозиторий: `spartakdubov059/fam-website`
-- PR head, проверенный GitHub Actions: `6ab01ae8efc0a8ef702f1924b91535fdf7edb6b9`
-- База PR / зафиксированная версия журнала: `c345c161b8d60252895d9bfa0a6d8c8b9189c220`
-- Закреплённый кандидат миграций: `e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8`
-- Запуск: `https://github.com/spartakdubov059/fam-website/actions/runs/46612267140`
+- Перед review получите текущую голову PR #223 и её проверки непосредственно из GitHub. Не используйте SHA из старого отчёта или локальной ветки:
 
-Проверяйте именно указанные ревизии. Если база или head PR изменились, повторите все команды на новых SHA.
+  ```sh
+  gh pr view 223 --repo spartakdubov059/fam-website --json headRefOid,baseRefOid,url
+  gh pr checks 223 --repo spartakdubov059/fam-website
+  ```
+
+- Закреплённая база PR / версия журнала: `c345c161b8d60252895d9bfa0a6d8c8b9189c220`
+- Закреплённый кандидат миграций: `e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8`
+- Результаты CI: проверки текущей головы PR #223 в GitHub; завершившийся запуск не подтверждает более новый SHA.
 
 ## Что проверяет изменение
 
@@ -24,7 +28,9 @@
 
 ```sh
 git fetch origin codex/fam-forward-migration-preflight-20261201
-git checkout --detach 6ab01ae8efc0a8ef702f1924b91535fdf7edb6b9
+git fetch origin refs/pull/223/head
+git checkout --detach FETCH_HEAD
+git rev-parse HEAD
 git diff --check c345c161b8d60252895d9bfa0a6d8c8b9189c220..HEAD
 node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs
 
