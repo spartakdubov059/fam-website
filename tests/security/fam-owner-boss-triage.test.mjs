@@ -9,6 +9,8 @@ const dispatchMigration = await readFile(new URL("../../supabase/migrations/2026
 const qwenEvidenceMigration = await readFile(new URL("../../supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql", import.meta.url), "utf8");
 const ownerTaskRetentionMigration = await readFile(new URL("../../supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql", import.meta.url), "utf8");
 const ownerRequestRetentionMigration = await readFile(new URL("../../supabase/migrations/20261204140449_fam_owner_request_source_text_retention.sql", import.meta.url), "utf8");
+const retentionBackfillSeed = await readFile(new URL("../sql/fam-owner-request-retention-preexisting.sql", import.meta.url), "utf8");
+const retentionBackfillAssert = await readFile(new URL("../sql/fam-owner-request-retention-backfill-assert.sql", import.meta.url), "utf8");
 const ownerWorkerRoleFallbackMigration = await readFile(new URL("../../supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
@@ -272,8 +274,12 @@ test("owner source text is scrubbed after triage or task handoff while idempoten
   assert.match(ownerRequestRetentionMigration, /new\.payload->>'task_key' = 'owner_code_request'/i);
   assert.match(ownerRequestRetentionMigration, /new\.status in \('awaiting_approval','blocked','completed','cancelled'\)/i);
   assert.match(ownerRequestRetentionMigration, /r\.request_text is null or r\.request_text = pg_catalog\.btrim\(p_request_text\)/i);
+  assert.match(ownerRequestRetentionMigration, /update private\.fam_owner_requests as r[\s\S]*?t\.status in \('plan_ready','needs_clarification','failed'\)/i);
   assert.match(ownerRequestRetentionMigration, /security definer[\s\S]*?set search_path = ''/i);
   assert.match(workflow, /20261204140449_fam_owner_request_source_text_retention\.sql/);
+  assert.match(workflow, /fam-owner-request-retention-preexisting\.sql[\s\S]*?fam_owner_request_source_text_retention\.sql[\s\S]*?fam-owner-request-retention-backfill-assert\.sql/);
+  assert.match(retentionBackfillSeed, /Synthetic/);
+  assert.match(retentionBackfillAssert, /active allowlisted Qwen owner instruction was scrubbed before use/);
   assert.match(replay, /completed_owner_source_text_scrubbed/);
   assert.match(replay, /clarification_source_text_scrubbed/);
   assert.match(replay, /owner_ui_source_text_scrubbed_at_approval_handoff/);

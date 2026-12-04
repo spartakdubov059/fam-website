@@ -145,6 +145,37 @@ create trigger fam_scrub_terminal_owner_request_source_text
   after insert or update of status, attempt_count, payload on private.fam_agent_tasks
   for each row execute function private.fam_scrub_terminal_owner_request_source_text();
 
+-- Apply the same retention rule to already-finished rows. Keep text only when
+-- an exact, allowlisted owner_code_request still has an active Qwen task.
+update private.fam_owner_requests as r
+set request_text = null, updated_at = pg_catalog.clock_timestamp()
+where r.request_text is not null
+  and exists (
+    select 1
+    from private.fam_owner_request_triage as t
+    where t.request_id = r.id
+      and (
+        t.status in ('plan_ready','needs_clarification','failed')
+        or (
+          t.status = 'task_queued'
+          and not exists (
+            select 1
+            from private.fam_agent_tasks as a
+            where a.id = t.agent_task_id
+              and a.payload->>'task_key' = 'owner_code_request'
+              and a.description = r.request_text
+              and a.description in (
+                'Создай зимний вариант оформления главной страницы',
+                'Добавь кнопку обратной связи на страницу проекта',
+                'Исправь отображение блока объявлений на сайте'
+              )
+              and a.status not in ('awaiting_approval','blocked','completed','cancelled')
+              and not (a.status = 'failed' and a.attempt_count >= a.max_attempts)
+          )
+        )
+      )
+  );
+
 comment on function private.fam_scrub_owner_request_text_after_triage() is
   'Scrubs free-text owner requests immediately after rules-based triage, except exact allowlisted owner_code_request templates still needed by the active Qwen task.';
 comment on function private.fam_scrub_terminal_owner_request_source_text() is

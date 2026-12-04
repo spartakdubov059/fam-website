@@ -41,6 +41,7 @@ on:
       - "supabase/migrations/*fam_owner_request_executor_dispatch.sql"
       - "supabase/migrations/*fam_owner_request_task_text_retention.sql"
       - "supabase/migrations/*fam_owner_request_source_text_retention.sql"
+      - "tests/sql/fam-owner-request-retention-*.sql"
       - "supabase/migrations/*fam_owner_worker_role_fallback.sql"
       - "supabase/migrations/*fam_agent_task_queue.sql"
       - "supabase/functions/fam-agent-coder-bridge/**"
@@ -140,7 +141,11 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261204133000_fam_qwen_finish_result_code_audit.sql
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-request-retention-preexisting.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261204140449_fam_owner_request_source_text_retention.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-request-retention-backfill-assert.sql
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111') on conflict do nothing"
           sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' \
