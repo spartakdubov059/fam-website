@@ -53,27 +53,20 @@
   let countdownEl = null;
   let flakes = [];
   let sparks = [];
-  let accumulation = new Float32Array(0);
   let width = 0;
   let height = 0;
   let pixelRatio = 1;
   let wind = 0;
   let targetWind = 0;
   let previousFrame = 0;
-  let lastBankPaint = 0;
   let resizeFrame = 0;
   let snowCanvas = null;
   let snowContext = null;
   let sparkCanvas = null;
   let sparkContext = null;
-  let bankCanvas = null;
-  let bankContext = null;
-  let bankMode = "off";
-  const snowLevels = Object.create(null);
   let atmosphere = null;
   let worldEventClearTimer = 0;
   let snowMultiplier = 1;
-  let bankMultiplier = 1;
   let demoPanel = null;
   let timeOverride = null;
   let timeUpdateTimer = 0;
@@ -81,11 +74,6 @@
   const dayParts = ["morning", "day", "evening", "night"];
   const dayPartLabels = { morning: "Утро", day: "День", evening: "Вечер", night: "Ночь" };
   const daytimeArtwork = { fairytale: "fairytale", soviet: "soviet", evening: "evening" };
-  const bankLayouts = {
-    fairytale: [{x:.13,y:.79,w:.34,h:.078,seed:3},{x:.79,y:.76,w:.28,h:.072,seed:9},{x:.55,y:.91,w:.48,h:.052,seed:14}],
-    soviet: [{x:.12,y:.82,w:.27,h:.064,seed:5},{x:.89,y:.78,w:.23,h:.06,seed:12},{x:.52,y:.92,w:.54,h:.048,seed:17}],
-    evening: [{x:.14,y:.86,w:.31,h:.07,seed:7},{x:.84,y:.77,w:.25,h:.075,seed:11},{x:.51,y:.93,w:.46,h:.046,seed:19}]
-  };
   const eventAllowList = new Set(["fairy-lights","enchanted-glow","shooting-star","vintage-lights","vintage-shimmer","warm-glow","window-glow","moon-cloud","snow-gust","footprints","chimney-glow"]);
   function setWorldEvent(name, duration = 7000) {
     if (!atmosphere || mode === "off") return false;
@@ -115,15 +103,19 @@
   let feedbackObserver = null;
   let tools = null;
   let modeToggle = null;
-  let ornamentToggle = null;
   let status = null;
   let selectorSlide = null;
 
   const countdownTarget = Date.UTC(2026, 11, 31, 21, 0, 0); // 2027-01-01 00:00 Moscow (UTC+3)
   const countdownCopy = {
-    fairytale: { lead: "До зимнего чуда", note: "Пусть в полночь откроется новая история", cheer: "С Новым годом! Пусть чудеса найдут дорогу к тебе." },
-    soviet: { lead: "До боя курантов", note: "Зажигаем огни и встречаем праздник вместе", cheer: "С Новым годом! Тепла, дружбы и добрых встреч." },
-    evening: { lead: "До зимней полуночи", note: "«Мороз и солнце; день чудесный!» — А. С. Пушкин", cheer: "С Новым годом! Пусть в доме будет светло и спокойно." }
+    fairytale: { lead: "До зимнего чуда" },
+    soviet: { lead: "До боя курантов" },
+    evening: { lead: "До зимней полуночи" }
+  };
+  const winterWishes = {
+    fairytale: ["Пусть рядом найдётся тот, с кем любая дорога станет доброй сказкой.", "Пусть маленькое чудо сегодня начнётся с твоей улыбки.", "Пусть в новом году у каждой мечты найдётся верный спутник."],
+    soviet: ["Пусть в доме будет тепло, за столом — друзья, а впереди — добрый год!", "Счастья, здоровья и побольше радостных встреч в новом году!", "Пусть каждый день приносит хорошие новости и поводы собраться вместе!"],
+    evening: ["Пусть зимний вечер принесёт покой, а новый день — светлую надежду.", "Пусть за окном кружится снег, а дома всегда ждут тепло и добрые слова.", "Пусть тихий огонёк вдохновения согревает тебя всю зиму."]
   };
   const getCountdown = (now = Date.now()) => {
     let seconds = Math.max(0, Math.floor((countdownTarget - Number(now)) / 1000));
@@ -214,13 +206,35 @@
       countdownEl = document.createElement("section");
       countdownEl.className = "fam-holiday-countdown";
       countdownEl.setAttribute("aria-label", "Обратный отсчёт до Нового года");
-      countdownEl.innerHTML = '<div class="fam-countdown-heading"><span class="fam-countdown-lead"></span><span class="fam-countdown-note"></span></div><div class="fam-countdown-values" aria-hidden="true"><span><b data-count="days">0</b><i>дн.</i></span><span><b data-count="hours">00</b><i>ч</i></span><span><b data-count="minutes">00</b><i>мин</i></span><span><b data-count="seconds">00</b><i>сек</i></span></div><button class="fam-countdown-message" type="button" aria-expanded="false"></button><p class="fam-countdown-expanded" hidden></p>';
+      countdownEl.innerHTML = '<div class="fam-countdown-heading"><span class="fam-countdown-lead"></span><span class="fam-countdown-note" aria-hidden="true"></span></div><div class="fam-countdown-values" aria-hidden="true"><span><b data-count="days">0</b><i>дн.</i></span><span><b data-count="hours">00</b><i>ч</i></span><span><b data-count="minutes">00</b><i>мин</i></span></div><div class="fam-wish-card" data-open="false"><span class="fam-wish-seal" aria-hidden="true">✦</span><button class="fam-countdown-message" type="button" aria-expanded="false">Открыть зимнее пожелание</button><p class="fam-countdown-expanded" hidden></p></div>';
       countdownEl.querySelector(".fam-countdown-message").addEventListener("click", () => {
         const button = countdownEl.querySelector(".fam-countdown-message");
         const details = countdownEl.querySelector(".fam-countdown-expanded");
         const expanded = button.getAttribute("aria-expanded") !== "true";
         button.setAttribute("aria-expanded", String(expanded));
-        details.hidden = !expanded;
+        const card = countdownEl.querySelector(".fam-wish-card");
+        card.dataset.open = String(expanded);
+        if (expanded) {
+          const key = `fam-winter-wish-${mode}`;
+          let wish = "";
+          try { wish = localStorage.getItem(key) || ""; } catch {}
+          if (!wish) {
+            const options = winterWishes[mode] || winterWishes.fairytale;
+            // Stable per browser, but contains no account or personal information.
+            let id = "";
+            try { id = localStorage.getItem("fam-winter-wish-id") || ""; if (!id) { id = `${Date.now()}-${Math.random()}`; localStorage.setItem("fam-winter-wish-id", id); } } catch { id = `${Date.now()}`; }
+            let hash = 0; for (const char of `${id}:${mode}`) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+            wish = options[hash % options.length];
+            try { localStorage.setItem(key, wish); } catch {}
+          }
+          details.textContent = wish;
+          details.hidden = false;
+          button.textContent = "Закрыть открытку";
+        } else {
+          details.hidden = true;
+          details.textContent = "";
+          button.textContent = "Открыть зимнее пожелание";
+        }
       });
     }
     if (countdownEl.parentNode !== hero) hero.append(countdownEl);
@@ -231,19 +245,25 @@
     if (mode === "off" || document.hidden) return;
     ensureCountdown();
     if (!countdownEl) return;
+    if (countdownEl.dataset.mode && countdownEl.dataset.mode !== mode) {
+      countdownEl.querySelector(".fam-countdown-message").setAttribute("aria-expanded", "false");
+      countdownEl.querySelector(".fam-countdown-message").textContent = "Открыть зимнее пожелание";
+      countdownEl.querySelector(".fam-countdown-expanded").textContent = "";
+      countdownEl.querySelector(".fam-countdown-expanded").hidden = true;
+      countdownEl.querySelector(".fam-wish-card").dataset.open = "false";
+    }
     countdownEl.dataset.mode = mode;
     const copy = countdownCopy[mode];
     countdownEl.querySelector(".fam-countdown-lead").textContent = copy.lead;
-    countdownEl.querySelector(".fam-countdown-note").textContent = copy.note;
     const remaining = getCountdown();
     countdownEl.querySelector('[data-count="days"]').textContent = String(remaining.days);
     countdownEl.querySelector('[data-count="hours"]').textContent = String(remaining.hours).padStart(2, "0");
     countdownEl.querySelector('[data-count="minutes"]').textContent = String(remaining.minutes).padStart(2, "0");
-    countdownEl.querySelector('[data-count="seconds"]').textContent = String(remaining.seconds).padStart(2, "0");
-    const button = countdownEl.querySelector(".fam-countdown-message");
-    button.textContent = remaining.complete ? "Открыть поздравление" : "Открыть зимнее пожелание";
-    countdownEl.querySelector(".fam-countdown-expanded").textContent = remaining.complete ? copy.cheer : copy.note;
-    countdownTimer = window.setTimeout(updateCountdown, 1000 - (Date.now() % 1000));
+    if (!countdownEl.querySelector(".fam-wish-card")?.dataset.open || countdownEl.querySelector(".fam-wish-card")?.dataset.open === "false")
+      countdownEl.querySelector(".fam-countdown-expanded").textContent = "";
+    // Stop the clock at the new year and use minute precision before then.
+    if (remaining.complete) { countdownTimer = 0; return; }
+    countdownTimer = window.setTimeout(updateCountdown, 60_000 - (Date.now() % 60_000));
   }
 
   function announce(message) {
@@ -255,7 +275,7 @@
   }
 
   function updateBannerTheme(nextMode) {
-    const brand = designPreview ? "Волна" : "ФАМ";
+    const brand = "FAM";
     // The current carousel contains the 11 Volna school campaigns. Give each
     // campaign its own seasonal artwork slot and explanatory line so holiday
     // mode preserves what every school banner is about.
@@ -359,11 +379,12 @@
               slide.dataset.campaignDesign = String(index % 4);
               slide.dataset.campaignNumber = String(index);
               const title = document.createElement('strong'); title.textContent = Array.isArray(text) ? text[0] : (text || campaignCopy[name][0]);
-              const detail = document.createElement('span'); detail.textContent = volnaCampaign?.detail || campaignCopy[name][1];
+              const detail = document.createElement('span'); detail.textContent = desiredMode === "evening" ? "" : (volnaCampaign?.detail || campaignCopy[name][1]);
               if (Array.isArray(text)) {
                 const credit = document.createElement('small'); credit.textContent = text[1]; title.append(credit);
               }
-              copy.append(title, detail);
+              copy.append(title);
+              if (desiredMode !== "evening") copy.append(detail);
               slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
               const copyRight = desiredMode !== 'soviet' && name !== 'banner-original-2' && name !== 'banner-clean-2' && !(desiredMode === 'evening' && name === 'banner-original-1');
               slide.classList.toggle('fam-campaign-copy-right', copyRight);
@@ -501,21 +522,7 @@
         });
         actions.prepend(modeToggle);
       }
-      if (actions && !ornamentToggle) {
-        ornamentToggle = document.createElement("button");
-        ornamentToggle.type = "button";
-        ornamentToggle.className = "fam-holiday-ornament-toggle";
-        ornamentToggle.setAttribute("aria-label", "Зажечь праздничный огонёк");
-        ornamentToggle.innerHTML = svgIcon("ornament");
-        ornamentToggle.hidden = true;
-        ornamentToggle.addEventListener("click", () => {
-          const eventName = mode === "fairytale" ? "enchanted-glow" : mode === "soviet" ? "vintage-lights" : "window-glow";
-          setWorldEvent(eventName, 8500);
-          burstAt(ornamentToggle, "light", 11);
-          announce(mode === "evening" ? "В окне зажёгся тёплый свет" : "Праздничные огни вспыхнули мягким светом");
-        });
-        actions.append(ornamentToggle);
-      }
+
     }
     if (designPreview) ensureSelectorSlide(hero);
     ensureCountdown();
@@ -532,7 +539,7 @@
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
       if (designPreview || config.enabled) document.body.append(tools);
-      if (designPreview) scene.querySelector(".fam-holiday-kicker").textContent = "ВОЛНА · новогодняя история";
+      scene.querySelector(".fam-holiday-kicker").textContent = "FAM · зимняя история";
       scene.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" || reduceMotion.matches) return;
         const rect = scene.getBoundingClientRect();
@@ -562,7 +569,6 @@
       });
     }
     if (scene.parentNode !== document.body) document.body.append(scene);
-    ensureBankCanvas();
     if (!status) {
       status = document.createElement("div");
       status.className = "fam-holiday-status";
@@ -602,7 +608,6 @@
       '<button type="button" data-fam-holiday-time-choice="auto" aria-pressed="true">Авто</button>' +
       dayParts.map((part) => `<button type="button" data-fam-holiday-time-choice="${part}" aria-pressed="false">${dayPartLabels[part]}</button>`).join("") +
       '</div><p class="fam-holiday-time-current" aria-live="polite"></p></fieldset>' +
-      '<label class="fam-holiday-demo-range">Скорость накопления снега <input type="range" min="1" max="5" step="0.5" value="1" aria-label="Скорость накопления снега"><output>×1</output></label>' +
       '<button type="button" class="fam-holiday-demo-reset">Вернуть естественный ритм</button></div>';
     demoPanel.addEventListener("click", (event) => {
       const timeButton = event.target.closest("[data-fam-holiday-time-choice]");
@@ -622,17 +627,9 @@
         return;
       }
       if (event.target.closest(".fam-holiday-demo-reset")) {
-        bankMultiplier = 1; snowMultiplier = 1; targetWind = 0;
-        const slider = demoPanel.querySelector('input[type="range"]');
-        slider.value = "1"; slider.nextElementSibling.value = "×1";
-        accumulation.fill(2.4); paintBank(); setWorldEvent(null, 0);
+        snowMultiplier = 1; targetWind = 0;
+        setWorldEvent(null, 0);
       }
-    });
-    demoPanel.addEventListener("input", (event) => {
-      if (!event.target.matches('input[type="range"]')) return;
-      bankMultiplier = Number(event.target.value);
-      event.target.nextElementSibling.value = `×${bankMultiplier}`;
-      paintBank();
     });
     document.body.append(demoPanel);
     refreshDemoEvents();
@@ -649,18 +646,6 @@
     }), ...(["snow-gust","shooting-star","vintage-lights","window-glow","moon-cloud"].filter((id) => (mode === "fairytale" && ["snow-gust","shooting-star"].includes(id)) || (mode === "soviet" && ["snow-gust","vintage-lights"].includes(id)) || (mode === "evening" && ["snow-gust","window-glow","moon-cloud"].includes(id))).map((id) => {
       const button = document.createElement("button"); button.type = "button"; button.dataset.demoEvent = id; button.textContent = id === "snow-gust" ? "Порыв ветра" : id === "shooting-star" ? "Метеорный след" : id === "vintage-lights" ? "Перелив огней" : id === "moon-cloud" ? "Закрыть луну" : "Зажечь окно"; return button;
     })));
-  }
-
-  function ensureBankCanvas() {
-    if (!atmosphere) return;
-    bankCanvas = atmosphere.querySelector(".fam-holiday-snowbank");
-    if (!bankCanvas) {
-      bankCanvas = document.createElement("canvas");
-      bankCanvas.className = "fam-holiday-snowbank";
-      bankCanvas.setAttribute("aria-hidden", "true");
-      atmosphere.append(bankCanvas);
-    }
-    bankContext = bankCanvas.getContext("2d", { alpha: true });
   }
 
   function sizeCanvas(canvas, context) {
@@ -682,72 +667,14 @@
       alpha: .18 + depth * .54, shape: Math.random() < .18 && depth > .57 ? "crystal" : "soft", rotation: random(0, Math.PI), spin: random(-.45, .45) };
   }
 
-  function paintBank() {
-    if (!bankContext || !atmosphere || mode === "off") return;
-    const rect = atmosphere.getBoundingClientRect();
-    const w = rect.width, h = rect.height;
-    if (!w || !h) return;
-    bankContext.clearRect(0, 0, w, h);
-    if (!accumulation.length) return;
-    const zones = bankLayouts[mode] || [];
-    const rand = (seed) => { const n = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
-    for (let i = 0; i < zones.length; i++) {
-      const zone = zones[i], level = accumulation[i] || 0;
-      if (level < 1) continue;
-      const cx = w * zone.x, baseY = h * zone.y;
-      const half = w * zone.w / 2, top = Math.min(h * zone.h, level * bankMultiplier);
-      const edgeDepth = Math.max(.4, Math.min(2, top * .15));
-      bankContext.save();
-      bankContext.beginPath();
-      bankContext.moveTo(cx - half, baseY);
-      const segments = 22;
-      for (let part = 0; part <= segments; part++) {
-        const t = part / segments, envelope = Math.pow(Math.sin(Math.PI * t), .72);
-        const ripple = (rand(zone.seed + part) - .5) * .22 * envelope;
-        const y = baseY - top * Math.max(0, envelope + ripple);
-        bankContext.lineTo(cx - half + t * half * 2, y);
-      }
-      bankContext.lineTo(cx + half, baseY + edgeDepth); bankContext.lineTo(cx - half, baseY + edgeDepth); bankContext.closePath();
-      bankContext.shadowColor = "rgba(7,20,39,.32)"; bankContext.shadowBlur = Math.min(15, 5 + top * .22); bankContext.shadowOffsetY = 4;
-      const snow = bankContext.createLinearGradient(0, baseY - top, 0, baseY + edgeDepth);
-      snow.addColorStop(0, "rgba(247,251,255,.84)"); snow.addColorStop(.28, "rgba(221,235,247,.7)"); snow.addColorStop(1, "rgba(123,158,191,.3)");
-      bankContext.fillStyle = snow; bankContext.fill(); bankContext.shadowColor = "transparent"; bankContext.shadowBlur = 0; bankContext.shadowOffsetY = 0;
-      bankContext.save(); bankContext.clip();
-      for (let speck = 0; speck < 34; speck++) {
-        const sx = cx - half + rand(zone.seed * 5 + speck) * half * 2;
-        const sy = baseY - rand(zone.seed * 9 + speck) * Math.max(1, top * .83);
-        bankContext.globalAlpha = .05 + rand(zone.seed * 11 + speck) * .13;
-        bankContext.fillStyle = speck % 3 ? "#f6fbff" : "#8eacc8";
-        bankContext.beginPath(); bankContext.ellipse(sx, sy, .4 + rand(speck + zone.seed) * 1.4, .35 + rand(speck + zone.seed * 3) * .8, 0, 0, Math.PI * 2); bankContext.fill();
-      }
-      bankContext.restore(); bankContext.globalAlpha = 1;
-      bankContext.strokeStyle = "rgba(240,248,255,.48)"; bankContext.lineWidth = Math.max(.6, top * .018);
-      bankContext.beginPath(); bankContext.moveTo(cx - half * .68, baseY - top * .34); bankContext.quadraticCurveTo(cx, baseY - top * 1.1, cx + half * .56, baseY - top * .38); bankContext.stroke();
-      bankContext.restore();
-    }
-  }
-
   function resize() {
     if (!snowCanvas || !snowContext || !sparkCanvas || !sparkContext) return;
     const snowSize = sizeCanvas(snowCanvas, snowContext);
     width = snowSize.width;
     height = snowSize.height;
     pixelRatio = snowSize.ratio;
-    sizeCanvas(sparkCanvas, sparkContext);
-    const bankSize = sizeCanvas(bankCanvas, bankContext);
-    const points = (bankLayouts[mode] || []).length;
-    if (bankMode !== "off" && bankMode !== mode) snowLevels[bankMode] = accumulation;
-    const old = bankMode === mode ? accumulation : (snowLevels[mode] || new Float32Array(0));
-    accumulation = new Float32Array(points);
-    for (let i = 0; i < points; i++) {
-      const visibleBase = Math.min(height * (bankLayouts[mode]?.[i]?.h || .05) * .22, 10);
-      accumulation[i] = Math.max(old[i] || 0, visibleBase);
-    }
-    bankMode = mode;
-    snowLevels[mode] = accumulation;
     const weakDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 2);
     flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake());
-    paintBank();
   }
 
   function burstAt(element, style = "light", strength = 13) {
@@ -790,7 +717,8 @@
   function drawFrame(timestamp) {
     rafId = 0;
     if (mode === "off" || document.hidden) return;
-    if (previousFrame && timestamp - previousFrame < 32) {
+    const frameInterval = window.innerWidth <= 767 ? 1000 / 24 : 1000 / 30;
+    if (previousFrame && timestamp - previousFrame < frameInterval) {
       rafId = requestAnimationFrame(drawFrame);
       return;
     }
@@ -799,25 +727,13 @@
     if (snowEnabled) {
       wind += (targetWind - wind) * .025;
       snowContext.clearRect(0, 0, width, height);
-      const zones = bankLayouts[mode] || [];
       for (const flake of flakes) {
         flake.phase += delta * (.5 + flake.depth);
         flake.rotation += flake.spin * delta;
         const gust = Math.min(1.7, Math.abs(wind) / 52);
         flake.y += flake.speed * (1 + gust * .15) * delta;
         flake.x += (wind * (.2 + flake.depth * .55) + Math.sin(flake.phase) * flake.sway * .18) * delta;
-        let landed = false;
-        for (let index = 0; index < zones.length; index++) {
-          const zone = zones[index], center = width * zone.x, half = width * zone.w / 2;
-          const baseY = height * zone.y, level = accumulation[index] || 0;
-          const surfaceY = baseY - Math.min(height * zone.h, level * bankMultiplier);
-          if (Math.abs(flake.x - center) <= half && flake.y >= surfaceY - 1 && flake.y <= baseY + 2) {
-            const deposit = (.2 + flake.depth * .34) * snowMultiplier * bankMultiplier;
-            accumulation[index] = Math.min(height * zone.h, level + deposit);
-            flake.y = random(-height * .18, -8); flake.x = random(0, width); landed = true; break;
-          }
-        }
-        if (!landed && (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24)) {
+        if (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24) {
           flake.y = random(-height * .2, -8);
           flake.x = random(0, width);
         }
@@ -843,11 +759,9 @@
         }
       }
       snowContext.globalAlpha = 1;
-      if (timestamp - lastBankPaint > 220) { paintBank(); lastBankPaint = timestamp; }
     } else {
       snowContext.clearRect(0, 0, width, height);
     }
-    sparkContext.clearRect(0, 0, sparkCanvas.width / pixelRatio, sparkCanvas.height / pixelRatio);
     for (let i = sparks.length - 1; i >= 0; i--) {
       const spark = sparks[i];
       spark.life -= delta;
@@ -893,16 +807,13 @@
   }
 
   function mountEffects() {
-    ensureBankCanvas();
     snowCanvas = document.createElement("canvas");
     snowCanvas.className = "fam-holiday-overlay";
     snowCanvas.setAttribute("aria-hidden", "true");
-    sparkCanvas = document.createElement("canvas");
-    sparkCanvas.className = "fam-holiday-overlay fam-holiday-sparks";
-    sparkCanvas.setAttribute("aria-hidden", "true");
-    document.body.append(snowCanvas, sparkCanvas);
+    sparkCanvas = snowCanvas;
+    document.body.append(snowCanvas);
     snowContext = snowCanvas.getContext("2d", { alpha: true });
-    sparkContext = sparkCanvas.getContext("2d", { alpha: true });
+    sparkContext = snowContext;
     snowEnabled = !reduceMotion.matches;
     activeController = new AbortController();
     window.addEventListener("resize", () => {
@@ -946,41 +857,26 @@
     snowCanvas = snowContext = sparkCanvas = sparkContext = null;
     flakes = [];
     sparks = [];
-    accumulation = new Float32Array(0);
     width = height = 0;
-    if (bankContext && bankCanvas) bankContext.clearRect(0, 0, bankCanvas.width, bankCanvas.height);
-    if (bankCanvas) { bankCanvas.width = 1; bankCanvas.height = 1; bankCanvas.remove(); }
-    bankCanvas = bankContext = null;
   }
 
   function applyMode(nextMode, updateUrl = false) {
     if (config.emergencyOff || !seasonActive() || !Object.hasOwn(concepts, nextMode)) nextMode = "off";
     const wasActive = mode !== "off";
     mode = nextMode;
-    if (designPreview) {
-      const mark = document.querySelector(".logo-mark");
-      const title = document.querySelector(".logo-title");
-      const logo = document.querySelector(".logo");
-      const eyebrow = document.querySelector(".pulse-eyebrow");
-      if (mark) mark.textContent = "В.";
-      if (title) title.textContent = "Волна";
-      logo?.setAttribute("aria-label", "Волна — Свои рядом");
-      if (eyebrow) eyebrow.textContent = "ВОЛНА / СЕГОДНЯ";
-      document.title = `Волна — ${concepts[mode]?.name || "зимний предпросмотр"}`;
-    }
     updateBannerTheme(mode);
     if (mode !== "off") targetWind = random(-16, 16);
     document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday--evening", "fam-holiday-season-off");
     document.body.classList.toggle("fam-holiday-preview-ui", designPreview);
+    document.body.classList.toggle("fam-winter-literary", mode === "evening");
+    document.body.classList.toggle("fam-winter-active", mode !== "off");
     document.body.classList.toggle("fam-holiday-motion-off", reduceMotion.matches);
-    if (ornamentToggle) ornamentToggle.hidden = mode === "off";
     if (mode !== "off") {
       document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
       ensureUI();
       updateCountdown();
       setTimeOfDay(timeOverride || "auto");
       if (!wasActive) {
-        ensureBankCanvas();
         mountEffects();
       }
       const item = concepts[mode];
@@ -995,10 +891,6 @@
         button.disabled = config.emergencyOff || !seasonActive();
       });
       selectorSlide?.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode)));
-      if (bankCanvas && bankContext) {
-        if (bankMode !== mode) resize();
-        else { sizeCanvas(bankCanvas, bankContext); paintBank(); }
-      }
       syncSeasonalDots();
       window.setTimeout(refreshDemoEvents, 90);
       if (snowEnabled) startLoop();
@@ -1059,12 +951,10 @@
 
   window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode, getTime: () => document.body.dataset.famHolidayTime || localDayPart(), setWorldEvent });
   if (demoMode) window.FAMHolidayDebug = Object.freeze({
-    setSnowRate: (value) => { bankMultiplier = Math.max(1, Math.min(5, Number(value) || 1)); paintBank(); },
-    getSnowLevels: () => Array.from(accumulation),
-    getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, bankMode, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})), levels: Array.from(accumulation) }),
+    getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})) }),
     trigger: (name) => setWorldEvent(name, 0),
     setTime: (value) => setTimeOfDay(value),
-    reset: () => { accumulation.fill(2.4); bankMultiplier = 1; snowMultiplier = 1; targetWind = 0; paintBank(); setWorldEvent(null, 0); },
+    reset: () => { snowMultiplier = 1; targetWind = 0; setWorldEvent(null, 0); },
     getCountdown
   });
   function syncSeasonalDots() {
@@ -1108,7 +998,7 @@
       sparks = [];
       clearSnow();
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      if (sparkContext && sparkCanvas) sparkContext.clearRect(0, 0, sparkCanvas.width / pixelRatio, sparkCanvas.height / pixelRatio);
+      if (sparkContext && snowCanvas) sparkContext.clearRect(0, 0, snowCanvas.width / pixelRatio, snowCanvas.height / pixelRatio);
     } else if (mode !== "off") {
       snowEnabled = true;
       startLoop();

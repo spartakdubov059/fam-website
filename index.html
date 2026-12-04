@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-X+RTslYUztEaGtxiBPFpwk0v0UVm7pY5ecy7TYQd0l4=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-1Z/ELbDPJtPzu5nMdHP3r+sIsQqnodyUePyYts9B2z8=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <script>
     // Netlify is the primary FAM address. Probe it before leaving this fallback copy.
     // If the phone's network cannot reach Netlify, keep the GitHub Pages app open.
@@ -165,7 +165,7 @@
     .hero { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; }
     .hero::-webkit-scrollbar { display: none; }
     .hero-slide { flex: 0 0 100%; scroll-snap-align: start; border-radius: 28px; min-height: 220px; position: relative; overflow: hidden; background: linear-gradient(140deg, #221739 0%, #14121f 55%, #101018 100%); border: 1px solid rgba(255,255,255,0.08); padding: 26px 24px; display: flex; flex-direction: column; justify-content: center; }
-    .hero-carousel-controls{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px;z-index:5}.hero-carousel-controls button{width:38px;height:38px;border:0;border-radius:50%;background:rgba(23,20,34,.86);color:#fff;font-size:24px;cursor:pointer}.hero-carousel-controls button[data-carousel-toggle]{font-size:0;display:grid;place-items:center}.hero-carousel-controls button[data-carousel-toggle]::before{content:"";width:12px;height:13px;box-sizing:content-box;border-left:3px solid currentColor;border-right:3px solid currentColor}.hero-carousel-controls button[data-carousel-toggle][aria-pressed="true"]::before{width:0;height:0;border:7px solid transparent;border-right:0;border-left:10px solid currentColor}.hero-carousel-controls button:focus-visible{outline:2px solid #fff;outline-offset:3px}.hero-pulse-slide .pulse-card{flex:none;width:100%;min-height:0}@media(max-width:600px){.hero-carousel-controls{top:12px;right:12px;transform:none}.hero-carousel-controls button:not([data-carousel-toggle]){display:none}.hero-carousel-controls button[data-carousel-toggle]{display:grid;width:34px;height:34px}}
+    .hero-carousel-controls{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px;z-index:5}.hero-carousel-controls button{width:38px;height:38px;border:0;border-radius:50%;background:rgba(23,20,34,.86);color:#fff;font-size:24px;cursor:pointer}.hero-carousel-controls button:focus-visible{outline:2px solid #fff;outline-offset:3px}.hero-pulse-slide .pulse-card{flex:none;width:100%;min-height:0}@media(max-width:600px){.hero-carousel-controls{top:12px;right:12px;transform:none}.hero-carousel-controls button{width:34px;height:34px}}
     @media(max-width:600px){.hero-slide.hero-img{height:260px}}
     .hero-slide.hero-img { padding: 0; background: transparent; border: none; height: 300px; display: flex; align-items: center; justify-content: center; }
     .hero-slide.hero-img > img:not(.fam-holiday-banner-art) { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 28px; }
@@ -194,8 +194,8 @@
     }
     .hero-slide.hero-img:nth-child(even):not(.hero-event-photo)::after { animation-delay: -3.25s; }
     .sr-only, .hero-slide.hero-img .hero-script { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-    /* The approved Volna tagline is visible on the lead artwork. */
-    #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script {
+    /* Remove the future-rebrand badge from the seasonal carousel. */
+    body.fam-winter-active #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script {
       position: absolute; left: clamp(16px, 5vw, 56px); bottom: clamp(14px, 4vw, 36px); z-index: 3;
       width: auto; height: auto; padding: 10px 18px; margin: 0; overflow: visible; clip: auto;
       white-space: nowrap; border: 1px solid rgba(255,255,255,.62); border-radius: 999px;
@@ -207,6 +207,8 @@
     .hero-crown { position: absolute; top: 20px; right: 30%; font-size: 42px; transform: rotate(12deg); animation: crownFloat 3.4s ease-in-out infinite; }
     @keyframes crownFloat { 0%,100% { transform: rotate(12deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-7px); } }
     .hero-script { font-family: 'Caveat', cursive, sans-serif; font-size: 52px; line-height: 1; font-weight: 700; color: #fff; transform: rotate(-2deg); }
+    body.fam-winter-active #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script { display:none!important; }
+    body.fam-winter-active #bannerCarousel > .hero-slide.hero-img > img:not(.fam-holiday-banner-art) { animation:none!important; will-change:auto; transform:none; }
     .hero-script span { color: var(--pink); text-decoration: underline; text-decoration-thickness: 4px; text-underline-offset: 8px; }
     .hero-sub { color: #cfcfda; font-size: 15px; margin: 12px 0 18px; max-width: 250px; }
     .hero-cta { display: inline-flex; align-items: center; gap: 8px; background: #fff; color: #0B0B10; border: none; border-radius: 999px; padding: 11px 20px; font-weight: 800; font-size: 14px; align-self: flex-start; }
@@ -854,7 +856,7 @@
       .hero-slide { min-height: 190px; border-radius: 22px; padding: 20px 18px; }
       .hero-slide.hero-img { height: clamp(170px, 48vw, 230px); }
       .hero-slide.hero-img img { border-radius: 20px; }
-      #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script {
+      body.fam-winter-active #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script {
         left: 12px; bottom: 12px; padding: 7px 12px; font-size: clamp(16px, 5vw, 24px);
       }
       .hero-script { font-size: clamp(36px, 10vw, 48px); }
@@ -1373,7 +1375,7 @@
     <div class="hero-wrap">
       <div class="hero" id="bannerCarousel"></div>
       <div class="hero-dots" id="heroDots"></div>
-      <div class="hero-carousel-controls"><button type="button" data-pulse-scroll="-1" aria-label="Предыдущие баннеры">‹</button><button type="button" data-pulse-scroll="1" aria-label="Следующие баннеры">›</button><button type="button" data-carousel-toggle aria-pressed="false" aria-label="Приостановить автоматическую смену баннеров"></button></div>
+      <div class="hero-carousel-controls"><button type="button" data-pulse-scroll="-1" aria-label="Предыдущие баннеры">‹</button><button type="button" data-pulse-scroll="1" aria-label="Следующие баннеры">›</button></div>
     </div>
     <div class="search-pill">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
@@ -1596,6 +1598,7 @@
       <details class="profile-box profile-disclosure profile-account-disclosure" id="profileAccountPanel">
         <summary><span class="profile-disclosure-title"><span class="profile-shortcut-icon">⚙️</span><span><b>Управление аккаунтом</b><small>Настройки профиля, безопасность и выход</small></span></span><span class="profile-disclosure-arrow">⌄</span></summary>
         <div class="profile-disclosure-body">
+          <label class="hero-autoplay-setting"><input type="checkbox" id="heroAutoplayPauseSetting"> <span><b>Остановить автоматическую смену баннеров</b><small>Настройка действует только в этом браузере. Режим уменьшения движения также останавливает автопрокрутку.</small></span></label>
           <div class="profile-avatar-settings"><div class="avatar-preview avatar-preview-small" id="avatarSettingsPreview">?</div><div><b>Фото профиля</b><p>Аватары проходят автоматическую проверку перед обновлением.</p></div><label class="button button-secondary button-small" for="avatarInput">Изменить</label></div>
           <form id="accountEmailForm" style="margin-top:12px;"><div class="form-group"><label for="accountEmail">Электронная почта</label><input id="accountEmail" type="email" class="form-control" autocomplete="email" required></div><button type="submit" class="button button-secondary button-small">Изменить почту</button><div id="accountEmailStatus" role="status" style="font-size:11px;margin-top:6px;"></div></form>
           <div class="profile-danger-area"><b>Удаление аккаунта</b><p>Можно удалить аккаунт в любой момент. Будут удалены профиль, объявления, идеи, избранное, переписки, регистрации и связанные файлы. Восстановить данные будет нельзя.</p>
@@ -1857,7 +1860,10 @@ window.onunhandledrejection = function() {
   function populateClassSelect(select) { if (!select) return; const current = select.value; select.innerHTML = '<option value="">Выберите класс</option>' + FAM_CLASSES.map(value => `<option value="${value}">${value}</option>`).join(""); if (FAM_CLASSES.includes(current)) select.value = current; }
   let selectedIdeaImages = [];
   let curCat = "Все", curChat = null, carTimer = null, chatInterval = null;
-  let heroAutoplayPaused = false, heroPointerInside = false, heroKeyboardInside = false, heroInteractionUntil = 0;
+  let heroUserPaused = false;
+  try { heroUserPaused = localStorage.getItem('fam.hero.autoplay.paused') === 'true'; } catch {}
+  let heroAutoplayPaused = heroUserPaused || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let heroPointerInside = false, heroKeyboardInside = false, heroInteractionUntil = 0;
   let currentIdeaFolder = 'new';
   let currentTab = 'board';
   let previousTab = 'board';
@@ -2988,12 +2994,11 @@ window.onunhandledrejection = function() {
   }
 
   function syncHeroPauseButton() {
-    const button = document.querySelector("[data-carousel-toggle]");
-    if (!button) return;
-    button.textContent = heroAutoplayPaused ? "▶" : "Ⅱ";
-    button.setAttribute("aria-pressed", String(heroAutoplayPaused));
-    button.setAttribute("aria-label", heroAutoplayPaused ? "Продолжить автоматическую смену баннеров" : "Приостановить автоматическую смену баннеров");
-    button.title = button.getAttribute("aria-label");
+    const setting = document.getElementById('heroAutoplayPauseSetting');
+    if (setting) {
+      setting.checked = heroAutoplayPaused;
+      setting.disabled = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
   }
 
   function heroDelayFor(slide) {
@@ -3044,15 +3049,24 @@ window.onunhandledrejection = function() {
       if (!heroKeyboardInside) startHeroTimer();
     }));
     heroWrap.addEventListener("pointerdown", (event) => {
-      if (event.target.closest("[data-carousel-toggle]")) return;
       heroInteractionUntil = Date.now() + 10_000;
       startHeroTimer();
     }, { passive: true });
-    heroWrap.querySelector("[data-carousel-toggle]")?.addEventListener("click", (event) => {
-      heroAutoplayPaused = !heroAutoplayPaused;
+    document.getElementById('heroAutoplayPauseSetting')?.addEventListener('change', (event) => {
+      heroUserPaused = event.currentTarget.checked;
+      try { localStorage.setItem('fam.hero.autoplay.paused', String(heroUserPaused)); } catch {}
+      heroAutoplayPaused = heroUserPaused || matchMedia('(prefers-reduced-motion: reduce)').matches;
       syncHeroPauseButton();
       if (heroAutoplayPaused) stopHeroTimer(); else startHeroTimer();
     });
+    const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+    const syncReducedMotionAutoplay = () => {
+      heroAutoplayPaused = heroUserPaused || reducedMotionQuery.matches;
+      syncHeroPauseButton();
+      if (heroAutoplayPaused) stopHeroTimer(); else startHeroTimer();
+    };
+    if (reducedMotionQuery.addEventListener) reducedMotionQuery.addEventListener('change', syncReducedMotionAutoplay);
+    else reducedMotionQuery.addListener?.(syncReducedMotionAutoplay);
     syncHeroPauseButton();
   }
   document.addEventListener("fam-holiday-mode-change", startHeroTimer);
@@ -3076,7 +3090,7 @@ window.onunhandledrejection = function() {
     const box = $("bannerCarousel");
     let html = [];
     const banners = [
-      { src: "volna-banner-01", alt: "Стеклянный знак Волны над школой и пальмами в Сочи. Слоган: На волне лицея." },
+      { src: "volna-banner-01", alt: "Зимний знак сообщества рядом с лицеем. FAM — свои рядом." },
       { src: "volna-banner-02", alt: "Радиостудия лицея: микрофоны и пульт. Голос Лицея." },
       { src: "volna-banner-03", alt: "Маршрут прогулки по Сочи и природе вокруг лицея." },
       { src: "volna-banner-04", alt: "Ученический совет: идеи учеников становятся общими решениями." },
@@ -3089,7 +3103,7 @@ window.onunhandledrejection = function() {
       { src: "volna-banner-12", alt: "Волонтёрский отряд Агрегатор счастья: добрые дела и помощь." }
     ];
     banners.forEach(({ src, alt }, index) => {
-      html.push(`<div class="hero-slide hero-img">${index === 0 ? '<h1 class="hero-script">На волне лицея</h1>' : ''}<img src="${src}.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="${alt}"></div>`);
+      html.push(`<div class="hero-slide hero-img"><img src="${src}.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="${alt}"></div>`);
     });
     box.innerHTML = html.join("");
     // Keep error handling outside HTML attributes for a stricter Content Security Policy.
