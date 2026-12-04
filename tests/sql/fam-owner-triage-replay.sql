@@ -177,7 +177,7 @@ select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select count(*)=1 as scrubbed_owner_retry_is_idempotent
 from public.submit_fam_owner_request(
-  '11111111-1111-4111-8111-111111111111', 'FAM_CURRENT',
+  '22222222-2222-4222-8222-222222222222', 'FAM_CURRENT',
   'Повторный текст для того же уже завершённого ключа'
 ) r
 where r.request_id=:'qwen_owner_request_id'::uuid and not r.inserted \gset
@@ -266,7 +266,7 @@ where id=:'owner_ui_request_id'::uuid and request_text is null \gset
 \endif
 select count(*)=1 as owner_ui_retry_returns_original_request
 from public.submit_fam_owner_request(
-  '11111111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Повтор после передачи PR на проверку'
+  'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Повтор после передачи PR на проверку'
 ) r
 where r.request_id=:'owner_ui_request_id'::uuid and not r.inserted \gset
 \if :owner_ui_retry_returns_original_request
