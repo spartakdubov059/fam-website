@@ -6,6 +6,8 @@ import { enqueueInspectorTask, fetchAgentMetrics, fetchQueueHealth, inspectQueue
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
+const ISSUE_PAGE_SIZE = 100;
+const MAX_ISSUE_PAGES = 10;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_JOB = "Локальная модель готовит исправление";
 
@@ -54,17 +56,116 @@ export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
     if (!row || typeof row.agent_key !== "string" ||
-        !["completed", "failed", "queued", "claimed", "in_progress", "blocked", "cancelled"].includes(row.status)) continue;
-    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0 };
+        !["completed", "failed", "queued", "claimed", "in_progress", "awaiting_approval", "blocked", "cancelled"].includes(row.status)) continue;
+    const item = map.get(row.agent_key) || {
+      agent: row.agent_key, total: 0, completed: 0, failed: 0,
+      blocked: 0, cancelled: 0, active: 0, awaiting_approval: 0,
+    };
     const count = Number(row.count);
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
     if (row.status === "completed") item.completed += count;
     if (row.status === "failed") item.failed += count;
+    if (row.status === "blocked") item.blocked += count;
+    if (row.status === "cancelled") item.cancelled += count;
+    if (row.status === "awaiting_approval") item.awaiting_approval += count;
     if (["queued", "claimed", "in_progress"].includes(row.status)) item.active += count;
     map.set(row.agent_key, item);
   }
   return Object.freeze([...map.values()].map((item) => Object.freeze(item)));
+}
+
+const FAILED_CHECK_CONCLUSIONS = new Set(["failure", "cancelled", "timed_out", "startup_failure", "action_required"]);
+
+/** Summarize public PR check status and owner review for the exact current head. */
+export function summarizePullRequestGovernance({ pulls = [], checksByPull = {}, statusesByPull = {}, reviewsByPull = {}, ownerCommentsByPull = {}, ownerLogin = "" } = {}) {
+  return Object.freeze(pulls.filter((pr) => Number.isSafeInteger(pr?.number) && pr.number > 0).map((pr) => {
+    const key = String(pr.number);
+    const checkData = checksByPull[key];
+    const checkRuns = Array.isArray(checkData?.runs) ? checkData.runs : null;
+    const combinedStatus = statusesByPull[key];
+    const conclusions = (checkRuns || []).map((run) => String(run.conclusion || "").toLowerCase());
+    const failedChecks = conclusions.filter((value) => FAILED_CHECK_CONCLUSIONS.has(value)).length;
+    const runningChecks = (checkRuns || []).filter((run) => String(run.status || "").toLowerCase() !== "completed").length;
+    const externalState = String(combinedStatus?.state || "").toLowerCase();
+    let ciStatus = "unknown";
+    if (failedChecks || ["failure", "error"].includes(externalState)) ciStatus = "failed";
+    else if (runningChecks || externalState === "pending") ciStatus = "running";
+    else if (checkRuns && checkRuns.length > 0 && conclusions.includes("success") && conclusions.every((value) => ["success", "skipped", "neutral"].includes(value)) && !checkData?.incomplete) ciStatus = "passed";
+    else if (checkRuns?.length === 0 && externalState === "success" && Number(combinedStatus?.total_count) > 0) ciStatus = "passed";
+
+    let ownerReview = pr.draft === true ? "draft" : "unknown";
+    const reviews = reviewsByPull[key];
+    const ownerAuthored = String(pr.user?.login || "").toLowerCase() === String(ownerLogin || "").toLowerCase();
+    if (pr.draft !== true && ownerAuthored) {
+      const comments = ownerCommentsByPull[key];
+      if (comments?.incomplete) {
+        ownerReview = "unknown";
+      } else if (Array.isArray(comments?.items)) {
+        const command = /^FAM-OWNER-(APPROVED|REJECTED)\s+([0-9a-f]{40})$/i;
+        const decisions = comments.items
+          .filter((comment) => String(comment?.user?.login || "").toLowerCase() === String(ownerLogin).toLowerCase())
+          .map((comment) => ({
+            match: typeof comment?.body === "string" ? comment.body.trim().match(command) : null,
+            at: Date.parse(comment?.updated_at || comment?.created_at || ""),
+          }))
+          .filter((item) => item.match && Number.isFinite(item.at) && item.match[2].toLowerCase() === String(pr.head?.sha || "").toLowerCase())
+          .sort((a, b) => a.at - b.at);
+        const latest = decisions.at(-1);
+        if (latest?.match?.[1]?.toUpperCase() === "APPROVED") ownerReview = "approved";
+        else if (latest?.match?.[1]?.toUpperCase() === "REJECTED") ownerReview = "rejected";
+        else ownerReview = "pending";
+      }
+    } else if (pr.draft !== true && typeof ownerLogin === "string" && ownerLogin && Array.isArray(reviews?.items)) {
+      const ownerReviews = reviews.items.filter((review) => String(review?.user?.login || "").toLowerCase() === ownerLogin.toLowerCase())
+        .sort((a, b) => Date.parse(a?.submitted_at || "") - Date.parse(b?.submitted_at || ""));
+      const latest = ownerReviews.at(-1);
+      if (reviews.incomplete) ownerReview = "unknown";
+      else if (latest?.commit_id === pr.head?.sha && latest.state === "APPROVED") ownerReview = "approved";
+      else if (latest?.commit_id === pr.head?.sha && latest.state === "CHANGES_REQUESTED") ownerReview = "changes_requested";
+      else ownerReview = "pending";
+    }
+    return Object.freeze({ number: pr.number, ci_status: ciStatus, failed_checks: failedChecks, running_checks: runningChecks, owner_review: ownerReview });
+  }));
+}
+
+export async function fetchPullRequestGovernance(pulls, token, fetchImpl = fetch) {
+  const raw = [];
+  for (let offset = 0; offset < pulls.length; offset += 5) {
+    const batch = await Promise.all(pulls.slice(offset, offset + 5).map(async (pr) => {
+      const sha = pr?.head?.sha;
+      if (!Number.isSafeInteger(pr?.number) || !/^[0-9a-f]{40}$/i.test(sha || "")) return { pr, checks: null, status: null, reviews: null };
+      const [checksResult, statusResult, reviewsResult, commentsResult] = await Promise.allSettled([
+        api("/commits/" + sha + "/check-runs?per_page=100", token, {}, fetchImpl),
+        api("/commits/" + sha + "/status", token, {}, fetchImpl),
+        api("/pulls/" + pr.number + "/reviews?per_page=100", token, {}, fetchImpl),
+        String(pr?.user?.login || "").toLowerCase() === String((process.env.GITHUB_REPOSITORY || "").split("/")[0] || "").toLowerCase()
+          ? api("/issues/" + pr.number + "/comments?per_page=100", token, {}, fetchImpl)
+          : Promise.resolve(null),
+      ]);
+      const checksBody = checksResult.status === "fulfilled" ? checksResult.value : null;
+      const statusBody = statusResult.status === "fulfilled" ? statusResult.value : null;
+      const reviewsBody = reviewsResult.status === "fulfilled" ? reviewsResult.value : null;
+      const commentsBody = commentsResult.status === "fulfilled" ? commentsResult.value : null;
+      return {
+        pr,
+        checks: Array.isArray(checksBody?.check_runs) ? { runs: checksBody.check_runs, incomplete: Number(checksBody.total_count) > checksBody.check_runs.length } : null,
+        status: statusBody && typeof statusBody.state === "string" && Number.isSafeInteger(statusBody.total_count) ? { state: statusBody.state, total_count: statusBody.total_count } : null,
+        reviews: Array.isArray(reviewsBody) ? { items: reviewsBody, incomplete: reviewsBody.length >= 100 } : null,
+        ownerComments: Array.isArray(commentsBody) ? { items: commentsBody, incomplete: commentsBody.length >= 100 } : null,
+      };
+    }));
+    raw.push(...batch);
+  }
+  const checksByPull = {}, statusesByPull = {}, reviewsByPull = {}, ownerCommentsByPull = {};
+  for (const row of raw) {
+    const key = String(row.pr?.number || "");
+    if (row.checks) checksByPull[key] = row.checks;
+    if (row.status) statusesByPull[key] = row.status;
+    if (row.reviews) reviewsByPull[key] = row.reviews;
+    if (row.ownerComments) ownerCommentsByPull[key] = row.ownerComments;
+  }
+  return summarizePullRequestGovernance({ pulls, checksByPull, statusesByPull, reviewsByPull, ownerCommentsByPull, ownerLogin: (process.env.GITHUB_REPOSITORY || "").split("/")[0] });
 }
 
 export function inspectPostMerge({ runs = [], deployments = [], now = Date.now() } = {}) {
@@ -196,7 +297,7 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -216,6 +317,20 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   lines.push("", "## INTEGRATOR — координация пересекающихся PR");
   lines.push(integrationPlan ? formatIntegrationPlan(integrationPlan) :
     "Не запускался: план интеграции отсутствует.");
+  lines.push("", "## INTEGRATOR — проверки PR и решение владельца");
+  if (!Array.isArray(pullGovernance)) {
+    lines.push("Статусы CI и точного одобрения владельца не получены; успешность PR не подтверждена.");
+  } else if (!pullGovernance.length) {
+    lines.push("Открытых PR нет.");
+  } else {
+    const totals = { failed: 0, running: 0, passed: 0, unknown: 0, ownerApproved: 0, ownerPending: 0, ownerChanges: 0, ownerRejected: 0, ownerUnknown: 0 };
+    for (const item of pullGovernance) { totals[item.ci_status] = (totals[item.ci_status] || 0) + 1; if (item.owner_review === "approved") totals.ownerApproved += 1; else if (item.owner_review === "pending") totals.ownerPending += 1; else if (item.owner_review === "changes_requested") totals.ownerChanges += 1; else if (item.owner_review === "rejected") totals.ownerRejected += 1; else if (item.owner_review === "unknown") totals.ownerUnknown += 1; }
+    lines.push("Проверено PR в выборке: " + pullGovernance.length + (limited ? " (проверены не все открытые PR)" : "") + "; проверки: успешно " + totals.passed + ", ошибка " + totals.failed + ", выполняются " + totals.running + ", неизвестно " + totals.unknown + "; решение владельца: одобрено на текущей ревизии " + totals.ownerApproved + ", ожидают решения " + totals.ownerPending + ", запрошены изменения " + totals.ownerChanges + ", отклонены " + totals.ownerRejected + ", не удалось проверить " + totals.ownerUnknown + ".");
+    const attention = pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "rejected", "unknown"].includes(item.owner_review)).slice(0, 12);
+    for (const item of attention) lines.push("- PR #" + item.number + ": проверки " + clean(item.ci_status) + (item.failed_checks ? " (ошибок: " + item.failed_checks + ")" : "") + "; решение владельца: " + clean(item.owner_review) + ".");
+    if (pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "rejected", "unknown"].includes(item.owner_review)).length > 12) lines.push("- Остальные PR требуют просмотра; показаны первые 12.");
+    lines.push("Для PR, созданного владельцем, решение учитывается только по точному комментарию FAM-OWNER-APPROVED/REJECTED и текущему head SHA; в остальных случаях — по отзыву владельца на текущую ревизию. Эти статусы не дают права на merge или публикацию.");
+  }
   lines.push("", "## INSPECTOR — эффективность и простой");
   if (!warnings.length) lines.push("Подтверждённых технических сигналов в проверенной выборке нет.");
   for (const w of warnings) {
@@ -241,7 +356,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
   lines.push("", "## Метрики работы агентов");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  lines.push("Показатели выше собраны по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам. Индивидуальные отчёты сотрудников пока не подключены; эти числа не подтверждают выполнение обязанностей каждого сотрудника.");
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
@@ -262,8 +378,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   return lines.join("\n");
 }
 
-async function api(path, token, options = {}) {
-  const response = await fetch("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
+async function api(path, token, options = {}, fetchImpl = fetch) {
+  const response = await fetchImpl("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
     ...options,
     signal: AbortSignal.timeout(20_000),
     headers: {
@@ -281,11 +397,19 @@ async function api(path, token, options = {}) {
   return response.json();
 }
 
-async function publishIssue(report, token) {
-  const existing = await api("/issues?state=open&per_page=100", token);
-  if (!Array.isArray(existing) || existing.length === 100) {
-    throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+async function listOpenIssues(token, fetchImpl) {
+  const existing = [];
+  for (let page = 1; page <= MAX_ISSUE_PAGES; page += 1) {
+    const batch = await api(`/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}`, token, {}, fetchImpl);
+    if (!Array.isArray(batch)) throw new Error("GitHub вернул некорректный список задач.");
+    existing.push(...batch);
+    if (batch.length < ISSUE_PAGE_SIZE) return existing;
   }
+  throw new Error("Список открытых задач превысил безопасный предел поиска отчёта.");
+}
+
+export async function publishIssue(report, token, fetchImpl = fetch) {
+  const existing = await listOpenIssues(token, fetchImpl);
   const found = existing.find((issue) =>
     !issue.pull_request && typeof issue.body === "string" &&
     issue.body.includes(REPORT_MARKER)
@@ -295,13 +419,13 @@ async function publishIssue(report, token) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",
       body: JSON.stringify({ body: report }),
-    });
+    }, fetchImpl);
     return "Обновлена задача #" + found.number;
   }
   const created = await api("/issues", token, {
     method: "POST",
     body: JSON.stringify({ title, body: report }),
-  });
+  }, fetchImpl);
   return "Создана задача #" + created.number;
 }
 
@@ -332,6 +456,9 @@ export async function main() {
   }));
   const disputes = findDisputes(pulls);
   const warnings = inspectAgents({ pulls, coderRuns: workflows.workflow_runs });
+  let pullGovernance = null;
+  try { pullGovernance = await fetchPullRequestGovernance(selected, token); }
+  catch { warnings.push({ code: "pull_status_audit_unavailable", severity: "medium", count: 1, message: "Не удалось проверить точные статусы PR и одобрения владельца" }); }
   const deploymentAuditResults = await Promise.allSettled([
     api("/actions/workflows/fam-domain-sync.yml/runs?branch=main&per_page=20", token),
     api("/actions/workflows/fam-netlify-production.yml/runs?branch=main&per_page=20", token),
@@ -423,7 +550,7 @@ export async function main() {
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
   const report = makeReport({
-    disputes, warnings, proposals, integrationPlan, queueHealth, queueLink, agentMetrics,
+    disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics: summarizeQwenRuns(runDetails), count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
@@ -433,11 +560,8 @@ export async function main() {
   }
   process.stdout.write("FAM governance: конфликтов " + disputes.length +
     ", предупреждений " + warnings.length + ", предложений " + proposals.length + "\n");
-  if (disputes.length || warnings.length || proposals.length) {
-    process.stdout.write(await publishIssue(report, token) + "\n");
-  } else {
-    process.stdout.write("Новых сигналов нет, отдельный issue не создаётся.\n");
-  }
+  // The Boss keeps one persistent daily report even on quiet days.
+  process.stdout.write(await publishIssue(report, token) + "\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
