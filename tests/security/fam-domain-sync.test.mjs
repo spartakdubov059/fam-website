@@ -16,8 +16,10 @@ import {
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
-test("an explicit GitHub Pages link stays on Pages instead of redirecting to Netlify", () => {
-  assert.match(html, /new URLSearchParams\(window\.location\.search\)\.get\("fam-host"\) === "pages"\) return;/);
+test("GitHub Pages stays independent and does not auto-navigate to Netlify", () => {
+  const head = html.slice(0, html.indexOf("<meta charset="));
+  assert.ok(head.includes("<head>"));
+  assert.doesNotMatch(head, /location\.replace|fam-domain-health\.json\?t=/);
 });
 
 test("maps the same repository asset to each live domain", () => {
