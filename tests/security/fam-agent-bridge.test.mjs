@@ -12,6 +12,7 @@ import {
   bridgeRequest,
   coderBridgeRequest,
   isRunScopedWorkerId,
+  buildAdvanceRequestBody,
 } from "../../scripts/fam-agent-bridge.mjs";
 
 const id = "123e4567-e89b-42d3-a456-426614174000";
@@ -111,6 +112,39 @@ test("maps model results to fixed result codes only", () => {
   assert.equal(chooseResultCode({ finding_status: "blocked" }), "model_blocked");
   assert.equal(chooseResultCode(null), "model_failed");
   assert.equal(chooseResultCode({}, false), "model_failed");
+});
+
+test("advance accepts only bridge-supported stages and requires exact PR evidence", () => {
+  assert.deepEqual(buildAdvanceRequestBody({ taskId: id, stage: "qa_passed" }), {
+    action: "advance", task_id: id, stage: "qa_passed",
+  });
+  assert.deepEqual(buildAdvanceRequestBody({
+    taskId: id,
+    stage: "pr_created",
+    prNumber: "4243",
+    prUrl: "https://github.com/spartakdubov059/fam-website/pull/4243",
+    commitSha: "0123456789abcdef0123456789abcdef01234567",
+  }), {
+    action: "advance",
+    task_id: id,
+    stage: "pr_created",
+    pr_number: 4243,
+    pr_url: "https://github.com/spartakdubov059/fam-website/pull/4243",
+    commit_sha: "0123456789abcdef0123456789abcdef01234567",
+  });
+
+  for (const stage of ["owner_approved", "merged", "postmerge_verified", "unknown"]) {
+    assert.throws(() => buildAdvanceRequestBody({ taskId: id, stage }), /Unsupported lifecycle stage/);
+  }
+  for (const evidence of [
+    { prNumber: "not-a-number", prUrl: "https://github.com/spartakdubov059/fam-website/pull/42", commitSha: "0".repeat(40) },
+    { prNumber: "42", prUrl: "https://github.com/example/other/pull/42", commitSha: "0".repeat(40) },
+    { prNumber: "42", prUrl: "https://github.com/spartakdubov059/fam-website/pull/42", commitSha: "not-a-sha" },
+  ]) {
+    assert.throws(() => buildAdvanceRequestBody({ taskId: id, stage: "pr_created", ...evidence }), /valid PR number, URL and head SHA/);
+  }
+  assert.throws(() => buildAdvanceRequestBody({ taskId: id, stage: "qa_passed", prNumber: "42" }), /only valid for pr_created/);
+  assert.throws(() => buildAdvanceRequestBody({ taskId: "bad-id", stage: "qa_passed" }), /valid task identifier/);
 });
 
 test("reads the persisted model summary before selecting a queue result", async () => {

@@ -62,6 +62,35 @@ const INSPECTOR_SIGNAL_CODES = new Set([
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RUN_WORKER_ID_RE = /^fam-agent-qwen-coder-v1-[0-9]{1,20}-[1-9][0-9]{0,8}$/;
+const ADVANCE_STAGES = new Set([
+  "model_generated", "qa_passed", "pr_created", "qa_failed",
+  "model_no_patch", "model_failed", "model_blocked",
+]);
+
+export function buildAdvanceRequestBody({ taskId, stage, prNumber, prUrl, commitSha }) {
+  if (typeof taskId !== "string" || !UUID_RE.test(taskId)) {
+    throw new Error("A valid task identifier is required.");
+  }
+  if (!ADVANCE_STAGES.has(stage)) {
+    throw new Error("Unsupported lifecycle stage.");
+  }
+
+  const body = { action: "advance", task_id: taskId, stage };
+  if (stage === "pr_created") {
+    const number = Number(prNumber);
+    if (!Number.isSafeInteger(number) || number < 1 || number >= 100_000_000 ||
+        typeof prUrl !== "string" || prUrl !== `https://github.com/spartakdubov059/fam-website/pull/${number}` ||
+        typeof commitSha !== "string" || !/^[0-9a-f]{40}$/.test(commitSha)) {
+      throw new Error("A valid PR number, URL and head SHA are required for pr_created.");
+    }
+    body.pr_number = number;
+    body.pr_url = prUrl;
+    body.commit_sha = commitSha;
+  } else if (prNumber !== undefined || prUrl !== undefined || commitSha !== undefined) {
+    throw new Error("PR evidence is only valid for pr_created.");
+  }
+  return body;
+}
 
 export function isRunScopedWorkerId(workerId) {
   return typeof workerId === "string" && RUN_WORKER_ID_RE.test(workerId);
@@ -261,15 +290,13 @@ async function main() {
     const taskId = process.env.FAM_CODER_TASK_ID || "";
     const stage = process.env.FAM_RESULT_STAGE || "";
     if (!taskId) return;
-    const body = { action: "advance", task_id: taskId, stage };
-    if (!body.stage) throw new Error("A lifecycle stage is required.");
-    if (["pr_created", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
-      body.pr_number = Number(process.env.FAM_PR_NUMBER);
-    }
-    if (stage === "pr_created" && process.env.FAM_PR_URL && process.env.FAM_COMMIT_SHA) {
-      body.pr_url = process.env.FAM_PR_URL;
-      body.commit_sha = process.env.FAM_COMMIT_SHA;
-    }
+    const body = buildAdvanceRequestBody({
+      taskId,
+      stage,
+      prNumber: process.env.FAM_PR_NUMBER,
+      prUrl: process.env.FAM_PR_URL,
+      commitSha: process.env.FAM_COMMIT_SHA,
+    });
     const result = await coderBridgeRequest({ url, token, body, workerId });
     if (result?.ok !== true || result?.advanced !== true) {
       throw new Error("Bridge did not accept the task stage.");
