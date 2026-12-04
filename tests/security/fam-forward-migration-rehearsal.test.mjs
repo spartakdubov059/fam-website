@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateForwardMigrationSources, validatePinnedLedgerHead } from "../../scripts/fam-forward-migration-rehearsal.mjs";
+
+const plan = {
+  kind: "forward-compatibility-preflight-only",
+  candidate_head: "a".repeat(40),
+  ledger_head: "b".repeat(40),
+  applied_count: 1,
+  excluded_historical: ["20261031000000_legacy.sql"],
+  pending: [{ filename: "20261126195410_fam_agent_coder_lifecycle_resolution.sql", blob_sha: "d".repeat(40) }],
+};
+const ledger = {
+  applied: [{ version: "20261101000000", name: "initial" }],
+  source_missing: [],
+  repository_unapplied: ["20261031000000_legacy.sql"],
+};
+const baselineFiles = [
+  { filename: "20261101000000_initial.sql", blob_sha: "c".repeat(40) },
+  { filename: plan.excluded_historical[0], blob_sha: "e".repeat(40) },
+];
+const candidateFiles = [
+  ...baselineFiles,
+  { filename: plan.pending[0].filename, blob_sha: plan.pending[0].blob_sha },
+];
+const integratedFiles = [...candidateFiles];
+
+function input(overrides = {}) {
+  return {
+    plan,
+    ledger,
+    currentLedger: ledger.applied,
+    observedCandidateHead: plan.candidate_head,
+    observedLedgerHead: plan.ledger_head,
+    baselineFiles,
+    candidateFiles,
+    integratedFiles,
+    ...overrides,
+  };
+}
+
+test("accepts exact source inventories while keeping result preflight-only", () => {
+  const result = validateForwardMigrationSources(input());
+  assert.equal(result.status, "preflight_only");
+  assert.equal(result.releaseAuthorized, false);
+  assert.equal(result.historicalReplay, "not_run");
+  assert.equal(result.forwardReplay, "not_run");
+});
+
+test("rejects an integrated tree that omits an applied ledger migration source", () => {
+  assert.throws(() => validateForwardMigrationSources(input({ integratedFiles: integratedFiles.slice(1) })), /Applied migration source changed during integration/);
+});
+
+test("rejects migration changes introduced by synthetic integration", () => {
+  assert.throws(() => validateForwardMigrationSources(input({ integratedFiles: integratedFiles.map((file) => file.filename === plan.pending[0].filename ? { ...file, blob_sha: "f".repeat(40) } : file) })), /Pending SQL blob mismatch/);
+});
+
+test("rejects a checkout whose HEAD differs from the pinned candidate", () => {
+  assert.throws(() => validateForwardMigrationSources(input({ observedCandidateHead: "9".repeat(40) })), /Candidate HEAD mismatch/);
+});
+
+test("plan cannot silently target a ledger revision different from the PR base", () => {
+  assert.equal(validatePinnedLedgerHead(plan, plan.ledger_head), plan.ledger_head);
+  assert.throws(() => validatePinnedLedgerHead(plan, "9".repeat(40)), /PR base revision differs from pinned ledger revision/);
+});

@@ -1,0 +1,71 @@
+name: FAM forward migration preflight
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fam-forward-migration-preflight.yml"
+      - "scripts/fam-forward-migration-preflight.mjs"
+      - "scripts/fam-forward-migration-rehearsal.mjs"
+      - "tests/security/fam-forward-migration-preflight.test.mjs"
+      - "tests/security/fam-forward-migration-rehearsal.test.mjs"
+      - "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"
+      - "tests/fixtures/supabase-migration-ledger-2026-11-30.json"
+      - "scripts/fam-current-schema-replay.mjs"
+      - "tests/fixtures/fam-current-schema-replay/**"
+      - "docs/fam-pr223-independent-review.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fam-forward-migration-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Offline forward-plan validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
+        with:
+          node-version: "22"
+      - name: Validate pinned migration plan and exact-source fail-closed cases
+        run: node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs
+
+      - name: Checkout pinned ledger base without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: c345c161b8d60252895d9bfa0a6d8c8b9189c220
+          path: .migration-ledger
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned lifecycle candidate without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8
+          path: .migration-candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Rehearse exact source inventory and merge tree (no SQL execution)
+        env:
+          FAM_CANDIDATE_REPOSITORY: ${{ github.workspace }}/.migration-candidate
+          FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
+          FAM_EXPECTED_LEDGER_HEAD: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/fam-forward-migration-rehearsal.mjs
+
+      - name: Install pinned disposable PostgreSQL WASM test dependency
+        run: npm ci --ignore-scripts --prefix tests/fixtures/fam-current-schema-replay
+
+      - name: Replay pending migrations and rollback assertions on current schema-only fixture (not historical/full Supabase)
+        env:
+          FAM_MIGRATION_REPOSITORY: ${{ github.workspace }}/.migration-candidate
+        run: node scripts/fam-current-schema-replay.mjs

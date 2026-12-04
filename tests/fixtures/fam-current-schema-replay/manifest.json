@@ -1,0 +1,16 @@
+{
+  "kind": "isolated-current-schema-forward-replay-fixture",
+  "captured_at_utc": "2026-12-01",
+  "schema_inventory": "outputs/fam-current-schema-inventory-2026-12-01.json",
+  "schema_inventory_sha256": "d7aac3a0e4cb59adfd99c82fa8d843ebd2eeb82554b687dd58beddaee1107662",
+  "source": "read-only catalog metadata from current Supabase project; no table rows were selected",
+  "historical_baseline": false,
+  "full_supabase_replica": false,
+  "contains_managed_schema_stubs": true,
+  "bootstrap_sha256": "b03657b6adeba425ae25db7a64a128715751d66041b97853bf8effaf77d948b0",
+  "known_limitations": [
+    "This is not the pre-migration historical schema.",
+    "Auth, Storage, Realtime, Vault, pg_net, cron, and extension behavior are represented only by limited test stubs where needed.",
+    "The fixture is suitable only for the listed isolated forward migration and lifecycle assertions; it does not prove production compatibility."
+  ]
+}
