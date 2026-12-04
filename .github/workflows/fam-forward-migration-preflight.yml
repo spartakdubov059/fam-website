@@ -15,6 +15,7 @@ on:
       - "docs/sql/fam-current-schema-non-lifecycle-rollback.sql"
       - "docs/fam-pr223-independent-review.md"
       - "docs/fam-pr231-independent-review.md"
+      - "docs/fam-pr233-independent-review.md"
 
 permissions:
   contents: read
