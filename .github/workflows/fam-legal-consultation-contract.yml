@@ -48,18 +48,24 @@ jobs:
           if [[ "$http_code" != "200" || "$final_url" != https://publication.pravo.gov.ru/* ]]; then
             finding="Официальная точка API не подтверждена: HTTP ${http_code:-000}; юридический статус не менялся."
             echo "$finding" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=LEGAL source unverified::$finding"
             echo "$finding"
             exit 0
           fi
           node --input-type=module - "$response" <<'NODE'
           import fs from "node:fs";
           let finding = "Ответ портала не подтвердил OpenAPI/RSS; источник остаётся непроверенным.";
+          let apiRssVerified = false;
           try {
             const spec = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
             if (typeof spec.openapi === "string" && spec.paths?.["/api/Rss"]?.get) {
+              apiRssVerified = true;
               finding = "Получен OpenAPI JSON официального домена с GET /api/Rss; это подтверждает только доступность интерфейса, не актуальность правового вывода.";
             }
           } catch {}
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${finding}\n`);
+          if (!apiRssVerified) {
+            console.log(`::warning title=LEGAL source unverified::${finding}`);
+          }
           console.log(finding);
           NODE
