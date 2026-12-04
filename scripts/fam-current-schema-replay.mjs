@@ -15,6 +15,7 @@ const migrations = [
   "20261127120000_fam_qwen_pr_ci_failed_transition.sql",
   "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql",
   "20261128100000_fam_development_advisor_idea_backlog_band.sql",
+  "20261202010000_fam_staff_queue_capacity.sql",
 ];
 
 function splitSql(source) {
@@ -193,7 +194,7 @@ async function schemaSnapshot(db) {
 
 async function preservedSyntheticRows(db) {
   return (await query(db, `select
-    (select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
+    (select coalesce(jsonb_agg((to_jsonb(t) - 'integration_slot') order by (to_jsonb(t) - 'integration_slot')::text),'[]'::jsonb) from private.fam_agent_tasks t) tasks,
     (select coalesce(jsonb_agg(to_jsonb(e) order by to_jsonb(e)::text),'[]'::jsonb) from private.fam_agent_task_events e) events,
     (select coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text),'[]'::jsonb) from private.fam_agent_daily_reports r) advisor_reports,
     (select coalesce(jsonb_agg(to_jsonb(i) order by to_jsonb(i)::text),'[]'::jsonb) from public.fam_safety_incidents i) safety_incidents`))[0];
@@ -310,17 +311,19 @@ try {
   const schemaAfterRollback = await schemaSnapshot(db);
   const schemaDrift = Object.keys(baselineSchema).filter((key) => JSON.stringify(schemaAfterRollback[key]) !== JSON.stringify(baselineSchema[key]));
   assert.deepEqual(schemaAfterRollback, baselineSchema, `all pinned migrations must restore the complete captured disposable schema and grants; drift=${schemaDrift.join(",")}`);
+  assert.equal((await query(db, `select to_regclass('private.fam_staff_capacity_slot_unique') is null as ok`))[0].ok, true);
+  assert.equal((await query(db, `select to_regprocedure('private.reserve_fam_staff_capacity()') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.get_fam_development_advisor_snapshots(integer)') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.get_fam_moderation_aggregate_summary()') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is null as ok`))[0].ok, true);
-  passed.push("all 8 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
+  passed.push("all 9 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
 
   for (const name of migrations) await applyFile(db, `${repo}/supabase/migrations/${name}`);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is not null as ok`))[0].ok, true);
-  passed.push("all 8 pending migrations reapply after full rollback");
+  passed.push("all 9 pending migrations reapply after full rollback");
 
   const rls = await query(db, `select has_table_privilege('authenticated','private.fam_agent_tasks','SELECT') as auth_private_select, has_table_privilege('service_role','private.fam_agent_tasks','SELECT') as service_private_select, has_function_privilege('anon','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as anon_advance, has_function_privilege('service_role','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as service_advance`);
   assert.deepEqual(rls[0], { auth_private_select: false, service_private_select: true, anon_advance: false, service_advance: true });

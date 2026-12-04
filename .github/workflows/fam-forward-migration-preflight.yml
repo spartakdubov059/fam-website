@@ -52,7 +52,7 @@ jobs:
       - name: Checkout pinned lifecycle candidate without credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
         with:
-          ref: e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8
+          ref: 21682b4552877a66c7edf931550c91b493770783
           path: .migration-candidate
           fetch-depth: 0
           persist-credentials: false
