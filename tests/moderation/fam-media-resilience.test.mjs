@@ -20,6 +20,8 @@ const moderate = readFileSync(resolve(root, "supabase/functions/moderate/index.t
 const contentSafety = readFileSync(resolve(root, "supabase/functions/moderate/content-safety.js"), "utf8");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const identityMigration = readFileSync(resolve(root, "supabase/migrations/20261116120000_fam_person_types_and_school_applicant_privacy.sql"), "utf8");
+const councilApplicantScopeMigration = readFileSync(resolve(root, "supabase/migrations/20261203150000_limit_council_event_applicant_visibility.sql"), "utf8");
+const councilApplicantPageMigration = readFileSync(resolve(root, "supabase/migrations/20261203162000_add_council_applicant_keyset_pagination.sql"), "utf8");
 
 test("avatar uploads are enqueued privately instead of being deleted on quota/provider errors", () => {
   const start = submit.indexOf('if (kind === "avatar") {');
@@ -134,10 +136,25 @@ test("person categories never grant roles and school personal data stays behind 
   assert.match(applicants, /v_viewer\.role not in \('school_admin', 'council_member'\)/);
   assert.match(applicants, /e\.school_id = v_viewer\.school_id/);
   assert.match(applicants, /p\.school_id = v_viewer\.school_id/);
+  assert.match(councilApplicantScopeMigration, /case when v_viewer\.role = 'school_admin' then p\.staff_position else null end/i);
   assert.doesNotMatch(applicants, /email/i);
   const staffReview = identityMigration.slice(identityMigration.indexOf("create or replace function public.list_pending_school_staff_verifications"));
   assert.match(staffReview, /v_admin\.role <> 'school_admin'/);
   assert.match(staffReview, /grant execute on function public\.review_school_staff_verification\(uuid, text\) to authenticated/i);
+});
+
+test("council members can see only their own event applicants while school admins keep same-school review", () => {
+  assert.match(councilApplicantScopeMigration, /v_viewer\.role = 'school_admin' or e\.user_id = auth\.uid\(\)/i);
+  assert.match(councilApplicantScopeMigration, /e\.school_id = v_viewer\.school_id/i);
+  assert.match(councilApplicantScopeMigration, /p\.school_id = v_viewer\.school_id/i);
+  assert.match(councilApplicantScopeMigration, /revoke all on function public\.list_school_event_applicants\(\) from public, anon, authenticated/i);
+  assert.match(councilApplicantScopeMigration, /grant execute on function public\.list_school_event_applicants\(\) to authenticated/i);
+  assert.match(councilApplicantPageMigration, /p_limit not between 1 and 50/i);
+  assert.match(councilApplicantPageMigration, /\(r\.created_at, r\.id\) < \(p_after_created_at, p_after_registration_id\)/i);
+  assert.match(councilApplicantPageMigration, /order by r\.created_at desc, r\.id desc/i);
+  assert.match(councilApplicantPageMigration, /revoke all on function public\.list_school_event_applicants_page\(timestamptz,uuid,integer\) from public, anon, authenticated/i);
+  assert.match(html, /list_school_event_applicants_page/);
+  assert.match(html, /Показать ещё заявки/);
 });
 
 test("student identity is visible to school admins only through same-school admin queries", () => {

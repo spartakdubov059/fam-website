@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-X+RTslYUztEaGtxiBPFpwk0v0UVm7pY5ecy7TYQd0l4=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-wor/+u1UkSluGzJl+PQGKT7y4hOf0eUln6g2AANQuyg=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <script>
     // Netlify is the primary FAM address. Probe it before leaving this fallback copy.
     // If the phone's network cannot reach Netlify, keep the GitHub Pages app open.
@@ -4956,10 +4956,16 @@ window.onunhandledrejection = function() {
       updateIdeaCounters(); renderIdeaFolderContent();
       $("adminRequests").classList.remove("hidden");
       try {
-        const res = await sb.rpc("list_school_event_applicants");
-        if (res.error) throw res.error;
-        const pending = res.data || [];
-        $("adminReqList").innerHTML = pending.length ? pending.map(r => {
+        const requestList = $("adminReqList");
+        const pageSize = 50;
+        let applicantCursor = null;
+        let applicantLoading = false;
+        let applicantLoaded = 0;
+        requestList.innerHTML = '<div id="adminReqCards" aria-live="polite"></div><p id="adminReqStatus" role="status" style="color:var(--muted);font-size:11px;"></p><button id="adminReqMore" type="button" class="button button-secondary button-small hidden">Показать ещё заявки</button>';
+        const cards = $("adminReqCards");
+        const status = $("adminReqStatus");
+        const more = $("adminReqMore");
+        const renderApplicant = (r) => {
           const applicantName = [r.applicant_first_name, r.applicant_last_name].filter(Boolean).join(" ") || "Участник FAM";
           const applicantKind = r.applicant_person_type === "student" ? (r.applicant_class || "Ученик")
             : r.applicant_person_type === "school_staff" ? "Учитель или сотрудник школы" + (r.applicant_staff_position ? " · " + r.applicant_staff_position : "")
@@ -4968,7 +4974,50 @@ window.onunhandledrejection = function() {
             ? '<div style="display:flex;gap:6px;"><button class="button button-success button-small" data-action="confirm-reg" data-id="' + esc(r.registration_id) + '" data-evid="' + esc(r.event_id) + '" data-action-type="approve">Одобрить</button><button class="button button-danger button-small" data-action="confirm-reg" data-id="' + esc(r.registration_id) + '" data-evid="' + esc(r.event_id) + '" data-action-type="reject">Отклонить</button></div>'
             : '<div style="font-size:10px;color:var(--muted);">Заявка на мероприятие вашей школы</div>';
           return '<div class="idea-card"><b style="font-size:12px;">' + esc(r.event_title || "Мероприятие") + '</b><div style="font-size:11px;margin:5px 0 2px;">' + esc(applicantName) + '</div><div style="font-size:10px;color:var(--muted);margin-bottom:6px;">' + esc(applicantKind) + '</div>' + controls + '</div>';
-        }).join("") : '<p style="color:var(--muted);font-size:11px;">Нет новых заявок.</p>';
+        };
+        const loadApplicantPage = async (append) => {
+          if (applicantLoading) return;
+          applicantLoading = true;
+          more.disabled = true;
+          status.textContent = append ? "Загружаем следующие заявки…" : "Загружаем заявки…";
+          try {
+            const res = await sb.rpc("list_school_event_applicants_page", {
+              p_after_created_at: applicantCursor?.created_at || null,
+              p_after_registration_id: applicantCursor?.registration_id || null,
+              p_limit: pageSize
+            });
+            if (res.error) throw res.error;
+            const page = Array.isArray(res.data) ? res.data : [];
+            if (!append) cards.replaceChildren();
+            if (page.length) {
+              const fragment = document.createDocumentFragment();
+              page.forEach((row) => {
+                const holder = document.createElement("template");
+                holder.innerHTML = renderApplicant(row);
+                fragment.appendChild(holder.content.firstElementChild);
+              });
+              cards.appendChild(fragment);
+              applicantLoaded += page.length;
+              const last = page[page.length - 1];
+              applicantCursor = { created_at: last.created_at, registration_id: last.registration_id };
+            }
+            status.textContent = applicantLoaded ? "Загружено заявок: " + applicantLoaded : "Нет новых заявок.";
+            more.textContent = "Показать ещё заявки";
+            more.classList.toggle("hidden", page.length < pageSize);
+            more.disabled = false;
+          } catch (error) {
+            status.textContent = applicantLoaded
+              ? "Не удалось загрузить следующую страницу. Уже загруженные заявки сохранены."
+              : "Не удалось загрузить заявки.";
+            more.textContent = applicantLoaded ? "Повторить загрузку" : "Повторить";
+            more.classList.remove("hidden");
+            more.disabled = false;
+          } finally {
+            applicantLoading = false;
+          }
+        };
+        more.addEventListener("click", () => loadApplicantPage(applicantLoaded > 0));
+        await loadApplicantPage(false);
       } catch (error) {
         $("adminReqList").innerHTML = '<p style="color:var(--danger);font-size:11px;">Не удалось загрузить заявки.</p>';
       }
