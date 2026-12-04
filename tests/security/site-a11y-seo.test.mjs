@@ -7,9 +7,9 @@ const robots = readFileSync(new URL("../../robots.txt", import.meta.url), "utf8"
 const sitemap = readFileSync(new URL("../../sitemap.xml", import.meta.url), "utf8");
 
 test("the homepage has one semantic H1 and a continuous heading hierarchy", () => {
-  assert.equal((frontend.match(/<h1\b/gi) || []).length, 1);
+  assert.equal((frontend.match(/<h1\b/gi) || []).length, 1, "the homepage has one semantic H1");
   assert.doesNotMatch(frontend, /<h[56]\b/i);
-  assert.ok(frontend.includes('<h1 class="hero-script">На волне лицея</h1>'));
+  assert.ok(frontend.includes('<h1 class="sr-only">FAM — свои рядом</h1>'));
 });
 
 test("interactive controls have a visible keyboard focus treatment and honor reduced motion", () => {
