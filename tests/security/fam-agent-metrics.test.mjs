@@ -39,6 +39,7 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   assert.equal(runs.no_task, 1);
   assert.equal(runs.model_generated, 1);
   assert.equal(runs.qa_passed, 1);
+  assert.equal(runs.qa_job_failed, 0);
   assert.equal(runs.pr_created, 1);
   const agents = summarizeAgentQueue([
     { agent_key: "technical", status: "completed", count: 2 },
@@ -49,7 +50,7 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   assert.deepEqual(agents, [{ agent: "technical", total: 6, completed: 2, failed: 1, blocked: 0, cancelled: 0, active: 1, awaiting_approval: 2 }]);
   const report = makeReport({ agentMetrics: agents, qwenMetrics: runs });
   assert.match(report, /анализ без patch 0/);
-  assert.match(report, /QA прошла 1/);
+  assert.match(report, /QA job успешно 1/);
   assert.match(report, /ждут решения владельца 2/);
   assert.match(report, /по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам/);
   assert.match(report, /Индивидуальные отчёты сотрудников пока не подключены/);

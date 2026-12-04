@@ -9,6 +9,7 @@ import {
   makeReport,
   summarizeQwenRuns,
   summarizeAgentQueue,
+  summarizeStaffCoverage,
   summarizePullRequestGovernance,
   fetchPullRequestGovernance,
   inspectPostMerge,
@@ -156,6 +157,45 @@ test("Boss report runs at 07:00 Moscow time and is persisted even without alerts
   assert.match(script, /await publishIssue\(report, token\)/);
   assert.match(docs, /даже в тихий день/);
   assert.doesNotMatch(script, /if \(disputes\.length \|\| warnings\.length \|\| proposals\.length\)\s*\{[\s\S]*?publishIssue/);
+});
+
+test("staff coverage lists nine approved roles and marks disconnected sources as no data", () => {
+  const qwenMetrics = summarizeQwenRuns([{
+    created_at: "2026-11-13T10:00:00Z",
+    jobs: [
+      { name: "Локальная модель готовит исправление", conclusion: "success", started_at: "2026-11-13T10:00:00Z", completed_at: "2026-11-13T10:02:00Z", steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] },
+      { name: "Независимая проверка без модели и секретов", conclusion: "failure" },
+    ],
+  }]);
+  const coverage = summarizeStaffCoverage({
+    warnings: [], disputes: [], proposals: [], pullGovernance: [], queueLink: "connected",
+    qwenMetrics, limited: false, deploymentAuditAvailable: true,
+  });
+  assert.equal(coverage.length, 9);
+  assert.deepEqual(coverage.map((item) => item.key), [
+    "arbiter", "inspector", "legal", "qwen", "qa", "integrator", "recruiter", "moderator", "development_advisor",
+  ]);
+  assert.equal(coverage.find((item) => item.key === "qa").status, "evidence_found");
+  assert.match(coverage.find((item) => item.key === "qa").detail, /ошибка QA job: 1/);
+  for (const key of ["legal", "moderator", "development_advisor"]) {
+    assert.equal(coverage.find((item) => item.key === key).status, "no_data");
+  }
+  const report = makeReport({ staffCoverage: coverage, qwenMetrics });
+  assert.match(report, /Область отчёта: FAM_CURRENT/);
+  assert.match(report, /не доказательство, что каждый сотрудник получил отдельное поручение/);
+  assert.match(report, /Надзиратель: нет данных/);
+  assert.match(report, /QA job с ошибкой 1/);
+  assert.doesNotMatch(report, /FAM_RU/);
+});
+
+test("incomplete sources do not let Advisor or Inspector claim no findings", () => {
+  const coverage = summarizeStaffCoverage({
+    warnings: [], disputes: [], proposals: [], pullGovernance: [],
+    queueLink: "unavailable", qwenMetrics: null, limited: true, deploymentAuditAvailable: false,
+  });
+  assert.equal(coverage.find((item) => item.key === "inspector").status, "no_data");
+  assert.equal(coverage.find((item) => item.key === "recruiter").status, "no_data");
+  assert.equal(coverage.find((item) => item.key === "integrator").status, "partial");
 });
 
 test("daily report reuses its issue after paginating past 100 open repository items", async () => {
