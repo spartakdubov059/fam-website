@@ -126,6 +126,9 @@ test("official portal probe is bounded, nonblocking, and does not persist source
   assert.match(probe, /--max-time 12/);
   assert.match(probe, /publication\.pravo\.gov\.ru\/swagger\/v1\/swagger\.json/);
   assert.match(probe, /GITHUB_STEP_SUMMARY/);
+  assert.match(probe, /warning title=LEGAL source unverified/);
+  assert.match(probe, /HTTP \$\{http_code:-000\}; юридический статус не менялся/);
+  assert.match(probe, /if \(!apiRssVerified\)/);
   assert.match(probe, /console\.log\(finding\)/);
   assert.ok(workflow.includes("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1"));
   assert.match(workflow, /persist-credentials: false/);

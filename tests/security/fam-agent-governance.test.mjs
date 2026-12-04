@@ -138,12 +138,16 @@ test("daily Boss report is scheduled for 07:00 Moscow time", () => {
   assert.ok(workflow.indexOf("schedule:") < workflow.indexOf('cron: "0 4 * * *"'));
   assert.match(workflow, /# 04:00 UTC = 07:00 Europe\/Moscow\./);
   assert.match(workflow, /schedule:[\s\S]*?cron: "0 4 \* \* \*"/);
+  assert.match(workflow, /name: Проверить доступность публичного интерфейса LEGAL[\s\S]*?if: github\.event_name == 'schedule'/);
+  assert.match(workflow, /FAM_LEGAL_SOURCE_PROBE: \$\{\{ steps\.legal-source\.outputs\.status \|\| 'not_run' \}\}/);
+  assert.match(workflow, /Доступен только интерфейс GET \/api\/Rss; изменения законодательства этой проверкой не отслеживаются/);
 });
 
 test("scheduled report main path includes all nine staff roles and only uses intercepted GitHub calls", async () => {
   const envKeys = [
     "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "FAM_AGENT_BRIDGE_URL",
     "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_INTEGRATOR_TOKEN", "FAM_INSPECTOR_SYNTHETIC_SIGNAL",
+    "FAM_LEGAL_SOURCE_PROBE",
   ];
   const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
   const previousFetch = globalThis.fetch;
@@ -445,11 +449,48 @@ test("RECRUITER proposes bounded improvements to existing roles only from comple
   });
   assert.deepEqual(incomplete, { sources_complete: false, proposals: [] });
 
+  const qaFailureNotComplete = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: false,
+    qwenMetrics: { runs: 10, model_generated: 6, qa_passed: 2, qa_failed: 4 },
+  });
+  assert.ok(!qaFailureNotComplete.proposals.some((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"));
+
+  const smallQaSample = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 4, qa_passed: 1, qa_failed: 3 },
+  });
+  assert.ok(!smallQaSample.proposals.some((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"));
+
+  const inconsistentQaSample = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 4, qa_passed: 2, qa_failed: 3 },
+  });
+  assert.ok(!inconsistentQaSample.proposals.some((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"));
+
+  const qaReview = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 5, qa_passed: 2, qa_failed: 3 },
+  });
+  assert.deepEqual(qaReview.proposals.find((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"), {
+    key: "qa_repeated_patch_rejection_review",
+    roles: "Испытатель (QA) и Разработчик (Qwen)",
+    evidence_count: 3,
+    reason: "не менее трёх независимых проверок patch завершились отказом в полной выборке запусков за семь дней",
+    recommendation: "сопоставить безопасные коды отказа, добавить синтетические регрессионные тесты на повторяющуюся причину и проверить повторный результат; не ослаблять QA и не менять полномочия",
+    authority_change: false,
+  });
+
   const reviewed = proposeTeamImprovements({
     ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 5, qa_passed: 2, qa_failed: 3 },
   });
   assert.deepEqual(reviewed.proposals.map((proposal) => proposal.key), [
     "arbiter_integrator_conflict_order", "integrator_stale_pr_follow_up", "qwen_qa_failure_review",
+    "qa_repeated_patch_rejection_review",
   ]);
   assert.ok(reviewed.proposals.every((proposal) => proposal.authority_change === false));
   assert.match(makeReport({ teamImprovementReview: reviewed }), /Полномочия автоматически не меняются/);
@@ -494,6 +535,20 @@ test("Boss brief keeps unknown sources explicit and does not report an unverifie
   assert.match(brief, /LEGAL: данные не подтверждены; MODERATOR: данные не подтверждены/);
   assert.match(brief, /Повторить обзор после восстановления полной выборки/);
   assert.doesNotMatch(brief, /система работает нормально|всё исправлено/i);
+});
+
+test("Boss brief reports official-source availability without claiming law monitoring", () => {
+  const unavailable = renderBossBrief({ legalSourceProbe: "source_unavailable" });
+  assert.match(unavailable, /официальный портал недоступен; сведения о законах неизвестны/);
+  assert.match(unavailable, /мониторинг изменений законов не подтверждён/);
+  assert.doesNotMatch(unavailable, /студент|школьник|token/i);
+
+  const apiAvailable = renderBossBrief({ legalSourceProbe: "rss_api_confirmed" });
+  assert.match(apiAvailable, /интерфейс GET \/api\/Rss доступен; изменения законов этой проверкой не отслеживаются/);
+
+  const malformed = renderBossBrief({ legalSourceProbe: "source_unavailable\nunsafe injected text" });
+  assert.match(malformed, /ежедневная проверка не запускалась/);
+  assert.doesNotMatch(malformed, /unsafe injected text/);
 });
 
 test("Boss brief prioritizes high-risk warnings without exposing their free text", () => {
