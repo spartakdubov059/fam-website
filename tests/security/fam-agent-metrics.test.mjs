@@ -11,8 +11,12 @@ const bridge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-br
 test("metrics endpoint accepts only fixed aggregate agent and task states", () => {
   const rows = validateAgentMetricsResponse({ ok: true, metrics: [
     { agent_key: "technical", status: "completed", count: 12 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
   ] });
-  assert.deepEqual(rows, [{ agent_key: "technical", status: "completed", count: 12 }]);
+  assert.deepEqual(rows, [
+    { agent_key: "technical", status: "completed", count: 12 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
+  ]);
   for (const metrics of [
     [{ agent_key: "technical", status: "completed", count: 1, payload: "private" }],
     [{ agent_key: "unknown", status: "completed", count: 1 }],
@@ -39,11 +43,13 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
     { agent_key: "technical", status: "completed", count: 2 },
     { agent_key: "technical", status: "failed", count: 1 },
     { agent_key: "technical", status: "in_progress", count: 1 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
   ]);
-  assert.deepEqual(agents, [{ agent: "technical", total: 4, completed: 2, failed: 1, active: 1 }]);
+  assert.deepEqual(agents, [{ agent: "technical", total: 6, completed: 2, failed: 1, blocked: 0, cancelled: 0, active: 1, awaiting_approval: 2 }]);
   const report = makeReport({ agentMetrics: agents, qwenMetrics: runs });
   assert.match(report, /анализ без patch 0/);
   assert.match(report, /QA прошла 1/);
+  assert.match(report, /ждут решения владельца 2/);
   assert.match(report, /runner-минуты/);
 });
 
