@@ -29,6 +29,7 @@ export function summarizeQwenRuns(runs = []) {
       model_outcome: modelOutcome || "not_run",
       generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
       qa_passed: verifyJob?.conclusion === "success",
+      qa_job_failed: verifyJob?.conclusion === "failure",
       pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
@@ -46,10 +47,69 @@ export function summarizeQwenRuns(runs = []) {
     model_generated: count((row) => row.generated),
     model_no_patch: count((row) => row.model_outcome === "success" && !row.generated && !row.no_task),
     qa_passed: count((row) => row.qa_passed),
+    qa_job_failed: count((row) => row.qa_job_failed),
     pr_created: count((row) => row.pr_created),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
   });
+}
+
+const STAFF_ROLES = Object.freeze([
+  ["arbiter", "Босс"],
+  ["inspector", "Проверяющий"],
+  ["legal", "Юрист"],
+  ["qwen", "Разработчик (Qwen)"],
+  ["qa", "Испытатель (QA)"],
+  ["integrator", "Связной"],
+  ["recruiter", "Советник"],
+  ["moderator", "Надзиратель"],
+  ["development_advisor", "Советник по развитию"],
+]);
+
+/** Report only evidence connected to this FAM_CURRENT GitHub workflow. */
+export function summarizeStaffCoverage({
+  warnings = [], disputes = [], proposals = [], pullGovernance = null,
+  queueLink = "not_configured", qwenMetrics = null, limited = false,
+  deploymentAuditAvailable = false,
+} = {}) {
+  const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
+  const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
+  const inspector = warnings.length
+    ? make("inspector", "evidence_found", `обнаружено предупреждений: ${warnings.length}`)
+    : partialSources
+    ? make("inspector", "no_data", "часть источников не подключена или выборка неполна")
+    : make("inspector", "checked_no_signal", "в подключённых источниках сигналов нет");
+  const developer = qwenMetrics?.runs > 0
+    ? make("qwen", "evidence_found", `запусков в выборке: ${qwenMetrics.runs}`)
+    : qwenMetrics
+    ? make("qwen", "checked_no_signal", "запусков в проверенной выборке нет")
+    : make("qwen", "no_data", "статистика запусков недоступна");
+  const qa = qwenMetrics
+    ? make("qa", qwenMetrics.qa_passed + (qwenMetrics.qa_job_failed || 0) > 0 ? "evidence_found" : "checked_no_signal",
+      `QA успешно: ${qwenMetrics.qa_passed}; ошибка QA job: ${qwenMetrics.qa_job_failed || 0}`)
+    : make("qa", "no_data", "статистика независимых QA job недоступна");
+  const integrator = Array.isArray(pullGovernance)
+    ? make("integrator", partialSources ? "partial" : pullGovernance.length ? "evidence_found" : "checked_no_signal",
+      `проверено PR: ${pullGovernance.length}${partialSources ? "; выборка или часть источников неполна" : ""}`)
+    : make("integrator", "no_data", "статусы PR и решения владельца недоступны");
+  const recruiter = proposals.length
+    ? make("recruiter", "evidence_found", `подготовлено предложений: ${proposals.length}`)
+    : partialSources
+    ? make("recruiter", "no_data", "нельзя подтвердить отсутствие потребности: источники неполны")
+    : make("recruiter", "checked_no_signal", "подтверждённых оснований для новых ролей нет");
+  const arbiter = make("arbiter", "report_generated",
+    `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; автоматическое распределение заданий не подключено`);
+  return Object.freeze([
+    arbiter,
+    inspector,
+    make("legal", "no_data", "юридический мониторинг и заключения не подключены к этому отчёту"),
+    developer,
+    qa,
+    integrator,
+    recruiter,
+    make("moderator", "no_data", "обезличенные показатели модерации не подключены"),
+    make("development_advisor", "no_data", "агрегаты использования продукта и предложения не подключены"),
+  ]);
 }
 
 export function summarizeAgentQueue(rows = []) {
@@ -297,7 +357,7 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -358,8 +418,20 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
   for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
   lines.push("Показатели выше собраны по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам. Индивидуальные отчёты сотрудников пока не подключены; эти числа не подтверждают выполнение обязанностей каждого сотрудника.");
+  lines.push("", "## Девять утверждённых ролей — доступные подтверждения");
+  lines.push("Область отчёта: FAM_CURRENT. Это обзор подключённых источников, а не доказательство, что каждый сотрудник получил отдельное поручение и передал свой структурированный отчёт Боссу.");
+  const staffStatuses = {
+    report_generated: "сводка сформирована",
+    evidence_found: "есть подтверждённые данные",
+    checked_no_signal: "проверено, сигналов нет",
+    partial: "проверено частично",
+    no_data: "нет данных",
+  };
+  for (const item of staffCoverage) {
+    lines.push("- " + clean(item.role, 80) + ": " + (staffStatuses[item.status] || "статус неизвестен") + "; " + clean(item.detail, 180) + ".");
+  }
   if (qwenMetrics) {
-    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", "## RECRUITER — предложения по найму");
@@ -549,9 +621,15 @@ export async function main() {
     pulls, disputes,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
+  const qwenMetrics = summarizeQwenRuns(runDetails);
+  const staffCoverage = summarizeStaffCoverage({
+    warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
+    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+    deploymentAuditAvailable,
+  });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
-    qwenMetrics: summarizeQwenRuns(runDetails), count: selected.length,
+    qwenMetrics, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
