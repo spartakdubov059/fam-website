@@ -22,6 +22,10 @@ const workflow = readFileSync(new URL(
   "../../.github/workflows/fam-codex-developer.yml",
   import.meta.url,
 ), "utf8");
+const governanceWorkflow = readFileSync(new URL(
+  "../../.github/workflows/fam-agent-governance.yml",
+  import.meta.url,
+), "utf8");
 const coderBridge = readFileSync(new URL(
   "../../supabase/functions/fam-agent-coder-bridge/index.ts",
   import.meta.url,
@@ -41,6 +45,17 @@ test("finish audit stores only the fixed result code, never task or model text",
   assert.match(eventInsert, /jsonb_build_object\('result_code',p_result_code\)/);
   assert.match(finishResultAuditMigration, /manual review required/);
   assert.doesNotMatch(eventInsert, /task_instruction|task_description|prompt|model_output/i);
+});
+
+test("governance SQL fixture applies the Qwen result audit before lifecycle assertions", () => {
+  assert.match(governanceWorkflow, /supabase\/migrations\/\*fam_qwen_finish_result_code_audit\.sql/);
+  const migrationStep = governanceWorkflow.match(
+    /name: Применить миграции и испытать очередь на синтетических данных[\s\S]*?run: \|([\s\S]*?)(?=\n      - name:)/,
+  )?.[1] ?? "";
+  assert.ok(migrationStep);
+  const migrationIndex = migrationStep.indexOf("20261204133000_fam_qwen_finish_result_code_audit.sql");
+  const assertionIndex = migrationStep.indexOf("tests/sql/qwen-lifecycle-qa-failure-assert.sql");
+  assert.ok(migrationIndex >= 0 && assertionIndex > migrationIndex);
 });
 
 test("lease heartbeat is short, owner-bound, and cannot revive expired leases", () => {
