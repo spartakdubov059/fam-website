@@ -40,9 +40,14 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
+    env:
+      # Each workflow attempt gets a unique lease owner. A stale run cannot act
+      # on the task after a later attempt has reclaimed it.
+      FAM_QWEN_WORKER_ID: fam-agent-qwen-coder-v1-${{ github.run_id }}-${{ github.run_attempt }}
     outputs:
       has_patch: ${{ steps.agent.outputs.has_patch }}
       fam_task_id: ${{ steps.coder-queue.outputs.task_id }}
+      fam_worker_id: ${{ steps.coder-queue.outputs.worker_id }}
     steps:
       - name: Получить исходники FAM без GitHub credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -327,6 +332,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      FAM_QWEN_WORKER_ID: ${{ needs.generate.outputs.fam_worker_id }}
     outputs:
       requires_approval: ${{ steps.safety.outputs.requires_approval }}
       qa_outcome: ${{ steps.qa_classification.outputs.result }}
@@ -505,6 +512,7 @@ jobs:
         env:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_QWEN_WORKER_ID: ${{ needs.generate.outputs.fam_worker_id }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
           QA_RESULT: ${{ needs.verify.outputs.qa_outcome }}
         run: |
@@ -674,6 +682,7 @@ jobs:
         env:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_QWEN_WORKER_ID: ${{ needs.generate.outputs.fam_worker_id }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -709,4 +718,11 @@ jobs:
             export FAM_RESULT_STAGE=pr_created
           fi
           export FAM_PR_NUMBER="$PR_NUMBER"
+          if [[ "$FAM_RESULT_STAGE" == "pr_created" || "$FAM_RESULT_STAGE" == "pr_ci_failed" ]]; then
+            PR_EVIDENCE="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json url,headRefOid)"
+            export FAM_PR_URL="$(jq -er '.url' <<< "$PR_EVIDENCE")"
+            export FAM_COMMIT_SHA="$(jq -er '.headRefOid' <<< "$PR_EVIDENCE")"
+            [[ "$FAM_PR_URL" == "https://github.com/$GITHUB_REPOSITORY/pull/$PR_NUMBER" ]]
+            [[ "$FAM_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fi
           node scripts/fam-agent-bridge.mjs advance

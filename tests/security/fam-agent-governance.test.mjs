@@ -742,8 +742,9 @@ test("Lifecycle migration preserves reopen and failed-CI recovery transitions", 
   assert.match(edge, /p_worker_id: INTEGRATOR_ID/);
   assert.match(governance, /FAM_AGENT_INTEGRATOR_TOKEN: \$\{\{ secrets\.FAM_AGENT_INTEGRATOR_TOKEN \}\}/);
   assert.doesNotMatch(qwenWorkflow, /FAM_AGENT_INTEGRATOR_TOKEN/);
-  assert.doesNotMatch(readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8"),
-    /FAM_AGENT_INTEGRATOR_TOKEN/);
+  const coderBridge = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
+  assert.match(coderBridge, /const integratorToken = process\.env\.FAM_AGENT_INTEGRATOR_TOKEN/);
+  assert.match(coderBridge, /resolutionStages\.has\(stage\)[\s\S]*?bridgeRequest\(\{ url, token: integratorToken/);
 });
 
 test("Lifecycle fails closed when decisive owner review evidence is malformed or duplicated", () => {
