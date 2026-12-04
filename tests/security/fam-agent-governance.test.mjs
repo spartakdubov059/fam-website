@@ -191,10 +191,10 @@ test("daily report reuses its issue after paginating past 100 open repository it
   }
 });
 
-test("Integrator records only successful exact-head checks and owner approval", () => {
+test("Integrator records exact-head checks and a review by a non-author owner", () => {
   const sha = "a".repeat(40);
   const rows = summarizePullRequestGovernance({
-    pulls: [{ number: 31, draft: false, head: { sha } }],
+    pulls: [{ number: 31, draft: false, user: { login: "contributor" }, head: { sha } }],
     checksByPull: { "31": { runs: [{ status: "completed", conclusion: "success" }] } },
     statusesByPull: { "31": { state: "success", total_count: 1 } },
     reviewsByPull: { "31": { items: [{ user: { login: "spartakdubov059" }, state: "APPROVED", commit_id: sha }] } },
@@ -203,6 +203,49 @@ test("Integrator records only successful exact-head checks and owner approval", 
   assert.deepEqual(rows[0], { number: 31, ci_status: "passed", failed_checks: 0, running_checks: 0, owner_review: "approved" });
   assert.match(makeReport({ pullGovernance: rows, limited: true }), /Проверено PR в выборке: 1 \(проверены не все открытые PR\)/);
   assert.match(makeReport({ pullGovernance: rows }), /не дают права на merge или публикацию/);
+});
+
+test("Integrator reads exact-head owner command when the owner authored the PR", () => {
+  const sha = "d".repeat(40);
+  const rows = summarizePullRequestGovernance({
+    pulls: [{ number: 34, draft: false, user: { login: "SpartakDubov059" }, head: { sha } }],
+    checksByPull: { "34": { runs: [{ status: "completed", conclusion: "success" }] } },
+    ownerCommentsByPull: { "34": { items: [
+      { user: { login: "random-reviewer" }, body: "FAM-OWNER-APPROVED " + sha, created_at: "2026-12-04T10:00:00Z" },
+      { user: { login: "spartakdubov059" }, body: "FAM-OWNER-APPROVED " + "e".repeat(40), created_at: "2026-12-04T10:01:00Z" },
+      { user: { login: "SPARTAKDUBOV059" }, body: "FAM-OWNER-APPROVED " + sha, created_at: "2026-12-04T10:02:00Z" },
+    ] } },
+    ownerLogin: "spartakdubov059",
+  });
+  assert.equal(rows[0].owner_review, "approved");
+});
+
+test("Integrator does not treat an owner-authored review as approval for the author's own PR", () => {
+  const sha = "f".repeat(40);
+  const rows = summarizePullRequestGovernance({
+    pulls: [{ number: 35, draft: false, user: { login: "spartakdubov059" }, head: { sha } }],
+    reviewsByPull: { "35": { items: [{ user: { login: "spartakdubov059" }, state: "APPROVED", commit_id: sha }] } },
+    ownerCommentsByPull: { "35": { items: [] } },
+    ownerLogin: "spartakdubov059",
+  });
+  assert.equal(rows[0].owner_review, "pending");
+});
+
+test("Integrator records explicit owner rejection separately and fails closed on incomplete comments", () => {
+  const sha = "9".repeat(40);
+  const rejected = summarizePullRequestGovernance({
+    pulls: [{ number: 36, draft: false, user: { login: "spartakdubov059" }, head: { sha } }],
+    ownerCommentsByPull: { "36": { items: [{ user: { login: "spartakdubov059" }, body: "FAM-OWNER-REJECTED " + sha, created_at: "2026-12-04T10:00:00Z" }] } },
+    ownerLogin: "spartakdubov059",
+  });
+  assert.equal(rejected[0].owner_review, "rejected");
+  assert.match(makeReport({ pullGovernance: rejected }), /отклонены владельцем 1/);
+  const incomplete = summarizePullRequestGovernance({
+    pulls: [{ number: 37, draft: false, user: { login: "spartakdubov059" }, head: { sha } }],
+    ownerCommentsByPull: { "37": { items: [], incomplete: true } },
+    ownerLogin: "spartakdubov059",
+  });
+  assert.equal(incomplete[0].owner_review, "unknown");
 });
 
 test("Integrator keeps skipped-only checks and incomplete approval history unknown", () => {
@@ -217,19 +260,22 @@ test("Integrator keeps skipped-only checks and incomplete approval history unkno
   assert.deepEqual(rows[0], { number: 32, ci_status: "unknown", failed_checks: 0, running_checks: 0, owner_review: "unknown" });
 });
 
-test("Integrator fetches check runs, combined status and reviews from GitHub", async () => {
+test("Integrator fetches checks, reviews and owner comments without using comment text in reports", async () => {
   const previous = process.env.GITHUB_REPOSITORY; process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
   const sha = "c".repeat(40); const calls = [];
   const fakeFetch = async (url) => {
     calls.push(url);
     if (url.endsWith("/commits/" + sha + "/check-runs?per_page=100")) return { ok: true, status: 200, json: async () => ({ total_count: 1, check_runs: [{ status: "completed", conclusion: "success" }] }) };
     if (url.endsWith("/commits/" + sha + "/status")) return { ok: true, status: 200, json: async () => ({ state: "success", total_count: 1, statuses: [] }) };
-    if (url.endsWith("/pulls/33/reviews?per_page=100")) return { ok: true, status: 200, json: async () => [{ user: { login: "spartakdubov059" }, state: "APPROVED", commit_id: sha }] };
+    if (url.endsWith("/pulls/33/reviews?per_page=100")) return { ok: true, status: 200, json: async () => [] };
+    if (url.endsWith("/issues/33/comments?per_page=100")) return { ok: true, status: 200, json: async () => [{ user: { login: "spartakdubov059" }, body: "FAM-OWNER-APPROVED " + sha, created_at: "2026-12-04T10:00:00Z" }] };
     throw new Error("unexpected API request");
   };
   try {
-    const rows = await fetchPullRequestGovernance([{ number: 33, draft: false, head: { sha } }], "test-token", fakeFetch);
-    assert.equal(rows[0].owner_review, "approved"); assert.equal(calls.length, 3);
+    const rows = await fetchPullRequestGovernance([{ number: 33, draft: false, user: { login: "spartakdubov059" }, head: { sha } }], "test-token", fakeFetch);
+    assert.equal(rows[0].owner_review, "approved"); assert.equal(calls.length, 4);
+    const report = makeReport({ pullGovernance: rows });
+    assert.doesNotMatch(report, new RegExp(sha));
   } finally { if (previous === undefined) delete process.env.GITHUB_REPOSITORY; else process.env.GITHUB_REPOSITORY = previous; }
 });
 

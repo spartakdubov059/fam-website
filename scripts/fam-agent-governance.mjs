@@ -78,7 +78,7 @@ export function summarizeAgentQueue(rows = []) {
 const FAILED_CHECK_CONCLUSIONS = new Set(["failure", "cancelled", "timed_out", "startup_failure", "action_required"]);
 
 /** Summarize public PR check status and owner review for the exact current head. */
-export function summarizePullRequestGovernance({ pulls = [], checksByPull = {}, statusesByPull = {}, reviewsByPull = {}, ownerLogin = "" } = {}) {
+export function summarizePullRequestGovernance({ pulls = [], checksByPull = {}, statusesByPull = {}, reviewsByPull = {}, ownerCommentsByPull = {}, ownerLogin = "" } = {}) {
   return Object.freeze(pulls.filter((pr) => Number.isSafeInteger(pr?.number) && pr.number > 0).map((pr) => {
     const key = String(pr.number);
     const checkData = checksByPull[key];
@@ -96,7 +96,27 @@ export function summarizePullRequestGovernance({ pulls = [], checksByPull = {}, 
 
     let ownerReview = pr.draft === true ? "draft" : "unknown";
     const reviews = reviewsByPull[key];
-    if (pr.draft !== true && typeof ownerLogin === "string" && ownerLogin && Array.isArray(reviews?.items)) {
+    const ownerAuthored = String(pr.user?.login || "").toLowerCase() === String(ownerLogin || "").toLowerCase();
+    if (pr.draft !== true && ownerAuthored) {
+      const comments = ownerCommentsByPull[key];
+      if (comments?.incomplete) {
+        ownerReview = "unknown";
+      } else if (Array.isArray(comments?.items)) {
+        const command = /^FAM-OWNER-(APPROVED|REJECTED)\s+([0-9a-f]{40})$/i;
+        const decisions = comments.items
+          .filter((comment) => String(comment?.user?.login || "").toLowerCase() === String(ownerLogin).toLowerCase())
+          .map((comment) => ({
+            match: typeof comment?.body === "string" ? comment.body.trim().match(command) : null,
+            at: Date.parse(comment?.updated_at || comment?.created_at || ""),
+          }))
+          .filter((item) => item.match && Number.isFinite(item.at) && item.match[2].toLowerCase() === String(pr.head?.sha || "").toLowerCase())
+          .sort((a, b) => a.at - b.at);
+        const latest = decisions.at(-1);
+        if (latest?.match?.[1]?.toUpperCase() === "APPROVED") ownerReview = "approved";
+        else if (latest?.match?.[1]?.toUpperCase() === "REJECTED") ownerReview = "rejected";
+        else ownerReview = "pending";
+      }
+    } else if (pr.draft !== true && typeof ownerLogin === "string" && ownerLogin && Array.isArray(reviews?.items)) {
       const ownerReviews = reviews.items.filter((review) => String(review?.user?.login || "").toLowerCase() === ownerLogin.toLowerCase())
         .sort((a, b) => Date.parse(a?.submitted_at || "") - Date.parse(b?.submitted_at || ""));
       const latest = ownerReviews.at(-1);
@@ -115,26 +135,37 @@ export async function fetchPullRequestGovernance(pulls, token, fetchImpl = fetch
     const batch = await Promise.all(pulls.slice(offset, offset + 5).map(async (pr) => {
       const sha = pr?.head?.sha;
       if (!Number.isSafeInteger(pr?.number) || !/^[0-9a-f]{40}$/i.test(sha || "")) return { pr, checks: null, status: null, reviews: null };
-      const [checksResult, statusResult, reviewsResult] = await Promise.allSettled([
+      const [checksResult, statusResult, reviewsResult, commentsResult] = await Promise.allSettled([
         api("/commits/" + sha + "/check-runs?per_page=100", token, {}, fetchImpl),
         api("/commits/" + sha + "/status", token, {}, fetchImpl),
         api("/pulls/" + pr.number + "/reviews?per_page=100", token, {}, fetchImpl),
+        String(pr?.user?.login || "").toLowerCase() === String((process.env.GITHUB_REPOSITORY || "").split("/")[0] || "").toLowerCase()
+          ? api("/issues/" + pr.number + "/comments?per_page=100", token, {}, fetchImpl)
+          : Promise.resolve(null),
       ]);
       const checksBody = checksResult.status === "fulfilled" ? checksResult.value : null;
       const statusBody = statusResult.status === "fulfilled" ? statusResult.value : null;
       const reviewsBody = reviewsResult.status === "fulfilled" ? reviewsResult.value : null;
+      const commentsBody = commentsResult.status === "fulfilled" ? commentsResult.value : null;
       return {
         pr,
         checks: Array.isArray(checksBody?.check_runs) ? { runs: checksBody.check_runs, incomplete: Number(checksBody.total_count) > checksBody.check_runs.length } : null,
         status: statusBody && typeof statusBody.state === "string" && Number.isSafeInteger(statusBody.total_count) ? { state: statusBody.state, total_count: statusBody.total_count } : null,
         reviews: Array.isArray(reviewsBody) ? { items: reviewsBody, incomplete: reviewsBody.length >= 100 } : null,
+        ownerComments: Array.isArray(commentsBody) ? { items: commentsBody, incomplete: commentsBody.length >= 100 } : null,
       };
     }));
     raw.push(...batch);
   }
-  const checksByPull = {}, statusesByPull = {}, reviewsByPull = {};
-  for (const row of raw) { const key = String(row.pr?.number || ""); if (row.checks) checksByPull[key] = row.checks; if (row.status) statusesByPull[key] = row.status; if (row.reviews) reviewsByPull[key] = row.reviews; }
-  return summarizePullRequestGovernance({ pulls, checksByPull, statusesByPull, reviewsByPull, ownerLogin: (process.env.GITHUB_REPOSITORY || "").split("/")[0] });
+  const checksByPull = {}, statusesByPull = {}, reviewsByPull = {}, ownerCommentsByPull = {};
+  for (const row of raw) {
+    const key = String(row.pr?.number || "");
+    if (row.checks) checksByPull[key] = row.checks;
+    if (row.status) statusesByPull[key] = row.status;
+    if (row.reviews) reviewsByPull[key] = row.reviews;
+    if (row.ownerComments) ownerCommentsByPull[key] = row.ownerComments;
+  }
+  return summarizePullRequestGovernance({ pulls, checksByPull, statusesByPull, reviewsByPull, ownerCommentsByPull, ownerLogin: (process.env.GITHUB_REPOSITORY || "").split("/")[0] });
 }
 
 export function inspectPostMerge({ runs = [], deployments = [], now = Date.now() } = {}) {
@@ -292,13 +323,13 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   } else if (!pullGovernance.length) {
     lines.push("Открытых PR нет.");
   } else {
-    const totals = { failed: 0, running: 0, passed: 0, unknown: 0, ownerApproved: 0, ownerPending: 0, ownerChanges: 0 };
-    for (const item of pullGovernance) { totals[item.ci_status] = (totals[item.ci_status] || 0) + 1; if (item.owner_review === "approved") totals.ownerApproved += 1; else if (item.owner_review === "pending") totals.ownerPending += 1; else if (item.owner_review === "changes_requested") totals.ownerChanges += 1; }
-    lines.push("Проверено PR в выборке: " + pullGovernance.length + (limited ? " (проверены не все открытые PR)" : "") + "; проверки: успешно " + totals.passed + ", ошибка " + totals.failed + ", выполняются " + totals.running + ", неизвестно " + totals.unknown + "; одобрены владельцем на текущей ревизии " + totals.ownerApproved + ", ожидают решения " + totals.ownerPending + ", запрошены изменения " + totals.ownerChanges + ".");
-    const attention = pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "unknown"].includes(item.owner_review)).slice(0, 12);
+    const totals = { failed: 0, running: 0, passed: 0, unknown: 0, ownerApproved: 0, ownerPending: 0, ownerChanges: 0, ownerRejected: 0 };
+    for (const item of pullGovernance) { totals[item.ci_status] = (totals[item.ci_status] || 0) + 1; if (item.owner_review === "approved") totals.ownerApproved += 1; else if (item.owner_review === "pending") totals.ownerPending += 1; else if (item.owner_review === "changes_requested") totals.ownerChanges += 1; else if (item.owner_review === "rejected") totals.ownerRejected += 1; }
+    lines.push("Проверено PR в выборке: " + pullGovernance.length + (limited ? " (проверены не все открытые PR)" : "") + "; проверки: успешно " + totals.passed + ", ошибка " + totals.failed + ", выполняются " + totals.running + ", неизвестно " + totals.unknown + "; одобрены владельцем на текущей ревизии " + totals.ownerApproved + ", ожидают решения " + totals.ownerPending + ", запрошены изменения " + totals.ownerChanges + ", отклонены владельцем " + totals.ownerRejected + ".");
+    const attention = pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "rejected", "unknown"].includes(item.owner_review)).slice(0, 12);
     for (const item of attention) lines.push("- PR #" + item.number + ": проверки " + clean(item.ci_status) + (item.failed_checks ? " (ошибок: " + item.failed_checks + ")" : "") + "; решение владельца: " + clean(item.owner_review) + ".");
-    if (pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "unknown"].includes(item.owner_review)).length > 12) lines.push("- Остальные PR требуют просмотра; показаны первые 12.");
-    lines.push("Одобрение учитывается только для точного текущего head SHA. Эти статусы не дают права на merge или публикацию.");
+    if (pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "rejected", "unknown"].includes(item.owner_review)).length > 12) lines.push("- Остальные PR требуют просмотра; показаны первые 12.");
+    lines.push("Для PR, созданного владельцем, решение учитывается только по точному комментарию FAM-OWNER-APPROVED/REJECTED и текущему head SHA; в остальных случаях — по отзыву владельца на текущую ревизию. Эти статусы не дают права на merge или публикацию.");
   }
   lines.push("", "## INSPECTOR — эффективность и простой");
   if (!warnings.length) lines.push("Подтверждённых технических сигналов в проверенной выборке нет.");
