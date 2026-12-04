@@ -8,6 +8,8 @@ import {
 
 const repository = "spartakdubov059/fam-website";
 const workflow = await readFile(new URL("../../.github/workflows/fam-inspector-workflow-failure.yml", import.meta.url), "utf8");
+const coderWorkflow = await readFile(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+const handlerSource = await readFile(new URL("../../scripts/fam-inspector-workflow-failure.mjs", import.meta.url), "utf8");
 const event = (overrides = {}) => ({
   action: "completed",
   workflow_run: {
@@ -65,6 +67,13 @@ test("GitHub trigger watches only the two core agents and has no recursive run t
   assert.match(workflow, /actions:\s*write/);
   assert.doesNotMatch(workflow, /pull_request|schedule:/);
   assert.match(workflow, /persist-credentials: false/);
+});
+
+test("INSPECTOR dispatch enters the normal Qwen workflow on main", () => {
+  assert.match(coderWorkflow, /^\s*workflow_dispatch:\s*$/m);
+  assert.match(coderWorkflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(coderWorkflow, /github\.actor == 'github-actions\[bot\]'/);
+  assert.match(handlerSource, /fam-codex-developer\.yml\/dispatches/);
 });
 
 test("accepted failure sends only a fixed signal, then dispatches one Qwen workflow", async () => {
