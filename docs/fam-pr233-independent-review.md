@@ -4,10 +4,10 @@
 
 ## Точные ревизии
 
-- Кодовый кандидат PR #233: `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2` (пакет в этой редакции меняет только документацию). Перед review проверяющий должен сверить актуальный head PR и успешные проверки именно на нём.
+- Текущая голова PR #233: `45cf392d613c985cf57ddfe662bf4bff86250852`. Три коммита после `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2` меняют только review-документ и условие запуска workflow; replay-код и SQL-кандидат не менялись. Актуальный workflow повторно прошёл на текущей голове.
 - PR #233 base = точный текущий head PR #231: `13d7aa93e13fdccfbe543a10232c67bb04ba319a`.
 - PR #231 основан на PR #223 head `753dc9ce5caf7d70110738db617fdef1e37192cb`; head PR #230 `f3e842f1a0aafbbc41510754e38771a594afb319` является предком head PR #231 (проверено сравнением commit ancestry).
-- Основной pinned migration candidate: точный head PR #213 `21682b4552877a66c7edf931550c91b493770783`, включая nine-migration candidate set.
+- Основной pinned migration candidate: PR #213 `21682b4552877a66c7edf931550c91b493770783`, включая девять миграций. Текущая голова PR #213 — `0480500f881e8f24b056b8974f0b80b4b8d290d2`; сравнение показывает один последующий commit только в `scripts/fam-agent-governance.mjs` и его тесте, без изменения SQL-миграций.
 - Две юридические миграции закреплены по blob SHA из source commit `9d7a5a082bdbfe53f5fcce82a29a206265ba6f30`. Эти же два файла на текущем PR #229 head `c0c32529b64922142d7b3a498c47670d487f3f02` имеют идентичные blob SHA; другие изменения PR #229 в этом replay не входят.
   - `20261201050000_fam_minjust_legal_catalog_monitor.sql`: `01f111b56778dd927911cac73a9ab6fc9aba665c`
   - `20261201060000_fam_regulation_draft_observation_archive.sql`: `a19640f2bdd99fc5224a8f18a3903ce3e1fe9e74`
@@ -15,13 +15,9 @@
 
 ## CI и локальные результаты
 
-На кодовом кандидате PR #233 `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2`:
+На исходном кодовом дереве `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2` локально на PGlite 0.6.0 / PostgreSQL 17.5 11 миграций прошли forward, rollback с точным сравнением каталога и повторное применение; 14/14 профильных тестов и `git diff --check` прошли.
 
-- [FAM forward migration preflight — run 47308324395](https://github.com/spartakdubov059/fam-website/actions/runs/47308324395): success.
-- [Moderation regression — run 47308324356](https://github.com/spartakdubov059/fam-website/actions/runs/47308324356): success.
-- Локально на PGlite 0.6.0 / PostgreSQL 17.5: 11 миграций прошли forward, rollback с точным сравнением каталога и reapply; 14/14 профильных тестов и `git diff --check` прошли.
-
-Последующее обновление review-пакета и триггера CI не меняет SQL-кандидат. Новый PR head должен быть проверен по [актуальным checks PR #233](https://github.com/spartakdubov059/fam-website/pull/233/checks); workflow теперь запускает preflight и при изменении этого review-файла.
+На текущей голове `45cf392d613c985cf57ddfe662bf4bff86250852` повторно прошли: [FAM forward migration preflight — run 49](https://github.com/spartakdubov059/fam-website/actions/runs/47358188973) и [Moderation regression — run 1893](https://github.com/spartakdubov059/fam-website/actions/runs/47358189086).
 
 ## Проверка reviewer
 
@@ -32,7 +28,7 @@
    `npm ci --ignore-scripts --prefix tests/fixtures/fam-current-schema-replay`
 3. Убедиться, что девять migration-файлов соответствуют закреплённому candidate PR #213, а два дополнительных файла совпадают с закреплёнными blob SHA выше.
 4. Запустить `node scripts/fam-current-schema-replay.mjs` с `FAM_MIGRATION_REPOSITORY`, указывающим на временный candidate после exact-source overlay.
-5. Проверить, что непустой каждый юридический архив отдельно блокирует rollback; пустая схема после rollback полностью совпадает с исходным снимком по объектам каталога, RLS/grants и routines; затем все 10 миграций применяются снова.
+5. Проверить, что непустой каждый юридический архив отдельно блокирует rollback; пустая схема после rollback полностью совпадает с исходным снимком по объектам каталога, RLS/grants и routines; затем все 11 миграций применяются снова.
 6. Запустить доступные в этом checkout тесты: `node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-governance.test.mjs`.
 
 ## Текущая-schema грантовая сверка
