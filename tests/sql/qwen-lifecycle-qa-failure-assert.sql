@@ -45,6 +45,8 @@ declare
   ci_failed uuid := 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   qa_unavailable uuid := '99999999-9999-4999-8999-999999999999';
   pr_creation_failed uuid := '88888888-8888-4888-8888-888888888888';
+  no_patch_finished boolean;
+  model_failed_finished boolean;
 begin
   if has_function_privilege('anon', 'public.start_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.start_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
@@ -58,10 +60,11 @@ begin
     raise exception 'Lifecycle RPC grants do not match the service_role-only contract';
   end if;
 
-  if not public.finish_fam_agent_coder_task(
+  no_patch_finished := public.finish_fam_agent_coder_task(
     '77777777-7777-4777-8777-777777777777',
     'fam-agent-qwen-coder-v1-1001-1', 'model_no_patch'
-  ) or not exists (
+  );
+  if not no_patch_finished or not exists (
     select 1 from private.fam_agent_tasks
     where id = '77777777-7777-4777-8777-777777777777' and status = 'completed'
   ) or not exists (
@@ -80,10 +83,11 @@ begin
       ) > 0;
   end if;
 
-  if not public.finish_fam_agent_coder_task(
+  model_failed_finished := public.finish_fam_agent_coder_task(
     '66666666-6666-4666-8666-666666666666',
     'fam-agent-qwen-coder-v1-1001-1', 'model_failed'
-  ) or not exists (
+  );
+  if not model_failed_finished or not exists (
     select 1 from private.fam_agent_tasks
     where id = '66666666-6666-4666-8666-666666666666' and status = 'failed'
   ) or not exists (
