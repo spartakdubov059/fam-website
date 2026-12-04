@@ -72,15 +72,7 @@ begin
     where task_id = '77777777-7777-4777-8777-777777777777'
       and event_type = 'completed' and metadata->>'result_code' = 'model_no_patch'
   ) then
-    raise exception 'No-patch completion audit mismatch: task status %, matching events %, finish function contains fixed result audit %',
-      (select status from private.fam_agent_tasks where id = '77777777-7777-4777-8777-777777777777'),
-      (select coalesce(pg_catalog.jsonb_agg(metadata), '[]'::jsonb)::text
-        from private.fam_agent_task_events
-        where task_id = '77777777-7777-4777-8777-777777777777' and event_type = 'completed'),
-      pg_catalog.strpos(
-        pg_catalog.pg_get_functiondef('public.finish_fam_agent_coder_task(uuid,text,text)'::pg_catalog.regprocedure),
-        'jsonb_build_object(''result_code'',p_result_code)'
-      ) > 0;
+    raise exception 'No-patch completion did not record its fixed result code';
   end if;
 
   model_failed_finished := public.finish_fam_agent_coder_task(
