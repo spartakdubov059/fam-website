@@ -71,7 +71,19 @@ export function describeInspectorPipelineResult(pipeline = {}) {
   return { text: "", warnings: [] };
 }
 
-export function summarizeQwenRuns(runs = []) {
+export function summarizeQwenRuns(runs = [], pulls = [], repository = process.env.GITHUB_REPOSITORY || "") {
+  const qwenPulls = new Map();
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) && Array.isArray(pulls)) {
+    for (const pr of pulls) {
+      const match = typeof pr?.head?.ref === "string" && /^codex\/fam-run-([1-9][0-9]*)$/.exec(pr.head.ref);
+      const number = Number(pr?.number);
+      if (!match || !Number.isSafeInteger(number) || number < 1 ||
+          Number(match[1]) <= 0 || !Number.isSafeInteger(Number(match[1])) ||
+          pr.html_url !== "https://github.com/" + repository + "/pull/" + number ||
+          typeof pr.head.sha !== "string" || !/^[0-9a-f]{40}$/.test(pr.head.sha)) continue;
+      qwenPulls.set(Number(match[1]), Object.freeze({ number, url: pr.html_url, commit_sha: pr.head.sha }));
+    }
+  }
   const rows = [];
   for (const run of runs) {
     const job = (run.jobs || []).find((item) => item.name === CODER_JOB);
@@ -100,8 +112,8 @@ export function summarizeQwenRuns(runs = []) {
         !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
         !(verifyJob?.status === "completed" && ["success", "failure"].includes(verifyJob.conclusion)),
       pr_created: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success" &&
-        (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" &&
-          item.status === "completed" && item.conclusion === "success"),
+        qwenPulls.has(Number(run.id)),
+      pr: qwenPulls.get(Number(run.id)) || null,
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -122,6 +134,7 @@ export function summarizeQwenRuns(runs = []) {
     qa_failed: count((row) => row.qa_failed),
     qa_unconfirmed: count((row) => row.qa_unconfirmed),
     pr_created: count((row) => row.pr_created),
+    open_prs: Object.freeze(rows.filter((row) => row.pr).map((row) => row.pr).slice(0, 20)),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
   });
@@ -158,14 +171,15 @@ export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
     if (!row || typeof row.agent_key !== "string" ||
-        !["completed", "failed", "queued", "claimed", "in_progress", "blocked", "cancelled"].includes(row.status)) continue;
-    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0 };
+        !["completed", "failed", "queued", "claimed", "in_progress", "awaiting_approval", "blocked", "cancelled"].includes(row.status)) continue;
+    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0, awaiting_approval: 0 };
     const count = Number(row.count);
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
     if (row.status === "completed") item.completed += count;
     if (row.status === "failed") item.failed += count;
     if (["queued", "claimed", "in_progress"].includes(row.status)) item.active += count;
+    if (row.status === "awaiting_approval") item.awaiting_approval += count;
     map.set(row.agent_key, item);
   }
   return Object.freeze([...map.values()].map((item) => Object.freeze(item)));
@@ -579,10 +593,14 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
   for (const item of agentMetrics) {
     const key = clean(item.agent, 50);
     lines.push("- " + (METRIC_GROUP_LABELS[item.agent] || "группа заданий") + " (`" + key + "`): всего " +
-      item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active + ".");
+      item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active +
+      ", ждут решения владельца " + (item.awaiting_approval || 0) + ".");
   }
   if (qwenMetrics) {
-    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    for (const pr of qwenMetrics.open_prs || []) {
+      lines.push("- PR Qwen #" + pr.number + ": " + pr.url + " (commit " + pr.commit_sha + ").");
+    }
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", "## RECRUITER — улучшение существующей команды");
@@ -1055,7 +1073,8 @@ export async function main() {
   };
   const report = makeReport({
     disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink,
+    qwenMetrics: summarizeQwenRuns(runDetails, pulls, process.env.GITHUB_REPOSITORY),
+    developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink,
     developmentScopes: {
       FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       FAM_RU: "no_data",
