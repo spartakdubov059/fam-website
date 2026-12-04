@@ -144,7 +144,7 @@ begin
       result_summary = v_summary,
       pr_url = coalesce(p_pr_url, t.pr_url),
       commit_sha = coalesce(p_commit_sha, t.commit_sha),
-      finished_at = case when v_status = 'completed' then pg_catalog.now() else null end,
+      finished_at = case when v_status in ('completed','failed') then pg_catalog.now() else null end,
       lease_expires_at = case
         when v_status in ('completed','failed','blocked') or p_stage = 'pr_created' then null
         when p_stage in ('model_generated','qa_passed') then
