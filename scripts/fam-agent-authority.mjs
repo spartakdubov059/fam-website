@@ -84,7 +84,7 @@ export function authorizeStaffAction({ role, action, scope, evidence, now = Date
   }
 
   if (action !== "propose_reassign") {
-    return Object.freeze({ allowed: true, reason: "allowlisted_role_action", effect: "bounded_role_action" });
+    return Object.freeze({ allowed: true, reason: "allowlisted_role_action", effect: "recommendation_only_no_action" });
   }
 
   const sourceEvidenceValid = evidence?.source === "github_actions"

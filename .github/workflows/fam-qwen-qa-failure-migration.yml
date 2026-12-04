@@ -1,5 +1,6 @@
 name: FAM Qwen QA failure migration contract
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'supabase/migrations/**'

@@ -8,7 +8,6 @@ import {
   buildCoderRunsPath,
   findDisputes,
   inspectAgents,
-  proposeRecruitment,
   proposeTeamImprovements,
   makeReport,
   summarizeQwenRuns,
@@ -185,7 +184,7 @@ test("scheduled report main path includes all nine staff roles and only uses int
   assert.ok(createdIssue?.body?.includes(REPORT_MARKER));
   for (const role of [
     "Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)",
-    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)",
     "Надзиратель (MODERATOR)", "Советник по развитию",
   ]) assert.ok(createdIssue.body.includes(role), "missing role in report: " + role);
   assert.match(createdIssue.body, /FAM_CURRENT:[^\n]*не оценено/);
@@ -240,6 +239,11 @@ test("scheduled report updates its existing open issue instead of creating a dup
   assert.equal(requests.filter((request) => request.method === "PATCH").length, 1);
   assert.ok(updatedIssue?.body?.includes(REPORT_MARKER));
   assert.doesNotMatch(updatedIssue.body, /synthetic-test-token|student@example\.com/);
+});
+
+test("single daily governance report is scheduled for 07:00 Moscow time", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  assert.match(workflow, /schedule:\s*\n\s*# 04:00 UTC = 07:00 Europe\/Moscow\.\s*\n\s*- cron: "0 4 \* \* \*"/);
 });
 
 test("daily report reuses its issue after paginating past 100 open repository items", async () => {
@@ -304,7 +308,7 @@ test("daily report stops safely at the issue scan limit instead of risking a dup
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123202252_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);
   assert.match(migration, /created_at >= pg_catalog\.now\(\)-interval '7 days'/);
   assert.match(migration, /status='queued' and t\.created_at < pg_catalog\.now\(\)-interval '7 days'/);
@@ -313,7 +317,7 @@ test("Qwen retry recovery is restricted to recent infrastructure signals and ret
 });
 
 test("Qwen model failures are retried only within the configured attempt budget", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123203000_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123201531_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
   assert.match(migration, /status='failed'[\s\S]*?result_summary='Локальный анализатор завершился с ошибкой\.'/);
   assert.match(migration, /attempt_count<t\.max_attempts/);
   assert.match(migration, /status='queued'[\s\S]*?retry_scheduled/);
@@ -334,7 +338,7 @@ test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
 
 test("runtime smoke test has a separate seven-day deduplication key", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123220000_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123204308_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
   const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
   assert.match(workflow, /synthetic_qwen_runtime_smoke/);
   assert.match(governanceScript, /"runtime_smoke:"/);
@@ -397,34 +401,39 @@ test("INSPECTOR detects stuck runs and a missing schedule separately", () => {
   assert.ok(found.some((w) => w.code === "no_recent_run"));
 });
 
-test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
-  assert.deepEqual(proposeRecruitment(), []);
-  assert.deepEqual(proposeRecruitment({ disputes: [{}, {}], warnings: [] }), []);
-  const proposed = proposeRecruitment({
-    disputes: [{}, {}, {}],
-    warnings: [
-      { code: "repeated_failures", count: 3 },
-      { code: "stale_prs", count: 4 },
-    ],
-  });
-  assert.deepEqual(proposed.map((p) => p.key),
-    ["integration_specialist", "coder_diagnostician", "pr_triage"]);
-  assert.ok(proposed.every((p) => /без /.test(p.permissions)));
-});
-
-test("RECRUITER reports no signal only after complete source checks", () => {
+test("RECRUITER reports only evidence-bound improvements for the approved roles", () => {
   assert.deepEqual(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: false }), {
     state: "no_data",
     evidence_count: 0,
-    detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+    detail: "проверка улучшений действующей команды неполная; отсутствие предложений не считается отсутствием сигнала",
   });
   assert.equal(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: true }).state, "checked_no_signal");
-  const proposal = { key: "coder_diagnostician" };
+  const proposal = {
+    key: "qwen_qa_failure_review",
+    roles: "Разработчик (Qwen) и Испытатель (QA)",
+    evidence_count: 3,
+    authority_change: false,
+    reason: "три ошибки Qwen",
+    recommendation: "сверить процесс QA",
+  };
   const partial = buildRecruiterStaffSignal({ proposals: [proposal], sourcesComplete: false });
   assert.equal(partial.state, "confirmed");
   assert.equal(partial.evidence_count, 1);
   assert.match(partial.detail, /остальные источники проверены не полностью/);
   assert.equal(buildRecruiterStaffSignal({ proposals: [{}], sourcesComplete: true }).state, "no_data");
+  assert.equal(buildRecruiterStaffSignal({
+    proposals: [{ ...proposal, key: "integration_specialist", roles: "Новая должность" }],
+    sourcesComplete: true,
+  }).state, "no_data");
+});
+
+test("Boss report does not advertise hiring or extra agent roles", () => {
+  const report = makeReport({
+    proposals: [{ role: "Координатор интеграции изменений", reason: "stale input", permissions: "read-only" }],
+    teamImprovementReview: { sources_complete: true, proposals: [] },
+  });
+  assert.doesNotMatch(report, /предложения по найму|Координатор интеграции изменений|Диагност локального кодирующего агента|Куратор очереди Pull Request/);
+  assert.match(report, /девяти утверждённых ролей/);
 });
 
 test("RECRUITER proposes bounded improvements to existing roles only from complete repeated signals", () => {
@@ -455,7 +464,7 @@ test("RECRUITER proposes bounded improvements to existing roles only from comple
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
   const report = makeReport({
-    now: NOW,
+    now: Date.parse("2026-12-03T04:00:00Z"),
     count: 2,
     limited: true,
     disputes: [{
@@ -468,6 +477,7 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(!report.includes("<script>"));
   assert.ok(report.includes("отчёт неполный"));
   assert.ok(report.includes("одобрения владельца"));
+  assert.match(report, /Ежедневный доклад на 03\.12\.2026 07:00 МСК\./);
   assert.ok(report.includes("#1 ↔ #2"));
 });
 
@@ -656,6 +666,26 @@ test("Development Advisor reports partial evidence instead of claiming no signal
   assert.match(report, /часть агрегатов отсутствует или скрыта; вывод неполный/);
 });
 
+test("daily Boss report lists all nine approved roles and marks missing measurements honestly", () => {
+  const connected = makeReport({ queueLink: "connected", agentMetrics: summarizeAgentQueue([
+    { agent_key: "orchestrator", status: "completed", count: 2 },
+    { agent_key: "database", status: "failed", count: 1 },
+  ]) });
+  for (const role of ["Босс", "Проверяющий (INSPECTOR)", "Юрист", "Разработчик (Qwen)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
+    assert.ok(connected.includes(role), `missing role ${role}`);
+  }
+  assert.match(connected, /\*\*Босс \(ARBITER\)\*\* — нет подтверждённых данных/);
+  assert.doesNotMatch(connected, /Босс[^\n]*очередь: всего 2/);
+  assert.match(connected, /\*\*Юрист \(LEGAL\)\*\* — нет подтверждённых данных/);
+  assert.match(connected, /база данных \(`database`\): всего 1, успешно 0, ошибка 1/);
+
+  const unavailable = makeReport({ queueLink: "unavailable" });
+  assert.match(unavailable, /\*\*Босс \(ARBITER\)\*\* — нет подтверждённых данных/);
+  assert.match(unavailable, /Нулевые показатели не подставляются при недоступном источнике/);
+  assert.doesNotMatch(unavailable, /Босс[^\n]*очередь: всего/);
+});
+
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
   const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
   assert.equal(warnings[0].code, "postmerge_workflow_failure");
@@ -804,8 +834,9 @@ test("Lifecycle migration preserves reopen and failed-CI recovery transitions", 
   assert.match(edge, /p_worker_id: INTEGRATOR_ID/);
   assert.match(governance, /FAM_AGENT_INTEGRATOR_TOKEN: \$\{\{ secrets\.FAM_AGENT_INTEGRATOR_TOKEN \}\}/);
   assert.doesNotMatch(qwenWorkflow, /FAM_AGENT_INTEGRATOR_TOKEN/);
-  assert.doesNotMatch(readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8"),
-    /FAM_AGENT_INTEGRATOR_TOKEN/);
+  const coderBridge = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
+  assert.match(coderBridge, /const integratorToken = process\.env\.FAM_AGENT_INTEGRATOR_TOKEN/);
+  assert.match(coderBridge, /resolutionStages\.has\(stage\)[\s\S]*?bridgeRequest\(\{ url, token: integratorToken/);
 });
 
 test("Lifecycle fails closed when decisive owner review evidence is malformed or duplicated", () => {
