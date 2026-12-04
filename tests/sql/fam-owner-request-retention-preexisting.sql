@@ -4,13 +4,13 @@ insert into auth.users(id)
 values ('11111111-1111-4111-8111-111111111111')
 on conflict (id) do nothing;
 
-insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text,created_at)
 values
-  ('aaaaaaaa-0000-4000-8000-000000000001','11111111-1111-4111-8111-111111111111','aaaaaaaa-1111-4111-8111-111111111111','FAM_CURRENT','Synthetic legacy plan-ready source text'),
-  ('aaaaaaaa-0000-4000-8000-000000000002','11111111-1111-4111-8111-111111111111','aaaaaaaa-2222-4222-8222-222222222222','FAM_CURRENT','Synthetic legacy clarification source text'),
-  ('aaaaaaaa-0000-4000-8000-000000000003','11111111-1111-4111-8111-111111111111','aaaaaaaa-3333-4333-8333-333333333333','FAM_CURRENT','Synthetic legacy audit source text'),
-  ('aaaaaaaa-0000-4000-8000-000000000004','11111111-1111-4111-8111-111111111111','aaaaaaaa-4444-4444-8444-444444444444','FAM_CURRENT','Добавь кнопку обратной связи на страницу проекта'),
-  ('aaaaaaaa-0000-4000-8000-000000000005','11111111-1111-4111-8111-111111111111','aaaaaaaa-5555-4555-8555-555555555555','FAM_CURRENT','Synthetic still-queued source text');
+  ('aaaaaaaa-0000-4000-8000-000000000001','11111111-1111-4111-8111-111111111111','aaaaaaaa-1111-4111-8111-111111111111','FAM_CURRENT','Synthetic legacy plan-ready source text',pg_catalog.clock_timestamp()-interval '2 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000002','11111111-1111-4111-8111-111111111111','aaaaaaaa-2222-4222-8222-222222222222','FAM_CURRENT','Synthetic legacy clarification source text',pg_catalog.clock_timestamp()-interval '2 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000003','11111111-1111-4111-8111-111111111111','aaaaaaaa-3333-4333-8333-333333333333','FAM_CURRENT','Synthetic legacy audit source text',pg_catalog.clock_timestamp()-interval '2 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000004','11111111-1111-4111-8111-111111111111','aaaaaaaa-4444-4444-8444-444444444444','FAM_CURRENT','Добавь кнопку обратной связи на страницу проекта',pg_catalog.clock_timestamp()-interval '2 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000005','11111111-1111-4111-8111-111111111111','aaaaaaaa-5555-4555-8555-555555555555','FAM_CURRENT','Synthetic still-queued source text',pg_catalog.clock_timestamp()-interval '2 hours');
 
 update private.fam_owner_request_triage
 set status='plan_ready',result_code='technical_issue',finished_at=pg_catalog.clock_timestamp()
