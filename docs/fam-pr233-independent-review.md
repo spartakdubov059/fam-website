@@ -8,16 +8,20 @@
 - PR #233 base = точный текущий head PR #231: `13d7aa93e13fdccfbe543a10232c67bb04ba319a`.
 - PR #231 основан на PR #223 head `753dc9ce5caf7d70110738db617fdef1e37192cb`; head PR #230 `f3e842f1a0aafbbc41510754e38771a594afb319` является предком head PR #231 (проверено сравнением commit ancestry).
 - Основной pinned migration candidate: точный head PR #213 `21682b4552877a66c7edf931550c91b493770783`, включая nine-migration candidate set.
-- Две дополнительные юридические миграции: PR #229 head `9d7a5a082bdbfe53f5fcce82a29a206265ba6f30`
+- Две юридические миграции закреплены по blob SHA из source commit `9d7a5a082bdbfe53f5fcce82a29a206265ba6f30`. Эти же два файла на текущем PR #229 head `c0c32529b64922142d7b3a498c47670d487f3f02` имеют идентичные blob SHA; другие изменения PR #229 в этом replay не входят.
   - `20261201050000_fam_minjust_legal_catalog_monitor.sql`: `01f111b56778dd927911cac73a9ab6fc9aba665c`
   - `20261201060000_fam_regulation_draft_observation_archive.sql`: `a19640f2bdd99fc5224a8f18a3903ce3e1fe9e74`
 - Migration ledger PR #215: `c345c161b8d60252895d9bfa0a6d8c8b9189c220`
 
 ## CI и локальные результаты
 
-- На кодовом кандидате `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2`: [FAM forward migration preflight — run 47308324395](https://github.com/spartakdubov059/fam-website/actions/runs/47308324395) success;
-[Moderation regression — run 47308324356](https://github.com/spartakdubov059/fam-website/actions/runs/47308324356) success. После документационного обновления нужно дождаться повторных checks на новом точном PR head.
-- Локально на кодовом кандидате `94ce40d`: одиннадцать миграций прошли forward, rollback с точным сравнением каталога и reapply; 14/14 профильных тестов и `git diff --check` прошли. После документационного обновления нужны новые CI checks.
+На кодовом кандидате PR #233 `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2`:
+
+- [FAM forward migration preflight — run 47308324395](https://github.com/spartakdubov059/fam-website/actions/runs/47308324395): success.
+- [Moderation regression — run 47308324356](https://github.com/spartakdubov059/fam-website/actions/runs/47308324356): success.
+- Локально на PGlite 0.6.0 / PostgreSQL 17.5: 11 миграций прошли forward, rollback с точным сравнением каталога и reapply; 14/14 профильных тестов и `git diff --check` прошли.
+
+Последующее обновление review-пакета и триггера CI не меняет SQL-кандидат. Новый PR head должен быть проверен по [актуальным checks PR #233](https://github.com/spartakdubov059/fam-website/pull/233/checks); workflow теперь запускает preflight и при изменении этого review-файла.
 
 ## Проверка reviewer
 
