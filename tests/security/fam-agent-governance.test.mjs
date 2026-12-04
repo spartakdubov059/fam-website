@@ -24,6 +24,7 @@ import {
   classifyPullEvidence,
   buildRecruiterStaffSignal,
   main,
+  publishIssue,
 } from "../../scripts/fam-agent-governance.mjs";
 import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
 import {
@@ -592,6 +593,67 @@ test("Development Advisor reports partial evidence instead of claiming no signal
   assert.match(report, /часть агрегированных данных недоступна или скрыта/);
   assert.match(report, /гипотеза по этому направлению не подтверждается/);
   assert.match(report, /часть агрегатов отсутствует или скрыта; вывод неполный/);
+});
+
+test("daily report reuses its issue after paginating past 100 open repository items", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
+  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
+      return { ok: true, status: 200, json: async () => firstPage };
+    }
+    if (url.endsWith("/issues?state=open&per_page=100&page=2")) {
+      return { ok: true, status: 200, json: async () => [reportIssue] };
+    }
+    if (url.endsWith("/issues/900") && options.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    throw new Error("Unexpected GitHub request in test");
+  };
+  try {
+    const result = await publishIssue("new daily report", "test-token", fakeFetch);
+    assert.equal(result, "Обновлена задача #900");
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].url.endsWith("page=1"), true);
+    assert.equal(calls[1].url.endsWith("page=2"), true);
+    assert.equal(calls[2].options.method, "PATCH");
+    assert.deepEqual(JSON.parse(calls[2].options.body), {
+      title: "FAM: ежедневный доклад штаба агентов",
+      body: "new daily report",
+    });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
+});
+
+test("daily report stops safely at the issue scan limit instead of risking a duplicate", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const fullPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.includes("/issues?state=open&per_page=100&page=")) {
+      return { ok: true, status: 200, json: async () => fullPage };
+    }
+    throw new Error("An incomplete scan must not create or update an issue");
+  };
+  try {
+    await assert.rejects(
+      () => publishIssue("new daily report", "test-token", fakeFetch),
+      /превысил безопасный предел поиска отчёта/
+    );
+    assert.equal(calls.length, 10);
+    assert.ok(calls.every((call) => call.options.method === undefined));
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
