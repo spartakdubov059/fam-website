@@ -146,9 +146,13 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
 test("Boss report runs at 07:00 Moscow time and is persisted even without alerts", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
   const script = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
+  const docs = readFileSync(new URL("../../docs/FAM_AGENT_GOVERNANCE.md", import.meta.url), "utf8");
   assert.match(workflow, /cron:\s*"0 4 \* \* \*"/);
   assert.match(workflow, /04:00 UTC = 07:00 Moscow time/);
+  assert.match(docs, /04:00 UTC \(07:00 МСК\)/);
+  assert.doesNotMatch(docs, /04:45 UTC|07:45 МСК/);
   assert.match(script, /await publishIssue\(report, token\)/);
+  assert.match(docs, /даже в тихий день/);
   assert.doesNotMatch(script, /if \(disputes\.length \|\| warnings\.length \|\| proposals\.length\)\s*\{[\s\S]*?publishIssue/);
 });
 
