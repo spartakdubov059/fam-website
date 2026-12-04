@@ -9,6 +9,8 @@ import {
   makeReport,
   summarizeQwenRuns,
   summarizeAgentQueue,
+  summarizePullRequestGovernance,
+  fetchPullRequestGovernance,
   inspectPostMerge,
   publishIssue,
 } from "../../scripts/fam-agent-governance.mjs";
@@ -187,6 +189,48 @@ test("daily report reuses its issue after paginating past 100 open repository it
     if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
     else process.env.GITHUB_REPOSITORY = previousRepository;
   }
+});
+
+test("Integrator records only successful exact-head checks and owner approval", () => {
+  const sha = "a".repeat(40);
+  const rows = summarizePullRequestGovernance({
+    pulls: [{ number: 31, draft: false, head: { sha } }],
+    checksByPull: { "31": { runs: [{ status: "completed", conclusion: "success" }] } },
+    statusesByPull: { "31": { state: "success", total_count: 1 } },
+    reviewsByPull: { "31": { items: [{ user: { login: "spartakdubov059" }, state: "APPROVED", commit_id: sha }] } },
+    ownerLogin: "spartakdubov059",
+  });
+  assert.deepEqual(rows[0], { number: 31, ci_status: "passed", failed_checks: 0, running_checks: 0, owner_review: "approved" });
+  assert.match(makeReport({ pullGovernance: rows, limited: true }), /Проверено PR в выборке: 1 \(проверены не все открытые PR\)/);
+  assert.match(makeReport({ pullGovernance: rows }), /не дают права на merge или публикацию/);
+});
+
+test("Integrator keeps skipped-only checks and incomplete approval history unknown", () => {
+  const sha = "b".repeat(40);
+  const rows = summarizePullRequestGovernance({
+    pulls: [{ number: 32, draft: false, head: { sha } }],
+    checksByPull: { "32": { runs: [{ status: "completed", conclusion: "skipped" }] } },
+    statusesByPull: { "32": { state: "success", total_count: 1 } },
+    reviewsByPull: { "32": { items: [{ user: { login: "owner" }, state: "APPROVED", commit_id: sha }], incomplete: true } },
+    ownerLogin: "owner",
+  });
+  assert.deepEqual(rows[0], { number: 32, ci_status: "unknown", failed_checks: 0, running_checks: 0, owner_review: "unknown" });
+});
+
+test("Integrator fetches check runs, combined status and reviews from GitHub", async () => {
+  const previous = process.env.GITHUB_REPOSITORY; process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const sha = "c".repeat(40); const calls = [];
+  const fakeFetch = async (url) => {
+    calls.push(url);
+    if (url.endsWith("/commits/" + sha + "/check-runs?per_page=100")) return { ok: true, status: 200, json: async () => ({ total_count: 1, check_runs: [{ status: "completed", conclusion: "success" }] }) };
+    if (url.endsWith("/commits/" + sha + "/status")) return { ok: true, status: 200, json: async () => ({ state: "success", total_count: 1, statuses: [] }) };
+    if (url.endsWith("/pulls/33/reviews?per_page=100")) return { ok: true, status: 200, json: async () => [{ user: { login: "spartakdubov059" }, state: "APPROVED", commit_id: sha }] };
+    throw new Error("unexpected API request");
+  };
+  try {
+    const rows = await fetchPullRequestGovernance([{ number: 33, draft: false, head: { sha } }], "test-token", fakeFetch);
+    assert.equal(rows[0].owner_review, "approved"); assert.equal(calls.length, 3);
+  } finally { if (previous === undefined) delete process.env.GITHUB_REPOSITORY; else process.env.GITHUB_REPOSITORY = previous; }
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
