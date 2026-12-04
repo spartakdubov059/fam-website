@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1521">
+  <meta name="description" content="Кинематографическая зимняя концепция школьного сообщества FAM.">
+  <title>Кинематографическая зима — FAM</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../shared.css">
+  <script defer src="../season-policy.js"></script>
+  <script defer src="../shared.js"></script>
+</head>
+<body class="site-page cinema-page" data-concept="cinematic">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+  <canvas class="snowfall seasonal" aria-hidden="true"></canvas><canvas class="spark-canvas" aria-hidden="true"></canvas>
+  <div class="site-shell cinema-shell">
+    <header class="site-topbar">
+      <a class="site-brand" href="../index.html" aria-label="FAM, зимние концепции"><span class="brand-mark" aria-hidden="true">F</span><span>FAM<small>СВОИ РЯДОМ</small></span></a>
+      <nav class="site-nav" aria-label="Основная навигация"><a href="#lobby">Сияние</a><a href="#events">Маршрут</a><a href="#feed">Вести</a></nav>
+      <div class="top-actions"><button class="icon-action seasonal-toggle" type="button" data-snow-toggle aria-label="Выключить снег" aria-pressed="false" title="Снегопад"><svg class="snowflake-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M12 2l-2 2m2-2 2 2m-2 18 2-2m-2 2-2-2M3.3 7l2.8.4m-2.8-.4.8 2.7m14.6-2.7-2.8.4m2.8-.4-.8 2.7M3.3 17l.8-2.7m-.8 2.7 2.8-.4m14.6.4-.8-2.7m.8 2.7-2.8-.4"/></svg></button><button class="quiet-action" type="button" data-demo-action="В демонстрации вход отключён">Войти</button></div>
+    </header>
+    <p class="concept-stamp">02 · КИНОЗИМА</p>
+    <p class="season-ended" data-season-ended role="status">Сезонное оформление завершено. Обычный вид платформы сохранён.</p>
+    <main class="page-main" id="main">
+      <section class="cinema-hero seasonal" id="lobby" aria-labelledby="page-title">
+        <img class="hero-art" src="../assets/cinematic-aurora.webp" alt="Северное сияние над горным озером, заснеженными вершинами и далёким посёлком">
+        <span class="aurora-glow" aria-hidden="true"></span>
+        <div class="cinema-copy"><p class="eyebrow">FAM · зимний маршрут</p><h1 id="page-title">Там, где<br><span>встречаются</span><br>огни</h1><p>Зимний путь проходит через тихие места и знакомые голоса. Выбери точку на маршруте — все остановки в этой демонстрации вымышлены.</p><div class="button-row"><a class="primary-action" href="#events">Выбрать остановку</a><button class="secondary-action" type="button" data-demo-action="Северное сияние откликнулось на касание">Поймать сияние</button></div><div class="cinema-meta"><span>Северный маршрут</span><span data-countdown></span><span>Без личных данных</span></div></div>
+        <canvas class="snow-bank seasonal" aria-hidden="true"></canvas>
+        <span class="scene-caption">Вымышленный зимний пейзаж · кинематографическая концепция</span>
+      </section>
+      <section class="cinema-lobby seasonal" aria-labelledby="lobby-title"><div><strong id="lobby-title">Зимняя обсерватория</strong><span>Освещение, снег и украшения можно включить или остановить.</span><p class="snow-help">Снег накапливается внизу пейзажа, пока включена анимация.</p></div><div class="ornament-rail" role="group" aria-label="Световые сигналы"><button class="ornament" type="button" data-ornament aria-label="Сигнал северного сияния" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16c3.2-5 5.5-5 8.6 0s5.4 5 11.4-1M2 10c3.2-5 5.5-5 8.6 0s5.4 5 11.4-1"/></svg></button><button class="ornament" type="button" data-ornament aria-label="Световая звезда" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1"/><circle cx="12" cy="12" r="3"/></svg></button><button class="ornament" type="button" data-ornament aria-label="Дальний огонёк" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3m-15.4-6.4 2.1 2.1m10.6 10.6 2.1 2.1m0-14.8-2.1 2.1M7.4 16.6l-2.1 2.1"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg></button></div></section>
+      <section class="story-sections" id="events" aria-labelledby="events-title">
+        <div class="section-heading"><div><p class="eyebrow">События · только демо</p><h2 id="events-title">Остановки зимнего маршрута</h2></div><div class="carousel-controls"><button type="button" data-carousel="events" data-direction="-1" aria-label="Назад по маршруту">←</button><button type="button" data-carousel="events" data-direction="1" aria-label="Вперёд по маршруту">→</button></div></div>
+        <div class="cinema-events" data-carousel-track="events" tabindex="0" aria-label="Зимние остановки">
+          <article class="event-card" style="--event-art:url('../assets/cinematic-aurora.webp');--event-position:85% 34%"><p>Остановка 01 · горизонт</p><h3>Найти знакомое созвездие</h3><button type="button" data-demo-action="Вы выбрали точку на маршруте">Выбрать точку</button></article>
+          <article class="event-card" style="--event-art:url('../assets/cinematic-aurora.webp');--event-position:70% 75%"><p>Остановка 02 · озеро</p><h3>Оставить световой след</h3><button type="button" data-surprise>Открыть сигнал</button></article>
+          <article class="event-card" style="--event-art:url('../assets/cinematic-aurora.webp');--event-position:43% 58%"><p>Остановка 03 · посёлок</p><h3>Увидеться на площади</h3><button type="button" data-demo-action="Встреча — синтетический пример">Посмотреть время</button></article>
+        </div>
+        <p class="surprise-note" data-surprise-note>Скрытый сигнал: «Оглянись — над озером загорается ещё одна звезда».</p>
+      </section>
+      <section class="feed-section" id="feed" aria-labelledby="feed-title"><div class="feed-intro"><p class="eyebrow">Вести маршрута</p><h2 id="feed-title">Тихая заметка</h2><p>Здесь показано место обычной школьной ленты без подключения к аккаунтам или базе.</p></div><article class="feed-card"><span class="post-seal" aria-hidden="true">✧</span><div><strong>Северный наблюдатель</strong><p>Сегодня сияние отразилось на льду. Автор и запись придуманы для макета.</p><button class="mini-action" type="button" data-demo-action="Заметка сохранена только в текущем просмотре">Сохранить заметку</button></div></article></section>
+    </main>
+  </div>
+  <div class="toast" role="status" aria-live="polite" data-toast hidden></div>
+</body>
+</html>
