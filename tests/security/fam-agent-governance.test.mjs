@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   REPORT_MARKER,
+  publishIssue,
   areCoderRunsComplete,
   buildCoderRunsPath,
   findDisputes,
@@ -184,7 +185,7 @@ test("scheduled report main path includes all nine staff roles and only uses int
   assert.ok(createdIssue?.body?.includes(REPORT_MARKER));
   for (const role of [
     "Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)",
-    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)",
     "Надзиратель (MODERATOR)", "Советник по развитию",
   ]) assert.ok(createdIssue.body.includes(role), "missing role in report: " + role);
   assert.match(createdIssue.body, /FAM_CURRENT:[^\n]*не оценено/);
@@ -244,6 +245,67 @@ test("scheduled report updates its existing open issue instead of creating a dup
 test("single daily governance report is scheduled for 07:00 Moscow time", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
   assert.match(workflow, /schedule:\s*\n\s*# 04:00 UTC = 07:00 Europe\/Moscow\.\s*\n\s*- cron: "0 4 \* \* \*"/);
+});
+
+test("daily report reuses its issue after paginating past 100 open repository items", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
+  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
+      return { ok: true, status: 200, json: async () => firstPage };
+    }
+    if (url.endsWith("/issues?state=open&per_page=100&page=2")) {
+      return { ok: true, status: 200, json: async () => [reportIssue] };
+    }
+    if (url.endsWith("/issues/900") && options.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    throw new Error("Unexpected GitHub request in test");
+  };
+  try {
+    const result = await publishIssue("new daily report", "test-token", fakeFetch);
+    assert.equal(result, "Обновлена задача #900");
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].url.endsWith("page=1"), true);
+    assert.equal(calls[1].url.endsWith("page=2"), true);
+    assert.equal(calls[2].options.method, "PATCH");
+    assert.deepEqual(JSON.parse(calls[2].options.body), {
+      title: "FAM: ежедневный доклад штаба агентов",
+      body: "new daily report",
+    });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
+});
+
+test("daily report stops safely at the issue scan limit instead of risking a duplicate", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const fullPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.includes("/issues?state=open&per_page=100&page=")) {
+      return { ok: true, status: 200, json: async () => fullPage };
+    }
+    throw new Error("An incomplete scan must not create or update an issue");
+  };
+  try {
+    await assert.rejects(
+      () => publishIssue("new daily report", "test-token", fakeFetch),
+      /превысил безопасный предел поиска отчёта/
+    );
+    assert.equal(calls.length, 10);
+    assert.ok(calls.every((call) => call.options.method === undefined));
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
@@ -609,17 +671,15 @@ test("daily Boss report lists all nine approved roles and marks missing measurem
     "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
     assert.ok(connected.includes(role), `missing role ${role}`);
   }
-  assert.match(connected, /Босс — очередь: всего 2, завершено 2, ошибка 0, заблокировано 0, отменено 0, активно 0/);
-  assert.doesNotMatch(connected, /Босс — очередь: всего 2, успешно/);
-  assert.match(connected, /Юрист — нет отдельной метрики очереди/);
-  assert.match(connected, /в очереди нет записей; другие источники этой роли не проверяются здесь/);
-  assert.match(connected, /Технический ключ очереди «database» \(не отдельная утверждённая роль\)/);
-  assert.match(connected, /Технический ключ очереди «database»[^\n]*ошибка 1/);
+  assert.match(connected, /\*\*Босс \(ARBITER\)\*\* — нет подтверждённых данных/);
+  assert.doesNotMatch(connected, /Босс[^\n]*очередь: всего 2/);
+  assert.match(connected, /\*\*Юрист \(LEGAL\)\*\* — нет подтверждённых данных/);
+  assert.match(connected, /база данных \(`database`\): всего 1, успешно 0, ошибка 1/);
 
   const unavailable = makeReport({ queueLink: "unavailable" });
-  assert.match(unavailable, /состояние очереди неизвестно: защищённые агрегаты недоступны/);
+  assert.match(unavailable, /\*\*Босс \(ARBITER\)\*\* — нет подтверждённых данных/);
   assert.match(unavailable, /Нулевые показатели не подставляются при недоступном источнике/);
-  assert.doesNotMatch(unavailable, /Босс — в очереди нет записей/);
+  assert.doesNotMatch(unavailable, /Босс[^\n]*очередь: всего/);
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
