@@ -10,6 +10,7 @@ import {
   summarizeQwenRuns,
   summarizeAgentQueue,
   inspectPostMerge,
+  publishIssue,
 } from "../../scripts/fam-agent-governance.mjs";
 
 const NOW = Date.parse("2026-11-13T19:00:00Z");
@@ -149,6 +150,39 @@ test("Boss report runs at 07:00 Moscow time and is persisted even without alerts
   assert.match(workflow, /04:00 UTC = 07:00 Moscow time/);
   assert.match(script, /await publishIssue\(report, token\)/);
   assert.doesNotMatch(script, /if \(disputes\.length \|\| warnings\.length \|\| proposals\.length\)\s*\{[\s\S]*?publishIssue/);
+});
+
+test("daily report reuses its issue after paginating past 100 open repository items", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
+  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
+      return { ok: true, status: 200, json: async () => firstPage };
+    }
+    if (url.endsWith("/issues?state=open&per_page=100&page=2")) {
+      return { ok: true, status: 200, json: async () => [reportIssue] };
+    }
+    if (url.endsWith("/issues/900") && options.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    throw new Error("Unexpected GitHub request in test");
+  };
+  try {
+    const result = await publishIssue("new daily report", "test-token", fakeFetch);
+    assert.equal(result, "Обновлена задача #900");
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].url.endsWith("page=1"), true);
+    assert.equal(calls[1].url.endsWith("page=2"), true);
+    assert.equal(calls[2].options.method, "PATCH");
+    assert.deepEqual(JSON.parse(calls[2].options.body), { body: "new daily report" });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
