@@ -1,4 +1,45 @@
-YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ¥µÁ½ÉĞìÉ•Í½±Ù”ô™É½´€‰¹½‘”éÁ…Ñ ˆì)¥µÁ½ÉĞìÁ…Ñ¡Q½¥±•UI0ô™É½´€‰¹½‘”éÕÉ°ˆì)¥µÁ½ÉĞì‰Õ¥±‘%¹Ñ•É…Ñ¥½¹A±…¸°™½Éµ…Ñ%¹Ñ•É…Ñ¥½¹A±…¸ô™É½´€ˆ¸½™…´µ¥¹Ñ•É…Ñ¥½¸µ½½É‘¥¹…Ñ½È¹µ©Ìˆì)¥µÁ½ÉĞì•¹ÅÕ•Õ•%¹ÍÁ•Ñ½ÉQ…Í¬°™•Ñ¡•¹Ñ5•ÑÉ¥Ì°™•Ñ¡•Ù•±½Áµ•¹Ñ‘Ù¥Í½ÉM¹…ÁÍ¡½ÑÌ°™•Ñ¡1•…±Ù¥‘•¹•MÕµµ…Éä°™•Ñ¡5½‘•É…Ñ¥½¹MÕµµ…Éä°™•Ñ¡EÕ•Õ•!•…±Ñ °¥¹ÍÁ•ÑEÕ•Õ•!•…±Ñ °µ…Á%¹ÍÁ•Ñ½É]…É¹¥¹œ°Ù…±¥‘…Ñ•1•…±Ù¥‘•¹•MÕµµ…ÉåI•ÍÁ½¹Í”ô™É½´€ˆ¸½™…´µ½Ù•É¹…¹”µ‰É¥‘”¹µ©Ìˆì)¥µÁ½ÉĞì‰Õ¥±‘•Ù•±½Áµ•¹Ñ‘Ù¥Í½È°É•¹‘•É•Ù•±½Áµ•¹Ñ‘Ù¥Í½Èô™É½´€ˆ¸½™…´µ‘•Ù•±½Áµ•¹Ğµ…‘Ù¥Í½È¹µ©Ìˆì)¥µÁ½ÉĞìÉÕ¹%¹ÍÁ•Ñ½ÉA¥Á•±¥¹”ô™É½´€ˆ¸½™…´µ…•¹Ğµ½É¡•ÍÑÉ…Ñ¥½¸¹µ©Ìˆì)¥µÁ½ÉĞì…É•%¹ÍÁ•Ñ½ÉM½ÕÉ•Í½µÁ±•Ñ”°‰Õ¥±‘½‘•ÉMÑ…™™M¥¹…±Ì°‰Õ¥±‘%¹ÍÁ•Ñ½ÉMÑ…™™M¥¹…°°É•¹‘•ÉMÑ…™™M¹…ÁÍ¡½Ğô™É½´€ˆ¸½™…´µ…•¹ĞµÍÑ…™˜µÍ¹…ÁÍ¡½Ğ¹µ©Ìˆì)¥µÁ½ÉĞì(€½±±•Ñ½‘•É1¥™•å±”°(€™½Éµ…Ñ½‘•É1¥™•å±”°(€±¥™•å±•MÑ…•Í½ÉI½Ü°(€Á•ÉÍ¥ÍÑ1¥™•å±•I½İÌ°)ô™É½´€ˆ¸½™…´µ…•¹Ğµ±¥™•å±”¹µ©Ìˆì)¥µÁ½ÉĞì‰É¥‘•I•ÅÕ•ÍĞô™É½´€ˆ¸½™…´µ…•¹Ğµ‰É¥‘”¹µ©Ìˆì()•áÁ½ÉĞ½¹ÍĞIA=IQ}5I-H€ô€ˆğ„´´™…´µ½Ù•É¹…¹”µ½¹ÑÉ½°µÑ½İ•ÈµØÄ€´´øˆì)½¹ÍĞ5QI%}I=UA}1	1L€ô=‰©•Ğ¹™É••é”¡ì(€½É¡•ÍÑÉ…Ñ½Èè€‹BëBûBûFBÓBãB÷BÃFBãF<ˆ°(€Ñ•¡¹¥…°è€‹FB×FB÷BãFB×FBëBãBÔƒBßBÃBÓBÃFBàˆ°(€‘…Ñ…‰…Í”è€‹BÇBÃBßBÀƒBÓBÃB÷B÷F/Fˆ°(€µ½‘•É…Ñ¥½¸è€‹BóBûBÓB×FBÃFBãF<ˆ°(€Í…™•Ñäè€‹BÇB×BßBûBÿBÃFB÷BûFFF0ˆ°(€ÅÕ…±¥Ñäè€‹BëBÃFB×FFBËBøˆ°(€É½İÑ è€‹FBÃBßBËBãFBãBÔˆ°)ô¤ì)½¹ÍĞd€ô€àÙ|ĞÀÁ|ÀÀÀì)½¹ÍĞ5a}AIL€ô€ÈÔì)½¹ÍĞ%MMU}A}M%i€ô€ÄÀÀì)½¹ÍĞ5a}%MMU}AL€ô€ÄÀì)½¹ÍĞ=I}]=I-1=\€ô€‰™…´µ½‘•àµ‘•Ù•±½Á•È¹åµ°ˆì)½¹ÍĞ=I}IU9M}A}M%i€ô€ÄÀÀì)½¹ÍĞ=I}IU9M}5a}AL€ô€Ôì)½¹ÍĞ=I}IU9M}Q%1}1%5%P€ô€ÈÀì)½¹ÍĞ=I}IU9M}1==-	-}5L€ô€Ü€¨dì)½¹ÍĞ=I})=€ô€‹BoBûBëBÃBïF3B÷BÃF<ƒBóBûBÓB×BïF0ƒBÏBûFBûBËBãFƒBãFBÿFBÃBËBïB×B÷BãBÔˆì()•áÁ½ÉĞ™Õ¹Ñ¥½¸‘•ÍÉ¥‰•%¹ÍÁ•Ñ½ÉA¥Á•±¥¹•I•ÍÕ±Ğ¡Á¥Á•±¥¹”€ôíô¤ì(€¥˜€¡Á¥Á•±¥¹”¹ÍÑ…ÑÕÌ€ôôô€‰…‘µ¥ÍÍ¥½¹}‘•™•ÉÉ•ˆ¤ì(€€€É•ÑÕÉ¸ìÑ•áĞè€ˆìƒB÷BûBËBûBÔƒBÿBûFFFB×B÷BãBÔƒBûFBïBûBÛB×B÷Bøè€ˆ€¬€¡Á¥Á•±¥¹”¹É•…Í½¸ñğ€‰Õ¹­¹½İ¸ˆ¤€¬€ˆìƒFFF'B×FFBËFF;F'BÃF<ƒBûFB×FB×BÓF0ƒFBûFFBÃB÷F?B×FFF<ˆ°İ…É¹¥¹Ìèmtôì(€ô(€¥˜€¡Á¥Á•±¥¹”¹ÍÑ…ÑÕÌ€ôôô€‰¥¹ÍÁ•Ñ½É}‘•¹¥•ˆ¤ì(€€€É•ÑÕÉ¸ìÑ•áĞè€ˆìƒBÿBûFFBÃB÷BûBËBëBÀƒBûFFBÃB÷BûBËBïB×B÷BÀƒBÿFBûBËB×FBëBûBäƒBÿBûBïB÷BûBóBûFBãBä%9MAQ=Hè€ˆ€¬€¡Á¥Á•±¥¹”¹É•…Í½¸ñğ€‰Õ¹­¹½İ¸ˆ¤°İ…É»[h‘éì¶»§q«^ungs: [] };
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
+import { enqueueInspectorTask, fetchAgentMetrics, fetchDevelopmentAdvisorSnapshots, fetchLegalEvidenceSummary, fetchModerationSummary, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning, validateLegalEvidenceSummaryResponse } from "./fam-governance-bridge.mjs";
+import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
+import { runInspectorPipeline } from "./fam-agent-orchestration.mjs";
+import { areInspectorSourcesComplete, buildCoderStaffSignals, buildInspectorStaffSignal, renderStaffSnapshot } from "./fam-agent-staff-snapshot.mjs";
+import {
+  collectCoderLifecycle,
+  formatCoderLifecycle,
+  lifecycleStagesForRow,
+  persistLifecycleRows,
+} from "./fam-agent-lifecycle.mjs";
+import { bridgeRequest } from "./fam-agent-bridge.mjs";
+
+export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
+const METRIC_GROUP_LABELS = Object.freeze({
+  orchestrator: "ĞºĞ¾Ğ¾Ñ€Ğ´Ğ¸Ğ½Ğ°Ñ†Ğ¸Ñ",
+  technical: "Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ·Ğ°Ğ´Ğ°Ñ‡Ğ¸",
+  database: "Ğ±Ğ°Ğ·Ğ° Ğ´Ğ°Ğ½Ğ½Ñ‹Ñ…",
+  moderation: "Ğ¼Ğ¾Ğ´ĞµÑ€Ğ°Ñ†Ğ¸Ñ",
+  safety: "Ğ±ĞµĞ·Ğ¾Ğ¿Ğ°ÑĞ½Ğ¾ÑÑ‚ÑŒ",
+  quality: "ĞºĞ°Ñ‡ĞµÑÑ‚Ğ²Ğ¾",
+  growth: "Ñ€Ğ°Ğ·Ğ²Ğ¸Ñ‚Ğ¸Ğµ",
+});
+const DAY = 86_400_000;
+const MAX_PRS = 25;
+const ISSUE_PAGE_SIZE = 100;
+const MAX_ISSUE_PAGES = 10;
+const CORE_WORKFLOW = "fam-codex-developer.yml";
+const CODER_RUNS_PAGE_SIZE = 100;
+const CODER_RUNS_MAX_PAGES = 5;
+const CODER_RUNS_DETAIL_LIMIT = 20;
+const CODER_RUNS_LOOKBACK_MS = 7 * DAY;
+const CODER_JOB = "Ğ›Ğ¾ĞºĞ°Ğ»ÑŒĞ½Ğ°Ñ Ğ¼Ğ¾Ğ´ĞµĞ»ÑŒ Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ¸Ñ‚ Ğ¸ÑĞ¿Ñ€Ğ°Ğ²Ğ»ĞµĞ½Ğ¸Ğµ";
+
+export function describeInspectorPipelineResult(pipeline = {}) {
+  if (pipeline.status === "admission_deferred") {
+    return { text: "; Ğ½Ğ¾Ğ²Ğ¾Ğµ Ğ¿Ğ¾Ñ€ÑƒÑ‡ĞµĞ½Ğ¸Ğµ Ğ¾Ñ‚Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¾: " + (pipeline.reason || "unknown") + "; ÑÑƒÑ‰ĞµÑÑ‚Ğ²ÑƒÑÑ‰Ğ°Ñ Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ ÑĞ¾Ñ…Ñ€Ğ°Ğ½ÑĞµÑ‚ÑÑ", warnings: [] };
+  }
+  if (pipeline.status === "inspector_denied") {
+    return { text: "; Ğ¿Ğ¾ÑÑ‚Ğ°Ğ½Ğ¾Ğ²ĞºĞ° Ğ¾ÑÑ‚Ğ°Ğ½Ğ¾Ğ²Ğ»ĞµĞ½Ğ° Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ¾Ğ¹ Ğ¿Ğ¾Ğ»Ğ½Ğ¾Ğ¼Ğ¾Ñ‡Ğ¸Ğ¹ INSPECTOR: " + (pipeline.reason || "unknown"), warnings: [] };
   }
   if (pipeline.status === "queue_response_unverified") {
     return {
@@ -38,7 +79,35 @@ export function summarizeQwenRuns(runs = [], pulls = [], repository = process.en
       const number = Number(pr?.number);
       if (!match || !Number.isSafeInteger(number) || number < 1 ||
           !Number.isSafeInteger(Number(match[1])) ||
-          !Number.isSafeInteYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ•È¡9Õµ‰•È¡µ…Ñ¡lÅt¤¤ñğ(€€€€€€€€€ÁÈ¹¡Ñµ±}ÕÉ°€„ôô€‰¡ÑÑÁÌè¼½¥Ñ¡Õˆ¹½´¼ˆ€¬É•Á½Í¥Ñ½Éä€¬€ˆ½ÁÕ±°¼ˆ€¬¹Õµ‰•Èñğ(€€€€€€€€€ÑåÁ•½˜ÁÈ¹¡•…¹Í¡„€„ôô€‰ÍÑÉ¥¹œˆñğ€„½ylÀ´å„µ™uìĞÁô¼¹Ñ•ÍĞ¡ÁÈ¹¡•…¹Í¡„¤¤½¹Ñ¥¹Õ”ì(€€€€€Åİ•¹AÕ±±Ì¹Í•Ğ¡9Õµ‰•È¡µ…Ñ¡lÅt¤°=‰©•Ğ¹™É••é”¡ì¹Õµ‰•È°ÕÉ°èÁÈ¹¡Ñµ±}ÕÉ°°½µµ¥Ñ}Í¡„èÁÈ¹¡•…¹Í¡„ô¤¤ì(€€€ô(€ô(€½¹ÍĞÉ½İÌ€ômtì(€™½È€¡½¹ÍĞÉÕ¸½˜ÉÕ¹Ì¤ì(€€€½¹ÍĞ©½ˆ€ô€¡ÉÕ¸¹©½‰Ìñğmt¤¹™¥¹ ¡¥Ñ•´¤€ôø¥Ñ•´¹¹…µ”€ôôô=I})=¤ì(€€€¥˜€ …©½ˆ¤½¹Ñ¥¹Õ”ì(€€€½¹ÍĞ‘ÕÉ…Ñ¥½¸€ô5…Ñ ¹µ…à À°‘…Ñ•5Ì¡©½ˆ¹½µÁ±•Ñ•‘}…ĞñğÉÕ¸¹ÕÁ‘…Ñ•‘}…Ğ¤€´‘…Ñ•5Ì¡©½ˆ¹ÍÑ…ÉÑ•‘}…ĞñğÉÕ¸¹É•…Ñ•‘}…Ğ¤¤ì(€€€½¹ÍĞµ½‘•±=ÕÑ½µ”€ô€¡©½ˆ¹ÍÑ•ÁÌñğmt¤¹™¥¹ ¡ÍÑ•À¤€ôøÍÑ•À¹¹…µ”€ôôô€‹B_BÃBÿFFFBãFF0ƒBïBûBëBÃBïF3B÷FF8ƒBóBûBÓB×BïF0ƒBàƒBÿBûBÓBÏBûFBûBËBãFF0Á…Ñ ˆ¤ü¹½¹±ÕÍ¥½¸ì(€€€½¹ÍĞÁÉ•™±¥¡Ğ€ô€¡©½ˆ¹ÍÑ•ÁÌñğmt¤¹™¥¹ ¡ÍÑ•À¤€ôøÍÑ•À¹¹…µ”€ôôô€‹BFBûBËB×FBãFF0ƒB÷BÃFFFBûBçBëBàƒBßBÃFFBÃFƒBÓBøƒFBÇBûFBëBàƒBóBûBÓB×BïBàˆ¤ì(€€€½¹ÍĞµ½‘•±½İ¹±½…€ô€¡©½ˆ¹ÍÑ•ÁÌñğmt¤¹™¥¹ ¡ÍÑ•À¤€ôøÍÑ•À¹¹…µ”€ôôô€‹B‡BëBÃFBÃFF0ƒBÇB×FBÿBïBÃFB÷FF8ƒBóBûBÓB×BïF0ƒFƒBïBãFB×B÷BßBãB×BäÁ…¡”€È¸Àˆ¤ì(€€€½¹ÍĞ¹½Q…Í¬€ô©½ˆ¹ÍÑ…ÑÕÌ€ôôô€‰½µÁ±•Ñ•ˆ€˜˜©½ˆ¹½¹±ÕÍ¥½¸€ôôô€‰ÍÕ•ÍÌˆ€˜˜(€€€€€ÁÉ•™±¥¡Ğü¹½¹±ÕÍ¥½¸€ôôô€‰ÍÕ•ÍÌˆ€˜˜µ½‘•±½İ¹±½…ü¹½¹±ÕÍ¥½¸€ôôô€‰Í­¥ÁÁ•ˆ€˜˜µ½‘•±=ÕÑ½µ”€„ôô€‰ÍÕ•ÍÌˆì(€€€½¹ÍĞÙ•É¥™å)½ˆ€ô€¡ÉÕ¸¹©½‰Ìñğmt¤¹™¥¹ ¡¥Ñ•´¤€ôø¥Ñ•´¹¹…µ”€ôôô€‹BwB×BßBÃBËBãFBãBóBÃF<ƒBÿFBûBËB×FBëBÀƒBÇB×BÜƒBóBûBÓB×BïBàƒBàƒFB×BëFB×FBûBÈˆ¤ì(€€€É½İÌ¹ÁÕÍ ¡ì(€€€€€ÍÑ…ÑÕÌè©½ˆ¹½¹±ÕÍ¥½¸ñğ©½ˆ¹ÍÑ…ÑÕÌñğÉÕ¸¹½¹±ÕÍ¥½¸ñğÉÕ¸¹ÍÑ…ÑÕÌñğ€‰Õ¹­¹½İ¸ˆ°(€€€€€‘ÕÉ…Ñ¥½¹}µÌè‘ÕÉ…Ñ¥½¸°(€€€€€¹½}Ñ…Í¬è¹½Q…Í¬°(€€€€€µ½‘•±}½ÕÑ½µ”èµ½‘•±=ÕÑ½µ”ñğ€‰¹½Ñ}ÉÕ¸ˆ°(€€€€€•¹•É…Ñ•èµ½‘•±=ÕÑ½µ”€ôôô€‰ÍÕ•ÍÌˆ€˜˜	½½±•…¸¡Ù•É¥™å)½ˆ¤€˜˜Ù•É¥™å)½ˆ¹½¹±ÕÍ¥½¸€„ôô€‰Í­¥ÁÁ•ˆ°(€€€€€¹½}Á…Ñ è©½ˆ¹ÍÑ…ÑÕÌ€ôôô€‰½µÁ±•Ñ•ˆ€˜˜©½ˆ¹½¹±ÕÍ¥½¸€ôôô€‰ÍÕ•ÍÌˆ€˜˜µ½‘•±=ÕÑ½µ”€ôôô€‰ÍÕ•ÍÌˆ€˜˜(€€€€€€€Ù•É¥™å)½ˆü¹ÍÑ…ÑÕÌ€ôôô€‰½µÁ±•Ñ•ˆ€˜˜Ù•É¥™å)½ˆ¹½¹±ÕÍ¥½¸€ôôô€‰Í­¥ÁÁ•ˆ°(€€€€€É•ÍÕ±Ñ}Õ¹½¹™¥Éµ•èµ½‘•±=ÕÑ½µ”€ôôô€‰ÍÕ•ÍÌˆ€˜˜(€€€€€€€€„¡©½ˆ¹ÍÑ…ÑÕÌ€ôôô€‰½µÁ±•Ñ•ˆ€˜˜©½ˆ¹½¹±ÕÍ¥½¸€ôôô€‰ÍÕ•ÍÌˆ€˜˜Ù•É¥™å)½ˆü¹ÍÑ…ÑÕÌ€ôôô€‰½µÁ±•Ñ•ˆ€˜˜Ù•É¥™å)½ˆ¹½¹±ÕÍ¥½¸€ôôô€‰Í­¥ÁÁ•ˆ¤€˜˜(€€€€€€€€„¡Ù•É¥™å)½ˆü¹ÍÑ…ÑÕÌ€ôôô€‰½µÁ±•Ñ•ˆ€˜˜l‰ÍÕ•ÍÌˆ°€‰™…¥±ÕÉ”‰t¹¥¹±Õ‘•Ì¡Ù•É¥™å)½ˆ¹½¹±ÕÍ¥½¸¤¤°(€€€€€Å…}Á…ÍÍ•èµ½‘•±=×[h‘éì¶»§q«^tcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success",
+          !Number.isSafeInteger(Number(match[1])) ||
+          pr.html_url !== "https://github.com/" + repository + "/pull/" + number ||
+          typeof pr.head.sha !== "string" || !/^[0-9a-f]{40}$/.test(pr.head.sha)) continue;
+      qwenPulls.set(Number(match[1]), Object.freeze({ number, url: pr.html_url, commit_sha: pr.head.sha }));
+    }
+  }
+  const rows = [];
+  for (const run of runs) {
+    const job = (run.jobs || []).find((item) => item.name === CODER_JOB);
+    if (!job) continue;
+    const duration = Math.max(0, dateMs(job.completed_at || run.updated_at) - dateMs(job.started_at || run.created_at));
+    const modelOutcome = (job.steps || []).find((step) => step.name === "Ğ—Ğ°Ğ¿ÑƒÑÑ‚Ğ¸Ñ‚ÑŒ Ğ»Ğ¾ĞºĞ°Ğ»ÑŒĞ½ÑƒÑ Ğ¼Ğ¾Ğ´ĞµĞ»ÑŒ Ğ¸ Ğ¿Ğ¾Ğ´Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ¸Ñ‚ÑŒ patch")?.conclusion;
+    const preflight = (job.steps || []).find((step) => step.name === "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ Ğ½Ğ°ÑÑ‚Ñ€Ğ¾Ğ¹ĞºĞ¸ Ğ·Ğ°Ñ‚Ñ€Ğ°Ñ‚ Ğ´Ğ¾ ÑĞ±Ğ¾Ñ€ĞºĞ¸ Ğ¼Ğ¾Ğ´ĞµĞ»Ğ¸");
+    const modelDownload = (job.steps || []).find((step) => step.name === "Ğ¡ĞºĞ°Ñ‡Ğ°Ñ‚ÑŒ Ğ±ĞµÑĞ¿Ğ»Ğ°Ñ‚Ğ½ÑƒÑ Ğ¼Ğ¾Ğ´ĞµĞ»ÑŒ Ñ Ğ»Ğ¸Ñ†ĞµĞ½Ğ·Ğ¸ĞµĞ¹ Apache 2.0");
+    const noTask = job.status === "completed" && job.conclusion === "success" &&
+      preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped" && modelOutcome !== "success";
+    const verifyJob = (run.jobs || []).find((item) => item.name === "ĞĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ°Ñ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ğ±ĞµĞ· Ğ¼Ğ¾Ğ´ĞµĞ»Ğ¸ Ğ¸ ÑĞµĞºÑ€ĞµÑ‚Ğ¾Ğ²");
+    rows.push({
+      status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
+      duration_ms: duration,
+      no_task: noTask,
+      model_outcome: modelOutcome || "not_run",
+      generated: modelOutcome === "success" && Boolean(verifyJob) && verifyJob.conclusion !== "skipped",
+      no_patch: job.status === "completed" && job.conclusion === "success" && modelOutcome === "success" &&
+        verifyJob?.status === "completed" && verifyJob.conclusion === "skipped",
+      result_unconfirmed: modelOutcome === "success" &&
+        !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
+        !(verifyJob?.status === "completed" && ["success", "failure"].includes(verifyJob.conclusion)),
+      qa_passed: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "success",
       qa_failed: modelOutcome === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "failure",
       qa_unconfirmed: modelOutcome === "success" &&
         !(job.status === "completed" && job.conclusion === "success" && verifyJob?.status === "completed" && verifyJob.conclusion === "skipped") &&
@@ -74,7 +143,40 @@ export function summarizeQwenRuns(runs = [], pulls = [], repository = process.en
 
 export function buildCoderRunsPath(now = Date.now(), page = 1) {
   if (!Number.isFinite(now) || !Number.isSafeInteger(page) || page < 1 || page > CODER_RUNS_MAX_PAGES) {
-    throw new Error("InvYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ…±¥‰½Õ¹‘•½‘•ÈÑ•±•µ•ÑÉäÅÕ•Éä¸ˆ¤ì(€ô(€½¹ÍĞÉ•…Ñ•‘™Ñ•È€ô¹•Ü…Ñ”¡¹½Ü€´=I}IU9M}1==-	-}5L¤¹Ñ½%M=MÑÉ¥¹œ ¤ì(€½¹ÍĞÅÕ•Éä€ô¹•ÜUI1M•…É¡A…É…µÌ¡ì(€€€‰É…¹ è€‰µ…¥¸ˆ°(€€€É•…Ñ•è€ˆøôˆ€¬É•…Ñ•‘™Ñ•È°(€€€Á•É}Á…”èMÑÉ¥¹œ¡=I}IU9M}A}M%i¤°(€€€Á…”èMÑÉ¥¹œ¡Á…”¤°(€ô¤ì(€É•ÑÕÉ¸€ˆ½…Ñ¥½¹Ì½İ½É­™±½İÌ¼ˆ€¬=I}]=I-1=\€¬€ˆ½ÉÕ¹Ìüˆ€¬ÅÕ•Éä¹Ñ½MÑÉ¥¹œ ¤ì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸…É•½‘•ÉIÕ¹Í½µÁ±•Ñ”¡ì(€Ñ½Ñ…±½Õ¹Ğ°±¥ÍÑ•‘IÕ¹Ì€ômt°‘•Ñ…¥±•‘IÕ¹Ì€ômt°Á…•Í½µÁ±•Ñ”€ô™…±Í”°)ô€ôíô¤ì(€¥˜€ …9Õµ‰•È¹¥ÍM…™•%¹Ñ••È¡Ñ½Ñ…±½Õ¹Ğ¤ñğÑ½Ñ…±½Õ¹Ğ€ğ€Àñğ(€€€€€€…ÉÉ…ä¹¥ÍÉÉ…ä¡±¥ÍÑ•‘IÕ¹Ì¤ñğÑ½Ñ…±½Õ¹Ğ€„ôô±¥ÍÑ•‘IÕ¹Ì¹±•¹Ñ ñğ(€€€€€€…ÉÉ…ä¹¥ÍÉÉ…ä¡‘•Ñ…¥±•‘IÕ¹Ì¤ñğ‘•Ñ…¥±•‘IÕ¹Ì¹±•¹Ñ €„ôô5…Ñ ¹µ¥¸¡±¥ÍÑ•‘IÕ¹Ì¹±•¹Ñ °=I}IU9M}Q%1}1%5%P¤ñğ(€€€€€Á…•Í½µÁ±•Ñ”€„ôôÑÉÕ”¤É•ÑÕÉ¸™…±Í”ì(€½¹ÍĞ¥‘Ì€ô±¥ÍÑ•‘IÕ¹Ì¹µ…À ¡ÉÕ¸¤€ôøÉÕ¸ü¹¥¤ì(€É•ÑÕÉ¸¥‘Ì¹•Ù•Éä ¡¥¤€ôø9Õµ‰•È¹¥ÍM…™•%¹Ñ••È¡¥¤€˜˜¥€ø€À¤€˜˜(€€€¹•ÜM•Ğ¡¥‘Ì¤¹Í¥é”€ôôô¥‘Ì¹±•¹Ñ €˜˜(€€€‘•Ñ…¥±•‘IÕ¹Ì¹•Ù•Éä ¡ÉÕ¸¤€ôøÉÕ¸ü¹©½‰Í}½µÁ±•Ñ”€ôôôÑÉÕ”¤ì)ô()½¹ÍĞAAI=Y}MQ}I=MQH€ô=‰©•Ğ¹™É••é”¡l(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹BGBûFFˆ°­•äè€‰½É¡•ÍÑÉ…Ñ½Èˆ°…Ñ¥Ù¥Ñäè€‹BÃBÏFB×BÏBÃFƒBûFB×FB×BÓBàˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹BFBûBËB×FF?F;F'BãBä€¡%9MAQ=H¤ˆ°­•äè€‰Í…™•Ñäˆ°…Ñ¥Ù¥Ñäè€‹FBãBÏB÷BÃBïF,ƒBûBÿBãFBÃB÷F,ƒBÈƒFBÃBßBÓB×BïBÔ%9MAQ=HìƒBÃBÏFB×BÏBÃFƒBûFB×FB×BÓBàˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹B»FBãFFˆ°­•äè¹Õ±°°…Ñ¥Ù¥Ñäè€‹BûFBÓB×BïF3B÷F/BäƒBãFFBûFB÷BãBèƒFB×BßFBïF3FBÃFBûBÈƒB÷BÔƒBÿBûBÓBëBïF;FFGBôˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹BƒBÃBßFBÃBÇBûFFBãBè€¡Eİ•¸¤ˆ°­•äè€‰Ñ•¡¹¥…°ˆ°…Ñ¥Ù¥Ñäè€‹BûFB×FB×BÓF0ƒBàƒBóB×FFBãBëBàƒBßBÃBÿFFBëBûBÈEİ•¸ˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹BcFBÿF/FBÃFB×BïF0€¡E¤ˆ°­•äè€‰ÅÕ…±¥Ñäˆ°…Ñ¥Ù¥Ñäè€‹BûFB×FB×BÓF0ìE·FB×BßFBïF3FBÃFF,ƒBûFFBÃBÛB×B÷F,ƒBÈƒBóB×FFBãBëBÃFEİ•¸ˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹B‡BËF?BßB÷BûBä€¡%9QIQ=H¤ˆ°­•äè¹Õ±°°…Ñ¥Ù¥Ñäè€‹FBËB×FBëBÀAHƒBûBÿBãFBÃB÷BÀƒBÈƒFBÃBßBÓB×BïBÔ%9QIQ=HìƒBûFBÓB×BïF3B÷BÃF<ƒBûFB×FB×BÓF0ƒB÷BÔƒBÿBûBÓBëBïF;FB×B÷BÀˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹B‡BûBËB×FB÷BãBè€¡IIU%QH¤ˆ°­•äè¹Õ±°°…Ñ¥Ù¥Ñäè€‹BÿFB×BÓBïBûBÛB×B÷BãF<ƒBûBÿBãFBÃB÷F,ƒB÷BãBÛBÔìƒBûFBÓB×BïF3B÷BÃF<ƒBûFB×FB×BÓF0ƒB÷BÔƒBÿBûBÓBëBïF;FB×B÷BÀˆô¤°(€=‰©•Ğ¹™É••é”¡ì¹…µ”è€‹BwBÃBÓBßBãFBÃFB×BïF0€¡5=IQ=H¤ˆ³[h‘éì¶»§q«^tkey: "moderation", activity: "Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ°Ñ Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ; Ñ€Ğ°Ğ±Ğ¾Ñ‡Ğ¸Ğµ Ğ¿Ğ¾ĞºĞ°Ğ·Ğ°Ñ‚ĞµĞ»Ğ¸ Ğ¼Ğ¾Ğ´ĞµÑ€Ğ°Ñ†Ğ¸Ğ¸ Ğ·Ğ´ĞµÑÑŒ Ğ½Ğµ Ñ‡Ğ¸Ñ‚Ğ°ÑÑ‚ÑÑ" }),
+    throw new Error("Invalid bounded coder telemetry query.");
+  }
+  const createdAfter = new Date(now - CODER_RUNS_LOOKBACK_MS).toISOString();
+  const query = new URLSearchParams({
+    branch: "main",
+    created: ">=" + createdAfter,
+    per_page: String(CODER_RUNS_PAGE_SIZE),
+    page: String(page),
+  });
+  return "/actions/workflows/" + CORE_WORKFLOW + "/runs?" + query.toString();
+}
+
+export function areCoderRunsComplete({
+  totalCount, listedRuns = [], detailedRuns = [], pagesComplete = false,
+} = {}) {
+  if (!Number.isSafeInteger(totalCount) || totalCount < 0 ||
+      !Array.isArray(listedRuns) || totalCount !== listedRuns.length ||
+      !Array.isArray(detailedRuns) || detailedRuns.length !== Math.min(listedRuns.length, CODER_RUNS_DETAIL_LIMIT) ||
+      pagesComplete !== true) return false;
+  const ids = listedRuns.map((run) => run?.id);
+  return ids.every((id) => Number.isSafeInteger(id) && id > 0) &&
+    new Set(ids).size === ids.length &&
+    detailedRuns.every((run) => run?.jobs_complete === true);
+}
+
+const APPROVED_STAFF_ROSTER = Object.freeze([
+  Object.freeze({ name: "Ğ‘Ğ¾ÑÑ", key: "orchestrator", activity: "Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸" }),
+  Object.freeze({ name: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€ÑÑÑ‰Ğ¸Ğ¹ (INSPECTOR)", key: "safety", activity: "ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ñ‹ Ğ¾Ğ¿Ğ¸ÑĞ°Ğ½Ñ‹ Ğ² Ñ€Ğ°Ğ·Ğ´ĞµĞ»Ğµ INSPECTOR; Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸" }),
+  Object.freeze({ name: "Ğ®Ñ€Ğ¸ÑÑ‚", key: null, activity: "Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ñ‹Ğ¹ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚Ğ¾Ğ² Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡Ñ‘Ğ½" }),
+  Object.freeze({ name: "Ğ Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸Ğº (Qwen)", key: "technical", activity: "Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ Ğ¸ Ğ¼ĞµÑ‚Ñ€Ğ¸ĞºĞ¸ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¾Ğ² Qwen" }),
+  Object.freeze({ name: "Ğ˜ÑĞ¿Ñ‹Ñ‚Ğ°Ñ‚ĞµĞ»ÑŒ (QA)", key: "quality", activity: "Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ; QA-Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚Ñ‹ Ğ¾Ñ‚Ñ€Ğ°Ğ¶ĞµĞ½Ñ‹ Ğ² Ğ¼ĞµÑ‚Ñ€Ğ¸ĞºĞ°Ñ… Qwen" }),
+  Object.freeze({ name: "Ğ¡Ğ²ÑĞ·Ğ½Ğ¾Ğ¹ (INTEGRATOR)", key: null, activity: "ÑĞ²ĞµÑ€ĞºĞ° PR Ğ¾Ğ¿Ğ¸ÑĞ°Ğ½Ğ° Ğ² Ñ€Ğ°Ğ·Ğ´ĞµĞ»Ğµ INTEGRATOR; Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ°Ñ Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡ĞµĞ½Ğ°" }),
+  Object.freeze({ name: "Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸Ğº (RECRUITER)", key: null, activity: "Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ñ Ğ¾Ğ¿Ğ¸ÑĞ°Ğ½Ñ‹ Ğ½Ğ¸Ğ¶Ğµ; Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ°Ñ Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡ĞµĞ½Ğ°" }),
+  Object.freeze({ name: "ĞĞ°Ğ´Ğ·Ğ¸Ñ€Ğ°Ñ‚ĞµĞ»ÑŒ (MODERATOR)", key: "moderation", activity: "Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ°Ñ Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ; Ñ€Ğ°Ğ±Ğ¾Ñ‡Ğ¸Ğµ Ğ¿Ğ¾ĞºĞ°Ğ·Ğ°Ñ‚ĞµĞ»Ğ¸ Ğ¼Ğ¾Ğ´ĞµÑ€Ğ°Ñ†Ğ¸Ğ¸ Ğ·Ğ´ĞµÑÑŒ Ğ½Ğµ Ñ‡Ğ¸Ñ‚Ğ°ÑÑ‚ÑÑ" }),
   Object.freeze({ name: "Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸Ğº Ğ¿Ğ¾ Ñ€Ğ°Ğ·Ğ²Ğ¸Ñ‚Ğ¸Ñ", key: "growth", activity: "Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚ Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¾Ğ¹ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸; Ğ¿Ñ€Ğ¾Ğ´ÑƒĞºÑ‚Ğ¾Ğ²Ñ‹Ğµ Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ñ Ğ·Ğ´ĞµÑÑŒ Ğ½Ğµ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ÑÑÑ‚ÑÑ" }),
 ]);
 
@@ -103,7 +205,47 @@ export function inspectPostMerge({ runs = [], deployments = [], now = Date.now()
   const failed = runs.filter((run) => run.conclusion === "failure" && run.event === "push" && now - dateMs(run.created_at) <= 7 * DAY);
   if (failed.length) warnings.push({ code: "postmerge_workflow_failure", severity: "high", count: failed.length, message: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€ĞºĞ¸ Ğ¿Ğ¾ÑĞ»Ğµ Ğ¾Ğ±ÑŠĞµĞ´Ğ¸Ğ½ĞµĞ½Ğ¸Ñ PR Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞ¸Ğ»Ğ¸ÑÑŒ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¾Ğ¹" });
   const badDeployments = deployments.filter((item) => ["error", "failure", "inactive", "in_progress"].includes(item.state));
-  if (badDeployments.length) warnings.push({ code: "postmerge_deployment", severity: "high", count: badDeployments.length, YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õµ•ÍÍ…”è€‹BƒBÃBßBËFGFFF/BËBÃB÷BãBÔƒBÿBûFBïBÔƒBûBÇF+B×BÓBãB÷B×B÷BãF<AHƒFFB×BÇFB×FƒBËB÷BãBóBÃB÷BãF<ˆô¤ì(€É•ÑÕÉ¸İ…É¹¥¹Ìì)ô()™Õ¹Ñ¥½¸‘…Ñ•5Ì¡Ù…±Õ”¤ì(€½¹ÍĞÉ•ÍÕ±Ğ€ô…Ñ”¹Á…ÉÍ”¡Ù…±Õ”ñğ€ˆˆ¤ì(€É•ÑÕÉ¸9Õµ‰•È¹¥Í¥¹¥Ñ”¡É•ÍÕ±Ğ¤€üÉ•ÍÕ±Ğ€è€Àì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸™½Éµ…Ñ5½Í½İQ¥µ•ÍÑ…µÀ¡Ù…±Õ”€ô…Ñ”¹¹½Ü ¤¤ì(€½¹ÍĞÁ…ÉÑÌ€ô=‰©•Ğ¹™É½µ¹ÑÉ¥•Ì¡¹•Ü%¹Ñ°¹…Ñ•Q¥µ•½Éµ…Ğ ‰ÉÔµITˆ°ì(€€€Ñ¥µ•i½¹”è€‰ÕÉ½Á”½5½Í½Üˆ°(€€€å•…Èè€‰¹Õµ•É¥Œˆ°µ½¹Ñ è€ˆÈµ‘¥¥Ğˆ°‘…äè€ˆÈµ‘¥¥Ğˆ°(€€€¡½ÕÈè€ˆÈµ‘¥¥Ğˆ°µ¥¹ÕÑ”è€ˆÈµ‘¥¥Ğˆ°¡½ÕÉå±”è€‰ ÈÌˆ°(€ô¤¹™½Éµ…ÑQ½A…ÉÑÌ¡¹•Ü…Ñ”¡Ù…±Õ”¤¤¹µ…À ¡Á…ÉĞ¤€ôømÁ…ÉĞ¹ÑåÁ”°Á…ÉĞ¹Ù…±Õ•t¤¤ì(€É•ÑÕÉ¸Á…ÉÑÌ¹‘…ä€¬€ˆ¸ˆ€¬Á…ÉÑÌ¹µ½¹Ñ €¬€ˆ¸ˆ€¬Á…ÉÑÌ¹å•…È€¬€ˆ€ˆ€¬Á…ÉÑÌ¹¡½ÕÈ€¬€ˆèˆ€¬Á…ÉÑÌ¹µ¥¹ÕÑ”€¬€ˆƒBsB‡Bhˆì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸Í¡½Õ±‘AÕ‰±¥Í¡½Ù•É¹…¹•I•Á½ÉĞ¡ì•Ù•¹Ñ9…µ”€ô€ˆˆ°‘¥ÍÁÕÑ•Ì€ômt°İ…É¹¥¹Ì€ômt°ÁÉ½Á½Í…±Ì€ômtô€ôíô¤ì(€É•ÑÕÉ¸•Ù•¹Ñ9…µ”€ôôô€‰Í¡•‘Õ±”ˆñğ‘¥ÍÁÕÑ•Ì¹±•¹Ñ €ø€Àñğİ…É¹¥¹Ì¹±•¹Ñ €ø€ÀñğÁÉ½Á½Í…±Ì¹±•¹Ñ €ø€Àì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸±…ÍÍ¥™åAÕ±±Ù¥‘•¹”¡ì½µÁ±•Ñ”€ô™…±Í”°‘¥ÍÁÕÑ•Ì€ômt°ÁÕ±±Ì€ômtô€ôíô¤ì(€¥˜€ …½µÁ±•Ñ”¤ì(€€€É•ÑÕÉ¸ì(€€€€€…É‰¥Ñ•ÈèìÍÑ…Ñ”è€‰¹½}‘…Ñ„ˆ°•Ù¥‘•¹•}½Õ¹Ğè€À°‘•Ñ…¥°è€‹FBÿBãFBûBèAHƒBãBïBàƒBÿB×FB×FB×B÷F0ƒBãFƒFBÃBçBïBûBÈƒBßBÃBÏFFBÛB×BôƒB÷BÔƒBÿBûBïB÷BûFFF3F8ˆô°(€€€€€¥¹Ñ•É…Ñ½ÈèìÍÑ…Ñ”è€‰¹½}‘…Ñ„ˆ°•Ù¥‘•¹•}½Õ¹Ğè€À°‘•Ñ…¥°è€‹FBÿBãFBûBèAHƒBãBïBàƒBÿB×FB×FB×B÷F0ƒBãFƒFBÃBçBïBûBÈƒBßBÃBÏFFBÛB×BôƒB÷BÔƒBÿBûBïB÷BûFFF3F8ˆô°(€€€ôì(€ô(€É•ÑÕÉ¸ì(€€€…É‰¥Ñ•Èè‘¥ÍÁÕÑ•Ì¹±•¹Ñ (€€€€€€üìÍÑ…Ñ”è€‰½¹™¥Éµ•ˆ°•Ù¥‘•¹•}½Õ¹Ğè‘¥ÍÁÕÑ•Ì¹±•¹Ñ °‘•Ñ…¥°è€‹BûBÇB÷BÃFFBÛB×B÷F,ƒBÿB×FB×FB×FB×B÷BãF<ƒFBÃBçBïBûBÈƒBóB×BÛBÓFAHˆô(€€€€€€èìÍÑ…Ñ”è€‰¡•­•‘}¹½}Í¥¹…°ˆ°•Ù¥‘•¹•}½Õ¹Ğè€À°‘•Ñ…¥°è€‹BÈƒBÿBûBïB÷BûBäƒBËF/BÇBûFBëBÔAHƒBÿB×FB×FB×FB×B÷BãBäƒFBÃBçBïBûBÈƒB÷BÔƒBûBÇB÷BÃFFBÛB×B÷Bøˆô°(€€€¥¹Ñ•É…Ñ½ÈèÁÕ±±Ì¹±•¹Ñ (€€€€€€üìÍÑ…Ñ”è€‰½¹™¥Éµ•ˆ°•Ù¥‘•¹•}½Õ¹ĞèÁÕ±±Ì¹±•¹Ñ °‘•Ñ…¥°è€‹BÿBïBÃBôƒBÿFBûBËB×FBëBàƒBÿBûFFFBûB×BôƒBÿBø€ˆ€¬ÁÕ±±Ì¹±•¹Ñ €¬€ˆAHìƒFBÃBğƒBÿBøƒFB×BÇBÔƒBûBôƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓBÃB×Fµ•É”ˆô(€€€€€€èìÍÑ…Ñ”è€‰¡•­•‘}¹½}Í¥¹…°ˆ°•Ù¥‘•¹•}½Õ¹Ğè€À°‘•Ñ…¥°è€‹BÿBûBïB÷BÃF<ƒBËF/BÇBûFBëBÀƒB÷BÔƒFBûBÓB×FBÛBãFƒBûFBëFF/FF/FAHƒBÓBïF<ƒBÿBïBÃB÷BÀƒBËB÷B×BÓFB×B÷BãF<ˆô°(€ôì)ô()™Õ¹Ñ¥½¸±•…¸¡Ù…±Õ”°µ…á1•¹Ñ €ô€ÄÔÀ¤ì(€É•ÑÕÉ¸MÑÉ¥¹œ¡Ù…±Õ”€ÿ[h‘éì¶»§q«^w "")
+  if (badDeployments.length) warnings.push({ code: "postmerge_deployment", severity: "high", count: badDeployments.length, message: "Ğ Ğ°Ğ·Ğ²Ñ‘Ñ€Ñ‚Ñ‹Ğ²Ğ°Ğ½Ğ¸Ğµ Ğ¿Ğ¾ÑĞ»Ğµ Ğ¾Ğ±ÑŠĞµĞ´Ğ¸Ğ½ĞµĞ½Ğ¸Ñ PR Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ Ğ²Ğ½Ğ¸Ğ¼Ğ°Ğ½Ğ¸Ñ" });
+  return warnings;
+}
+
+function dateMs(value) {
+  const result = Date.parse(value || "");
+  return Number.isFinite(result) ? result : 0;
+}
+
+export function formatMoscowTimestamp(value = Date.now()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("ru-RU", {
+    timeZone: "Europe/Moscow",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return parts.day + "." + parts.month + "." + parts.year + " " + parts.hour + ":" + parts.minute + " ĞœĞ¡Ğš";
+}
+
+export function shouldPublishGovernanceReport({ eventName = "", disputes = [], warnings = [], proposals = [] } = {}) {
+  return eventName === "schedule" || disputes.length > 0 || warnings.length > 0 || proposals.length > 0;
+}
+
+export function classifyPullEvidence({ complete = false, disputes = [], pulls = [] } = {}) {
+  if (!complete) {
+    return {
+      arbiter: { state: "no_data", evidence_count: 0, detail: "ÑĞ¿Ğ¸ÑĞ¾Ğº PR Ğ¸Ğ»Ğ¸ Ğ¿ĞµÑ€ĞµÑ‡ĞµĞ½ÑŒ Ğ¸Ñ… Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ·Ğ°Ğ³Ñ€ÑƒĞ¶ĞµĞ½ Ğ½Ğµ Ğ¿Ğ¾Ğ»Ğ½Ğ¾ÑÑ‚ÑŒÑ" },
+      integrator: { state: "no_data", evidence_count: 0, detail: "ÑĞ¿Ğ¸ÑĞ¾Ğº PR Ğ¸Ğ»Ğ¸ Ğ¿ĞµÑ€ĞµÑ‡ĞµĞ½ÑŒ Ğ¸Ñ… Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ·Ğ°Ğ³Ñ€ÑƒĞ¶ĞµĞ½ Ğ½Ğµ Ğ¿Ğ¾Ğ»Ğ½Ğ¾ÑÑ‚ÑŒÑ" },
+    };
+  }
+  return {
+    arbiter: disputes.length
+      ? { state: "confirmed", evidence_count: disputes.length, detail: "Ğ¾Ğ±Ğ½Ğ°Ñ€ÑƒĞ¶ĞµĞ½Ñ‹ Ğ¿ĞµÑ€ĞµÑĞµÑ‡ĞµĞ½Ğ¸Ñ Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ¼ĞµĞ¶Ğ´Ñƒ PR" }
+      : { state: "checked_no_signal", evidence_count: 0, detail: "Ğ² Ğ¿Ğ¾Ğ»Ğ½Ğ¾Ğ¹ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞµ PR Ğ¿ĞµÑ€ĞµÑĞµÑ‡ĞµĞ½Ğ¸Ğ¹ Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ½Ğµ Ğ¾Ğ±Ğ½Ğ°Ñ€ÑƒĞ¶ĞµĞ½Ğ¾" },
+    integrator: pulls.length
+      ? { state: "confirmed", evidence_count: pulls.length, detail: "Ğ¿Ğ»Ğ°Ğ½ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ¸ Ğ¿Ğ¾ÑÑ‚Ñ€Ğ¾ĞµĞ½ Ğ¿Ğ¾ " + pulls.length + " PR; ÑĞ°Ğ¼ Ğ¿Ğ¾ ÑĞµĞ±Ğµ Ğ¾Ğ½ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ğ°ĞµÑ‚ merge" }
+      : { state: "checked_no_signal", evidence_count: 0, detail: "Ğ¿Ğ¾Ğ»Ğ½Ğ°Ñ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞ° Ğ½Ğµ ÑĞ¾Ğ´ĞµÑ€Ğ¶Ğ¸Ñ‚ Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… PR Ğ´Ğ»Ñ Ğ¿Ğ»Ğ°Ğ½Ğ° Ğ²Ğ½ĞµĞ´Ñ€ĞµĞ½Ğ¸Ñ" },
+  };
+}
+
+function clean(value, maxLength = 150) {
+  return String(value ?? "")
     .replace(/[\r\n\t\u0000-\u001f]/g, " ")
     .replace(/[&<>"'|*_~#\[\]()]/g, (ch) => "&#" + ch.charCodeAt(0) + ";")
     .trim()
@@ -134,7 +276,25 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
   const sourcesUnknown = !queueAvailable || !legalAvailable || !moderationAvailable || !qwenMetrics ||
     qwenUnconfirmed === null || qaFailed === null || qaUnconfirmed === null || moderationSuppressed;
   const queueIssues = queueAvailable && (queueHealth.failed_last_24h > 0 || queueHealth.expired_leases > 0);
-  const status = highWarnings || highYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬ÕI¥Í­¥ÍÁÕÑ•ÌñğÅÕ•Õ•%ÍÍÕ•Ìñğ±•…±¡…¹••Ñ•Ñ•ñğÅİ•¹U¹½¹™¥Éµ•€ø€ÀñğÅ……¥±•€ø€À(€€€€ü€‹FFB×BÇFB×FƒBËB÷BãBóBÃB÷BãF<ˆ(€€€€è±¥µ¥Ñ•ñğÍ½ÕÉ•ÍU¹­¹½İ¸(€€€€€€ü€‹BÓBÃB÷B÷F/BÔƒB÷B×BÿBûBïB÷F/BÔìƒBÏBûFBûBËB÷BûFFF0ƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓB×B÷BÀˆ(€€€€€€è€‹BÿFBûBËB×FB×B÷B÷F/BÔƒBãFFBûFB÷BãBëBàƒBÇB×BÜƒBëFBãFBãFB×FBëBûBÏBøƒFBãBÏB÷BÃBïBÀˆì(€½¹ÍĞÅÕ•Õ”€ôÅÕ•Õ•Ù…¥±…‰±”(€€€€ü€‹BûBÛBãBÓBÃF;F€ˆ€¬ÅÕ•Õ•!•…±Ñ ¹ÅÕ•Õ•€¬€ˆ°ƒBËF/BÿBûBïB÷F?F;FFF<€ˆ€¬ÅÕ•Õ•!•…±Ñ ¹¥¹}ÁÉ½É•ÍÌ€¬(€€€€€€ˆ°ƒBûF#BãBÇBëBàƒBßBÀƒFFFBëBà€ˆ€¬ÅÕ•Õ•!•…±Ñ ¹™…¥±•‘}±…ÍÑ|ÈÑ €¬€ˆ°ƒBÿFBûFFBûFB×B÷B÷F/BÔƒBÃFB×B÷BÓF,€ˆ€¬ÅÕ•Õ•!•…±Ñ ¹•áÁ¥É•‘}±•…Í•Ì(€€€€è€‹B÷BÔƒBÿBûBÓFBËB×FBÛBÓB×B÷BÀˆì(€±•Ğ¹•áÑMÑ•À€ô€‹BFBûBÓBûBïBÛBãFF0ƒB÷BÃBÇBïF;BÓB×B÷BãBÔìƒBûFFFFFFBËBãBÔƒB÷BûBËF/FƒFBãBÏB÷BÃBïBûBÈƒB÷BÔƒBûBßB÷BÃFBÃB×F°ƒFFBøƒBãFBÿFBÃBËBïB×B÷BãF<ƒBËB÷B×BÓFB×B÷F,¸ˆì(€¥˜€¡¡¥¡]…É¹¥¹Ì¤¹•áÑMÑ•À€ô€‹BƒBÃBßBûBÇFBÃFF0ƒBÿBûBÓFBËB×FBÛBÓFGB÷B÷F/BÔƒBÿFB×BÓFBÿFB×BÛBÓB×B÷BãF<ƒBËF/FBûBëBûBäƒBËBÃBÛB÷BûFFBà¸ˆì(€•±Í”¥˜€¡¡¥¡I¥Í­¥ÍÁÕÑ•Ì¤¹•áÑMÑ•À€ô€‹B‡BËB×FBãFF0AH°ƒBßBÃFFBÃBÏBãBËBÃF;F'BãBÔƒBßBÃF'BãF'FGB÷B÷F/BÔƒFBÃBçBïF,¸ˆì(€•±Í”¥˜€¡ÅÕ•Õ•%ÍÍÕ•Ì¤¹•áÑMÑ•À€ô€‹BƒBÃBßBûBÇFBÃFF0ƒFBÇBûBàƒBàƒBÿFBûFFBûFB×B÷B÷F/BÔƒBÃFB×B÷BÓF,ƒBûFB×FB×BÓBà¸ˆì(€•±Í”¥˜€¡Å……¥±•€ø€À¤¹•áÑMÑ•À€ô€‹BƒBÃBßBûBÇFBÃFF0ƒBûF#BãBÇBëBàƒBßBÃBÓBÃB÷BãF<ƒB÷B×BßBÃBËBãFBãBóBûBäEìƒBÿFBãFBãB÷BÀƒBóBûBÛB×FƒBÇF/FF0ƒBÈƒBÿFBûBËB×FBëBÔƒBãBïBàƒB×FDƒBãB÷FFBÃFFFFBëFFFBÔ¸ˆì(€•±Í”¥˜€¡Å…U¹½¹™¥Éµ•€ø€À¤¹•áÑMÑ•À€ô€‹BSBûBÛBÓBÃFF3FF<ƒBãBïBàƒBËF/F?FB÷BãFF0ƒFBûFFBûF?B÷BãBÔƒB÷B×BßBÃBËBãFBãBóBûBäEƒBÓBïF<ƒBÿBûBÓBÏBûFBûBËBïB×B÷B÷F/FÁ…Ñ ¸ˆì(€•±Í”¥˜€¡Åİ•¹U¹½¹™¥Éµ•€ø€À¤¹•áÑMÑ•À€ô€‹BƒBÃBßBûBÇFBÃFF0ƒBßBÃBÿFFBëBàEİ•¸°ƒBÓBïF<ƒBëBûFBûFF/FƒF7FBÃBÿF,ƒFB×BßFBïF3FBÃFBÀƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓB×B÷F,¸ˆì(€•±Í”¥˜€¡±¥µ¥Ñ•¤¹•áÑMÑ•À€ô€‹BBûBËFBûFBãFF0ƒBûBÇBßBûF ƒBÿBûFBïBÔƒBËBûFFFBÃB÷BûBËBïB×B÷BãF<ƒBÿBûBïB÷BûBäƒBËF/BÇBûFBëBà¸ˆì(€•±Í”¥˜€¡Í½ÕÉ•ÍU¹­¹½İ¸¤¹•áÑMÑ•À€ô€‹BKBûFFFBÃB÷BûBËBãFF0ƒB÷B×BÓBûFFFBÿB÷F/BÔƒBãFFBûFB÷BãBëBàìƒBãFƒBûFFFFFFBËBãBÔƒB÷BÔƒFFBãFBÃFF0ƒB÷FBïB×BËBûBäƒFFBÃFBãFFBãBëBûBä¸ˆì(€•±Í”¥˜€¡ÁÉ½Á½Í…±Ì¹±•¹Ñ ¤¹•áÑMÑ•À€ô€‹BƒBÃFFBóBûFFB×FF0ƒBÿFB×BÓBïBûBÛB×B÷BãF<ƒF#FBÃBÇBÀìƒBûB÷BàƒB÷BÔƒBÿFBãBóB×B÷G[h‘éì¶»§q«^wÑÑ‚ÑÑ Ğ°Ğ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ¸.";
+  const status = highWarnings || highRiskDisputes || queueIssues || legalChangeDetected || qwenUnconfirmed > 0 || qaFailed > 0
+    ? "Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ Ğ²Ğ½Ğ¸Ğ¼Ğ°Ğ½Ğ¸Ñ"
+    : limited || sourcesUnknown
+      ? "Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ Ğ½ĞµĞ¿Ğ¾Ğ»Ğ½Ñ‹Ğµ; Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ½Ğ¾ÑÑ‚ÑŒ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°"
+      : "Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ğ½Ñ‹Ğµ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¸ Ğ±ĞµĞ· ĞºÑ€Ğ¸Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ¾Ğ³Ğ¾ ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ°";
+  const queue = queueAvailable
+    ? "Ğ¾Ğ¶Ğ¸Ğ´Ğ°ÑÑ‚ " + queueHealth.queued + ", Ğ²Ñ‹Ğ¿Ğ¾Ğ»Ğ½ÑÑÑ‚ÑÑ " + queueHealth.in_progress +
+      ", Ğ¾ÑˆĞ¸Ğ±ĞºĞ¸ Ğ·Ğ° ÑÑƒÑ‚ĞºĞ¸ " + queueHealth.failed_last_24h + ", Ğ¿Ñ€Ğ¾ÑÑ€Ğ¾Ñ‡ĞµĞ½Ğ½Ñ‹Ğµ Ğ°Ñ€ĞµĞ½Ğ´Ñ‹ " + queueHealth.expired_leases
+    : "Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°";
+  let nextStep = "ĞŸÑ€Ğ¾Ğ´Ğ¾Ğ»Ğ¶Ğ¸Ñ‚ÑŒ Ğ½Ğ°Ğ±Ğ»ÑĞ´ĞµĞ½Ğ¸Ğµ; Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²Ğ¸Ğµ Ğ½Ğ¾Ğ²Ñ‹Ñ… ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ¾Ğ² Ğ½Ğµ Ğ¾Ğ·Ğ½Ğ°Ñ‡Ğ°ĞµÑ‚, Ñ‡Ñ‚Ğ¾ Ğ¸ÑĞ¿Ñ€Ğ°Ğ²Ğ»ĞµĞ½Ğ¸Ñ Ğ²Ğ½ĞµĞ´Ñ€ĞµĞ½Ñ‹.";
+  if (highWarnings) nextStep = "Ğ Ğ°Ğ·Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ¿Ñ€ĞµĞ´ÑƒĞ¿Ñ€ĞµĞ¶Ğ´ĞµĞ½Ğ¸Ñ Ğ²Ñ‹ÑĞ¾ĞºĞ¾Ğ¹ Ğ²Ğ°Ğ¶Ğ½Ğ¾ÑÑ‚Ğ¸.";
+  else if (highRiskDisputes) nextStep = "Ğ¡Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ PR, Ğ·Ğ°Ñ‚Ñ€Ğ°Ğ³Ğ¸Ğ²Ğ°ÑÑ‰Ğ¸Ğµ Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ñ„Ğ°Ğ¹Ğ»Ñ‹.";
+  else if (queueIssues) nextStep = "Ğ Ğ°Ğ·Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ ÑĞ±Ğ¾Ğ¸ Ğ¸ Ğ¿Ñ€Ğ¾ÑÑ€Ğ¾Ñ‡ĞµĞ½Ğ½Ñ‹Ğµ Ğ°Ñ€ĞµĞ½Ğ´Ñ‹ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸.";
+  else if (qaFailed > 0) nextStep = "Ğ Ğ°Ğ·Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¸ Ğ·Ğ°Ğ´Ğ°Ğ½Ğ¸Ñ Ğ½ĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ¾Ğ¹ QA; Ğ¿Ñ€Ğ¸Ñ‡Ğ¸Ğ½Ğ° Ğ¼Ğ¾Ğ¶ĞµÑ‚ Ğ±Ñ‹Ñ‚ÑŒ Ğ² Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞµ Ğ¸Ğ»Ğ¸ ĞµÑ‘ Ğ¸Ğ½Ñ„Ñ€Ğ°ÑÑ‚Ñ€ÑƒĞºÑ‚ÑƒÑ€Ğµ.";
+  else if (qaUnconfirmed > 0) nextStep = "Ğ”Ğ¾Ğ¶Ğ´Ğ°Ñ‚ÑŒÑÑ Ğ¸Ğ»Ğ¸ Ğ²Ñ‹ÑÑĞ½Ğ¸Ñ‚ÑŒ ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ Ğ½ĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ¾Ğ¹ QA Ğ´Ğ»Ñ Ğ¿Ğ¾Ğ´Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ»ĞµĞ½Ğ½Ñ‹Ñ… patch.";
+  else if (qwenUnconfirmed > 0) nextStep = "Ğ Ğ°Ğ·Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¸ Qwen, Ğ´Ğ»Ñ ĞºĞ¾Ñ‚Ğ¾Ñ€Ñ‹Ñ… ÑÑ‚Ğ°Ğ¿Ñ‹ Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚Ğ° Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ñ‹.";
+  else if (limited) nextStep = "ĞŸĞ¾Ğ²Ñ‚Ğ¾Ñ€Ğ¸Ñ‚ÑŒ Ğ¾Ğ±Ğ·Ğ¾Ñ€ Ğ¿Ğ¾ÑĞ»Ğµ Ğ²Ğ¾ÑÑÑ‚Ğ°Ğ½Ğ¾Ğ²Ğ»ĞµĞ½Ğ¸Ñ Ğ¿Ğ¾Ğ»Ğ½Ğ¾Ğ¹ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞ¸.";
+  else if (sourcesUnknown) nextStep = "Ğ’Ğ¾ÑÑÑ‚Ğ°Ğ½Ğ¾Ğ²Ğ¸Ñ‚ÑŒ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹Ğµ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¸; Ğ¸Ñ… Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²Ğ¸Ğµ Ğ½Ğµ ÑÑ‡Ğ¸Ñ‚Ğ°Ñ‚ÑŒ Ğ½ÑƒĞ»ĞµĞ²Ğ¾Ğ¹ ÑÑ‚Ğ°Ñ‚Ğ¸ÑÑ‚Ğ¸ĞºĞ¾Ğ¹.";
+  else if (proposals.length) nextStep = "Ğ Ğ°ÑÑĞ¼Ğ¾Ñ‚Ñ€ĞµÑ‚ÑŒ Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ñ ÑˆÑ‚Ğ°Ğ±Ğ°; Ğ¾Ğ½Ğ¸ Ğ½Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµĞ½ÑÑÑ‚ÑÑ Ğ°Ğ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ¸.";
   return [
     "## ĞšÑ€Ğ°Ñ‚ĞºĞ¾ Ğ´Ğ»Ñ Ğ‘Ğ¾ÑÑĞ°",
     "- Ğ¡Ğ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ: " + status + (count ? "; Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ğ¾ PR: " + count : "" ) + ".",
@@ -163,7 +323,66 @@ function sortedNumbers(numbers) {
 export function findDisputes(pulls = []) {
   const result = [];
   for (let i = 0; i < pulls.length; i++) {
-    for (let j = iYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Ô€¬€Äì¨€ğÁÕ±±Ì¹±•¹Ñ ì¨¬¬¤ì(€€€€€½¹ÍĞ„€ôÁÕ±±Ím¥t°ˆ€ôÁÕ±±Ím©tì(€€€€€¥˜€ …ÉÉ…ä¹¥ÍÉÉ…ä¡„¹™¥±•Ì¤ñğ€…ÉÉ…ä¹¥ÍÉÉ…ä¡ˆ¹™¥±•Ì¤¤½¹Ñ¥¹Õ”ì(€€€€€½¹ÍĞ‰¥±•Ì€ô¹•ÜM•Ğ¡ˆ¹™¥±•Ì¤ì(€€€€€½¹ÍĞ½Ù•É±…À€ô„¹™¥±•Ì¹™¥±Ñ•È ¡Á…Ñ ¤€ôø(€€€€€€€‰¥±•Ì¹¡…Ì¡Á…Ñ ¤€˜˜€…Á…Ñ ¹ÍÑ…ÉÑÍ]¥Ñ  ‰‘½Ì¼ˆ¤€˜˜Á…Ñ €„ôô€‰!91=¹µˆ(€€€€€€¤ì(€€€€€¥˜€ …½Ù•É±…À¹±•¹Ñ ¤½¹Ñ¥¹Õ”ì(€€€€€É•ÍÕ±Ğ¹ÁÕÍ ¡ì(€€€€€€€ÁÉÌèÍ½ÉÑ•‘9Õµ‰•ÉÌ¡m„¹¹Õµ‰•È°ˆ¹¹Õµ‰•Ét¤°(€€€€€€€™¥±•Ìè½Ù•É±…À¹Í±¥” À°€à¤°(€€€€€€€¡¥¡I¥Í¬è½Ù•É±…À¹Í½µ” ¡À¤€ôø(€€€€€€€€€À¹ÍÑ…ÉÑÍ]¥Ñ  ‰ÍÕÁ…‰…Í”¼ˆ¤ñğÀ¹ÍÑ…ÉÑÍ]¥Ñ  ˆ¹¥Ñ¡Õˆ¼ˆ¤ñğÀ¹ÍÑ…ÉÑÍ]¥Ñ  ‰ÍÉ¥ÁÑÌ¼ˆ¤(€€€€€€€€¤°(€€€€€ô¤ì(€€€ô(€ô(€É•ÑÕÉ¸É•ÍÕ±Ğì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸¥¹ÍÁ•Ñ•¹ÑÌ¡ìÁÕ±±Ì€ômt°½‘•ÉIÕ¹Ì€ômt°¹½Ü€ô…Ñ”¹¹½Ü ¤ô€ôíô¤ì(€½¹ÍĞİ…É¹¥¹Ì€ômtì(€½¹ÍĞ…Ñ¥Ù”€ôl¸¸¹½‘•ÉIÕ¹Ít¹Í½ÉĞ ¡„°ˆ¤€ôø‘…Ñ•5Ì¡ˆ¹É•…Ñ•‘}…Ğ¤€´‘…Ñ•5Ì¡„¹É•…Ñ•‘}…Ğ¤¤ì(€½¹ÍĞÉ••¹Ğ€ô…Ñ¥Ù”¹™¥±Ñ•È ¡ÉÕ¸¤€ôø¹½Ü€´‘…Ñ•5Ì¡ÉÕ¸¹É•…Ñ•‘}…Ğ¤€ğô€Ü€¨d¤ì(€½¹ÍĞ™…¥±ÕÉ•Ì€ôÉ••¹Ğ¹™¥±Ñ•È ¡ÉÕ¸¤€ôøÉÕ¸¹½¹±ÕÍ¥½¸€ôôô€‰™…¥±ÕÉ”ˆ¤ì(€½¹ÍĞ½Ù•É‘Õ”€ô…Ñ¥Ù”¹™¥±Ñ•È ¡ÉÕ¸¤€ôø(€€€€¡ÉÕ¸¹ÍÑ…ÑÕÌ€ôôô€‰¥¹}ÁÉ½É•ÍÌˆñğÉÕ¸¹ÍÑ…ÑÕÌ€ôôô€‰ÅÕ•Õ•ˆ¤€˜˜(€€€¹½Ü€´‘…Ñ•5Ì¡ÉÕ¸¹É•…Ñ•‘}…Ğ¤€ø€È€¨€ØÀ€¨€ØÀ€¨€ÄÀÀÀ(€€¤ì(€¥˜€¡™…¥±ÕÉ•Ì¹±•¹Ñ €øô€Ì¤ì(€€€İ…É¹¥¹Ì¹ÁÕÍ ¡ì(€€€€€½‘”è€‰É•Á•…Ñ•‘}™…¥±ÕÉ•Ìˆ°(€€€€€Í•Ù•É¥Ñäè€‰¡¥ ˆ°(€€€€€½Õ¹Ğè™…¥±ÕÉ•Ì¹±•¹Ñ °(€€€€€µ•ÍÍ…”è€‹BoBûBëBÃBïF3B÷F/BäEİ•¸·FBÃBßFBÃBÇBûFFBãBèèƒBóBãB÷BãBóFBğƒFFBàƒB÷B×FFBÿB×F#B÷F/FƒBßBÃBÿFFBëBÀƒBßBÀ€ÜƒBÓB÷B×Bäˆ°(€€€ô¤ì(€ô(€¥˜€¡½Ù•É‘Õ”¹±•¹Ñ ¤ì(€€€İ…É¹¥¹Ì¹ÁÕÍ ¡ì(€€€€€½‘”è€‰ÍÑÕ­}ÉÕ¹Ìˆ°(€€€€€Í•Ù•É¥Ñäè€‰¡¥ ˆ°(€€€€€½Õ¹Ğè½Ù•É‘Õ”¹±•¹Ñ °(€€€€€µ•ÍÍ…”è€‹BoBûBëBÃBïF3B÷F/BäEİ•¸·FBÃBßFBÃBÇBûFFBãBèèƒBßBÃBÿFFBèƒBËF/BÿBûBïB÷F?B×FFF<ƒBãBïBàƒBûBÛBãBÓBÃB×FƒBÇBûBïB×BÔ€ÈƒFBÃFBûBÈˆ°(€€€ô¤ì(€ô(€½¹ÍĞ±…Ñ•ÍĞ€ô…Ñ¥Ù•lÁtì(€¥˜€¡±…Ñ•ÍĞ€˜˜¹½Ü€´‘…Ñ•5Ì¡±…Ñ•ÍĞ¹É•…Ñ•‘}…Ğ¤€ø€Ğà€¨€ØÀ€¨€ØÀ€¨€ÄÀÀÀ¤ì(€€€İ…É¹¥¹Ì¹ÁÕÍ ¡ì(€€€€€½‘”è€‰¹½}É••¹Ñ}ÉÕ¸ˆ°(€€€€€Í•Ù•É¥Ñäè€‰µ•‘¥Õ´ˆ°(€€€€€½Õ¹Ğè€Ä°(€€€€€µ•ÍÍ…”è€‹BwB×FƒB÷BûBËF/FƒBßBÃBÿFFBëBûBÈEİ•¸·FBÃBßFBÃBÇBûFFBãBëBÀƒBÇBûBïB×BÔ€ĞàƒFBÃFBûBÈìƒBÿFBûBËB×FBãFF0ƒFBÃFBÿBãFBÃB÷BãBÔˆ°(€€€ô¤ì(€ô(€½¹ÍĞÍÑ…±”€ôÁÕ±±Ì¹™¥±Ñ•È ¡ÁÈ¤€ôø(€€€€…ÁÈ¹‘É…™Ğ€˜˜¹½Ü€´‘…Ñ•5Ì¡ÁÈ¹ÕÁ‘…Ñ•‘}…Ğ¤€ø€Ğ€¨d(€€¤ì(€¥˜€¡ÍÑ…±”¹±•¹Ñ ¤ì(€€€İ…É¹¥¹Ì¹ÁÕÍ ¡ì(€€€€€½‘”è€‰ÍÑ…±•}Ã[h‘éì¶»§q«^vs",
+    for (let j = i + 1; j < pulls.length; j++) {
+      const a = pulls[i], b = pulls[j];
+      if (!Array.isArray(a.files) || !Array.isArray(b.files)) continue;
+      const bFiles = new Set(b.files);
+      const overlap = a.files.filter((path) =>
+        bFiles.has(path) && !path.startsWith("docs/") && path !== "CHANGELOG.md"
+      );
+      if (!overlap.length) continue;
+      result.push({
+        prs: sortedNumbers([a.number, b.number]),
+        files: overlap.slice(0, 8),
+        highRisk: overlap.some((p) =>
+          p.startsWith("supabase/") || p.startsWith(".github/") || p.startsWith("scripts/")
+        ),
+      });
+    }
+  }
+  return result;
+}
+
+export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } = {}) {
+  const warnings = [];
+  const active = [...coderRuns].sort((a, b) => dateMs(b.created_at) - dateMs(a.created_at));
+  const recent = active.filter((run) => now - dateMs(run.created_at) <= 7 * DAY);
+  const failures = recent.filter((run) => run.conclusion === "failure");
+  const overdue = active.filter((run) =>
+    (run.status === "in_progress" || run.status === "queued") &&
+    now - dateMs(run.created_at) > 2 * 60 * 60 * 1000
+  );
+  if (failures.length >= 3) {
+    warnings.push({
+      code: "repeated_failures",
+      severity: "high",
+      count: failures.length,
+      message: "Ğ›Ğ¾ĞºĞ°Ğ»ÑŒĞ½Ñ‹Ğ¹ Qwen-Ñ€Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸Ğº: Ğ¼Ğ¸Ğ½Ğ¸Ğ¼ÑƒĞ¼ Ñ‚Ñ€Ğ¸ Ğ½ĞµÑƒÑĞ¿ĞµÑˆĞ½Ñ‹Ñ… Ğ·Ğ°Ğ¿ÑƒÑĞºĞ° Ğ·Ğ° 7 Ğ´Ğ½ĞµĞ¹",
+    });
+  }
+  if (overdue.length) {
+    warnings.push({
+      code: "stuck_runs",
+      severity: "high",
+      count: overdue.length,
+      message: "Ğ›Ğ¾ĞºĞ°Ğ»ÑŒĞ½Ñ‹Ğ¹ Qwen-Ñ€Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸Ğº: Ğ·Ğ°Ğ¿ÑƒÑĞº Ğ²Ñ‹Ğ¿Ğ¾Ğ»Ğ½ÑĞµÑ‚ÑÑ Ğ¸Ğ»Ğ¸ Ğ¾Ğ¶Ğ¸Ğ´Ğ°ĞµÑ‚ Ğ±Ğ¾Ğ»ĞµĞµ 2 Ñ‡Ğ°ÑĞ¾Ğ²",
+    });
+  }
+  const latest = active[0];
+  if (latest && now - dateMs(latest.created_at) > 48 * 60 * 60 * 1000) {
+    warnings.push({
+      code: "no_recent_run",
+      severity: "medium",
+      count: 1,
+      message: "ĞĞµÑ‚ Ğ½Ğ¾Ğ²Ñ‹Ñ… Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¾Ğ² Qwen-Ñ€Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸ĞºĞ° Ğ±Ğ¾Ğ»ĞµĞµ 48 Ñ‡Ğ°ÑĞ¾Ğ²; Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ Ñ€Ğ°ÑĞ¿Ğ¸ÑĞ°Ğ½Ğ¸Ğµ",
+    });
+  }
+  const stale = pulls.filter((pr) =>
+    !pr.draft && now - dateMs(pr.updated_at) > 4 * DAY
+  );
+  if (stale.length) {
+    warnings.push({
+      code: "stale_prs",
       severity: "medium",
       count: stale.length,
       prs: stale.slice(0, 10).map((pr) => pr.number),
@@ -211,7 +430,38 @@ export function proposeTeamImprovements({
   if (pullEvidenceComplete === true && disputes.length >= 3) {
     proposals.push(Object.freeze({
       key: "arbiter_integrator_conflict_order",
-      roles: "Ğ‘Ğ¾ÑÑ (AYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬ÕI	%QH¤ƒBàƒB‡BËF?BßB÷BûBä€¡%9QIQ=H¤ˆ°(€€€€€•Ù¥‘•¹•}½Õ¹Ğè‘¥ÍÁÕÑ•Ì¹±•¹Ñ °(€€€€€É•…Í½¸è€‹BÿBûBÓFBËB×FBÛBÓB×B÷BøƒB÷BÔƒBóB×B÷B×BÔƒFFFGFƒBÿB×FB×FB×FB×B÷BãBäƒFBÃBçBïBûBÈƒBóB×BÛBÓFƒBûFBëFF/FF/BóBàAHˆ°(€€€€€É•½µµ•¹‘…Ñ¥½¸è€‹BËBëBïF;FBÃFF0ƒBÈƒBÿBïBÃBôƒBÿBûFBïB×BÓBûBËBÃFB×BïF3B÷BûBäƒBÿFBûBËB×FBëBàƒBÿFBãFBãB÷F,ƒBëBÃBÛBÓBûBÏBøƒBëBûB÷FBïBãBëFBÀƒBàƒBßBÃF'BãF'FGB÷B÷F/BÔƒFBÃBçBïF,ìƒFB×F#B×B÷BãBÔƒBøƒBÿBûFF?BÓBëBÔµ•É”ƒBûFFBÃFGFFF<ƒBßBÀƒBËBïBÃBÓB×BïF3FB×Bğˆ°(€€€€€…ÕÑ¡½É¥Ñå}¡…¹”è™…±Í”°(€€€ô¤¤ì(€ô(€½¹ÍĞÍÑ…±•AÕ±±Ì€ôİ…É¹¥¹Ì¹™¥¹ ¡İ…É¹¥¹œ¤€ôøİ…É¹¥¹œü¹½‘”€ôôô€‰ÍÑ…±•}ÁÉÌˆ€˜˜(€€€9Õµ‰•È¹¥ÍM…™•%¹Ñ••È¡İ…É¹¥¹œ¹½Õ¹Ğ¤€˜˜İ…É¹¥¹œ¹½Õ¹Ğ€øô€Ğ¤ì(€¥˜€¡ÁÕ±±Ù¥‘•¹•½µÁ±•Ñ”€ôôôÑÉÕ”€˜˜ÍÑ…±•AÕ±±Ì¤ì(€€€ÁÉ½Á½Í…±Ì¹ÁÕÍ ¡=‰©•Ğ¹™É••é”¡ì(€€€€€­•äè€‰¥¹Ñ•É…Ñ½É}ÍÑ…±•}ÁÉ}™½±±½İ}ÕÀˆ°(€€€€€É½±•Ìè€‹B‡BËF?BßB÷BûBä€¡%9QIQ=H¤ˆ°(€€€€€•Ù¥‘•¹•}½Õ¹ĞèÍÑ…±•AÕ±±Ì¹½Õ¹Ğ°(€€€€€É•…Í½¸è€‹B÷BÔƒBóB×B÷B×BÔƒFB×FF/FFGFƒBûFBëFF/FF/FƒB÷B×FB×FB÷BûBËF/FAHƒBûBÛBãBÓBÃF;FƒBÓBËBãBÛB×B÷BãF<ƒBÇBûBïB×BÔƒFB×FF/FFGFƒBÓB÷B×Bäˆ°(€€€€€É•½µµ•¹‘…Ñ¥½¸è€‹FBëBÃBßF/BËBÃFF0ƒBÈƒBÿBïBÃB÷BÔƒBÿFBûBËB×FBëBàƒBÿFBãFBãB÷FƒBûBÛBãBÓBÃB÷BãF<ƒBàƒFFB×BÇFB×BóBûBÔƒFB×F#B×B÷BãBÔƒBËBïBÃBÓB×BïF3FBÀìƒB÷BÔƒBßBÃBëFF/BËBÃFF0ƒBàƒB÷BÔƒBûBÇF+B×BÓBãB÷F?FF0AHƒBÃBËFBûBóBÃFBãFB×FBëBàˆ°(€€€€€…ÕÑ¡½É¥Ñå}¡…¹”è™…±Í”°(€€€ô¤¤ì(€ô(€½¹ÍĞÉ•Á•…Ñ•‘…¥±ÕÉ•Ì€ôİ…É¹¥¹Ì¹™¥¹ ¡İ…É¹¥¹œ¤€ôøİ…É¹¥¹œü¹½‘”€ôôô€‰É•Á•…Ñ•‘}™…¥±ÕÉ•Ìˆ€˜˜(€€€9Õµ‰•È¹¥ÍM…™•%¹Ñ••È¡İ…É¹¥¹œ¹½Õ¹Ğ¤€˜˜İ…É¹¥¹œ¹½Õ¹Ğ€øô€Ì¤ì(€¥˜€¡½‘•ÉIÕ¹Í½µÁ±•Ñ”€ôôôÑÉÕ”€˜˜É•Á•…Ñ•‘…¥±ÕÉ•Ì¤ì(€€€ÁÉ½Á½Í…±Ì¹ÁÕÍ ¡=‰©•Ğ¹™É••é”¡ì(€€€€€­•äè€‰Åİ•¹}Å…}™…¥±ÕÉ•}É•Ù¥•Üˆ°(€€€€€É½±•Ìè€‹BƒBÃBßFBÃBÇBûFFBãBè€¡Eİ•¸¤ƒBàƒBcFBÿF/FBÃFB×BïF0€¡E¤ˆ°(€€€€€•Ù¥‘•¹•}½Õ¹ĞèÉ•Á•…Ñ•‘…¥±ÕÉ•Ì¹½Õ¹Ğ°(€€€€€É•…Í½¸è€‹BÿBûBÓFBËB×FBÛBÓB×B÷F,ƒBëBÃBèƒBóBãB÷BãBóFBğƒFFBàƒBûF#BãBÇBëBàƒBßBÃBÿFFBëBÀEİ•¸ƒBßBÀƒFB×BóF0ƒBÓB÷B×Bäˆ°(€€€€€É•½µµ•¹‘…Ñ¥½¸è€‹FBûBÿBûFFBÃBËBãFF0ƒBûBÏFBÃB÷BãFB×B÷B÷F/BÔƒBëBûBÓF,ƒBûF#BãBÇBûBèƒFƒBãFFBûBÓBÃBóBàƒB÷B×BßBÃBËBãFBãBóBûBäEƒBàƒBÿFB×BÓBïBûBÛBãFF0ƒBûBÓB÷BøƒBÿFBûBËB×FF?B×BóBûBÔƒFBïFFF#B×B÷BãBÔƒBÿFBûFB×FFBÀìƒB÷BÔƒFBÃFF#BãFF?FF0ƒFBûFFBÃBÈƒBãBïBàƒBÿFBÃBËBÀƒBÇB×BÜƒBûFBÓB×BïF3B÷BûBÏBøƒFB×F#B×B÷BãF<ˆ°(€€€€€…ÕÑ¡½É¥Ñå}¡…¹”è™…±Í”°(€€€ô¤¤ì(€ô+[h‘éì¶»§q«^t return Object.freeze({
+      roles: "Ğ‘Ğ¾ÑÑ (ARBITER) Ğ¸ Ğ¡Ğ²ÑĞ·Ğ½Ğ¾Ğ¹ (INTEGRATOR)",
+      evidence_count: disputes.length,
+      reason: "Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ¾ Ğ½Ğµ Ğ¼ĞµĞ½ĞµĞµ Ñ‚Ñ€Ñ‘Ñ… Ğ¿ĞµÑ€ĞµÑĞµÑ‡ĞµĞ½Ğ¸Ğ¹ Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ¼ĞµĞ¶Ğ´Ñƒ Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ğ¼Ğ¸ PR",
+      recommendation: "Ğ²ĞºĞ»ÑÑ‡Ğ°Ñ‚ÑŒ Ğ² Ğ¿Ğ»Ğ°Ğ½ Ğ¿Ğ¾ÑĞ»ĞµĞ´Ğ¾Ğ²Ğ°Ñ‚ĞµĞ»ÑŒĞ½Ğ¾Ğ¹ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ¸ Ğ¿Ñ€Ğ¸Ñ‡Ğ¸Ğ½Ñ‹ ĞºĞ°Ğ¶Ğ´Ğ¾Ğ³Ğ¾ ĞºĞ¾Ğ½Ñ„Ğ»Ğ¸ĞºÑ‚Ğ° Ğ¸ Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ñ„Ğ°Ğ¹Ğ»Ñ‹; Ñ€ĞµÑˆĞµĞ½Ğ¸Ğµ Ğ¾ Ğ¿Ğ¾Ñ€ÑĞ´ĞºĞµ merge Ğ¾ÑÑ‚Ğ°Ñ‘Ñ‚ÑÑ Ğ·Ğ° Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†ĞµĞ¼",
+      authority_change: false,
+    }));
+  }
+  const stalePulls = warnings.find((warning) => warning?.code === "stale_prs" &&
+    Number.isSafeInteger(warning.count) && warning.count >= 4);
+  if (pullEvidenceComplete === true && stalePulls) {
+    proposals.push(Object.freeze({
+      key: "integrator_stale_pr_follow_up",
+      roles: "Ğ¡Ğ²ÑĞ·Ğ½Ğ¾Ğ¹ (INTEGRATOR)",
+      evidence_count: stalePulls.count,
+      reason: "Ğ½Ğµ Ğ¼ĞµĞ½ĞµĞµ Ñ‡ĞµÑ‚Ñ‹Ñ€Ñ‘Ñ… Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… Ğ½ĞµÑ‡ĞµÑ€Ğ½Ğ¾Ğ²Ñ‹Ñ… PR Ğ¾Ğ¶Ğ¸Ğ´Ğ°ÑÑ‚ Ğ´Ğ²Ğ¸Ğ¶ĞµĞ½Ğ¸Ñ Ğ±Ğ¾Ğ»ĞµĞµ Ñ‡ĞµÑ‚Ñ‹Ñ€Ñ‘Ñ… Ğ´Ğ½ĞµĞ¹",
+      recommendation: "ÑƒĞºĞ°Ğ·Ñ‹Ğ²Ğ°Ñ‚ÑŒ Ğ² Ğ¿Ğ»Ğ°Ğ½Ğµ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ¸ Ğ¿Ñ€Ğ¸Ñ‡Ğ¸Ğ½Ñƒ Ğ¾Ğ¶Ğ¸Ğ´Ğ°Ğ½Ğ¸Ñ Ğ¸ Ñ‚Ñ€ĞµĞ±ÑƒĞµĞ¼Ğ¾Ğµ Ñ€ĞµÑˆĞµĞ½Ğ¸Ğµ Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†Ğ°; Ğ½Ğµ Ğ·Ğ°ĞºÑ€Ñ‹Ğ²Ğ°Ñ‚ÑŒ Ğ¸ Ğ½Ğµ Ğ¾Ğ±ÑŠĞµĞ´Ğ¸Ğ½ÑÑ‚ÑŒ PR Ğ°Ğ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ¸",
+      authority_change: false,
+    }));
+  }
+  const repeatedFailures = warnings.find((warning) => warning?.code === "repeated_failures" &&
+    Number.isSafeInteger(warning.count) && warning.count >= 3);
+  if (coderRunsComplete === true && repeatedFailures) {
+    proposals.push(Object.freeze({
+      key: "qwen_qa_failure_review",
+      roles: "Ğ Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸Ğº (Qwen) Ğ¸ Ğ˜ÑĞ¿Ñ‹Ñ‚Ğ°Ñ‚ĞµĞ»ÑŒ (QA)",
+      evidence_count: repeatedFailures.count,
+      reason: "Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ñ‹ ĞºĞ°Ğº Ğ¼Ğ¸Ğ½Ğ¸Ğ¼ÑƒĞ¼ Ñ‚Ñ€Ğ¸ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¸ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ° Qwen Ğ·Ğ° ÑĞµĞ¼ÑŒ Ğ´Ğ½ĞµĞ¹",
+      recommendation: "ÑĞ¾Ğ¿Ğ¾ÑÑ‚Ğ°Ğ²Ğ¸Ñ‚ÑŒ Ğ¾Ğ³Ñ€Ğ°Ğ½Ğ¸Ñ‡ĞµĞ½Ğ½Ñ‹Ğµ ĞºĞ¾Ğ´Ñ‹ Ğ¾ÑˆĞ¸Ğ±Ğ¾Ğº Ñ Ğ¸ÑÑ…Ğ¾Ğ´Ğ°Ğ¼Ğ¸ Ğ½ĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ¾Ğ¹ QA Ğ¸ Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶Ğ¸Ñ‚ÑŒ Ğ¾Ğ´Ğ½Ğ¾ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ÑĞµĞ¼Ğ¾Ğµ ÑƒĞ»ÑƒÑ‡ÑˆĞµĞ½Ğ¸Ğµ Ğ¿Ñ€Ğ¾Ñ†ĞµÑÑĞ°; Ğ½Ğµ Ñ€Ğ°ÑÑˆĞ¸Ñ€ÑÑ‚ÑŒ ÑĞ¾ÑÑ‚Ğ°Ğ² Ğ¸Ğ»Ğ¸ Ğ¿Ñ€Ğ°Ğ²Ğ° Ğ±ĞµĞ· Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ¾Ğ³Ğ¾ Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ",
+      authority_change: false,
+    }));
+  }
+  return Object.freeze({
     sources_complete: pullEvidenceComplete === true && coderRunsComplete === true,
     proposals: Object.freeze(proposals),
   });
@@ -251,7 +501,36 @@ export function buildRecruiterStaffSignal({ proposals = [], sourcesComplete = fa
 const MODERATOR_QA_GUIDANCE = Object.freeze({
   targeted_harassment: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ñ‹ Ğ°Ğ´Ñ€ĞµÑĞ½Ğ¾Ğ¹ Ñ‚Ñ€Ğ°Ğ²Ğ»Ğ¸ Ğ¸ Ğ¾Ñ‚Ğ»Ğ¸Ñ‡Ğ°Ñ‚ÑŒ Ğ¸Ñ… Ğ¾Ñ‚ Ğ½ĞµÑĞ¾Ğ³Ğ»Ğ°ÑĞ¸Ñ Ğ±ĞµĞ· Ğ»Ğ¸Ñ‡Ğ½Ñ‹Ñ… Ğ½Ğ°Ğ¿Ğ°Ğ´Ğ¾Ğº.",
   hate_or_discrimination: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ñ‹ Ğ´Ğ¸ÑĞºÑ€Ğ¸Ğ¼Ğ¸Ğ½Ğ°Ñ†Ğ¸Ğ¾Ğ½Ğ½Ğ¾Ğ³Ğ¾ Ğ½Ğ°Ğ¿Ğ°Ğ´ĞµĞ½Ğ¸Ñ Ğ¸ Ğ½ĞµĞ¹Ñ‚Ñ€Ğ°Ğ»ÑŒĞ½Ğ¾Ğ³Ğ¾ Ğ¾Ğ±ÑÑƒĞ¶Ğ´ĞµĞ½Ğ¸Ñ Ñ‚ĞµĞ¼Ñ‹.",
-  threat_or_intimidation: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ñ‹ Ğ¿Ñ€ÑĞ¼Ñ‹Ñ… ÑƒĞ³Ñ€Ğ¾Ğ· Ğ¸ Ğ¾Ñ‚Ğ»Ğ¸Ñ‡ĞYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬ÖÃFF0ƒBãFƒBûFƒBÇB×BßBûBÇBãBÓB÷BûBÏBøƒBûBÇFBÃBßB÷BûBÏBøƒBËF/FBÃBÛB×B÷BãF<¸ˆ°(€¹•…Ñ¥Ù•}Á•ÉÍ½¹…±}…±°è€‹BFBûBËB×FBãFF0ƒBÏFBÃB÷BãFFƒBóB×BÛBÓFƒBëFBãFBãBëBûBäƒBÓB×BçFFBËBãBäƒBàƒBûFBëBûFBÇBïB×B÷BãB×BğƒFB×BïBûBËB×BëBÀƒB÷BÀƒFBãB÷FB×FBãFB×FBëBãFƒBÿFBãBóB×FBÃF¸ˆ°(€ÍÁ…µ}½É}É•Á•…Ñ•‘}…‰ÕÍ”è€‹BFBûBËB×FBãFF0ƒFBãB÷FB×FBãFB×FBëBãBÔƒBÿBûBËFBûFF,ƒBàƒFBÇB×BÓBãFF3FF<°ƒFFBøƒBûBÇF/FB÷BûBÔƒBÿBûBËFBûFB÷BûBÔƒFBûBûBÇF'B×B÷BãBÔƒB÷BÔƒFFBÃBëFFB×FFF<ƒBëBÃBèƒFFBÃBËBïF<¸ˆ°(€Õ¹Í…™•}¥µ…”è€‹BFBûBËB×FBãFF0ƒFBãB÷FB×FBãFB×FBëBãBÔƒBãBßBûBÇFBÃBÛB×B÷BãF<ƒBàƒBÇB×BßBûBÿBÃFB÷F/BÔƒFB×FFBûBËF/BÔƒBßBÃBÏBïFF#BëBàƒBÓBïF<ƒBßBÃBÿFB×F'FGB÷B÷F/FƒBËBãBßFBÃBïF3B÷F/FƒBóBÃFB×FBãBÃBïBûBÈ¸ˆ°(€Á•ÉÍ½¹…±}‘…Ñ…}¥¹}¥µ…”è€‹BFBûBËB×FBãFF0ƒFBãB÷FB×FBãFB×FBëBãBÔƒBãBßBûBÇFBÃBÛB×B÷BãF<ƒFƒFB×FFBûBËF/BóBàƒBëBûB÷FBÃBëFB÷F/BóBàƒBÓBÃB÷B÷F/BóBàƒBàƒBûFFFFFFBËBãBÔƒBãFƒBËF/BËBûBÓBÀƒBÈƒBûFFFGF¸ˆ°(€Õ¹±•…É}Í…™•Ñå}Í¥¹…°è€‹BFBûBËB×FBãFF0ƒB÷B×BûBÓB÷BûBßB÷BÃFB÷F/BÔƒFBãB÷FB×FBãFB×FBëBãBÔƒBÿFBãBóB×FF,ƒBàƒBÿBûB÷F?FB÷FF8ƒBÿB×FB×BÓBÃFFƒFBïBûBÛB÷F/FƒFBïFFBÃB×BÈƒFB×BïBûBËB×BëF¸ˆ°)ô¤ì()•áÁ½ÉĞ™Õ¹Ñ¥½¸‰Õ¥±‘5½‘•É…Ñ½ÉI•½µµ•¹‘…Ñ¥½¹Ì¡ÍÕµµ…Éä€ô¹Õ±°¤ì(€¥˜€ …ÍÕµµ…Éäñğ€…ÉÉ…ä¹¥ÍÉÉ…ä¡ÍÕµµ…Éä¹…Ñ•½É¥•Ì¤ñğ(€€€€€ÍÕµµ…Éä¹Ñ½Ñ…±}‰Õ­•Ğ€ôôô€‰¹½¹”ˆñğÍÕµµ…Éä¹Ñ½Ñ…±}‰Õ­•Ğ€ôôô€‰ÍÕÁÁÉ•ÍÍ•ˆ¤É•ÑÕÉ¸mtì(€½¹ÍĞÍ••¸€ô¹•ÜM•Ğ ¤ì(€½¹ÍĞÉ•½µµ•¹‘…Ñ¥½¹Ì€ômtì(€™½È€¡½¹ÍĞ¥Ñ•´½˜ÍÕµµ…Éä¹…Ñ•½É¥•Ì¹Í±¥” À°€ÄØ¤¤ì(€€€¥˜€ …¥Ñ•´ñğ€…=‰©•Ğ¹¡…Í=İ¸¡5=IQ=I}E}U%9°¥Ñ•´¹…Ñ•½Éä¤ñğ(€€€€€€€€…l‰µ•‘¥Õ´ˆ°€‰¡¥ ‰t¹¥¹±Õ‘•Ì¡¥Ñ•´¹Í•Ù•É¥Ñä¤ñğ(€€€€€€€€…lˆÕ|äˆ°€ˆÄÁ|ÈĞˆ°€ˆÈÕ}Á±ÕÌ‰t¹¥¹±Õ‘•Ì¡¥Ñ•´¹½Õ¹Ñ}‰Õ­•Ğ¤¤½¹Ñ¥¹Õ”ì(€€€½¹ÍĞ­•ä€ô¥Ñ•´¹…Ñ•½Éä€¬€ˆèˆ€¬¥Ñ•´¹Í•Ù•É¥Ñäì(€€€¥˜€¡Í••¸¹¡…Ì¡­•ä¤¤½¹Ñ¥¹Õ”ì(€€€Í••¸¹…‘¡­•ä¤ì(€€€É•½µµ•¹‘…Ñ¥½¹Ì¹ÁÕÍ ¡5=IQ=I}E}U%9m¥Ñ•´¹…Ñ•½Éåt¤ì(€ô(€É•ÑÕÉ¸É•½µµ•¹‘…Ñ¥½¹Ìì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸É•¹‘•É5½‘•É…Ñ¥½¹MÑ…ÑÕÌ¡ÍÕµµ…Éä€ô¹Õ±°°±¥¹¬€ô€‰¹½Ñ}½¹™¥ÕÉ•ˆ¤ì(€½¹ÍĞ¡•…‘¥¹œ€ô€ˆŒŒ5=IQ=HƒŠPƒBûBÇB×BßBïBãFB×B÷B÷F/BÔƒFBãBÏB÷BÃBïF,ƒBÇB×BßBûBÿBÃFB÷BûFFBàˆì(€¥˜€¡±¥¹¬€„ôô€‰½¹¹•Ñ•ˆñğ€…ÍÕµµ…Éä¤ì(€€€É•ÑÕÉ¸m¡•…‘¥¹œ°±¥¹¬€ôôô€‰¹½Ñ}½¹™¥ÕÉ•ˆ(€€€€€€ü€‹BcFFBûFB÷BãBèƒBßBÃF'BãF'FGB÷B÷F/FƒBÃBÏFB×BÏBÃFBûBÈƒB÷BÔƒB÷BÃFFFBûB×BôìƒFBÃBÇBûFBÀƒBw[h‘éì¶»§q«^t°Ğ´Ğ·Ğ¸Ñ€Ğ°Ñ‚ĞµĞ»Ñ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°."
+  threat_or_intimidation: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ñ‹ Ğ¿Ñ€ÑĞ¼Ñ‹Ñ… ÑƒĞ³Ñ€Ğ¾Ğ· Ğ¸ Ğ¾Ñ‚Ğ»Ğ¸Ñ‡Ğ°Ñ‚ÑŒ Ğ¸Ñ… Ğ¾Ñ‚ Ğ±ĞµĞ·Ğ¾Ğ±Ğ¸Ğ´Ğ½Ğ¾Ğ³Ğ¾ Ğ¾Ğ±Ñ€Ğ°Ğ·Ğ½Ğ¾Ğ³Ğ¾ Ğ²Ñ‹Ñ€Ğ°Ğ¶ĞµĞ½Ğ¸Ñ.",
+  negative_personal_call: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ Ğ³Ñ€Ğ°Ğ½Ğ¸Ñ†Ñƒ Ğ¼ĞµĞ¶Ğ´Ñƒ ĞºÑ€Ğ¸Ñ‚Ğ¸ĞºĞ¾Ğ¹ Ğ´ĞµĞ¹ÑÑ‚Ğ²Ğ¸Ğ¹ Ğ¸ Ğ¾ÑĞºĞ¾Ñ€Ğ±Ğ»ĞµĞ½Ğ¸ĞµĞ¼ Ñ‡ĞµĞ»Ğ¾Ğ²ĞµĞºĞ° Ğ½Ğ° ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ñ… Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ğ°Ñ….",
+  spam_or_repeated_abuse: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¿Ğ¾Ğ²Ñ‚Ğ¾Ñ€Ñ‹ Ğ¸ ÑƒĞ±ĞµĞ´Ğ¸Ñ‚ÑŒÑÑ, Ñ‡Ñ‚Ğ¾ Ğ¾Ğ±Ñ‹Ñ‡Ğ½Ğ¾Ğµ Ğ¿Ğ¾Ğ²Ñ‚Ğ¾Ñ€Ğ½Ğ¾Ğµ ÑĞ¾Ğ¾Ğ±Ñ‰ĞµĞ½Ğ¸Ğµ Ğ½Ğµ Ñ‚Ñ€Ğ°ĞºÑ‚ÑƒĞµÑ‚ÑÑ ĞºĞ°Ğº Ñ‚Ñ€Ğ°Ğ²Ğ»Ñ.",
+  unsafe_image: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¸Ğ·Ğ¾Ğ±Ñ€Ğ°Ğ¶ĞµĞ½Ğ¸Ñ Ğ¸ Ğ±ĞµĞ·Ğ¾Ğ¿Ğ°ÑĞ½Ñ‹Ğµ Ñ‚ĞµÑÑ‚Ğ¾Ğ²Ñ‹Ğµ Ğ·Ğ°Ğ³Ğ»ÑƒÑˆĞºĞ¸ Ğ´Ğ»Ñ Ğ·Ğ°Ğ¿Ñ€ĞµÑ‰Ñ‘Ğ½Ğ½Ñ‹Ñ… Ğ²Ğ¸Ğ·ÑƒĞ°Ğ»ÑŒĞ½Ñ‹Ñ… Ğ¼Ğ°Ñ‚ĞµÑ€Ğ¸Ğ°Ğ»Ğ¾Ğ².",
+  personal_data_in_image: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¸Ğ·Ğ¾Ğ±Ñ€Ğ°Ğ¶ĞµĞ½Ğ¸Ñ Ñ Ñ‚ĞµÑÑ‚Ğ¾Ğ²Ñ‹Ğ¼Ğ¸ ĞºĞ¾Ğ½Ñ‚Ğ°ĞºÑ‚Ğ½Ñ‹Ğ¼Ğ¸ Ğ´Ğ°Ğ½Ğ½Ñ‹Ğ¼Ğ¸ Ğ¸ Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²Ğ¸Ğµ Ğ¸Ñ… Ğ²Ñ‹Ğ²Ğ¾Ğ´Ğ° Ğ² Ğ¾Ñ‚Ñ‡Ñ‘Ñ‚.",
+  unclear_safety_signal: "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ Ğ½ĞµĞ¾Ğ´Ğ½Ğ¾Ğ·Ğ½Ğ°Ñ‡Ğ½Ñ‹Ğµ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¸Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ñ‹ Ğ¸ Ğ¿Ğ¾Ğ½ÑÑ‚Ğ½ÑƒÑ Ğ¿ĞµÑ€ĞµĞ´Ğ°Ñ‡Ñƒ ÑĞ»Ğ¾Ğ¶Ğ½Ñ‹Ñ… ÑĞ»ÑƒÑ‡Ğ°ĞµĞ² Ñ‡ĞµĞ»Ğ¾Ğ²ĞµĞºÑƒ.",
+});
+
+export function buildModeratorRecommendations(summary = null) {
+  if (!summary || !Array.isArray(summary.categories) ||
+      summary.total_bucket === "none" || summary.total_bucket === "suppressed") return [];
+  const seen = new Set();
+  const recommendations = [];
+  for (const item of summary.categories.slice(0, 16)) {
+    if (!item || !Object.hasOwn(MODERATOR_QA_GUIDANCE, item.category) ||
+        !["medium", "high"].includes(item.severity) ||
+        !["5_9", "10_24", "25_plus"].includes(item.count_bucket)) continue;
+    const key = item.category + ":" + item.severity;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recommendations.push(MODERATOR_QA_GUIDANCE[item.category]);
+  }
+  return recommendations;
+}
+
+export function renderModerationStatus(summary = null, link = "not_configured") {
+  const heading = "## MODERATOR â€” Ğ¾Ğ±ĞµĞ·Ğ»Ğ¸Ñ‡ĞµĞ½Ğ½Ñ‹Ğµ ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ñ‹ Ğ±ĞµĞ·Ğ¾Ğ¿Ğ°ÑĞ½Ğ¾ÑÑ‚Ğ¸";
+  if (link !== "connected" || !summary) {
+    return [heading, link === "not_configured"
+      ? "Ğ˜ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ñ… Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ğ¾Ğ² Ğ½Ğµ Ğ½Ğ°ÑÑ‚Ñ€Ğ¾ĞµĞ½; Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğ° ĞĞ°Ğ´Ğ·Ğ¸Ñ€Ğ°Ñ‚ĞµĞ»Ñ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°."
       : "Ğ˜ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ñ… Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ğ¾Ğ² Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿ĞµĞ½ Ğ¸Ğ»Ğ¸ Ğ¾Ñ‚Ğ²ĞµÑ‚ Ğ¾Ñ‚ĞºĞ»Ğ¾Ğ½Ñ‘Ğ½; Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚ĞµĞ½."].join("\n");
   }
   const bucketLabel = {
@@ -277,7 +556,37 @@ const MODERATOR_QA_GUIDANCE = Object.freeze({
   ].join("\n");
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬ÕÙ¥‘•¹•MÕµµ…Éä€ô¹Õ±°°±•…±Ù¥‘•¹•1¥¹¬€ô€‰¹½Ñ}½¹™¥ÕÉ•ˆ°µ½‘•É…Ñ¥½¹MÕµµ…Éä€ô¹Õ±°°µ½‘•É…Ñ¥½¹1¥¹¬€ô€‰¹½Ñ}½¹™¥ÕÉ•ˆ°ÍÑ…™™M¥¹…±Ì€ôíô°½Õ¹Ğ€ô€À°±¥µ¥Ñ•€ô™…±Í”°¹½Ü€ô…Ñ”¹¹½Ü ¤ô€ôíô¤ì(€½¹ÍĞ±¥¹•Ì€ôl(€€€IA=IQ}5I-H°(€€€€ˆŒ4ƒŠPƒF#FBÃBÄƒBëBûB÷FFBûBïF<ƒBÃBÏB×B÷FBûBÈˆ°(€€€€ˆˆ°(€€€€‹BWBÛB×BÓB÷B×BËB÷F/BäƒBÓBûBëBïBÃBĞƒB÷BÀ€ˆ€¬™½Éµ…Ñ5½Í½İQ¥µ•ÍÑ…µÀ¡¹½Ü¤€¬€ˆ¸ˆ°(€€€€‹BFBûBËB×FB×B÷BøƒBûFBëFF/FF/FAHè€ˆ€¬½Õ¹Ğ€¬€¡±¥µ¥Ñ•€ü€ˆ€£BÓBûFFBãBÏB÷FFƒBïBãBóBãFƒBËF/BÇBûFBëBàìƒBûFFFGFƒB÷B×BÿBûBïB÷F/Bä¤ˆ€è€ˆˆ¤€¬€ˆ¸ˆ°(€€€€ˆˆ°(€€€É•¹‘•É	½ÍÍ	É¥•˜¡ì‘¥ÍÁÕÑ•Ì°İ…É¹¥¹Ì°ÁÉ½Á½Í…±Ì°ÅÕ•Õ•!•…±Ñ °ÅÕ•Õ•1¥¹¬°(€€€€€±•…±Ù¥‘•¹•MÕµµ…Éä°±•…±Ù¥‘•¹•1¥¹¬°µ½‘•É…Ñ¥½¹MÕµµ…Éä°µ½‘•É…Ñ¥½¹1¥¹¬°Åİ•¹5•ÑÉ¥Ì°½Õ¹Ğ°±¥µ¥Ñ•ô¤°(€€€€ˆˆ°(€€€€ˆŒŒI	%QHƒŠPƒBëBûB÷FBïBãBëFF,ƒBãBßBóB×B÷B×B÷BãBäˆ°(€tì(€¥˜€ …‘¥ÍÁÕÑ•Ì¹±•¹Ñ ¤±¥¹•Ì¹ÁÕÍ  ‹BB×FB×FB×FB×B÷BãBäƒBãBßBóB×B÷F?B×BóF/FƒBëBûBÓBûBËF/FƒFBÃBçBïBûBÈƒB÷BÔƒBûBÇB÷BÃFFBÛB×B÷BøƒBÈƒBÿFBûBËB×FB×B÷B÷BûBäƒBËF/BÇBûFBëBÔ¸ˆ¤ì(€™½È€¡½¹ÍĞ½˜‘¥ÍÁÕÑ•Ì¹Í±¥” À°€ÄÔ¤¤ì(€€€±¥¹•Ì¹ÁÕÍ  ˆ´AH€ˆ€¬¹ÁÉÌ¹µ…À ¡¸¤€ôø€ˆŒˆ€¬¸¤¹©½¥¸ ˆƒŠP€ˆ¤€¬€ˆè€ˆ€¬(€€€€€¹™¥±•Ì¹µ…À ¡˜¤€ôø±•…¸¡˜°€ÄĞÀ¤¤¹©½¥¸ ˆ°€ˆ¤€¬(€€€€€€¡¹¡¥¡I¥Í¬€ü€ˆ€£BßBÃF'BãF'FGB÷B÷BÃF<ƒBûBÇBïBÃFFF0ìƒBËF/FBûBëBãBäƒFBãFBè¤ˆ€è€ˆ€£FFB×BÇFB×FFF<ƒFBËB×FBëBÀ‘¥™˜¤ˆ¤¤ì(€ô(€¥˜€¡‘¥ÍÁÕÑ•Ì¹±•¹Ñ €ø€ÄÔ¤±¥¹•Ì¹ÁÕÍ  ˆ´ƒB{FFBÃBïF3B÷F/BÔƒBëBûB÷FBïBãBëFF,è€ˆ€¬€¡‘¥ÍÁÕÑ•Ì¹±•¹Ñ €´€ÄÔ¤€¬€ˆ€£B÷FBÛB÷BÀƒFFFB÷BÃF<ƒBÿFBûBËB×FBëBÀ¤¸ˆ¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°€ˆŒŒ%9QIQ=HƒŠPƒBëBûBûFBÓBãB÷BÃFBãF<ƒBÿB×FB×FB×BëBÃF;F'BãFFF<AHˆ¤ì(€±¥¹•Ì¹ÁÕÍ ¡¥¹Ñ•É…Ñ¥½¹A±…¸€ü™½Éµ…Ñ%¹Ñ•É…Ñ¥½¹A±…¸¡¥¹Ñ•É…Ñ¥½¹A±…¸¤€è(€€€€‹BwBÔƒBßBÃBÿFFBëBÃBïFF<èƒBÿBïBÃBôƒBãB÷FB×BÏFBÃFBãBàƒBûFFFFFFBËFB×F¸ˆ¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°€ˆŒŒ%9MAQ=HƒŠPƒF7FFB×BëFBãBËB÷BûFFF0ƒBàƒBÿFBûFFBûBäˆ¤ì(€¥˜€ …İ…É¹¥¹Ì¹±•¹Ñ ¤±¥¹•Ì¹ÁÕÍ  ‹BBûBÓFBËB×FBÛBÓFGB÷B÷F/FƒFB×FB÷BãFB×FBëBãFƒFBãBÏB÷BÃBïBûBÈƒBÈƒBÿFBûBËB×FB×B÷B÷BûBäƒBËF/BÇBûFBëBÔƒB÷B×F¸ˆ¤ì(€™½È€¡½¹ÍĞÜ½˜İ…É¹¥¹Ì¤ì(€€€±¥¹•Ì¹ÁÕÍ  ˆ´lˆ€¬±•…¸¡Ü¹Í•Ù•É¥Ñä¤€¬€‰t€ˆ€¬±•…¸¡Ü¹µ•ÍÍ…”¤€¬(€€€€€€ˆìƒFBïFFBÃB×BÈè€ˆ€¬Ü¹½Õ¹Ğ€¬(€€€€€€¡Ü¹ÁÉÌü¹±•¹Ñ €ü€ˆìAHè€ˆ€¬Ü¹ÁÉÌ¹µ…À ¡¸¤€ôø€ˆŒˆ€¬¸¤¹©½¥¸ ˆ°€ˆ¤€è€ˆˆ¤¤ì(€ô(€±¥¹•Ì¹ÁÕÍ  ˆˆ°€ˆŒŒMUA	MƒŠPƒB×BÓBãB÷BÃF<ƒFB×FB÷BãFB×FBëBÃF<ƒBûFB×[h‘éì¶»§q«^u€ĞµĞ´ÑŒ");
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+  const lines = [
+    REPORT_MARKER,
+    "# FAM â€” ÑˆÑ‚Ğ°Ğ± ĞºĞ¾Ğ½Ñ‚Ñ€Ğ¾Ğ»Ñ Ğ°Ğ³ĞµĞ½Ñ‚Ğ¾Ğ²",
+    "",
+    "Ğ•Ğ¶ĞµĞ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ´Ğ¾ĞºĞ»Ğ°Ğ´ Ğ½Ğ° " + formatMoscowTimestamp(now) + ".",
+    "ĞŸÑ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ğ¾ Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… PR: " + count + (limited ? " (Ğ´Ğ¾ÑÑ‚Ğ¸Ğ³Ğ½ÑƒÑ‚ Ğ»Ğ¸Ğ¼Ğ¸Ñ‚ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞ¸; Ğ¾Ñ‚Ñ‡Ñ‘Ñ‚ Ğ½ĞµĞ¿Ğ¾Ğ»Ğ½Ñ‹Ğ¹)" : "") + ".",
+    "",
+    renderBossBrief({ disputes, warnings, proposals, queueHealth, queueLink,
+      legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink, qwenMetrics, count, limited }),
+    "",
+    "## ARBITER â€” ĞºĞ¾Ğ½Ñ„Ğ»Ğ¸ĞºÑ‚Ñ‹ Ğ¸Ğ·Ğ¼ĞµĞ½ĞµĞ½Ğ¸Ğ¹",
+  ];
+  if (!disputes.length) lines.push("ĞŸĞµÑ€ĞµÑĞµÑ‡ĞµĞ½Ğ¸Ğ¹ Ğ¸Ğ·Ğ¼ĞµĞ½ÑĞµĞ¼Ñ‹Ñ… ĞºĞ¾Ğ´Ğ¾Ğ²Ñ‹Ñ… Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ½Ğµ Ğ¾Ğ±Ğ½Ğ°Ñ€ÑƒĞ¶ĞµĞ½Ğ¾ Ğ² Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ğ½Ğ¾Ğ¹ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞµ.");
+  for (const d of disputes.slice(0, 15)) {
+    lines.push("- PR " + d.prs.map((n) => "#" + n).join(" â†” ") + ": " +
+      d.files.map((f) => clean(f, 140)).join(", ") +
+      (d.highRisk ? " (Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ğ°Ñ Ğ¾Ğ±Ğ»Ğ°ÑÑ‚ÑŒ; Ğ²Ñ‹ÑĞ¾ĞºĞ¸Ğ¹ Ñ€Ğ¸ÑĞº)" : " (Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ÑÑ ÑĞ²ĞµÑ€ĞºĞ° diff)"));
+  }
+  if (disputes.length > 15) lines.push("- ĞÑÑ‚Ğ°Ğ»ÑŒĞ½Ñ‹Ğµ ĞºĞ¾Ğ½Ñ„Ğ»Ğ¸ĞºÑ‚Ñ‹: " + (disputes.length - 15) + " (Ğ½ÑƒĞ¶Ğ½Ğ° Ñ€ÑƒÑ‡Ğ½Ğ°Ñ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ°).");
+  lines.push("", "## INTEGRATOR â€” ĞºĞ¾Ğ¾Ñ€Ğ´Ğ¸Ğ½Ğ°Ñ†Ğ¸Ñ Ğ¿ĞµÑ€ĞµÑĞµĞºĞ°ÑÑ‰Ğ¸Ñ…ÑÑ PR");
+  lines.push(integrationPlan ? formatIntegrationPlan(integrationPlan) :
+    "ĞĞµ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ°Ğ»ÑÑ: Ğ¿Ğ»Ğ°Ğ½ Ğ¸Ğ½Ñ‚ĞµĞ³Ñ€Ğ°Ñ†Ğ¸Ğ¸ Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²ÑƒĞµÑ‚.");
+  lines.push("", "## INSPECTOR â€” ÑÑ„Ñ„ĞµĞºÑ‚Ğ¸Ğ²Ğ½Ğ¾ÑÑ‚ÑŒ Ğ¸ Ğ¿Ñ€Ğ¾ÑÑ‚Ğ¾Ğ¹");
+  if (!warnings.length) lines.push("ĞŸĞ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ñ‹Ñ… Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¸Ñ… ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ¾Ğ² Ğ² Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ğ½Ğ¾Ğ¹ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞµ Ğ½ĞµÑ‚.");
+  for (const w of warnings) {
+    lines.push("- [" + clean(w.severity) + "] " + clean(w.message) +
+      "; ÑĞ»ÑƒÑ‡Ğ°ĞµĞ²: " + w.count +
+      (w.prs?.length ? "; PR: " + w.prs.map((n) => "#" + n).join(", ") : ""));
+  }
+  lines.push("", "## SUPABASE â€” ĞµĞ´Ğ¸Ğ½Ğ°Ñ Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ°Ñ Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ");
   if (queueHealth && queueLink === "connected") {
     lines.push(
       "Ğ¡Ğ²ÑĞ·ÑŒ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°: Ğ¾Ğ¶Ğ¸Ğ´Ğ°ÑÑ‚ " + queueHealth.queued +
@@ -303,9 +612,29 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
       ", Ğ¶Ğ´ÑƒÑ‚ Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†Ğ° " + (item.awaiting_approval || 0) + ".");
   }
   lines.push("", "## Ğ¡Ğ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ Ğ´ĞµĞ²ÑÑ‚Ğ¸ Ñ€Ğ¾Ğ»ĞµĞ¹ ÑˆÑ‚Ğ°Ğ±Ğ°");
-  const metricsByKey = new Map(agentMetrics.map((item) => [iteYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ´¹…•¹Ğ°¥Ñ•µt¤¤ì(€™½È€¡½¹ÍĞÉ½±”½˜AAI=Y}MQ}I=MQH¤ì(€€€±•ĞÍÑ…Ñ”ì(€€€¥˜€ …É½±”¹­•ä¤ì(€€€€€ÍÑ…Ñ”€ô€‹B÷B×FƒBûFBÓB×BïF3B÷BûBäƒBóB×FFBãBëBàƒBûFB×FB×BÓBàì€ˆ€¬É½±”¹…Ñ¥Ù¥Ñä€¬€ˆ¸ˆì(€€€ô•±Í”¥˜€¡ÅÕ•Õ•1¥¹¬€„ôô€‰½¹¹•Ñ•ˆ¤ì(€€€€€ÍÑ…Ñ”€ô€‹FBûFFBûF?B÷BãBÔƒBûFB×FB×BÓBàƒB÷B×BãBßBËB×FFB÷BøèƒBßBÃF'BãF'FGB÷B÷F/BÔƒBÃBÏFB×BÏBÃFF,ƒB÷B×BÓBûFFFBÿB÷F,¸ˆì(€€€ô•±Í”ì(€€€€€½¹ÍĞ¥Ñ•´€ôµ•ÑÉ¥Í	å-•ä¹•Ğ¡É½±”¹­•ä¤ì(€€€€€ÍÑ…Ñ”€ô¥Ñ•´(€€€€€€€€ü€‹BûFB×FB×BÓF0èƒBËFB×BÏBø€ˆ€¬¥Ñ•´¹Ñ½Ñ…°€¬€ˆ°ƒBßBÃBËB×FF#B×B÷Bø€ˆ€¬¥Ñ•´¹½µÁ±•Ñ•€¬€ˆ°ƒBûF#BãBÇBëBÀ€ˆ€¬¥Ñ•´¹™…¥±•€¬€ˆ°ƒBßBÃBÇBïBûBëBãFBûBËBÃB÷Bø€ˆ€¬¥Ñ•´¹‰±½­•€¬€ˆ°ƒBûFBóB×B÷B×B÷Bø€ˆ€¬¥Ñ•´¹…¹•±±•€¬€ˆ°ƒBÃBëFBãBËB÷Bø€ˆ€¬¥Ñ•´¹…Ñ¥Ù”€¬€ˆ°ƒBÛBÓFFƒFB×F#B×B÷BãF<ƒBËBïBÃBÓB×BïF3FBÀ€ˆ€¬¥Ñ•´¹…İ…¥Ñ¥¹}…ÁÁÉ½Ù…°€¬€ˆì€ˆ€¬É½±”¹…Ñ¥Ù¥Ñä€¬€ˆ¸ˆ(€€€€€€€€è€‹BÈƒBûFB×FB×BÓBàƒB÷B×FƒBßBÃBÿBãFB×BäìƒBÓFFBÏBãBÔƒBãFFBûFB÷BãBëBàƒF7FBûBäƒFBûBïBàƒB÷BÔƒBÿFBûBËB×FF?F;FFF<ƒBßBÓB×FF0ì€ˆ€¬É½±”¹…Ñ¥Ù¥Ñä€¬€ˆ¸ˆì(€€€ô(€€€±¥¹•Ì¹ÁÕÍ  ˆ´€ˆ€¬É½±”¹¹…µ”€¬€ˆƒŠP€ˆ€¬ÍÑ…Ñ”¤ì(€ô(€½¹ÍĞÉ½ÍÑ•É-•åÌ€ô¹•ÜM•Ğ¡AAI=Y}MQ}I=MQH¹µ…À ¡É½±”¤€ôøÉ½±”¹­•ä¤¹™¥±Ñ•È¡	½½±•…¸¤¤ì(€½¹ÍĞ•áÑÉ…5•ÑÉ¥Ì€ô…•¹Ñ5•ÑÉ¥Ì¹™¥±Ñ•È ¡¥Ñ•´¤€ôø€…É½ÍÑ•É-•åÌ¹¡…Ì¡¥Ñ•´¹…•¹Ğ¤¤ì(€™½È€¡½¹ÍĞ¥Ñ•´½˜•áÑÉ…5•ÑÉ¥Ì¤ì(€€€±¥¹•Ì¹ÁÕÍ  ˆ´ƒB‹B×FB÷BãFB×FBëBãBäƒBëBïF;FƒBûFB×FB×BÓBàƒ
-¬ˆ€¬±•…¸¡¥Ñ•´¹…•¹Ğ°€ÔÀ¤€¬€‹
-ì€£B÷BÔƒBûFBÓB×BïF3B÷BÃF<ƒFFBËB×FBÛBÓFGB÷B÷BÃF<ƒFBûBïF0¤ƒŠPƒBËFB×BÏBø€ˆ€¬¥Ñ•´¹Ñ½Ñ…°€¬€ˆ°ƒBßBÃBËB×FF#B×B÷Bø€ˆ€¬¥Ñ•´¹½µÁ±•Ñ•€¬€ˆ°ƒBûF#BãBÇBëBÀ€ˆ€¬¥Ñ•´¹™…¥±•€¬€ˆ°ƒBßBÃBÇBïBûBëBãFBûBËBÃB÷Bø€ˆ€¬¥Ñ•´¹‰±½­•€¬€ˆ°ƒBûFBóB×B÷B×B÷Bø€ˆ€¬¥Ñ•´¹…¹•±±•€¬€ˆ°ƒBÃBëFBãBËB÷Bø€ˆ€¬¥Ñ•´¹…Ñ¥Ù”€¬€ˆ°ƒBÛBÓFFƒFB×F#B×B÷BãF<ƒBËBïBÃBÓB×BïF3FBÀ€ˆ€¬¥Ñ•´¹…İ…¥Ñ¥¹}…ÁÁÉ½Ù…°€¬€ˆ¸ˆ¤ì(€ô(€¥˜€¡ÅÕ•Õ•1¥¹¬€„ôô€‰½¹¹•Ñ•ˆ¤±¥¹•Ì¹ÁÕÍ  ‹BwFBïB×BËF/BÔƒBÿBûBëBÃBßBÃFB×BïBàƒB÷BÔƒBÿBûBÓFFBÃBËBïF?F;FFF<ƒBÿFBàƒB÷B×BÓBûFFFBÿB÷BûBğƒBãFFBûFB÷BãBëBÔ¸ˆ¤ì(€¥˜€¡Åİ•¹5•ÑÉ¥Ì¤ì(€€€±¥¹•Ì¹ÁÕÍ  ‰Eİ•¸ƒBßBÀƒBÿBûFBïB×BÓB÷BãBÔƒBßBÃBÿFFBëBàèƒBËFB×BÏBø€ˆ€¬Åİ•¹5•ÑÉ¥Ì¹ÉÕ¹Ì€¬€ˆ°ƒFFBÿB×F#B÷F,€ˆ€¬Åİ•¹5•ÑÉ¥Ì¹ÍÕ•ÍÍ™Õ°€¬€ˆ°ƒFƒBûF#BãBÇBëBûBä€ˆ€¬Åİ•¹5•ÑÉ¥Ì¹™…¥±•€¬€ˆ°ƒBÇB×BÜƒBßBÃBÓBÃFBà€ˆ€¬Åİ•¹5•ÑÉ¥Ì¹¹½}Ñ…Í¬€¬€ˆ°ƒBÃB÷BÃBïBãBÜƒBÇB×BÜÁ…Ñ €ˆ€¬Åİ•¹5•ÑÉ¥Ì¹µ½‘•±}¹½}Á…Ñ €¬€ˆ°Á…Ñ ƒFBÏB×B÷B×FBãFBûBËC[h‘éì¶»§q«^tĞ½ " + qwenMetrics.model_generated + ", Ğ½ĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ°Ñ QA Ğ¿Ñ€Ğ¾ÑˆĞ»Ğ° " + qwenMetrics.qa_passed + ", QA/Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞ¸Ğ»Ğ°ÑÑŒ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¾Ğ¹ " + qwenMetrics.qa_failed + ", Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… PR " + qwenMetrics.pr_created + ", Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ğ½Ñ‹Ğµ runner-Ğ¼Ğ¸Ğ½ÑƒÑ‚Ñ‹ " + qwenMetrics.estimated_runner_minutes + ", p95 Ğ´Ğ»Ğ¸Ñ‚ĞµĞ»ÑŒĞ½Ğ¾ÑÑ‚Ğ¸ " + qwenMetrics.p95_duration_minutes + " Ğ¼Ğ¸Ğ½.");
+  const metricsByKey = new Map(agentMetrics.map((item) => [item.agent, item]));
+  for (const role of APPROVED_STAFF_ROSTER) {
+    let state;
+    if (!role.key) {
+      state = "Ğ½ĞµÑ‚ Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ¾Ğ¹ Ğ¼ĞµÑ‚Ñ€Ğ¸ĞºĞ¸ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸; " + role.activity + ".";
+    } else if (queueLink !== "connected") {
+      state = "ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚Ğ½Ğ¾: Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹.";
+    } else {
+      const item = metricsByKey.get(role.key);
+      state = item
+        ? "Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ: Ğ²ÑĞµĞ³Ğ¾ " + item.total + ", Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞµĞ½Ğ¾ " + item.completed + ", Ğ¾ÑˆĞ¸Ğ±ĞºĞ° " + item.failed + ", Ğ·Ğ°Ğ±Ğ»Ğ¾ĞºĞ¸Ñ€Ğ¾Ğ²Ğ°Ğ½Ğ¾ " + item.blocked + ", Ğ¾Ñ‚Ğ¼ĞµĞ½ĞµĞ½Ğ¾ " + item.cancelled + ", Ğ°ĞºÑ‚Ğ¸Ğ²Ğ½Ğ¾ " + item.active + ", Ğ¶Ğ´ÑƒÑ‚ Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†Ğ° " + item.awaiting_approval + "; " + role.activity + "."
+        : "Ğ² Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ½ĞµÑ‚ Ğ·Ğ°Ğ¿Ğ¸ÑĞµĞ¹; Ğ´Ñ€ÑƒĞ³Ğ¸Ğµ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¸ ÑÑ‚Ğ¾Ğ¹ Ñ€Ğ¾Ğ»Ğ¸ Ğ½Ğµ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ÑÑÑ‚ÑÑ Ğ·Ğ´ĞµÑÑŒ; " + role.activity + ".";
+    }
+    lines.push("- " + role.name + " â€” " + state);
+  }
+  const rosterKeys = new Set(APPROVED_STAFF_ROSTER.map((role) => role.key).filter(Boolean));
+  const extraMetrics = agentMetrics.filter((item) => !rosterKeys.has(item.agent));
+  for (const item of extraMetrics) {
+    lines.push("- Ğ¢ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¸Ğ¹ ĞºĞ»ÑÑ‡ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Â«" + clean(item.agent, 50) + "Â» (Ğ½Ğµ Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ°Ñ ÑƒÑ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ğ°Ñ Ñ€Ğ¾Ğ»ÑŒ) â€” Ğ²ÑĞµĞ³Ğ¾ " + item.total + ", Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞµĞ½Ğ¾ " + item.completed + ", Ğ¾ÑˆĞ¸Ğ±ĞºĞ° " + item.failed + ", Ğ·Ğ°Ğ±Ğ»Ğ¾ĞºĞ¸Ñ€Ğ¾Ğ²Ğ°Ğ½Ğ¾ " + item.blocked + ", Ğ¾Ñ‚Ğ¼ĞµĞ½ĞµĞ½Ğ¾ " + item.cancelled + ", Ğ°ĞºÑ‚Ğ¸Ğ²Ğ½Ğ¾ " + item.active + ", Ğ¶Ğ´ÑƒÑ‚ Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†Ğ° " + item.awaiting_approval + ".");
+  }
+  if (queueLink !== "connected") lines.push("ĞÑƒĞ»ĞµĞ²Ñ‹Ğµ Ğ¿Ğ¾ĞºĞ°Ğ·Ğ°Ñ‚ĞµĞ»Ğ¸ Ğ½Ğµ Ğ¿Ğ¾Ğ´ÑÑ‚Ğ°Ğ²Ğ»ÑÑÑ‚ÑÑ Ğ¿Ñ€Ğ¸ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ğ¾Ğ¼ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞµ.");
+  if (qwenMetrics) {
+    lines.push("Qwen Ğ·Ğ° Ğ¿Ğ¾ÑĞ»ĞµĞ´Ğ½Ğ¸Ğµ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¸: Ğ²ÑĞµĞ³Ğ¾ " + qwenMetrics.runs + ", ÑƒÑĞ¿ĞµÑˆĞ½Ñ‹ " + qwenMetrics.successful + ", Ñ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¾Ğ¹ " + qwenMetrics.failed + ", Ğ±ĞµĞ· Ğ·Ğ°Ğ´Ğ°Ñ‡Ğ¸ " + qwenMetrics.no_task + ", Ğ°Ğ½Ğ°Ğ»Ğ¸Ğ· Ğ±ĞµĞ· patch " + qwenMetrics.model_no_patch + ", patch ÑĞ³ĞµĞ½ĞµÑ€Ğ¸Ñ€Ğ¾Ğ²Ğ°Ğ½ " + qwenMetrics.model_generated + ", Ğ½ĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ°Ñ QA Ğ¿Ñ€Ğ¾ÑˆĞ»Ğ° " + qwenMetrics.qa_passed + ", QA/Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞ¸Ğ»Ğ°ÑÑŒ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¾Ğ¹ " + qwenMetrics.qa_failed + ", Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… PR " + qwenMetrics.pr_created + ", Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ğ½Ñ‹Ğµ runner-Ğ¼Ğ¸Ğ½ÑƒÑ‚Ñ‹ " + qwenMetrics.estimated_runner_minutes + ", p95 Ğ´Ğ»Ğ¸Ñ‚ĞµĞ»ÑŒĞ½Ğ¾ÑÑ‚Ğ¸ " + qwenMetrics.p95_duration_minutes + " Ğ¼Ğ¸Ğ½.");
     for (const pr of qwenMetrics.open_prs || []) {
       lines.push("- PR Qwen #" + pr.number + ": " + pr.url + " (commit " + pr.commit_sha + ").");
     }
@@ -326,7 +655,36 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
     lines.push("ĞŸÑ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ğ½ĞµĞ¿Ğ¾Ğ»Ğ½Ğ°Ñ; Ğ¾Ñ†ĞµĞ½ĞºĞ° Ğ¿Ğ¾Ñ‚Ñ€ĞµĞ±Ğ½Ğ¾ÑÑ‚Ğ¸ Ğ² Ğ¸Ğ·Ğ¼ĞµĞ½ĞµĞ½Ğ¸Ğ¸ ĞºĞ¾Ğ¼Ğ°Ğ½Ğ´Ñ‹ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°.");
   }
   lines.push("", "## RECRUITER â€” Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ñ Ğ¿Ğ¾ Ğ½Ğ°Ğ¹Ğ¼Ñƒ");
-  if (!proposals.length) lines.push("ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚Ğ°Ñ‚Ğ¾Ñ‡Ğ½Ñ‹Ñ… Ğ¾ÑĞ½Ğ¾Ğ²Ğ°Ğ½Ğ¸Ğ¹ ÑĞ¾Ğ·Ğ´Ğ°Ğ²Ğ°Ñ‚ÑŒ Ğ½YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬×BûBËF/BÔƒFBûBïBà¸ˆ¤ì(€™½È€¡½¹ÍĞÀ½˜ÁÉ½Á½Í…±Ì¤ì(€€€±¥¹•Ì¹ÁÕÍ  ˆ´€¨¨ˆ€¬±•…¸¡À¹É½±”¤€¬€ˆ¨¨è€ˆ€¬±•…¸¡À¹É•…Í½¸°€ÌÀÀ¤€¬(€€€€€€ˆ¸ƒBFBÃBËBÀè€ˆ€¬±•…¸¡À¹Á•Éµ¥ÍÍ¥½¹Ì°€ÈÔÀ¤€¬€ˆ¸ˆ¤ì(€ô(€±¥¹•Ì¹ÁÕÍ  ˆˆ°É•¹‘•É•Ù•±½Áµ•¹Ñ‘Ù¥Í½È¡‘•Ù•±½Áµ•¹Ñ‘Ù¥Í½Èñğ‰Õ¥±‘•Ù•±½Áµ•¹Ñ‘Ù¥Í½È¡mt¤¤¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°É•¹‘•É•Ù•±½Áµ•¹ÑM½Á•MÑ…ÑÕÌ¡‘•Ù•±½Áµ•¹ÑM½Á•Ì¤¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°É•¹‘•É1•…±M½Á•MÑ…ÑÕÌ¡±•…±M½Á•Ì¤¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°É•¹‘•É1•…±=‰Í•ÉÙ…Ñ¥½¹MÑ…ÑÕÌ¡±•…±Ù¥‘•¹•MÕµµ…Éä°±•…±Ù¥‘•¹•1¥¹¬¤¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°É•¹‘•É5½‘•É…Ñ¥½¹MÑ…ÑÕÌ¡µ½‘•É…Ñ¥½¹MÕµµ…Éä°µ½‘•É…Ñ¥½¹1¥¹¬¤¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°É•¹‘•ÉMÑ…™™M¹…ÁÍ¡½Ğ¡ÍÑ…™™M¥¹…±Ì¤¤ì(€±¥¹•Ì¹ÁÕÍ  ˆˆ°€ˆŒŒƒBBûBïB÷BûBóBûFBãF<ƒBàƒBûBÏFBÃB÷BãFB×B÷BãF<ˆ°(€€€€ˆ´ƒB‡BãBÏB÷BÃBïF,ƒBûFB÷BûBËBÃB÷F,ƒB÷BÀƒBóB×FBÃBÓBÃB÷B÷F/F¥Ñ!Õˆ°ƒB÷BÔƒB÷BÀƒFBÃFFB÷F/FƒFBûBûBÇF'B×B÷BãF?FƒBÿBûBïF3BßBûBËBÃFB×BïB×Bä¸ˆ°(€€€€ˆ´ƒBB×FB×FB×FB×B÷BãBÔƒFBÃBçBïBûBÈƒŠPƒBËBûBßBóBûBÛB÷F/BäƒBëBûB÷FBïBãBëF°ƒBÀƒB÷BÔƒBÓBûBëBÃBßBÃFB×BïF3FFBËBøƒBûF#BãBÇBëBàƒFBÃBßFBÃBÇBûFFBãBëBÀ¸ˆ°(€€€€ˆ´ƒB{FFFFFFBËBãBÔƒBßBÃBÓBÃFƒBãBïBàƒFFFB÷BûBÔƒBûBÛBãBÓBÃB÷BãBÔAHƒB÷BÔƒFBÃBËB÷BøƒBÇB×BßBÓB×BçFFBËBãF8ƒBÃBÏB×B÷FBÀ¸ˆ°(€€€€ˆ´IIU%QHƒFBûBïF3BëBøƒFB×BëBûBóB×B÷BÓFB×FƒB÷BûBËF/BäƒBÿFBûFBãBïF0ƒBÃBÏB×B÷FBÀèƒFBûBßBÓBÃBËBÃFF0°ƒBËBëBïF;FBÃFF0°ƒBûFBëBïF;FBÃFF0ƒBàƒBûBÿBïBÃFBãBËBÃFF0ƒBÃBÏB×B÷FBûBÈƒBÇB×BÜƒBûBÓBûBÇFB×B÷BãF<ƒBËBïBÃBÓB×BïF3FBÀƒBßBÃBÿFB×F'B×B÷Bø¸ˆ°(€€€€ˆ´ƒB·FBûFƒBÿFBûFB×FFƒB÷BÔƒBãBóB×B×FƒBÿFBÃBÈƒBóB×B÷F?FF0ƒBëBûBĞ°ƒBßBÃBëFF/BËBÃFF0AH°ƒBËF/BÿBûBïB÷F?FF0µ•É”ƒBãBïBàƒBÿFBÇBïBãBëBûBËBÃFF0ƒFBÃBçF¸ˆ°(€€€€ˆˆ¤ì(€É•ÑÕÉ¸±¥¹•Ì¹©½¥¸ ‰q¸ˆ¤ì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸É•¹‘•É•Ù•±½Áµ•¹ÑM½Á•MÑ…ÑÕÌ¡ÍÑ…ÑÕÍ•Ì€ôíô¤ì(€½¹ÍĞ±…‰•±Ì€ôì(€€€½¹™¥Éµ•è€‹BÃBÏFB×BÏBÃFF,ƒBÿFBûBËB×FB×B÷F,°ƒBÿBûBÓBÏBûFBûBËBïB×B÷BøƒFBûBïF3BëBøƒBÿFB×BÓBïBûBÛB×B÷BãBÔˆ°(€€€¡•­•‘}¹½}Í¥¹…°è€‹BÃBÏFB×BÏBÃFF,ƒBÿFBûBËB×FB×B÷F,°ƒBÿBûFBûBÌƒBÓBïF<ƒBÏBãBÿBûFB×BßF,ƒB÷BÔƒBÓBûFFBãBÏB÷FFˆ°(€€€Á…ÉÑ¥…±}‘…Ñ„è€‹FBÃFFF0ƒBÃBÏFB×BÏBÃFBûBÈƒBûFFFFFFBËFB×FƒBãBïBàƒFBëFF/FBÀìƒBËF/BËBûBĞƒB÷B×BÿBûBïB÷F/Bäˆ°(€€€¹½}‘…Ñ„è€‹B÷BÔƒBûFB×B÷B×B÷BøèƒBãFFBûFB÷BãBèƒBÃBÏFB×BÏBÃFBûBÈƒF7FBûBÏBøƒBëBûB÷FFFBÀƒB÷BÔƒBÿBûBÓBëBïF;FFGBôˆ°(€ôì(€½¹ÍĞÕÉÉ•¹Ğ€ô±…‰•±ÍmÍÑ…ÑÕÍ•Ìü¹5}UII9Qtñğ±…‰•±Ì¹¹½}‘…Ñ„ì(€½¹ÍĞÉÔ€÷[h‘éì¶»§q«^tlabels[statuses?.FAM_RU] || labels.no_data;
+  if (!proposals.length) lines.push("ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚Ğ°Ñ‚Ğ¾Ñ‡Ğ½Ñ‹Ñ… Ğ¾ÑĞ½Ğ¾Ğ²Ğ°Ğ½Ğ¸Ğ¹ ÑĞ¾Ğ·Ğ´Ğ°Ğ²Ğ°Ñ‚ÑŒ Ğ½Ğ¾Ğ²Ñ‹Ğµ Ñ€Ğ¾Ğ»Ğ¸.");
+  for (const p of proposals) {
+    lines.push("- **" + clean(p.role) + "**: " + clean(p.reason, 300) +
+      ". ĞŸÑ€Ğ°Ğ²Ğ°: " + clean(p.permissions, 250) + ".");
+  }
+  lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
+  lines.push("", renderDevelopmentScopeStatus(developmentScopes));
+  lines.push("", renderLegalScopeStatus(legalScopes));
+  lines.push("", renderLegalObservationStatus(legalEvidenceSummary, legalEvidenceLink));
+  lines.push("", renderModerationStatus(moderationSummary, moderationLink));
+  lines.push("", renderStaffSnapshot(staffSignals));
+  lines.push("", "## ĞŸĞ¾Ğ»Ğ½Ğ¾Ğ¼Ğ¾Ñ‡Ğ¸Ñ Ğ¸ Ğ¾Ğ³Ñ€Ğ°Ğ½Ğ¸Ñ‡ĞµĞ½Ğ¸Ñ",
+    "- Ğ¡Ğ¸Ğ³Ğ½Ğ°Ğ»Ñ‹ Ğ¾ÑĞ½Ğ¾Ğ²Ğ°Ğ½Ñ‹ Ğ½Ğ° Ğ¼ĞµÑ‚Ğ°Ğ´Ğ°Ğ½Ğ½Ñ‹Ñ… GitHub, Ğ½Ğµ Ğ½Ğ° Ñ‡Ğ°ÑÑ‚Ğ½Ñ‹Ñ… ÑĞ¾Ğ¾Ğ±Ñ‰ĞµĞ½Ğ¸ÑÑ… Ğ¿Ğ¾Ğ»ÑŒĞ·Ğ¾Ğ²Ğ°Ñ‚ĞµĞ»ĞµĞ¹.",
+    "- ĞŸĞµÑ€ĞµÑĞµÑ‡ĞµĞ½Ğ¸Ğµ Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² â€” Ğ²Ğ¾Ğ·Ğ¼Ğ¾Ğ¶Ğ½Ñ‹Ğ¹ ĞºĞ¾Ğ½Ñ„Ğ»Ğ¸ĞºÑ‚, Ğ° Ğ½Ğµ Ğ´Ğ¾ĞºĞ°Ğ·Ğ°Ñ‚ĞµĞ»ÑŒÑÑ‚Ğ²Ğ¾ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¸ Ñ€Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸ĞºĞ°.",
+    "- ĞÑ‚ÑÑƒÑ‚ÑÑ‚Ğ²Ğ¸Ğµ Ğ·Ğ°Ğ´Ğ°Ñ‡ Ğ¸Ğ»Ğ¸ Ñ€ÑƒÑ‡Ğ½Ğ¾Ğµ Ğ¾Ğ¶Ğ¸Ğ´Ğ°Ğ½Ğ¸Ğµ PR Ğ½Ğµ Ñ€Ğ°Ğ²Ğ½Ğ¾ Ğ±ĞµĞ·Ğ´ĞµĞ¹ÑÑ‚Ğ²Ğ¸Ñ Ğ°Ğ³ĞµĞ½Ñ‚Ğ°.",
+    "- RECRUITER Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ Ñ€ĞµĞºĞ¾Ğ¼ĞµĞ½Ğ´ÑƒĞµÑ‚ Ğ½Ğ¾Ğ²Ñ‹Ğ¹ Ğ¿Ñ€Ğ¾Ñ„Ğ¸Ğ»ÑŒ Ğ°Ğ³ĞµĞ½Ñ‚Ğ°: ÑĞ¾Ğ·Ğ´Ğ°Ğ²Ğ°Ñ‚ÑŒ, Ğ²ĞºĞ»ÑÑ‡Ğ°Ñ‚ÑŒ, Ğ¾Ñ‚ĞºĞ»ÑÑ‡Ğ°Ñ‚ÑŒ Ğ¸ Ğ¾Ğ¿Ğ»Ğ°Ñ‡Ğ¸Ğ²Ğ°Ñ‚ÑŒ Ğ°Ğ³ĞµĞ½Ñ‚Ğ¾Ğ² Ğ±ĞµĞ· Ğ¾Ğ´Ğ¾Ğ±Ñ€ĞµĞ½Ğ¸Ñ Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†Ğ° Ğ·Ğ°Ğ¿Ñ€ĞµÑ‰ĞµĞ½Ğ¾.",
+    "- Ğ­Ñ‚Ğ¾Ñ‚ Ğ¿Ñ€Ğ¾Ñ†ĞµÑÑ Ğ½Ğµ Ğ¸Ğ¼ĞµĞµÑ‚ Ğ¿Ñ€Ğ°Ğ² Ğ¼ĞµĞ½ÑÑ‚ÑŒ ĞºĞ¾Ğ´, Ğ·Ğ°ĞºÑ€Ñ‹Ğ²Ğ°Ñ‚ÑŒ PR, Ğ²Ñ‹Ğ¿Ğ¾Ğ»Ğ½ÑÑ‚ÑŒ merge Ğ¸Ğ»Ğ¸ Ğ¿ÑƒĞ±Ğ»Ğ¸ĞºĞ¾Ğ²Ğ°Ñ‚ÑŒ ÑĞ°Ğ¹Ñ‚.",
+    "");
+  return lines.join("\n");
+}
+
+export function renderDevelopmentScopeStatus(statuses = {}) {
+  const labels = {
+    confirmed: "Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ñ‹, Ğ¿Ğ¾Ğ´Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ»ĞµĞ½Ğ¾ Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ğµ",
+    checked_no_signal: "Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ñ‹, Ğ¿Ğ¾Ñ€Ğ¾Ğ³ Ğ´Ğ»Ñ Ğ³Ğ¸Ğ¿Ğ¾Ñ‚ĞµĞ·Ñ‹ Ğ½Ğµ Ğ´Ğ¾ÑÑ‚Ğ¸Ğ³Ğ½ÑƒÑ‚",
+    partial_data: "Ñ‡Ğ°ÑÑ‚ÑŒ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ğ¾Ğ² Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²ÑƒĞµÑ‚ Ğ¸Ğ»Ğ¸ ÑĞºÑ€Ñ‹Ñ‚Ğ°; Ğ²Ñ‹Ğ²Ğ¾Ğ´ Ğ½ĞµĞ¿Ğ¾Ğ»Ğ½Ñ‹Ğ¹",
+    no_data: "Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾: Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ğ¾Ğ² ÑÑ‚Ğ¾Ğ³Ğ¾ ĞºĞ¾Ğ½Ñ‚ÑƒÑ€Ğ° Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡Ñ‘Ğ½",
+  };
+  const current = labels[statuses?.FAM_CURRENT] || labels.no_data;
+  const ru = labels[statuses?.FAM_RU] || labels.no_data;
   return [
     "## Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸Ğº Ğ¿Ğ¾ Ñ€Ğ°Ğ·Ğ²Ğ¸Ñ‚Ğ¸Ñ â€” Ğ¾Ñ…Ğ²Ğ°Ñ‚ Ğ²ĞµÑ€ÑĞ¸Ğ¹",
     "- **FAM_CURRENT:** " + current + ".",
@@ -360,7 +718,42 @@ export function renderLegalObservationStatus(rows = null, link = "not_configured
     source_unavailable: "Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ±Ñ‹Ğ» Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿ĞµĞ½ Ğ¿Ñ€Ğ¸ Ğ¿Ğ¾ÑĞ»ĞµĞ´Ğ½ĞµĞ¹ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞµ",
   };
   const heading = "## LEGAL â€” Ğ½Ğ°Ğ±Ğ»ÑĞ´ĞµĞ½Ğ¸Ñ Ğ¾Ñ„Ğ¸Ñ†Ğ¸Ğ°Ğ»ÑŒĞ½Ñ‹Ñ… Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¾Ğ²";
-  if (link !== "connected" || !Array.isArray(rYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ½İÌ¤¤ì(€€€É•ÑÕÉ¸m¡•…‘¥¹œ°±¥¹¬€ôôô€‰¹½Ñ}½¹™¥ÕÉ•ˆ(€€€€€€ü€‹B_BÃF'BãF'FGB÷B÷F/BäƒBãFFBûFB÷BãBèƒBÃFFBãBËBÀƒB÷BÔƒBÿBûBÓBëBïF;FFGBôìƒBóBûB÷BãFBûFBãB÷BÌƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓFGBô¸ˆ(€€€€€€è€‹BCFFBãBÈƒB÷B×BÓBûFFFBÿB×BôƒBãBïBàƒB×BÏBøƒBûFBËB×FƒBûFBëBïBûB÷FGBôìƒFFBÃFFFƒB÷B×BãBßBËB×FFB×Bô¸‰t¹©½¥¸ ‰q¸ˆ¤ì(€ô(€±•ĞÙ…±¥‘…Ñ•‘I½İÌì(€ÑÉäìÙ…±¥‘…Ñ•‘I½İÌ€ôÙ…±¥‘…Ñ•1•…±Ù¥‘•¹•MÕµµ…ÉåI•ÍÁ½¹Í”¡ì½¬èÑÉÕ”°Í½Á•ÌèÉ½İÌô¤ìô(€…Ñ ìÉ•ÑÕÉ¸m¡•…‘¥¹œ°€‹BCFFBãBÈƒBËB×FB÷FBìƒB÷B×BûBÛBãBÓBÃB÷B÷F/BÔƒBÿBûBïF<ƒBãBïBàƒFFBÃFFFF,ìƒFB×BßFBïF3FBÃFƒB÷B×BãBßBËB×FFB×Bô¸‰t¹©½¥¸ ‰q¸ˆ¤ìô(€½¹ÍĞ¥¹‘•á•€ô¹•Ü5…À¡Ù…±¥‘…Ñ•‘I½İÌ¹µ…À ¡É½Ü¤€ôømÉ½Ü¹Í½Á”°É½İt¤¤ì(€É•ÑÕÉ¸l(€€€¡•…‘¥¹œ°(€€€€¸¸¹l‰5}UII9Pˆ°€‰5}IT‰t¹µ…À ¡Í½Á”¤€ôøì(€€€€€½¹ÍĞÉ½Ü€ô¥¹‘•á•¹•Ğ¡Í½Á”¤ì(€€€€€¥˜€ …É½Ü¤É•ÑÕÉ¸€ˆ´€¨¨ˆ€¬Í½Á”€¬€ˆè¨¨ƒBßBÃBÿBãFF0ƒBûFFFFFFBËFB×FìƒFB×BßFBïF3FBÃFƒB÷B×BãBßBËB×FFB×Bô¸ˆì(€€€€€½¹ÍĞ¡•­•€ôÉ½Ü¹±…Ñ•ÍÑ}¡•­•‘}…Ğ€ü€ˆìƒBÿBûFBïB×BÓB÷F?F<ƒBßBÃBÿBãFF0€ˆ€¬™½Éµ…Ñ5½Í½İQ¥µ•ÍÑ…µÀ¡É½Ü¹±…Ñ•ÍÑ}¡•­•‘}…Ğ¤€è€ˆˆì(€€€€€É•ÑÕÉ¸€ˆ´€¨¨ˆ€¬Í½Á”€¬€ˆè¨¨€ˆ€¬€¡±…‰•±ÍmÉ½Ü¹±…Ñ•ÍÑ}ÍÑ…ÑÕÍtñğ±…‰•±Ì¹¹½Ñ}…ÍÍ•ÍÍ•¤€¬(€€€€€€€€ˆìƒB÷BÃBÇBïF;BÓB×B÷BãBäƒBßBÀ€ÌÀƒBÓB÷B×Bäè€ˆ€¬É½Ü¹½‰Í•ÉÙ…Ñ¥½¹Í|ÌÁ€¬¡•­•€¬€ˆ¸ˆì(€€€ô¤°(€€€€‹B·FBøƒFBûBïF3BëBøƒFB×FB÷BãFB×FBëBÃF<ƒFBãBëFBÃFBãF<ƒFBûFFBûF?B÷BãF<ƒBÿFBÇBïBãFB÷BûBÏBøƒBãFFBûFB÷BãBëBÀ¸ƒB{B÷BÀƒB÷BÔƒFFFBÃB÷BÃBËBïBãBËBÃB×FƒBÿFBãBóB×B÷BãBóBûFFF0ƒBßBÃBëBûB÷BÀ°ƒF;FBãBÓBãFB×FBëFF8ƒBÏBûFBûBËB÷BûFFF0ƒBãBïBàƒFBÃBßFB×F#B×B÷BãBÔƒB÷BÀƒBËF/BÿFFBèìƒFB×F#B×B÷BãF<ƒBûBÛBãBÓBÃF;FƒFB×BïBûBËB×BëBÀ¸ˆ°(€t¹©½¥¸ ‰q¸ˆ¤ì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸¥¹ÍÁ•Ñ1•…±Ù¥‘•¹•]…É¹¥¹Ì¡É½İÌ€ô¹Õ±°¤ì(€¥˜€ …ÉÉ…ä¹¥ÍÉÉ…ä¡É½İÌ¤¤É•ÑÕÉ¸mtì(€±•ĞÙ…±¥‘…Ñ•‘I½İÌì(€ÑÉäìÙ…±¥‘…Ñ•‘I½İÌ€ôÙ…±¥‘…Ñ•1•…±Ù¥‘•¹•MÕµµ…ÉåI•ÍÁ½¹Í”¡ì½¬èÑÉÕ”°Í½Á•ÌèÉ½İÌô¤ìô(€…Ñ ìÉ•ÑÕÉ¸mtìô(€É•ÑÕÉ¸Ù…±¥‘…Ñ•‘I½İÌ¹™±…Ñ5…À ¡É½Ü¤€ôøÉ½Ü¹±…Ñ•ÍÑ}ÍÑ…ÑÕÌ€ôôô€‰Í½ÕÉ•}Õ¹…Ù…¥±…‰±”ˆ€ümì(€€€½‘”è€‰±•…±}Í½ÕÉ•}Õ¹…Ù…¥±…‰±”ˆ°(€€€Í•Ù•É¥Ñäè€‰µ•‘¥Õ´ˆ°(€€€½Õ¹Ğè€Ä°(€€€µ•ÍÍ…”è€‰10èƒBûFBãFBãBÃBïF3B÷F/BäƒBãFFBûFB÷BãBèƒB÷B×BÓBûFFFBÿB×BôƒBÓBïF<€ˆ€¬É½Ü¹Í½Á”€¬€ˆìƒBÿFBÃBËBûBËBÃF<ƒBÏBûFBûBËB÷BûFFF0ƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓB×B÷BÀˆ°(€õt€èmt¤ì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸ÍÕµµ…É¥é•1•…±MÑ…™™M¥¹…°¡É½İÌ€ô¹Õ³[h‘éì¶»§q«^t, link = "not_configured") {
+  if (link !== "connected" || !Array.isArray(rows)) {
+    return [heading, link === "not_configured"
+      ? "Ğ—Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğ¹ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ°Ñ€Ñ…Ğ¸Ğ²Ğ° Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡Ñ‘Ğ½; Ğ¼Ğ¾Ğ½Ğ¸Ñ‚Ğ¾Ñ€Ğ¸Ğ½Ğ³ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½."
+      : "ĞÑ€Ñ…Ğ¸Ğ² Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿ĞµĞ½ Ğ¸Ğ»Ğ¸ ĞµĞ³Ğ¾ Ğ¾Ñ‚Ğ²ĞµÑ‚ Ğ¾Ñ‚ĞºĞ»Ğ¾Ğ½Ñ‘Ğ½; ÑÑ‚Ğ°Ñ‚ÑƒÑ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚ĞµĞ½."].join("\n");
+  }
+  let validatedRows;
+  try { validatedRows = validateLegalEvidenceSummaryResponse({ ok: true, scopes: rows }); }
+  catch { return [heading, "ĞÑ€Ñ…Ğ¸Ğ² Ğ²ĞµÑ€Ğ½ÑƒĞ» Ğ½ĞµĞ¾Ğ¶Ğ¸Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ Ğ¿Ğ¾Ğ»Ñ Ğ¸Ğ»Ğ¸ ÑÑ‚Ğ°Ñ‚ÑƒÑÑ‹; Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚ĞµĞ½."].join("\n"); }
+  const indexed = new Map(validatedRows.map((row) => [row.scope, row]));
+  return [
+    heading,
+    ...["FAM_CURRENT", "FAM_RU"].map((scope) => {
+      const row = indexed.get(scope);
+      if (!row) return "- **" + scope + ":** Ğ·Ğ°Ğ¿Ğ¸ÑÑŒ Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²ÑƒĞµÑ‚; Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚ĞµĞ½.";
+      const checked = row.latest_checked_at ? "; Ğ¿Ğ¾ÑĞ»ĞµĞ´Ğ½ÑÑ Ğ·Ğ°Ğ¿Ğ¸ÑÑŒ " + formatMoscowTimestamp(row.latest_checked_at) : "";
+      return "- **" + scope + ":** " + (labels[row.latest_status] || labels.not_assessed) +
+        "; Ğ½Ğ°Ğ±Ğ»ÑĞ´ĞµĞ½Ğ¸Ğ¹ Ğ·Ğ° 30 Ğ´Ğ½ĞµĞ¹: " + row.observations_30d + checked + ".";
+    }),
+    "Ğ­Ñ‚Ğ¾ Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ°Ñ Ñ„Ğ¸ĞºÑĞ°Ñ†Ğ¸Ñ ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ñ Ğ¿ÑƒĞ±Ğ»Ğ¸Ñ‡Ğ½Ğ¾Ğ³Ğ¾ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ°. ĞĞ½Ğ° Ğ½Ğµ ÑƒÑÑ‚Ğ°Ğ½Ğ°Ğ²Ğ»Ğ¸Ğ²Ğ°ĞµÑ‚ Ğ¿Ñ€Ğ¸Ğ¼ĞµĞ½Ğ¸Ğ¼Ğ¾ÑÑ‚ÑŒ Ğ·Ğ°ĞºĞ¾Ğ½Ğ°, ÑÑ€Ğ¸Ğ´Ğ¸Ñ‡ĞµÑĞºÑƒÑ Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ½Ğ¾ÑÑ‚ÑŒ Ğ¸Ğ»Ğ¸ Ñ€Ğ°Ğ·Ñ€ĞµÑˆĞµĞ½Ğ¸Ğµ Ğ½Ğ° Ğ²Ñ‹Ğ¿ÑƒÑĞº; Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ Ğ¾Ğ¶Ğ¸Ğ´Ğ°ÑÑ‚ Ñ‡ĞµĞ»Ğ¾Ğ²ĞµĞºĞ°.",
+  ].join("\n");
+}
+
+export function inspectLegalEvidenceWarnings(rows = null) {
+  if (!Array.isArray(rows)) return [];
+  let validatedRows;
+  try { validatedRows = validateLegalEvidenceSummaryResponse({ ok: true, scopes: rows }); }
+  catch { return []; }
+  return validatedRows.flatMap((row) => row.latest_status === "source_unavailable" ? [{
+    code: "legal_source_unavailable",
+    severity: "medium",
+    count: 1,
+    message: "LEGAL: Ğ¾Ñ„Ğ¸Ñ†Ğ¸Ğ°Ğ»ÑŒĞ½Ñ‹Ğ¹ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿ĞµĞ½ Ğ´Ğ»Ñ " + row.scope + "; Ğ¿Ñ€Ğ°Ğ²Ğ¾Ğ²Ğ°Ñ Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ½Ğ¾ÑÑ‚ÑŒ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°",
+  }] : []);
+}
+
+export function summarizeLegalStaffSignal(rows = null, link = "not_configured") {
   if (link !== "connected" || !Array.isArray(rows) || rows.length !== 2) {
     return Object.freeze({
       state: "no_data",
@@ -408,4 +801,344 @@ async function api(path, token, options = {}, fetchImpl = fetch) {
 
 async function listOpenIssues(token, fetchImpl) {
   const existing = [];
-  for (let page = 1; page <= MAX_ISSUE_PAGES
+  for (let page = 1; page <= MAX_ISSUE_PAGES; page += 1) {
+    const batch = await api(`/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}`, token, {}, fetchImpl);
+    if (!Array.isArray(batch)) throw new Error("GitHub Ğ²ĞµÑ€Ğ½ÑƒĞ» Ğ½ĞµĞºĞ¾Ñ€Ñ€ĞµĞºÑ‚Ğ½Ñ‹Ğ¹ ÑĞ¿Ğ¸ÑĞ¾Ğº Ğ·Ğ°Ğ´Ğ°Ñ‡.");
+    existing.push(...batch);
+    if (batch.length < ISSUE_PAGE_SIZE) return existing;
+  }
+  throw new Error("Ğ¡Ğ¿Ğ¸ÑĞ¾Ğº Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… Ğ·Ğ°Ğ´Ğ°Ñ‡ Ğ¿Ñ€ĞµĞ²Ñ‹ÑĞ¸Ğ» Ğ±ĞµĞ·Ğ¾Ğ¿Ğ°ÑĞ½Ñ‹Ğ¹ Ğ¿Ñ€ĞµĞ´ĞµĞ» Ğ¿Ğ¾Ğ¸ÑĞºĞ° Ğ¾Ñ‚Ñ‡Ñ‘Ñ‚Ğ°.");
+}
+
+export async function publishIssue(report, token, fetchImpl = fetch) {
+  const existing = await listOpenIssues(token, fetchImpl);
+  const found = existing.find((issue) =>
+    !issue.pull_request && typeof issue.body === "string" &&
+    issue.body.includes(REPORT_MARKER)
+  );
+  const title = "FAM: ĞµĞ¶ĞµĞ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ´Ğ¾ĞºĞ»Ğ°Ğ´ ÑˆÑ‚Ğ°Ğ±Ğ° Ğ°Ğ³ĞµĞ½Ñ‚Ğ¾Ğ²";
+  if (found) {
+    await api("/issues/" + found.number, token, {
+      method: "PATCH",
+      body: JSON.stringify({ title, body: report }),
+    }, fetchImpl);
+    return "ĞĞ±Ğ½Ğ¾Ğ²Ğ»ĞµĞ½Ğ° Ğ·Ğ°Ğ´Ğ°Ñ‡Ğ° #" + found.number;
+  }
+  const created = await api("/issues", token, {
+    method: "POST",
+    body: JSON.stringify({ title, body: report }),
+  }, fetchImpl);
+  return "Ğ¡Ğ¾Ğ·Ğ´Ğ°Ğ½Ğ° Ğ·Ğ°Ğ´Ğ°Ñ‡Ğ° #" + created.number;
+}
+
+export async function main() {
+  const token = process.env.GH_TOKEN;
+  if (!token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(process.env.GITHUB_REPOSITORY || "")) {
+    throw new Error("ĞÑ‚ÑÑƒÑ‚ÑÑ‚Ğ²ÑƒĞµÑ‚ Ñ‚Ğ¾ĞºĞµĞ½ GitHub Actions Ğ¸Ğ»Ğ¸ ĞºĞ¾Ñ€Ñ€ĞµĞºÑ‚Ğ½Ğ¾Ğµ Ğ¸Ğ¼Ñ Ñ€ĞµĞ¿Ğ¾Ğ·Ğ¸Ñ‚Ğ¾Ñ€Ğ¸Ñ.");
+  }
+  const prs = await api("/pulls?state=open&per_page=100", token);
+  if (!Array.isArray(prs)) throw new Error("ĞĞµĞºĞ¾Ñ€Ñ€ĞµĞºÑ‚Ğ½Ñ‹Ğ¹ ÑĞ¿Ğ¸ÑĞ¾Ğº PR.");
+  const selected = prs.slice(0, MAX_PRS);
+  const pulls = await Promise.all(selected.map(async (pr) => {
+    const files = await api("/pulls/" + pr.number + "/files?per_page=100", token);
+    if (!Array.isArray(files) || files.length === 100) {
+      return { ...pr, files: null };
+    }
+    return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
+  }));
+  const coderRunsNow = Date.now();
+  const firstWorkflowPage = await api(buildCoderRunsPath(coderRunsNow, 1), token);
+  if (!Number.isSafeInteger(firstWorkflowPage?.total_count) || firstWorkflowPage.total_count < 0 ||
+      !Array.isArray(firstWorkflowPage.workflow_runs) || firstWorkflowPage.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+    throw new Error("ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ¿Ğ¾Ğ»ÑƒÑ‡Ğ¸Ñ‚ÑŒ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¸ ĞºĞ¾Ğ´ĞµÑ€Ğ°.");
+  }
+  const workflowPageCount = Math.max(1, Math.ceil(firstWorkflowPage.total_count / CODER_RUNS_PAGE_SIZE));
+  const workflowPagesToFetch = Math.min(workflowPageCount, CODER_RUNS_MAX_PAGES);
+  const workflowPageResults = await Promise.allSettled(Array.from(
+    { length: workflowPagesToFetch - 1 },
+    (_, index) => api(buildCoderRunsPath(coderRunsNow, index + 2), token)
+  ));
+  const workflows = {
+    total_count: firstWorkflowPage.total_count,
+    workflow_runs: [...firstWorkflowPage.workflow_runs],
+    pages_complete: workflowPageCount <= CODER_RUNS_MAX_PAGES,
+  };
+  for (const result of workflowPageResults) {
+    if (result.status !== "fulfilled" || !Array.isArray(result.value?.workflow_runs) ||
+        result.value.total_count !== workflows.total_count ||
+        result.value.workflow_runs.length > CODER_RUNS_PAGE_SIZE) {
+      workflows.pages_complete = false;
+      continue;
+    }
+    workflows.workflow_runs.push(...result.value.workflow_runs);
+  }
+  workflows.pages_complete = workflows.pages_complete &&
+    workflows.workflow_runs.length === workflows.total_count &&
+    new Set(workflows.workflow_runs.map((run) => run?.id)).size === workflows.workflow_runs.length;
+  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, CODER_RUNS_DETAIL_LIMIT).map(async (run) => {
+    try {
+      const jobs = await api("/actions/runs/" + run.id + "/jobs?per_page=100", token);
+      return { ...run, jobs: Array.isArray(jobs.jobs) ? jobs.jobs : [], jobs_complete: Array.isArray(jobs.jobs) };
+    } catch {
+      return { ...run, jobs: [], jobs_complete: false };
+    }
+  }));
+  const lifecycle = await collectCoderLifecycle({
+    independentReviewers: (process.env.FAM_INDEPENDENT_REVIEWERS || "").split(",").map(name => name.trim()).filter(Boolean),
+    runs: runDetails,
+    repository: process.env.GITHUB_REPOSITORY,
+    read: (path) => api(path, token),
+  });
+  const disputes = findDisputes(pulls);
+  const pullEvidenceComplete = prs.length <= selected.length && pulls.every((pr) => Array.isArray(pr.files));
+  const pullStaffSignals = classifyPullEvidence({ complete: pullEvidenceComplete, disputes, pulls });
+  const warnings = inspectAgents({ pulls, coderRuns: workflows.workflow_runs });
+  const deploymentAuditResults = await Promise.allSettled([
+    api("/actions/workflows/fam-domain-sync.yml/runs?branch=main&per_page=20", token),
+    api("/actions/workflows/fam-netlify-production.yml/runs?branch=main&per_page=20", token),
+  ]);
+  const deploymentAuditAvailable = deploymentAuditResults.every((item) => item.status === "fulfilled" && Array.isArray(item.value.workflow_runs));
+  const deploymentRuns = deploymentAuditResults.flatMap((item) =>
+    item.status === "fulfilled" && Array.isArray(item.value.workflow_runs) ? item.value.workflow_runs : []
+  );
+  warnings.push(...inspectPostMerge({ runs: deploymentRuns }));
+  if (!deploymentAuditAvailable) warnings.push({
+    code: "postmerge_audit_unavailable", severity: "medium", count: 1,
+    message: "ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ CI Ğ¸ Ñ€Ğ°Ğ·Ğ²Ñ‘Ñ€Ñ‚Ñ‹Ğ²Ğ°Ğ½Ğ¸Ñ Ğ¿Ğ¾ÑĞ»Ğµ Ğ¾Ğ±ÑŠĞµĞ´Ğ¸Ğ½ĞµĞ½Ğ¸Ñ PR",
+  });
+  // The same protected server bridge supplies only predefined aggregate counts.
+  // Raw Supabase task payloads and student content never enter GitHub.
+  const bridgeUrl = process.env.FAM_AGENT_BRIDGE_URL || "";
+  const bridgeToken = process.env.FAM_AGENT_WORKER_TOKEN || "";
+  const integratorToken = process.env.FAM_AGENT_INTEGRATOR_TOKEN || "";
+  let queueHealth = null;
+  let queueLink = "not_configured";
+  let agentMetrics = [];
+  let developmentAdvisor = buildDevelopmentAdvisor([]);
+  let developmentAdvisorLink = "not_configured";
+  let moderationSummary = null;
+  let moderationLink = "not_configured";
+  let legalEvidenceSummary = null;
+  let legalEvidenceLink = "not_configured";
+  if (bridgeUrl && bridgeToken) {
+    try {
+      queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
+      const metrics = await fetchAgentMetrics({ url: bridgeUrl, token: bridgeToken });
+      agentMetrics = summarizeAgentQueue(metrics);
+      warnings.push(...inspectQueueHealth(queueHealth));
+      queueLink = "connected";
+    } catch {
+      queueLink = "unavailable";
+      warnings.push({
+        code: "supabase_bridge_unavailable",
+        severity: "medium",
+        count: 1,
+        message: "ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ¿Ğ¾Ğ»ÑƒÑ‡Ğ¸Ñ‚ÑŒ Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Supabase",
+      });
+    }
+    try {
+      const snapshots = await fetchDevelopmentAdvisorSnapshots({ url: bridgeUrl, token: bridgeToken });
+      developmentAdvisor = buildDevelopmentAdvisor(snapshots);
+      developmentAdvisorLink = "connected";
+    } catch {
+      developmentAdvisorLink = "unavailable";
+      warnings.push({
+        code: "development_advisor_metrics_unavailable",
+        severity: "medium",
+        count: 1,
+        message: "ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ¿Ğ¾Ğ»ÑƒÑ‡Ğ¸Ñ‚ÑŒ Ğ¾Ğ³Ñ€Ğ°Ğ½Ğ¸Ñ‡ĞµĞ½Ğ½Ñ‹Ğµ Ğ´Ğ½ĞµĞ²Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸ĞºĞ° Ğ¿Ğ¾ Ñ€Ğ°Ğ·Ğ²Ğ¸Ñ‚Ğ¸Ñ",
+      });
+    }
+    try {
+      moderationSummary = await fetchModerationSummary({ url: bridgeUrl, token: bridgeToken });
+      moderationLink = "connected";
+    } catch {
+      moderationLink = "unavailable";
+      warnings.push({
+        code: "moderation_metrics_unavailable",
+        severity: "medium",
+        count: 1,
+        message: "ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ¿Ğ¾Ğ»ÑƒÑ‡Ğ¸Ñ‚ÑŒ Ğ±ĞµĞ·Ğ¾Ğ¿Ğ°ÑĞ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ¾Ğ² Ğ¼Ğ¾Ğ´ĞµÑ€Ğ°Ñ†Ğ¸Ğ¸",
+      });
+    }
+    try {
+      legalEvidenceSummary = await fetchLegalEvidenceSummary({ url: bridgeUrl, token: bridgeToken });
+      warnings.push(...inspectLegalEvidenceWarnings(legalEvidenceSummary));
+      legalEvidenceLink = "connected";
+    } catch {
+      legalEvidenceLink = "unavailable";
+      warnings.push({
+        code: "legal_evidence_summary_unavailable",
+        severity: "medium",
+        count: 1,
+        message: "ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ¿Ğ¾Ğ»ÑƒÑ‡Ğ¸Ñ‚ÑŒ Ğ±ĞµĞ·Ğ¾Ğ¿Ğ°ÑĞ½ÑƒÑ ÑĞ²Ğ¾Ğ´ĞºÑƒ Ğ½Ğ°Ğ±Ğ»ÑĞ´ĞµĞ½Ğ¸Ğ¹ LEGAL; Ğ¿Ñ€Ğ°Ğ²Ğ¾Ğ²Ğ¾Ğ¹ ÑÑ‚Ğ°Ñ‚ÑƒÑ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚ĞµĞ½",
+      });
+    }
+  } else if (bridgeUrl || bridgeToken) {
+    queueLink = "incomplete_configuration";
+    warnings.push({
+      code: "supabase_bridge_incomplete",
+      severity: "medium",
+      count: 1,
+      message: "ĞĞµ Ğ¿Ğ¾Ğ»Ğ½Ğ¾ÑÑ‚ÑŒÑ Ğ½Ğ°ÑÑ‚Ñ€Ğ¾ĞµĞ½Ğ¾ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡ĞµĞ½Ğ¸Ğµ ÑˆÑ‚Ğ°Ğ±Ğ° Ğº Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ğ¾Ğ¹ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Supabase",
+    });
+  }
+  const lifecycleRowsToPersist = lifecycle.rows.filter((row) => lifecycleStagesForRow(row).length);
+  if (lifecycleRowsToPersist.length && bridgeUrl && integratorToken) {
+    await persistLifecycleRows(lifecycleRowsToPersist, (stage) =>
+      bridgeRequest({
+        url: bridgeUrl,
+        token: integratorToken,
+        body: { action: "resolve", ...stage },
+      })
+    );
+  } else if (lifecycleRowsToPersist.length) {
+    for (const row of lifecycleRowsToPersist) row.persistence = { status: "not_configured" };
+  }
+  for (const row of lifecycleRowsToPersist) {
+    if (row.persistence.status !== "saved") {
+      warnings.push({
+        code: "lifecycle_persistence_failed",
+        severity: "high",
+        count: 1,
+        message: "INTEGRATOR: Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ğ¾Ğµ GitHub ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ Ğ½Ğµ ÑĞ¾Ñ…Ñ€Ğ°Ğ½ĞµĞ½Ğ¾ Ğ² Supabase (" +
+          row.persistence.status + (row.persistence.stage ? ", " + row.persistence.stage : "") + ")",
+      });
+    }
+  }
+  let inspectorOutcome = "ĞĞ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ°Ñ Ğ¿Ğ¾ÑÑ‚Ğ°Ğ½Ğ¾Ğ²ĞºĞ° Ğ½Ğµ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ°Ğ»Ğ°ÑÑŒ: Ğ½ĞµÑ‚ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ğ¾Ğ³Ğ¾ ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ° Ğ¸Ğ»Ğ¸ Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ğ¾Ğ³Ğ¾ Ğ¼Ğ¾ÑÑ‚Ğ°.";
+  const syntheticSignal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
+    ? (process.env.FAM_INSPECTOR_SYNTHETIC_SIGNAL || "none") : "none";
+  if (!new Set(["none", "synthetic_ci_workflow_failure", "synthetic_qwen_runtime_smoke"]).has(syntheticSignal)) {
+    throw new Error("ĞĞµĞ´Ğ¾Ğ¿ÑƒÑÑ‚Ğ¸Ğ¼Ñ‹Ğ¹ ĞºĞ¾Ğ´ ÑĞ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¾Ğ³Ğ¾ ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ° INSPECTOR.");
+  }
+  let selectedSignal = null;
+  if (syntheticSignal === "synthetic_ci_workflow_failure" || syntheticSignal === "synthetic_qwen_runtime_smoke") {
+    selectedSignal = {
+      signal_code: "synthetic_ci_workflow_failure",
+      source: "synthetic_test",
+      confirmed: true,
+      source_verified: true,
+      occurrences: 1,
+      event_id: (syntheticSignal === "synthetic_qwen_runtime_smoke" ? "runtime_smoke:" : "synthetic:") + (process.env.GITHUB_RUN_ID || "missing"),
+    };
+    inspectorOutcome = "Ğ¡Ğ¸Ğ½Ñ‚ĞµÑ‚Ğ¸Ñ‡ĞµÑĞºĞ¾Ğµ Ğ¸ÑĞ¿Ñ‹Ñ‚Ğ°Ğ½Ğ¸Ğµ INSPECTOR: CI-ÑĞ¸Ğ³Ğ½Ğ°Ğ» Ñ‚ĞµÑÑ‚Ğ¾Ğ²Ñ‹Ğ¹, Ğ¾ÑˆĞ¸Ğ±ĞºĞ° ÑĞ°Ğ¹Ñ‚Ğ° Ğ½Ğµ ÑĞ¾Ğ·Ğ´Ğ°Ğ²Ğ°Ğ»Ğ°ÑÑŒ.";
+  } else if (bridgeUrl && bridgeToken) {
+    const candidate = warnings.map(mapInspectorWarning).find(Boolean);
+    if (candidate) {
+      selectedSignal = {
+        ...candidate,
+        event_id: "github:" + (process.env.GITHUB_RUN_ID || "missing") + ":" + candidate.signal_code,
+      };
+    }
+  }
+  if (selectedSignal && bridgeUrl && bridgeToken) {
+    const pipeline = await runInspectorPipeline({
+      signal: selectedSignal,
+      scope: "FAM_CURRENT",
+      readQueueHealth: () => fetchQueueHealth({ url: bridgeUrl, token: bridgeToken }),
+      enqueue: (signal) => enqueueInspectorTask({
+        url: bridgeUrl,
+        token: bridgeToken,
+        signalCode: signal.signal_code,
+        eventId: signal.event_id,
+        occurrences: signal.occurrences,
+      }),
+      dispatch: () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+        method: "POST",
+        body: JSON.stringify({ ref: "main" }),
+      }),
+    });
+    const outcome = describeInspectorPipelineResult(pipeline);
+    inspectorOutcome += outcome.text;
+    warnings.push(...outcome.warnings);
+  }
+  const qwenMetrics = summarizeQwenRuns(runDetails);
+  const integrationPlan = buildIntegrationPlan({
+    pulls, disputes,
+    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+  });
+  const coderRunsComplete = areCoderRunsComplete({
+    totalCount: workflows.total_count,
+    listedRuns: workflows.workflow_runs,
+    detailedRuns: runDetails,
+    pagesComplete: workflows.pages_complete,
+  });
+  const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
+  const teamImprovementReview = proposeTeamImprovements({
+    disputes, warnings, pullEvidenceComplete, coderRunsComplete,
+  });
+  const inspectorSourcesComplete = areInspectorSourcesComplete({
+    pullEvidenceComplete,
+    deploymentAuditAvailable,
+    queueLink,
+    coderRunsComplete,
+  });
+  const coderStaffSignals = buildCoderStaffSignals(qwenMetrics, coderRunsComplete);
+  const staffSignals = {
+    arbiter: pullStaffSignals.arbiter,
+    inspector: buildInspectorStaffSignal({ warnings, sourcesComplete: inspectorSourcesComplete }),
+    ...coderStaffSignals,
+    integrator: pullStaffSignals.integrator,
+    recruiter: buildRecruiterStaffSignal({
+      proposals,
+      sourcesComplete: pullEvidenceComplete && coderRunsComplete,
+    }),
+    legal: summarizeLegalStaffSignal(legalEvidenceSummary, legalEvidenceLink),
+    development_advisor: {
+      state: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
+      evidence_count: developmentAdvisorLink === "connected" ? developmentAdvisor.proposals.length : 0,
+      detail: developmentAdvisorLink === "connected"
+        ? "Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ñ‹ Ğ´Ğ½ĞµĞ²Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ FAM_CURRENT" +
+          (developmentAdvisor.idea_data_state === "partial" ? "; Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ¸Ğ´ĞµĞ¹ Ñ‡Ğ°ÑÑ‚Ğ¸Ñ‡Ğ½Ğ¾ Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²ÑƒÑÑ‚ Ğ¸Ğ»Ğ¸ ÑĞºÑ€Ñ‹Ñ‚Ñ‹" : "") +
+          "; Ğ³Ğ¸Ğ¿Ğ¾Ñ‚ĞµĞ·Ñ‹ Ğ¿ĞµÑ€ĞµĞ´Ğ°Ğ½Ñ‹ Ğ‘Ğ¾ÑÑÑƒ Ğ±ĞµĞ· Ğ°Ğ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ¾Ğ¹ Ğ¿Ğ¾ÑÑ‚Ğ°Ğ½Ğ¾Ğ²ĞºĞ¸ Ğ·Ğ°Ğ´Ğ°Ñ‡"
+        : "Ğ°Ğ³Ñ€ĞµĞ³Ğ¸Ñ€Ğ¾Ğ²Ğ°Ğ½Ğ½Ñ‹Ğ¹ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸ĞºĞ° Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡Ñ‘Ğ½ Ğ¸Ğ»Ğ¸ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿ĞµĞ½; Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğ° Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°",
+    },
+    moderator: {
+      state: moderationLink !== "connected" || moderationSummary?.total_bucket === "suppressed"
+        ? "no_data"
+        : moderationSummary?.total_bucket === "none" ? "checked_no_signal" : "confirmed",
+      evidence_count: moderationLink === "connected" && moderationSummary?.total_bucket !== "suppressed" ? 1 : 0,
+      detail: moderationLink !== "connected"
+        ? "Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ¼Ğ¾Ğ´ĞµÑ€Ğ°Ñ†Ğ¸Ğ¸ Ğ½Ğµ Ğ¿Ğ¾Ğ´ĞºĞ»ÑÑ‡ĞµĞ½Ñ‹ Ğ¸Ğ»Ğ¸ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹"
+        : moderationSummary.total_bucket === "suppressed"
+          ? "ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ¾Ğ² Ğ¼ĞµĞ½ÑŒÑˆĞµ Ğ¿ÑÑ‚Ğ¸; Ğ¸Ğ·-Ğ·Ğ° Ğ¿Ğ¾Ñ€Ğ¾Ğ³Ğ° Ğ¿Ñ€Ğ¸Ğ²Ğ°Ñ‚Ğ½Ğ¾ÑÑ‚Ğ¸ Ğ²Ñ‹Ğ²Ğ¾Ğ´ Ğ½ĞµĞ²Ğ¾Ğ·Ğ¼Ğ¾Ğ¶ĞµĞ½"
+          : moderationSummary.total_bucket === "none"
+            ? "Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½ 7-Ğ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚ FAM_CURRENT; ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ¾Ğ² Ğ½ĞµÑ‚"
+            : "Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½ 7-Ğ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚ FAM_CURRENT; ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ñ‹ Ğ½Ğµ Ñ‚Ñ€Ğ°ĞºÑ‚ÑƒÑÑ‚ÑÑ ĞºĞ°Ğº Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ½Ğ°Ñ€ÑƒÑˆĞµĞ½Ğ¸Ñ",
+    },
+  };
+  const report = makeReport({
+    disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
+    qwenMetrics: summarizeQwenRuns(runDetails, pulls, process.env.GITHUB_REPOSITORY),
+    developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink,
+    developmentScopes: {
+      FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
+      FAM_RU: "no_data",
+    },
+    staffSignals, count: selected.length,
+    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+  }) + "\n" + formatCoderLifecycle(lifecycle) +
+    "\n## INSPECTOR â†’ Qwen\n" + inspectorOutcome + "\n";
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const { appendFile } = await import("node:fs/promises");
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");
+  }
+  process.stdout.write("FAM governance: ĞºĞ¾Ğ½Ñ„Ğ»Ğ¸ĞºÑ‚Ğ¾Ğ² " + disputes.length +
+    ", Ğ¿Ñ€ĞµĞ´ÑƒĞ¿Ñ€ĞµĞ¶Ğ´ĞµĞ½Ğ¸Ğ¹ " + warnings.length + ", Ğ¿Ñ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ğ¹ " + proposals.length + "\n");
+  if (shouldPublishGovernanceReport({
+    eventName: process.env.GITHUB_EVENT_NAME,
+    disputes, warnings, proposals,
+  })) {
+    process.stdout.write(await publishIssue(report, token) + "\n");
+  } else {
+    process.stdout.write("ĞĞ¾Ğ²Ñ‹Ñ… ÑĞ¸Ğ³Ğ½Ğ°Ğ»Ğ¾Ğ² Ğ½ĞµÑ‚, Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ñ‹Ğ¹ issue Ğ½Ğµ ÑĞ¾Ğ·Ğ´Ğ°Ñ‘Ñ‚ÑÑ.\n");
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch((err) => {
+    process.stderr.write("FAM governance: " + err.message + "\n");
+    process.exitCode = 1;
+  });
+}
