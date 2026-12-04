@@ -412,7 +412,7 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
 }
 
 export function proposeTeamImprovements({
-  disputes = [], warnings = [], pullEvidenceComplete = false, coderRunsComplete = false,
+  disputes = [], warnings = [], pullEvidenceComplete = false, coderRunsComplete = false, qwenMetrics = null,
 } = {}) {
   const proposals = [];
   if (pullEvidenceComplete === true && disputes.length >= 3) {
@@ -446,6 +446,23 @@ export function proposeTeamImprovements({
       evidence_count: repeatedFailures.count,
       reason: "подтверждены как минимум три ошибки запуска Qwen за семь дней",
       recommendation: "сопоставить ограниченные коды ошибок с исходами независимой QA и предложить одно проверяемое улучшение процесса; не расширять состав или права без отдельного решения",
+      authority_change: false,
+    }));
+  }
+  const qaFailed = qwenMetrics?.qa_failed;
+  const qaPassed = qwenMetrics?.qa_passed;
+  const generated = qwenMetrics?.model_generated;
+  const qaOutcomeCount = qaPassed + qaFailed;
+  const qaOutcomesValid = Number.isSafeInteger(qaPassed) && qaPassed >= 0 &&
+    Number.isSafeInteger(qaFailed) && qaFailed >= 0 &&
+    Number.isSafeInteger(generated) && generated >= qaOutcomeCount;
+  if (coderRunsComplete === true && qaOutcomesValid && qaOutcomeCount >= 5 && qaFailed >= 3) {
+    proposals.push(Object.freeze({
+      key: "qa_repeated_patch_rejection_review",
+      roles: "Испытатель (QA) и Разработчик (Qwen)",
+      evidence_count: qaFailed,
+      reason: "не менее трёх независимых проверок patch завершились отказом в полной выборке запусков за семь дней",
+      recommendation: "сопоставить безопасные коды отказа, добавить синтетические регрессионные тесты на повторяющуюся причину и проверить повторный результат; не ослаблять QA и не менять полномочия",
       authority_change: false,
     }));
   }
@@ -1034,7 +1051,7 @@ export async function main() {
   });
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const teamImprovementReview = proposeTeamImprovements({
-    disputes, warnings, pullEvidenceComplete, coderRunsComplete,
+    disputes, warnings, pullEvidenceComplete, coderRunsComplete, qwenMetrics,
   });
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,

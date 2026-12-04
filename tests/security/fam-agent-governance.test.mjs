@@ -445,11 +445,48 @@ test("RECRUITER proposes bounded improvements to existing roles only from comple
   });
   assert.deepEqual(incomplete, { sources_complete: false, proposals: [] });
 
+  const qaFailureNotComplete = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: false,
+    qwenMetrics: { runs: 10, model_generated: 6, qa_passed: 2, qa_failed: 4 },
+  });
+  assert.ok(!qaFailureNotComplete.proposals.some((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"));
+
+  const smallQaSample = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 4, qa_passed: 1, qa_failed: 3 },
+  });
+  assert.ok(!smallQaSample.proposals.some((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"));
+
+  const inconsistentQaSample = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 4, qa_passed: 2, qa_failed: 3 },
+  });
+  assert.ok(!inconsistentQaSample.proposals.some((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"));
+
+  const qaReview = proposeTeamImprovements({
+    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 5, qa_passed: 2, qa_failed: 3 },
+  });
+  assert.deepEqual(qaReview.proposals.find((proposal) =>
+    proposal.key === "qa_repeated_patch_rejection_review"), {
+    key: "qa_repeated_patch_rejection_review",
+    roles: "Испытатель (QA) и Разработчик (Qwen)",
+    evidence_count: 3,
+    reason: "не менее трёх независимых проверок patch завершились отказом в полной выборке запусков за семь дней",
+    recommendation: "сопоставить безопасные коды отказа, добавить синтетические регрессионные тесты на повторяющуюся причину и проверить повторный результат; не ослаблять QA и не менять полномочия",
+    authority_change: false,
+  });
+
   const reviewed = proposeTeamImprovements({
     ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
+    qwenMetrics: { runs: 8, model_generated: 5, qa_passed: 2, qa_failed: 3 },
   });
   assert.deepEqual(reviewed.proposals.map((proposal) => proposal.key), [
     "arbiter_integrator_conflict_order", "integrator_stale_pr_follow_up", "qwen_qa_failure_review",
+    "qa_repeated_patch_rejection_review",
   ]);
   assert.ok(reviewed.proposals.every((proposal) => proposal.authority_change === false));
   assert.match(makeReport({ teamImprovementReview: reviewed }), /Полномочия автоматически не меняются/);
