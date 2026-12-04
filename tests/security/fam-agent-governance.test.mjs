@@ -241,8 +241,13 @@ test("scheduled report updates its existing open issue instead of creating a dup
   assert.doesNotMatch(updatedIssue.body, /synthetic-test-token|student@example\.com/);
 });
 
+test("single daily governance report is scheduled for 07:00 Moscow time", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  assert.match(workflow, /schedule:\s*\n\s*# 04:00 UTC = 07:00 Europe\/Moscow\.\s*\n\s*- cron: "0 4 \* \* \*"/);
+});
+
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123202252_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);
   assert.match(migration, /created_at >= pg_catalog\.now\(\)-interval '7 days'/);
   assert.match(migration, /status='queued' and t\.created_at < pg_catalog\.now\(\)-interval '7 days'/);
@@ -251,7 +256,7 @@ test("Qwen retry recovery is restricted to recent infrastructure signals and ret
 });
 
 test("Qwen model failures are retried only within the configured attempt budget", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123203000_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123201531_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
   assert.match(migration, /status='failed'[\s\S]*?result_summary='Локальный анализатор завершился с ошибкой\.'/);
   assert.match(migration, /attempt_count<t\.max_attempts/);
   assert.match(migration, /status='queued'[\s\S]*?retry_scheduled/);
@@ -272,7 +277,7 @@ test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
 
 test("runtime smoke test has a separate seven-day deduplication key", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123220000_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123204308_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
   const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
   assert.match(workflow, /synthetic_qwen_runtime_smoke/);
   assert.match(governanceScript, /"runtime_smoke:"/);
@@ -393,7 +398,7 @@ test("RECRUITER proposes bounded improvements to existing roles only from comple
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
   const report = makeReport({
-    now: NOW,
+    now: Date.parse("2026-12-03T04:00:00Z"),
     count: 2,
     limited: true,
     disputes: [{
@@ -406,6 +411,7 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(!report.includes("<script>"));
   assert.ok(report.includes("отчёт неполный"));
   assert.ok(report.includes("одобрения владельца"));
+  assert.match(report, /Ежедневный доклад на 03\.12\.2026 07:00 МСК\./);
   assert.ok(report.includes("#1 ↔ #2"));
 });
 
@@ -592,6 +598,28 @@ test("Development Advisor reports partial evidence instead of claiming no signal
   assert.match(report, /часть агрегированных данных недоступна или скрыта/);
   assert.match(report, /гипотеза по этому направлению не подтверждается/);
   assert.match(report, /часть агрегатов отсутствует или скрыта; вывод неполный/);
+});
+
+test("daily Boss report lists all nine approved roles and marks missing measurements honestly", () => {
+  const connected = makeReport({ queueLink: "connected", agentMetrics: summarizeAgentQueue([
+    { agent_key: "orchestrator", status: "completed", count: 2 },
+    { agent_key: "database", status: "failed", count: 1 },
+  ]) });
+  for (const role of ["Босс", "Проверяющий (INSPECTOR)", "Юрист", "Разработчик (Qwen)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
+    assert.ok(connected.includes(role), `missing role ${role}`);
+  }
+  assert.match(connected, /Босс — очередь: всего 2, завершено 2, ошибка 0, заблокировано 0, отменено 0, активно 0/);
+  assert.doesNotMatch(connected, /Босс — очередь: всего 2, успешно/);
+  assert.match(connected, /Юрист — нет отдельной метрики очереди/);
+  assert.match(connected, /в очереди нет записей; другие источники этой роли не проверяются здесь/);
+  assert.match(connected, /Технический ключ очереди «database» \(не отдельная утверждённая роль\)/);
+  assert.match(connected, /Технический ключ очереди «database»[^\n]*ошибка 1/);
+
+  const unavailable = makeReport({ queueLink: "unavailable" });
+  assert.match(unavailable, /состояние очереди неизвестно: защищённые агрегаты недоступны/);
+  assert.match(unavailable, /Нулевые показатели не подставляются при недоступном источнике/);
+  assert.doesNotMatch(unavailable, /Босс — в очереди нет записей/);
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {

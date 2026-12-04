@@ -32,6 +32,32 @@ on:
       - "tests/security/fam-agent-authority.test.mjs"
       - "tests/security/fam-agent-metrics.test.mjs"
       - "tests/security/fam-integration-coordinator.test.mjs"
+      - "owner-tasks.html"
+      - "supabase/functions/fam-owner-task-intake/**"
+      - "supabase/migrations/*fam_owner_request_inbox.sql"
+      - "supabase/migrations/*fam_owner_request_boss_triage.sql"
+      - "supabase/migrations/*fam_agent_worker_cron_dispatch.sql"
+      - "supabase/migrations/*fam_owner_request_executor_dispatch.sql"
+      - "supabase/migrations/*fam_owner_request_task_text_retention.sql"
+      - "supabase/migrations/*fam_owner_worker_role_fallback.sql"
+      - "supabase/migrations/*fam_agent_task_queue.sql"
+      - "supabase/functions/fam-agent-coder-bridge/**"
+      - "scripts/fam-agent-bridge.mjs"
+      - "tests/security/fam-agent-bridge.test.mjs"
+      - "supabase/functions/fam-agent-worker/owner-triage.mjs"
+      - "supabase/functions/fam-agent-worker/index.ts"
+      - ".github/workflows/fam-codex-developer.yml"
+      - "tests/security/fam-owner-task-intake.test.mjs"
+      - "tests/security/fam-owner-chat-adapter.test.mjs"
+      - "tests/security/fam-owner-chat-mcp.test.mjs"
+      - "tests/security/fam-owner-boss-triage.test.mjs"
+      - "tests/security/fam-agent-worker-schedule.test.mjs"
+      - "tests/sql/fam-owner-triage-*.sql"
+      - "tests/sql/fam-owner-worker-schedule-replay.sql"
+      - "tests/sql/fam-owner-worker-schedule-existing.sql"
+      - "tests/sql/fam-owner-worker-schedule-unsafe-existing.sql"
+      - "docs/FAM_OWNER_TASK_INTAKE.md"
+      - "docs/sql/fam-owner-request-boss-triage-disable.sql"
   workflow_dispatch:
     inputs:
       synthetic_signal:
@@ -60,7 +86,23 @@ jobs:
   test:
     name: Независимые тесты штаба агентов
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fam_owner_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fam_owner_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
         with:
@@ -68,13 +110,63 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-worker-schedule.test.mjs tests/security/fam-agent-bridge.test.mjs
       - name: Проверить контракт поручений владельца, если он входит в ревизию
         if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
         run: node --test tests/security/fam-owner-preview-policy.test.mjs
       - name: Проверить локальный preview, если он входит в ревизию
         if: hashFiles('previews/owner/fam-newyear-2026-27/*.test.mjs') != ''
         run: node --test previews/owner/fam-newyear-2026-27/*.test.mjs
+      - name: Подготовить одноразовый стенд PostgreSQL
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Применить миграции и испытать очередь на синтетических данных
+        run: |
+          set -o pipefail
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-fixture.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261109132440_create_private_fam_agent_task_queue.sql \
+            -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
+            -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql \
+            -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
+            -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
+            -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
+            -f supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql \
+            -f supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql \
+            -f supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql \
+            -f supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111') on conflict do nothing"
+          sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' \
+            docs/sql/fam-owner-request-inbox-enable.sql > "$RUNNER_TEMP/fam-owner-request-enable.sql"
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f "$RUNNER_TEMP/fam-owner-request-enable.sql" \
+            -f tests/sql/fam-owner-request-enablement-assert.sql \
+            -f "$RUNNER_TEMP/fam-owner-request-enable.sql" \
+            -f tests/sql/fam-owner-request-enablement-disabled-assert.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/qwen-lifecycle-qa-failure-assert.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-worker-schedule-existing.sql \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            -f tests/sql/fam-owner-worker-schedule-replay.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-worker-schedule-unsafe-existing.sql
+          if psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            > /tmp/fam-owner-worker-unsafe-migration.log 2>&1; then
+            echo "Worker schedule migration accepted an extra SQL statement" >&2
+            exit 1
+          fi
+          grep -Fq 'Existing fam-agent-worker schedule differs from the safe contract; manual review required.' \
+            /tmp/fam-owner-worker-unsafe-migration.log
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-worker-schedule-existing.sql \
+            -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql \
+            -f tests/sql/fam-owner-worker-schedule-replay.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-triage-replay.log
+          grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED' /tmp/fam-owner-triage-replay.log
 
   governance:
     name: Арбитр, инспектор и рекрутер

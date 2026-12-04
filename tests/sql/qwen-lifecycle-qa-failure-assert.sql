@@ -1,14 +1,14 @@
 insert into private.fam_agent_tasks (
-  id, agent_key, task_type, approval_required, source, status, claimed_by, lease_expires_at
+  id, agent_key, task_type, title, description, approval_required, source, status, claimed_by, lease_expires_at
 ) values
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('99999999-9999-4999-8999-999999999999', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('88888888-8888-4888-8888-888888888888', 'technical', 'coder_patch_request', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('99999999-9999-4999-8999-999999999999', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('88888888-8888-4888-8888-888888888888', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
 
 do $permissions$
 begin
@@ -218,10 +218,11 @@ reset role;
 -- heartbeat, advance or finish it even though the task ID is unchanged.
 set role service_role;
 insert into private.fam_agent_tasks (
-  id, agent_key, task_type, approval_required, source, status, result_summary,
+  id, agent_key, task_type, title, description, approval_required, source, status, result_summary,
   claimed_by, claimed_at, lease_expires_at
 ) values (
-  'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request', false,
+  'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'technical', 'coder_patch_request',
+  'Synthetic lifecycle retry', 'Disposable retry fencing regression fixture.', false,
   'system', 'claimed', 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
   'fam-agent-qwen-coder-v1-1001-1', now() - interval '3 hours', now() + interval '1 hour'
 ) on conflict (id) do update set

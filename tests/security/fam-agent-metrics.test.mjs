@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { summarizeAgentQueue, summarizeQwenRuns, makeReport } from "../../scripts/fam-agent-governance.mjs";
 import { validateAgentMetricsResponse } from "../../scripts/fam-governance-bridge.mjs";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261123013500_fam_agent_task_metrics.sql", import.meta.url), "utf8");
-const recovery = readFileSync(new URL("../../supabase/migrations/20261123013000_fam_qwen_retry_recovery.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261123031905_fam_agent_task_metrics.sql", import.meta.url), "utf8");
+const recovery = readFileSync(new URL("../../supabase/migrations/20261123031859_fam_qwen_retry_recovery.sql", import.meta.url), "utf8");
 const bridge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
 
 test("metrics endpoint accepts only fixed aggregate agent and task states", () => {
@@ -61,8 +61,10 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
     { agent_key: "technical", status: "failed", count: 1 },
     { agent_key: "technical", status: "in_progress", count: 1 },
     { agent_key: "technical", status: "awaiting_approval", count: 2 },
+    { agent_key: "technical", status: "blocked", count: 2 },
+    { agent_key: "technical", status: "cancelled", count: 1 },
   ]);
-  assert.deepEqual(agents, [{ agent: "technical", total: 6, completed: 2, failed: 1, active: 1, awaiting_approval: 2 }]);
+  assert.deepEqual(agents, [{ agent: "technical", total: 9, completed: 2, failed: 1, blocked: 2, cancelled: 1, active: 1, awaiting_approval: 2 }]);
   const report = makeReport({ agentMetrics: agents, qwenMetrics: runs });
   assert.match(report, /анализ без patch 0/);
   assert.match(report, /QA прошла 1/);

@@ -27,6 +27,7 @@ const EVENT_CODES = new Set([
   "js_runtime", "unhandled_rejection", "supabase_sdk_unavailable",
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
+  "owner_request",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
   "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
 ]);
@@ -282,14 +283,18 @@ Deno.serve(async (req: Request) => {
       if (
         typeof task?.id !== "string" ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(task.id) ||
-        !["audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "audit_agent_infrastructure"].includes(task.task_key) ||
+        !["audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "audit_agent_infrastructure", "owner_code_request"].includes(task.task_key) ||
         !EVENT_CODES.has(task.event_code) ||
         !PAGE_AREAS.has(task.page_area) ||
         !Number.isInteger(task.occurrences) ||
         task.occurrences < 0 ||
         task.occurrences > 1000 ||
         (task.task_key === "audit_agent_infrastructure" && (task.page_area !== "agent_infrastructure" || !INSPECTOR_SIGNALS.has(task.event_code) || task.occurrences < 1)) ||
-        (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure")
+        (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure") ||
+        (task.task_key === "owner_code_request" &&
+          (task.event_code !== "owner_request" || task.page_area !== "other" || task.occurrences !== 0 ||
+           typeof task.task_instruction !== "string" || task.task_instruction.trim().length < 10 || task.task_instruction.length > 1600)) ||
+        (task.task_key !== "owner_code_request" && task.task_instruction !== null && task.task_instruction !== undefined)
       ) {
         return json({ ok: false, error: "invalid_task_shape" }, 502);
       }
@@ -302,6 +307,7 @@ Deno.serve(async (req: Request) => {
           event_code: task.event_code,
           page_area: task.page_area,
           occurrences: task.occurrences,
+          task_instruction: task.task_instruction ?? null,
         },
       });
     }
@@ -341,10 +347,10 @@ Deno.serve(async (req: Request) => {
       [4, 5, 7].includes(Object.keys(body).length) &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id) &&
       ["model_generated", "qa_passed", "pr_created", "pr_ci_failed", "pr_creation_failed", "qa_failed", "qa_unavailable", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
       ((["pr_created", "pr_ci_failed"].includes(body.stage) && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000) ||
        (!["pr_created", "pr_ci_failed"].includes(body.stage) && body.pr_number === undefined)) &&
-      typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id) &&
       ((body.pr_url === undefined && body.commit_sha === undefined) ||
        (["pr_created", "pr_ci_failed"].includes(body.stage) && typeof body.pr_url === "string" &&
         new RegExp("^https://github\\.com/spartakdubov059/fam-website/pull/" + body.pr_number + "$").test(body.pr_url) &&

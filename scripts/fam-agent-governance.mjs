@@ -76,7 +76,8 @@ export function summarizeQwenRuns(runs = [], pulls = [], repository = process.en
       const match = typeof pr?.head?.ref === "string" && /^codex\/fam-run-([1-9][0-9]*)$/.exec(pr.head.ref);
       const number = Number(pr?.number);
       if (!match || !Number.isSafeInteger(number) || number < 1 ||
-          Number(match[1]) <= 0 || !Number.isSafeInteger(Number(match[1])) ||
+          !Number.isSafeInteger(Number(match[1])) ||
+          !Number.isSafeInteger(Number(match[1])) ||
           pr.html_url !== "https://github.com/" + repository + "/pull/" + number ||
           typeof pr.head.sha !== "string" || !/^[0-9a-f]{40}$/.test(pr.head.sha)) continue;
       qwenPulls.set(Number(match[1]), Object.freeze({ number, url: pr.html_url, commit_sha: pr.head.sha }));
@@ -165,17 +166,31 @@ export function areCoderRunsComplete({
     detailedRuns.every((run) => run?.jobs_complete === true);
 }
 
+const APPROVED_STAFF_ROSTER = Object.freeze([
+  Object.freeze({ name: "Босс", key: "orchestrator", activity: "агрегат очереди" }),
+  Object.freeze({ name: "Проверяющий (INSPECTOR)", key: "safety", activity: "сигналы описаны в разделе INSPECTOR; агрегат очереди" }),
+  Object.freeze({ name: "Юрист", key: null, activity: "отдельный источник результатов не подключён" }),
+  Object.freeze({ name: "Разработчик (Qwen)", key: "technical", activity: "очередь и метрики запусков Qwen" }),
+  Object.freeze({ name: "Испытатель (QA)", key: "quality", activity: "очередь; QA-результаты отражены в метриках Qwen" }),
+  Object.freeze({ name: "Связной (INTEGRATOR)", key: null, activity: "сверка PR описана в разделе INTEGRATOR; отдельная очередь не подключена" }),
+  Object.freeze({ name: "Советник (RECRUITER)", key: null, activity: "предложения описаны ниже; отдельная очередь не подключена" }),
+  Object.freeze({ name: "Надзиратель (MODERATOR)", key: "moderation", activity: "техническая очередь; рабочие показатели модерации здесь не читаются" }),
+  Object.freeze({ name: "Советник по развитию", key: "growth", activity: "агрегат технической очереди; продуктовые предложения здесь не проверяются" }),
+]);
+
 export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
     if (!row || typeof row.agent_key !== "string" ||
         !["completed", "failed", "queued", "claimed", "in_progress", "awaiting_approval", "blocked", "cancelled"].includes(row.status)) continue;
-    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, active: 0, awaiting_approval: 0 };
+    const item = map.get(row.agent_key) || { agent: row.agent_key, total: 0, completed: 0, failed: 0, blocked: 0, cancelled: 0, active: 0, awaiting_approval: 0 };
     const count = Number(row.count);
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
     if (row.status === "completed") item.completed += count;
     if (row.status === "failed") item.failed += count;
+    if (row.status === "blocked") item.blocked += count;
+    if (row.status === "cancelled") item.cancelled += count;
     if (["queued", "claimed", "in_progress"].includes(row.status)) item.active += count;
     if (row.status === "awaiting_approval") item.awaiting_approval += count;
     map.set(row.agent_key, item);
@@ -594,8 +609,30 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
       item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active +
       ", ждут решения владельца " + (item.awaiting_approval || 0) + ".");
   }
+  lines.push("", "## Состояние девяти ролей штаба");
+  const metricsByKey = new Map(agentMetrics.map((item) => [item.agent, item]));
+  for (const role of APPROVED_STAFF_ROSTER) {
+    let state;
+    if (!role.key) {
+      state = "нет отдельной метрики очереди; " + role.activity + ".";
+    } else if (queueLink !== "connected") {
+      state = "состояние очереди неизвестно: защищённые агрегаты недоступны.";
+    } else {
+      const item = metricsByKey.get(role.key);
+      state = item
+        ? "очередь: всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + "; " + role.activity + "."
+        : "в очереди нет записей; другие источники этой роли не проверяются здесь; " + role.activity + ".";
+    }
+    lines.push("- " + role.name + " — " + state);
+  }
+  const rosterKeys = new Set(APPROVED_STAFF_ROSTER.map((role) => role.key).filter(Boolean));
+  const extraMetrics = agentMetrics.filter((item) => !rosterKeys.has(item.agent));
+  for (const item of extraMetrics) {
+    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  }
+  if (queueLink !== "connected") lines.push("Нулевые показатели не подставляются при недоступном источнике.");
   if (qwenMetrics) {
-    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", открытых PR " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     for (const pr of qwenMetrics.open_prs || []) {
       lines.push("- PR Qwen #" + pr.number + ": " + pr.url + " (commit " + pr.commit_sha + ").");
     }
