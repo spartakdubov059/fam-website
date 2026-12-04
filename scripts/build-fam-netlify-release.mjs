@@ -9,11 +9,16 @@ import { pathToFileURL } from "node:url";
 export const CORE_FILES = Object.freeze([
   "index.html", "school-pulse.js", "school-pulse.css",
   "price-format.js", "supabase-cdn-fallback.js",
+  "fam-holiday.css", "fam-ambient-world.css", "fam-holiday-config.js",
+  "fam-holiday.js", "fam-ambient-world.js", "holiday-preview/season-policy.js",
   "fam-domain-health.json", "robots.txt", "sitemap.xml",
   "tradelot-cd656f38020c27e8cd7b32546c7a0242.txt",
 ]);
-const IMAGE_PATTERN = /^banner-[a-z0-9-]+\.(?:jpe?g|png|webp|avif)$/i;
+const IMAGE_PATTERN = /^(?:banner-[a-z0-9-]+|volna-banner-\d{2})\.(?:jpe?g|png|webp|avif)$/i;
 const SAFE_ASSET = /\.(?:svg|png|jpe?g|webp|avif|gif|ico|woff2?)$/i;
+// Synthetic listing photos are only for the read-only preview and are never
+// requested by the production app. Keep them out of the public Netlify bundle.
+const PREVIEW_ONLY_ASSET_DIRECTORIES = new Set(["fam-preview-items"]);
 const NETLIFY_HEADERS = `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -39,6 +44,21 @@ function copyRelative(root, dest, relative, published) {
   published.push(relative);
 }
 
+function copySafeAssetTree(root, dest, relative, published) {
+  const source = join(root, relative);
+  if (!existsSync(source)) throw new Error(`Missing required FAM asset directory: ${relative}`);
+  for (const item of readdirSync(source, { withFileTypes: true })) {
+    const child = join(relative, item.name);
+    if (item.isDirectory()) {
+      copySafeAssetTree(root, dest, child, published);
+    } else if (item.isFile() && SAFE_ASSET.test(item.name)) {
+      copyRelative(root, dest, child, published);
+    } else {
+      throw new Error(`Unsupported FAM public asset: ${child}`);
+    }
+  }
+}
+
 export function buildFAMNetlifyRelease({ root = process.cwd(), destination = join(root, "dist") } = {}) {
   const sourceRoot = resolve(root);
   const targetRoot = resolve(destination);
@@ -57,11 +77,13 @@ export function buildFAMNetlifyRelease({ root = process.cwd(), destination = joi
     }
   }
   for (const item of readdirSync(join(sourceRoot, "assets"), { withFileTypes: true })) {
+    if (item.isDirectory() && PREVIEW_ONLY_ASSET_DIRECTORIES.has(item.name)) continue;
     if (!item.isFile() || !SAFE_ASSET.test(item.name)) {
       throw new Error(`Unsupported FAM public asset: ${item.name}`);
     }
     copyRelative(sourceRoot, targetRoot, join("assets", item.name), files);
   }
+  copySafeAssetTree(sourceRoot, targetRoot, "holiday-preview/assets", files);
   copyRelative(sourceRoot, targetRoot, join(".well-known", "fam-domain-health.json"), files);
   writeFileSync(join(targetRoot, "_headers"), NETLIFY_HEADERS, "utf8");
   files.push("_headers");
