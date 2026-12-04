@@ -22,7 +22,8 @@ on:
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
   schedule:
-    - cron: "15 3 * * *"
+    # Poll bounded retries; empty runs skip model setup.
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -90,8 +91,22 @@ jobs:
         id: llama-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
         with:
-          path: ${{ runner.temp }}/llama.cpp/build/bin/llama-server
-          key: fam-llama-cpu-${{ runner.os }}-${{ runner.arch }}-2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v1
+          path: ${{ runner.temp }}/llama.cpp/build/bin/
+          key: fam-llama-cpu-${{ runner.os }}-${{ runner.arch }}-2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2
+
+      - name: Проверить полноту кэша llama.cpp
+        if: steps.preflight.outputs.schedule_enabled == 'true'
+        id: llama-runtime-cache
+        run: |
+          set -euo pipefail
+          SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+          SERVER_IMPL="$RUNNER_TEMP/llama.cpp/build/bin/libllama-server-impl.so"
+          if [[ -x "$SERVER" && -s "$SERVER_IMPL" ]] && dependencies="$(ldd "$SERVER" "$SERVER_IMPL" 2>&1)" && ! grep -q 'not found' <<< "$dependencies"; then
+            echo "usable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "usable=false" >> "$GITHUB_OUTPUT"
+            echo 'Кэш llama.cpp отсутствует или неполон; необходима чистая сборка.'
+          fi
 
       - name: Скачать бесплатную модель с лицензией Apache 2.0
         if: steps.preflight.outputs.schedule_enabled == 'true'
@@ -124,11 +139,13 @@ jobs:
           fi
 
       - name: Собрать llama.cpp без GPU и стороннего API
-        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.llama-cache.outputs.cache-hit != 'true'
+        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.llama-runtime-cache.outputs.usable != 'true'
         env:
           LLAMA_CPP_COMMIT: 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
         run: |
           set -euo pipefail
+          # An incomplete cache may have populated this directory already.
+          rm -rf -- "$RUNNER_TEMP/llama.cpp"
           git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
           git -C "$RUNNER_TEMP/llama.cpp" fetch --depth 1 origin "$LLAMA_CPP_COMMIT"
           git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_CPP_COMMIT"
@@ -167,9 +184,15 @@ jobs:
           set -euo pipefail
           MODEL="$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf"
           SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+          SERVER_IMPL="$RUNNER_TEMP/llama.cpp/build/bin/libllama-server-impl.so"
           INFERENCE_HOME="/tmp/fam-inference-home"
           INFERENCE_SERVER="$INFERENCE_HOME/llama-server"
           INFERENCE_MODEL="$INFERENCE_HOME/model.gguf"
+          INFERENCE_SERVER_IMPL="$INFERENCE_HOME/libllama-server-impl.so"
+          if [[ ! -s "$SERVER_IMPL" ]]; then
+            echo "::error::Pinned llama.cpp cache/build is missing libllama-server-impl.so."
+            exit 1
+          fi
           if ! getent group fam-inference >/dev/null 2>&1; then
             sudo groupadd --system fam-inference
           fi
@@ -178,13 +201,27 @@ jobs:
           fi
           sudo install -d -o fam-inference -g fam-inference -m 700 "$INFERENCE_HOME"
           sudo install -o fam-inference -g fam-inference -m 500 "$SERVER" "$INFERENCE_SERVER"
-          while IFS= read -r library; do
-            case "$library" in
-              "$RUNNER_TEMP/llama.cpp/"*)
-                sudo install -o fam-inference -g fam-inference -m 400 "$library" "$INFERENCE_HOME/$(basename "$library")"
-                ;;
-            esac
-          done < <(ldd "$SERVER" | awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}')
+          sudo install -o fam-inference -g fam-inference -m 400 "$SERVER_IMPL" "$INFERENCE_SERVER_IMPL"
+          for executable in "$SERVER" "$SERVER_IMPL"; do
+            while IFS= read -r library; do
+              case "$library" in
+                "$RUNNER_TEMP/llama.cpp/"*)
+                  sudo install -o fam-inference -g fam-inference -m 400 "$library" "$INFERENCE_HOME/$(basename "$library")"
+                  ;;
+              esac
+            done < <(ldd "$executable" | awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}')
+          done
+          for executable in "$INFERENCE_SERVER" "$INFERENCE_SERVER_IMPL"; do
+            unresolved="$(sudo -u fam-inference env -i PATH="/usr/bin:/bin" LD_LIBRARY_PATH="$INFERENCE_HOME" ldd "$executable" | awk '/not found/ {print $1}')"
+            if [[ -n "$unresolved" ]]; then
+              echo "::error::Inference runtime is missing shared libraries for $(basename "$executable"): $unresolved"
+              exit 1
+            fi
+          done
+          # Cheap loader smoke check in the same isolated runtime before inference.
+          sudo -u fam-inference env -i \
+            PATH="/usr/bin:/bin" HOME="$INFERENCE_HOME" TMPDIR="$INFERENCE_HOME" LD_LIBRARY_PATH="$INFERENCE_HOME" \
+            "$INFERENCE_SERVER" --version
           sudo chmod 644 "$MODEL"
           sudo ln "$MODEL" "$INFERENCE_MODEL"
           umask 077
@@ -292,6 +329,7 @@ jobs:
       contents: read
     outputs:
       requires_approval: ${{ steps.safety.outputs.requires_approval }}
+      qa_outcome: ${{ steps.qa_classification.outputs.result }}
     steps:
       - name: Получить чистую основную ветку
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -320,8 +358,10 @@ jobs:
           node scripts/validate-local-agent-patch.mjs \
             "$RUNNER_TEMP/fam-agent/fam-agent.patch" \
             "$RUNNER_TEMP/fam-agent/summary.json" > "$RUNNER_TEMP/fam-agent/safety.json"
-          git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
-          mapfile -d '' changed_files < <(git diff --name-only -z HEAD)
+          git apply --index "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          changed_files=()
+          while IFS= read -r -d '' file; do changed_files+=("$file"); done \
+            < <(git diff --cached --name-only -z HEAD)
           if (( ${#changed_files[@]} == 0 )); then
             echo "::error::Patch не содержит изменений."
             exit 1
@@ -335,14 +375,27 @@ jobs:
                 ;;
             esac
           done
+          if git diff --cached --raw --no-renames | grep -E '^:[0-9]{6} (120000|160000) '; then
+            echo '::error::Non-regular file in proposed change.'; exit 1
+          fi
           has_behavior_code=false
           has_tests=false
           for file in "${changed_files[@]}"; do
             case "$file" in
               index.html|js/*) has_behavior_code=true ;;
-              tests/*) has_tests=true ;;
             esac
           done
+          # Only added or modified executable proposed tests count as coverage.
+          proposed_tests=()
+          while IFS= read -r -d '' file; do proposed_tests+=("$file"); done \
+            < <(git diff --cached --name-only --diff-filter=AM -z HEAD -- tests/)
+          if (( ${#proposed_tests[@]} > 0 )); then
+            for file in "${proposed_tests[@]}"; do
+              case "$file" in
+                tests/agent-proposed/*.test.mjs) has_tests=true ;;
+              esac
+            done
+          fi
           if [[ "$has_behavior_code" == "true" && "$has_tests" != "true" ]]; then
             # Exception only for a single, existing timeAgo function with a
             # committed independent benchmark; all other HTML/JS changes
@@ -362,28 +415,31 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Выполнить тесты, предложенные моделью
+        id: proposed_tests
+        run: |
+          set -euo pipefail
+          tracked_tests=()
+          while IFS= read -r -d '' file; do tracked_tests+=("$file"); done \
+            < <(git ls-files -z -- tests/agent-proposed/)
+          proposed_tests=()
+          if (( ${#tracked_tests[@]} > 0 )); then
+            for file in "${tracked_tests[@]}"; do
+              case "$file" in
+                tests/agent-proposed/*.test.mjs) proposed_tests+=("./$file") ;;
+              esac
+            done
+          fi
+          if (( ${#proposed_tests[@]} > 0 )); then
+            node --test "${proposed_tests[@]}"
+          fi
+
       - name: Выполнить полный набор регрессионных тестов
+        id: regression_tests
         run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
 
-      - name: Отметить независимую QA как пройденную
-        if: success() && needs.generate.outputs.has_patch == 'true'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_passed
-        run: node scripts/fam-agent-bridge.mjs advance
-
-      - name: Отметить независимую QA как проваленную
-        if: failure() && needs.generate.outputs.has_patch == 'true' && needs.generate.result == 'success'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_failed
-        run: node scripts/fam-agent-bridge.mjs advance
-
       - name: Проверить синтаксис скриптов локального агента
+        id: agent_syntax
         run: |
           set -euo pipefail
           node --check scripts/run-local-coder.mjs
@@ -392,6 +448,7 @@ jobs:
           node --check scripts/validate-local-agent-time-ago.mjs
 
       - name: Проверить синтаксис встроенного JavaScript
+        id: inline_syntax
         run: |
           set -euo pipefail
           node <<'NODE'
@@ -405,10 +462,65 @@ jobs:
           NODE
           node --check /tmp/fam-inline-scripts.js
 
+      - name: Классифицировать результат независимой проверки
+        id: qa_classification
+        if: always()
+        env:
+          SAFETY_RESULT: ${{ steps.safety.outcome }}
+          PROPOSED_TESTS_RESULT: ${{ steps.proposed_tests.outcome }}
+          REGRESSION_TESTS_RESULT: ${{ steps.regression_tests.outcome }}
+          AGENT_SYNTAX_RESULT: ${{ steps.agent_syntax.outcome }}
+          INLINE_SYNTAX_RESULT: ${{ steps.inline_syntax.outcome }}
+        run: |
+          set -euo pipefail
+          result=unavailable
+          if [[ "$SAFETY_RESULT" == "failure" || "$PROPOSED_TESTS_RESULT" == "failure" || \
+                "$REGRESSION_TESTS_RESULT" == "failure" || "$AGENT_SYNTAX_RESULT" == "failure" || \
+                "$INLINE_SYNTAX_RESULT" == "failure" ]]; then
+            result=rejected
+          elif [[ "$SAFETY_RESULT" == "success" && "$PROPOSED_TESTS_RESULT" == "success" && \
+                  "$REGRESSION_TESTS_RESULT" == "success" && "$AGENT_SYNTAX_RESULT" == "success" && \
+                  "$INLINE_SYNTAX_RESULT" == "success" ]]; then
+            result=passed
+          fi
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+
+  record_qa:
+    name: Записать результат QA из чистого доверенного runner
+    needs: [generate, verify]
+    if: always() && !cancelled() && needs.generate.result == 'success' && needs.generate.outputs.has_patch == 'true' && (needs.verify.result == 'success' || needs.verify.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Сохранить результат независимой QA
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+          QA_RESULT: ${{ needs.verify.outputs.qa_outcome }}
+        run: |
+          set -euo pipefail
+          case "$QA_RESULT" in
+            passed) export FAM_RESULT_STAGE=qa_passed ;;
+            rejected) export FAM_RESULT_STAGE=qa_failed ;;
+            ''|unavailable) export FAM_RESULT_STAGE=qa_unavailable ;;
+            *) exit 1 ;;
+          esac
+          node scripts/fam-agent-bridge.mjs advance
+
   prepare_review:
     name: Подготовить PR и проверить исправление без публикации
-    needs: [generate, verify]
-    if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success'
+    needs: [generate, verify, record_qa]
+    if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success' && needs.record_qa.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -416,6 +528,9 @@ jobs:
       pull-requests: write
       checks: read
       actions: write
+    outputs:
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+      ci_failed: ${{ steps.branch_ci.outputs.ci_failed }}
     steps:
       - name: Получить чистую основную ветку
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -434,6 +549,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUIRES_APPROVAL: ${{ needs.verify.outputs.requires_approval }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
         run: |
           set -euo pipefail
           node scripts/render-fam-agent-report.mjs \
@@ -447,9 +563,26 @@ jobs:
             exit 1
           fi
           git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
-          git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          # Validate again in this clean job, without executing any proposed code.
+          node scripts/validate-local-agent-patch.mjs "$RUNNER_TEMP/fam-agent/fam-agent.patch" "$RUNNER_TEMP/fam-agent/summary.json" >/dev/null
+          git apply --index "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          paths=()
+          while IFS= read -r -d '' file; do paths+=("$file"); done \
+            < <(git diff --cached --name-only -z HEAD)
+          (( ${#paths[@]} > 0 ))
+          for file in "${paths[@]}"; do
+            case "$file" in
+              index.html|css/*|js/*|assets/*|docs/*|tests/*) ;;
+              *) echo '::error::Unexpected path in proposed change.'; exit 1 ;;
+            esac
+          done
+          # Reject symlinks and submodules, including newly introduced files.
+          if git diff --cached --raw --no-renames | grep -E '^:[0-9]{6} (120000|160000) '; then
+            echo '::error::Non-regular file in proposed change.'; exit 1
+          fi
           git diff --check HEAD
           BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
+          node scripts/fam-integration-admission.mjs "$ACTUAL_BASE_SHA" "$BRANCH" "${paths[@]}"
           git switch -c "$BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -467,6 +600,7 @@ jobs:
             echo "- Run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo "- Production этим workflow не изменяется."
             echo "- Любое объединение PR и публикация требуют отдельного явного разрешения владельца."
+            echo "- FAM task ID: \`${FAM_CODER_TASK_ID:-unknown}\`"
           } > "$RUNNER_TEMP/fam-agent-pr-body.md"
           if [[ "$REQUIRES_APPROVAL" == "true" ]]; then
             PR_URL="$(gh pr create --draft --base main --head "$BRANCH" --title "Предложение локального ИИ: исправление FAM" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
@@ -475,15 +609,16 @@ jobs:
             PR_URL="$(gh pr create --base main --head "$BRANCH" --title "Исправление FAM после тестов — ожидает разрешения" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
             echo "requires_approval=false" >> "$GITHUB_OUTPUT"
           fi
+          PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
 
       - name: Дождаться независимых проверок PR и оставить его на утверждение владельца
+        id: branch_ci
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ steps.pr.outputs.pr_url }}
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
         run: |
           set -euo pipefail
           # Step-local shell variables do not survive into this step.
@@ -492,9 +627,6 @@ jobs:
           gh workflow run .github/workflows/moderation-regression.yml --ref "$BRANCH"
           TEST_RUN_ID=""
           for attempt in $(seq 1 60); do
-            if (( attempt % 12 == 0 )) && [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-              node scripts/fam-agent-bridge.mjs heartbeat
-            fi
             TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,event --jq ".[] | select(.headSha == \"$BRANCH_SHA\" and .event == \"workflow_dispatch\") | .databaseId" | head -n 1)"
             [[ -n "$TEST_RUN_ID" ]] && break
             sleep 5
@@ -503,24 +635,78 @@ jobs:
             echo "::error::Не найден отдельный запуск регрессионных тестов для ветки агента."
             exit 1
           fi
-          gh run watch "$TEST_RUN_ID" --exit-status --interval 10
+          gh run watch "$TEST_RUN_ID" --exit-status --interval 10 || true
           TEST_CONCLUSION="$(gh run view "$TEST_RUN_ID" --json conclusion --jq '.conclusion')"
           if [[ "$TEST_CONCLUSION" != "success" ]]; then
+            if [[ "$TEST_CONCLUSION" == "failure" ]]; then echo "ci_failed=true" >> "$GITHUB_OUTPUT"; fi
             echo "::error::Независимый CI не прошёл: $TEST_CONCLUSION"
             exit 1
           fi
           gh pr comment "$PR_URL" --body "Независимые регрессионные проверки прошли успешно. Production не изменён. PR оставлен открытым: для публикации требуется отдельное явное разрешение владельца и ручное объединение PR."
-          if [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-            export FAM_RESULT_STAGE="qa_passed"
-            node scripts/fam-agent-bridge.mjs advance
-            export FAM_RESULT_STAGE="pr_created"
-            export FAM_PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
-            node scripts/fam-agent-bridge.mjs advance
-          fi
         if: success()
       - name: Сохранить отчёт о PR
         if: always()
+        env:
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
         run: |
           echo "Результат локального ИИ-разработчика FAM:"
-          echo "PR: ${{ steps.pr.outputs.pr_url }}"
+          echo "PR: $PR_URL"
           echo "Автоматическое объединение и публикация запрещены; PR ожидает отдельного разрешения владельца."
+
+  record_pr:
+    name: Записать подтверждённый результат PR из чистого runner
+    needs: [generate, verify, record_qa, prepare_review]
+    if: always() && needs.verify.result == 'success' && needs.record_qa.result == 'success' && needs.generate.outputs.has_patch == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Записать единственный подтверждённый переход
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          PREPARE_REVIEW_PR_NUMBER: ${{ needs.prepare_review.outputs.pr_number }}
+          PR_CI_FAILED: ${{ needs.prepare_review.outputs.ci_failed }}
+        run: |
+          set -euo pipefail
+          # A job can fail/cancel after gh pr create. Find the PR by the
+          # deterministic run branch so the task receipt is not lost.
+          BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
+          PR_JSON="$(gh pr list --repo "$GITHUB_REPOSITORY" --state all \
+            --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" \
+            --json number,headRefName,baseRefName --limit 5)"
+          PR_NUMBER="$(printf '%s' "$PR_JSON" | node scripts/resolve-fam-agent-pr.mjs "$BRANCH")"
+          if [[ -z "$PR_NUMBER" ]]; then
+            echo "No PR exists for ${BRANCH}; close the QA-passed task with an explicit PR-creation failure."
+            export FAM_RESULT_STAGE=pr_creation_failed
+            node scripts/fam-agent-bridge.mjs advance
+            exit 0
+          fi
+          if [[ -n "${PREPARE_REVIEW_PR_NUMBER:-}" && "$PREPARE_REVIEW_PR_NUMBER" != "$PR_NUMBER" ]]; then
+            echo '::error::PR output does not match the repository PR lookup.'
+            exit 1
+          fi
+          # Only a confirmed failing conclusion marks the task blocked. A
+          # timeout, cancellation, or missing run records pr_created and
+          # leaves CI unverified for the Integrator.
+          if [[ "$PR_CI_FAILED" == "true" ]]; then
+            export FAM_RESULT_STAGE=pr_ci_failed
+          else
+            export FAM_RESULT_STAGE=pr_created
+          fi
+          export FAM_PR_NUMBER="$PR_NUMBER"
+          node scripts/fam-agent-bridge.mjs advance
