@@ -18,6 +18,18 @@ const workflow = readFileSync(new URL(
   "../../.github/workflows/fam-codex-developer.yml",
   import.meta.url,
 ), "utf8");
+const coderBridge = readFileSync(new URL(
+  "../../supabase/functions/fam-agent-coder-bridge/index.ts",
+  import.meta.url,
+), "utf8");
+
+test("Supabase opaque secret keys use apikey and only legacy JWT keys use Authorization", () => {
+  const headers = coderBridge.match(/function adminHeaders\(\): Record<string, string> \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(headers);
+  assert.match(headers, /apikey:\s*SUPABASE_SECRET_KEY/);
+  assert.match(headers, /if \(LEGACY_SECRET_IS_JWT\) headers\.Authorization = "Bearer " \+ SUPABASE_SECRET_KEY/);
+  assert.equal((headers.match(/headers\.Authorization/g) ?? []).length, 1);
+});
 
 test("lease heartbeat is short, owner-bound, and cannot revive expired leases", () => {
   assert.match(migration, /least\(greatest\(coalesce\(p_lease_seconds,1800\),300\),1800\)/);

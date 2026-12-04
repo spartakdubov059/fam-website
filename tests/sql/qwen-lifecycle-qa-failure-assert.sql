@@ -24,6 +24,16 @@ end;
 $permissions$;
 
 set role service_role;
+do $key_role$
+begin
+  if current_setting('request.jwt.claim.role', true) is not null then
+    raise exception 'Opaque-key lifecycle test unexpectedly has a JWT role claim';
+  end if;
+  if current_user is distinct from 'service_role' then
+    raise exception 'Lifecycle RPC fixture is not running as the effective service_role';
+  end if;
+end;
+$key_role$;
 do $check$
 declare
   before_qa uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -34,6 +44,18 @@ declare
   qa_unavailable uuid := '99999999-9999-4999-8999-999999999999';
   pr_creation_failed uuid := '88888888-8888-4888-8888-888888888888';
 begin
+  if has_function_privilege('anon', 'public.start_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.start_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
+     or not has_function_privilege('service_role', 'public.start_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
+     or has_function_privilege('anon', 'public.heartbeat_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.heartbeat_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
+     or not has_function_privilege('service_role', 'public.heartbeat_fam_agent_coder_task(uuid,text,integer)', 'EXECUTE')
+     or has_function_privilege('anon', 'public.finish_fam_agent_coder_task(uuid,text,text)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.finish_fam_agent_coder_task(uuid,text,text)', 'EXECUTE')
+     or not has_function_privilege('service_role', 'public.finish_fam_agent_coder_task(uuid,text,text)', 'EXECUTE') then
+    raise exception 'Lifecycle RPC grants do not match the service_role-only contract';
+  end if;
+
   if not public.start_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 1800)
      or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 'model_generated', null)
      or not public.advance_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 'qa_failed', null) then
