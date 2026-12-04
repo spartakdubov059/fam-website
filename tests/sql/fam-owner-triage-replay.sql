@@ -264,6 +264,9 @@ where id=:'owner_ui_request_id'::uuid and request_text is null \gset
   \echo 'owner UI source request remained after PR approval handoff'
   \quit 1
 \endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
 select count(*)=1 as owner_ui_retry_returns_original_request
 from public.submit_fam_owner_request(
   'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Повтор после передачи PR на проверку'
@@ -274,6 +277,9 @@ where r.request_id=:'owner_ui_request_id'::uuid and not r.inserted \gset
   \echo 'idempotent retry did not resolve the scrubbed owner request'
   \quit 1
 \endif
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
 select count(*)=1 as owner_ui_task_text_scrubbed
 from private.fam_agent_tasks
 where id=:'owner_ui_task_id'::uuid and status='awaiting_approval' and description='Поручение завершено; текст удалён.' \gset
