@@ -103,7 +103,7 @@ function withSdkMockIntegrity(source, mock) {
   return withPolicy;
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 360, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const pageErrors = [];
 page.on("pageerror", error => pageErrors.push(error.message));
