@@ -138,12 +138,16 @@ test("daily Boss report is scheduled for 07:00 Moscow time", () => {
   assert.ok(workflow.indexOf("schedule:") < workflow.indexOf('cron: "0 4 * * *"'));
   assert.match(workflow, /# 04:00 UTC = 07:00 Europe\/Moscow\./);
   assert.match(workflow, /schedule:[\s\S]*?cron: "0 4 \* \* \*"/);
+  assert.match(workflow, /name: Проверить доступность публичного интерфейса LEGAL[\s\S]*?if: github\.event_name == 'schedule'/);
+  assert.match(workflow, /FAM_LEGAL_SOURCE_PROBE: \$\{\{ steps\.legal-source\.outputs\.status \|\| 'not_run' \}\}/);
+  assert.match(workflow, /Доступен только интерфейс GET \/api\/Rss; изменения законодательства этой проверкой не отслеживаются/);
 });
 
 test("scheduled report main path includes all nine staff roles and only uses intercepted GitHub calls", async () => {
   const envKeys = [
     "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "FAM_AGENT_BRIDGE_URL",
     "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_INTEGRATOR_TOKEN", "FAM_INSPECTOR_SYNTHETIC_SIGNAL",
+    "FAM_LEGAL_SOURCE_PROBE",
   ];
   const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
   const previousFetch = globalThis.fetch;
@@ -531,6 +535,20 @@ test("Boss brief keeps unknown sources explicit and does not report an unverifie
   assert.match(brief, /LEGAL: данные не подтверждены; MODERATOR: данные не подтверждены/);
   assert.match(brief, /Повторить обзор после восстановления полной выборки/);
   assert.doesNotMatch(brief, /система работает нормально|всё исправлено/i);
+});
+
+test("Boss brief reports official-source availability without claiming law monitoring", () => {
+  const unavailable = renderBossBrief({ legalSourceProbe: "source_unavailable" });
+  assert.match(unavailable, /официальный портал недоступен; сведения о законах неизвестны/);
+  assert.match(unavailable, /мониторинг изменений законов не подтверждён/);
+  assert.doesNotMatch(unavailable, /студент|школьник|token/i);
+
+  const apiAvailable = renderBossBrief({ legalSourceProbe: "rss_api_confirmed" });
+  assert.match(apiAvailable, /интерфейс GET \/api\/Rss доступен; изменения законов этой проверкой не отслеживаются/);
+
+  const malformed = renderBossBrief({ legalSourceProbe: "source_unavailable\nunsafe injected text" });
+  assert.match(malformed, /ежедневная проверка не запускалась/);
+  assert.doesNotMatch(malformed, /unsafe injected text/);
 });
 
 test("Boss brief prioritizes high-risk warnings without exposing their free text", () => {

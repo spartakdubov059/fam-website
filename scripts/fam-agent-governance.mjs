@@ -242,7 +242,7 @@ function clean(value, maxLength = 150) {
 
 export function renderBossBrief({ disputes = [], warnings = [], proposals = [], queueHealth = null,
   queueLink = "not_configured", legalEvidenceSummary = null, legalEvidenceLink = "not_configured",
-  moderationSummary = null, moderationLink = "not_configured", qwenMetrics = null,
+  legalSourceProbe = "not_run", moderationSummary = null, moderationLink = "not_configured", qwenMetrics = null,
   count = 0, limited = false } = {}) {
   const highWarnings = warnings.filter((item) => item?.severity === "high").length;
   const mediumWarnings = warnings.filter((item) => item?.severity === "medium").length;
@@ -253,6 +253,14 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
     row && ["source_checked", "change_detected"].includes(row.latest_status)
   );
   const legalChangeDetected = legalAvailable && legalEvidenceSummary.some((row) => row.latest_status === "change_detected");
+  const legalProbeLabels = {
+    not_run: "ежедневная проверка не запускалась",
+    source_unavailable: "официальный портал недоступен; сведения о законах неизвестны",
+    api_unverified: "портал ответил, но интерфейс правовой ленты не подтверждён",
+    rss_api_confirmed: "интерфейс GET /api/Rss доступен; изменения законов этой проверкой не отслеживаются",
+  };
+  const legalProbeStatus = Object.hasOwn(legalProbeLabels, legalSourceProbe)
+    ? legalSourceProbe : "not_run";
   const moderationAvailable = moderationLink === "connected" && moderationSummary !== null;
   const moderationSuppressed = moderationAvailable && moderationSummary.total_bucket === "suppressed";
   const qwenUnconfirmed = Number.isSafeInteger(qwenMetrics?.model_result_unconfirmed) &&
@@ -280,6 +288,9 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
   else if (qaFailed > 0) nextStep = "Разобрать ошибки задания независимой QA; причина может быть в проверке или её инфраструктуре.";
   else if (qaUnconfirmed > 0) nextStep = "Дождаться или выяснить состояние независимой QA для подготовленных patch.";
   else if (qwenUnconfirmed > 0) nextStep = "Разобрать запуски Qwen, для которых этапы результата не подтверждены.";
+  else if (legalProbeStatus === "source_unavailable" || legalProbeStatus === "api_unverified") {
+    nextStep = "Проверить официальный правовой источник; мониторинг изменений законов не подтверждён.";
+  }
   else if (limited) nextStep = "Повторить обзор после восстановления полной выборки.";
   else if (sourcesUnknown) nextStep = "Восстановить недоступные источники; их отсутствие не считать нулевой статистикой.";
   else if (proposals.length) nextStep = "Рассмотреть предложения штаба; они не применяются автоматически.";
@@ -299,6 +310,7 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
       : "метрики не подтверждены") + ".",
     "- LEGAL: " + (legalChangeDetected ? "обнаружено изменение; требуется проверка человека" : legalAvailable ? "техническая сводка доступна; решения остаются на проверке человека" : "данные не подтверждены") +
       "; MODERATOR: " + (moderationSuppressed ? "агрегат подавлен порогом приватности" : moderationAvailable ? "агрегат доступен" : "данные не подтверждены") + ".",
+    "- Проверка официального портала LEGAL: " + legalProbeLabels[legalProbeStatus] + ".",
     "- Предложения к рассмотрению: " + proposals.length + "; автоматически не утверждаются.",
     "- Следующий шаг: " + nextStep,
   ].join("\n");
@@ -561,7 +573,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
   ].join("\n");
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], teamImprovementReview = null, integrationPlan = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, developmentScopes = {}, legalScopes = {}, legalEvidenceSummary = null, legalEvidenceLink = "not_configured", legalSourceProbe = "not_run", moderationSummary = null, moderationLink = "not_configured", staffSignals = {}, count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -570,7 +582,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
     "Проверено открытых PR: " + count + (limited ? " (достигнут лимит выборки; отчёт неполный)" : "") + ".",
     "",
     renderBossBrief({ disputes, warnings, proposals, queueHealth, queueLink,
-      legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink, qwenMetrics, count, limited }),
+      legalEvidenceSummary, legalEvidenceLink, legalSourceProbe, moderationSummary, moderationLink, qwenMetrics, count, limited }),
     "",
     "## ARBITER — конфликты изменений",
   ];
@@ -1097,6 +1109,7 @@ export async function main() {
     disputes, warnings, proposals, teamImprovementReview, integrationPlan, queueHealth, queueLink, agentMetrics,
     qwenMetrics: summarizeQwenRuns(runDetails, pulls, process.env.GITHUB_REPOSITORY),
     developmentAdvisor, legalEvidenceSummary, legalEvidenceLink, moderationSummary, moderationLink,
+    legalSourceProbe: process.env.FAM_LEGAL_SOURCE_PROBE || "not_run",
     developmentScopes: {
       FAM_CURRENT: developmentAdvisorLink === "connected" ? developmentAdvisor.state : "no_data",
       FAM_RU: "no_data",

@@ -191,6 +191,47 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v4
         with:
           node-version: "22"
+      - name: Проверить доступность публичного интерфейса LEGAL
+        id: legal-source
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: |
+          set -u
+          response="$RUNNER_TEMP/fam-legal-portal-openapi.json"
+          result="$(curl --silent --location --max-time 12 --max-filesize 1048576 \
+            --proto '=https' --proto-redir '=https' \
+            --output "$response" \
+            --write-out '%{http_code}|%{url_effective}' \
+            'https://publication.pravo.gov.ru/swagger/v1/swagger.json' 2>/dev/null || true)"
+          IFS='|' read -r http_code final_url <<< "$result"
+          status="source_unavailable"
+          if [[ "$http_code" == "200" && "$final_url" == https://publication.pravo.gov.ru/* ]]; then
+            status="$(node --input-type=module - "$response" <<'NODE'
+          import fs from "node:fs";
+          let status = "api_unverified";
+          try {
+            const spec = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+            if (typeof spec.openapi === "string" && spec.paths?.["/api/Rss"]?.get) status = "rss_api_confirmed";
+          } catch {}
+          process.stdout.write(status);
+          NODE
+            )"
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          case "$status" in
+            rss_api_confirmed)
+              message="Доступен только интерфейс GET /api/Rss; изменения законодательства этой проверкой не отслеживаются."
+              ;;
+            api_unverified)
+              message="Портал ответил, но интерфейс правовой ленты не подтверждён; правовой статус неизвестен."
+              echo "::warning title=LEGAL feed unverified::$message"
+              ;;
+            *)
+              message="Официальный портал недоступен; сведения об изменениях законодательства неизвестны."
+              echo "::warning title=LEGAL portal unavailable::HTTP ${http_code:-000}; $message"
+              ;;
+          esac
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - name: Собрать доказательные сигналы из метаданных GitHub
         env:
           GH_TOKEN: ${{ github.token }}
@@ -199,6 +240,7 @@ jobs:
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
           FAM_AGENT_INTEGRATOR_TOKEN: ${{ secrets.FAM_AGENT_INTEGRATOR_TOKEN }}
           FAM_INSPECTOR_SYNTHETIC_SIGNAL: ${{ inputs.synthetic_signal || 'none' }}
+          FAM_LEGAL_SOURCE_PROBE: ${{ steps.legal-source.outputs.status || 'not_run' }}
         run: node scripts/fam-agent-governance.mjs
 
   qwen_loader_smoke:
