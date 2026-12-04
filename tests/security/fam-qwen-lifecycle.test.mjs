@@ -71,6 +71,7 @@ test("the merged lifecycle keeps CI failure, PR creation failure, and unavailabl
   assert.match(qaFailureMigration, /p_stage in \('pr_created','pr_ci_failed'\) and \(p_pr_url is null or p_commit_sha is null\)/);
   assert.match(qaFailureMigration, /if p_stage = 'pr_ci_failed' then[\s\S]*?'stage','pr_created'[\s\S]*?'stage',p_stage/);
   assert.match(qaFailureMigration, /when 'pr_creation_failed' then[\s\S]*?v_status := 'failed'/);
+  assert.match(qaFailureMigration, /finished_at = case when v_status in \('completed','failed'\) then pg_catalog\.now\(\) else null end/);
   assert.match(qaFailureMigration, /when 'qa_unavailable' then[\s\S]*?v_status := 'blocked'/);
   assert.match(qaFailureMigration, /when 'pr_ci_failed' then[\s\S]*?v_status := 'blocked'[\s\S]*?v_event := 'blocked'/);
   assert.match(qaFailureMigration, /when v_status in \('completed','failed','blocked'\) or p_stage = 'pr_created' then null/);
