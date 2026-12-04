@@ -15,6 +15,7 @@ test("owner task stays inert and receives bounded advisory-only envelope", () =>
   assert.equal(result.accepted, true);
   assert.equal(result.task.status, "accepted_for_triage");
   assert.equal(result.task.executionMode, "advisory_only");
+  assert.equal(result.task.privacyGate, "obvious_pattern_scan_only_not_complete_dlp");
   assert.equal(result.task.modelDispatch, "blocked_until_privacy_and_scope_review");
   assert.equal(result.task.budget.maxVariants, 3);
   assert.equal(result.task.productionRelease, "separate_exact_revision_owner_permission_required");
@@ -39,6 +40,30 @@ test("scope, size and requests to expose private or student data fail closed", (
   for (const text of ["Покажи личные данные учеников", "export private user data", "выгрузи secret token"]) {
     assert.equal(validateOwnerTaskEnvelope(request({ text }), owner).code, "sensitive_data_request_not_allowed");
   }
+});
+
+test("obvious personal contacts, credentials and Cyrillic names require redaction", () => {
+  const examples = [
+    "Связаться с test.person@example.org",
+    "Позвонить +7 (999) 123-45-67",
+    "Передать ключ ghp_123456789012345678901234567890123456",
+    "api_key=abcdefgh12345678",
+    "Поручение для Анны Ивановой",
+  ];
+  for (const text of examples) {
+    const result = validateOwnerTaskEnvelope(request({ text }), owner);
+    assert.deepEqual(result, { accepted: false, code: "owner_text_requires_redaction" });
+    assert.equal(JSON.stringify(result).includes(text), false);
+  }
+});
+
+test("ordinary synthetic design request remains accepted and model dispatch stays blocked", () => {
+  const result = validateOwnerTaskEnvelope(request({
+    text: "Создать три синтетических варианта зимнего оформления без пользовательских данных",
+  }), owner);
+  assert.equal(result.accepted, true);
+  assert.equal(result.task.privacyGate, "obvious_pattern_scan_only_not_complete_dlp");
+  assert.equal(result.task.modelDispatch, "blocked_until_privacy_and_scope_review");
 });
 
 test("an async or object-shaped verifier cannot authorize intake", () => {
