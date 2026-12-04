@@ -1,63 +1,4 @@
-import { readFileSync } from "node:fs";
-import test from "node:test";
-import assert from "node:assert/strict";
-import {
-  REPORT_MARKER,
-  areCoderRunsComplete,
-  buildCoderRunsPath,
-  findDisputes,
-  inspectAgents,
-  proposeRecruitment,
-  proposeTeamImprovements,
-  makeReport,
-  summarizeQwenRuns,
-  summarizeAgentQueue,
-  inspectPostMerge,
-  formatMoscowTimestamp,
-  shouldPublishGovernanceReport,
-  renderLegalScopeStatus,
-  renderLegalObservationStatus,
-  inspectLegalEvidenceWarnings,
-  summarizeLegalStaffSignal,
-  renderDevelopmentScopeStatus,
-  renderBossBrief,
-  classifyPullEvidence,
-  buildRecruiterStaffSignal,
-  main,
-} from "../../scripts/fam-agent-governance.mjs";
-import { mapInspectorWarning } from "../../scripts/fam-governance-bridge.mjs";
-import {
-  ownerApproval,
-  exactPostMergeCI,
-  exactBranchCI,
-  classifyReviewState,
-  collectCoderLifecycle,
-  lifecycleStagesForRow,
-  persistLifecycleRows,
-  formatCoderLifecycle,
-} from "../../scripts/fam-agent-lifecycle.mjs";
-
-const NOW = Date.parse("2026-11-13T19:00:00Z");
-const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
-
-test("Qwen telemetry query is bounded to seven days and five free API pages", () => {
-  const url = new URL(buildCoderRunsPath(NOW, 2), "https://api.github.com");
-  assert.equal(url.pathname, "/actions/workflows/fam-codex-developer.yml/runs");
-  assert.equal(url.searchParams.get("branch"), "main");
-  assert.equal(url.searchParams.get("created"), ">=" + new Date(NOW - 7 * 86_400_000).toISOString());
-  assert.equal(url.searchParams.get("per_page"), "100");
-  assert.equal(url.searchParams.get("page"), "2");
-  assert.throws(() => buildCoderRunsPath(NOW, 6), /bounded coder telemetry/);
-});
-
-test("Qwen source completeness supports bounded recent windows and fails closed on missing pages or jobs", () => {
-  const listedRuns = Array.from({ length: 40 }, (_, index) => ({ id: index + 1 }));
-  const detailedRuns = Array.from({ length: 20 }, () => ({ jobs_complete: true }));
-  assert.equal(areCoderRunsComplete({
-    totalCount: 40, listedRuns, detailedRuns, pagesComplete: true,
-  }), true);
-  assert.equal(areCoderRunsComplete({
-    totalCount: 140, listedRuns: listedRuns.slice(0, 20), detailedRuns, pagesComplete: true,
+YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ¥µÁ½ÉĞìÉ•…‘¥±•Må¹Œô™É½´€‰¹½‘”é™Ìˆì)¥µÁ½ÉĞÑ•ÍĞ™É½´€‰¹½‘”éÑ•ÍĞˆì)¥µÁ½ÉĞ…ÍÍ•ÉĞ™É½´€‰¹½‘”é…ÍÍ•ÉĞ½ÍÑÉ¥Ğˆì)¥µÁ½ÉĞì(€IA=IQ}5I-H°(€…É•½‘•ÉIÕ¹Í½µÁ±•Ñ”°(€‰Õ¥±‘½‘•ÉIÕ¹ÍA…Ñ °(€™¥¹‘¥ÍÁÕÑ•Ì°(€¥¹ÍÁ•Ñ•¹ÑÌ°(€ÁÉ½Á½Í•I•ÉÕ¥Ñµ•¹Ğ°(€ÁÉ½Á½Í•Q•…µ%µÁÉ½Ù•µ•¹ÑÌ°(€µ…­•I•Á½ÉĞ°(€ÍÕµµ…É¥é•Eİ•¹IÕ¹Ì°(€ÍÕµµ…É¥é••¹ÑEÕ•Õ”°(€¥¹ÍÁ•ÑA½ÍÑ5•É”°(€™½Éµ…Ñ5½Í½İQ¥µ•ÍÑ…µÀ°(€Í¡½Õ±‘AÕ‰±¥Í¡½Ù•É¹…¹•I•Á½ÉĞ°(€É•¹‘•É1•…±M½Á•MÑ…ÑÕÌ°(€É•¹‘•É1•…±=‰Í•ÉÙ…Ñ¥½¹MÑ…ÑÕÌ°(€¥¹ÍÁ•Ñ1•…±Ù¥‘•¹•]…É¹¥¹Ì°(€ÍÕµµ…É¥é•1•…±MÑ…™™M¥¹…°°(€É•¹‘•É•Ù•±½Áµ•¹ÑM½Á•MÑ…ÑÕÌ°(€É•¹‘•É	½ÍÍ	É¥•˜°(€±…ÍÍ¥™åAÕ±±Ù¥‘•¹”°(€‰Õ¥±‘I•ÉÕ¥Ñ•ÉMÑ…™™M¥¹…°°(€µ…¥¸°(€ÁÕ‰±¥Í¡%ÍÍÕ”°)ô™É½´€ˆ¸¸¼¸¸½ÍÉ¥ÁÑÌ½™…´µ…•¹Ğµ½Ù•É¹…¹”¹µ©Ìˆì)¥µÁ½ÉĞìµ…Á%¹ÍÁ•Ñ½É]…É¹¥¹œô™É½´€ˆ¸¸¼¸¸½ÍÉ¥ÁÑÌ½™…´µ½Ù•É¹…¹”µ‰É¥‘”¹µ©Ìˆì)¥µÁ½ÉĞì(€½İ¹•ÉÁÁÉ½Ù…°°(€•á…ÑA½ÍÑ5•É•$°(€•á…Ñ	É…¹¡$°(€±…ÍÍ¥™åI•Ù¥•İMÑ…Ñ”°(€½±±•Ñ½‘•É1¥™•å±”°(€±¥™•å±•MÑ…•Í½ÉI½Ü°(€Á•ÉÍ¥ÍÑ1¥™•å±•I½İÌ°(€™½Éµ…Ñ½‘•É1¥™•å±”°)ô™É½´€ˆ¸¸¼¸¸½ÍÉ¥ÁÑÌ½™…´µ…•¹Ğµ±¥™•å±”¹µ©Ìˆì()½¹ÍĞ9=\€ô…Ñ”¹Á…ÉÍ” ˆÈÀÈØ´ÄÄ´ÄÍPÄäèÀÀèÀÁhˆ¤ì)½¹ÍĞ•…É±¥•È€ô€¡‘…åÌ¤€ôø¹•Ü…Ñ”¡9=\€´‘…åÌ€¨€àÙ|ĞÀÁ|ÀÀÀ¤¹Ñ½%M=MÑÉ¥¹œ ¤ì()Ñ•ÍĞ ‰Eİ•¸Ñ•±•µ•ÑÉäÅÕ•Éä¥Ì‰½Õ¹‘•Ñ¼Í•Ù•¸‘…åÌ…¹™¥Ù”™É•”A$Á…•Ìˆ°€ ¤€ôøì(€½¹ÍĞÕÉ°€ô¹•ÜUI0¡‰Õ¥±‘½‘•ÉIÕ¹ÍA…Ñ ¡9=\°€È¤°€‰¡ÑÑÁÌè¼½…Á¤¹¥Ñ¡Õˆ¹½´ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÕÉ°¹Á…Ñ¡¹…µ”°€ˆ½…Ñ¥½¹Ì½İ½É­™±½İÌ½™…´µ½‘•àµ‘•Ù•±½Á•È¹åµ°½ÉÕ¹Ìˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÕÉ°¹Í•…É¡A…É…µÌ¹•Ğ ‰‰É…¹ ˆ¤°€‰µ…¥¸ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÕÉ°¹Í•…É¡A…É…µÌ¹•Ğ ‰É•…Ñ•ˆ¤°€ˆøôˆ€¬¹•Ü…Ñ”¡9=\€´€Ü€¨€àÙ|ĞÀÁ|ÀÀÀ¤¹Ñ½%M=MÑÉ¥¹œ ¤¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÕÉ°¹Í•…É¡A…É…µÌ¹•Ğ ‰Á•É}Á…”ˆ¤°€ˆÄÀÀˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÕÉ°¹Í•…É¡A…É…µÌ¹•Ğ ‰Á…”ˆ¤°€ˆÈˆ¤ì(€…ÍÍ•ÉĞ¹Ñ¡É½İÌ  ¤€ôø‰Õ¥±‘½‘•ÉIÕ¹ÍA…Ñ ¡9=\°€Ø¤°€½‰½Õ¹‘•½‘•ÈÑ•±•µ•ÑÉä¼¤ì)ô¤ì()Ñ•ÍĞ ‰Eİ•¸Í½ÕÉ”½µÁ±•Ñ•¹•ÍÌÍÕÁÁ½ÉÑÌ‰½Õ¹‘•É••¹Ğİ¥¹‘½İÌ…¹™…¥±Ì±½Í•½¸µ¥ÍÍ¥¹œÁ…•Ì½È©½‰Ìˆ°€ ¤€ôøì(€½¹ÍĞ±¥ÍÑ•‘IÕ¹Ì€ôÉÉ…ä¹™É½´¡ì±•¹Ñ è€ĞÀô°€¡|°¥¹‘•à¤€ôø€¡ì¥è¥¹‘•à€¬€Äô¤¤ì(€½¹ÍĞ‘•Ñ…¥±•‘IÕ¹Ì€ôÉÉ…ä¹™É½´¡ì±•¹Ñ è€ÈÀô°€ ¤€ôø€¡ì©½‰Í}½µÁ±•Ñ”èÑÉÕ”ô¤¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡…É•½‘•ÉIÕ¹Í½µÁ±•Ñ”¡ì(€€€Ñ½Ñ…±½Õ¹Ğè€ĞÀ°±¥ÍÑ•‘IÕ¹Ì°‘•Ñ…¥±•‘IÕ¹Ì°Á…•Í½µÁ±•Ñ”èÑÉÕ”°(€ô¤°ÑÉÕ”¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡…É•½‘•ÉIÕ¹Í½µÁ±•Ñ”¡ì(€€€Ñ½Ñ…±½Õ¹Ğè€ÄĞÀ°±¥ÍÑ•‘IÕ¹Ìè±¥ÍÑ•‘IÕ¹Ì¹Í±¥” À°€ÈÀ¤°‘•Ñ…¥±•‘IÕ¹Ì°Á…•Í½µÁ±•Ñ—[h‘éì¶»§q«^v true,
   }), false);
   assert.equal(areCoderRunsComplete({
     totalCount: 40, listedRuns, detailedRuns, pagesComplete: false,
@@ -108,47 +49,7 @@ test("Qwen QA metrics distinguish a failed QA job from an unconfirmed QA job", (
   assert.equal(missing.model_result_unconfirmed, 1);
   assert.equal(missing.model_generated, 0);
 
-  const passed = summarizeQwenRuns([run("success")]);
-  assert.equal(passed.qa_passed, 1);
-  assert.equal(passed.qa_failed, 0);
-  assert.equal(passed.qa_unconfirmed, 0);
-});
-
-test("ARBITER and INTEGRATOR report no signal for empty evidence and no data for incomplete evidence", () => {
-  assert.deepEqual(classifyPullEvidence({ complete: true, disputes: [], pulls: [] }), {
-    arbiter: { state: "checked_no_signal", evidence_count: 0, detail: "Ğ² Ğ¿Ğ¾Ğ»Ğ½Ğ¾Ğ¹ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞµ PR Ğ¿ĞµÑ€ĞµÑĞµÑ‡ĞµĞ½Ğ¸Ğ¹ Ñ„Ğ°Ğ¹Ğ»Ğ¾Ğ² Ğ½Ğµ Ğ¾Ğ±Ğ½Ğ°Ñ€ÑƒĞ¶ĞµĞ½Ğ¾" },
-    integrator: { state: "checked_no_signal", evidence_count: 0, detail: "Ğ¿Ğ¾Ğ»Ğ½Ğ°Ñ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞ° Ğ½Ğµ ÑĞ¾Ğ´ĞµÑ€Ğ¶Ğ¸Ñ‚ Ğ¾Ñ‚ĞºÑ€Ñ‹Ñ‚Ñ‹Ñ… PR Ğ´Ğ»Ñ Ğ¿Ğ»Ğ°Ğ½Ğ° Ğ²Ğ½ĞµĞ´Ñ€ĞµĞ½Ğ¸Ñ" },
-  });
-  const confirmed = classifyPullEvidence({
-    complete: true,
-    disputes: [{ number: 2 }],
-    pulls: [{ number: 1 }],
-  });
-  assert.equal(confirmed.arbiter.state, "confirmed");
-  assert.equal(confirmed.arbiter.evidence_count, 1);
-  assert.equal(confirmed.integrator.state, "confirmed");
-  assert.equal(confirmed.integrator.evidence_count, 1);
-  assert.equal(classifyPullEvidence({ complete: false, disputes: [{ number: 2 }], pulls: [{ number: 1 }] }).arbiter.state, "no_data");
-  assert.equal(classifyPullEvidence({ complete: false, disputes: [{ number: 2 }], pulls: [{ number: 1 }] }).integrator.state, "no_data");
-});
-
-test("daily Boss report is scheduled for 07:00 Moscow time", () => {
-  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  assert.ok(workflow.indexOf("schedule:") < workflow.indexOf('cron: "0 4 * * *"'));
-  assert.match(workflow, /# 04:00 UTC = 07:00 Europe\/Moscow\./);
-  assert.match(workflow, /schedule:[\s\S]*?cron: "0 4 \* \* \*"/);
-});
-
-test("scheduled report main path includes all nine staff roles and only uses intercepted GitHub calls", async () => {
-  const envKeys = [
-    "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "FAM_AGENT_BRIDGE_URL",
-    "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_INTEGRATOR_TOKEN", "FAM_INSPECTOR_SYNTHETIC_SIGNAL",
-  ];
-  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
-  const previousFetch = globalThis.fetch;
-  const requests = [];
-  let createdIssue;
-  process.env.GH_TOKEN = "synthetic-test-token";
+  const passed = summariYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õé•Eİ•¹IÕ¹Ì¡mÉÕ¸ ‰ÍÕ•ÍÌˆ¥t¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡Á…ÍÍ•¹Å…}Á…ÍÍ•°€Ä¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡Á…ÍÍ•¹Å…}™…¥±•°€À¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡Á…ÍÍ•¹Å…}Õ¹½¹™¥Éµ•°€À¤ì)ô¤ì()Ñ•ÍĞ ‰I	%QH…¹%9QIQ=HÉ•Á½ÉĞ¹¼Í¥¹…°™½È•µÁÑä•Ù¥‘•¹”…¹¹¼‘…Ñ„™½È¥¹½µÁ±•Ñ”•Ù¥‘•¹”ˆ°€ ¤€ôøì(€…ÍÍ•ÉĞ¹‘••ÁÅÕ…°¡±…ÍÍ¥™åAÕ±±Ù¥‘•¹”¡ì½µÁ±•Ñ”èÑÉÕ”°‘¥ÍÁÕÑ•Ìèmt°ÁÕ±±Ìèmtô¤°ì(€€€…É‰¥Ñ•ÈèìÍÑ…Ñ”è€‰¡•­•‘}¹½}Í¥¹…°ˆ°•Ù¥‘•¹•}½Õ¹Ğè€À°‘•Ñ…¥°è€‹BÈƒBÿBûBïB÷BûBäƒBËF/BÇBûFBëBÔAHƒBÿB×FB×FB×FB×B÷BãBäƒFBÃBçBïBûBÈƒB÷BÔƒBûBÇB÷BÃFFBÛB×B÷Bøˆô°(€€€¥¹Ñ•É…Ñ½ÈèìÍÑ…Ñ”è€‰¡•­•‘}¹½}Í¥¹…°ˆ°•Ù¥‘•¹•}½Õ¹Ğè€À°‘•Ñ…¥°è€‹BÿBûBïB÷BÃF<ƒBËF/BÇBûFBëBÀƒB÷BÔƒFBûBÓB×FBÛBãFƒBûFBëFF/FF/FAHƒBÓBïF<ƒBÿBïBÃB÷BÀƒBËB÷B×BÓFB×B÷BãF<ˆô°(€ô¤ì(€½¹ÍĞ½¹™¥Éµ•€ô±…ÍÍ¥™åAÕ±±Ù¥‘•¹”¡ì(€€€½µÁ±•Ñ”èÑÉÕ”°(€€€‘¥ÍÁÕÑ•Ìèmì¹Õµ‰•Èè€Èõt°(€€€ÁÕ±±Ìèmì¹Õµ‰•Èè€Äõt°(€ô¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡½¹™¥Éµ•¹…É‰¥Ñ•È¹ÍÑ…Ñ”°€‰½¹™¥Éµ•ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡½¹™¥Éµ•¹…É‰¥Ñ•È¹•Ù¥‘•¹•}½Õ¹Ğ°€Ä¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡½¹™¥Éµ•¹¥¹Ñ•É…Ñ½È¹ÍÑ…Ñ”°€‰½¹™¥Éµ•ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡½¹™¥Éµ•¹¥¹Ñ•É…Ñ½È¹•Ù¥‘•¹•}½Õ¹Ğ°€Ä¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡±…ÍÍ¥™åAÕ±±Ù¥‘•¹”¡ì½µÁ±•Ñ”è™…±Í”°‘¥ÍÁÕÑ•Ìèmì¹Õµ‰•Èè€Èõt°ÁÕ±±Ìèmì¹Õµ‰•Èè€Äõtô¤¹…É‰¥Ñ•È¹ÍÑ…Ñ”°€‰¹½}‘…Ñ„ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡±…ÍÍ¥™åAÕ±±Ù¥‘•¹”¡ì½µÁ±•Ñ”è™…±Í”°‘¥ÍÁÕÑ•Ìèmì¹Õµ‰•Èè€Èõt°ÁÕ±±Ìèmì¹Õµ‰•Èè€Äõtô¤¹¥¹Ñ•É…Ñ½È¹ÍÑ…Ñ”°€‰¹½}‘…Ñ„ˆ¤ì)ô¤ì()Ñ•ÍĞ ‰‘…¥±ä	½ÍÌÉ•Á½ÉĞ¥ÌÍ¡•‘Õ±•™½È€ÀÜèÀÀ5½Í½ÜÑ¥µ”ˆ°€ ¤€ôøì(€½¹ÍĞİ½É­™±½Ü€ôÉ•…‘¥±•Må¹Œ¡¹•ÜUI0 ˆ¸¸¼¸¸¼¹¥Ñ¡Õˆ½İ½É­™±½İÌ½™…´µ…•¹Ğµ½Ù•É¹…¹”¹åµ°ˆ°¥µÁ½ÉĞ¹µ•Ñ„¹ÕÉ°¤°€‰ÕÑ˜àˆ¤ì(€…ÍÍ•ÉĞ¹½¬¡İ½É­™±½Ü¹¥¹‘•á=˜ ‰Í¡•‘Õ±”èˆ¤€ğİ½É­™±½Ü¹¥¹‘•á=˜ É½¸è€ˆÀ€Ğ€¨€¨€¨ˆœ¤¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡İ½É­™±½Ü°€¼Œ€ÀĞèÀÀUQ€ô€ÀÜèÀÀÕÉ½Á•p½5½Í½İp¸¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡İ½É­™±½Ü°€½Í¡•‘Õ±”émqÍqMt¨ıÉ½¸è€ˆÀ€Ğp¨p¨p¨ˆ¼¤ì)ô¤ì()Ñ•ÍĞ ‰Í¡•‘Õ±•É•Á½ÉĞµ…¥¸Á…Ñ ¥¹±Õ‘•Ì…±°¹¥¹”ÍÑ…™˜É½±•Ì…¹½¹±äÕÍ•Ì¥¹Ñ•É•ÁÑ•¥Ñ!Õˆ…±±Ìˆ°…Íå¹Œ€ ¤€ôøì(€½¹ÍĞ•¹Ù-•åÌ€ôl(€€€€‰!}Q=-8ˆ°€‰%Q!U	}IA=M%Q=Idˆ°€‰%Q!U	}Y9Q}95ˆ°€‰5}9Q}	I%}UI0ˆ°(€€€€‰5}9Q}]=I-I}Q=-8ˆ°€‰5}9Q}%9QIQ=I}Q=-8ˆ°€‰5}%9MAQ=I}Me9Q!Q%}M%90ˆ°(€tì(€½¹ÍĞÁÉ•Ù¥½ÕÍ¹Ø€ô=‰©•Ğ¹™É½µ¹ÑÉ¥•Ì¡•¹Ù-•åÌ¹µ…À ¡­•ä¤€ôøm­•ä°ÁÉ½•ÍÌ¹•¹Ùm­•åut¤¤ì(€½¹ÍĞÁÉ•Ù¥½ÕÍ•Ñ €ô±½‰…±Q¡¥Ì¹™•Ñ ì(€½¹ÍĞÉ•ÅÕ•ÍÑÌ€ômtì(€±•ĞÉ•…Ñ•‘%ÍÍÕ”ì(€ÁÉ½•ÍÏ[h‘éì¶»§q«^venv.GH_TOKEN = "synthetic-test-token";
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
   process.env.GITHUB_EVENT_NAME = "schedule";
   for (const key of envKeys.slice(3)) delete process.env[key];
@@ -189,54 +90,7 @@ test("scheduled report main path includes all nine staff roles and only uses int
   ]) assert.ok(createdIssue.body.includes(role), "missing role in report: " + role);
   assert.match(createdIssue.body, /FAM_CURRENT:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
   assert.match(createdIssue.body, /FAM_RU:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
-  assert.doesNotMatch(createdIssue.body, /synthetic-test-token|student@example\.com/);
-});
-
-test("scheduled report updates its existing open issue instead of creating a duplicate", async () => {
-  const envKeys = [
-    "GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_EVENT_NAME", "FAM_AGENT_BRIDGE_URL",
-    "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_INTEGRATOR_TOKEN", "FAM_INSPECTOR_SYNTHETIC_SIGNAL",
-  ];
-  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
-  const previousFetch = globalThis.fetch;
-  const requests = [];
-  let updatedIssue;
-  process.env.GH_TOKEN = "synthetic-test-token";
-  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
-  process.env.GITHUB_EVENT_NAME = "schedule";
-  for (const key of envKeys.slice(3)) delete process.env[key];
-  globalThis.fetch = async (input, options = {}) => {
-    const url = new URL(String(input));
-    assert.equal(url.origin, "https://api.github.com");
-    requests.push({ path: url.pathname + url.search, method: options.method || "GET" });
-    if (url.pathname.endsWith("/pulls")) return Response.json([]);
-    if (url.pathname.endsWith("/actions/workflows/fam-codex-developer.yml/runs")) {
-      return Response.json({ total_count: 0, workflow_runs: [] });
-    }
-    if (url.pathname.endsWith("/actions/workflows/fam-domain-sync.yml/runs") ||
-        url.pathname.endsWith("/actions/workflows/fam-netlify-production.yml/runs")) {
-      return Response.json({ workflow_runs: [] });
-    }
-    if (url.pathname.endsWith("/issues") && (options.method || "GET") === "GET") {
-      return Response.json([{ number: 123, body: "existing report " + REPORT_MARKER }]);
-    }
-    if (url.pathname.endsWith("/issues/123") && options.method === "PATCH") {
-      updatedIssue = JSON.parse(options.body);
-      return Response.json({ number: 123 });
-    }
-    throw new Error("Unexpected intercepted request: " + url.pathname);
-  };
-  try {
-    await main();
-  } finally {
-    globalThis.fetch = previousFetch;
-    for (const [key, value] of Object.entries(previousEnv)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-  assert.equal(requests.filter((request) => request.method === "POST").length, 0);
-  assert.equal(requests.filter((request) => request.method === "PATCH").length, 1);
+  assert.doesNotMatch(createdIssue.body, /YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬ÕÍå¹Ñ¡•Ñ¥ŒµÑ•ÍĞµÑ½­•¹ñÍÑÕ‘•¹Ñ•á…µÁ±•p¹½´¼¤ì)ô¤ì()Ñ•ÍĞ ‰Í¡•‘Õ±•É•Á½ÉĞÕÁ‘…Ñ•Ì¥ÑÌ•á¥ÍÑ¥¹œ½Á•¸¥ÍÍÕ”¥¹ÍÑ•…½˜É•…Ñ¥¹œ„‘ÕÁ±¥…Ñ”ˆ°…Íå¹Œ€ ¤€ôøì(€½¹ÍĞ•¹Ù-•åÌ€ôl(€€€€‰!}Q=-8ˆ°€‰%Q!U	}IA=M%Q=Idˆ°€‰%Q!U	}Y9Q}95ˆ°€‰5}9Q}	I%}UI0ˆ°(€€€€‰5}9Q}]=I-I}Q=-8ˆ°€‰5}9Q}%9QIQ=I}Q=-8ˆ°€‰5}%9MAQ=I}Me9Q!Q%}M%90ˆ°(€tì(€½¹ÍĞÁÉ•Ù¥½ÕÍ¹Ø€ô=‰©•Ğ¹™É½µ¹ÑÉ¥•Ì¡•¹Ù-•åÌ¹µ…À ¡­•ä¤€ôøm­•ä°ÁÉ½•ÍÌ¹•¹Ùm­•åut¤¤ì(€½¹ÍĞÁÉ•Ù¥½ÕÍ•Ñ €ô±½‰…±Q¡¥Ì¹™•Ñ ì(€½¹ÍĞÉ•ÅÕ•ÍÑÌ€ômtì(€±•ĞÕÁ‘…Ñ•‘%ÍÍÕ”ì(€ÁÉ½•ÍÌ¹•¹Ø¹!}Q=-8€ô€‰Íå¹Ñ¡•Ñ¥ŒµÑ•ÍĞµÑ½­•¸ˆì(€ÁÉ½•ÍÌ¹•¹Ø¹%Q!U	}IA=M%Q=Id€ô€‰ÍÁ…ÉÑ…­‘Õ‰½ØÀÔä½™…´µİ•‰Í¥Ñ”ˆì(€ÁÉ½•ÍÌ¹•¹Ø¹%Q!U	}Y9Q}95€ô€‰Í¡•‘Õ±”ˆì(€™½È€¡½¹ÍĞ­•ä½˜•¹Ù-•åÌ¹Í±¥” Ì¤¤‘•±•Ñ”ÁÉ½•ÍÌ¹•¹Ùm­•åtì(€±½‰…±Q¡¥Ì¹™•Ñ €ô…Íå¹Œ€¡¥¹ÁÕĞ°½ÁÑ¥½¹Ì€ôíô¤€ôøì(€€€½¹ÍĞÕÉ°€ô¹•ÜUI0¡MÑÉ¥¹œ¡¥¹ÁÕĞ¤¤ì(€€€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÕÉ°¹½É¥¥¸°€‰¡ÑÑÁÌè¼½…Á¤¹¥Ñ¡Õˆ¹½´ˆ¤ì(€€€É•ÅÕ•ÍÑÌ¹ÁÕÍ ¡ìÁ…Ñ èÕÉ°¹Á…Ñ¡¹…µ”€¬ÕÉ°¹Í•…É °µ•Ñ¡½è½ÁÑ¥½¹Ì¹µ•Ñ¡½ñğ€‰Pˆô¤ì(€€€¥˜€¡ÕÉ°¹Á…Ñ¡¹…µ”¹•¹‘Í]¥Ñ  ˆ½ÁÕ±±Ìˆ¤¤É•ÑÕÉ¸I•ÍÁ½¹Í”¹©Í½¸¡mt¤ì(€€€¥˜€¡ÕÉ°¹Á…Ñ¡¹…µ”¹•¹‘Í]¥Ñ  ˆ½…Ñ¥½¹Ì½İ½É­™±½İÌ½™…´µ½‘•àµ‘•Ù•±½Á•È¹åµ°½ÉÕ¹Ìˆ¤¤ì(€€€€€É•ÑÕÉ¸I•ÍÁ½¹Í”¹©Í½¸¡ìÑ½Ñ…±}½Õ¹Ğè€À°İ½É­™±½İ}ÉÕ¹Ìèmtô¤ì(€€€ô(€€€¥˜€¡ÕÉ°¹Á…Ñ¡¹…µ”¹•¹‘Í]¥Ñ  ˆ½…Ñ¥½¹Ì½İ½É­™±½İÌ½™…´µ‘½µ…¥¸µÍå¹Œ¹åµ°½ÉÕ¹Ìˆ¤ñğ(€€€€€€€ÕÉ°¹Á…Ñ¡¹…µ”¹•¹‘Í]¥Ñ  ˆ½…Ñ¥½¹Ì½İ½É­™±½İÌ½™…´µ¹•Ñ±¥™äµÁÉ½‘ÕÑ¥½¸¹åµ°½ÉÕ¹Ìˆ¤¤ì(€€€€€É•ÑÕÉ¸I•ÍÁ½¹Í”¹©Í½¸¡ìİ½É­™±½İ}ÉÕ¹Ìèmtô¤ì(€€€ô(€€€¥˜€¡ÕÉ°¹Á…Ñ¡¹…µ”¹•¹‘Í]¥Ñ  ˆ½¥ÍÍÕ•Ìˆ¤€˜˜€¡½ÁÑ¥½¹Ì¹µ•Ñ¡½ñğ€‰Pˆ¤€ôôô€‰Pˆ¤ì(€€€€€É•ÑÕÉ¸I•ÍÁ½¹Í”¹©Í½¸¡mì¹Õµ‰•Èè€ÄÈÌ°‰½‘äè€‰•á¥ÍÑ¥¹œÉ•Á½ÉĞ€ˆ€¬IA=IQ}5I-Hõt¤ì(€€€ô(€€€¥˜€¡ÕÉ°¹Á…Ñ¡¹…µ”¹•¹‘Í]¥Ñ  ˆ½¥ÍÍÕ•Ì¼ÄÈÌˆ¤€˜˜½ÁÑ¥½¹Ì¹µ•Ñ¡½€ôôô€‰AQ ˆ¤ì(€€€€€ÕÁ‘…Ñ•‘%ÍÍÕ”€ô)M=8¹Á…ÉÍ”¡½ÁÑ¥½¹Ì¹‰½‘ä¤ì(€€€€€É•ÑÕÉ¸I•ÍÁ½¹Í”¹©Í½¸¡ì¹Õµ‰•Èè€ÄÈÌô¤ì(€€€ô(€€€Ñ¡É½Ü¹•ÜÉÉ½È ‰U¹•áÁ•Ñ•¥¹Ñ•É•ÁÑ•É•ÅÕ•ÍĞè€ˆ€¬ÕÉ°¹Á…Ñ¡¹…µ”¤ì(€ôì(€ÑÉäì(€€€…İ…¥Ğµ…¥¸ ¤ì(€ô™¥¹…±±äì(€€€±½‰…±Q¡¥Ì¹™•Ñ €ôÁÉ•Ù¥½ÕÍ•Ñ ì(€€€™½È€¡½¹ÍĞm­•ä°Ù…±Õ•t½˜=‰©•Ğ¹•¹ÑÉ¥•Ì¡ÁÉ•Ù¥½ÕÍ¹Ø¤¤ì(€€€€€¥˜€¡Ù…±Õ”€ôôôÕ¹‘•™¥¹•¤‘•±•Ñ”ÁÉ½•ÍÌ¹•¹Ùm­•åtì(€€€€€•±Í”ÁÉ½•ÍÌ¹•¹Ùm­•åt€ôÙ…±Õ”ì(€€€ô(€ô(€…ÍÍ•ÉĞ¹•ÅÕ…°¡É•ÅÕ•ÍÑÌ¹™¥±Ñ•È ¡É•ÅÕ•ÍĞ¤€ôøÉ•ÅÕ•ÍĞ¹µ•Ñ¡½€ôôô€‰A=MPˆ¤¹±•¹Ñ °€À¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡É•ÅÕ•ÍÑÌ¹™¥±Ñ•È ¡É•ÅÕ•ÍĞ¤€ôøÉ•ÅÕ•ÍĞ¹µ•Ó[h‘éì¶»§q«^tod === "PATCH").length, 1);
   assert.ok(updatedIssue?.body?.includes(REPORT_MARKER));
   assert.doesNotMatch(updatedIssue.body, /synthetic-test-token|student@example\.com/);
 });
@@ -267,53 +121,7 @@ test("Qwen model failures are retried only within the configured attempt budget"
 test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   const generateJob = workflow.split("  generate:")[1]?.split("  verify:")[0] ?? "";
-  assert.match(generateJob, /github\.actor == 'spartakdubov059'/);
-  assert.match(generateJob, /github\.actor == 'github-actions\[bot\]'/);
-  assert.doesNotMatch(generateJob, /github\.event_name == 'workflow_dispatch'/);
-  const inferenceSetup = generateJob.split("INFERENCE_HOME=")[1]?.split("HEARTBEAT_PID=")[0] ?? "";
-  assert.match(inferenceSetup, /sudo -u fam-inference env -i/);
-  assert.doesNotMatch(inferenceSetup, /pushd|popd/);
-});
-
-test("runtime smoke test has a separate seven-day deduplication key", () => {
-  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123204308_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
-  const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
-  assert.match(workflow, /synthetic_qwen_runtime_smoke/);
-  assert.match(governanceScript, /"runtime_smoke:"/);
-  assert.match(migration, /p_event_id like 'runtime_smoke:%'/);
-  assert.match(migration, /interval '7 days'/);
-  assert.match(migration, /'scheduled_audit',false,[\s\S]*?\),\s*2\s*\)/);
-});
-
-test("ARBITER detects only real code-file overlaps, not docs noise", () => {
-  const found = findDisputes([
-    { number: 2, files: ["docs/README.md", "index.html", "supabase/functions/f.ts"] },
-    { number: 1, files: ["docs/README.md", "index.html", "supabase/functions/f.ts"] },
-    { number: 3, files: ["docs/README.md"] },
-  ]);
-  assert.deepEqual(found, [{
-    prs: [1, 2],
-    files: ["index.html", "supabase/functions/f.ts"],
-    highRisk: true,
-  }]);
-});
-
-test("ARBITER skips incomplete file lists and missing data", () => {
-  assert.deepEqual(findDisputes([
-    { number: 1, files: null },
-    { number: 2, files: ["index.html"] },
-  ]), []);
-});
-
-test("INSPECTOR distinguishes repeated failures from a normal idle queue", () => {
-  const normal = inspectAgents({ pulls: [], coderRuns: [], now: NOW });
-  assert.deepEqual(normal, []);
-  const failingRuns = [1, 2, 3].map((n) => ({
-    id: n, created_at: earlier(n), status: "completed", conclusion: "failure",
-  }));
-  const found = inspectAgents({ pulls: [], coderRuns: failingRuns, now: NOW });
-  assert.ok(found.some((w) => w.code === "repeated_failures" && w.count === 3));
+  assert.match(generateJob, /github\.actor == 'spaYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬ÕÉÑ…­‘Õ‰½ØÀÔäœ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡•¹•É…Ñ•)½ˆ°€½¥Ñ¡Õ‰p¹…Ñ½È€ôô€¥Ñ¡Õˆµ…Ñ¥½¹Íqm‰½Ñqtœ¼¤ì(€…ÍÍ•ÉĞ¹‘½•Í9½Ñ5…Ñ ¡•¹•É…Ñ•)½ˆ°€½¥Ñ¡Õ‰p¹•Ù•¹Ñ}¹…µ”€ôô€İ½É­™±½İ}‘¥ÍÁ…Ñ œ¼¤ì(€½¹ÍĞ¥¹™•É•¹•M•ÑÕÀ€ô•¹•É…Ñ•)½ˆ¹ÍÁ±¥Ğ ‰%9I9}!=5ôˆ¥lÅtü¹ÍÁ±¥Ğ ‰!IQ	Q}A%ôˆ¥lÁt€üü€ˆˆì(€…ÍÍ•ÉĞ¹µ…Ñ ¡¥¹™•É•¹•M•ÑÕÀ°€½ÍÕ‘¼€µÔ™…´µ¥¹™•É•¹”•¹Ø€µ¤¼¤ì(€…ÍÍ•ÉĞ¹‘½•Í9½Ñ5…Ñ ¡¥¹™•É•¹•M•ÑÕÀ°€½ÁÕÍ¡‘ñÁ½Á¼¤ì)ô¤ì()Ñ•ÍĞ ‰ÉÕ¹Ñ¥µ”Íµ½­”Ñ•ÍĞ¡…Ì„Í•Á…É…Ñ”Í•Ù•¸µ‘…ä‘•‘ÕÁ±¥…Ñ¥½¸­•äˆ°€ ¤€ôøì(€½¹ÍĞİ½É­™±½Ü€ôÉ•…‘¥±•Må¹Œ¡¹•ÜUI0 ˆ¸¸¼¸¸¼¹¥Ñ¡Õˆ½İ½É­™±½İÌ½™…´µ…•¹Ğµ½Ù•É¹…¹”¹åµ°ˆ°¥µÁ½ÉĞ¹µ•Ñ„¹ÕÉ°¤°€‰ÕÑ˜àˆ¤ì(€½¹ÍĞµ¥É…Ñ¥½¸€ôÉ•…‘¥±•Må¹Œ¡¹•ÜUI0 ˆ¸¸¼¸¸½ÍÕÁ…‰…Í”½µ¥É…Ñ¥½¹Ì¼ÈÀÈØÄÄÈÌÈÀĞÌÀá}™…µ}Åİ•¹}ÉÕ¹Ñ¥µ•}Íµ½­•}‘•‘ÕÁ”¹ÍÅ°ˆ°¥µÁ½ÉĞ¹µ•Ñ„¹ÕÉ°¤°€‰ÕÑ˜àˆ¤ì(€½¹ÍĞ½Ù•É¹…¹•MÉ¥ÁĞ€ôÉ•…‘¥±•Må¹Œ¡¹•ÜUI0 ˆ¸¸¼¸¸½ÍÉ¥ÁÑÌ½™…´µ…•¹Ğµ½Ù•É¹…¹”¹µ©Ìˆ°¥µÁ½ÉĞ¹µ•Ñ„¹ÕÉ°¤°€‰ÕÑ˜àˆ¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡İ½É­™±½Ü°€½Íå¹Ñ¡•Ñ¥}Åİ•¹}ÉÕ¹Ñ¥µ•}Íµ½­”¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡½Ù•É¹…¹•MÉ¥ÁĞ°€¼‰ÉÕ¹Ñ¥µ•}Íµ½­”èˆ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ¥É…Ñ¥½¸°€½Á}•Ù•¹Ñ}¥±¥­”€ÉÕ¹Ñ¥µ•}Íµ½­”è”œ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ¥É…Ñ¥½¸°€½¥¹Ñ•ÉÙ…°€œÜ‘…åÌœ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ¥É…Ñ¥½¸°€¼Í¡•‘Õ±•‘}…Õ‘¥Ğœ±™…±Í”±mqÍqMt¨ıp¤±qÌ¨ÉqÌ©p¤¼¤ì)ô¤ì()Ñ•ÍĞ ‰I	%QH‘•Ñ•ÑÌ½¹±äÉ•…°½‘”µ™¥±”½Ù•É±…ÁÌ°¹½Ğ‘½Ì¹½¥Í”ˆ°€ ¤€ôøì(€½¹ÍĞ™½Õ¹€ô™¥¹‘¥ÍÁÕÑ•Ì¡l(€€€ì¹Õµ‰•Èè€È°™¥±•Ìèl‰‘½Ì½I5¹µˆ°€‰¥¹‘•à¹¡Ñµ°ˆ°€‰ÍÕÁ…‰…Í”½™Õ¹Ñ¥½¹Ì½˜¹ÑÌ‰tô°(€€€ì¹Õµ‰•Èè€Ä°™¥±•Ìèl‰‘½Ì½I5¹µˆ°€‰¥¹‘•à¹¡Ñµ°ˆ°€‰ÍÕÁ…‰…Í”½™Õ¹Ñ¥½¹Ì½˜¹ÑÌ‰tô°(€€€ì¹Õµ‰•Èè€Ì°™¥±•Ìèl‰‘½Ì½I5¹µ‰tô°(€t¤ì(€…ÍÍ•ÉĞ¹‘••ÁÅÕ…°¡™½Õ¹°mì(€€€ÁÉÌèlÄ°€Ét°(€€€™¥±•Ìèl‰¥¹‘•à¹¡Ñµ°ˆ°€‰ÍÕÁ…‰…Í”½™Õ¹Ñ¥½¹Ì½˜¹ÑÌ‰t°(€€€¡¥¡I¥Í¬èÑÉÕ”°(€õt¤ì)ô¤ì()Ñ•ÍĞ ‰I	%QHÍ­¥ÁÌ¥¹½µÁ±•Ñ”™¥±”±¥ÍÑÌ…¹µ¥ÍÍ¥¹œ‘…Ñ„ˆ°€ ¤€ôøì(€…ÍÍ•ÉĞ¹‘••ÁÅÕ…°¡™¥¹‘¥ÍÁÕÑ•Ì¡l(€€€ì¹Õµ‰•Èè€Ä°™¥±•Ìè¹Õ±°ô°(€€€ì¹Õµ‰•Èè€È°™¥±•Ìèl‰¥¹‘•à¹¡Ñµ°‰tô°(€t¤°mt¤ì)ô¤ì()Ñ•ÍĞ ‰%9MAQ=H‘¥ÍÑ¥¹Õ¥Í¡•ÌÉ•Á•…Ñ•™…¥±ÕÉ•Ì™É½´„¹½Éµ…°¥‘±”ÅÕ•Õ”ˆ°€ ¤€ôøì(€½¹ÍĞ¹½Éµ…°€ô¥¹ÍÁ•Ñ•¹ÑÌ¡ìÁÕ±±Ìèmt°½‘•ÉIÕ¹Ìèmt°¹½Üè9=\ô¤ì(€…ÍÍ•ÉĞ¹‘••ÁÅÕ…°¡¹½Éµ…°°mt¤ì(€½¹ÍĞ™…¥±¥¹IÕ¹Ì€ôlÄ°€È°€Ít¹µ…À ¡¸¤€ôø€¡ì(€€€¥è¸°É•…Ñ•‘}…Ğè•…É±¥•È¡¸¤°ÍÑ…ÑÕÌè€‰½µÁ±•Ñ•ˆ°½¹±ÕÍ¥½¸è€‰™…¥±ÕÉ”ˆ°(€ô¤¤ì(€½¹ÍĞ™½Õ¹€ô¥¹ÍÁ•Ñ•¹ÑÌ¡ìÁÕ±±Ìèmt°½‘•ÉIÕ¹Ìè™…¥±¥¹IÕ¹Ì°¹½Üè9=\ô¤ì(€…ÍÍ•ÉĞ¹½¬¡™½Õ¹¹Í½µ” ¡Ü¤€ôøÜ¹½“[h‘éì¶»§q«^u === "repeated_failures" && w.count === 3));
   assert.equal(found.some((w) => w.code === "no_recent_run"), false);
 });
 
@@ -366,52 +174,7 @@ test("RECRUITER reports no signal only after complete source checks", () => {
   const partial = buildRecruiterStaffSignal({ proposals: [proposal], sourcesComplete: false });
   assert.equal(partial.state, "confirmed");
   assert.equal(partial.evidence_count, 1);
-  assert.match(partial.detail, /Ğ¾ÑÑ‚Ğ°Ğ»ÑŒĞ½Ñ‹Ğµ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¸ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞµĞ½Ñ‹ Ğ½Ğµ Ğ¿Ğ¾Ğ»Ğ½Ğ¾ÑÑ‚ÑŒÑ/);
-  assert.equal(buildRecruiterStaffSignal({ proposals: [{}], sourcesComplete: true }).state, "no_data");
-});
-
-test("RECRUITER proposes bounded improvements to existing roles only from complete repeated signals", () => {
-  const evidence = {
-    disputes: [{}, {}, {}],
-    warnings: [
-      { code: "stale_prs", count: 4 },
-      { code: "repeated_failures", count: 3 },
-    ],
-  };
-  const incomplete = proposeTeamImprovements({
-    ...evidence, pullEvidenceComplete: false, coderRunsComplete: false,
-  });
-  assert.deepEqual(incomplete, { sources_complete: false, proposals: [] });
-
-  const reviewed = proposeTeamImprovements({
-    ...evidence, pullEvidenceComplete: true, coderRunsComplete: true,
-  });
-  assert.deepEqual(reviewed.proposals.map((proposal) => proposal.key), [
-    "arbiter_integrator_conflict_order", "integrator_stale_pr_follow_up", "qwen_qa_failure_review",
-  ]);
-  assert.ok(reviewed.proposals.every((proposal) => proposal.authority_change === false));
-  assert.match(makeReport({ teamImprovementReview: reviewed }), /ĞŸĞ¾Ğ»Ğ½Ğ¾Ğ¼Ğ¾Ñ‡Ğ¸Ñ Ğ°Ğ²Ñ‚Ğ¾Ğ¼Ğ°Ñ‚Ğ¸Ñ‡ĞµÑĞºĞ¸ Ğ½Ğµ Ğ¼ĞµĞ½ÑÑÑ‚ÑÑ/);
-  assert.match(makeReport({ teamImprovementReview: reviewed }), /Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ÑĞµĞ¼Ğ¾Ğµ ÑƒĞ»ÑƒÑ‡ÑˆĞµĞ½Ğ¸Ğµ Ğ¿Ñ€Ğ¾Ñ†ĞµÑÑĞ°/);
-  assert.match(makeReport({ teamImprovementReview: { sources_complete: true, proposals: [] } }), /Ğ¿Ğ¾Ğ»Ğ½Ğ¾Ğ¹ Ğ²Ñ‹Ğ±Ğ¾Ñ€ĞºĞµ PR Ğ¸ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¾Ğ² Qwen/);
-  assert.match(makeReport({ teamImprovementReview: { sources_complete: false, proposals: [] } }), /Ğ¾Ñ†ĞµĞ½ĞºĞ° Ğ¿Ğ¾Ñ‚Ñ€ĞµĞ±Ğ½Ğ¾ÑÑ‚Ğ¸ Ğ² Ğ¸Ğ·Ğ¼ĞµĞ½ĞµĞ½Ğ¸Ğ¸ ĞºĞ¾Ğ¼Ğ°Ğ½Ğ´Ñ‹ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ°/);
-});
-
-test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
-  const report = makeReport({
-    now: Date.parse("2026-12-03T04:00:00Z"),
-    count: 2,
-    limited: true,
-    disputes: [{
-      prs: [1, 2], files: ["src/<script>alert(1)</script>.js"], highRisk: false,
-    }],
-    warnings: [],
-    proposals: [],
-  });
-  assert.ok(report.includes(REPORT_MARKER));
-  assert.ok(!report.includes("<script>"));
-  assert.ok(report.includes("Ğ¾Ñ‚Ñ‡Ñ‘Ñ‚ Ğ½ĞµĞ¿Ğ¾Ğ»Ğ½Ñ‹Ğ¹"));
-  assert.ok(report.includes("Ğ¾Ğ´Ğ¾Ğ±Ñ€ĞµĞ½Ğ¸Ñ Ğ²Ğ»Ğ°Ğ´ĞµĞ»ÑŒÑ†Ğ°"));
-  assert.match(report, /Ğ•Ğ¶ĞµĞ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ´Ğ¾ĞºĞ»Ğ°Ğ´ Ğ½Ğ° 03\.12\.2026 07:00 ĞœĞ¡Ğš\./);
+  assert.match(partial.detail, /Ğ¾ÑÑ‚Ğ°Ğ»ÑŒĞYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Ö÷F/BÔƒBãFFBûFB÷BãBëBàƒBÿFBûBËB×FB×B÷F,ƒB÷BÔƒBÿBûBïB÷BûFFF3F8¼¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡‰Õ¥±‘I•ÉÕ¥Ñ•ÉMÑ…™™M¥¹…°¡ìÁÉ½Á½Í…±Ìèmíõt°Í½ÕÉ•Í½µÁ±•Ñ”èÑÉÕ”ô¤¹ÍÑ…Ñ”°€‰¹½}‘…Ñ„ˆ¤ì)ô¤ì()Ñ•ÍĞ ‰IIU%QHÁÉ½Á½Í•Ì‰½Õ¹‘•¥µÁÉ½Ù•µ•¹ÑÌÑ¼•á¥ÍÑ¥¹œÉ½±•Ì½¹±ä™É½´½µÁ±•Ñ”É•Á•…Ñ•Í¥¹…±Ìˆ°€ ¤€ôøì(€½¹ÍĞ•Ù¥‘•¹”€ôì(€€€‘¥ÍÁÕÑ•Ìèmíô°íô°íõt°(€€€İ…É¹¥¹Ìèl(€€€€€ì½‘”è€‰ÍÑ…±•}ÁÉÌˆ°½Õ¹Ğè€Ğô°(€€€€€ì½‘”è€‰É•Á•…Ñ•‘}™…¥±ÕÉ•Ìˆ°½Õ¹Ğè€Ìô°(€€€t°(€ôì(€½¹ÍĞ¥¹½µÁ±•Ñ”€ôÁÉ½Á½Í•Q•…µ%µÁÉ½Ù•µ•¹ÑÌ¡ì(€€€€¸¸¹•Ù¥‘•¹”°ÁÕ±±Ù¥‘•¹•½µÁ±•Ñ”è™…±Í”°½‘•ÉIÕ¹Í½µÁ±•Ñ”è™…±Í”°(€ô¤ì(€…ÍÍ•ÉĞ¹‘••ÁÅÕ…°¡¥¹½µÁ±•Ñ”°ìÍ½ÕÉ•Í}½µÁ±•Ñ”è™…±Í”°ÁÉ½Á½Í…±Ìèmtô¤ì((€½¹ÍĞÉ•Ù¥•İ•€ôÁÉ½Á½Í•Q•…µ%µÁÉ½Ù•µ•¹ÑÌ¡ì(€€€€¸¸¹•Ù¥‘•¹”°ÁÕ±±Ù¥‘•¹•½µÁ±•Ñ”èÑÉÕ”°½‘•ÉIÕ¹Í½µÁ±•Ñ”èÑÉÕ”°(€ô¤ì(€…ÍÍ•ÉĞ¹‘••ÁÅÕ…°¡É•Ù¥•İ•¹ÁÉ½Á½Í…±Ì¹µ…À ¡ÁÉ½Á½Í…°¤€ôøÁÉ½Á½Í…°¹­•ä¤°l(€€€€‰…É‰¥Ñ•É}¥¹Ñ•É…Ñ½É}½¹™±¥Ñ}½É‘•Èˆ°€‰¥¹Ñ•É…Ñ½É}ÍÑ…±•}ÁÉ}™½±±½İ}ÕÀˆ°€‰Åİ•¹}Å…}™…¥±ÕÉ•}É•Ù¥•Üˆ°(€t¤ì(€…ÍÍ•ÉĞ¹½¬¡É•Ù¥•İ•¹ÁÉ½Á½Í…±Ì¹•Ù•Éä ¡ÁÉ½Á½Í…°¤€ôøÁÉ½Á½Í…°¹…ÕÑ¡½É¥Ñå}¡…¹”€ôôô™…±Í”¤¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ…­•I•Á½ÉĞ¡ìÑ•…µ%µÁÉ½Ù•µ•¹ÑI•Ù¥•ÜèÉ•Ù¥•İ•ô¤°€¿BBûBïB÷BûBóBûFBãF<ƒBÃBËFBûBóBÃFBãFB×FBëBàƒB÷BÔƒBóB×B÷F?F;FFF<¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ…­•I•Á½ÉĞ¡ìÑ•…µ%µÁÉ½Ù•µ•¹ÑI•Ù¥•ÜèÉ•Ù¥•İ•ô¤°€¿BÿFBûBËB×FF?B×BóBûBÔƒFBïFFF#B×B÷BãBÔƒBÿFBûFB×FFBÀ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ…­•I•Á½ÉĞ¡ìÑ•…µ%µÁÉ½Ù•µ•¹ÑI•Ù¥•ÜèìÍ½ÕÉ•Í}½µÁ±•Ñ”èÑÉÕ”°ÁÉ½Á½Í…±Ìèmtôô¤°€¿BÿBûBïB÷BûBäƒBËF/BÇBûFBëBÔAHƒBàƒBßBÃBÿFFBëBûBÈEİ•¸¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡µ…­•I•Á½ÉĞ¡ìÑ•…µ%µÁÉ½Ù•µ•¹ÑI•Ù¥•ÜèìÍ½ÕÉ•Í}½µÁ±•Ñ”è™…±Í”°ÁÉ½Á½Í…±Ìèmtôô¤°€¿BûFB×B÷BëBÀƒBÿBûFFB×BÇB÷BûFFBàƒBÈƒBãBßBóB×B÷B×B÷BãBàƒBëBûBóBÃB÷BÓF,ƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓB×B÷BÀ¼¤ì)ô¤ì()Ñ•ÍĞ ‰I•Á½ÉĞ•Í…Á•ÌÕ¹ÑÉÕÍÑ•¥Ñ!Õˆµ•Ñ…‘…Ñ„…¹±…É¥™¥•Ì¡Õµ…¸…ÕÑ¡½É¥Ñäˆ°€ ¤€ôøì(€½¹ÍĞÉ•Á½ÉĞ€ôµ…­•I•Á½ÉĞ¡ì(€€€¹½Üè…Ñ”¹Á…ÉÍ” ˆÈÀÈØ´ÄÈ´ÀÍPÀĞèÀÀèÀÁhˆ¤°(€€€½Õ¹Ğè€È°(€€€±¥µ¥Ñ•èÑÉÕ”°(€€€‘¥ÍÁÕÑ•Ìèmì(€€€€€ÁÉÌèlÄ°€Ét°™¥±•Ìèl‰ÍÉŒ¼ñÍÉ¥ÁĞù…±•ÉĞ Ä¤ğ½ÍÉ¥ÁĞø¹©Ì‰t°¡¥¡I¥Í¬è™…±Í”°(€€€õt°(€€€İ…É¹¥¹Ìèmt°(€€€ÁÉ½Á½Í…±Ìèmt°(€ô¤ì(€…ÍÍ•ÉĞ¹½¬¡É•Á½ÉĞ¹¥¹±Õ‘•Ì¡IA=IQ}5I-H¤¤ì(€…ÍÍ•ÉĞ¹½¬ …É•Á½ÉĞ¹¥¹±Õ‘•Ì ˆñÍÉ¥ÁĞøˆ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡É•Á½ÉĞ¹¥¹±Õ‘•Ì ‹BûFFFGFƒB÷B×BÿBûBïB÷F/Bäˆ¤¤ì(€…ÍÍ•ÉĞ¹½¬¡É•Á½ÉĞ¹¥¹±Õ‘•Ì ‹BûBÓBûBÇFB×B÷BãF<ƒBËBïBÃBÓB×BïF3FBÀˆ¤¤ì(€…ÍÍ•ÉĞ»[h‘éì¶»§q«^uatch(report, /Ğ•Ğ¶ĞµĞ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ´Ğ¾ĞºĞ»Ğ°Ğ´ Ğ½Ğ° 03\.12\.2026 07:00 ĞœĞ¡Ğš\./);
   assert.ok(report.includes("#1 â†” #2"));
 });
 
@@ -444,47 +207,7 @@ test("Boss brief prioritizes high-risk warnings without exposing their free text
   assert.match(brief, /Ğ²Ñ‹ÑĞ¾ĞºĞ°Ñ Ğ²Ğ°Ğ¶Ğ½Ğ¾ÑÑ‚ÑŒ â€” 1/);
   assert.match(brief, /Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ñ… â€” 1/);
   assert.match(brief, /Ğ Ğ°Ğ·Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ¿Ñ€ĞµĞ´ÑƒĞ¿Ñ€ĞµĞ¶Ğ´ĞµĞ½Ğ¸Ñ Ğ²Ñ‹ÑĞ¾ĞºĞ¾Ğ¹ Ğ²Ğ°Ğ¶Ğ½Ğ¾ÑÑ‚Ğ¸/);
-  assert.doesNotMatch(brief, /student@example\.test|private detail/);
-});
-
-test("Boss brief reports queue failures and separates Qwen analysis, QA and PR outcomes", () => {
-  const brief = renderBossBrief({
-    queueLink: "connected",
-    queueHealth: { queued: 1, in_progress: 0, failed_last_24h: 1, expired_leases: 1 },
-    legalEvidenceLink: "connected",
-    legalEvidenceSummary: [
-      { scope: "FAM_CURRENT", latest_status: "source_checked" },
-      { scope: "FAM_RU", latest_status: "source_checked" },
-    ],
-    moderationLink: "connected",
-    moderationSummary: { total_bucket: "none" },
-    qwenMetrics: { runs: 4, model_no_patch: 2, model_generated: 2, model_result_unconfirmed: 0, qa_passed: 1, qa_failed: 1, qa_unconfirmed: 0, pr_created: 1 },
-  });
-  assert.match(brief, /Ğ¡Ğ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ: Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ Ğ²Ğ½Ğ¸Ğ¼Ğ°Ğ½Ğ¸Ñ/);
-  assert.match(brief, /Ğ¾ÑˆĞ¸Ğ±ĞºĞ¸ Ğ·Ğ° ÑÑƒÑ‚ĞºĞ¸ 1, Ğ¿Ñ€Ğ¾ÑÑ€Ğ¾Ñ‡ĞµĞ½Ğ½Ñ‹Ğµ Ğ°Ñ€ĞµĞ½Ğ´Ñ‹ 1/);
-  assert.match(brief, /Ğ°Ğ½Ğ°Ğ»Ğ¸Ğ· Ğ±ĞµĞ· patch 2, patch 2, Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½ 0, QA Ğ¿Ñ€Ğ¾Ğ¹Ğ´ĞµĞ½Ğ° 1, Ğ·Ğ°Ğ´Ğ°Ñ‡Ğ° QA Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞ¸Ğ»Ğ°ÑÑŒ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¾Ğ¹ 1, QA Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ° 0, PR 1/);
-  assert.match(brief, /Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ Ğ¾ÑÑ‚Ğ°ÑÑ‚ÑÑ Ğ½Ğ° Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞµ Ñ‡ĞµĞ»Ğ¾Ğ²ĞµĞºĞ°/);
-});
-
-test("Boss brief highlights unconfirmed Qwen results and treats a missing metric as unknown", () => {
-  const validSources = {
-    queueLink: "connected",
-    queueHealth: { queued: 0, in_progress: 0, failed_last_24h: 0, expired_leases: 0 },
-    legalEvidenceLink: "connected",
-    legalEvidenceSummary: [
-      { scope: "FAM_CURRENT", latest_status: "source_checked" },
-      { scope: "FAM_RU", latest_status: "source_checked" },
-    ],
-    moderationLink: "connected",
-    moderationSummary: { total_bucket: "none" },
-  };
-  const unconfirmed = renderBossBrief({
-    ...validSources,
-    qwenMetrics: { runs: 3, model_no_patch: 0, model_generated: 0, model_result_unconfirmed: 2, qa_passed: 0, qa_failed: 0, qa_unconfirmed: 0, pr_created: 0 },
-  });
-  assert.match(unconfirmed, /Ğ¡Ğ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ: Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ Ğ²Ğ½Ğ¸Ğ¼Ğ°Ğ½Ğ¸Ñ/);
-  assert.match(unconfirmed, /Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½ 2/);
-  assert.match(unconfirmed, /Ğ Ğ°Ğ·Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ Ğ·Ğ°Ğ¿ÑƒÑĞºĞ¸ Qwen, Ğ´Ğ»Ñ ĞºĞ¾Ñ‚Ğ¾Ñ€Ñ‹Ñ… ÑÑ‚Ğ°Ğ¿Ñ‹ Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚Ğ° Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ñ‹/);
+  assert.doesNotMatch(brief, /student@example\.test|private dYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ•Ñ…¥°¼¤ì)ô¤ì()Ñ•ÍĞ ‰	½ÍÌ‰É¥•˜É•Á½ÉÑÌÅÕ•Õ”™…¥±ÕÉ•Ì…¹Í•Á…É…Ñ•ÌEİ•¸…¹…±åÍ¥Ì°E…¹AH½ÕÑ½µ•Ìˆ°€ ¤€ôøì(€½¹ÍĞ‰É¥•˜€ôÉ•¹‘•É	½ÍÍ	É¥•˜¡ì(€€€ÅÕ•Õ•1¥¹¬è€‰½¹¹•Ñ•ˆ°(€€€ÅÕ•Õ•!•…±Ñ èìÅÕ•Õ•è€Ä°¥¹}ÁÉ½É•ÍÌè€À°™…¥±•‘}±…ÍÑ|ÈÑ è€Ä°•áÁ¥É•‘}±•…Í•Ìè€Äô°(€€€±•…±Ù¥‘•¹•1¥¹¬è€‰½¹¹•Ñ•ˆ°(€€€±•…±Ù¥‘•¹•MÕµµ…Éäèl(€€€€€ìÍ½Á”è€‰5}UII9Pˆ°±…Ñ•ÍÑ}ÍÑ…ÑÕÌè€‰Í½ÕÉ•}¡•­•ˆô°(€€€€€ìÍ½Á”è€‰5}ITˆ°±…Ñ•ÍÑ}ÍÑ…ÑÕÌè€‰Í½ÕÉ•}¡•­•ˆô°(€€€t°(€€€µ½‘•É…Ñ¥½¹1¥¹¬è€‰½¹¹•Ñ•ˆ°(€€€µ½‘•É…Ñ¥½¹MÕµµ…ÉäèìÑ½Ñ…±}‰Õ­•Ğè€‰¹½¹”ˆô°(€€€Åİ•¹5•ÑÉ¥ÌèìÉÕ¹Ìè€Ğ°µ½‘•±}¹½}Á…Ñ è€È°µ½‘•±}•¹•É…Ñ•è€È°µ½‘•±}É•ÍÕ±Ñ}Õ¹½¹™¥Éµ•è€À°Å…}Á…ÍÍ•è€Ä°Å…}™…¥±•è€Ä°Å…}Õ¹½¹™¥Éµ•è€À°ÁÉ}É•…Ñ•è€Äô°(€ô¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡‰É¥•˜°€¿B‡BûFFBûF?B÷BãBÔèƒFFB×BÇFB×FƒBËB÷BãBóBÃB÷BãF<¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡‰É¥•˜°€¿BûF#BãBÇBëBàƒBßBÀƒFFFBëBà€Ä°ƒBÿFBûFFBûFB×B÷B÷F/BÔƒBÃFB×B÷BÓF,€Ä¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡‰É¥•˜°€¿BÃB÷BÃBïBãBÜƒBÇB×BÜÁ…Ñ €È°Á…Ñ €È°ƒFB×BßFBïF3FBÃFƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓFGBô€À°EƒBÿFBûBçBÓB×B÷BÀ€Ä°ƒBßBÃBÓBÃFBÀEƒBßBÃBËB×FF#BãBïBÃFF0ƒBûF#BãBÇBëBûBä€Ä°EƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓB×B÷BÀ€À°AH€Ä¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡‰É¥•˜°€¿FB×F#B×B÷BãF<ƒBûFFBÃF;FFF<ƒB÷BÀƒBÿFBûBËB×FBëBÔƒFB×BïBûBËB×BëBÀ¼¤ì)ô¤ì()Ñ•ÍĞ ‰	½ÍÌ‰É¥•˜¡¥¡±¥¡ÑÌÕ¹½¹™¥Éµ•Eİ•¸É•ÍÕ±ÑÌ…¹ÑÉ•…ÑÌ„µ¥ÍÍ¥¹œµ•ÑÉ¥Œ…ÌÕ¹­¹½İ¸ˆ°€ ¤€ôøì(€½¹ÍĞÙ…±¥‘M½ÕÉ•Ì€ôì(€€€ÅÕ•Õ•1¥¹¬è€‰½¹¹•Ñ•ˆ°(€€€ÅÕ•Õ•!•…±Ñ èìÅÕ•Õ•è€À°¥¹}ÁÉ½É•ÍÌè€À°™…¥±•‘}±…ÍÑ|ÈÑ è€À°•áÁ¥É•‘}±•…Í•Ìè€Àô°(€€€±•…±Ù¥‘•¹•1¥¹¬è€‰½¹¹•Ñ•ˆ°(€€€±•…±Ù¥‘•¹•MÕµµ…Éäèl(€€€€€ìÍ½Á”è€‰5}UII9Pˆ°±…Ñ•ÍÑ}ÍÑ…ÑÕÌè€‰Í½ÕÉ•}¡•­•ˆô°(€€€€€ìÍ½Á”è€‰5}ITˆ°±…Ñ•ÍÑ}ÍÑ…ÑÕÌè€‰Í½ÕÉ•}¡•­•ˆô°(€€€t°(€€€µ½‘•É…Ñ¥½¹1¥¹¬è€‰½¹¹•Ñ•ˆ°(€€€µ½‘•É…Ñ¥½¹MÕµµ…ÉäèìÑ½Ñ…±}‰Õ­•Ğè€‰¹½¹”ˆô°(€ôì(€½¹ÍĞÕ¹½¹™¥Éµ•€ôÉ•¹‘•É	½ÍÍ	É¥•˜¡ì(€€€€¸¸¹Ù…±¥‘M½ÕÉ•Ì°(€€€Åİ•¹5•ÑÉ¥ÌèìÉÕ¹Ìè€Ì°µ½‘•±}¹½}Á…Ñ è€À°µ½‘•±}•¹•É…Ñ•è€À°µ½‘•±}É•ÍÕ±Ñ}Õ¹½¹™¥Éµ•è€È°Å…}Á…ÍÍ•è€À°Å…}™…¥±•è€À°Å…}Õ¹½¹™¥Éµ•è€À°ÁÉ}É•…Ñ•è€Àô°(€ô¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Õ¹½¹™¥Éµ•°€¿B‡BûFFBûF?B÷BãBÔèƒFFB×BÇFB×FƒBËB÷BãBóBÃB÷BãF<¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Õ¹½¹™¥Éµ•°€¿FB×BßFBïF3FBÃFƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓFGBô€È¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Õ¹½¹™¥Éµ•°€¿BƒBÃBßBûBÇFBÃFF0ƒBßBÃBÿFFBëBàEİ•¸°ƒBÓBïF<ƒBëBûFBûFF/FƒF7FBÃBÿF,ƒFB×BßFBïF3G[h‘éì¶»§q«^vĞ°Ñ‚Ğ° Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ñ‹/);
 
   const missingMetric = renderBossBrief({
     ...validSources,
@@ -522,39 +245,7 @@ test("Boss report uses Moscow time and updates even when the scheduled day has n
   assert.match(makeReport({ now: Date.parse("2026-11-27T04:00:00Z") }), /Ğ•Ğ¶ĞµĞ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ´Ğ¾ĞºĞ»Ğ°Ğ´ Ğ½Ğ° 27\.11\.2026 07:00 ĞœĞ¡Ğš/);
 });
 
-test("Boss report shows separate unassessed LEGAL scopes and never implies release approval", () => {
-  const report = makeReport({ now: NOW });
-  assert.match(report, /LEGAL â€” Ñ€Ğ°Ğ·Ğ´ĞµĞ»ÑŒĞ½Ñ‹Ğµ ÑÑ‚Ğ°Ñ‚ÑƒÑÑ‹ FAM/);
-  assert.match(report, /FAM_CURRENT:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
-  assert.match(report, /FAM_RU:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
-  assert.match(report, /ÑÑ‚Ğ°Ñ‚ÑƒÑ Ğ¾Ğ´Ğ½Ğ¾Ğ³Ğ¾ ĞºĞ¾Ğ½Ñ‚ÑƒÑ€Ğ° Ğ½Ğµ Ğ¿ĞµÑ€ĞµĞ½Ğ¾ÑĞ¸Ñ‚ÑÑ Ğ½Ğ° Ğ´Ñ€ÑƒĞ³Ğ¾Ğ¹/i);
-  assert.match(report, /Ğ½Ğµ ÑĞ²Ğ»ÑÑÑ‚ÑÑ ÑÑ€Ğ¸Ğ´Ğ¸Ñ‡ĞµÑĞºĞ¸Ğ¼ Ğ·Ğ°ĞºĞ»ÑÑ‡ĞµĞ½Ğ¸ĞµĞ¼ Ğ¸Ğ»Ğ¸ Ñ€Ğ°Ğ·Ñ€ĞµÑˆĞµĞ½Ğ¸ĞµĞ¼ Ğ½Ğ° Ğ²Ñ‹Ğ¿ÑƒÑĞº/);
-  const unknown = renderLegalScopeStatus({ FAM_CURRENT: "owner_approved", FAM_RU: "merged" });
-  assert.match(unknown, /FAM_CURRENT:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
-  assert.match(unknown, /FAM_RU:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
-});
-
-test("LEGAL staff metric counts only archive observations and never labels them as legal approval", () => {
-  const rows = [
-    { scope: "FAM_CURRENT", latest_checked_at: "2026-11-27T04:00:00Z", latest_status: "source_checked", observations_30d: 3 },
-    { scope: "FAM_RU", latest_checked_at: null, latest_status: "not_assessed", observations_30d: 0 },
-  ];
-  const signal = summarizeLegalStaffSignal(rows, "connected");
-  assert.equal(signal.state, "confirmed");
-  assert.equal(signal.evidence_count, 3);
-  assert.match(signal.detail, /Ñ‚ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¸Ñ… Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€Ğ¾Ğº Ğ¿ÑƒĞ±Ğ»Ğ¸Ñ‡Ğ½Ñ‹Ñ… Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¾Ğ²/);
-  assert.match(signal.detail, /Ñ€ĞµÑˆĞµĞ½Ğ¸Ñ Ğ¾ÑÑ‚Ğ°ÑÑ‚ÑÑ Ğ½Ğ° Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞµ Ñ‡ĞµĞ»Ğ¾Ğ²ĞµĞºĞ°/);
-  assert.equal(summarizeLegalStaffSignal(rows, "unavailable").state, "no_data");
-  assert.equal(summarizeLegalStaffSignal([
-    rows[0], { ...rows[1], scope: "FAM_CURRENT" },
-  ], "connected").state, "no_data");
-  assert.equal(summarizeLegalStaffSignal([
-    { ...rows[0], observations_30d: 0 }, rows[1],
-  ], "connected").state, "no_data");
-  assert.match(renderLegalObservationStatus([
-    rows[0], { ...rows[1], observations_30d: "<unsafe>" },
-  ], "connected"), /Ğ½ĞµĞ¾Ğ¶Ğ¸Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ Ğ¿Ğ¾Ğ»Ñ Ğ¸Ğ»Ğ¸ ÑÑ‚Ğ°Ñ‚ÑƒÑÑ‹; Ñ€ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚ĞµĞ½/);
-  assert.doesNotMatch(makeReport({ legalEvidenceSummary: rows, legalEvidenceLink: "connected" }), /Ğ®Ñ€Ğ¸ÑÑ‚ \(LEGAL\).*Ñ€ĞµÑˆĞµĞ½Ğ¸Ğµ Ğ¾ Ğ²Ñ‹Ğ¿ÑƒÑĞºĞµ Ğ¿Ñ€Ğ¸Ğ½ÑÑ‚Ğ¾/);
+test("Boss report shows separatYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ”Õ¹…ÍÍ•ÍÍ•10Í½Á•Ì…¹¹•Ù•È¥µÁ±¥•ÌÉ•±•…Í”…ÁÁÉ½Ù…°ˆ°€ ¤€ôøì(€½¹ÍĞÉ•Á½ÉĞ€ôµ…­•I•Á½ÉĞ¡ì¹½Üè9=\ô¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€½10ƒŠPƒFBÃBßBÓB×BïF3B÷F/BÔƒFFBÃFFFF,4¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€½5}UII9Pémyq¹t«B÷BÔƒBûFB×B÷B×B÷Bø¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€½5}ITémyq¹t«B÷BÔƒBûFB×B÷B×B÷Bø¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€¿FFBÃFFFƒBûBÓB÷BûBÏBøƒBëBûB÷FFFBÀƒB÷BÔƒBÿB×FB×B÷BûFBãFFF<ƒB÷BÀƒBÓFFBÏBûBä½¤¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€¿B÷BÔƒF?BËBïF?F;FFF<ƒF;FBãBÓBãFB×FBëBãBğƒBßBÃBëBïF;FB×B÷BãB×BğƒBãBïBàƒFBÃBßFB×F#B×B÷BãB×BğƒB÷BÀƒBËF/BÿFFBè¼¤ì(€½¹ÍĞÕ¹­¹½İ¸€ôÉ•¹‘•É1•…±M½Á•MÑ…ÑÕÌ¡ì5}UII9Pè€‰½İ¹•É}…ÁÁÉ½Ù•ˆ°5}ITè€‰µ•É•ˆô¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Õ¹­¹½İ¸°€½5}UII9Pémyq¹t«B÷BÔƒBûFB×B÷B×B÷Bø¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Õ¹­¹½İ¸°€½5}ITémyq¹t«B÷BÔƒBûFB×B÷B×B÷Bø¼¤ì)ô¤ì()Ñ•ÍĞ ‰10ÍÑ…™˜µ•ÑÉ¥Œ½Õ¹ÑÌ½¹±ä…É¡¥Ù”½‰Í•ÉÙ…Ñ¥½¹Ì…¹¹•Ù•È±…‰•±ÌÑ¡•´…Ì±•…°…ÁÁÉ½Ù…°ˆ°€ ¤€ôøì(€½¹ÍĞÉ½İÌ€ôl(€€€ìÍ½Á”è€‰5}UII9Pˆ°±…Ñ•ÍÑ}¡•­•‘}…Ğè€ˆÈÀÈØ´ÄÄ´ÈİPÀĞèÀÀèÀÁhˆ°±…Ñ•ÍÑ}ÍÑ…ÑÕÌè€‰Í½ÕÉ•}¡•­•ˆ°½‰Í•ÉÙ…Ñ¥½¹Í|ÌÁè€Ìô°(€€€ìÍ½Á”è€‰5}ITˆ°±…Ñ•ÍÑ}¡•­•‘}…Ğè¹Õ±°°±…Ñ•ÍÑ}ÍÑ…ÑÕÌè€‰¹½Ñ}…ÍÍ•ÍÍ•ˆ°½‰Í•ÉÙ…Ñ¥½¹Í|ÌÁè€Àô°(€tì(€½¹ÍĞÍ¥¹…°€ôÍÕµµ…É¥é•1•…±MÑ…™™M¥¹…°¡É½İÌ°€‰½¹¹•Ñ•ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡Í¥¹…°¹ÍÑ…Ñ”°€‰½¹™¥Éµ•ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡Í¥¹…°¹•Ù¥‘•¹•}½Õ¹Ğ°€Ì¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Í¥¹…°¹‘•Ñ…¥°°€¿FB×FB÷BãFB×FBëBãFƒBÿFBûBËB×FBûBèƒBÿFBÇBïBãFB÷F/FƒBãFFBûFB÷BãBëBûBÈ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡Í¥¹…°¹‘•Ñ…¥°°€¿FB×F#B×B÷BãF<ƒBûFFBÃF;FFF<ƒB÷BÀƒBÿFBûBËB×FBëBÔƒFB×BïBûBËB×BëBÀ¼¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÍÕµµ…É¥é•1•…±MÑ…™™M¥¹…°¡É½İÌ°€‰Õ¹…Ù…¥±…‰±”ˆ¤¹ÍÑ…Ñ”°€‰¹½}‘…Ñ„ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÍÕµµ…É¥é•1•…±MÑ…™™M¥¹…°¡l(€€€É½İÍlÁt°ì€¸¸¹É½İÍlÅt°Í½Á”è€‰5}UII9Pˆô°(€t°€‰½¹¹•Ñ•ˆ¤¹ÍÑ…Ñ”°€‰¹½}‘…Ñ„ˆ¤ì(€…ÍÍ•ÉĞ¹•ÅÕ…°¡ÍÕµµ…É¥é•1•…±MÑ…™™M¥¹…°¡l(€€€ì€¸¸¹É½İÍlÁt°½‰Í•ÉÙ…Ñ¥½¹Í|ÌÁè€Àô°É½İÍlÅt°(€t°€‰½¹¹•Ñ•ˆ¤¹ÍÑ…Ñ”°€‰¹½}‘…Ñ„ˆ¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•¹‘•É1•…±=‰Í•ÉÙ…Ñ¥½¹MÑ…ÑÕÌ¡l(€€€É½İÍlÁt°ì€¸¸¹É½İÍlÅt°½‰Í•ÉÙ…Ñ¥½¹Í|ÌÁè€ˆñÕ¹Í…™”øˆô°(€t°€‰½¹¹•Ñ•ˆ¤°€¿B÷B×BûBÛBãBÓBÃB÷B÷F/BÔƒBÿBûBïF<ƒBãBïBàƒFFBÃFFFF,ìƒFB×BßFBïF3FBÃFƒB÷B×BãBßBËB×FFB×Bô¼¤ì(€…ÍÍ•ÉĞ¹‘½•Í9½Ñ5…Ñ ¡µ…­•I•Á½ÉĞ¡ì±•…±Ù¥‘•¹•MÕµµ…ÉäèÉ½İÌ°±•…±Ù¥‘•¹•1¥¹¬è€‰½¹¹•Ñ•ˆô¤°€¿B»FBãFFp¡11p¤¸«FB×F#B×B÷BãBÔƒBøƒBËF/BÿFFBëBÔƒBÿF[h‘éì¶»§q«^t¸Ğ½ÑÑ‚Ğ¾/);
 });
 
 test("INSPECTOR reports unavailable LEGAL sources but never auto-enqueues Qwen work", () => {
@@ -590,224 +281,50 @@ test("Development Advisor report distinguishes current-site aggregates from unas
   assert.match(unknown, /FAM_RU:[^\n]*Ğ½Ğµ Ğ¾Ñ†ĞµĞ½ĞµĞ½Ğ¾/);
 });
 
-test("Development Advisor reports partial evidence instead of claiming no signal", () => {
-  const report = makeReport({
-    developmentAdvisor: { state: "partial_data", snapshot_count: 6, proposals: [], idea_data_state: "partial" },
-    developmentScopes: { FAM_CURRENT: "partial_data", FAM_RU: "no_data" },
-  });
-  assert.match(report, /Ñ‡Ğ°ÑÑ‚ÑŒ Ğ°Ğ³Ñ€ĞµĞ³Ğ¸Ñ€Ğ¾Ğ²Ğ°Ğ½Ğ½Ñ‹Ñ… Ğ´Ğ°Ğ½Ğ½Ñ‹Ñ… Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ğ° Ğ¸Ğ»Ğ¸ ÑĞºÑ€Ñ‹Ñ‚Ğ°/);
-  assert.match(report, /Ğ³Ğ¸Ğ¿Ğ¾Ñ‚ĞµĞ·Ğ° Ğ¿Ğ¾ ÑÑ‚Ğ¾Ğ¼Ñƒ Ğ½Ğ°Ğ¿Ñ€Ğ°Ğ²Ğ»ĞµĞ½Ğ¸Ñ Ğ½Ğµ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ğ°ĞµÑ‚ÑÑ/);
-  assert.match(report, /Ñ‡Ğ°ÑÑ‚ÑŒ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ğ¾Ğ² Ğ¾Ñ‚ÑÑƒÑ‚ÑÑ‚Ğ²ÑƒĞµÑ‚ Ğ¸Ğ»Ğ¸ ÑĞºÑ€Ñ‹Ñ‚Ğ°; Ğ²Ñ‹Ğ²Ğ¾Ğ´ Ğ½ĞµĞ¿Ğ¾Ğ»Ğ½Ñ‹Ğ¹/);
-});
-
-test("daily Boss report lists all nine approved roles and marks missing measurements honestly", () => {
-  const connected = makeReport({ queueLink: "connected", agentMetrics: summarizeAgentQueue([
-    { agent_key: "orchestrator", status: "completed", count: 2 },
-    { agent_key: "database", status: "failed", count: 1 },
-  ]) });
-  for (const role of ["Ğ‘Ğ¾ÑÑ", "ĞŸÑ€Ğ¾Ğ²ĞµÑ€ÑÑÑ‰Ğ¸Ğ¹ (INSPECTOR)", "Ğ®Ñ€Ğ¸ÑÑ‚", "Ğ Ğ°Ğ·Ñ€Ğ°Ğ±Ğ¾Ñ‚Ñ‡Ğ¸Ğº (Qwen)",
-    "Ğ˜ÑĞ¿Ñ‹Ñ‚Ğ°Ñ‚ĞµĞ»ÑŒ (QA)", "Ğ¡Ğ²ÑĞ·Ğ½Ğ¾Ğ¹ (INTEGRATOR)", "Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸Ğº (RECRUITER)", "ĞĞ°Ğ´Ğ·Ğ¸Ñ€Ğ°Ñ‚ĞµĞ»ÑŒ (MODERATOR)", "Ğ¡Ğ¾Ğ²ĞµÑ‚Ğ½Ğ¸Ğº Ğ¿Ğ¾ Ñ€Ğ°Ğ·Ğ²Ğ¸Ñ‚Ğ¸Ñ"]) {
-    assert.ok(connected.includes(role), `missing role ${role}`);
-  }
-  assert.match(connected, /Ğ‘Ğ¾ÑÑ â€” Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ: Ğ²ÑĞµĞ³Ğ¾ 2, Ğ·Ğ°Ğ²ĞµÑ€ÑˆĞµĞ½Ğ¾ 2, Ğ¾ÑˆĞ¸Ğ±ĞºĞ° 0, Ğ·Ğ°Ğ±Ğ»Ğ¾ĞºĞ¸Ñ€Ğ¾Ğ²Ğ°Ğ½Ğ¾ 0, Ğ¾Ñ‚Ğ¼ĞµĞ½ĞµĞ½Ğ¾ 0, Ğ°ĞºÑ‚Ğ¸Ğ²Ğ½Ğ¾ 0/);
-  assert.doesNotMatch(connected, /Ğ‘Ğ¾ÑÑ â€” Ğ¾Ñ‡ĞµÑ€ĞµĞ´ÑŒ: Ğ²ÑĞµĞ³Ğ¾ 2, ÑƒÑĞ¿ĞµÑˆĞ½Ğ¾/);
-  assert.match(connected, /Ğ®Ñ€Ğ¸ÑÑ‚ â€” Ğ½ĞµÑ‚ Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ¾Ğ¹ Ğ¼ĞµÑ‚Ñ€Ğ¸ĞºĞ¸ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸/);
-  assert.match(connected, /Ğ² Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ½ĞµÑ‚ Ğ·Ğ°Ğ¿Ğ¸ÑĞµĞ¹; Ğ´Ñ€ÑƒĞ³Ğ¸Ğµ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¸ ÑÑ‚Ğ¾Ğ¹ Ñ€Ğ¾Ğ»Ğ¸ Ğ½Ğµ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ÑÑÑ‚ÑÑ Ğ·Ğ´ĞµÑÑŒ/);
-  assert.match(connected, /Ğ¢ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¸Ğ¹ ĞºĞ»ÑÑ‡ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Â«databaseÂ» \(Ğ½Ğµ Ğ¾Ñ‚Ğ´ĞµĞ»ÑŒĞ½Ğ°Ñ ÑƒÑ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½Ğ½Ğ°Ñ Ñ€Ğ¾Ğ»ÑŒ\)/);
-  assert.match(connected, /Ğ¢ĞµÑ…Ğ½Ğ¸Ñ‡ĞµÑĞºĞ¸Ğ¹ ĞºĞ»ÑÑ‡ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Â«databaseÂ»[^\n]*Ğ¾ÑˆĞ¸Ğ±ĞºĞ° 1/);
-
-  const unavailable = makeReport({ queueLink: "unavailable" });
-  assert.match(unavailable, /ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚Ğ½Ğ¾: Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹/);
+test("DevYªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×5N‹Z–‹­¦ëeŠw¬Õ•±½Áµ•¹Ğ‘Ù¥Í½ÈÉ•Á½ÉÑÌÁ…ÉÑ¥…°•Ù¥‘•¹”¥¹ÍÑ•…½˜±…¥µ¥¹œ¹¼Í¥¹…°ˆ°€ ¤€ôøì(€½¹ÍĞÉ•Á½ÉĞ€ôµ…­•I•Á½ÉĞ¡ì(€€€‘•Ù•±½Áµ•¹Ñ‘Ù¥Í½ÈèìÍÑ…Ñ”è€‰Á…ÉÑ¥…±}‘…Ñ„ˆ°Í¹…ÁÍ¡½Ñ}½Õ¹Ğè€Ø°ÁÉ½Á½Í…±Ìèmt°¥‘•…}‘…Ñ…}ÍÑ…Ñ”è€‰Á…ÉÑ¥…°ˆô°(€€€‘•Ù•±½Áµ•¹ÑM½Á•Ìèì5}UII9Pè€‰Á…ÉÑ¥…±}‘…Ñ„ˆ°5}ITè€‰¹½}‘…Ñ„ˆô°(€ô¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€¿FBÃFFF0ƒBÃBÏFB×BÏBãFBûBËBÃB÷B÷F/FƒBÓBÃB÷B÷F/FƒB÷B×BÓBûFFFBÿB÷BÀƒBãBïBàƒFBëFF/FBÀ¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€¿BÏBãBÿBûFB×BßBÀƒBÿBøƒF7FBûBóFƒB÷BÃBÿFBÃBËBïB×B÷BãF8ƒB÷BÔƒBÿBûBÓFBËB×FBÛBÓBÃB×FFF<¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡É•Á½ÉĞ°€¿FBÃFFF0ƒBÃBÏFB×BÏBÃFBûBÈƒBûFFFFFFBËFB×FƒBãBïBàƒFBëFF/FBÀìƒBËF/BËBûBĞƒB÷B×BÿBûBïB÷F/Bä¼¤ì)ô¤ì()Ñ•ÍĞ ‰‘…¥±ä	½ÍÌÉ•Á½ÉĞ±¥ÍÑÌ…±°¹¥¹”…ÁÁÉ½Ù•É½±•Ì…¹µ…É­Ìµ¥ÍÍ¥¹œµ•…ÍÕÉ•µ•¹ÑÌ¡½¹•ÍÑ±äˆ°€ ¤€ôøì(€½¹ÍĞ½¹¹•Ñ•€ôµ…­•I•Á½ÉĞ¡ìÅÕ•Õ•1¥¹¬è€‰½¹¹•Ñ•ˆ°…•¹Ñ5•ÑÉ¥ÌèÍÕµµ…É¥é••¹ÑEÕ•Õ”¡l(€€€ì…•¹Ñ}­•äè€‰½É¡•ÍÑÉ…Ñ½Èˆ°ÍÑ…ÑÕÌè€‰½µÁ±•Ñ•ˆ°½Õ¹Ğè€Èô°(€€€ì…•¹Ñ}­•äè€‰‘…Ñ…‰…Í”ˆ°ÍÑ…ÑÕÌè€‰™…¥±•ˆ°½Õ¹Ğè€Äô°(€t¤ô¤ì(€™½È€¡½¹ÍĞÉ½±”½˜l‹BGBûFFˆ°€‹BFBûBËB×FF?F;F'BãBä€¡%9MAQ=H¤ˆ°€‹B»FBãFFˆ°€‹BƒBÃBßFBÃBÇBûFFBãBè€¡Eİ•¸¤ˆ°(€€€€‹BcFBÿF/FBÃFB×BïF0€¡E¤ˆ°€‹B‡BËF?BßB÷BûBä€¡%9QIQ=H¤ˆ°€‹B‡BûBËB×FB÷BãBè€¡IIU%QH¤ˆ°€‹BwBÃBÓBßBãFBÃFB×BïF0€¡5=IQ=H¤ˆ°€‹B‡BûBËB×FB÷BãBèƒBÿBøƒFBÃBßBËBãFBãF8‰t¤ì(€€€…ÍÍ•ÉĞ¹½¬¡½¹¹•Ñ•¹¥¹±Õ‘•Ì¡É½±”¤°µ¥ÍÍ¥¹œÉ½±”€‘íÉ½±•õ€¤ì(€ô(€…ÍÍ•ÉĞ¹µ…Ñ ¡½¹¹•Ñ•°€¿BGBûFFƒŠPƒBûFB×FB×BÓF0èƒBËFB×BÏBø€È°ƒBßBÃBËB×FF#B×B÷Bø€È°ƒBûF#BãBÇBëBÀ€À°ƒBßBÃBÇBïBûBëBãFBûBËBÃB÷Bø€À°ƒBûFBóB×B÷B×B÷Bø€À°ƒBÃBëFBãBËB÷Bø€À¼¤ì(€…ÍÍ•ÉĞ¹‘½•Í9½Ñ5…Ñ ¡½¹¹•Ñ•°€¿BGBûFFƒŠPƒBûFB×FB×BÓF0èƒBËFB×BÏBø€È°ƒFFBÿB×F#B÷Bø¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡½¹¹•Ñ•°€¿B»FBãFFƒŠPƒB÷B×FƒBûFBÓB×BïF3B÷BûBäƒBóB×FFBãBëBàƒBûFB×FB×BÓBà¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡½¹¹•Ñ•°€¿BÈƒBûFB×FB×BÓBàƒB÷B×FƒBßBÃBÿBãFB×BäìƒBÓFFBÏBãBÔƒBãFFBûFB÷BãBëBàƒF7FBûBäƒFBûBïBàƒB÷BÔƒBÿFBûBËB×FF?F;FFF<ƒBßBÓB×FF0¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡½¹¹•Ñ•°€¿B‹B×FB÷BãFB×FBëBãBäƒBëBïF;FƒBûFB×FB×BÓBàƒ
+­‘…Ñ…‰…Í—
+ìp£B÷BÔƒBûFBÓB×BïF3B÷BÃF<ƒFFBËB×FBÛBÓFGB÷B÷BÃF<ƒFBûBïF1p¤¼¤ì(€…ÍÍ•ÉĞ¹µ…Ñ ¡½¹¹•Ñ•°€¿B‹B×FB÷BãFB×FBëBãBäƒBëBïF;FƒBûFB×FB×BÓBàƒ
+­‘…Ñ…‰…Í—
+ímyq¹t«BûF#BãBÇBëBÀ€Ä¼¤ì((€½¹ÍĞÕ¹…Ù…¥±…‰±”€ôµ…­•I•Á½ÉĞ¡ìÅÕ•Õ•1¥¹¬è€‰Õ¹…Ù…¥±…‰±”ˆô¤ì(€…ÍÍ•ÉĞ¹µ…Ñ[h‘éì¶»§q«^t(unavailable, /ÑĞ¾ÑÑ‚Ğ¾ÑĞ½Ğ¸Ğµ Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ½ĞµĞ¸Ğ·Ğ²ĞµÑÑ‚Ğ½Ğ¾: Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ñ‹Ğµ Ğ°Ğ³Ñ€ĞµĞ³Ğ°Ñ‚Ñ‹ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹/);
   assert.match(unavailable, /ĞÑƒĞ»ĞµĞ²Ñ‹Ğµ Ğ¿Ğ¾ĞºĞ°Ğ·Ğ°Ñ‚ĞµĞ»Ğ¸ Ğ½Ğµ Ğ¿Ğ¾Ğ´ÑÑ‚Ğ°Ğ²Ğ»ÑÑÑ‚ÑÑ Ğ¿Ñ€Ğ¸ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ğ¾Ğ¼ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞµ/);
   assert.doesNotMatch(unavailable, /Ğ‘Ğ¾ÑÑ â€” Ğ² Ğ¾Ñ‡ĞµÑ€ĞµĞ´Ğ¸ Ğ½ĞµÑ‚ Ğ·Ğ°Ğ¿Ğ¸ÑĞµĞ¹/);
 });
 
-test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
-  const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
-  assert.equal(warnings[0].code, "postmerge_workflow_failure");
-  assert.deepEqual(inspectPostMerge({ runs: [{ conclusion: "success", event: "push", created_at: earlier(1) }], now: NOW }), []);
-  assert.equal(typeof summarizeQwenRuns, "function");
-  assert.equal(typeof summarizeAgentQueue, "function");
+test("daily report reuses its issue after paginating past 100 open repository items", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
+  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
+      return { ok: true, status: 200, json: async () => firstPage };
+    }
+    if (url.endsWith("/issues?state=open&per_page=100&page=2")) {
+      return { ok: true, status: 200, json: async () => [reportIssue] };
+    }
+    if (url.endsWith("/issues/900") && options.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    throw new Error("Unexpected GitHub request in test");
+  };
+  try {
+    const result = await publishIssue("new daily report", "test-token", fakeFetch);
+    assert.equal(result, "ĞĞ±Ğ½Ğ¾Ğ²Ğ»ĞµĞ½Ğ° Ğ·Ğ°Ğ´Ğ°Ñ‡Ğ° #900");
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].url.endsWith("page=1"), true);
+    assert.equal(calls[1].url.endsWith("page=2"), true);
+    assert.equal(calls[2].options.method, "PATCH");
+    assert.deepEqual(JSON.parse(calls[2].options.body), {
+      title: "FAM: ĞµĞ¶ĞµĞ´Ğ½ĞµĞ²Ğ½Ñ‹Ğ¹ Ğ´Ğ¾ĞºĞ»Ğ°Ğ´ ÑˆÑ‚Ğ°Ğ±Ğ° Ğ°Ğ³ĞµĞ½Ñ‚Ğ¾Ğ²",
+      body: "new daily report",
+    });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
 });
 
-test("Lifecycle approval and CI require exact commits and owner evidence", () => {
-  const head = "a".repeat(40);
-  const mergeSha = "b".repeat(40);
-  const review = {
-    id: 1, user: { login: "spartakdubov059" }, state: "APPROVED",
-    submitted_at: "2026-11-26T10:00:00Z", commit_id: head,
-  };
-  assert.equal(ownerApproval([review], "spartakdubov059", head,
-    "2026-11-26T11:00:00Z", "2026-11-26T09:00:00Z"), true);
-  assert.equal(ownerApproval([review], "spartakdubov059", head,
-    null, "2026-11-26T09:00:00Z", "2026-11-26T10:30:00Z"), false);
-  assert.equal(ownerApproval([{
-    ...review, submitted_at: "2026-11-26T10:40:00Z",
-  }], "spartakdubov059", head, null,
-  "2026-11-26T09:00:00Z", "2026-11-26T10:30:00Z"), true);
-  assert.equal(ownerApproval([{ ...review, commit_id: mergeSha }],
-    "spartakdubov059", head, "2026-11-26T11:00:00Z",
-    "2026-11-26T09:00:00Z"), false);
-  assert.equal(exactPostMergeCI([{
-    id: 1, head_sha: mergeSha, head_branch: "main", event: "push",
-    created_at: "2026-11-26T11:10:00Z", updated_at: "2026-11-26T11:20:00Z",
-    status: "completed", conclusion: "success",
-  }], mergeSha, "2026-11-26T11:00:00Z"), "verified");
-  assert.equal(exactBranchCI([{
-    id: 2, head_sha: head, head_branch: "codex/fam-run-123",
-    event: "workflow_dispatch", created_at: "2026-11-26T10:10:00Z",
-    updated_at: "2026-11-26T10:20:00Z",
-    status: "completed", conclusion: "success",
-  }], head, 123, "2026-11-26T10:00:00Z"), "verified");
-  assert.equal(classifyReviewState({
-    pr_created: true, pr_state: "closed_unmerged", merged: false,
-  }), "closed_unmerged");
-  assert.equal(classifyReviewState({
-    pr_created: true, pr_state: "merged", merged: true, draft: false,
-    owner_approved: false, branch_ci: "verified", postmerge: "verified",
-  }), "merged_evidence_incomplete");
-});
-
-test("Lifecycle requires complete reopen history and ignores stale owner approvals", async () => {
-  const head = "a".repeat(40);
-  const openedAt = "2026-11-26T09:00:00Z";
-  const reopenedAt = "2026-11-26T10:30:00Z";
-  const baseRun = {
-    id: 123,
-    created_at: "2026-11-26T08:00:00Z",
-    head_branch: "main",
-    jobs: [
-      { name: "Ğ›Ğ¾ĞºĞ°Ğ»ÑŒĞ½Ğ°Ñ Ğ¼Ğ¾Ğ´ĞµĞ»ÑŒ Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ¸Ñ‚ Ğ¸ÑĞ¿Ñ€Ğ°Ğ²Ğ»ĞµĞ½Ğ¸Ğµ", status: "completed", conclusion: "success",
-        steps: [{ name: "Ğ—Ğ°Ğ¿ÑƒÑÑ‚Ğ¸Ñ‚ÑŒ Ğ»Ğ¾ĞºĞ°Ğ»ÑŒĞ½ÑƒÑ Ğ¼Ğ¾Ğ´ĞµĞ»ÑŒ Ğ¸ Ğ¿Ğ¾Ğ´Ğ³Ğ¾Ñ‚Ğ¾Ğ²Ğ¸Ñ‚ÑŒ patch", conclusion: "success" }] },
-      { name: "ĞĞµĞ·Ğ°Ğ²Ğ¸ÑĞ¸Ğ¼Ğ°Ñ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ğ±ĞµĞ· Ğ¼Ğ¾Ğ´ĞµĞ»Ğ¸ Ğ¸ ÑĞµĞºÑ€ĞµÑ‚Ğ¾Ğ²", status: "completed", conclusion: "success" },
-    ],
-  };
-  const pr = {
-    number: 123, user: { login: "github-actions[bot]" },
-    base: { ref: "main", repo: { full_name: "spartakdubov059/fam-website" } },
-    head: { ref: "codex/fam-run-123", repo: { full_name: "spartakdubov059/fam-website" }, sha: head },
-    created_at: openedAt, state: "open", merged: false, merged_at: null,
-    draft: false, body: "FAM task ID: `11111111-1111-4111-8111-111111111111`",
-  };
-  const staleReview = {
-    id: 1, user: { login: "spartakdubov059" }, state: "APPROVED",
-    submitted_at: "2026-11-26T10:00:00Z", commit_id: head,
-  };
-  const readFor = (review, timeline = [{ event: "reopened", created_at: reopenedAt }]) =>
-    async (path) => {
-      if (path.startsWith("/pulls?")) return [pr];
-      if (path === "/pulls/123") return pr;
-      if (path === "/issues/123/timeline?per_page=100&page=1") return timeline;
-      if (path === "/pulls/123/reviews?per_page=100") return [review];
-      if (path.startsWith("/actions/workflows/")) return { workflow_runs: [] };
-      throw new Error("Unexpected lifecycle evidence path");
-    };
-  const stale = await collectCoderLifecycle({
-    runs: [baseRun], repository: "spartakdubov059/fam-website", read: readFor(staleReview),
-  });
-  assert.equal(stale.rows[0].review_history_complete, true);
-  assert.equal(stale.rows[0].reopened_at, new Date(Date.parse(reopenedAt)).toISOString());
-  assert.equal(stale.rows[0].owner_approved, false);
-
-  const fresh = await collectCoderLifecycle({
-    runs: [baseRun], repository: "spartakdubov059/fam-website",
-    read: readFor({ ...staleReview, submitted_at: "2026-11-26T10:40:00Z" }),
-  });
-  assert.equal(fresh.rows[0].owner_approved, true);
-
-  const incomplete = await collectCoderLifecycle({
-    runs: [baseRun], repository: "spartakdubov059/fam-website",
-    read: readFor({ ...staleReview, submitted_at: "2026-11-26T10:40:00Z" }, null),
-  });
-  assert.equal(incomplete.rows[0].review_history_complete, false);
-  assert.equal(incomplete.rows[0].owner_approved, false);
-});
-
-test("Lifecycle persistence uses report classification and surfaces resolver failures", async () => {
-  const approved = {
-    task_id: "11111111-1111-4111-8111-111111111111",
-    pr_number: 123, head_sha: "a".repeat(40), pr_created: true,
-    pr_state: "open", merged: false, draft: false, owner_approved: true,
-    independent_review: true, base_current: true,
-    branch_ci: "verified", postmerge: "unconfirmed",
-  };
-  assert.deepEqual(lifecycleStagesForRow(approved).map((stage) => stage.stage), ["owner_approved"]);
-  const rejected = [{ ...approved }];
-  await persistLifecycleRows(rejected, async () => ({ ok: true, resolved: false }));
-  assert.equal(rejected[0].persistence.status, "rejected");
-  assert.equal(rejected[0].persistence.stage, "owner_approved");
-  const failed = [{ ...approved }];
-  await persistLifecycleRows(failed, async () => { throw new Error("network failure"); });
-  assert.equal(failed[0].persistence.status, "failed");
-  const report = formatCoderLifecycle({ rows: rejected });
-  assert.match(report, /Supabase Ğ¾Ñ‚ĞºĞ»Ğ¾Ğ½Ğ¸Ğ» Ğ¿ĞµÑ€ĞµÑ…Ğ¾Ğ´/);
-
-  const merged = {
-    ...approved, pr_state: "merged", merged: true,
-    merge_commit_sha: "b".repeat(40), postmerge: "verified",
-  };
-  assert.deepEqual(lifecycleStagesForRow(merged).map((stage) => stage.stage),
-    ["owner_approved", "merged", "postmerge_verified"]);
-  assert.equal(lifecycleStagesForRow({ ...merged, owner_approved: false }).length, 0);
-});
-
-test("Lifecycle migration preserves reopen and failed-CI recovery transitions", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261126195410_fam_agent_coder_lifecycle_resolution.sql", import.meta.url), "utf8");
-  assert.match(migration, /for update/);
-  assert.match(migration, /v_status := 'in_progress';[\s\S]*?Merge-ĞºĞ¾Ğ¼Ğ¼Ğ¸Ñ‚ Ğ½Ğµ Ğ¿Ñ€Ğ¾ÑˆÑ‘Ğ»/);
-  assert.match(migration, /PR Ğ·Ğ°ĞºÑ€Ñ‹Ñ‚ Ğ±ĞµĞ· merge; Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ÑÑ Ğ¿Ğ¾Ğ²Ñ‚Ğ¾Ñ€Ğ½Ğ¾ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ reopened PR/);
-  assert.match(migration, /PR Ğ·Ğ°ĞºÑ€Ñ‹Ñ‚ Ğ±ĞµĞ· merge[\s\S]*?v_status := 'in_progress'/);
-  assert.match(migration, /metadata->>'stage' = 'owner_approved'/);
-  assert.match(migration, /revoke all on function public\.resolve_fam_agent_coder_lifecycle/);
-  assert.match(migration, /grant execute on function public\.resolve_fam_agent_coder_lifecycle[\s\S]*?to service_role/);
-  assert.match(migration, /p_worker_id is distinct from 'fam-agent-integrator-v1'/);
-  assert.match(migration, /v_lifecycle_state := 'closed_unmerged';\s*v_head_sha := p_head_sha;/);
-  const edge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
-  const governance = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const qwenWorkflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
-  assert.match(edge, /FAM_AGENT_INTEGRATOR_TOKEN/);
-  assert.match(edge, /body\.action === "resolve" \? INTEGRATOR_TOKEN : WORKER_TOKEN/);
-  assert.match(edge, /p_worker_id: INTEGRATOR_ID/);
-  assert.match(governance, /FAM_AGENT_INTEGRATOR_TOKEN: \$\{\{ secrets\.FAM_AGENT_INTEGRATOR_TOKEN \}\}/);
-  assert.doesNotMatch(qwenWorkflow, /FAM_AGENT_INTEGRATOR_TOKEN/);
-  const coderBridge = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
-  assert.match(coderBridge, /const integratorToken = process\.env\.FAM_AGENT_INTEGRATOR_TOKEN/);
-  assert.match(coderBridge, /resolutionStages\.has\(stage\)[\s\S]*?bridgeRequest\(\{ url, token: integratorToken/);
-});
-
-test("Lifecycle fails closed when decisive owner review evidence is malformed or duplicated", () => {
-  const head = "a".repeat(40);
-  const owner = "spartakdubov059";
-  const approval = {
-    id: 1, user: { login: owner }, state: "APPROVED",
-    submitted_at: "2026-11-26T10:00:00Z", commit_id: head,
-  };
-  const revoked = { ...approval, id: 2, state: "CHANGES_REQUESTED" };
-  for (const review of [
-    { ...revoked, submitted_at: null },
-    { ...revoked, id: 1 },
-    { ...revoked, id: null },
-    { ...revoked, user: null },
-    { ...revoked, state: "UNKNOWN" },
-    null,
-  ]) assert.equal(ownerApproval([approval, review], owner, head), false);
-  assert.equal(ownerApproval([approval, { ...revoked, state: "PENDING", submitted_at: null }], owner, head), true);
-  assert.equal(ownerApproval([approval], owner, head), true);
-});
-
-test("llama loader smoke is opt-in and does not enqueue tasks or load model weights", () => {
-  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const lines = workflow.split("\n");
-  const jobsIndex = lines.indexOf("jobs:");
-  const start = lines.findIndex((line, index) => index > jobsIndex && line === "  qwen_loader_smoke:");
-  const nextJob = lines.findIndex((line, index) => index > start && /^  [a-z_]+:$/.test(line));
-  const job = lines.slice(start, nextJob < 0 ? undefined : nextJob).join("\n");
-  assert.match(workflow, /qwen_loader_smoke:\n\s+description:.*Ğ±ĞµĞ· Ğ²ĞµÑĞ¾Ğ² Ğ¼Ğ¾Ğ´ĞµĞ»Ğ¸ Ğ¸ Supabase[\s\S]*?type: boolean[\s\S]*?default: false/);
-  assert.match(job, /if: github\.event_name == 'workflow_dispatch' && inputs\.qwen_loader_smoke == true/);
-  assert.match(job, /2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2/);
-  assert.match(job, /libllama-server-impl\.so/);
-  assert.match(job, /env -i[\s\S]*?LD_LIBRARY_PATH="\$INFERENCE_HOME"[\s\S]*?"\$INFERENCE_SERVER" --help/);
-  assert.match(job, /timeout 20s/);
-  assert.doesNotMatch(job, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_CODER_TASK_ID|\.gguf|Qwen3\.8|node scripts\/fam-agent-governance\.mjs/);
-});
-
+test("daily report stops safely at the issue scan limit instead of risking a duplicate", async () => {
+  const previousRepository = process.env.GITHUB_REPOS

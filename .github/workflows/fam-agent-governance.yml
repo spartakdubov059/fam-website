@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/fam-agent-governance.yml"
+      - ".github/workflows/fam-inspector-workflow-failure.yml"
       - "scripts/fam-agent-governance.mjs"
+      - "scripts/fam-inspector-workflow-failure.mjs"
       - "scripts/fam-agent-lifecycle.mjs"
       - "scripts/fam-agent-orchestration.mjs"
       - "scripts/fam-integration-admission.mjs"
@@ -111,7 +113,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-worker-schedule.test.mjs tests/security/fam-agent-bridge.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-worker-schedule.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs
       - name: Проверить контракт поручений владельца, если он входит в ревизию
         if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
         run: node --test tests/security/fam-owner-preview-policy.test.mjs
