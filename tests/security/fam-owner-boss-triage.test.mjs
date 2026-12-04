@@ -10,6 +10,7 @@ const qwenEvidenceMigration = await readFile(new URL("../../supabase/migrations/
 const ownerTaskRetentionMigration = await readFile(new URL("../../supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql", import.meta.url), "utf8");
 const ownerWorkerRoleFallbackMigration = await readFile(new URL("../../supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql", import.meta.url), "utf8");
 const ownerActiveCapacityMigration = await readFile(new URL("../../supabase/migrations/20261204100000_fam_owner_request_active_capacity.sql", import.meta.url), "utf8");
+const ownerRequestSourceRetentionMigration = await readFile(new URL("../../supabase/migrations/20261204170000_fam_owner_request_source_text_retention.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
 const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
@@ -264,6 +265,24 @@ test("owner task duplicate text is scrubbed after terminal handoff without losin
   assert.match(replay, /owner_ui_task_text_scrubbed[\s\S]*?description='Поручение завершено; текст удалён.'/i);
   assert.match(replay, /text_preserved_for_retry/);
 });
+
+test("owner inbox text is cleared after terminal triage while idempotency and Qwen handoff remain intact", () => {
+  assert.match(ownerRequestSourceRetentionMigration, /request_text_sha256 bytea/i);
+  assert.match(ownerRequestSourceRetentionMigration, /pg_catalog\.sha256\([\s\S]*?pg_catalog\.convert_to/i);
+  assert.match(ownerRequestSourceRetentionMigration, /after update of status on private\.fam_owner_request_triage/i);
+  assert.match(ownerRequestSourceRetentionMigration, /new\.status in \('plan_ready', 'task_queued', 'needs_clarification', 'failed'\)/i);
+  assert.match(ownerRequestSourceRetentionMigration, /set request_text = null/i);
+  assert.match(ownerRequestSourceRetentionMigration, /r\.request_text_sha256 = v_request_text_sha256/i);
+  assert.match(ownerRequestSourceRetentionMigration, /update private\.fam_owner_requests as r[\s\S]*?t\.status in \('plan_ready', 'task_queued', 'needs_clarification', 'failed'\)/i);
+  assert.match(workflow, /20261204170000_fam_owner_request_source_text_retention\.sql/);
+  assert.match(workflow, /fam-owner-request-text-retention-pre-migration\.sql/);
+  assert.match(replay, /owner_source_text_scrubbed/);
+  assert.match(replay, /terminal_request_idempotency_preserved/);
+  assert.match(replay, /terminal idempotency key accepted different request text/);
+  assert.match(replay, /exhausted_triage_source_text_scrubbed/);
+  assert.match(replay, /owner_ui_instruction_reaches_qwen/);
+});
+
 test("owner worker RPC fallback accepts effective service_role but preserves authenticated execute denial", () => {
   assert.match(ownerWorkerRoleFallbackMigration, /claim_fam_owner_request_triage\(text,integer,integer\)/);
   assert.match(ownerWorkerRoleFallbackMigration, /finish_fam_owner_request_triage\(uuid,text,uuid,text,jsonb\)/);

@@ -45,8 +45,44 @@ select public.finish_fam_owner_request_triage(
 \endif
 
 reset role;
+select count(*) = 1 as owner_source_text_scrubbed
+from private.fam_owner_requests
+where id = :'first_request_id'::uuid
+  and request_text is null
+  and pg_catalog.octet_length(request_text_sha256) = 32 \gset
+\if :owner_source_text_scrubbed
+\else
+  \echo 'terminal Boss triage retained clear-text owner request'
+  \quit 1
+\endif
+
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
+select inserted = false as terminal_request_idempotency_preserved
+from public.submit_fam_owner_request(
+  '22222222-2222-4222-8222-222222222222', 'FAM_CURRENT', 'Проверить синтетическую ошибку страницы'
+) \gset
+\if :terminal_request_idempotency_preserved
+\else
+  \echo 'same idempotency key no longer returns the existing scrubbed request'
+  \quit 1
+\endif
+do $changed_terminal_request_text$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform * from public.submit_fam_owner_request(
+      '22222222-2222-4222-8222-222222222222', 'FAM_CURRENT', 'Different synthetic request text'
+    );
+  exception when sqlstate '22023' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'terminal idempotency key accepted different request text';
+  end if;
+end
+$changed_terminal_request_text$;
 select count(*) > 0 as owner_status_visible
 from public.get_fam_owner_request_triage(:'first_request_id'::uuid) \gset
 \if :owner_status_visible
@@ -192,11 +228,13 @@ where q.request_id=:'owner_ui_request_id'::uuid
   and q.status='task_queued' and q.request_scope='FAM_CURRENT'
   and t.source='owner_request'
   and t.payload=jsonb_build_object('task_key','owner_code_request','event_code','owner_request','page_area','other','occurrences',0)
-  and t.description=r.request_text
+  and r.request_text is null
+  and pg_catalog.octet_length(r.request_text_sha256) = 32
+  and t.description='Добавь кнопку обратной связи на страницу проекта'
   and t.title='Изменение публичного интерфейса по поручению владельца' \gset
 \if :owner_ui_request_is_private_and_linked
 \else
-  \echo 'owner UI request was not linked to its private request or exact safe task payload'
+  \echo 'owner UI request lost its safe task copy or retained inbox clear text'
   \quit 1
 \endif
 create temp table owner_ui_qwen_claim as
@@ -565,6 +603,14 @@ from private.fam_owner_request_triage where request_id = :'retry_request_id'::uu
 \if :exhausted_stopped
 \else
   \echo 'request did not stop after two attempts'
+  \quit 1
+\endif
+select count(*) = 1 as exhausted_triage_source_text_scrubbed
+from private.fam_owner_requests
+where id = :'retry_request_id'::uuid and request_text is null \gset
+\if :exhausted_triage_source_text_scrubbed
+\else
+  \echo 'exhausted Boss triage retained clear-text owner request'
   \quit 1
 \endif
 reset role;

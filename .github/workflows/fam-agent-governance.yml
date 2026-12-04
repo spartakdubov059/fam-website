@@ -22,6 +22,7 @@ on:
       - "supabase/migrations/*fam_agent_worker_cron_dispatch.sql"
       - "supabase/migrations/*fam_owner_request_executor_dispatch.sql"
       - "supabase/migrations/*fam_owner_request_task_text_retention.sql"
+      - "supabase/migrations/*fam_owner_request_source_text_retention.sql"
       - "supabase/migrations/*fam_owner_worker_role_fallback.sql"
       - "supabase/migrations/*fam_agent_task_queue.sql"
       - "supabase/functions/fam-agent-coder-bridge/**"
@@ -36,6 +37,7 @@ on:
       - "tests/security/fam-owner-boss-triage.test.mjs"
       - "tests/security/fam-agent-worker-schedule.test.mjs"
       - "tests/sql/fam-owner-triage-*.sql"
+      - "tests/sql/fam-owner-request-text-retention-*.sql"
       - "tests/sql/fam-owner-worker-schedule-replay.sql"
       - "tests/sql/fam-owner-worker-schedule-existing.sql"
       - "tests/sql/fam-owner-worker-schedule-unsafe-existing.sql"
@@ -107,6 +109,11 @@ jobs:
             -f supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql \
             -f supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql \
             -f supabase/migrations/20261203093000_fam_agent_worker_cron_dispatch.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f tests/sql/fam-owner-request-text-retention-pre-migration.sql
+          psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261204170000_fam_owner_request_source_text_retention.sql \
+            -f tests/sql/fam-owner-request-text-retention-existing-assert.sql
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111') on conflict do nothing"
           sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' \
