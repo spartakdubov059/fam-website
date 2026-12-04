@@ -5,7 +5,7 @@ const STAFF = Object.freeze([
   ["qwen", "Разработчик (Qwen)"],
   ["qa", "Испытатель (QA)"],
   ["integrator", "Связной (INTEGRATOR)"],
-  ["recruiter", "Советник штаба (RECRUITER)"],
+  ["recruiter", "Советник (RECRUITER)"],
   ["moderator", "Надзиратель (MODERATOR)"],
   ["development_advisor", "Советник по развитию"],
 ]);
@@ -121,7 +121,7 @@ export function renderStaffSnapshot(signals = {}) {
     no_data: "нет подтверждённых данных",
   };
   return [
-    "## Девять сотрудников штаба — подтверждённый срез",
+    "## Девять сотрудников штаба — подтверждённые источники",
     "Статусы отражают только доступные источники; отсутствие данных не считается успехом или бездействием.",
     ...rows.map((row) => "- **" + row.name + "** — " + stateLabel[row.state] +
       (row.evidence_count ? "; событий: " + row.evidence_count : "") +

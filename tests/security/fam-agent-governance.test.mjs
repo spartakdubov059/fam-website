@@ -185,7 +185,7 @@ test("scheduled report main path includes all nine staff roles and only uses int
   assert.ok(createdIssue?.body?.includes(REPORT_MARKER));
   for (const role of [
     "Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)",
-    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)",
+    "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)",
     "Надзиратель (MODERATOR)", "Советник по развитию",
   ]) assert.ok(createdIssue.body.includes(role), "missing role in report: " + role);
   assert.match(createdIssue.body, /FAM_CURRENT:[^\n]*не оценено/);
@@ -610,17 +610,15 @@ test("daily Boss report lists all nine approved roles and marks missing measurem
     "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
     assert.ok(connected.includes(role), `missing role ${role}`);
   }
-  assert.match(connected, /Босс — очередь: всего 2, завершено 2, ошибка 0, заблокировано 0, отменено 0, активно 0/);
-  assert.doesNotMatch(connected, /Босс — очередь: всего 2, успешно/);
-  assert.match(connected, /Юрист — нет отдельной метрики очереди/);
-  assert.match(connected, /в очереди нет записей; другие источники этой роли не проверяются здесь/);
-  assert.match(connected, /Технический ключ очереди «database» \(не отдельная утверждённая роль\)/);
-  assert.match(connected, /Технический ключ очереди «database»[^\n]*ошибка 1/);
+  assert.match(connected, /\*\*Босс \(ARBITER\)\*\* — нет подтверждённых данных/);
+  assert.doesNotMatch(connected, /Босс[^\n]*очередь: всего 2/);
+  assert.match(connected, /\*\*Юрист \(LEGAL\)\*\* — нет подтверждённых данных/);
+  assert.match(connected, /база данных \(`database`\): всего 1, успешно 0, ошибка 1/);
 
   const unavailable = makeReport({ queueLink: "unavailable" });
-  assert.match(unavailable, /состояние очереди неизвестно: защищённые агрегаты недоступны/);
+  assert.match(unavailable, /\*\*Босс \(ARBITER\)\*\* — нет подтверждённых данных/);
   assert.match(unavailable, /Нулевые показатели не подставляются при недоступном источнике/);
-  assert.doesNotMatch(unavailable, /Босс — в очереди нет записей/);
+  assert.doesNotMatch(unavailable, /Босс[^\n]*очередь: всего/);
 });
 
 test("daily report reuses its issue after paginating past 100 open repository items", async () => {

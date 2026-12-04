@@ -168,18 +168,6 @@ export function areCoderRunsComplete({
     detailedRuns.every((run) => run?.jobs_complete === true);
 }
 
-const APPROVED_STAFF_ROSTER = Object.freeze([
-  Object.freeze({ name: "Босс", key: "orchestrator", activity: "агрегат очереди" }),
-  Object.freeze({ name: "Проверяющий (INSPECTOR)", key: "safety", activity: "сигналы описаны в разделе INSPECTOR; агрегат очереди" }),
-  Object.freeze({ name: "Юрист", key: null, activity: "отдельный источник результатов не подключён" }),
-  Object.freeze({ name: "Разработчик (Qwen)", key: "technical", activity: "очередь и метрики запусков Qwen" }),
-  Object.freeze({ name: "Испытатель (QA)", key: "quality", activity: "очередь; QA-результаты отражены в метриках Qwen" }),
-  Object.freeze({ name: "Связной (INTEGRATOR)", key: null, activity: "сверка PR описана в разделе INTEGRATOR; отдельная очередь не подключена" }),
-  Object.freeze({ name: "Советник (RECRUITER)", key: null, activity: "предложения описаны ниже; отдельная очередь не подключена" }),
-  Object.freeze({ name: "Надзиратель (MODERATOR)", key: "moderation", activity: "техническая очередь; рабочие показатели модерации здесь не читаются" }),
-  Object.freeze({ name: "Советник по развитию", key: "growth", activity: "агрегат технической очереди; продуктовые предложения здесь не проверяются" }),
-]);
-
 export function summarizeAgentQueue(rows = []) {
   const map = new Map();
   for (const row of rows) {
@@ -611,27 +599,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
       item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", активны " + item.active +
       ", ждут решения владельца " + (item.awaiting_approval || 0) + ".");
   }
-  lines.push("", "## Состояние девяти ролей штаба");
-  const metricsByKey = new Map(agentMetrics.map((item) => [item.agent, item]));
-  for (const role of APPROVED_STAFF_ROSTER) {
-    let state;
-    if (!role.key) {
-      state = "нет отдельной метрики очереди; " + role.activity + ".";
-    } else if (queueLink !== "connected") {
-      state = "состояние очереди неизвестно: защищённые агрегаты недоступны.";
-    } else {
-      const item = metricsByKey.get(role.key);
-      state = item
-        ? "очередь: всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + "; " + role.activity + "."
-        : "в очереди нет записей; другие источники этой роли не проверяются здесь; " + role.activity + ".";
-    }
-    lines.push("- " + role.name + " — " + state);
-  }
-  const rosterKeys = new Set(APPROVED_STAFF_ROSTER.map((role) => role.key).filter(Boolean));
-  const extraMetrics = agentMetrics.filter((item) => !rosterKeys.has(item.agent));
-  for (const item of extraMetrics) {
-    lines.push("- Технический ключ очереди «" + clean(item.agent, 50) + "» (не отдельная утверждённая роль) — всего " + item.total + ", завершено " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
-  }
+  lines.push("", "Очереди по группам задач и результаты сотрудников показаны раздельно: отсутствие личной метрики не заменяется счётчиком похожей очереди.");
+  lines.push(renderStaffSnapshot(staffSignals));
   if (queueLink !== "connected") lines.push("Нулевые показатели не подставляются при недоступном источнике.");
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", независимая QA прошла " + qwenMetrics.qa_passed + ", QA/проверка завершилась ошибкой " + qwenMetrics.qa_failed + ", открытых PR " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
@@ -665,7 +634,6 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
   lines.push("", renderLegalScopeStatus(legalScopes));
   lines.push("", renderLegalObservationStatus(legalEvidenceSummary, legalEvidenceLink));
   lines.push("", renderModerationStatus(moderationSummary, moderationLink));
-  lines.push("", renderStaffSnapshot(staffSignals));
   lines.push("", "## Полномочия и ограничения",
     "- Сигналы основаны на метаданных GitHub, не на частных сообщениях пользователей.",
     "- Пересечение файлов — возможный конфликт, а не доказательство ошибки разработчика.",
