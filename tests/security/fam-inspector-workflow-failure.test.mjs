@@ -23,16 +23,23 @@ const event = (overrides = {}) => ({
   },
 });
 
-test("only a completed failure from an allowlisted main push is accepted", () => {
+test("only actionable failures from allowlisted main pushes or schedules are accepted", () => {
   assert.deepEqual(readConfirmedFailure(event(), repository), {
     eventId: "ci:45186664053:1",
     signalCode: "ci_workflow_failure",
   });
+  for (const conclusion of ["timed_out", "startup_failure"]) {
+    assert.deepEqual(readConfirmedFailure(event({ conclusion }), repository), {
+      eventId: "ci:45186664053:1",
+      signalCode: "ci_workflow_failure",
+    });
+  }
   for (const candidate of [
     event({ conclusion: "success" }),
     event({ conclusion: "cancelled" }),
     event({ status: "in_progress" }),
     event({ event: "pull_request" }),
+    event({ event: "workflow_dispatch" }),
     event({ head_branch: "feature/untrusted" }),
     event({ head_repository: { full_name: "attacker/fork" } }),
     event({ name: "FAM — publish Netlify production from main" }),
@@ -50,7 +57,9 @@ test("GitHub trigger watches only the two core agents and has no recursive run t
     "- FAM local AI developer",
   ]);
   assert.match(workflow, /types: \[completed\]/);
-  assert.match(workflow, /workflow_run\.event == 'push'/);
+  assert.match(workflow, /workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'schedule'/);
+  assert.match(workflow, /timed_out/);
+  assert.match(workflow, /startup_failure/);
   assert.match(workflow, /workflow_run\.head_branch == 'main'/);
   assert.match(workflow, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(workflow, /actions:\s*write/);

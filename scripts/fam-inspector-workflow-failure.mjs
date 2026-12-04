@@ -5,6 +5,8 @@ const WATCHED_WORKFLOWS = new Set([
   "FAM agent governance",
   "FAM local AI developer",
 ]);
+const ACTIONABLE_FAILURES = new Set(["failure", "timed_out", "startup_failure"]);
+const ALLOWED_SOURCE_EVENTS = new Set(["push", "schedule"]);
 
 function safeRepository(repository) {
   return typeof repository === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository);
@@ -16,8 +18,8 @@ export function readConfirmedFailure(event, repository) {
     event?.action !== "completed" ||
     !run ||
     run.status !== "completed" ||
-    run.conclusion !== "failure" ||
-    run.event !== "push" ||
+    !ACTIONABLE_FAILURES.has(run.conclusion) ||
+    !ALLOWED_SOURCE_EVENTS.has(run.event) ||
     run.head_branch !== "main" ||
     run.head_repository?.full_name !== repository ||
     !safeRepository(repository) ||
