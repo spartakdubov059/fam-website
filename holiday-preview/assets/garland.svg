@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 120" fill="none">
+  <defs>
+    <linearGradient id="wire" x1="72" y1="16" x2="1124" y2="82" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9E7953"/><stop offset=".48" stop-color="#F0D9A5"/><stop offset="1" stop-color="#9E7953"/>
+    </linearGradient>
+    <radialGradient id="gold"><stop stop-color="#FFF8CE"/><stop offset=".34" stop-color="#FFE39A"/><stop offset="1" stop-color="#ECA94C"/></radialGradient>
+    <radialGradient id="rose"><stop stop-color="#FFF0E3"/><stop offset=".38" stop-color="#FFB68D"/><stop offset="1" stop-color="#DE6F68"/></radialGradient>
+    <radialGradient id="ice"><stop stop-color="#F2FFFF"/><stop offset=".38" stop-color="#B9F2EF"/><stop offset="1" stop-color="#68B6C5"/></radialGradient>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <path d="M34 12C185 20 232 106 379 99c133-7 186-83 313-81 144 2 188 85 330 75 57-4 98-30 143-49" stroke="url(#wire)" stroke-width="3" stroke-linecap="round"/>
+  <g stroke="#D4BD91" stroke-width="2">
+    <path d="m112 22-4 17m90 13-6 17m91 18-3 17m94 3 2 16m100-15 4 17m99-31 6 16m102-41 6 16m105-13 5 17m101 20 2 17m98-27-1 17m92-46-5 16m78-57-7 15"/>
+  </g>
+  <g filter="url(#glow)">
+    <path d="M103 35c-9 0-15 7-15 16 0 11 15 24 15 24s15-13 15-24c0-9-6-16-15-16Z" fill="url(#gold)"/>
+    <path d="M193 57c-8 0-14 6-14 15 0 10 14 22 14 22s14-12 14-22c0-9-6-15-14-15Z" fill="url(#rose)"/>
+    <path d="M286 78c-8 0-14 6-14 14 0 10 14 22 14 22s14-12 14-22c0-8-6-14-14-14Z" fill="url(#ice)"/>
+    <path d="M380 82c-9 0-15 7-15 16 0 11 15 22 15 22s15-11 15-22c0-9-6-16-15-16Z" fill="url(#gold)"/>
+    <path d="M480 72c-8 0-14 6-14 14 0 10 14 22 14 22s14-12 14-22c0-8-6-14-14-14Z" fill="url(#rose)"/>
+    <path d="M582 50c-8 0-14 6-14 15 0 10 14 22 14 22s14-12 14-22c0-9-6-15-14-15Z" fill="url(#ice)"/>
+    <path d="M689 28c-9 0-15 7-15 16 0 11 15 23 15 23s15-12 15-23c0-9-6-16-15-16Z" fill="url(#gold)"/>
+    <path d="M796 37c-8 0-14 6-14 15 0 10 14 22 14 22s14-12 14-22c0-9-6-15-14-15Z" fill="url(#rose)"/>
+    <path d="M900 67c-8 0-14 6-14 14 0 10 14 22 14 22s14-12 14-22c0-8-6-14-14-14Z" fill="url(#ice)"/>
+    <path d="M1003 78c-9 0-15 7-15 16 0 11 15 22 15 22s15-11 15-22c0-9-6-16-15-16Z" fill="url(#gold)"/>
+    <path d="M1104 53c-8 0-14 6-14 14 0 10 14 22 14 22s14-12 14-22c0-8-6-14-14-14Z" fill="url(#rose)"/>
+  </g>
+</svg>

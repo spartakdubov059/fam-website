@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-y1zr1xc4dIfvBfYVaHLjb+JKe+XkLe+j27/Y2skubsA=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-X+RTslYUztEaGtxiBPFpwk0v0UVm7pY5ecy7TYQd0l4=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <script>
     // Netlify is the primary FAM address. Probe it before leaving this fallback copy.
     // If the phone's network cannot reach Netlify, keep the GitHub Pages app open.
@@ -80,6 +80,12 @@
   <script src="price-format.js"></script>
   <script src="./school-pulse.js"></script>
   <link rel="stylesheet" href="./school-pulse.css">
+  <link rel="stylesheet" href="./fam-holiday.css">
+  <link rel="stylesheet" href="./fam-ambient-world.css">
+  <script src="./fam-holiday-config.js"></script>
+  <script defer src="./holiday-preview/season-policy.js"></script>
+  <script defer src="./fam-holiday.js"></script>
+  <script defer src="./fam-ambient-world.js"></script>
   
   <style>
 :root {
@@ -159,16 +165,16 @@
     .hero { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; }
     .hero::-webkit-scrollbar { display: none; }
     .hero-slide { flex: 0 0 100%; scroll-snap-align: start; border-radius: 28px; min-height: 220px; position: relative; overflow: hidden; background: linear-gradient(140deg, #221739 0%, #14121f 55%, #101018 100%); border: 1px solid rgba(255,255,255,0.08); padding: 26px 24px; display: flex; flex-direction: column; justify-content: center; }
-    .hero-carousel-controls{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px;z-index:5}.hero-carousel-controls button{width:38px;height:38px;border:0;border-radius:50%;background:rgba(23,20,34,.86);color:#fff;font-size:24px;cursor:pointer}.hero-pulse-slide .pulse-card{flex:none;width:100%;min-height:0}@media(max-width:600px){.hero-carousel-controls{display:none}}
+    .hero-carousel-controls{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;gap:8px;z-index:5}.hero-carousel-controls button{width:38px;height:38px;border:0;border-radius:50%;background:rgba(23,20,34,.86);color:#fff;font-size:24px;cursor:pointer}.hero-carousel-controls button[data-carousel-toggle]{font-size:0;display:grid;place-items:center}.hero-carousel-controls button[data-carousel-toggle]::before{content:"";width:12px;height:13px;box-sizing:content-box;border-left:3px solid currentColor;border-right:3px solid currentColor}.hero-carousel-controls button[data-carousel-toggle][aria-pressed="true"]::before{width:0;height:0;border:7px solid transparent;border-right:0;border-left:10px solid currentColor}.hero-carousel-controls button:focus-visible{outline:2px solid #fff;outline-offset:3px}.hero-pulse-slide .pulse-card{flex:none;width:100%;min-height:0}@media(max-width:600px){.hero-carousel-controls{top:12px;right:12px;transform:none}.hero-carousel-controls button:not([data-carousel-toggle]){display:none}.hero-carousel-controls button[data-carousel-toggle]{display:grid;width:34px;height:34px}}
     @media(max-width:600px){.hero-slide.hero-img{height:260px}}
     .hero-slide.hero-img { padding: 0; background: transparent; border: none; height: 300px; display: flex; align-items: center; justify-content: center; }
-    .hero-slide.hero-img img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 28px; }
+    .hero-slide.hero-img > img:not(.fam-holiday-banner-art) { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 28px; }
     @keyframes famBannerDrift {
       0% { transform: scale(1.015) translate3d(-1.2%, 0.4%, 0); filter: saturate(1); }
       50% { transform: scale(1.075) translate3d(1.1%, -0.6%, 0); filter: saturate(1.12); }
       100% { transform: scale(1.035) translate3d(-0.5%, 0.8%, 0); filter: saturate(1.04); }
     }
-    .hero-slide.hero-img:not(.hero-event-photo) > img {
+    .hero-slide.hero-img:not(.hero-event-photo) > img:not(.fam-holiday-banner-art) {
       animation: famBannerDrift 7s ease-in-out infinite;
       will-change: transform;
     }
@@ -1204,25 +1210,25 @@
 @media (max-width:767px) {
   /* The source banner artworks are all 1200x675: match their aspect ratio
      rather than stretching the stage and introducing top/bottom bands. */
-  #bannerCarousel {
+  body.fam-holiday-enabled #bannerCarousel {
     height:auto;
     aspect-ratio:16 / 9;
   }
-  #bannerCarousel > .hero-slide {
+  body.fam-holiday-enabled #bannerCarousel > .hero-slide {
     height:100%;
     min-height:0;
     box-sizing:border-box;
     border-radius:20px;
   }
-  #bannerCarousel > .hero-slide.hero-img {
+  body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img {
     height:100%;
     min-height:0;
     padding:0;
     border:0;
     background:transparent;
   }
-  #bannerCarousel > .hero-slide.hero-img::before { content:none; }
-  #bannerCarousel > .hero-slide.hero-img > img {
+  body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img::before { content:none; }
+  body.fam-holiday-enabled #bannerCarousel > .hero-slide.hero-img > img:not(.fam-holiday-banner-art) {
     display:block;
     width:100%;
     height:100%;
@@ -1367,7 +1373,7 @@
     <div class="hero-wrap">
       <div class="hero" id="bannerCarousel"></div>
       <div class="hero-dots" id="heroDots"></div>
-      <div class="hero-carousel-controls"><button type="button" data-pulse-scroll="-1" aria-label="Предыдущие баннеры">‹</button><button type="button" data-pulse-scroll="1" aria-label="Следующие баннеры">›</button></div>
+      <div class="hero-carousel-controls"><button type="button" data-pulse-scroll="-1" aria-label="Предыдущие баннеры">‹</button><button type="button" data-pulse-scroll="1" aria-label="Следующие баннеры">›</button><button type="button" data-carousel-toggle aria-pressed="false" aria-label="Приостановить автоматическую смену баннеров"></button></div>
     </div>
     <div class="search-pill">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
@@ -1776,6 +1782,7 @@ const FAM_DIAGNOSTIC_CODES = new Set([
 const FAM_DIAGNOSTIC_AREAS = new Set(["auth", "listings", "notifications", "database", "other"]);
 
 function reportFamSiteError(eventCode, pageArea) {
+  if (window.FAMPreviewSandbox === true) return;
   if (!FAM_DIAGNOSTIC_CODES.has(eventCode) || !FAM_DIAGNOSTIC_AREAS.has(pageArea)) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   fetch(FAM_SUPABASE_URL + "/rest/v1/rpc/report_fam_site_error", {
@@ -1850,6 +1857,7 @@ window.onunhandledrejection = function() {
   function populateClassSelect(select) { if (!select) return; const current = select.value; select.innerHTML = '<option value="">Выберите класс</option>' + FAM_CLASSES.map(value => `<option value="${value}">${value}</option>`).join(""); if (FAM_CLASSES.includes(current)) select.value = current; }
   let selectedIdeaImages = [];
   let curCat = "Все", curChat = null, carTimer = null, chatInterval = null;
+  let heroAutoplayPaused = false, heroPointerInside = false, heroKeyboardInside = false, heroInteractionUntil = 0;
   let currentIdeaFolder = 'new';
   let currentTab = 'board';
   let previousTab = 'board';
@@ -2363,6 +2371,12 @@ window.onunhandledrejection = function() {
 
   async function refreshNotificationFeed() {
     const requestId = ++notificationRefreshSeq;
+    if (window.FAMPreviewDemoData) {
+      notificationsCache = window.FAMPreviewDemoData.notifications.map(item => ({ ...item, text:item.body, time:Date.parse(item.created_at), isRead:!!item.is_read }));
+      updateBellBadge();
+      if (notifOpen) renderNotifPanel();
+      return;
+    }
     if (!user?.id) {
       notificationsCache = [];
       updateBellBadge();
@@ -2676,6 +2690,7 @@ window.onunhandledrejection = function() {
   }
 
   async function updateChatBadge() {
+    if (window.FAMPreviewDemoData) { setBadge(0); return; }
     if (!user?.id) {
       setBadge(0);
       return;
@@ -2702,6 +2717,12 @@ window.onunhandledrejection = function() {
   async function loadDialogsList() {
     if (!user) return;
     const dialogsList = $("dialogsList");
+    if (window.FAMPreviewDemoData) {
+      const message = window.FAMPreviewDemoData.messages[0];
+      const listing = listings.find(item => item.id === message?.listing_id);
+      dialogsList.innerHTML = message ? `<div class="idea-card chat-dialog-card" data-action="open-dialog" data-user-id="${esc(message.sender_id)}" data-listing-id="${esc(message.listing_id || "")}" style="cursor:pointer;margin-bottom:8px;"><div class="chat-dialog-heading"><b style="font-size:12px;">Переписка по объявлению «${esc(listing?.title || "Объявление")}"</b></div><div style="font-size:11px;color:var(--muted);margin-top:4px;">${esc(message.body)}</div><div style="font-size:10px;color:var(--muted);margin-top:4px;">${timeAgo(message.created_at)}</div></div>` : '<div class="empty-state"><div class="empty-icon">💬</div><p style="font-size:12px;margin:0;">Нет активных диалогов</p></div>';
+      return;
+    }
     dialogsList.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:12px;">Загрузка чатов...</p>';
     try {
       const [sentResult, receivedResult, unreadMessagesResult] = await Promise.all([
@@ -2890,6 +2911,18 @@ window.onunhandledrejection = function() {
   function hideAIThinking(containerId) { const c = $(containerId); if (c) c.innerHTML = ''; }
 
   async function loadAll() {
+    if (window.FAMPreviewDemoData && user) {
+      const demo = window.FAMPreviewDemoData;
+      listings = demo.listings.map(row => ({ ...row }));
+      regs = demo.registrations.map(row => ({ ...row }));
+      occupancy = demo.occupancy.map(row => ({ ...row }));
+      ideas = demo.ideas.map(row => ({ ...row }));
+      favorites = demo.favorites.map(row => ({ ...row }));
+      listingsLoadFailed = false;
+      if (!heroRendered) { renderHero(); heroRendered = true; }
+      renderListings(); renderFavorites(); updateBellBadge(); updateChatBadge(); refreshNotificationFeed();
+      return;
+    }
     try {
       const listingsQuery = user && user.id
         ? sb.from("listings").select("*").or("status.eq.active,user_id.eq." + user.id)
@@ -2950,31 +2983,79 @@ window.onunhandledrejection = function() {
   const isFavorite = id => favorites.some(f => f.listing_id === id);
 
   function stopHeroTimer() {
-    if (carTimer) clearInterval(carTimer);
+    if (carTimer) clearTimeout(carTimer);
     carTimer = null;
+  }
+
+  function syncHeroPauseButton() {
+    const button = document.querySelector("[data-carousel-toggle]");
+    if (!button) return;
+    button.textContent = heroAutoplayPaused ? "▶" : "Ⅱ";
+    button.setAttribute("aria-pressed", String(heroAutoplayPaused));
+    button.setAttribute("aria-label", heroAutoplayPaused ? "Продолжить автоматическую смену баннеров" : "Приостановить автоматическую смену баннеров");
+    button.title = button.getAttribute("aria-label");
+  }
+
+  function heroDelayFor(slide) {
+    if (!document.body.classList.contains("fam-holiday-enabled")) return 4200;
+    const quote = slide?.querySelector(".fam-campaign-copy strong");
+    if (!quote || document.body.classList.contains("fam-holiday--evening") === false) return 10_000;
+    const characters = (quote.textContent || "").trim().length;
+    return Math.max(15_000, Math.min(25_000, 13_500 + Math.max(0, characters - 32) * 145));
   }
 
   function startHeroTimer() {
     stopHeroTimer();
-    if (currentTab !== "board" || document.hidden) return;
+    if (currentTab !== "board" || document.hidden || heroAutoplayPaused) return;
     const box = $("bannerCarousel");
     if (!box || !box.children.length) return;
-    let lastIdx = -1, heldFeatured = false;
-    carTimer = setInterval(() => {
-      if (currentTab !== "board" || document.hidden || box.matches(":hover") || box.matches(":focus-within") || !box.children.length) return;
+    let heldFeatured = false;
+    const tick = () => {
+      if (heroAutoplayPaused || currentTab !== "board" || document.hidden || !box.children.length) return;
+      if (heroPointerInside || heroKeyboardInside || box.matches(":hover") || box.matches(":focus-within") || Date.now() < heroInteractionUntil) {
+        carTimer = setTimeout(tick, 700);
+        return;
+      }
       const cardW = box.children[0].offsetWidth + 14;
       const idx = Math.round(box.scrollLeft / cardW);
-      if (idx !== lastIdx) { lastIdx = idx; heldFeatured = false; }
-      // Give interactive polls and announcements two rotations to read or vote.
       if (box.children[idx]?.classList.contains("hero-pulse-slide") && !heldFeatured) {
         heldFeatured = true;
+        carTimer = setTimeout(tick, heroDelayFor(box.children[idx]));
         return;
       }
       heldFeatured = false;
-      if (idx >= box.children.length - 1) box.scrollTo({ left: 0, behavior: "smooth" });
-      else box.scrollBy({ left: cardW, behavior: "smooth" });
-    }, 4200);
+      const nextIdx = idx >= box.children.length - 1 ? 0 : idx + 1;
+      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      if (nextIdx === 0) box.scrollTo({ left: 0, behavior });
+      else box.scrollTo({ left: nextIdx * cardW, behavior });
+      carTimer = setTimeout(tick, heroDelayFor(box.children[nextIdx]));
+    };
+    carTimer = setTimeout(tick, heroDelayFor(box.children[Math.round(box.scrollLeft / ((box.children[0]?.offsetWidth || 1) + 14))]));
   }
+
+  const heroTrack = $("bannerCarousel");
+  const heroWrap = heroTrack?.closest(".hero-wrap");
+  if (heroTrack && heroWrap) {
+    heroWrap.addEventListener("pointerenter", () => { heroPointerInside = true; stopHeroTimer(); });
+    heroWrap.addEventListener("pointerleave", () => { heroPointerInside = false; startHeroTimer(); });
+    heroTrack.addEventListener("focusin", () => { heroKeyboardInside = true; stopHeroTimer(); });
+    heroTrack.addEventListener("focusout", () => requestAnimationFrame(() => {
+      heroKeyboardInside = heroTrack.matches(":focus-within");
+      if (!heroKeyboardInside) startHeroTimer();
+    }));
+    heroWrap.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("[data-carousel-toggle]")) return;
+      heroInteractionUntil = Date.now() + 10_000;
+      startHeroTimer();
+    }, { passive: true });
+    heroWrap.querySelector("[data-carousel-toggle]")?.addEventListener("click", (event) => {
+      heroAutoplayPaused = !heroAutoplayPaused;
+      syncHeroPauseButton();
+      if (heroAutoplayPaused) stopHeroTimer(); else startHeroTimer();
+    });
+    syncHeroPauseButton();
+  }
+  document.addEventListener("fam-holiday-mode-change", startHeroTimer);
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stopHeroTimer();
@@ -3264,6 +3345,12 @@ window.onunhandledrejection = function() {
     if (!user || !otherId || otherId === 'undefined' || curChat?.userId !== otherId || curChat?.listingId !== (listingId || null)) return;
     const requestSeq = ++chatLoadSeq;
     const c = $("chatMessages");
+    if (window.FAMPreviewDemoData) {
+      const rows = window.FAMPreviewDemoData.messages.filter(item => (item.sender_id === user.id || item.receiver_id === user.id) && item.listing_id === (listingId || null));
+      c.innerHTML = rows.length ? rows.map(m => `<div style="align-self:${m.sender_id === user.id ? 'flex-end' : 'flex-start'};background:${m.sender_id === user.id ? 'var(--gradient-violet)' : 'var(--bg)'};color:#fff;padding:10px 14px;border-radius:16px;max-width:80%;font-size:12px;word-break:break-word;">${esc(m.body)}</div>`).join("") : '<p style="color:var(--muted);text-align:center;font-size:12px;margin-top:20px;">История пуста. Напишите первое сообщение!</p>';
+      c.scrollTop = c.scrollHeight;
+      return;
+    }
     try {
       // Each direction is fetched independently; merge and retain the newest 100 overall.
       const [sentResult, receivedResult] = await Promise.all([
@@ -5553,13 +5640,17 @@ window.onunhandledrejection = function() {
     if (user) openModal('listingModal'); else openModal('authModal');
   };
 
-  sb.auth.getSession().then(res => {
-    user = res.data?.session?.user || null;
-    if(user) return sb.from("profiles")
-      .select("id,avatar_url,created_at,city,school_id,role,first_name,last_name,class_name,person_type,staff_position,staff_verification_status")
-      .eq("id", user.id).maybeSingle();
-    return null;
-  }).then(res => {
+  const previewDemo = window.FAMPreviewDemoData;
+  const initialProfile = previewDemo
+    ? Promise.resolve().then(() => { user = previewDemo.user; profile = previewDemo.profile; return { data: profile, error: null }; })
+    : sb.auth.getSession().then(res => {
+      user = res.data?.session?.user || null;
+      if(user) return sb.from("profiles")
+        .select("id,avatar_url,created_at,city,school_id,role,first_name,last_name,class_name,person_type,staff_position,staff_verification_status")
+        .eq("id", user.id).maybeSingle();
+      return null;
+    });
+  initialProfile.then(res => {
     if (res && res.data) profile = res.data;
     if (user && !profile) {
       console.warn("FAM: own profile could not be loaded; account data are not reset.");

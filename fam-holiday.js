@@ -1,0 +1,1117 @@
+(() => {
+  "use strict";
+
+  const config = window.FAMHolidayConfig || { enabled: false, defaultConcept: null, emergencyOff: true };
+  const concepts = {
+    fairytale: {
+      name: "Новогодняя сказка",
+      title: "Новогодняя сказка",
+      description: "Таинственный лес, тёплые огни и зимнее чудо в духе «Морозко».",
+      art: "./holiday-preview/assets/fairytale-diorama.webp",
+      garland: "./holiday-preview/assets/garland.svg",
+      caption: "Зимняя сказка"
+    },
+    soviet: {
+      name: "Новый год по-советски",
+      title: "Праздник в тёплом свете",
+      description: "Ёлочные игрушки, школьные традиции и ожидание чуда.",
+      art: "./holiday-preview/assets/soviet-street.webp",
+      garland: "./holiday-preview/assets/garland-soviet.svg",
+      caption: "Новый год по-советски"
+    },
+    evening: {
+      name: "Зимний вечер",
+      title: "Зимний вечер",
+      description: "«Буря мглою небо кроет…» — вьюга снаружи, тёплый свет в доме.",
+      art: "./holiday-preview/assets/winter-evening.webp",
+      garland: "./holiday-preview/assets/garland-winter.svg",
+      caption: "Зимний вечер"
+    }
+  };
+  const url = new URL(window.location.href);
+  const requestedMode = url.searchParams.get("fam-holiday");
+  const queryMode = requestedMode === "cinematic" ? "soviet" : (requestedMode === "youth" ? "evening" : requestedMode);
+  // A hosted sandbox is always a preview session; the default URL must show the update,
+  // while production remains controlled exclusively by the seasonal config.
+  const previewSession = window.FAMPreviewSandbox === true;
+  const queryPreview = previewSession && (Object.hasOwn(concepts, queryMode) || queryMode === "off");
+  const designPreview = previewSession;
+  const demoMode = previewSession && new URLSearchParams(window.location.search).get("fam-demo") === "1";
+  const initialMode = config.emergencyOff ? "off" : (
+    queryPreview ? queryMode : (previewSession ? (Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "fairytale") : (config.enabled && Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "off"))
+  );
+  const season = window.FamHolidaySeason;
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let mode = "off";
+  let snowEnabled = !reduceMotion.matches;
+  let activeController = null;
+  let rafId = 0;
+  let expiryId = 0;
+  let statusTimer = 0;
+  let countdownTimer = 0;
+  let bannerThemeFrame = 0;
+  let countdownEl = null;
+  let flakes = [];
+  let sparks = [];
+  let accumulation = new Float32Array(0);
+  let width = 0;
+  let height = 0;
+  let pixelRatio = 1;
+  let wind = 0;
+  let targetWind = 0;
+  let previousFrame = 0;
+  let lastBankPaint = 0;
+  let resizeFrame = 0;
+  let snowCanvas = null;
+  let snowContext = null;
+  let sparkCanvas = null;
+  let sparkContext = null;
+  let bankCanvas = null;
+  let bankContext = null;
+  let bankMode = "off";
+  const snowLevels = Object.create(null);
+  let atmosphere = null;
+  let worldEventClearTimer = 0;
+  let snowMultiplier = 1;
+  let bankMultiplier = 1;
+  let demoPanel = null;
+  let timeOverride = null;
+  let timeUpdateTimer = 0;
+  let daytimeResizeAttached = false;
+  const dayParts = ["morning", "day", "evening", "night"];
+  const dayPartLabels = { morning: "Утро", day: "День", evening: "Вечер", night: "Ночь" };
+  const daytimeArtwork = { fairytale: "fairytale", soviet: "soviet", evening: "evening" };
+  const bankLayouts = {
+    fairytale: [{x:.13,y:.79,w:.34,h:.078,seed:3},{x:.79,y:.76,w:.28,h:.072,seed:9},{x:.55,y:.91,w:.48,h:.052,seed:14}],
+    soviet: [{x:.12,y:.82,w:.27,h:.064,seed:5},{x:.89,y:.78,w:.23,h:.06,seed:12},{x:.52,y:.92,w:.54,h:.048,seed:17}],
+    evening: [{x:.14,y:.86,w:.31,h:.07,seed:7},{x:.84,y:.77,w:.25,h:.075,seed:11},{x:.51,y:.93,w:.46,h:.046,seed:19}]
+  };
+  const eventAllowList = new Set(["fairy-lights","enchanted-glow","shooting-star","vintage-lights","vintage-shimmer","warm-glow","window-glow","moon-cloud","snow-gust","footprints","chimney-glow"]);
+  function setWorldEvent(name, duration = 7000) {
+    if (!atmosphere || mode === "off") return false;
+    window.clearTimeout(worldEventClearTimer);
+    if (!eventAllowList.has(name)) {
+      atmosphere.removeAttribute("data-event");
+      atmosphere.removeAttribute("data-weather");
+      targetWind = 0;
+      snowMultiplier = 1;
+      return name == null;
+    }
+    atmosphere.dataset.event = name;
+    const storm = name === "snow-gust";
+    atmosphere.dataset.weather = storm ? "storm" : (name === "moon-cloud" ? "clouded" : "calm");
+    targetWind = storm ? random(-76, 76) : random(-22, 22);
+    snowMultiplier = storm ? 1.85 : 1;
+    if (duration > 0) worldEventClearTimer = window.setTimeout(() => setWorldEvent(null, 0), duration);
+    return true;
+  }
+  function stopAmbient() {
+    clearTimeout(worldEventClearTimer);
+    if (atmosphere) { atmosphere.removeAttribute("data-event"); atmosphere.removeAttribute("data-weather"); }
+    targetWind = 0; snowMultiplier = 1;
+  }
+  let scene = null;
+  let carouselObserver = null;
+  let feedbackObserver = null;
+  let tools = null;
+  let modeToggle = null;
+  let ornamentToggle = null;
+  let status = null;
+  let selectorSlide = null;
+
+  const countdownTarget = Date.UTC(2026, 11, 31, 21, 0, 0); // 2027-01-01 00:00 Moscow (UTC+3)
+  const countdownCopy = {
+    fairytale: { lead: "До зимнего чуда", note: "Пусть в полночь откроется новая история", cheer: "С Новым годом! Пусть чудеса найдут дорогу к тебе." },
+    soviet: { lead: "До боя курантов", note: "Зажигаем огни и встречаем праздник вместе", cheer: "С Новым годом! Тепла, дружбы и добрых встреч." },
+    evening: { lead: "До зимней полуночи", note: "«Мороз и солнце; день чудесный!» — А. С. Пушкин", cheer: "С Новым годом! Пусть в доме будет светло и спокойно." }
+  };
+  const getCountdown = (now = Date.now()) => {
+    let seconds = Math.max(0, Math.floor((countdownTarget - Number(now)) / 1000));
+    const days = Math.floor(seconds / 86400); seconds -= days * 86400;
+    const hours = Math.floor(seconds / 3600); seconds -= hours * 3600;
+    const minutes = Math.floor(seconds / 60); seconds -= minutes * 60;
+    return { days, hours, minutes, seconds, complete: Number(now) >= countdownTarget };
+  };
+
+  const seasonActive = () => !season || season.isHolidaySeasonActive(new Date());
+  const random = (min, max) => min + Math.random() * (max - min);
+
+  function localDayPart(date = new Date()) {
+    const hour = date.getHours();
+    if (hour >= 5 && hour < 10) return "morning";
+    if (hour >= 10 && hour < 17) return "day";
+    if (hour >= 17 && hour < 21) return "evening";
+    return "night";
+  }
+
+  function setTimeOfDay(value = "auto") {
+    timeOverride = dayParts.includes(value) ? value : null;
+    const current = timeOverride || localDayPart();
+    document.body.dataset.famHolidayTime = current;
+    if (atmosphere) atmosphere.dataset.time = current;
+    if (scene) scene.dataset.time = current;
+    if (current === "night") atmosphere?.style.removeProperty("--holiday-current-wallpaper");
+    syncDaytimeArtwork();
+    if (demoPanel) {
+      demoPanel.querySelectorAll("[data-fam-holiday-time-choice]").forEach((button) => {
+        const selected = button.dataset.famHolidayTimeChoice === (timeOverride || "auto");
+        button.setAttribute("aria-pressed", String(selected));
+      });
+      const currentLabel = demoPanel.querySelector(".fam-holiday-time-current");
+      if (currentLabel) currentLabel.textContent = `Сейчас: ${dayPartLabels[current]}${timeOverride ? " · вручную" : " · по местному времени"}`;
+    }
+    if (mode !== "off" && !timeOverride && !timeUpdateTimer) {
+      timeUpdateTimer = window.setTimeout(() => {
+        timeUpdateTimer = 0;
+        setTimeOfDay("auto");
+      }, 60_000);
+    } else if (timeOverride && timeUpdateTimer) {
+      window.clearTimeout(timeUpdateTimer);
+      timeUpdateTimer = 0;
+    }
+    return current;
+  }
+
+  function daytimeArtworkSource(concept) {
+    if (!daytimeArtwork[concept]) return "";
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    // Keep scene art, window masks and the selected wallpaper on the same
+    // composition. Tablet artwork is the active source from 2:3 through 4:3.
+    const format = aspect <= 2 / 3 ? "mobile" : (aspect <= 4 / 3 ? "tablet" : "wide");
+    return `./holiday-preview/assets/time-of-day/${concept}-day-${format}.webp`;
+  }
+
+  function syncDaytimeArtwork() {
+    if (!atmosphere || !["morning", "day", "evening"].includes(atmosphere.dataset.time) || mode === "off") return;
+    const image = atmosphere.querySelector(".fam-holiday-day-art");
+    if (!image) return;
+    const source = daytimeArtworkSource(mode);
+    if (!source) return;
+    if (image.dataset.requested === source && image.dataset.asset === source && image.complete && image.naturalWidth > 0) {
+      atmosphere.style.setProperty("--holiday-current-wallpaper", `url("${source}")`);
+      image.classList.add("is-ready");
+      return;
+    }
+    image.dataset.requested = source;
+    atmosphere.style.removeProperty("--holiday-current-wallpaper");
+    image.classList.remove("is-ready");
+    const preload = new Image();
+    preload.onload = () => {
+      if (!image.isConnected || image.dataset.requested !== source || !["morning", "day", "evening"].includes(atmosphere.dataset.time)) return;
+      image.src = source;
+      image.dataset.asset = source;
+      atmosphere.style.setProperty("--holiday-current-wallpaper", `url("${source}")`);
+      requestAnimationFrame(() => image.classList.add("is-ready"));
+    };
+    preload.onerror = () => { if (image.dataset.requested === source) image.dataset.requested = ""; };
+    preload.src = source;
+  }
+
+  function ensureCountdown() {
+    const hero = document.querySelector("#boardSection .hero-wrap");
+    if (!hero) return;
+    if (!countdownEl) {
+      countdownEl = document.createElement("section");
+      countdownEl.className = "fam-holiday-countdown";
+      countdownEl.setAttribute("aria-label", "Обратный отсчёт до Нового года");
+      countdownEl.innerHTML = '<div class="fam-countdown-heading"><span class="fam-countdown-lead"></span><span class="fam-countdown-note"></span></div><div class="fam-countdown-values" aria-hidden="true"><span><b data-count="days">0</b><i>дн.</i></span><span><b data-count="hours">00</b><i>ч</i></span><span><b data-count="minutes">00</b><i>мин</i></span><span><b data-count="seconds">00</b><i>сек</i></span></div><button class="fam-countdown-message" type="button" aria-expanded="false"></button><p class="fam-countdown-expanded" hidden></p>';
+      countdownEl.querySelector(".fam-countdown-message").addEventListener("click", () => {
+        const button = countdownEl.querySelector(".fam-countdown-message");
+        const details = countdownEl.querySelector(".fam-countdown-expanded");
+        const expanded = button.getAttribute("aria-expanded") !== "true";
+        button.setAttribute("aria-expanded", String(expanded));
+        details.hidden = !expanded;
+      });
+    }
+    if (countdownEl.parentNode !== hero) hero.append(countdownEl);
+  }
+
+  function updateCountdown() {
+    window.clearTimeout(countdownTimer);
+    if (mode === "off" || document.hidden) return;
+    ensureCountdown();
+    if (!countdownEl) return;
+    countdownEl.dataset.mode = mode;
+    const copy = countdownCopy[mode];
+    countdownEl.querySelector(".fam-countdown-lead").textContent = copy.lead;
+    countdownEl.querySelector(".fam-countdown-note").textContent = copy.note;
+    const remaining = getCountdown();
+    countdownEl.querySelector('[data-count="days"]').textContent = String(remaining.days);
+    countdownEl.querySelector('[data-count="hours"]').textContent = String(remaining.hours).padStart(2, "0");
+    countdownEl.querySelector('[data-count="minutes"]').textContent = String(remaining.minutes).padStart(2, "0");
+    countdownEl.querySelector('[data-count="seconds"]').textContent = String(remaining.seconds).padStart(2, "0");
+    const button = countdownEl.querySelector(".fam-countdown-message");
+    button.textContent = remaining.complete ? "Открыть поздравление" : "Открыть зимнее пожелание";
+    countdownEl.querySelector(".fam-countdown-expanded").textContent = remaining.complete ? copy.cheer : copy.note;
+    countdownTimer = window.setTimeout(updateCountdown, 1000 - (Date.now() % 1000));
+  }
+
+  function announce(message) {
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = false;
+    window.clearTimeout(statusTimer);
+    statusTimer = window.setTimeout(() => { if (status) status.hidden = true; }, 2200);
+  }
+
+  function updateBannerTheme(nextMode) {
+    const brand = designPreview ? "Волна" : "ФАМ";
+    // The current carousel contains the 11 Volna school campaigns. Give each
+    // campaign its own seasonal artwork slot and explanatory line so holiday
+    // mode preserves what every school banner is about.
+    const volnaCampaigns = {
+      "01": { artwork: "banner-original-1", detail: "Сообщество лицея, где каждый находит своих." },
+      "02": { artwork: "banner-original-2", detail: "Радиостудия: голос лицея, истории, музыка и интервью." },
+      "03": { artwork: "banner-original-3", detail: "Маршруты, прогулки и природа вокруг лицея." },
+      "04": { artwork: "banner-original-4", detail: "Ученический совет: идеи учеников становятся общими решениями." },
+      "05": { artwork: "banner-original-5", detail: "КиноДумка: смотрим кино и обсуждаем его вместе." },
+      "06": { artwork: "banner-original-6", detail: "Лицейский формат: сцена для встреч и школьных событий." },
+      "07": { artwork: "banner-clean-1", detail: "Тихая встреча школьного сообщества после уроков." },
+      "08": { artwork: "banner-clean-4", detail: "Лига внешкольных достижений: творчество, волонтёрство, наука и спорт." },
+      "10": { artwork: "banner-clean-5", detail: "Открывай новое: исследуй школьный двор и мир вокруг." },
+      "11": { artwork: "banner-clean-2", detail: "Лицей в объективе: фотоаппарат и кадры школьных историй." },
+      "12": { artwork: "banner-clean-6", detail: "Агрегатор счастья: волонтёрский отряд и добрые дела." }
+    };
+    const campaignCopy = {
+      'banner-original-1': [`${brand} ближе, чем кажется`, 'Это не просто сообщество. Это — мы.'],
+      'banner-original-2': [`${brand} ближе к медиа`, 'Школьный медиацентр. Снимаем, пишем, создаём.'],
+      'banner-original-3': [`${brand} ближе к природе`, 'Походы, новые маршруты, лучшие компании.'],
+      'banner-original-4': [`${brand} ближе к знаниям`, 'Учёба, проекты, развитие, которое вдохновляет.'],
+      'banner-original-5': [`${brand} ближе к творчеству`, 'Идеи, проекты, люди, которые вдохновляют.'],
+      'banner-original-6': [`${brand} ближе к событиям`, 'Концерты, квизы, встречи, мероприятия. Всегда рядом.'],
+      'banner-clean-1': ['Найди своих', 'Общайся, обменивайся, создавай вместе.'],
+      'banner-clean-2': ['Анонсы и события', 'Мероприятия, активности, жизнь школы.'],
+      'banner-clean-3': ['Вещи и услуги', 'Покупай, продавай, обменивайся.'],
+      'banner-clean-4': ['Учёба и развитие', 'Материалы, помощь, проекты.'],
+      'banner-clean-5': ['Творчество и идеи', 'Делись проектами, находи единомышленников.'],
+      'banner-clean-6': ['Ученический совет', 'Инициативы, помощь, развитие школьной жизни.']
+    };
+    const seasonalTitles = {
+      fairytale: ['Там, где дружба зажигает звёзды', 'У каждой истории есть свой огонёк', 'За тропой открывается чудо', 'Открой страницу зимних открытий', 'Из искры рождается сказка', 'Вечер, в котором встречаются чудеса', 'Вместе теплее даже в метель', 'Новости из нашего зимнего мира', 'Пусть нужные вещи находят хозяев', 'Каждое открытие — маленькое волшебство', 'Идеи расправляют снежные крылья', 'Добрые дела освещают путь'],
+      soviet: ['В Новый год — с друзьями!', 'Кадр за кадром — к новым историям!', 'В добрый путь, к зимним открытиям!', 'Новый год — новые знания!', 'Мастерская праздничных идей', 'На огонёк! Встречаем праздник вместе', 'Пусть друзей становится больше!', 'Новогодняя школьная афиша', 'Полезные вещи — в добрые руки', 'Учиться, мечтать, открывать!', 'Творческим идеям — зелёный свет!', 'Добрые дела — общая забота'],
+      evening: [
+        ['Здравствуй, гостья-зима!\nПросим милости к нам', 'И. С. Никитин'],
+        ['Мама! глянь-ка из окошка…', 'А. А. Фет'],
+        ['Мороз и солнце;\nдень чудесный!', 'А. С. Пушкин'],
+        ['Чудная картина,\nКак ты мне родна:', 'А. А. Фет'],
+        ['Буря мглою небо кроет,\nВихри снежные крутя;', 'А. С. Пушкин'],
+        ['Серебро, огни и блестки, —\nЦелый мир из серебра!', 'В. Я. Брюсов'],
+        ['Поет зима — аукает,\nМохнатый лес баюкает', 'С. А. Есенин'],
+        ['Чародейкою Зимою\nОколдован, лес стоит —', 'Ф. И. Тютчев'],
+        ['Белый снег, пушистый\nВ воздухе кружится', 'И. З. Суриков'],
+        ['Сквозь волнистые туманы\nПробирается луна,', 'А. С. Пушкин'],
+        ['Белая берёза\nПод моим окном', 'С. А. Есенин'],
+        ['Вот север, тучи нагоняя,\nДохнул, завыл — и вот сама', 'А. С. Пушкин']
+      ]
+    };
+    const campaignOrder = [...Array.from({ length: 6 }, (_, i) => `banner-original-${i + 1}`), ...Array.from({ length: 6 }, (_, i) => `banner-clean-${i + 1}`)];
+    const artwork = {
+      fairytale: ["./holiday-preview/assets/overlays/fairytale-a.webp", "./holiday-preview/assets/overlays/fairytale-b.webp"],
+      soviet: ["./holiday-preview/assets/overlays/soviet-a.webp", "./holiday-preview/assets/overlays/soviet-b.webp"],
+      evening: ["./holiday-preview/assets/overlays/evening-a.webp", "./holiday-preview/assets/overlays/evening-b.webp"]
+    };
+    const banner = document.querySelector("#bannerCarousel");
+    if (!banner) return;
+    document.body.dataset.famHolidayMode = nextMode;
+    const carouselStep = (banner.firstElementChild?.getBoundingClientRect().width || 1) + 14;
+    const activeSlideIndex = Math.round(banner.scrollLeft / carouselStep);
+    banner.querySelectorAll(":scope > .hero-slide.hero-img").forEach((slide) => {
+      const campaignBase = slide.querySelector(':scope > img:not(.fam-holiday-banner-art)');
+      if (campaignBase) {
+        const original = campaignBase.dataset.famCampaignOriginal || campaignBase.getAttribute('src');
+        campaignBase.dataset.famCampaignOriginal = original;
+        const legacyName = original.match(/(banner-(?:original|clean)-[1-6])\.webp(?:\?.*)?$/)?.[1];
+        const volnaMatch = original.match(/volna-banner-(\d{2})\.jpg(?:\?.*)?$/i);
+        const volnaCampaign = volnaMatch ? volnaCampaigns[volnaMatch[1]] : null;
+        const name = legacyName || volnaCampaign?.artwork;
+        if (name && (campaignCopy[name] || volnaCampaign)) {
+          const desiredMode = nextMode;
+          slide.dataset.famCampaignRequested = desiredMode;
+          const clearCampaign = () => {
+            slide.classList.remove('has-fam-campaign');
+            slide.querySelector(':scope > .fam-campaign-copy')?.remove();
+          };
+          if (desiredMode === 'off') {
+            clearCampaign();
+            if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
+          } else {
+            const src = `./holiday-preview/assets/campaign/${desiredMode}-${name}.webp`;
+            const slideIndex = Array.prototype.indexOf.call(banner.children, slide);
+            if (Math.abs(slideIndex - activeSlideIndex) > 1 && campaignBase.dataset.famCampaignRendered !== desiredMode) {
+              slide.dataset.famCampaignLazySource = src;
+            } else if ((campaignBase.dataset.famCampaignRendered !== desiredMode || campaignBase.getAttribute("src") !== src) && campaignBase.dataset.famCampaignLoading !== desiredMode) {
+            slide.dataset.famCampaignLazySource = "";
+            campaignBase.dataset.famCampaignLoading = desiredMode;
+            const preload = new Image();
+            preload.onload = () => {
+              if (!slide.isConnected) return;
+              if (slide.dataset.famCampaignRequested !== desiredMode) {
+                if (campaignBase.dataset.famCampaignLoading === desiredMode) campaignBase.dataset.famCampaignLoading = "";
+                return;
+              }
+              campaignBase.setAttribute('src', src);
+              let copy = slide.querySelector(':scope > .fam-campaign-copy');
+              if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; slide.append(copy); }
+              copy.removeAttribute('aria-hidden');
+              copy.replaceChildren();
+              const index = campaignOrder.indexOf(name);
+              const text = seasonalTitles[desiredMode]?.[index];
+              slide.dataset.campaignDesign = String(index % 4);
+              slide.dataset.campaignNumber = String(index);
+              const title = document.createElement('strong'); title.textContent = Array.isArray(text) ? text[0] : (text || campaignCopy[name][0]);
+              const detail = document.createElement('span'); detail.textContent = volnaCampaign?.detail || campaignCopy[name][1];
+              if (Array.isArray(text)) {
+                const credit = document.createElement('small'); credit.textContent = text[1]; title.append(credit);
+              }
+              copy.append(title, detail);
+              slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
+              const copyRight = desiredMode !== 'soviet' && name !== 'banner-original-2' && name !== 'banner-clean-2' && !(desiredMode === 'evening' && name === 'banner-original-1');
+              slide.classList.toggle('fam-campaign-copy-right', copyRight);
+              slide.classList.toggle('fam-campaign-light-art', desiredMode === 'evening' && name !== 'banner-original-2');
+              slide.classList.add('has-fam-campaign');
+              campaignBase.dataset.famCampaignRendered = desiredMode;
+              campaignBase.dataset.famCampaignLoading = "";
+            };
+            preload.onerror = () => {
+              if (campaignBase.dataset.famCampaignLoading === desiredMode) campaignBase.dataset.famCampaignLoading = "";
+              if (slide.dataset.famCampaignRequested !== desiredMode) return;
+              clearCampaign();
+              if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
+            };
+            preload.src = src;
+            }
+          }
+        }
+      }
+      const pending = slide.querySelector(":scope > .fam-holiday-banner-art.is-entering");
+      if (nextMode !== "off" && pending?.dataset.asset === artwork[nextMode].join("|")) return;
+      pending?.remove();
+      const current = slide.querySelector(":scope > .fam-holiday-banner-art:not(.is-entering):not(.is-leaving)");
+      if (nextMode === "off") {
+        slide.querySelectorAll(":scope > .fam-holiday-banner-art").forEach((accent) => accent.remove());
+        return;
+      }
+      const assets = artwork[nextMode];
+      const asset = assets.join("|");
+      if (current?.dataset.asset === asset) return;
+      const incoming = document.createElement("div");
+      incoming.className = "fam-holiday-banner-art is-entering";
+      incoming.classList.add(`fam-holiday-banner-art--${nextMode}`);
+      incoming.dataset.asset = asset;
+      incoming.setAttribute("aria-hidden", "true");
+      const parts = ["tl", "br"].map((corner) => {
+        const image = document.createElement("img");
+        image.className = `fam-holiday-banner-art-${corner}`;
+        image.alt = "";
+        image.decoding = "async";
+        image.loading = "lazy";
+        return image;
+      });
+      parts.forEach((image) => incoming.append(image));
+      let loaded = 0;
+      const finish = () => {
+        loaded += 1;
+        if (loaded < parts.length) return;
+        requestAnimationFrame(() => {
+          incoming.classList.remove("is-entering");
+          if (current) {
+            current.classList.add("is-leaving");
+            window.setTimeout(() => current.remove(), reduceMotion.matches ? 0 : 600);
+          }
+        });
+      };
+      parts.forEach((image) => {
+        image.addEventListener("load", finish, { once: true });
+        image.addEventListener("error", finish, { once: true });
+      });
+      slide.append(incoming);
+      parts.forEach((image, index) => { image.src = assets[index]; });
+    });
+  }
+
+  function svgIcon(name) {
+    const paths = {
+      star: '<path d="m12 2.8 2.4 6.1 6.6.4-5.1 4.2 1.7 6.4L12 16.4l-5.6 3.5 1.7-6.4L3 9.3l6.6-.4L12 2.8Z"/>',
+      ornament: '<path d="M9 5h6M10 3h4v2h-4zM12 5c-4.1 0-7 3.1-7 7s2.9 7 7 7 7-3 7-7-2.9-7-7-7Z"/><path d="M8 12h8M12 8v8"/>',
+      crystal: '<path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8M12 2.5l-2 2m2-2 2 2m-2 17 2-2m-2 2-2-2"/>'
+    };
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
+  }
+
+  function ensureUI() {
+    const hero = document.querySelector("#boardSection .hero-wrap");
+    if (!hero) return;
+    if (!atmosphere) {
+      atmosphere = document.createElement("div");
+      atmosphere.className = "fam-holiday-atmosphere";
+      atmosphere.setAttribute("aria-hidden", "true");
+      document.body.prepend(atmosphere);
+    }
+    if (!daytimeResizeAttached) {
+      window.addEventListener("resize", () => {
+        const source = daytimeArtworkSource(mode);
+        const image = atmosphere?.querySelector(".fam-holiday-day-art");
+        if (image && source !== image.dataset.requested && ["morning", "day", "evening"].includes(atmosphere.dataset.time)) syncDaytimeArtwork();
+      }, { passive: true });
+      daytimeResizeAttached = true;
+    }
+    if (!atmosphere.querySelector(".fam-holiday-time-layers")) {
+      const dayArt = document.createElement("img");
+      dayArt.className = "fam-holiday-day-art";
+      dayArt.alt = "";
+      dayArt.decoding = "async";
+      dayArt.setAttribute("aria-hidden", "true");
+      atmosphere.append(dayArt);
+      const timeLayers = document.createElement("div");
+      timeLayers.className = "fam-holiday-time-layers";
+      timeLayers.setAttribute("aria-hidden", "true");
+      dayParts.forEach((part) => {
+        const layer = document.createElement("span");
+        layer.className = `fam-holiday-time-layer fam-holiday-time--${part}`;
+        timeLayers.append(layer);
+      });
+      atmosphere.append(timeLayers);
+    }
+    if (!tools) {
+      tools = document.createElement("section");
+      tools.className = "fam-holiday-tools";
+      tools.hidden = true;
+      tools.setAttribute("aria-label", "Выбор новогоднего оформления");
+      tools.innerHTML = '<span class="fam-holiday-tools-label">Выберите зимнее оформление</span>' +
+        Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-choice" data-fam-holiday-mode="${key}" aria-pressed="false">${item.name}</button>`).join("");
+      tools.addEventListener("click", (event) => {
+        const button = event.target.closest("button");
+        if (!button || button.disabled) return;
+        setMode(button.dataset.famHolidayMode);
+        tools.hidden = true;
+        modeToggle?.setAttribute("aria-expanded", "false");
+      });
+      const actions = document.querySelector(".header-actions");
+      if (actions && !modeToggle) {
+        modeToggle = document.createElement("button");
+        modeToggle.type = "button";
+        modeToggle.className = "fam-holiday-mode-toggle";
+        modeToggle.setAttribute("aria-label", "Выбрать зимний режим");
+        modeToggle.setAttribute("aria-expanded", "false");
+        modeToggle.innerHTML = svgIcon("crystal");
+        modeToggle.hidden = !(designPreview || config.enabled);
+        modeToggle.addEventListener("click", () => {
+          tools.hidden = !tools.hidden;
+          modeToggle.setAttribute("aria-expanded", String(!tools.hidden));
+        });
+        actions.prepend(modeToggle);
+      }
+      if (actions && !ornamentToggle) {
+        ornamentToggle = document.createElement("button");
+        ornamentToggle.type = "button";
+        ornamentToggle.className = "fam-holiday-ornament-toggle";
+        ornamentToggle.setAttribute("aria-label", "Зажечь праздничный огонёк");
+        ornamentToggle.innerHTML = svgIcon("ornament");
+        ornamentToggle.hidden = true;
+        ornamentToggle.addEventListener("click", () => {
+          const eventName = mode === "fairytale" ? "enchanted-glow" : mode === "soviet" ? "vintage-lights" : "window-glow";
+          setWorldEvent(eventName, 8500);
+          burstAt(ornamentToggle, "light", 11);
+          announce(mode === "evening" ? "В окне зажёгся тёплый свет" : "Праздничные огни вспыхнули мягким светом");
+        });
+        actions.append(ornamentToggle);
+      }
+    }
+    if (designPreview) ensureSelectorSlide(hero);
+    ensureCountdown();
+
+    if (!scene) {
+      scene = document.createElement("section");
+      scene.className = "hero-slide fam-holiday-scene";
+      scene.setAttribute("aria-labelledby", "famHolidayTitle");
+      scene.innerHTML = '<img class="fam-holiday-scene-art" alt="" decoding="async" fetchpriority="low">' +
+        '<img class="fam-holiday-garland" src="./holiday-preview/assets/garland.svg" alt="" aria-hidden="true">' +
+        '<div class="fam-holiday-scene-copy"><p class="fam-holiday-kicker">FAM · новогодняя история</p><h2 id="famHolidayTitle"></h2><p class="fam-holiday-description"></p></div>' +
+        '<div class="fam-holiday-ornaments" role="group" aria-label="Интерактивные праздничные украшения">' +
+        `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
+        `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
+        `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
+      if (designPreview || config.enabled) document.body.append(tools);
+      if (designPreview) scene.querySelector(".fam-holiday-kicker").textContent = "ВОЛНА · новогодняя история";
+      scene.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "touch" || reduceMotion.matches) return;
+        const rect = scene.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width - .5;
+        const y = (event.clientY - rect.top) / rect.height - .5;
+        scene.style.setProperty("--depth-x", `${(x * -9).toFixed(1)}px`);
+        scene.style.setProperty("--depth-y", `${(y * -6).toFixed(1)}px`);
+        scene.style.setProperty("--depth-yaw", `${(x * 1.15).toFixed(2)}deg`);
+        scene.style.setProperty("--copy-x", `${(x * 3).toFixed(1)}px`);
+        scene.style.setProperty("--copy-y", `${(y * 2).toFixed(1)}px`);
+      });
+      scene.addEventListener("pointerleave", () => {
+        scene.style.removeProperty("--depth-x"); scene.style.removeProperty("--depth-y");
+        scene.style.removeProperty("--depth-yaw"); scene.style.removeProperty("--copy-x"); scene.style.removeProperty("--copy-y");
+      });
+      scene.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
+        button.addEventListener("click", () => {
+          if (mode === "off") return;
+          const lit = button.getAttribute("aria-pressed") !== "true";
+          const label = button.getAttribute("aria-label").replace(/^(Зажечь|Погасить) /, "");
+          button.setAttribute("aria-pressed", String(lit));
+          button.setAttribute("aria-label", `${lit ? "Погасить" : "Зажечь"} ${label}`);
+          scene.classList.toggle("is-unlit", [...scene.querySelectorAll(".fam-holiday-ornament")].every((item) => item.getAttribute("aria-pressed") === "false"));
+          burstAt(button);
+          announce(lit ? "Украшение зажглось" : "Огонёк погас");
+        });
+      });
+    }
+    if (scene.parentNode !== document.body) document.body.append(scene);
+    ensureBankCanvas();
+    if (!status) {
+      status = document.createElement("div");
+      status.className = "fam-holiday-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.hidden = true;
+      document.body.append(status);
+    }
+    if (demoMode) ensureDemoPanel();
+  }
+
+  function ensureSelectorSlide(hero) {
+    const carousel = hero.querySelector("#bannerCarousel");
+    if (!carousel) return;
+    if (!selectorSlide) {
+      selectorSlide = document.createElement("section");
+      selectorSlide.className = "hero-slide fam-holiday-mode-banner";
+      selectorSlide.setAttribute("aria-label", "Выбор зимнего мира");
+      const cards = Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-mode-card" data-fam-holiday-mode="${key}" aria-pressed="false"><img src="${item.art}" alt="" decoding="async"><span>${item.name}</span></button>`).join("");
+      selectorSlide.innerHTML = '<div class="fam-holiday-mode-banner-heading"><p>ОДНОШКОЛЬНИКИ · ЗИМА 2026/27</p><h3>Выбери свой зимний мир</h3></div><div class="fam-holiday-mode-cards">' + cards + '</div>';
+      selectorSlide.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-fam-holiday-mode]");
+        if (!button || button.disabled) return;
+        setMode(button.dataset.famHolidayMode);
+      });
+    }
+    if (selectorSlide.parentNode !== carousel) carousel.append(selectorSlide);
+  }
+
+  function ensureDemoPanel() {
+    if (demoPanel) return;
+    demoPanel = document.createElement("details");
+    demoPanel.className = "fam-holiday-demo";
+    demoPanel.innerHTML = '<summary>События зимнего мира</summary>' +
+      '<div class="fam-holiday-demo-body"><p class="fam-holiday-demo-title">Проверка событий · объявления и профиль синтетические</p><div class="fam-holiday-demo-events" aria-live="polite"></div>' +
+      '<fieldset class="fam-holiday-time-picker"><legend>Время зимнего мира</legend><div class="fam-holiday-time-choices">' +
+      '<button type="button" data-fam-holiday-time-choice="auto" aria-pressed="true">Авто</button>' +
+      dayParts.map((part) => `<button type="button" data-fam-holiday-time-choice="${part}" aria-pressed="false">${dayPartLabels[part]}</button>`).join("") +
+      '</div><p class="fam-holiday-time-current" aria-live="polite"></p></fieldset>' +
+      '<label class="fam-holiday-demo-range">Скорость накопления снега <input type="range" min="1" max="5" step="0.5" value="1" aria-label="Скорость накопления снега"><output>×1</output></label>' +
+      '<button type="button" class="fam-holiday-demo-reset">Вернуть естественный ритм</button></div>';
+    demoPanel.addEventListener("click", (event) => {
+      const timeButton = event.target.closest("[data-fam-holiday-time-choice]");
+      if (timeButton) { setTimeOfDay(timeButton.dataset.famHolidayTimeChoice); return; }
+      const eventButton = event.target.closest("[data-demo-event]");
+      if (eventButton) {
+        const eventId = eventButton.dataset.demoEvent;
+        if (eventId === "snow-gust") setWorldEvent("snow-gust", 9000);
+        else if (eventId === "moon-cloud") setWorldEvent("moon-cloud", 9000);
+        else if (eventId === "vintage-lights") setWorldEvent("vintage-lights", 9000);
+        else if (eventId === "window-glow") setWorldEvent("window-glow", 9000);
+        else if (eventId === "shooting-star") setWorldEvent("shooting-star", 7000);
+        else {
+          const play = () => window.FAMAmbientWorld?.play(eventId);
+          if (!play()) window.setTimeout(play, 120);
+        }
+        return;
+      }
+      if (event.target.closest(".fam-holiday-demo-reset")) {
+        bankMultiplier = 1; snowMultiplier = 1; targetWind = 0;
+        const slider = demoPanel.querySelector('input[type="range"]');
+        slider.value = "1"; slider.nextElementSibling.value = "×1";
+        accumulation.fill(2.4); paintBank(); setWorldEvent(null, 0);
+      }
+    });
+    demoPanel.addEventListener("input", (event) => {
+      if (!event.target.matches('input[type="range"]')) return;
+      bankMultiplier = Number(event.target.value);
+      event.target.nextElementSibling.value = `×${bankMultiplier}`;
+      paintBank();
+    });
+    document.body.append(demoPanel);
+    refreshDemoEvents();
+    setTimeOfDay(timeOverride || "auto");
+  }
+
+  function refreshDemoEvents() {
+    if (!demoPanel) return;
+    const container = demoPanel.querySelector(".fam-holiday-demo-events");
+    const labels = {animal:"Зверёк в лесу",santa_sleigh:"Сани в небе",aurora:"Северное сияние",shooting_star:"Падающая звезда",snow_fall:"Сильный снег",tram:"Проезд трамвая",car:"Ретроавтомобиль",shimmer:"Свет витрин",window_lights:"Окна домов",horse_sleigh:"Конные сани",moon_cloud:"Облако на луне",chimney_glow:"Тёплый свет в доме",footprints:"Следы на снегу",flurry:"Снежный вихрь"};
+    const ids = ({fairytale:["animal","santa_sleigh","aurora","shooting_star","snow_fall"],soviet:["tram","car","shimmer","window_lights","snow_fall"],evening:["horse_sleigh","moon_cloud","chimney_glow","footprints","flurry"]})[mode] || [];
+    container.replaceChildren(...ids.map((id) => {
+      const button = document.createElement("button"); button.type = "button"; button.dataset.demoEvent = id; button.textContent = labels[id]; return button;
+    }), ...(["snow-gust","shooting-star","vintage-lights","window-glow","moon-cloud"].filter((id) => (mode === "fairytale" && ["snow-gust","shooting-star"].includes(id)) || (mode === "soviet" && ["snow-gust","vintage-lights"].includes(id)) || (mode === "evening" && ["snow-gust","window-glow","moon-cloud"].includes(id))).map((id) => {
+      const button = document.createElement("button"); button.type = "button"; button.dataset.demoEvent = id; button.textContent = id === "snow-gust" ? "Порыв ветра" : id === "shooting-star" ? "Метеорный след" : id === "vintage-lights" ? "Перелив огней" : id === "moon-cloud" ? "Закрыть луну" : "Зажечь окно"; return button;
+    })));
+  }
+
+  function ensureBankCanvas() {
+    if (!atmosphere) return;
+    bankCanvas = atmosphere.querySelector(".fam-holiday-snowbank");
+    if (!bankCanvas) {
+      bankCanvas = document.createElement("canvas");
+      bankCanvas.className = "fam-holiday-snowbank";
+      bankCanvas.setAttribute("aria-hidden", "true");
+      atmosphere.append(bankCanvas);
+    }
+    bankContext = bankCanvas.getContext("2d", { alpha: true });
+  }
+
+  function sizeCanvas(canvas, context) {
+    if (!canvas || !context) return { width: 0, height: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const lowMemory = Number(navigator.deviceMemory || 8) <= 2;
+    const lowCoreCount = Number(navigator.hardwareConcurrency || 8) <= 4;
+    const ratio = Math.min(lowMemory || lowCoreCount ? 1 : 1.5, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return { width: rect.width, height: rect.height, ratio };
+  }
+
+  function newFlake(fromAbove = false) {
+    const depth = Math.random();
+    return { x: random(0, width), y: fromAbove ? random(-height, -4) : random(-height, height), depth,
+      radius: .45 + depth * 2.45, speed: 14 + depth * 62, sway: random(4, 22), phase: random(0, Math.PI * 2),
+      alpha: .18 + depth * .54, shape: Math.random() < .18 && depth > .57 ? "crystal" : "soft", rotation: random(0, Math.PI), spin: random(-.45, .45) };
+  }
+
+  function paintBank() {
+    if (!bankContext || !atmosphere || mode === "off") return;
+    const rect = atmosphere.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    if (!w || !h) return;
+    bankContext.clearRect(0, 0, w, h);
+    if (!accumulation.length) return;
+    const zones = bankLayouts[mode] || [];
+    const rand = (seed) => { const n = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
+    for (let i = 0; i < zones.length; i++) {
+      const zone = zones[i], level = accumulation[i] || 0;
+      if (level < 1) continue;
+      const cx = w * zone.x, baseY = h * zone.y;
+      const half = w * zone.w / 2, top = Math.min(h * zone.h, level * bankMultiplier);
+      const edgeDepth = Math.max(.4, Math.min(2, top * .15));
+      bankContext.save();
+      bankContext.beginPath();
+      bankContext.moveTo(cx - half, baseY);
+      const segments = 22;
+      for (let part = 0; part <= segments; part++) {
+        const t = part / segments, envelope = Math.pow(Math.sin(Math.PI * t), .72);
+        const ripple = (rand(zone.seed + part) - .5) * .22 * envelope;
+        const y = baseY - top * Math.max(0, envelope + ripple);
+        bankContext.lineTo(cx - half + t * half * 2, y);
+      }
+      bankContext.lineTo(cx + half, baseY + edgeDepth); bankContext.lineTo(cx - half, baseY + edgeDepth); bankContext.closePath();
+      bankContext.shadowColor = "rgba(7,20,39,.32)"; bankContext.shadowBlur = Math.min(15, 5 + top * .22); bankContext.shadowOffsetY = 4;
+      const snow = bankContext.createLinearGradient(0, baseY - top, 0, baseY + edgeDepth);
+      snow.addColorStop(0, "rgba(247,251,255,.84)"); snow.addColorStop(.28, "rgba(221,235,247,.7)"); snow.addColorStop(1, "rgba(123,158,191,.3)");
+      bankContext.fillStyle = snow; bankContext.fill(); bankContext.shadowColor = "transparent"; bankContext.shadowBlur = 0; bankContext.shadowOffsetY = 0;
+      bankContext.save(); bankContext.clip();
+      for (let speck = 0; speck < 34; speck++) {
+        const sx = cx - half + rand(zone.seed * 5 + speck) * half * 2;
+        const sy = baseY - rand(zone.seed * 9 + speck) * Math.max(1, top * .83);
+        bankContext.globalAlpha = .05 + rand(zone.seed * 11 + speck) * .13;
+        bankContext.fillStyle = speck % 3 ? "#f6fbff" : "#8eacc8";
+        bankContext.beginPath(); bankContext.ellipse(sx, sy, .4 + rand(speck + zone.seed) * 1.4, .35 + rand(speck + zone.seed * 3) * .8, 0, 0, Math.PI * 2); bankContext.fill();
+      }
+      bankContext.restore(); bankContext.globalAlpha = 1;
+      bankContext.strokeStyle = "rgba(240,248,255,.48)"; bankContext.lineWidth = Math.max(.6, top * .018);
+      bankContext.beginPath(); bankContext.moveTo(cx - half * .68, baseY - top * .34); bankContext.quadraticCurveTo(cx, baseY - top * 1.1, cx + half * .56, baseY - top * .38); bankContext.stroke();
+      bankContext.restore();
+    }
+  }
+
+  function resize() {
+    if (!snowCanvas || !snowContext || !sparkCanvas || !sparkContext) return;
+    const snowSize = sizeCanvas(snowCanvas, snowContext);
+    width = snowSize.width;
+    height = snowSize.height;
+    pixelRatio = snowSize.ratio;
+    sizeCanvas(sparkCanvas, sparkContext);
+    const bankSize = sizeCanvas(bankCanvas, bankContext);
+    const points = (bankLayouts[mode] || []).length;
+    if (bankMode !== "off" && bankMode !== mode) snowLevels[bankMode] = accumulation;
+    const old = bankMode === mode ? accumulation : (snowLevels[mode] || new Float32Array(0));
+    accumulation = new Float32Array(points);
+    for (let i = 0; i < points; i++) {
+      const visibleBase = Math.min(height * (bankLayouts[mode]?.[i]?.h || .05) * .22, 10);
+      accumulation[i] = Math.max(old[i] || 0, visibleBase);
+    }
+    bankMode = mode;
+    snowLevels[mode] = accumulation;
+    const weakDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 2);
+    flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake());
+    paintBank();
+  }
+
+  function burstAt(element, style = "light", strength = 13) {
+    if (!sparkCanvas || mode === "off" || reduceMotion.matches) return;
+    const rect = element.getBoundingClientRect();
+    for (let i = 0; i < strength; i++) {
+      const angle = Math.PI * 2 * i / strength + random(-.15, .15);
+      sparks.push({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+        vx: Math.cos(angle) * random(18, style === "snow" ? 46 : 68), vy: Math.sin(angle) * random(18, style === "snow" ? 46 : 68),
+        life: random(.35, style === "snow" ? .58 : .72), size: random(1, style === "snow" ? 3.2 : 2.8), style });
+    }
+    startLoop();
+  }
+
+  function watchSuccessfulFeedback() {
+    if (!document.body || typeof MutationObserver !== "function") return;
+    feedbackObserver = new MutationObserver((records) => {
+      if (reduceMotion.matches || mode === "off") return;
+      for (const record of records) {
+        const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        const liveRegion = node?.closest?.('[role="status"], [role="alert"], [aria-live="polite"]');
+        if (!liveRegion || liveRegion === status) continue;
+        const message = (liveRegion.textContent || "").trim();
+        if (!/(успеш|готово|сохранён|сохранен|отправлен|добавлен|удалён|удален|опубликован|принят|создан)/i.test(message)) continue;
+        if (liveRegion._famHolidayFeedbackTimer) window.clearTimeout(liveRegion._famHolidayFeedbackTimer);
+        liveRegion.classList.remove("fam-holiday-success");
+        void liveRegion.offsetWidth;
+        liveRegion.classList.add("fam-holiday-success");
+        burstAt(liveRegion, "light", 7);
+        liveRegion._famHolidayFeedbackTimer = window.setTimeout(() => {
+          liveRegion.classList.remove("fam-holiday-success");
+          delete liveRegion._famHolidayFeedbackTimer;
+        }, 680);
+        break;
+      }
+    });
+    feedbackObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+  }
+
+  function drawFrame(timestamp) {
+    rafId = 0;
+    if (mode === "off" || document.hidden) return;
+    if (previousFrame && timestamp - previousFrame < 32) {
+      rafId = requestAnimationFrame(drawFrame);
+      return;
+    }
+    const delta = Math.min(.04, Math.max(.001, (timestamp - (previousFrame || timestamp)) / 1000));
+    previousFrame = timestamp;
+    if (snowEnabled) {
+      wind += (targetWind - wind) * .025;
+      snowContext.clearRect(0, 0, width, height);
+      const zones = bankLayouts[mode] || [];
+      for (const flake of flakes) {
+        flake.phase += delta * (.5 + flake.depth);
+        flake.rotation += flake.spin * delta;
+        const gust = Math.min(1.7, Math.abs(wind) / 52);
+        flake.y += flake.speed * (1 + gust * .15) * delta;
+        flake.x += (wind * (.2 + flake.depth * .55) + Math.sin(flake.phase) * flake.sway * .18) * delta;
+        let landed = false;
+        for (let index = 0; index < zones.length; index++) {
+          const zone = zones[index], center = width * zone.x, half = width * zone.w / 2;
+          const baseY = height * zone.y, level = accumulation[index] || 0;
+          const surfaceY = baseY - Math.min(height * zone.h, level * bankMultiplier);
+          if (Math.abs(flake.x - center) <= half && flake.y >= surfaceY - 1 && flake.y <= baseY + 2) {
+            const deposit = (.2 + flake.depth * .34) * snowMultiplier * bankMultiplier;
+            accumulation[index] = Math.min(height * zone.h, level + deposit);
+            flake.y = random(-height * .18, -8); flake.x = random(0, width); landed = true; break;
+          }
+        }
+        if (!landed && (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24)) {
+          flake.y = random(-height * .2, -8);
+          flake.x = random(0, width);
+        }
+        snowContext.globalAlpha = flake.alpha;
+        if (flake.shape === "crystal") {
+          snowContext.strokeStyle = "#f5fbff";
+          snowContext.lineWidth = .65;
+          snowContext.lineCap = "round";
+          snowContext.beginPath();
+          for (let arm = 0; arm < 3; arm++) {
+            const angle = flake.rotation + arm * Math.PI / 3;
+            const dx = Math.cos(angle) * flake.radius;
+            const dy = Math.sin(angle) * flake.radius;
+            snowContext.moveTo(flake.x - dx, flake.y - dy);
+            snowContext.lineTo(flake.x + dx, flake.y + dy);
+          }
+          snowContext.stroke();
+        } else {
+          snowContext.fillStyle = flake.depth > .7 ? "#f4faff" : "#ffffff";
+          snowContext.beginPath();
+          snowContext.ellipse(flake.x, flake.y, flake.radius, flake.radius * (.72 + flake.depth * .28), flake.rotation, 0, Math.PI * 2);
+          snowContext.fill();
+        }
+      }
+      snowContext.globalAlpha = 1;
+      if (timestamp - lastBankPaint > 220) { paintBank(); lastBankPaint = timestamp; }
+    } else {
+      snowContext.clearRect(0, 0, width, height);
+    }
+    sparkContext.clearRect(0, 0, sparkCanvas.width / pixelRatio, sparkCanvas.height / pixelRatio);
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const spark = sparks[i];
+      spark.life -= delta;
+      spark.x += spark.vx * delta;
+      spark.y += spark.vy * delta;
+      spark.vy += 36 * delta;
+      if (spark.life <= 0) { sparks.splice(i, 1); continue; }
+      sparkContext.globalAlpha = Math.min(1, spark.life / .72);
+      if (spark.style === "snow") {
+        sparkContext.strokeStyle = "#e8f7ff";
+        sparkContext.lineWidth = Math.max(.7, spark.size * .42);
+        sparkContext.lineCap = "round";
+        for (let arm = 0; arm < 3; arm++) {
+          const angle = arm * Math.PI / 3;
+          const dx = Math.cos(angle) * spark.size;
+          const dy = Math.sin(angle) * spark.size;
+          sparkContext.beginPath();
+          sparkContext.moveTo(spark.x - dx, spark.y - dy);
+          sparkContext.lineTo(spark.x + dx, spark.y + dy);
+          sparkContext.stroke();
+        }
+      } else {
+        sparkContext.fillStyle = "#ffe7a4";
+        sparkContext.beginPath();
+        sparkContext.arc(spark.x, spark.y, spark.size, 0, Math.PI * 2);
+        sparkContext.fill();
+      }
+    }
+    sparkContext.globalAlpha = 1;
+    if (snowEnabled || sparks.length) rafId = requestAnimationFrame(drawFrame);
+  }
+
+  function startLoop() {
+    if (!rafId && mode !== "off" && !document.hidden && !reduceMotion.matches && (snowEnabled || sparks.length)) {
+      previousFrame = 0;
+      rafId = requestAnimationFrame(drawFrame);
+    }
+  }
+
+  function clearSnow() {
+    if (snowContext) snowContext.clearRect(0, 0, width, height);
+    if (rafId && !sparks.length) { cancelAnimationFrame(rafId); rafId = 0; }
+  }
+
+  function mountEffects() {
+    ensureBankCanvas();
+    snowCanvas = document.createElement("canvas");
+    snowCanvas.className = "fam-holiday-overlay";
+    snowCanvas.setAttribute("aria-hidden", "true");
+    sparkCanvas = document.createElement("canvas");
+    sparkCanvas.className = "fam-holiday-overlay fam-holiday-sparks";
+    sparkCanvas.setAttribute("aria-hidden", "true");
+    document.body.append(snowCanvas, sparkCanvas);
+    snowContext = snowCanvas.getContext("2d", { alpha: true });
+    sparkContext = sparkCanvas.getContext("2d", { alpha: true });
+    snowEnabled = !reduceMotion.matches;
+    activeController = new AbortController();
+    window.addEventListener("resize", () => {
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
+    }, { passive: true, signal: activeController.signal });
+    document.addEventListener("click", (event) => {
+      const control = event.target?.closest?.(".cat-tile, .tab-btn, .tab-plus, .hero-carousel-controls button");
+      if (!control || control.disabled) return;
+      if (control.matches(".cat-tile")) burstAt(control, "snow", 8);
+      else if (control.matches(".tab-btn")) burstAt(control, "snow", 6);
+      else burstAt(control, "light", 7);
+    }, { passive: true, signal: activeController.signal });
+    document.addEventListener("visibilitychange", () => {
+      document.body.classList.toggle("fam-holiday-hidden", document.hidden);
+      if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      else if (!document.hidden) { startLoop(); updateCountdown(); }
+      if (document.hidden) { stopAmbient(); window.clearTimeout(countdownTimer); }
+    }, { signal: activeController.signal });
+    resize();
+    watchSuccessfulFeedback();
+    startLoop();
+  }
+
+  function removeEffects() {
+    stopAmbient();
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    window.clearTimeout(expiryId);
+    expiryId = 0;
+    activeController?.abort();
+    activeController = null;
+    feedbackObserver?.disconnect();
+    feedbackObserver = null;
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    resizeFrame = 0;
+    if (snowCanvas) { snowCanvas.width = 1; snowCanvas.height = 1; }
+    if (sparkCanvas) { sparkCanvas.width = 1; sparkCanvas.height = 1; }
+    snowCanvas?.remove();
+    sparkCanvas?.remove();
+    snowCanvas = snowContext = sparkCanvas = sparkContext = null;
+    flakes = [];
+    sparks = [];
+    accumulation = new Float32Array(0);
+    width = height = 0;
+    if (bankContext && bankCanvas) bankContext.clearRect(0, 0, bankCanvas.width, bankCanvas.height);
+    if (bankCanvas) { bankCanvas.width = 1; bankCanvas.height = 1; bankCanvas.remove(); }
+    bankCanvas = bankContext = null;
+  }
+
+  function applyMode(nextMode, updateUrl = false) {
+    if (config.emergencyOff || !seasonActive() || !Object.hasOwn(concepts, nextMode)) nextMode = "off";
+    const wasActive = mode !== "off";
+    mode = nextMode;
+    if (designPreview) {
+      const mark = document.querySelector(".logo-mark");
+      const title = document.querySelector(".logo-title");
+      const logo = document.querySelector(".logo");
+      const eyebrow = document.querySelector(".pulse-eyebrow");
+      if (mark) mark.textContent = "В.";
+      if (title) title.textContent = "Волна";
+      logo?.setAttribute("aria-label", "Волна — Свои рядом");
+      if (eyebrow) eyebrow.textContent = "ВОЛНА / СЕГОДНЯ";
+      document.title = `Волна — ${concepts[mode]?.name || "зимний предпросмотр"}`;
+    }
+    updateBannerTheme(mode);
+    if (mode !== "off") targetWind = random(-16, 16);
+    document.body.classList.remove("fam-holiday-enabled", "fam-holiday--fairytale", "fam-holiday--soviet", "fam-holiday--cinematic", "fam-holiday--youth", "fam-holiday--evening", "fam-holiday-season-off");
+    document.body.classList.toggle("fam-holiday-preview-ui", designPreview);
+    document.body.classList.toggle("fam-holiday-motion-off", reduceMotion.matches);
+    if (ornamentToggle) ornamentToggle.hidden = mode === "off";
+    if (mode !== "off") {
+      document.body.classList.add("fam-holiday-enabled", `fam-holiday--${mode}`);
+      ensureUI();
+      updateCountdown();
+      setTimeOfDay(timeOverride || "auto");
+      if (!wasActive) {
+        ensureBankCanvas();
+        mountEffects();
+      }
+      const item = concepts[mode];
+      const image = scene.querySelector(".fam-holiday-scene-art");
+      image.src = item.art;
+      scene.querySelector(".fam-holiday-garland").src = item.garland;
+      scene.className = `hero-slide fam-holiday-scene fam-holiday-scene--${mode}`;
+      scene.querySelector("h2").textContent = item.title;
+      scene.querySelector(".fam-holiday-description").textContent = item.description;
+      tools.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode));
+        button.disabled = config.emergencyOff || !seasonActive();
+      });
+      selectorSlide?.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode)));
+      if (bankCanvas && bankContext) {
+        if (bankMode !== mode) resize();
+        else { sizeCanvas(bankCanvas, bankContext); paintBank(); }
+      }
+      syncSeasonalDots();
+      window.setTimeout(refreshDemoEvents, 90);
+      if (snowEnabled) startLoop();
+    } else {
+      window.clearTimeout(timeUpdateTimer);
+      window.clearTimeout(countdownTimer);
+      timeUpdateTimer = 0;
+      countdownTimer = 0;
+      removeEffects();
+      atmosphere?.remove(); atmosphere = null;
+      scene?.remove();
+      countdownEl?.remove();
+      syncSeasonalDots();
+      scene?.classList.remove("is-unlit");
+      scene?.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
+        button.setAttribute("aria-pressed", "false");
+        button.setAttribute("aria-label", button.getAttribute("aria-label").replace(/^Погасить /, "Зажечь "));
+      });
+      tools?.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => {
+        button.setAttribute("aria-pressed", "false");
+        button.disabled = config.emergencyOff || !seasonActive();
+      });
+      document.body.classList.add("fam-holiday-season-off");
+      window.clearTimeout(statusTimer);
+      if (!previewSession) {
+        scene?.remove(); scene = null;
+        tools?.remove(); tools = null;
+        status?.remove(); status = null;
+      }
+    }
+    if (updateUrl) {
+      const next = new URL(window.location.href);
+      next.searchParams.set("fam-holiday", mode);
+      history.replaceState(history.state, "", next);
+    }
+    document.dispatchEvent(new CustomEvent("fam-holiday-mode-change", { detail: { mode } }));
+  }
+
+  function setMode(nextMode) {
+    if (nextMode !== "off" && !Object.hasOwn(concepts, nextMode)) return;
+    if (config.emergencyOff || !seasonActive()) {
+      announce(config.emergencyOff ? "Сезонное оформление аварийно отключено" : "Сезонный режим завершён");
+      applyMode("off", true);
+      return;
+    }
+    applyMode(nextMode, true);
+    if (mode !== "off") scheduleExpiryCheck();
+    if (nextMode !== "off") announce(`Включена концепция «${concepts[nextMode].name}»`);
+  }
+
+  function scheduleExpiryCheck() {
+    window.clearTimeout(expiryId);
+    const remaining = Date.parse("2027-01-31T21:00:00.000Z") - Date.now();
+    if (mode === "off") return;
+    if (remaining <= 0) { applyMode("off", true); return; }
+    expiryId = window.setTimeout(scheduleExpiryCheck, Math.min(remaining, 2_147_000_000));
+  }
+
+  window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode, getTime: () => document.body.dataset.famHolidayTime || localDayPart(), setWorldEvent });
+  if (demoMode) window.FAMHolidayDebug = Object.freeze({
+    setSnowRate: (value) => { bankMultiplier = Math.max(1, Math.min(5, Number(value) || 1)); paintBank(); },
+    getSnowLevels: () => Array.from(accumulation),
+    getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, bankMode, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})), levels: Array.from(accumulation) }),
+    trigger: (name) => setWorldEvent(name, 0),
+    setTime: (value) => setTimeOfDay(value),
+    reset: () => { accumulation.fill(2.4); bankMultiplier = 1; snowMultiplier = 1; targetWind = 0; paintBank(); setWorldEvent(null, 0); },
+    getCountdown
+  });
+  function syncSeasonalDots() {
+    const carousel = document.getElementById("bannerCarousel");
+    const dots = document.getElementById("heroDots");
+    if (designPreview) {
+      const hero = document.querySelector("#boardSection .hero-wrap");
+      if (hero) ensureSelectorSlide(hero);
+    }
+    if (!carousel || !dots || dots.children.length === carousel.children.length) return;
+    const cardWidth = (carousel.firstElementChild?.offsetWidth || 1) + 14;
+    const active = Math.round(carousel.scrollLeft / cardWidth);
+    dots.replaceChildren(...Array.from(carousel.children, (_, i) => {
+      const dot = document.createElement("button");
+      dot.className = `hero-dot${i === active ? " active" : ""}`;
+      dot.dataset.action = "scroll-to-slide"; dot.dataset.idx = String(i);
+      dot.setAttribute("aria-label", `Слайд ${i + 1}`);
+      return dot;
+    }));
+  }
+  const carousel = document.getElementById("bannerCarousel");
+  if (carousel) {
+    carousel.addEventListener("scroll", () => {
+      if (mode === "off" || bannerThemeFrame) return;
+      bannerThemeFrame = requestAnimationFrame(() => { bannerThemeFrame = 0; updateBannerTheme(mode); });
+    }, { passive: true });
+    carouselObserver = new MutationObserver((records) => {
+      syncSeasonalDots();
+      if (mode !== "off" && records.some(record => [...record.addedNodes].some(node => node.nodeType === 1 && node.matches('.hero-slide.hero-img')))) updateBannerTheme(mode);
+    });
+    carouselObserver.observe(carousel, { childList: true });
+  }
+  if (queryPreview || initialMode !== "off") ensureUI();
+  applyMode(initialMode, false);
+  if (mode !== "off") expiryId = window.setTimeout(scheduleExpiryCheck, 60_000);
+  reduceMotion.addEventListener?.("change", (event) => {
+    document.body.classList.toggle("fam-holiday-motion-off", event.matches);
+    if (event.matches && mode !== "off") {
+      stopAmbient();
+      snowEnabled = false;
+      sparks = [];
+      clearSnow();
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (sparkContext && sparkCanvas) sparkContext.clearRect(0, 0, sparkCanvas.width / pixelRatio, sparkCanvas.height / pixelRatio);
+    } else if (mode !== "off") {
+      snowEnabled = true;
+      startLoop();
+    }
+  });
+})();

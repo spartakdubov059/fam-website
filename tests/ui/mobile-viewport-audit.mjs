@@ -251,6 +251,12 @@ try {
   await page.locator('[data-action="close-description-helper"]').click();
   await page.locator('[data-action="close-listing-modal"]').click();
 
+  // Exercise the holiday responsive layout explicitly; this audit covers the seasonal state as well as the shared app.
+  await page.evaluate(() => {
+    document.body.classList.add("fam-holiday-enabled", "fam-holiday--fairytale");
+    document.body.dataset.famHolidayMode = "fairytale";
+  });
+
   // setContent() has no base URL, so relative artwork URLs intentionally fail.
   // Add a valid inline artwork fixture to test the real banner CSS geometry.
   await page.evaluate(() => {
