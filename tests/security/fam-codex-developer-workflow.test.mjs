@@ -52,7 +52,7 @@ test("local FAM coding agent permits the owner and trusted inspector dispatch", 
   assert.ok(workflow.includes("branches: [main]"));
   assert.match(workflow, /github\.event_name == 'push'/);
   assert.match(workflow, /schedule:/);
-  assert.match(workflow, /cron: ["']15 3 \* \* \*["']/);
+  assert.match(workflow, /cron: ["']17 \* \* \* \*["']/);
   assert.match(workflow, /github\.actor == 'spartakdubov059'/);
   assert.match(workflow, /github\.actor == 'github-actions\[bot\]'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
@@ -298,20 +298,45 @@ test("untrusted QA never receives bridge credentials, including after failed che
   assert.match(record, /qa_unavailable/);
   assert.match(pr, /needs\.record_qa\.result == 'success'/);
   assert.match(final, /needs\.record_qa\.result == 'success'/);
+  assert.match(final, /needs\.verify\.result == 'success'/);
+  assert.match(final, /needs\.generate\.outputs\.has_patch == 'true'/);
+  assert.doesNotMatch(final, /needs\.prepare_review\.result == 'success' \|\| needs\.prepare_review\.outputs\.ci_failed/);
+  assert.match(final, /pull-requests: read/);
+  assert.match(final, /gh pr list --repo "\$GITHUB_REPOSITORY" --state all/);
+  assert.match(final, /resolve-fam-agent-pr\.mjs/);
   assert.match(final, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_created/);
   assert.match(final, /export FAM_RESULT_STAGE=pr_ci_failed/);
-  assert.ok(final.includes('[[ "$FAM_PR_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]'));
+  assert.match(final, /FAM_RESULT_STAGE=pr_creation_failed/);
   assert.doesNotMatch(final, /PR_CI_FAILED.*qa_failed/);
   assert.equal((final.match(/export FAM_RESULT_STAGE=pr_created/g) || []).length, 1);
   assert.equal((final.match(/export FAM_RESULT_STAGE=pr_ci_failed/g) || []).length, 1);
-  const successBranch = final.indexOf('if [[ "$PR_RESULT" == "success" ]]');
-  const ciFailureBranch = final.indexOf('elif [[ "$PR_CI_FAILED" == "true" ]]', successBranch);
-  assert.ok(successBranch >= 0 && ciFailureBranch > successBranch);
-  assert.ok(final.slice(successBranch, ciFailureBranch).includes('export FAM_RESULT_STAGE=pr_created'));
+  assert.equal((final.match(/FAM_RESULT_STAGE=pr_creation_failed/g) || []).length, 1);
+  const ciFailureBranch = final.indexOf('if [[ "$PR_CI_FAILED" == "true" ]]');
+  assert.ok(ciFailureBranch >= 0);
+  const ciUnknownBranch = final.indexOf("else", ciFailureBranch);
+  assert.ok(ciUnknownBranch > ciFailureBranch);
+  assert.ok(final.slice(ciUnknownBranch).includes('export FAM_RESULT_STAGE=pr_created'));
   assert.ok(final.slice(ciFailureBranch).includes('export FAM_RESULT_STAGE=pr_ci_failed'));
+  assert.match(final, /timeout, cancellation, or missing run records pr_created/);
   assert.doesNotMatch(record + final, /download-artifact|git apply|node --test/);
   assert.equal((workflow.match(/export FAM_RESULT_STAGE=qa_passed/g) || []).length, 1);
+});
+
+test("PR receipt resolver finds one exact task-run PR after a failed or cancelled prepare job", () => {
+  const script = new URL("../../scripts/resolve-fam-agent-pr.mjs", import.meta.url);
+  const run = (branch, json) => spawnSync(process.execPath, [script.pathname, branch], {
+    input: JSON.stringify(json), encoding: "utf8",
+  });
+  const branch = "codex/fam-run-45186664053";
+  assert.equal(run(branch, []).status, 0);
+  assert.equal(run(branch, []).stdout, "");
+  const pr = [{ number: 149, headRefName: branch, baseRefName: "main" }];
+  assert.equal(run(branch, pr).stdout, "149");
+  assert.notEqual(run("codex/fam-run-invalid", pr).status, 0);
+  assert.notEqual(run(branch, [{ ...pr[0], baseRefName: "production" }]).status, 0);
+  assert.notEqual(run(branch, [{ ...pr[0], number: 0 }]).status, 0);
+  assert.notEqual(run(branch, [...pr, ...pr]).status, 0);
 });
 test("PR creation validates staged changes independently, including new files", () => {
   const qa = workflow.split("  verify:\n")[1].split("  record_qa:\n")[0];
