@@ -24,6 +24,7 @@ test("metrics endpoint accepts only fixed aggregate agent and task states", () =
   ]) assert.throws(() => validateAgentMetricsResponse({ ok: true, metrics }));
   assert.match(bridge, /body\.action === "metrics" && Object\.keys\(body\)\.length === 1/);
   assert.match(bridge, /rpc\("get_fam_agent_task_metrics", \{\}\)/);
+  assert.match(bridge, /allowedStatuses\s*=\s*new Set\(\[[^\]]*"awaiting_approval"/);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /set search_path = ''/i);
   assert.match(migration, /revoke all on function public\.get_fam_agent_task_metrics[^;]+from public,anon,authenticated/i);
