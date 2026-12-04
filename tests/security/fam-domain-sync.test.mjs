@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,6 +13,12 @@ import {
   verifyProductionDomains,
   verifyDomains,
 } from "../../scripts/check-fam-domain-sync.mjs";
+
+const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+
+test("an explicit GitHub Pages link stays on Pages instead of redirecting to Netlify", () => {
+  assert.match(html, /new URLSearchParams\(window\.location\.search\)\.get\("fam-host"\) === "pages"\) return;/);
+});
 
 test("maps the same repository asset to each live domain", () => {
   assert.equal(

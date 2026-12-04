@@ -15,6 +15,7 @@ function simulate({ session = null, search = "", hash = "", deferHealth = false,
   let resolveHealth;
   const response = { ok: healthOk, json: async () => ({ site: "famru", ok: markerReady }) };
   const context = {
+    URLSearchParams,
     window: {
       location: {
         hostname: "spartakdubov059.github.io", pathname: "/fam-website/",
@@ -53,6 +54,13 @@ function simulate({ session = null, search = "", hash = "", deferHealth = false,
 }
 
 const signedIn = JSON.stringify({ access_token: "local-access-token", refresh_token: "local-refresh-token" });
+
+test("an explicit GitHub Pages link stays on Pages without probing Netlify", async () => {
+  const page = simulate({ search: "?fam-host=pages" });
+  await page.settle();
+  assert.equal(page.fetchCount, 0);
+  assert.deepEqual(page.navigations, []);
+});
 
 test("an existing GitHub Pages login uses the canonical host when it is healthy", async () => {
   const page = simulate({ session: signedIn });
