@@ -821,7 +821,7 @@
       resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
     }, { passive: true, signal: activeController.signal });
     document.addEventListener("click", (event) => {
-      const control = event.target?.closest?.(".cat-tile, .tab-btn, .tab-plus, .hero-carousel-controls button");
+      const control = event.target?.closest?.(".cat-tile, .tab-btn, .tab-plus");
       if (!control || control.disabled) return;
       if (control.matches(".cat-tile")) burstAt(control, "snow", 8);
       else if (control.matches(".tab-btn")) burstAt(control, "snow", 6);

@@ -23,6 +23,8 @@ test('mobile decorative canvas is capped at 24 fps and animations stop in hidden
 
 test('carousel pause is a persistent settings option, not a banner control', () => {
   assert.doesNotMatch(html, /data-carousel-toggle/);
+  assert.doesNotMatch(html, /hero-carousel-controls|data-pulse-scroll/);
+  assert.match(html, /function startHeroTimer/);
   assert.match(html, /heroAutoplayPauseSetting/);
   assert.match(html, /fam\.hero\.autoplay\.paused/);
   assert.match(html, /heroAutoplayPaused = heroUserPaused \|\| reducedMotionQuery\.matches/);
