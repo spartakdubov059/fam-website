@@ -25,7 +25,7 @@ where request_id='aaaaaaaa-0000-4000-8000-000000000005';
 insert into private.fam_agent_tasks(
   id,agent_key,task_type,title,description,priority,status,source,approval_required,payload,max_attempts
 ) values
-  ('bbbbbbbb-0000-4000-8000-000000000001','technical','coder_patch_request','Synthetic legacy audit','Synthetic audit used to verify source retention migration.','normal','queued','owner_request',false,
+  ('bbbbbbbb-0000-4000-8000-000000000001','technical','coder_patch_request','Synthetic legacy audit','Synthetic audit used to verify source retention migration.','normal','completed','owner_request',false,
    '{"task_key":"audit_accessibility","event_code":"owner_request","page_area":"other","occurrences":0}'::jsonb,2),
   ('bbbbbbbb-0000-4000-8000-000000000002','technical','coder_patch_request','Synthetic active owner task','Добавь кнопку обратной связи на страницу проекта','normal','in_progress','owner_request',false,
    '{"task_key":"owner_code_request","event_code":"owner_request","page_area":"other","occurrences":0}'::jsonb,2)
