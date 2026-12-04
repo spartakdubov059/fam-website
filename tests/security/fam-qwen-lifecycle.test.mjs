@@ -10,6 +10,10 @@ const qaFailureMigration = readFileSync(new URL(
   "../../supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql",
   import.meta.url,
 ), "utf8");
+const finishResultAuditMigration = readFileSync(new URL(
+  "../../supabase/migrations/20261204133000_fam_qwen_finish_result_code_audit.sql",
+  import.meta.url,
+), "utf8");
 const runFenceMigration = readFileSync(new URL(
   "../../supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql",
   import.meta.url,
@@ -29,6 +33,14 @@ test("Supabase opaque secret keys use apikey and only legacy JWT keys use Author
   assert.match(headers, /apikey:\s*SUPABASE_SECRET_KEY/);
   assert.match(headers, /if \(LEGACY_SECRET_IS_JWT\) headers\.Authorization = "Bearer " \+ SUPABASE_SECRET_KEY/);
   assert.equal((headers.match(/headers\.Authorization/g) ?? []).length, 1);
+});
+
+test("finish audit stores only the fixed result code, never task or model text", () => {
+  const eventInsert = finishResultAuditMigration.match(/v_new text := \$new\$([\s\S]*?)\$new\$/)?.[1] ?? "";
+  assert.ok(eventInsert);
+  assert.match(eventInsert, /jsonb_build_object\('result_code',p_result_code\)/);
+  assert.match(finishResultAuditMigration, /manual review required/);
+  assert.doesNotMatch(eventInsert, /task_instruction|task_description|prompt|model_output/i);
 });
 
 test("lease heartbeat is short, owner-bound, and cannot revive expired leases", () => {

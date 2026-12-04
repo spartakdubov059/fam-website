@@ -8,6 +8,7 @@ on:
       - 'supabase/migrations/*fam_qwen_lease_and_lifecycle.sql'
       - 'supabase/migrations/*fam_qwen_qa_failure_stage.sql'
       - 'supabase/migrations/*fam_qwen_run_scoped_worker_fence.sql'
+      - 'supabase/migrations/*fam_qwen_finish_result_code_audit.sql'
       - 'supabase/functions/fam-agent-coder-bridge/index.ts'
       - 'scripts/fam-agent-bridge.mjs'
       - '.github/workflows/fam-codex-developer.yml'
@@ -53,5 +54,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204133000_fam_qwen_finish_result_code_audit.sql
       - name: Verify failed QA is recorded before or after qa_passed
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/qwen-lifecycle-qa-failure-assert.sql

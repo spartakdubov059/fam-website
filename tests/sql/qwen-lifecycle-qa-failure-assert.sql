@@ -8,7 +8,9 @@ insert into private.fam_agent_tasks (
   ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
   ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
   ('99999999-9999-4999-8999-999999999999', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
-  ('88888888-8888-4888-8888-888888888888', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
+  ('88888888-8888-4888-8888-888888888888', 'technical', 'coder_patch_request', 'Synthetic lifecycle task', 'Disposable Qwen lifecycle regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('77777777-7777-4777-8777-777777777777', 'technical', 'coder_patch_request', 'Synthetic no-patch audit', 'Disposable result-code regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour'),
+  ('66666666-6666-4666-8666-666666666666', 'technical', 'coder_patch_request', 'Synthetic failure audit', 'Disposable result-code regression fixture.', false, 'system', 'claimed', 'fam-agent-qwen-coder-v1-1001-1', now() + interval '1 hour');
 
 do $permissions$
 begin
@@ -54,6 +56,34 @@ begin
      or has_function_privilege('authenticated', 'public.finish_fam_agent_coder_task(uuid,text,text)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.finish_fam_agent_coder_task(uuid,text,text)', 'EXECUTE') then
     raise exception 'Lifecycle RPC grants do not match the service_role-only contract';
+  end if;
+
+  if not public.finish_fam_agent_coder_task(
+    '77777777-7777-4777-8777-777777777777',
+    'fam-agent-qwen-coder-v1-1001-1', 'model_no_patch'
+  ) or not exists (
+    select 1 from private.fam_agent_tasks
+    where id = '77777777-7777-4777-8777-777777777777' and status = 'completed'
+  ) or not exists (
+    select 1 from private.fam_agent_task_events
+    where task_id = '77777777-7777-4777-8777-777777777777'
+      and event_type = 'completed' and metadata->>'result_code' = 'model_no_patch'
+  ) then
+    raise exception 'No-patch completion did not record its fixed result code';
+  end if;
+
+  if not public.finish_fam_agent_coder_task(
+    '66666666-6666-4666-8666-666666666666',
+    'fam-agent-qwen-coder-v1-1001-1', 'model_failed'
+  ) or not exists (
+    select 1 from private.fam_agent_tasks
+    where id = '66666666-6666-4666-8666-666666666666' and status = 'failed'
+  ) or not exists (
+    select 1 from private.fam_agent_task_events
+    where task_id = '66666666-6666-4666-8666-666666666666'
+      and event_type = 'failed' and metadata->>'result_code' = 'model_failed'
+  ) then
+    raise exception 'Model failure did not record its fixed result code';
   end if;
 
   if not public.start_fam_agent_coder_task(before_qa, 'fam-agent-qwen-coder-v1-1001-1', 1800)
