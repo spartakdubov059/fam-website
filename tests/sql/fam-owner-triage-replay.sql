@@ -726,10 +726,11 @@ insert into auth.users(id) values ('ffffffff-ffff-4fff-8fff-ffffffffffff') on co
 insert into private.fam_owner_authorizations(user_id, enabled)
 values ('ffffffff-ffff-4fff-8fff-ffffffffffff', true)
 on conflict (user_id) do update set enabled = true;
-insert into private.fam_owner_requests(owner_user_id, idempotency_key, scope, request_text, created_at, updated_at)
+insert into private.fam_owner_requests(owner_user_id, idempotency_key, scope, request_text, request_text_sha256, created_at, updated_at)
 select 'ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid,
        ('f0000000-0000-4000-8000-' || pg_catalog.lpad(g::text, 12, '0'))::uuid,
        'FAM_CURRENT', 'Synthetic pending request ' || g,
+       pg_catalog.sha256(pg_catalog.convert_to('Synthetic pending request ' || g, 'UTF8')),
        pg_catalog.clock_timestamp() - interval '2 hours',
        pg_catalog.clock_timestamp() - interval '2 hours'
 from pg_catalog.generate_series(1, 20) as g;

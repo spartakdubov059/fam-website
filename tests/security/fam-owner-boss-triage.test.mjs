@@ -280,6 +280,7 @@ test("owner inbox text is cleared after terminal triage while idempotency and Qw
   assert.match(replay, /terminal_request_idempotency_preserved/);
   assert.match(replay, /terminal idempotency key accepted different request text/);
   assert.match(replay, /exhausted_triage_source_text_scrubbed/);
+  assert.match(replay, /insert into private\.fam_owner_requests\([\s\S]*?request_text_sha256[\s\S]*?pg_catalog\.sha256\(pg_catalog\.convert_to\('Synthetic pending request '/i);
   assert.match(replay, /owner_ui_instruction_reaches_qwen/);
 });
 
