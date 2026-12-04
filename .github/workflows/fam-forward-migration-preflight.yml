@@ -55,12 +55,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Checkout observed PR base without credentials
+        if: ${{ github.event.pull_request.base.sha != 'c345c161b8d60252895d9bfa0a6d8c8b9189c220' && github.event.pull_request.base.sha != '7e1c049f88cfac99929c9e78e69d99412a10e31d' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .migration-pr-base
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Rehearse exact source inventory and merge tree (no SQL execution)
         env:
           FAM_CANDIDATE_REPOSITORY: ${{ github.workspace }}/.migration-candidate
           FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
           FAM_EXPECTED_LEDGER_HEAD: c345c161b8d60252895d9bfa0a6d8c8b9189c220
           FAM_OBSERVED_PR_BASE_HEAD: ${{ github.event.pull_request.base.sha }}
+          FAM_PULL_REQUEST_BASE_REPOSITORY: ${{ github.workspace }}/.migration-pr-base
         run: node scripts/fam-forward-migration-rehearsal.mjs
 
       - name: Install pinned disposable PostgreSQL WASM test dependency
