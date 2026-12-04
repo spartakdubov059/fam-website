@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateForwardMigrationSources, validatePinnedLedgerHead } from "../../scripts/fam-forward-migration-rehearsal.mjs";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { validateForwardMigrationSources, validatePinnedLedgerHead, validatePinnedPullRequestBase } from "../../scripts/fam-forward-migration-rehearsal.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const plan = {
   kind: "forward-compatibility-preflight-only",
@@ -59,7 +65,45 @@ test("rejects a checkout whose HEAD differs from the pinned candidate", () => {
   assert.throws(() => validateForwardMigrationSources(input({ observedCandidateHead: "9".repeat(40) })), /Candidate HEAD mismatch/);
 });
 
-test("plan cannot silently target a ledger revision different from the PR base", () => {
+test("migration ledger remains pinned independently of a stacked PR base", () => {
   assert.equal(validatePinnedLedgerHead(plan, plan.ledger_head), plan.ledger_head);
   assert.throws(() => validatePinnedLedgerHead(plan, "9".repeat(40)), /PR base revision differs from pinned ledger revision/);
+});
+
+test("accepts exact pins or a base proven to descend from the pinned parent", () => {
+  const parentHead = "c".repeat(40);
+  assert.equal(validatePinnedPullRequestBase(plan, plan.ledger_head), plan.ledger_head);
+  assert.equal(validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, parentHead), parentHead);
+  assert.equal(validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, "d".repeat(40), true), "d".repeat(40));
+  assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, "9".repeat(40)), /outside the pinned migration chain/);
+  assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: "invalid" }, parentHead), /Invalid pinned parent revision/);
+});
+
+test("workflow carries the exact ledger and parent-base pins for this review stack", async () => {
+  const [workflow, rehearsal, migrationPlan] = await Promise.all([
+    readFile(resolve(root, ".github/workflows/fam-forward-migration-preflight.yml"), "utf8"),
+    readFile(resolve(root, "scripts/fam-forward-migration-rehearsal.mjs"), "utf8"),
+    readFile(resolve(root, "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"), "utf8").then(JSON.parse),
+  ]);
+  assert.equal(migrationPlan.ledger_head, "c345c161b8d60252895d9bfa0a6d8c8b9189c220");
+  assert.equal(migrationPlan.stacked_pr_parent_head, "7e1c049f88cfac99929c9e78e69d99412a10e31d");
+  assert.match(workflow, new RegExp(`FAM_EXPECTED_LEDGER_HEAD: ${migrationPlan.ledger_head}`));
+  assert.match(workflow, /FAM_OBSERVED_PR_BASE_HEAD: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.match(workflow, /FAM_PULL_REQUEST_BASE_REPOSITORY: \$\{\{ github\.workspace \}\}\/\.migration-pr-base/);
+  assert.match(rehearsal, /merge-base", "--is-ancestor"/);
+  assert.match(workflow, /Checkout observed PR base without credentials/);
+  assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.ledger_head), migrationPlan.ledger_head);
+  assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_head), migrationPlan.stacked_pr_parent_head);
+});
+
+test("schema inventory points to the tracked current-schema bootstrap and its exact digest", async () => {
+  const fixtureDir = resolve(root, "tests/fixtures/fam-current-schema-replay");
+  const manifest = JSON.parse(await readFile(resolve(fixtureDir, "manifest.json"), "utf8"));
+  assert.equal(manifest.historical_baseline, false);
+  assert.equal(manifest.full_supabase_replica, false);
+  assert.equal(manifest.schema_inventory, "current-schema-bootstrap.sql");
+  const inventory = await readFile(resolve(fixtureDir, manifest.schema_inventory));
+  const digest = createHash("sha256").update(inventory).digest("hex");
+  assert.equal(digest, manifest.schema_inventory_sha256);
+  assert.equal(digest, manifest.bootstrap_sha256);
 });

@@ -1,8 +1,8 @@
 {
   "kind": "isolated-current-schema-forward-replay-fixture",
   "captured_at_utc": "2026-12-01",
-  "schema_inventory": "outputs/fam-current-schema-inventory-2026-12-01.json",
-  "schema_inventory_sha256": "d7aac3a0e4cb59adfd99c82fa8d843ebd2eeb82554b687dd58beddaee1107662",
+  "schema_inventory": "current-schema-bootstrap.sql",
+  "schema_inventory_sha256": "b03657b6adeba425ae25db7a64a128715751d66041b97853bf8effaf77d948b0",
   "source": "read-only catalog metadata from current Supabase project; no table rows were selected",
   "historical_baseline": false,
   "full_supabase_replica": false,

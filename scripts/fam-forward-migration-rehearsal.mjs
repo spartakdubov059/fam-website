@@ -37,6 +37,17 @@ export function validatePinnedLedgerHead(plan, expectedLedgerHead) {
   return expectedLedgerHead;
 }
 
+export function validatePinnedPullRequestBase(plan, observedPullRequestBase, isDescendantOfPinnedParent = false) {
+  const allowedBases = new Set([plan?.ledger_head]);
+  if (plan?.stacked_pr_parent_head !== undefined) {
+    check(/^[a-f0-9]{40}$/.test(plan.stacked_pr_parent_head), "Invalid pinned parent revision");
+    allowedBases.add(plan.stacked_pr_parent_head);
+  }
+  check(allowedBases.has(observedPullRequestBase) || isDescendantOfPinnedParent,
+    "PR base revision is outside the pinned migration chain");
+  return observedPullRequestBase;
+}
+
 export function validateForwardMigrationSources({
   plan,
   ledger,
@@ -98,6 +109,7 @@ export function runForwardMigrationRehearsal({
   preflightRoot = process.cwd(),
   candidateRoot = process.env.FAM_CANDIDATE_REPOSITORY,
   ledgerRoot = process.env.FAM_LEDGER_REPOSITORY,
+  pullRequestBaseRoot = process.env.FAM_PULL_REQUEST_BASE_REPOSITORY,
 } = {}) {
   check(path.isAbsolute(candidateRoot || "") && path.isAbsolute(ledgerRoot || ""), "Migration source checkout paths must be absolute");
   const fixtureRoot = path.join(preflightRoot, "tests", "fixtures");
@@ -107,6 +119,24 @@ export function runForwardMigrationRehearsal({
   const observedLedgerHead = git(ledgerRoot, "rev-parse", "HEAD");
   const expectedLedgerHead = process.env.FAM_EXPECTED_LEDGER_HEAD || plan.ledger_head;
   validatePinnedLedgerHead(plan, expectedLedgerHead);
+  if (process.env.FAM_OBSERVED_PR_BASE_HEAD) {
+    const observedPullRequestBase = process.env.FAM_OBSERVED_PR_BASE_HEAD;
+    const exactPinnedBase = observedPullRequestBase === plan.ledger_head ||
+      observedPullRequestBase === plan.stacked_pr_parent_head;
+    let isDescendantOfPinnedParent = false;
+    if (!exactPinnedBase) {
+      check(path.isAbsolute(pullRequestBaseRoot || ""), "Missing pinned-chain PR base checkout");
+      const checkedOutBase = git(pullRequestBaseRoot, "rev-parse", "HEAD");
+      check(checkedOutBase === observedPullRequestBase, "Checked-out PR base differs from event revision");
+      try {
+        git(pullRequestBaseRoot, "merge-base", "--is-ancestor", plan.stacked_pr_parent_head, checkedOutBase);
+        isDescendantOfPinnedParent = true;
+      } catch {
+        isDescendantOfPinnedParent = false;
+      }
+    }
+    validatePinnedPullRequestBase(plan, observedPullRequestBase, isDescendantOfPinnedParent);
+  }
   check(observedCandidateHead === plan.candidate_head, "Checked-out candidate does not match pinned plan");
   check(observedLedgerHead === plan.ledger_head, "Checked-out ledger base does not match pinned plan");
 

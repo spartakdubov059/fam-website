@@ -15,6 +15,7 @@ const migrations = [
   "20261127120000_fam_qwen_pr_ci_failed_transition.sql",
   "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql",
   "20261128100000_fam_development_advisor_idea_backlog_band.sql",
+  "20261202010000_fam_staff_queue_capacity.sql",
 ];
 
 function splitSql(source) {
