@@ -299,7 +299,7 @@ export function renderBossBrief({ disputes = [], warnings = [], proposals = [], 
       : "метрики не подтверждены") + ".",
     "- LEGAL: " + (legalChangeDetected ? "обнаружено изменение; требуется проверка человека" : legalAvailable ? "техническая сводка доступна; решения остаются на проверке человека" : "данные не подтверждены") +
       "; MODERATOR: " + (moderationSuppressed ? "агрегат подавлен порогом приватности" : moderationAvailable ? "агрегат доступен" : "данные не подтверждены") + ".",
-    "- Предложения к рассмотрению: " + proposals.length + "; автоматически не утверждаются.",
+    "- Предложения к рассмотрению: " + proposals.length + "; требуют одобрения владельца и не применяются автоматически.",
     "- Следующий шаг: " + nextStep,
   ].join("\n");
 }
@@ -380,37 +380,6 @@ export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } =
   return warnings;
 }
 
-export function proposeRecruitment({ disputes = [], warnings = [], activeRoles = [] } = {}) {
-  const proposals = [];
-  if (disputes.length >= 3 && !activeRoles.includes("integration_specialist")) {
-    proposals.push({
-      key: "integration_specialist",
-      role: "Координатор интеграции изменений",
-      reason: "Одновременно обнаружено не менее трёх пересечений файлов между открытыми PR",
-      permissions: "Только чтение diff и предложения порядка объединения; без merge",
-    });
-  }
-  const failed = warnings.find((w) => w.code === "repeated_failures");
-  if (failed) {
-    proposals.push({
-      key: "coder_diagnostician",
-      role: "Диагност локального кодирующего агента",
-      reason: "Повторяются сбои Qwen-кодера; нужна проверка причин по техническим кодам ошибок",
-      permissions: "Анализ статусов CI и предложений исправлений; без доступа к секретам",
-    });
-  }
-  const stale = warnings.find((w) => w.code === "stale_prs");
-  if (stale && stale.count >= 4) {
-    proposals.push({
-      key: "pr_triage",
-      role: "Куратор очереди Pull Request",
-      reason: "Не менее четырёх PR долго ожидают движения",
-      permissions: "Классификация очереди и рекомендации; без закрытия, merge и удаления",
-    });
-  }
-  return proposals;
-}
-
 export function proposeTeamImprovements({
   disputes = [], warnings = [], pullEvidenceComplete = false, coderRunsComplete = false,
 } = {}) {
@@ -456,8 +425,16 @@ export function proposeTeamImprovements({
 }
 
 export function buildRecruiterStaffSignal({ proposals = [], sourcesComplete = false } = {}) {
+  const allowedRoles = new Map([
+    ["arbiter_integrator_conflict_order", "Босс (ARBITER) и Связной (INTEGRATOR)"],
+    ["integrator_stale_pr_follow_up", "Связной (INTEGRATOR)"],
+    ["qwen_qa_failure_review", "Разработчик (Qwen) и Испытатель (QA)"],
+  ]);
   if (!Array.isArray(proposals) || proposals.some((proposal) =>
-    !proposal || typeof proposal.key !== "string" || proposal.key.length < 1 || proposal.key.length > 64)) {
+    !proposal || allowedRoles.get(proposal.key) !== proposal.roles ||
+    proposal.authority_change !== false ||
+    !Number.isSafeInteger(proposal.evidence_count) || proposal.evidence_count < 1 ||
+    typeof proposal.reason !== "string" || typeof proposal.recommendation !== "string")) {
     return Object.freeze({
       state: "no_data",
       evidence_count: 0,
@@ -477,12 +454,12 @@ export function buildRecruiterStaffSignal({ proposals = [], sourcesComplete = fa
     ? {
         state: "checked_no_signal",
         evidence_count: 0,
-        detail: "все источники повторяющихся пробелов проверены; порог для новых ролей не достигнут",
+      detail: "все подключённые источники проверены; порог для рекомендации действующим ролям не достигнут",
       }
     : {
         state: "no_data",
         evidence_count: 0,
-        detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+        detail: "проверка улучшений действующей команды неполная; отсутствие предложений не считается отсутствием сигнала",
       });
 }
 
@@ -623,12 +600,6 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
   } else {
     lines.push("Проверка неполная; оценка потребности в изменении команды не подтверждена.");
   }
-  lines.push("", "## RECRUITER — предложения по найму");
-  if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
-  for (const p of proposals) {
-    lines.push("- **" + clean(p.role) + "**: " + clean(p.reason, 300) +
-      ". Права: " + clean(p.permissions, 250) + ".");
-  }
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
   lines.push("", renderDevelopmentScopeStatus(developmentScopes));
   lines.push("", renderLegalScopeStatus(legalScopes));
@@ -638,7 +609,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], teamI
     "- Сигналы основаны на метаданных GitHub, не на частных сообщениях пользователей.",
     "- Пересечение файлов — возможный конфликт, а не доказательство ошибки разработчика.",
     "- Отсутствие задач или ручное ожидание PR не равно бездействию агента.",
-    "- RECRUITER только рекомендует новый профиль агента: создавать, включать, отключать и оплачивать агентов без одобрения владельца запрещено.",
+    "- RECRUITER рекомендует только проверяемые улучшения внутри девяти утверждённых ролей; расширение состава, полномочий, merge и публикация автоматически не выполняются.",
     "- Этот процесс не имеет прав менять код, закрывать PR, выполнять merge или публиковать сайт.",
     "");
   return lines.join("\n");
@@ -1032,10 +1003,10 @@ export async function main() {
     detailedRuns: runDetails,
     pagesComplete: workflows.pages_complete,
   });
-  const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const teamImprovementReview = proposeTeamImprovements({
     disputes, warnings, pullEvidenceComplete, coderRunsComplete,
   });
+  const proposals = teamImprovementReview.proposals;
   const inspectorSourcesComplete = areInspectorSourcesComplete({
     pullEvidenceComplete,
     deploymentAuditAvailable,

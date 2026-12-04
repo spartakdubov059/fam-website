@@ -8,7 +8,6 @@ import {
   buildCoderRunsPath,
   findDisputes,
   inspectAgents,
-  proposeRecruitment,
   proposeTeamImprovements,
   makeReport,
   summarizeQwenRuns,
@@ -402,34 +401,39 @@ test("INSPECTOR detects stuck runs and a missing schedule separately", () => {
   assert.ok(found.some((w) => w.code === "no_recent_run"));
 });
 
-test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
-  assert.deepEqual(proposeRecruitment(), []);
-  assert.deepEqual(proposeRecruitment({ disputes: [{}, {}], warnings: [] }), []);
-  const proposed = proposeRecruitment({
-    disputes: [{}, {}, {}],
-    warnings: [
-      { code: "repeated_failures", count: 3 },
-      { code: "stale_prs", count: 4 },
-    ],
-  });
-  assert.deepEqual(proposed.map((p) => p.key),
-    ["integration_specialist", "coder_diagnostician", "pr_triage"]);
-  assert.ok(proposed.every((p) => /без /.test(p.permissions)));
-});
-
-test("RECRUITER reports no signal only after complete source checks", () => {
+test("RECRUITER reports only evidence-bound improvements for the approved roles", () => {
   assert.deepEqual(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: false }), {
     state: "no_data",
     evidence_count: 0,
-    detail: "проверка потребности в новых ролях неполная; отсутствие предложений не считается отсутствием сигнала",
+    detail: "проверка улучшений действующей команды неполная; отсутствие предложений не считается отсутствием сигнала",
   });
   assert.equal(buildRecruiterStaffSignal({ proposals: [], sourcesComplete: true }).state, "checked_no_signal");
-  const proposal = { key: "coder_diagnostician" };
+  const proposal = {
+    key: "qwen_qa_failure_review",
+    roles: "Разработчик (Qwen) и Испытатель (QA)",
+    evidence_count: 3,
+    authority_change: false,
+    reason: "три ошибки Qwen",
+    recommendation: "сверить процесс QA",
+  };
   const partial = buildRecruiterStaffSignal({ proposals: [proposal], sourcesComplete: false });
   assert.equal(partial.state, "confirmed");
   assert.equal(partial.evidence_count, 1);
   assert.match(partial.detail, /остальные источники проверены не полностью/);
   assert.equal(buildRecruiterStaffSignal({ proposals: [{}], sourcesComplete: true }).state, "no_data");
+  assert.equal(buildRecruiterStaffSignal({
+    proposals: [{ ...proposal, key: "integration_specialist", roles: "Новая должность" }],
+    sourcesComplete: true,
+  }).state, "no_data");
+});
+
+test("Boss report does not advertise hiring or extra agent roles", () => {
+  const report = makeReport({
+    proposals: [{ role: "Координатор интеграции изменений", reason: "stale input", permissions: "read-only" }],
+    teamImprovementReview: { sources_complete: true, proposals: [] },
+  });
+  assert.doesNotMatch(report, /предложения по найму|Координатор интеграции изменений|Диагност локального кодирующего агента|Куратор очереди Pull Request/);
+  assert.match(report, /девяти утверждённых ролей/);
 });
 
 test("RECRUITER proposes bounded improvements to existing roles only from complete repeated signals", () => {
