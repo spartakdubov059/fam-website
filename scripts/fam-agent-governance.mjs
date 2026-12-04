@@ -25,6 +25,8 @@ const METRIC_GROUP_LABELS = Object.freeze({
 });
 const DAY = 86_400_000;
 const MAX_PRS = 25;
+const ISSUE_PAGE_SIZE = 100;
+const MAX_ISSUE_PAGES = 10;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_RUNS_PAGE_SIZE = 100;
 const CODER_RUNS_MAX_PAGES = 5;
@@ -741,8 +743,8 @@ export function summarizeLegalStaffSignal(rows = null, link = "not_configured") 
   });
 }
 
-async function api(path, token, options = {}) {
-  const response = await fetch("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
+async function api(path, token, options = {}, fetchImpl = fetch) {
+  const response = await fetchImpl("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
     ...options,
     signal: AbortSignal.timeout(20_000),
     headers: {
@@ -760,11 +762,19 @@ async function api(path, token, options = {}) {
   return response.json();
 }
 
-async function publishIssue(report, token) {
-  const existing = await api("/issues?state=open&per_page=100", token);
-  if (!Array.isArray(existing) || existing.length === 100) {
-    throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+async function listOpenIssues(token, fetchImpl) {
+  const existing = [];
+  for (let page = 1; page <= MAX_ISSUE_PAGES; page += 1) {
+    const batch = await api(`/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}`, token, {}, fetchImpl);
+    if (!Array.isArray(batch)) throw new Error("GitHub вернул некорректный список задач.");
+    existing.push(...batch);
+    if (batch.length < ISSUE_PAGE_SIZE) return existing;
   }
+  throw new Error("Список открытых задач превысил безопасный предел поиска отчёта.");
+}
+
+export async function publishIssue(report, token, fetchImpl = fetch) {
+  const existing = await listOpenIssues(token, fetchImpl);
   const found = existing.find((issue) =>
     !issue.pull_request && typeof issue.body === "string" &&
     issue.body.includes(REPORT_MARKER)
@@ -774,13 +784,13 @@ async function publishIssue(report, token) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",
       body: JSON.stringify({ title, body: report }),
-    });
+    }, fetchImpl);
     return "Обновлена задача #" + found.number;
   }
   const created = await api("/issues", token, {
     method: "POST",
     body: JSON.stringify({ title, body: report }),
-  });
+  }, fetchImpl);
   return "Создана задача #" + created.number;
 }
 
