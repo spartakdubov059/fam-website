@@ -11,6 +11,7 @@ const ownerTaskRetentionMigration = await readFile(new URL("../../supabase/migra
 const ownerWorkerRoleFallbackMigration = await readFile(new URL("../../supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../supabase/functions/fam-agent-worker/index.ts", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+const qaFailureWorkflow = await readFile(new URL("../../.github/workflows/fam-qa-failure-contract.yml", import.meta.url), "utf8");
 const replay = await readFile(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
 const triageModule = await readFile(new URL("../../supabase/functions/fam-agent-worker/owner-triage.mjs", import.meta.url), "utf8");
 
@@ -352,4 +353,16 @@ test("chat history and control expose bounded structured fields and never return
 test("PostgreSQL replay requires its final success marker so ignored psql quit arguments cannot hide failures", () => {
   assert.match(replay, /\\echo FAM_OWNER_TRIAGE_REPLAY_PASSED\s*$/);
   assert.match(workflow, /set -o pipefail[\s\S]*?fam-owner-triage-replay\.sql \| tee \/tmp\/fam-owner-triage-replay\.log[\s\S]*?grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED'/);
+});
+
+test("QA failure SQL fixture uses migration files that exist after ledger reconciliation", () => {
+  for (const migration of [
+    "20261123195217_fam_inspector_bounded_coder_enqueue.sql",
+    "20261123202252_fam_qwen_retry_scope_and_stale_queue.sql",
+    "20261123204308_fam_qwen_runtime_smoke_dedupe.sql",
+  ]) {
+    assert.ok(qaFailureWorkflow.includes(migration), `missing current migration ${migration}`);
+  }
+  assert.doesNotMatch(qaFailureWorkflow, /20261123194000|20261123210000|20261123220000/);
+  assert.match(replay, /'pr_created',4242,[\s\S]*?'https:\/\/github\.com\/spartakdubov059\/fam-website\/pull\/4242',[\s\S]*?'[0-9a-f]{40}'/);
 });

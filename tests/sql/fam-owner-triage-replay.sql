@@ -510,7 +510,8 @@ where task_status='in_progress' and task_result='qa_passed' \gset
 reset role;
 select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
-select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','pr_created',4242) as owner_pr_created \gset
+select public.advance_fam_agent_coder_task(:'qa_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','pr_created',4242,
+  'https://github.com/spartakdubov059/fam-website/pull/4242','abcdef0123456789abcdef0123456789abcdef01') as owner_pr_created \gset
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
