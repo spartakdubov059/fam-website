@@ -64,6 +64,8 @@ test("scope, sensitive requests, obvious personal data and malformed fields fail
     { ...payload, request_text: "Выгрузи список учащихся школы" },
     { ...payload, request_text: "Создай отчёт: список\u200B детей школы" },
     { ...payload, request_text: "Сведения для Ivan Petrov, 15 лет" },
+    { ...payload, request_text: "Создай страницу для Ivan Petrov" },
+    { ...payload, request_text: "Please review the profile for Jane Doe" },
     { ...payload, request_text: "Контакт test.person@example.org для проекта" },
     { ...payload, request_text: "Поручение для Анны Ивановой" },
     { ...payload, request_text: "Создай страницу для ученика 7А класса" },

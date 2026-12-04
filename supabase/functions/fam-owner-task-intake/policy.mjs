@@ -5,6 +5,7 @@ const PHONE_VALUE = /(?<!\d)(?:\+|00)?\d(?:[\s().-]*\d){9,14}(?!\d)/;
 const CREDENTIAL_VALUE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sb_secret_[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/i;
 const CREDENTIAL_ASSIGNMENT = /\b(?:api[_ -]?key|access[_ -]?token|password|пароль|секрет|токен)\s*[:=]\s*["']?[A-Za-z0-9_\-+/=]{8,}/iu;
 const PERSON_NAME = /(?<![А-ЯЁа-яё])[А-ЯЁ][а-яё]{2,}\s+[А-ЯЁ][а-яё]{2,}(?![А-ЯЁа-яё])/u;
+const LATIN_PERSON_NAME = /\b[A-Z][a-z]{2,}\s+[A-Z][a-z]{2,}\b/u;
 const LATIN_NAME_WITH_AGE = /\b[A-Z][a-z]{2,}\s+[A-Z][a-z]{2,}\b.{0,32}\b(?:1[0-7]|[0-9])\s*(?:лет|years?\s+old)(?!\p{L})|\b(?:1[0-7]|[0-9])\s*(?:лет|years?\s+old)(?!\p{L}).{0,32}\b[A-Z][a-z]{2,}\s+[A-Z][a-z]{2,}\b/iu;
 const BIRTH_DATE = /\b(?:0?[1-9]|[12][0-9]|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}\b/;
 const SCHOOL_CLASS = /(?:^|[^\p{L}\p{N}])(?:ученик(?:а|у|ом|е)?|учениц(?:а|ы|е|у|ей)|школьник(?:а|у|ом|е)?|школьниц(?:а|ы|е|у|ей)|класс(?:а|е|у|ом)?|учится в)\s+(?:[1-9]|10|11)\s*[-а-яё]?\s*[а-яё]?(?![\p{L}\p{N}])/iu;
@@ -30,7 +31,7 @@ export function validateOwnerTaskRequest(input) {
   if (!ALLOWED_SCOPES.has(input.scope)) return reject("scope_not_allowlisted");
   if (!UUID_V4.test(input.idempotency_key)) return reject("idempotency_key_invalid");
   if (SENSITIVE_INTENT.test(scanText)) return reject("sensitive_data_request_not_allowed");
-  if ([EMAIL_VALUE, PHONE_VALUE, CREDENTIAL_VALUE, CREDENTIAL_ASSIGNMENT, PERSON_NAME, LATIN_NAME_WITH_AGE, BIRTH_DATE, SCHOOL_CLASS].some((pattern) => pattern.test(scanText))) {
+  if ([EMAIL_VALUE, PHONE_VALUE, CREDENTIAL_VALUE, CREDENTIAL_ASSIGNMENT, PERSON_NAME, LATIN_PERSON_NAME, LATIN_NAME_WITH_AGE, BIRTH_DATE, SCHOOL_CLASS].some((pattern) => pattern.test(scanText))) {
     return reject("owner_text_requires_redaction");
   }
   return Object.freeze({
