@@ -4,10 +4,10 @@
 
 ## Точные ревизии
 
-- Текущий кодовый head PR #233: `8645380b63b0f63b110c10c0e6a6cf5cc7645947` (включает точное сравнение column/default ACL и memberships).
-- PR #233 base / head PR #231: `091c7646e895351a8bc16fac52f5bfe1b8bb78f0`
-- PR #231 base / head PR #230: `9c811f3039176422643a29a90249066c80a90a23`
-- Основные 8 migration sources: PR #213 candidate `e45bd73582214e2e6eb4a6a8b5abe9c4a3481fb8`
+- Кодовый кандидат PR #233: `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2` (пакет в этой редакции меняет только документацию). Перед review проверяющий должен сверить актуальный head PR и успешные проверки именно на нём.
+- PR #233 base = точный текущий head PR #231: `13d7aa93e13fdccfbe543a10232c67bb04ba319a`.
+- PR #231 основан на PR #223 head `753dc9ce5caf7d70110738db617fdef1e37192cb`; head PR #230 `f3e842f1a0aafbbc41510754e38771a594afb319` является предком head PR #231 (проверено сравнением commit ancestry).
+- Основной pinned migration candidate: точный head PR #213 `21682b4552877a66c7edf931550c91b493770783`, включая nine-migration candidate set.
 - Две дополнительные юридические миграции: PR #229 head `9d7a5a082bdbfe53f5fcce82a29a206265ba6f30`
   - `20261201050000_fam_minjust_legal_catalog_monitor.sql`: `01f111b56778dd927911cac73a9ab6fc9aba665c`
   - `20261201060000_fam_regulation_draft_observation_archive.sql`: `a19640f2bdd99fc5224a8f18a3903ce3e1fe9e74`
@@ -15,19 +15,18 @@
 
 ## CI и локальные результаты
 
-- [FAM forward migration preflight — run 46680769295](https://github.com/spartakdubov059/fam-website/actions/runs/46680769295): success на текущем head; GitHub job выполнил pinned-source rehearsal, установку PGlite и полный 10-migration replay/rollback на current-schema fixture.
-- [Moderation regression tests — run 46680769349](https://github.com/spartakdubov059/fam-website/actions/runs/46680769349): success на текущем head.
-- Предыдущие проверки остаются историческими: [preflight run 46640912428](https://github.com/spartakdubov059/fam-website/actions/runs/46640912428) и [moderation run 46640912442](https://github.com/spartakdubov059/fam-website/actions/runs/46640912442).
-- Локально на PGlite 0.6.0 / PostgreSQL 17.5: 10 миграций прошли полный цикл; четыре доступных профильных Node test-файла — 35/35 и `git diff --check` прошёл.
+- На кодовом кандидате `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2`: [FAM forward migration preflight — run 47308324395](https://github.com/spartakdubov059/fam-website/actions/runs/47308324395) success;
+[Moderation regression — run 47308324356](https://github.com/spartakdubov059/fam-website/actions/runs/47308324356) success. После документационного обновления нужно дождаться повторных checks на новом точном PR head.
+- Локально на кодовом кандидате `94ce40d`: одиннадцать миграций прошли forward, rollback с точным сравнением каталога и reapply; 14/14 профильных тестов и `git diff --check` прошли. После документационного обновления нужны новые CI checks.
 
 ## Проверка reviewer
 
-Сначала проверить последний PR head и дождаться CI на нём. Для локального replay:
+Сначала проверить последний PR head и дождаться CI на нём. Для локального replay на текущем PR head:
 
 1. Получить PR #233 checkout и pinned sources #213/#229.
 2. Установить зависимость тестового fixture:
    `npm ci --ignore-scripts --prefix tests/fixtures/fam-current-schema-replay`
-3. Убедиться, что первые восемь файлов соответствуют candidate PR #213, а два дополнительных файла совпадают с закреплёнными blob SHA выше.
+3. Убедиться, что девять migration-файлов соответствуют закреплённому candidate PR #213, а два дополнительных файла совпадают с закреплёнными blob SHA выше.
 4. Запустить `node scripts/fam-current-schema-replay.mjs` с `FAM_MIGRATION_REPOSITORY`, указывающим на временный candidate после exact-source overlay.
 5. Проверить, что непустой каждый юридический архив отдельно блокирует rollback; пустая схема после rollback полностью совпадает с исходным снимком по объектам каталога, RLS/grants и routines; затем все 10 миграций применяются снова.
 6. Запустить доступные в этом checkout тесты: `node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-governance.test.mjs`.
