@@ -161,6 +161,34 @@ where triage_status='task_queued' and task_status='completed' and task_result='n
   \echo 'owner cannot read the automatic Qwen no-patch result'
   \quit 1
 \endif
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select count(*)=1 as completed_owner_source_text_scrubbed
+from private.fam_owner_requests
+where id=:'qwen_owner_request_id'::uuid and request_text is null \gset
+\if :completed_owner_source_text_scrubbed
+\else
+  \echo 'completed no-patch owner request retained source text'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select count(*)=1 as scrubbed_owner_retry_is_idempotent
+from public.submit_fam_owner_request(
+  '11111111-1111-4111-8111-111111111111', 'FAM_CURRENT',
+  'Повторный текст для того же уже завершённого ключа'
+) r
+where r.request_id=:'qwen_owner_request_id'::uuid and not r.inserted \gset
+\if :scrubbed_owner_retry_is_idempotent
+\else
+  \echo 'scrubbed owner request did not retain safe key-only idempotency'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
 
 -- General public-interface work is forwarded as private task text only to Qwen's service-role claim.
 reset role;
@@ -228,6 +256,24 @@ select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 update private.fam_agent_tasks set result_summary='another synthetic summary wording change'
 where id=:'owner_ui_task_id'::uuid and status='awaiting_approval';
+select count(*)=1 as owner_ui_source_text_scrubbed_at_approval_handoff
+from private.fam_owner_requests
+where id=:'owner_ui_request_id'::uuid and request_text is null \gset
+\if :owner_ui_source_text_scrubbed_at_approval_handoff
+\else
+  \echo 'owner UI source request remained after PR approval handoff'
+  \quit 1
+\endif
+select count(*)=1 as owner_ui_retry_returns_original_request
+from public.submit_fam_owner_request(
+  '11111111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Повтор после передачи PR на проверку'
+) r
+where r.request_id=:'owner_ui_request_id'::uuid and not r.inserted \gset
+\if :owner_ui_retry_returns_original_request
+\else
+  \echo 'idempotent retry did not resolve the scrubbed owner request'
+  \quit 1
+\endif
 select count(*)=1 as owner_ui_task_text_scrubbed
 from private.fam_agent_tasks
 where id=:'owner_ui_task_id'::uuid and status='awaiting_approval' and description='Поручение завершено; текст удалён.' \gset
@@ -315,6 +361,17 @@ where triage_status='needs_clarification' and task_status is null \gset
 \if :adversarial_request_visible_as_clarification
 \else
   \echo 'unsupported request was not visible as a clarification result'
+  \quit 1
+\endif
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select count(*)=1 as clarification_source_text_scrubbed
+from private.fam_owner_requests
+where id=:'adversarial_owner_request'::uuid and request_text is null \gset
+\if :clarification_source_text_scrubbed
+\else
+  \echo 'clarification request retained unnecessary source text'
   \quit 1
 \endif
 
