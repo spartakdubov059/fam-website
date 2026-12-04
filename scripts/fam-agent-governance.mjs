@@ -433,11 +433,8 @@ export async function main() {
   }
   process.stdout.write("FAM governance: конфликтов " + disputes.length +
     ", предупреждений " + warnings.length + ", предложений " + proposals.length + "\n");
-  if (disputes.length || warnings.length || proposals.length) {
-    process.stdout.write(await publishIssue(report, token) + "\n");
-  } else {
-    process.stdout.write("Новых сигналов нет, отдельный issue не создаётся.\n");
-  }
+  // The Boss keeps one persistent daily report even on quiet days.
+  process.stdout.write(await publishIssue(report, token) + "\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

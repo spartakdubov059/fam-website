@@ -142,6 +142,15 @@ test("Report escapes untrusted GitHub metadata and clarifies human authority", (
   assert.ok(report.includes("#1 ↔ #2"));
 });
 
+test("Boss report runs at 07:00 Moscow time and is persisted even without alerts", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  const script = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
+  assert.match(workflow, /cron:\s*"0 4 \* \* \*"/);
+  assert.match(workflow, /04:00 UTC = 07:00 Moscow time/);
+  assert.match(script, /await publishIssue\(report, token\)/);
+  assert.doesNotMatch(script, /if \(disputes\.length \|\| warnings\.length \|\| proposals\.length\)\s*\{[\s\S]*?publishIssue/);
+});
+
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
   const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
   assert.equal(warnings[0].code, "postmerge_workflow_failure");
