@@ -250,6 +250,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   lines.push("", "## Метрики работы агентов");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
   for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  lines.push("Показатели выше собраны по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам. Индивидуальные отчёты сотрудников пока не подключены; эти числа не подтверждают выполнение обязанностей каждого сотрудника.");
   if (qwenMetrics) {
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA прошла " + qwenMetrics.qa_passed + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");

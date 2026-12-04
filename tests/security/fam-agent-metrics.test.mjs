@@ -51,6 +51,8 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   assert.match(report, /анализ без patch 0/);
   assert.match(report, /QA прошла 1/);
   assert.match(report, /ждут решения владельца 2/);
+  assert.match(report, /по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам/);
+  assert.match(report, /Индивидуальные отчёты сотрудников пока не подключены/);
   assert.match(report, /runner-минуты/);
 });
 
