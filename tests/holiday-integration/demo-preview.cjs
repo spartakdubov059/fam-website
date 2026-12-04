@@ -9,7 +9,7 @@ const base = process.env.FAM_PREVIEW_URL || 'http://127.0.0.1:3000';
   page.on('pageerror', error => { throw error; });
   await page.goto(`${base}/?fam-preview=sandbox&fam-holiday=fairytale&fam-demo=1`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.FAMPreviewDemoData && window.FAMHolidayDebug);
-  assert.equal(await page.locator('#bannerCarousel > .hero-img').count(), 12, 'original carousel banners missing');
+  assert.equal(await page.locator('#bannerCarousel > .hero-img').count(), 11, 'current Volna campaign banners missing');
   assert.equal(await page.locator('#bannerCarousel > .fam-holiday-mode-banner').count(), 1, 'preview selector banner missing');
   assert.equal(await page.locator('#listingsGrid .l-card').count(), 5, 'synthetic listing fixtures missing');
   for (const image of await page.locator('#listingsGrid .l-card img').all()) {
@@ -39,5 +39,5 @@ const base = process.env.FAM_PREVIEW_URL || 'http://127.0.0.1:3000';
   assert.equal(await page.locator('.fam-preview-readonly-note').count(), 1, 'write action did not show the read-only notice');
   assert.deepEqual(production, [], 'preview contacted production');
   await browser.close();
-  console.log(JSON.stringify({ syntheticListings: 5, localPhotos: 5, carousel: '12 original slides + one preview selector', demoControls: 7, snowAccumulation: 'grew within 15 seconds at preview acceleration', search: 'passed', messagesNavigation: 'passed', writes: 'blocked in read-only mode', productionRequests: 0 }));
+  console.log(JSON.stringify({ syntheticListings: 5, localPhotos: 5, carousel: '11 Volna campaign slides + one preview selector', demoControls: 7, snowAccumulation: 'grew within 15 seconds at preview acceleration', search: 'passed', messagesNavigation: 'passed', writes: 'blocked in read-only mode', productionRequests: 0 }));
 })().catch(error => { console.error(error); process.exitCode = 1; });

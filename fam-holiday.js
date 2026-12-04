@@ -256,6 +256,22 @@
 
   function updateBannerTheme(nextMode) {
     const brand = designPreview ? "Волна" : "ФАМ";
+    // The current carousel contains the 11 Volna school campaigns. Give each
+    // campaign its own seasonal artwork slot and explanatory line so holiday
+    // mode preserves what every school banner is about.
+    const volnaCampaigns = {
+      "01": { artwork: "banner-original-1", detail: "Сообщество лицея, где каждый находит своих." },
+      "02": { artwork: "banner-original-2", detail: "Радиостудия: голос лицея, истории, музыка и интервью." },
+      "03": { artwork: "banner-original-3", detail: "Маршруты, прогулки и природа вокруг лицея." },
+      "04": { artwork: "banner-original-4", detail: "Ученический совет: идеи учеников становятся общими решениями." },
+      "05": { artwork: "banner-original-5", detail: "КиноДумка: смотрим кино и обсуждаем его вместе." },
+      "06": { artwork: "banner-original-6", detail: "Лицейский формат: сцена для встреч и школьных событий." },
+      "07": { artwork: "banner-clean-1", detail: "Тихая встреча школьного сообщества после уроков." },
+      "08": { artwork: "banner-clean-4", detail: "Лига внешкольных достижений: творчество, волонтёрство, наука и спорт." },
+      "10": { artwork: "banner-clean-5", detail: "Открывай новое: исследуй школьный двор и мир вокруг." },
+      "11": { artwork: "banner-clean-2", detail: "Лицей в объективе: фотоаппарат и кадры школьных историй." },
+      "12": { artwork: "banner-clean-6", detail: "Агрегатор счастья: волонтёрский отряд и добрые дела." }
+    };
     const campaignCopy = {
       'banner-original-1': [`${brand} ближе, чем кажется`, 'Это не просто сообщество. Это — мы.'],
       'banner-original-2': [`${brand} ближе к медиа`, 'Школьный медиацентр. Снимаем, пишем, создаём.'],
@@ -304,8 +320,11 @@
       if (campaignBase) {
         const original = campaignBase.dataset.famCampaignOriginal || campaignBase.getAttribute('src');
         campaignBase.dataset.famCampaignOriginal = original;
-        const name = original.match(/(banner-(?:original|clean)-[1-6])\.webp(?:\?.*)?$/)?.[1];
-        if (name && campaignCopy[name]) {
+        const legacyName = original.match(/(banner-(?:original|clean)-[1-6])\.webp(?:\?.*)?$/)?.[1];
+        const volnaMatch = original.match(/volna-banner-(\d{2})\.jpg(?:\?.*)?$/i);
+        const volnaCampaign = volnaMatch ? volnaCampaigns[volnaMatch[1]] : null;
+        const name = legacyName || volnaCampaign?.artwork;
+        if (name && (campaignCopy[name] || volnaCampaign)) {
           const desiredMode = nextMode;
           slide.dataset.famCampaignRequested = desiredMode;
           const clearCampaign = () => {
@@ -340,7 +359,7 @@
               slide.dataset.campaignDesign = String(index % 4);
               slide.dataset.campaignNumber = String(index);
               const title = document.createElement('strong'); title.textContent = Array.isArray(text) ? text[0] : (text || campaignCopy[name][0]);
-              const detail = document.createElement('span'); detail.textContent = campaignCopy[name][1];
+              const detail = document.createElement('span'); detail.textContent = volnaCampaign?.detail || campaignCopy[name][1];
               if (Array.isArray(text)) {
                 const credit = document.createElement('small'); credit.textContent = text[1]; title.append(credit);
               }

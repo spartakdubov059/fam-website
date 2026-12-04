@@ -158,6 +158,21 @@ async function scriptDuration(client) {
   assert.equal(await productionMode.locator('.fam-holiday-tools [data-fam-holiday-mode="off"], .fam-holiday-tools [data-fam-holiday-motion-toggle]').count(), 0, "production offers no normal-view or pause action");
   await productionMode.locator('.fam-holiday-tools [data-fam-holiday-mode="soviet"]').click();
   assert.equal(await productionMode.evaluate(() => window.FAMHoliday.getMode()), "soviet", "production mode switch did not change the winter theme");
+  const seasonalCampaignSlides = productionMode.locator("#bannerCarousel > .hero-slide.hero-img");
+  assert.equal(await seasonalCampaignSlides.count(), 11, "the latest Volna carousel should contain 11 firm campaign slides");
+  for (let index = 0; index < 11; index += 1) {
+    await productionMode.locator("#bannerCarousel").evaluate((carousel, slideIndex) => {
+      const slide = carousel.children[slideIndex];
+      carousel.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
+    }, index);
+    await productionMode.waitForFunction((slideIndex) => {
+      const slide = document.querySelectorAll("#bannerCarousel > .hero-slide.hero-img")[slideIndex];
+      const image = slide?.querySelector(":scope > img");
+      return slide?.classList.contains("has-fam-campaign") && image?.dataset.famCampaignRendered === "soviet";
+    }, index, { timeout: 5000 });
+    const seasonalSource = await seasonalCampaignSlides.nth(index).locator(":scope > img").getAttribute("src");
+    assert.match(seasonalSource || "", /campaign\/soviet-/, `Volna banner ${index + 1} did not receive Soviet seasonal artwork`);
+  }
   assert.ok(productionApiRequests.length > 0, "production shell should be exercised with the intercepted synthetic backend");
   await productionMode.close();
 

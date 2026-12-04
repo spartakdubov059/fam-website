@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-n23o8uZ1+uxfQ9E60o6NdyKCHS2CLGv0w6wr43nivm0=' 'sha256-omful/PqupAAg3gLzwxrFnag8YQMejwjmdIyreW3BgY=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0m/MvrWFOsZRKDJb3Pvxdd+71p8E+Ds8J2edXe1nbz4=' 'sha256-X+RTslYUztEaGtxiBPFpwk0v0UVm7pY5ecy7TYQd0l4=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <script>
     // Netlify is the primary FAM address. Probe it before leaving this fallback copy.
     // If the phone's network cannot reach Netlify, keep the GitHub Pages app open.
@@ -194,6 +194,16 @@
     }
     .hero-slide.hero-img:nth-child(even):not(.hero-event-photo)::after { animation-delay: -3.25s; }
     .sr-only, .hero-slide.hero-img .hero-script { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    /* The approved Volna tagline is visible on the lead artwork. */
+    #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script {
+      position: absolute; left: clamp(16px, 5vw, 56px); bottom: clamp(14px, 4vw, 36px); z-index: 3;
+      width: auto; height: auto; padding: 10px 18px; margin: 0; overflow: visible; clip: auto;
+      white-space: nowrap; border: 1px solid rgba(255,255,255,.62); border-radius: 999px;
+      background: rgba(15,45,82,.42); -webkit-backdrop-filter: blur(14px) saturate(1.25);
+      backdrop-filter: blur(14px) saturate(1.25); color: #fff; font-family: system-ui, -apple-system, sans-serif;
+      font-size: clamp(20px, 3.8vw, 40px); font-style: normal; font-weight: 760; line-height: 1.05;
+      letter-spacing: -.025em; text-shadow: 0 2px 12px rgba(0,20,48,.48); transform: none;
+    }
     .hero-crown { position: absolute; top: 20px; right: 30%; font-size: 42px; transform: rotate(12deg); animation: crownFloat 3.4s ease-in-out infinite; }
     @keyframes crownFloat { 0%,100% { transform: rotate(12deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-7px); } }
     .hero-script { font-family: 'Caveat', cursive, sans-serif; font-size: 52px; line-height: 1; font-weight: 700; color: #fff; transform: rotate(-2deg); }
@@ -844,6 +854,9 @@
       .hero-slide { min-height: 190px; border-radius: 22px; padding: 20px 18px; }
       .hero-slide.hero-img { height: clamp(170px, 48vw, 230px); }
       .hero-slide.hero-img img { border-radius: 20px; }
+      #bannerCarousel > .hero-slide.hero-img:first-child > .hero-script {
+        left: 12px; bottom: 12px; padding: 7px 12px; font-size: clamp(16px, 5vw, 24px);
+      }
       .hero-script { font-size: clamp(36px, 10vw, 48px); }
       .hero-sub { font-size: 13px; max-width: 230px; }
       .search-pill { min-height: 48px; margin: 12px 0; padding: 10px 15px; }
@@ -3063,21 +3076,20 @@ window.onunhandledrejection = function() {
     const box = $("bannerCarousel");
     let html = [];
     const banners = [
-      { src: "banner-original-1", alt: "Баннер FAM: ФАМ ближе, чем кажется; друзья вместе проводят время." },
-      { src: "banner-original-2", alt: "Баннер FAM о школьном медиацентре: снимаем, пишем и создаём." },
-      { src: "banner-original-3", alt: "Баннер FAM о походах, новых маршрутах и прогулках на природе." },
-      { src: "banner-original-4", alt: "Баннер FAM об учёбе, проектах и знаниях." },
-      { src: "banner-original-5", alt: "Баннер FAM о творчестве, идеях и вдохновляющих проектах." },
-      { src: "banner-original-6", alt: "Баннер FAM о концертах, квизах и встречах." },
-      { src: "banner-clean-1", alt: "Найди своих на закате." },
-      { src: "banner-clean-2", alt: "Школьная площадка FAM: анонсы и события." },
-      { src: "banner-clean-3", alt: "Вещи и услуги: техника для учёбы." },
-      { src: "banner-clean-4", alt: "Учёба и развитие за чашкой кофе." },
-      { src: "banner-clean-5", alt: "Творчество и идеи: камера и вдохновение." },
-      { src: "banner-clean-6", alt: "Ученический совет: команда волонтёров." }
+      { src: "volna-banner-01", alt: "Стеклянный знак Волны над школой и пальмами в Сочи. Слоган: На волне лицея." },
+      { src: "volna-banner-02", alt: "Радиостудия лицея: микрофоны и пульт. Голос Лицея." },
+      { src: "volna-banner-03", alt: "Маршрут прогулки по Сочи и природе вокруг лицея." },
+      { src: "volna-banner-04", alt: "Ученический совет: идеи учеников становятся общими решениями." },
+      { src: "volna-banner-05", alt: "КиноДумка: смотрим фильмы и обсуждаем их вместе." },
+      { src: "volna-banner-06", alt: "Лицейский формат: сцена для встреч и школьных событий." },
+      { src: "volna-banner-07", alt: "Тихая встреча школьного сообщества после уроков." },
+      { src: "volna-banner-08", alt: "Лига внешкольных достижений: активность класса в творчестве, волонтёрстве, науке и спорте." },
+      { src: "volna-banner-10", alt: "Открывай новое: призма света на фоне школьного двора." },
+      { src: "volna-banner-11", alt: "Лицей в объективе: фотоаппарат и кадры школьных историй." },
+      { src: "volna-banner-12", alt: "Волонтёрский отряд Агрегатор счастья: добрые дела и помощь." }
     ];
     banners.forEach(({ src, alt }, index) => {
-      html.push(`<div class="hero-slide hero-img">${index === 0 ? '<h1 class="hero-script">Найди своих.</h1>' : ''}<img src="${src}.webp" width="1200" height="675" loading="lazy" decoding="async" alt="${alt}"></div>`);
+      html.push(`<div class="hero-slide hero-img">${index === 0 ? '<h1 class="hero-script">На волне лицея</h1>' : ''}<img src="${src}.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="${alt}"></div>`);
     });
     box.innerHTML = html.join("");
     // Keep error handling outside HTML attributes for a stricter Content Security Policy.
