@@ -78,8 +78,11 @@ select public.finish_fam_owner_request_triage(
   \quit 1
 \endif
 select count(*) = 1 as one_owner_task
-from private.fam_agent_tasks where source='owner_request' and payload->>'event_code'='owner_request'
-  and payload->>'task_key'='audit_accessibility' and (payload->>'occurrences')::integer=0 \gset
+from private.fam_agent_tasks a
+join private.fam_owner_request_triage t on t.agent_task_id=a.id
+where t.request_id=:'qwen_owner_request_id'::uuid
+  and a.source='owner_request' and a.payload->>'event_code'='owner_request'
+  and a.payload->>'task_key'='audit_accessibility' and (a.payload->>'occurrences')::integer=0 \gset
 \if :one_owner_task
 \else
   \echo 'owner task was missing, duplicated, or used a fake incident signal'
