@@ -30,6 +30,10 @@ const coderBridge = readFileSync(new URL(
   "../../supabase/functions/fam-agent-coder-bridge/index.ts",
   import.meta.url,
 ), "utf8");
+const unifiedPipelineDoc = readFileSync(new URL(
+  "../../docs/FAM_AGENT_UNIFIED_PIPELINE.md",
+  import.meta.url,
+), "utf8");
 
 test("Supabase opaque secret keys use apikey and only legacy JWT keys use Authorization", () => {
   const headers = coderBridge.match(/function adminHeaders\(\): Record<string, string> \{[\s\S]*?\n\}/)?.[0] ?? "";
@@ -65,6 +69,15 @@ test("lease heartbeat is short, owner-bound, and cannot revive expired leases", 
   assert.match(workflow, /while sleep 300; do/);
   assert.match(workflow, /Qwen lease heartbeat failed; stopping model work/);
   assert.match(workflow, /timeout-minutes: 165/);
+});
+
+test("pipeline documentation matches the implemented lease and heartbeat intervals", () => {
+  assert.match(coderBridge, /p_lease_seconds: 7200/);
+  assert.match(coderBridge, /p_lease_seconds: 1800/);
+  assert.match(workflow, /while sleep 300; do/);
+  assert.match(unifiedPipelineDoc, /аренду до 7200 секунд; при старте аренда становится 1800 секунд/);
+  assert.match(unifiedPipelineDoc, /heartbeat сразу, затем каждые 300 секунд; каждый успешный heartbeat продлевает аренду на 1800 секунд/);
+  assert.doesNotMatch(unifiedPipelineDoc, /30-минутная аренда обновляется heartbeat каждые 15 минут/);
 });
 
 test("each Qwen run gets a fencing identity that changes on retry", () => {
