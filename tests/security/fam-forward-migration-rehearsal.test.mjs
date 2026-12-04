@@ -88,6 +88,8 @@ test("workflow carries the exact ledger and parent-base pins for this review sta
     readFile(resolve(root, "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"), "utf8").then(JSON.parse),
   ]);
   assert.equal(migrationPlan.ledger_head, "c345c161b8d60252895d9bfa0a6d8c8b9189c220");
+  assert.equal(migrationPlan.candidate_head, "21682b4552877a66c7edf931550c91b493770783");
+  assert.ok(migrationPlan.pending.some((item) => item.filename === "20261202010000_fam_staff_queue_capacity.sql" && item.blob_sha === "b2d7158dad837a25e822155380cd309eed32c35f"));
   assert.equal(migrationPlan.stacked_pr_parent_head, "9c811f3039176422643a29a90249066c80a90a23");
   assert.deepEqual(migrationPlan.stacked_pr_parent_heads, [
     migrationPlan.stacked_pr_parent_head,

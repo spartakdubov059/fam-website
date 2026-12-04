@@ -1,4 +1,4 @@
--- Disposable rehearsal rollback for the seven non-lifecycle migrations pinned by
+-- Disposable rehearsal rollback for the non-lifecycle migrations pinned by
 -- tests/fixtures/fam-forward-migration-plan-2026-12-01.json.
 -- Run only after all pinned migrations have been applied. This is not a
 -- production rollback command.
@@ -17,6 +17,13 @@ begin
   end if;
 end;
 $rollback_guard$;
+
+drop trigger if exists fam_staff_capacity_reservation on private.fam_agent_tasks;
+drop function if exists private.reserve_fam_staff_capacity();
+drop index if exists private.fam_staff_coder_signature_unique;
+drop index if exists private.fam_staff_capacity_slot_unique;
+alter table private.fam_agent_tasks drop constraint if exists fam_staff_capacity_slot_state;
+alter table private.fam_agent_tasks drop column if exists integration_slot;
 
 drop function if exists public.get_fam_legal_draft_summary();
 drop function if exists public.append_fam_legal_draft_observation(text, text, text, text, text);
