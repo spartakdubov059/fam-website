@@ -239,13 +239,14 @@ test("Integrator records explicit owner rejection separately and fails closed on
     ownerLogin: "spartakdubov059",
   });
   assert.equal(rejected[0].owner_review, "rejected");
-  assert.match(makeReport({ pullGovernance: rejected }), /отклонены владельцем 1/);
+  assert.match(makeReport({ pullGovernance: rejected }), /отклонены 1/);
   const incomplete = summarizePullRequestGovernance({
     pulls: [{ number: 37, draft: false, user: { login: "spartakdubov059" }, head: { sha } }],
     ownerCommentsByPull: { "37": { items: [], incomplete: true } },
     ownerLogin: "spartakdubov059",
   });
   assert.equal(incomplete[0].owner_review, "unknown");
+  assert.match(makeReport({ pullGovernance: incomplete }), /не удалось проверить 1/);
 });
 
 test("Integrator keeps skipped-only checks and incomplete approval history unknown", () => {
