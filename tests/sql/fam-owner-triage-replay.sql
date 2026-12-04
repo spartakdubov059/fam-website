@@ -169,7 +169,8 @@ select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 select count(*)=1 as completed_owner_source_text_scrubbed
 from private.fam_owner_requests
-where id=:'qwen_owner_request_id'::uuid and request_text is null \gset
+where id=:'qwen_owner_request_id'::uuid and request_text is null
+  and pg_catalog.octet_length(request_text_sha256)=32 \gset
 \if :completed_owner_source_text_scrubbed
 \else
   \echo 'completed no-patch owner request retained source text'
@@ -181,7 +182,7 @@ set role authenticated;
 select count(*)=1 as scrubbed_owner_retry_is_idempotent
 from public.submit_fam_owner_request(
   '44444444-4444-4444-8444-444444444444', 'FAM_CURRENT',
-  'Повторный текст для того же уже завершённого ключа'
+  'Провести аудит доступности интерфейса'
 ) r
 where r.request_id=:'qwen_owner_request_id'::uuid and not r.inserted \gset
 \if :scrubbed_owner_retry_is_idempotent
@@ -189,6 +190,22 @@ where r.request_id=:'qwen_owner_request_id'::uuid and not r.inserted \gset
   \echo 'scrubbed owner request did not retain safe key-only idempotency'
   \quit 1
 \endif
+do $changed_scrubbed_owner_retry$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform * from public.submit_fam_owner_request(
+      '44444444-4444-4444-8444-444444444444', 'FAM_CURRENT', 'Different synthetic request text'
+    );
+  exception when sqlstate '22023' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'scrubbed owner idempotency key accepted changed text';
+  end if;
+end
+$changed_scrubbed_owner_retry$;
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
@@ -223,11 +240,22 @@ where q.request_id=:'owner_ui_request_id'::uuid
   and q.status='task_queued' and q.request_scope='FAM_CURRENT'
   and t.source='owner_request'
   and t.payload=jsonb_build_object('task_key','owner_code_request','event_code','owner_request','page_area','other','occurrences',0)
-  and t.description=r.request_text
+  and r.request_text is null
+  and pg_catalog.octet_length(r.request_text_sha256)=32
+  and t.description='Добавь кнопку обратной связи на страницу проекта'
   and t.title='Изменение публичного интерфейса по поручению владельца' \gset
 \if :owner_ui_request_is_private_and_linked
 \else
   \echo 'owner UI request was not linked to its private request or exact safe task payload'
+  \quit 1
+\endif
+select count(*)=1 as owner_ui_source_scrubbed_on_qwen_handoff
+from private.fam_owner_requests
+where id=:'owner_ui_request_id'::uuid and request_text is null
+  and pg_catalog.octet_length(request_text_sha256)=32 \gset
+\if :owner_ui_source_scrubbed_on_qwen_handoff
+\else
+  \echo 'owner UI source text remained after safe Qwen task was created'
   \quit 1
 \endif
 create temp table owner_ui_qwen_claim as
@@ -272,7 +300,7 @@ select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select count(*)=1 as owner_ui_retry_returns_original_request
 from public.submit_fam_owner_request(
-  'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Повтор после передачи PR на проверку'
+  'aaaa1111-1111-4111-8111-111111111111', 'FAM_CURRENT', 'Добавь кнопку обратной связи на страницу проекта'
 ) r
 where r.request_id=:'owner_ui_request_id'::uuid and not r.inserted \gset
 \if :owner_ui_retry_returns_original_request
@@ -377,7 +405,8 @@ select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 select count(*)=1 as clarification_source_text_scrubbed
 from private.fam_owner_requests
-where id=:'adversarial_owner_request'::uuid and request_text is null \gset
+where id=:'adversarial_owner_request'::uuid and request_text is null
+  and pg_catalog.octet_length(request_text_sha256)=32 \gset
 \if :clarification_source_text_scrubbed
 \else
   \echo 'clarification request retained unnecessary source text'
@@ -740,6 +769,84 @@ select count(*)=3 as control_journal_retained from private.fam_owner_request_con
 \else
  \quit 1
 \endif
+
+-- Historical inbox receipts must not permanently consume the 20-item Boss queue cap.
+reset role;
+insert into auth.users(id) values ('ffffffff-ffff-4fff-8fff-ffffffffffff') on conflict do nothing;
+insert into private.fam_owner_authorizations(user_id, enabled)
+values ('ffffffff-ffff-4fff-8fff-ffffffffffff', true)
+on conflict (user_id) do update set enabled = true;
+insert into private.fam_owner_requests(owner_user_id, idempotency_key, scope, request_text, request_text_sha256, created_at, updated_at)
+select 'ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid,
+       ('f0000000-0000-4000-8000-' || pg_catalog.lpad(g::text, 12, '0'))::uuid,
+       'FAM_CURRENT', 'Synthetic pending request ' || g,
+       pg_catalog.sha256(pg_catalog.convert_to('Synthetic pending request ' || g, 'UTF8')),
+       pg_catalog.clock_timestamp() - interval '2 hours',
+       pg_catalog.clock_timestamp() - interval '2 hours'
+from pg_catalog.generate_series(1, 20) as g;
+update private.fam_owner_request_triage as t
+set status = 'claimed', claimed_by = 'fam-agent-worker-v1',
+    lease_token = pg_catalog.gen_random_uuid(), claimed_at = pg_catalog.clock_timestamp(),
+    lease_expires_at = pg_catalog.clock_timestamp() + interval '2 minutes',
+    attempt_count = 1, updated_at = pg_catalog.clock_timestamp()
+where t.request_id = (
+  select t2.request_id from private.fam_owner_request_triage as t2
+  join private.fam_owner_requests as r on r.id = t2.request_id
+  where r.owner_user_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff' and t2.status = 'queued'
+  order by t2.created_at limit 1
+);
+select count(*) = 20 as synthetic_queue_is_full
+from private.fam_owner_request_triage as t
+join private.fam_owner_requests as r on r.id = t.request_id
+where r.owner_user_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  and t.status in ('queued', 'claimed') \gset
+\if :synthetic_queue_is_full
+\else
+  \echo 'synthetic Boss queue did not reach its 20-item cap'
+  \quit 1
+\endif
+select set_config('request.jwt.claim.sub','ffffffff-ffff-4fff-8fff-ffffffffffff',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+do $full_owner_queue$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform * from public.submit_fam_owner_request(
+      'f1111111-0000-4111-8111-000000000001', 'FAM_CURRENT', 'Synthetic request at full queue');
+  exception when sqlstate '54000' then
+    v_rejected := true;
+  end;
+  if not v_rejected then
+    raise exception 'owner intake accepted a 21st active triage request';
+  end if;
+end
+$full_owner_queue$;
+reset role;
+update private.fam_owner_request_triage as t
+set status = 'plan_ready', claimed_by = null, lease_token = null,
+    claimed_at = null, lease_expires_at = null, finished_at = pg_catalog.clock_timestamp(),
+    updated_at = pg_catalog.clock_timestamp()
+where t.request_id = (
+  select t2.request_id from private.fam_owner_request_triage as t2
+  join private.fam_owner_requests as r on r.id = t2.request_id
+  where r.owner_user_id = 'ffffffff-ffff-4fff-8fff-ffffffffffff' and t2.status = 'queued'
+  order by t2.created_at limit 1
+);
+select set_config('request.jwt.claim.sub','ffffffff-ffff-4fff-8fff-ffffffffffff',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+set role authenticated;
+select inserted and request_status = 'triage_pending' as queue_slot_released
+from public.submit_fam_owner_request(
+  'f1111111-0000-4111-8111-000000000001', 'FAM_CURRENT', 'Synthetic request after triage') \gset
+\if :queue_slot_released
+\else
+  \echo 'completed Boss triage did not release an intake queue slot'
+  \quit 1
+\endif
+reset role;
+\echo OWNER_ACTIVE_CAPACITY_PASSED
 
 -- FAM_RU is rejected at intake until it has a separate project inbox.
 reset role;

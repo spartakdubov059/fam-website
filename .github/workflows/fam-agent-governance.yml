@@ -178,6 +178,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d fam_owner_test -v ON_ERROR_STOP=1 \
             -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-triage-replay.log
           grep -Fxq 'FAM_OWNER_TRIAGE_REPLAY_PASSED' /tmp/fam-owner-triage-replay.log
+          grep -Fxq 'OWNER_ACTIVE_CAPACITY_PASSED' /tmp/fam-owner-triage-replay.log
 
   governance:
     name: Арбитр, инспектор и рекрутер

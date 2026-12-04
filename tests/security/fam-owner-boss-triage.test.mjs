@@ -268,22 +268,30 @@ test("owner task duplicate text is scrubbed after terminal handoff without losin
   assert.match(replay, /text_preserved_for_retry/);
 });
 
-test("owner source text is scrubbed after triage or task handoff while idempotency remains durable", () => {
+test("owner source text is scrubbed after triage while exact idempotency and Qwen handoff remain intact", () => {
   assert.match(ownerRequestRetentionMigration, /alter column request_text drop not null/i);
+  assert.match(ownerRequestRetentionMigration, /request_text_sha256 bytea/i);
+  assert.match(ownerRequestRetentionMigration, /pg_catalog\.sha256\(pg_catalog\.convert_to/i);
   assert.match(ownerRequestRetentionMigration, /new\.status not in \('plan_ready','task_queued','needs_clarification','failed'\)/i);
-  assert.match(ownerRequestRetentionMigration, /new\.payload->>'task_key' = 'owner_code_request'/i);
-  assert.match(ownerRequestRetentionMigration, /new\.status in \('awaiting_approval','blocked','completed','cancelled'\)/i);
-  assert.match(ownerRequestRetentionMigration, /r\.request_text is null or r\.request_text = pg_catalog\.btrim\(p_request_text\)/i);
-  assert.match(ownerRequestRetentionMigration, /update private\.fam_owner_requests as r[\s\S]*?t\.status in \('plan_ready','needs_clarification','failed'\)/i);
+  assert.match(ownerRequestRetentionMigration, /r\.request_text_sha256 = v_request_text_sha256/i);
+  assert.match(ownerRequestRetentionMigration, /t\.status in \('queued', 'claimed'\)/i);
+  assert.doesNotMatch(ownerRequestRetentionMigration, /r\.status\s*=\s*'triage_pending'/i);
+  assert.match(ownerRequestRetentionMigration, /update private\.fam_owner_requests as r[\s\S]*?where r\.id = new\.request_id and r\.request_text is not null/i);
+  assert.match(ownerRequestRetentionMigration, /t\.status in \('plan_ready','task_queued','needs_clarification','failed'\)/i);
   assert.match(ownerRequestRetentionMigration, /security definer[\s\S]*?set search_path = ''/i);
   assert.match(workflow, /20261204140449_fam_owner_request_source_text_retention\.sql/);
   assert.match(workflow, /fam-owner-request-retention-preexisting\.sql[\s\S]*?fam_owner_request_source_text_retention\.sql[\s\S]*?fam-owner-request-retention-backfill-assert\.sql/);
   assert.match(retentionBackfillSeed, /Synthetic/);
-  assert.match(retentionBackfillAssert, /active allowlisted Qwen owner instruction was scrubbed before use/);
+  assert.match(retentionBackfillAssert, /active Qwen task lost its separate allowlisted instruction copy/);
   assert.match(replay, /completed_owner_source_text_scrubbed/);
   assert.match(replay, /clarification_source_text_scrubbed/);
+  assert.match(replay, /owner_ui_source_scrubbed_on_qwen_handoff/);
   assert.match(replay, /owner_ui_source_text_scrubbed_at_approval_handoff/);
   assert.match(replay, /scrubbed_owner_retry_is_idempotent/);
+  assert.match(replay, /scrubbed owner idempotency key accepted changed text/);
+  assert.match(replay, /owner intake accepted a 21st active triage request/);
+  assert.match(replay, /completed Boss triage did not release an intake queue slot/);
+  assert.match(workflow, /grep -Fxq 'OWNER_ACTIVE_CAPACITY_PASSED'/);
 });
 test("owner worker RPC fallback accepts effective service_role but preserves authenticated execute denial", () => {
   assert.match(ownerWorkerRoleFallbackMigration, /claim_fam_owner_request_triage\(text,integer,integer\)/);
