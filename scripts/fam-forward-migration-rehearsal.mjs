@@ -43,6 +43,13 @@ export function validatePinnedPullRequestBase(plan, observedPullRequestBase, isD
     check(/^[a-f0-9]{40}$/.test(plan.stacked_pr_parent_head), "Invalid pinned parent revision");
     allowedBases.add(plan.stacked_pr_parent_head);
   }
+  if (plan?.stacked_pr_parent_heads !== undefined) {
+    check(Array.isArray(plan.stacked_pr_parent_heads), "Invalid pinned parent revisions");
+    for (const parentHead of plan.stacked_pr_parent_heads) {
+      check(/^[a-f0-9]{40}$/.test(parentHead), "Invalid pinned parent revision");
+      allowedBases.add(parentHead);
+    }
+  }
   check(allowedBases.has(observedPullRequestBase) || isDescendantOfPinnedParent,
     "PR base revision is outside the pinned migration chain");
   return observedPullRequestBase;
@@ -122,7 +129,8 @@ export function runForwardMigrationRehearsal({
   if (process.env.FAM_OBSERVED_PR_BASE_HEAD) {
     const observedPullRequestBase = process.env.FAM_OBSERVED_PR_BASE_HEAD;
     const exactPinnedBase = observedPullRequestBase === plan.ledger_head ||
-      observedPullRequestBase === plan.stacked_pr_parent_head;
+      observedPullRequestBase === plan.stacked_pr_parent_head ||
+      plan.stacked_pr_parent_heads?.includes(observedPullRequestBase);
     let isDescendantOfPinnedParent = false;
     if (!exactPinnedBase) {
       check(path.isAbsolute(pullRequestBaseRoot || ""), "Missing pinned-chain PR base checkout");

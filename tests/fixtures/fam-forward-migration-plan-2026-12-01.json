@@ -8,17 +8,58 @@
     "20261118212000_restore_own_profile_identity_field_grants.sql"
   ],
   "pending": [
-    { "filename": "20261126195410_fam_agent_coder_lifecycle_resolution.sql", "blob_sha": "062121f14105e9586893297fef865ea2a5753f10" },
-    { "filename": "20261126232721_fam_qwen_qa_failed_transition.sql", "blob_sha": "1f7ee073e621d3c123a64695eff73b91b495ec59" },
-    { "filename": "20261127050000_fam_development_advisor_aggregate_snapshots.sql", "blob_sha": "17e51f3707864ecbda0376056a7b45dc5d4fa1a3" },
-    { "filename": "20261127055859_fam_moderator_aggregate_summary.sql", "blob_sha": "411ff7d240d6b679aecfd893abbcaf37eafe07b2" },
-    { "filename": "20261127070343_fam_legal_evidence_observation_archive.sql", "blob_sha": "18f8c0bd9c1b86d981809a3468ed70a3c10de56f" },
-    { "filename": "20261127120000_fam_qwen_pr_ci_failed_transition.sql", "blob_sha": "7ec7d0527db671c9d45072264bc2ad385a45827d" },
-    { "filename": "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql", "blob_sha": "bba74682a54907d122c79e1c055be13ad72cd666" },
-    { "filename": "20261128100000_fam_development_advisor_idea_backlog_band.sql", "blob_sha": "0ff6ab2a91e7ddb8ec30b431f54ec21081d8e565" },
+    {
+      "filename": "20261126195410_fam_agent_coder_lifecycle_resolution.sql",
+      "blob_sha": "062121f14105e9586893297fef865ea2a5753f10"
+    },
+    {
+      "filename": "20261126232721_fam_qwen_qa_failed_transition.sql",
+      "blob_sha": "1f7ee073e621d3c123a64695eff73b91b495ec59"
+    },
+    {
+      "filename": "20261127050000_fam_development_advisor_aggregate_snapshots.sql",
+      "blob_sha": "17e51f3707864ecbda0376056a7b45dc5d4fa1a3"
+    },
+    {
+      "filename": "20261127055859_fam_moderator_aggregate_summary.sql",
+      "blob_sha": "411ff7d240d6b679aecfd893abbcaf37eafe07b2"
+    },
+    {
+      "filename": "20261127070343_fam_legal_evidence_observation_archive.sql",
+      "blob_sha": "18f8c0bd9c1b86d981809a3468ed70a3c10de56f"
+    },
+    {
+      "filename": "20261127120000_fam_qwen_pr_ci_failed_transition.sql",
+      "blob_sha": "7ec7d0527db671c9d45072264bc2ad385a45827d"
+    },
+    {
+      "filename": "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql",
+      "blob_sha": "bba74682a54907d122c79e1c055be13ad72cd666"
+    },
+    {
+      "filename": "20261128100000_fam_development_advisor_idea_backlog_band.sql",
+      "blob_sha": "0ff6ab2a91e7ddb8ec30b431f54ec21081d8e565"
+    },
     {
       "filename": "20261202010000_fam_staff_queue_capacity.sql",
       "blob_sha": "b2d7158dad837a25e822155380cd309eed32c35f"
     }
-  ]
+  ],
+  "stacked_pr_parent_heads": [
+    "9c811f3039176422643a29a90249066c80a90a23",
+    "091c7646e895351a8bc16fac52f5bfe1b8bb78f0"
+  ],
+  "legal_migration_overlay": {
+    "source_head": "9d7a5a082bdbfe53f5fcce82a29a206265ba6f30",
+    "migrations": [
+      {
+        "filename": "20261201050000_fam_minjust_legal_catalog_monitor.sql",
+        "blob_sha": "01f111b56778dd927911cac73a9ab6fc9aba665c"
+      },
+      {
+        "filename": "20261201060000_fam_regulation_draft_observation_archive.sql",
+        "blob_sha": "a19640f2bdd99fc5224a8f18a3903ce3e1fe9e74"
+      }
+    ]
+  }
 }

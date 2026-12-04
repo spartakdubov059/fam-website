@@ -15,6 +15,8 @@ const migrations = [
   "20261127120000_fam_qwen_pr_ci_failed_transition.sql",
   "20261128085459_fam_development_advisor_privacy_banded_snapshots.sql",
   "20261128100000_fam_development_advisor_idea_backlog_band.sql",
+  "20261201050000_fam_minjust_legal_catalog_monitor.sql",
+  "20261201060000_fam_regulation_draft_observation_archive.sql",
   "20261202010000_fam_staff_queue_capacity.sql",
 ];
 
@@ -169,6 +171,54 @@ async function schemaSnapshot(db) {
       from information_schema.table_privileges
       where table_schema in ('public','private','auth','storage','extensions','vault','net','cron')
     ),
+    'explicit_column_privileges', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'schema', n.nspname, 'table', c.relname, 'column', a.attname,
+        'grantee', coalesce(g.rolname, 'PUBLIC'), 'privilege', x.privilege_type,
+        'grantable', x.is_grantable
+      ) order by n.nspname, c.relname, a.attnum, g.rolname, x.privilege_type), '[]'::jsonb)
+      from pg_catalog.pg_attribute a
+      join pg_catalog.pg_class c on c.oid = a.attrelid
+      join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      cross join lateral pg_catalog.aclexplode(a.attacl) x
+      left join pg_catalog.pg_roles g on g.oid = x.grantee
+      where n.nspname in ('public','private')
+        and a.attnum > 0 and not a.attisdropped and a.attacl is not null
+    ),
+    'default_privileges', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'owner', owner_role.rolname, 'schema', coalesce(n.nspname, '*'),
+        'object_type', d.defaclobjtype, 'grantee', coalesce(g.rolname, 'PUBLIC'),
+        'privilege', x.privilege_type, 'grantable', x.is_grantable
+      ) order by owner_role.rolname, n.nspname, d.defaclobjtype, g.rolname, x.privilege_type), '[]'::jsonb)
+      from pg_catalog.pg_default_acl d
+      join pg_catalog.pg_roles owner_role on owner_role.oid = d.defaclrole
+      left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace
+      cross join lateral pg_catalog.aclexplode(d.defaclacl) x
+      left join pg_catalog.pg_roles g on g.oid = x.grantee
+      where d.defaclnamespace = 0 or n.nspname in ('public','private')
+    ),
+    'application_role_memberships', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'member', member_role.rolname, 'granted_role', granted_role.rolname,
+        'admin_option', m.admin_option
+      ) order by member_role.rolname, granted_role.rolname), '[]'::jsonb)
+      from pg_catalog.pg_auth_members m
+      join pg_catalog.pg_roles member_role on member_role.oid = m.member
+      join pg_catalog.pg_roles granted_role on granted_role.oid = m.roleid
+      where member_role.rolname in ('authenticator', 'postgres')
+        and granted_role.rolname in ('anon', 'authenticated', 'service_role', 'authenticator')
+    ),
+    'application_roles', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'name', rolname, 'superuser', rolsuper, 'inherit', rolinherit,
+        'create_role', rolcreaterole, 'create_db', rolcreatedb,
+        'login', rolcanlogin, 'replication', rolreplication,
+        'bypass_rls', rolbypassrls, 'connection_limit', rolconnlimit
+      ) order by rolname), '[]'::jsonb)
+      from pg_catalog.pg_roles
+      where rolname in ('anon', 'authenticated', 'service_role', 'authenticator', 'supabase_admin', 'postgres')
+    ),
     'routine_privileges', (
       select coalesce(jsonb_agg(jsonb_build_object(
         'schema', specific_schema, 'name', routine_name, 'specific_name', specific_name,
@@ -204,8 +254,77 @@ const db = new PGlite();
 const passed = [];
 try {
   await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-bootstrap.sql"));
+  await applyFile(db, resolve(root, "tests/fixtures/fam-current-schema-replay/current-schema-permissions-overlay.sql"));
+  const tablePrivilegeCounts = Object.fromEntries(await query(db, `
+    select grantee, count(*)::integer as count
+    from information_schema.table_privileges
+    where table_schema in ('public','private')
+    group by grantee
+    order by grantee
+  `).then((rows) => rows.map((row) => [row.grantee, row.count])));
+  assert.deepEqual(tablePrivilegeCounts, {
+    anon: 4,
+    authenticated: 16,
+    postgres: 224,
+    service_role: 169,
+  }, "current schema table grants must match the pinned catalog-only snapshot");
+  assert.equal(tablePrivilegeCounts.supabase_admin, undefined, "fixture must not invent table grants for supabase_admin");
+  passed.push("current catalog table grants: 413 grants across anon/authenticated/postgres/service_role; no synthetic supabase_admin grants");
   passed.push("live-catalog structural bootstrap: 32 tables, constraints, indexes, policies and routines");
   const baselineSchema = await schemaSnapshot(db);
+  assert.equal(baselineSchema.explicit_column_privileges.length, 37, "fixture must preserve all observed column-level grants");
+  assert.equal(baselineSchema.default_privileges.length, 89, "fixture must preserve all observed default ACL entries");
+  assert.equal(baselineSchema.application_role_memberships.length, 7, "fixture must preserve the scoped API-role memberships");
+  assert.deepEqual(baselineSchema.application_role_memberships.filter((grant) => grant.member === "authenticator").map((grant) => ({ role: grant.granted_role, admin: grant.admin_option })), [
+    { role: "anon", admin: false }, { role: "authenticated", admin: false }, { role: "service_role", admin: false },
+  ]);
+  assert.deepEqual(baselineSchema.application_role_memberships.filter((grant) => grant.member === "postgres").map((grant) => ({ role: grant.granted_role, admin: grant.admin_option })), [
+    { role: "anon", admin: true }, { role: "authenticated", admin: true }, { role: "authenticator", admin: true }, { role: "service_role", admin: true },
+  ]);
+  const expectedColumnPrivileges = [];
+  const addColumnGrant = (table, columns, grantee, privilege) => {
+    for (const column of columns.split(" ")) expectedColumnPrivileges.push(`public|${table}|${column}|${grantee}|${privilege}|false`);
+  };
+  addColumnGrant("event_registrations", "status", "authenticated", "UPDATE");
+  addColumnGrant("feedbacks", "id event_id stars text created_at", "anon", "SELECT");
+  addColumnGrant("feedbacks", "id event_id stars text created_at", "authenticated", "SELECT");
+  addColumnGrant("feedbacks", "event_id stars text user_id", "authenticated", "INSERT");
+  addColumnGrant("ideas", "admin_status", "authenticated", "UPDATE");
+  addColumnGrant("ideas", "image_paths", "authenticated", "SELECT");
+  addColumnGrant("listings", "photo_status", "anon", "SELECT");
+  addColumnGrant("listings", "photo_status", "authenticated", "SELECT");
+  addColumnGrant("messages", "is_read", "authenticated", "UPDATE");
+  addColumnGrant("profiles", "id avatar_url created_at city school_id role first_name last_name class_name person_type staff_position staff_verification_status", "authenticated", "SELECT");
+  addColumnGrant("profiles", "first_name last_name class_name person_type staff_position", "authenticated", "UPDATE");
+  const capturedColumnPrivileges = baselineSchema.explicit_column_privileges.map((grant) => [grant.schema, grant.table, grant.column, grant.grantee, grant.privilege, grant.grantable].join("|")).sort();
+  assert.deepEqual(capturedColumnPrivileges, expectedColumnPrivileges.sort(), "selective column ACLs must match the pinned catalog inventory exactly");
+  const expectedDefaultPrivileges = [];
+  const addDefaultGrant = (owner, objectType, grantee, privileges) => {
+    for (const privilege of privileges.split(" ")) expectedDefaultPrivileges.push(`${owner}|public|${objectType}|${grantee}|${privilege}|false`);
+  };
+  for (const owner of ["postgres", "supabase_admin"]) {
+    for (const grantee of ["anon", "authenticated", "postgres", "service_role"]) {
+      addDefaultGrant(owner, "S", grantee, "SELECT UPDATE USAGE");
+      addDefaultGrant(owner, "f", grantee, "EXECUTE");
+    }
+  }
+  for (const grantee of ["anon"]) addDefaultGrant("postgres", "r", grantee, "INSERT MAINTAIN SELECT UPDATE");
+  addDefaultGrant("postgres", "r", "authenticated", "DELETE INSERT MAINTAIN SELECT UPDATE");
+  for (const grantee of ["postgres", "service_role"]) addDefaultGrant("postgres", "r", grantee, "DELETE INSERT MAINTAIN REFERENCES SELECT TRIGGER TRUNCATE UPDATE");
+  for (const grantee of ["anon", "authenticated", "postgres", "service_role"]) addDefaultGrant("supabase_admin", "r", grantee, "DELETE INSERT MAINTAIN REFERENCES SELECT TRIGGER TRUNCATE UPDATE");
+  const capturedDefaultPrivileges = baselineSchema.default_privileges.map((grant) => [grant.owner, grant.schema, grant.object_type, grant.grantee, grant.privilege, grant.grantable].join("|")).sort();
+  assert.deepEqual(capturedDefaultPrivileges, expectedDefaultPrivileges.sort(), "default ACLs must match the pinned catalog inventory exactly");
+  assert.deepEqual(baselineSchema.application_roles.map((role) => ({ name: role.name, superuser: role.superuser, login: role.login, create_role: role.create_role, create_db: role.create_db, replication: role.replication, bypass_rls: role.bypass_rls })), [
+    { name: "anon", superuser: false, login: false, create_role: false, create_db: false, replication: false, bypass_rls: false },
+    { name: "authenticated", superuser: false, login: false, create_role: false, create_db: false, replication: false, bypass_rls: false },
+    { name: "authenticator", superuser: false, login: true, create_role: false, create_db: false, replication: false, bypass_rls: false },
+    // PGlite's bootstrap `postgres` role is immutable as a superuser; unlike
+    // Supabase's app role, the local engine role necessarily remains superuser.
+    { name: "postgres", superuser: true, login: true, create_role: true, create_db: true, replication: true, bypass_rls: true },
+    { name: "service_role", superuser: false, login: false, create_role: false, create_db: false, replication: false, bypass_rls: true },
+    { name: "supabase_admin", superuser: true, login: true, create_role: true, create_db: true, replication: true, bypass_rls: true },
+  ], "fixture app-role capabilities must match the captured contract, with PGlite's documented postgres bootstrap-role difference");
+  passed.push("snapshot covers 37 column ACLs, 89 default ACL entries, seven scoped memberships, and six app-role capability records");
 
   for (const name of migrations) {
     await applyFile(db, `${repo}/supabase/migrations/${name}`);
@@ -298,7 +417,21 @@ try {
   await db.exec("rollback to savepoint legal_archive_rollback_guard");
   await db.exec("commit");
   assert.equal((await query(db, "select count(*)::int count from private.fam_legal_evidence_archive"))[0].count, 0);
-  passed.push("LEGAL rollback guard refuses to drop the append-only archive when it contains a record");
+  await db.exec("begin");
+  await db.exec("savepoint legal_draft_archive_rollback_guard");
+  await db.query(`insert into private.fam_legal_draft_observation_archive
+    (scope,revision,status,document_id,document_sha256,record_sha256)
+    values ('FAM_CURRENT',$1,'source_checked',$2,$3,$4)`,
+    ["d".repeat(40), `snapshot-${"e".repeat(64)}`, "e".repeat(64), "f".repeat(64)]);
+  await assert.rejects(
+    () => applyFile(db, resolve(root, "docs/sql/fam-current-schema-non-lifecycle-rollback.sql")),
+    /FAM legal draft observation archive contains records/,
+    "rollback must refuse to delete a non-empty legal draft archive",
+  );
+  await db.exec("rollback to savepoint legal_draft_archive_rollback_guard");
+  await db.exec("commit");
+  assert.equal((await query(db, "select count(*)::int count from private.fam_legal_draft_observation_archive"))[0].count, 0);
+  passed.push("both append-only LEGAL archive rollback guards refuse deletion when records exist");
 
   const before = await preservedSyntheticRows(db);
   const schemaBeforeRollback = await schemaSnapshot(db);
@@ -308,22 +441,22 @@ try {
   await applyFile(db, resolve(root, "docs/sql/fam-current-schema-non-lifecycle-rollback.sql"));
   const after = await preservedSyntheticRows(db);
   assert.deepEqual(after, before, "rollback must preserve synthetic task and event records exactly");
+  assert.equal((await query(db, `select to_regclass('private.fam_staff_capacity_slot_unique') is null as ok`))[0].ok, true);
+  assert.equal((await query(db, `select to_regprocedure('private.reserve_fam_staff_capacity()') is null as ok`))[0].ok, true);
   const schemaAfterRollback = await schemaSnapshot(db);
   const schemaDrift = Object.keys(baselineSchema).filter((key) => JSON.stringify(schemaAfterRollback[key]) !== JSON.stringify(baselineSchema[key]));
   assert.deepEqual(schemaAfterRollback, baselineSchema, `all pinned migrations must restore the complete captured disposable schema and grants; drift=${schemaDrift.join(",")}`);
-  assert.equal((await query(db, `select to_regclass('private.fam_staff_capacity_slot_unique') is null as ok`))[0].ok, true);
-  assert.equal((await query(db, `select to_regprocedure('private.reserve_fam_staff_capacity()') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.get_fam_development_advisor_snapshots(integer)') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.get_fam_moderation_aggregate_summary()') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regprocedure('public.append_fam_legal_evidence_observation(text,text,text,text,text,text,text,text)') is null as ok`))[0].ok, true);
-  passed.push("all 9 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
+  passed.push("all 11 pending migrations roll back to the exact catalog, RLS/grants, and preserved synthetic records");
 
   for (const name of migrations) await applyFile(db, `${repo}/supabase/migrations/${name}`);
   assert.equal((await query(db, `select to_regprocedure('public.resolve_fam_agent_coder_lifecycle(uuid,text,text,integer,text,text)') is not null as ok`))[0].ok, true);
   assert.equal((await query(db, `select to_regclass('private.fam_legal_evidence_archive') is not null as ok`))[0].ok, true);
-  passed.push("all 9 pending migrations reapply after full rollback");
+  passed.push("all 11 pending migrations reapply after full rollback");
 
   const rls = await query(db, `select has_table_privilege('authenticated','private.fam_agent_tasks','SELECT') as auth_private_select, has_table_privilege('service_role','private.fam_agent_tasks','SELECT') as service_private_select, has_function_privilege('anon','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as anon_advance, has_function_privilege('service_role','public.advance_fam_agent_coder_task(uuid,text,text,integer)','EXECUTE') as service_advance`);
   assert.deepEqual(rls[0], { auth_private_select: false, service_private_select: true, anon_advance: false, service_advance: true });

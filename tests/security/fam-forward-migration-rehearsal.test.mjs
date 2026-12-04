@@ -74,6 +74,8 @@ test("accepts exact pins or a base proven to descend from the pinned parent", ()
   const parentHead = "c".repeat(40);
   assert.equal(validatePinnedPullRequestBase(plan, plan.ledger_head), plan.ledger_head);
   assert.equal(validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, parentHead), parentHead);
+  assert.equal(validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_heads: [parentHead] }, parentHead), parentHead);
+  assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_heads: ["invalid"] }, parentHead), /Invalid pinned parent revision/);
   assert.equal(validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, "d".repeat(40), true), "d".repeat(40));
   assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: parentHead }, "9".repeat(40)), /outside the pinned migration chain/);
   assert.throws(() => validatePinnedPullRequestBase({ ...plan, stacked_pr_parent_head: "invalid" }, parentHead), /Invalid pinned parent revision/);
@@ -86,7 +88,14 @@ test("workflow carries the exact ledger and parent-base pins for this review sta
     readFile(resolve(root, "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"), "utf8").then(JSON.parse),
   ]);
   assert.equal(migrationPlan.ledger_head, "c345c161b8d60252895d9bfa0a6d8c8b9189c220");
+  assert.equal(migrationPlan.candidate_head, "21682b4552877a66c7edf931550c91b493770783");
+  assert.ok(migrationPlan.pending.some((item) => item.filename === "20261202010000_fam_staff_queue_capacity.sql" && item.blob_sha === "b2d7158dad837a25e822155380cd309eed32c35f"));
   assert.equal(migrationPlan.stacked_pr_parent_head, "9c811f3039176422643a29a90249066c80a90a23");
+  assert.deepEqual(migrationPlan.stacked_pr_parent_heads, [
+    migrationPlan.stacked_pr_parent_head,
+    "091c7646e895351a8bc16fac52f5bfe1b8bb78f0",
+  ]);
+  assert.equal(migrationPlan.legal_migration_overlay.source_head, "9d7a5a082bdbfe53f5fcce82a29a206265ba6f30");
   assert.match(workflow, new RegExp(`FAM_EXPECTED_LEDGER_HEAD: ${migrationPlan.ledger_head}`));
   assert.match(workflow, /FAM_OBSERVED_PR_BASE_HEAD: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(workflow, /FAM_PULL_REQUEST_BASE_REPOSITORY: \$\{\{ github\.workspace \}\}\/\.migration-pr-base/);
@@ -94,6 +103,12 @@ test("workflow carries the exact ledger and parent-base pins for this review sta
   assert.match(workflow, /Checkout observed PR base without credentials/);
   assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.ledger_head), migrationPlan.ledger_head);
   assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_head), migrationPlan.stacked_pr_parent_head);
+  assert.equal(validatePinnedPullRequestBase(migrationPlan, migrationPlan.stacked_pr_parent_heads[1]), migrationPlan.stacked_pr_parent_heads[1]);
+  assert.match(workflow, new RegExp(`ref: ${migrationPlan.legal_migration_overlay.source_head}`));
+  for (const migration of migrationPlan.legal_migration_overlay.migrations) {
+    assert.ok(workflow.includes(migration.filename));
+    assert.ok(workflow.includes(migration.blob_sha));
+  }
 });
 
 test("schema inventory points to the tracked current-schema bootstrap and its exact digest", async () => {

@@ -2,15 +2,16 @@
   "kind": "isolated-current-schema-forward-replay-fixture",
   "captured_at_utc": "2026-12-01",
   "schema_inventory": "current-schema-bootstrap.sql",
-  "schema_inventory_sha256": "809d4669954abc083f4985829656ba6cd6eadc2ff47e6c943b2a8e121aa5744d",
+  "schema_inventory_sha256": "497c0a7deda1df83317efe149bfeb5a8e2b426caab645db1db68a88d9f11d698",
   "source": "read-only catalog metadata from current Supabase project; no table rows were selected",
   "historical_baseline": false,
   "full_supabase_replica": false,
   "contains_managed_schema_stubs": true,
-  "bootstrap_sha256": "809d4669954abc083f4985829656ba6cd6eadc2ff47e6c943b2a8e121aa5744d",
+  "bootstrap_sha256": "497c0a7deda1df83317efe149bfeb5a8e2b426caab645db1db68a88d9f11d698",
   "known_limitations": [
     "This is not the pre-migration historical schema.",
     "Auth, Storage, Realtime, Vault, pg_net, cron, and extension behavior are represented only by limited test stubs where needed.",
-    "The fixture is suitable only for the listed isolated forward migration and lifecycle assertions; it does not prove production compatibility."
+    "The fixture is suitable only for the listed isolated forward migration and lifecycle assertions; it does not prove production compatibility.",
+    "PGlite's immutable bootstrap postgres role remains SUPERUSER, unlike the Supabase application postgres role; role capability checks explicitly mark this engine-only difference."
   ]
 }
