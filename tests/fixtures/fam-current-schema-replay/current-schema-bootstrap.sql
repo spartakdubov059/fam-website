@@ -12,6 +12,7 @@ DO $$ BEGIN CREATE ROLE "authenticated"; EXCEPTION WHEN duplicate_object THEN NU
 DO $$ BEGIN CREATE ROLE "service_role" BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE ROLE "authenticator"; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE ROLE "supabase_admin"; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+GRANT USAGE ON SCHEMA private TO authenticated, service_role;
 CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb, created_at timestamptz, updated_at timestamptz);
 CREATE TABLE IF NOT EXISTS storage.buckets (id text PRIMARY KEY, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 CREATE TABLE IF NOT EXISTS storage.objects (id uuid PRIMARY KEY, bucket_id text, name text, owner_id text, metadata jsonb, created_at timestamptz, updated_at timestamptz);
@@ -1263,6 +1264,10 @@ begin
 end;
 $function$
 ;
+REVOKE ALL ON FUNCTION public.advance_fam_agent_coder_task(uuid,text,text,integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.advance_fam_agent_coder_task(uuid,text,text,integer)
+  TO service_role;
 CREATE OR REPLACE FUNCTION public.cancel_own_event_registration(p_registration_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql

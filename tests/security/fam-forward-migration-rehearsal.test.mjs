@@ -86,7 +86,7 @@ test("workflow carries the exact ledger and parent-base pins for this review sta
     readFile(resolve(root, "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"), "utf8").then(JSON.parse),
   ]);
   assert.equal(migrationPlan.ledger_head, "c345c161b8d60252895d9bfa0a6d8c8b9189c220");
-  assert.equal(migrationPlan.stacked_pr_parent_head, "7e1c049f88cfac99929c9e78e69d99412a10e31d");
+  assert.equal(migrationPlan.stacked_pr_parent_head, "9c811f3039176422643a29a90249066c80a90a23");
   assert.match(workflow, new RegExp(`FAM_EXPECTED_LEDGER_HEAD: ${migrationPlan.ledger_head}`));
   assert.match(workflow, /FAM_OBSERVED_PR_BASE_HEAD: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(workflow, /FAM_PULL_REQUEST_BASE_REPOSITORY: \$\{\{ github\.workspace \}\}\/\.migration-pr-base/);
