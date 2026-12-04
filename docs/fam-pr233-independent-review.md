@@ -4,7 +4,7 @@
 
 ## Точные ревизии
 
-- Текущая голова PR #233: `45cf392d613c985cf57ddfe662bf4bff86250852`. Три коммита после `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2` меняют только review-документ и условие запуска workflow; replay-код и SQL-кандидат не менялись. Актуальный workflow повторно прошёл на текущей голове.
+- Кодовый кандидат replay: `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2`. Последующие commits этой PR изменяют только review-пакет и условие запуска workflow; replay-код и SQL-кандидат не менялись. Перед review получать текущий HEAD и проверки из [GitHub PR #233](https://github.com/spartakdubov059/fam-website/pull/233) — SHA в этом документе не является указанием текущего HEAD.
 - PR #233 base = точный текущий head PR #231: `13d7aa93e13fdccfbe543a10232c67bb04ba319a`.
 - PR #231 основан на PR #223 head `753dc9ce5caf7d70110738db617fdef1e37192cb`; head PR #230 `f3e842f1a0aafbbc41510754e38771a594afb319` является предком head PR #231 (проверено сравнением commit ancestry).
 - Основной pinned migration candidate: PR #213 `21682b4552877a66c7edf931550c91b493770783`, включая девять миграций. Текущая голова PR #213 — `0480500f881e8f24b056b8974f0b80b4b8d290d2`; сравнение показывает один последующий commit только в `scripts/fam-agent-governance.mjs` и его тесте, без изменения SQL-миграций.
@@ -17,7 +17,7 @@
 
 На исходном кодовом дереве `94ce40d4875ea00307c52ee3eb7d8c81bb708ac2` локально на PGlite 0.6.0 / PostgreSQL 17.5 11 миграций прошли forward, rollback с точным сравнением каталога и повторное применение; 14/14 профильных тестов и `git diff --check` прошли.
 
-На текущей голове `45cf392d613c985cf57ddfe662bf4bff86250852` повторно прошли: [FAM forward migration preflight — run 49](https://github.com/spartakdubov059/fam-website/actions/runs/47358188973) и [Moderation regression — run 1893](https://github.com/spartakdubov059/fam-website/actions/runs/47358189086).
+На review-only голове `45cf392d613c985cf57ddfe662bf4bff86250852` прошли [FAM forward migration preflight — run 49](https://github.com/spartakdubov059/fam-website/actions/runs/47358188973) и [Moderation regression — run 1893](https://github.com/spartakdubov059/fam-website/actions/runs/47358189086). На следующей review-only голове `c9b6bc78a43b22988f7e234430ff257c60e05e6b` повторно прошли [forward preflight](https://github.com/spartakdubov059/fam-website/actions/runs/47419484038) и [moderation](https://github.com/spartakdubov059/fam-website/actions/runs/47419484097). Сверяйте актуальный статус через [страницу проверок PR #233](https://github.com/spartakdubov059/fam-website/pull/233/checks).
 
 ## Проверка reviewer
 
