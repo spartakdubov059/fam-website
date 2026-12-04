@@ -103,7 +103,7 @@ function withSdkMockIntegrity(source, mock) {
   return withPolicy;
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 360, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const pageErrors = [];
 page.on("pageerror", error => pageErrors.push(error.message));
@@ -250,6 +250,12 @@ try {
   assert.equal(helperFetchesAfter, helperFetchesBefore, "category hints and description editor must not call any API");
   await page.locator('[data-action="close-description-helper"]').click();
   await page.locator('[data-action="close-listing-modal"]').click();
+
+  // Exercise the holiday responsive layout explicitly; this audit covers the seasonal state as well as the shared app.
+  await page.evaluate(() => {
+    document.body.classList.add("fam-holiday-enabled", "fam-holiday--fairytale");
+    document.body.dataset.famHolidayMode = "fairytale";
+  });
 
   // setContent() has no base URL, so relative artwork URLs intentionally fail.
   // Add a valid inline artwork fixture to test the real banner CSS geometry.

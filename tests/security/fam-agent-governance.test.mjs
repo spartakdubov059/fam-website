@@ -843,4 +843,3 @@ test("llama loader smoke is opt-in and does not enqueue tasks or load model weig
   assert.match(job, /timeout 20s/);
   assert.doesNotMatch(job, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_CODER_TASK_ID|\.gguf|Qwen3\.8|node scripts\/fam-agent-governance\.mjs/);
 });
-

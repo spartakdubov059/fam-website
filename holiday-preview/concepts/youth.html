@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17132c">
+  <meta name="description" content="Яркая интерактивная молодёжная зимняя концепция FAM.">
+  <title>Молодёжный Новый год — FAM</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../shared.css">
+  <script defer src="../season-policy.js"></script>
+  <script defer src="../shared.js"></script>
+</head>
+<body class="site-page youth-page" data-concept="youth">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+  <canvas class="snowfall seasonal" aria-hidden="true"></canvas><canvas class="spark-canvas" aria-hidden="true"></canvas>
+  <div class="site-shell youth-shell">
+    <header class="site-topbar">
+      <a class="site-brand" href="../index.html" aria-label="FAM, зимние концепции"><span class="brand-mark" aria-hidden="true">F</span><span>FAM<small>ЗИМА В ГОРОДЕ</small></span></a>
+      <nav class="site-nav" aria-label="Основная навигация"><a href="#lobby">Лобби</a><a href="#events">Афиша</a><a href="#feed">Свежие посты</a></nav>
+      <div class="top-actions"><button class="icon-action seasonal-toggle" type="button" data-snow-toggle aria-label="Выключить снег" aria-pressed="false" title="Снегопад"><svg class="snowflake-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M12 2l-2 2m2-2 2 2m-2 18 2-2m-2 2-2-2M3.3 7l2.8.4m-2.8-.4.8 2.7m14.6-2.7-2.8.4m2.8-.4-.8 2.7M3.3 17l.8-2.7m-.8 2.7 2.8-.4m14.6.4-.8-2.7m.8 2.7-2.8-.4"/></svg></button><button class="quiet-action" type="button" data-demo-action="В демонстрации вход отключён">Войти</button></div>
+    </header>
+    <p class="concept-stamp">03 · МОЛОДЁЖНЫЙ НОВЫЙ ГОД</p>
+    <p class="season-ended" data-season-ended role="status">Сезонное оформление завершено. Обычный вид платформы сохранён.</p>
+    <main class="page-main" id="main">
+      <section class="youth-hero seasonal" id="lobby" aria-labelledby="page-title">
+        <div class="youth-copy"><p class="eyebrow">FAM · зимний режим</p><h1 id="page-title">Зима —<br>это повод<br>быть <span>вместе</span></h1><p>Площадь открыта. Выбирай движ, добавляй огни и зови друзей — здесь только вымышленные события.</p><p class="countdown" data-countdown></p><div class="button-row"><a class="primary-action" href="#events">Смотреть афишу</a><button class="secondary-action" type="button" data-surprise>Найти секрет</button></div></div>
+        <div class="youth-art-wrap"><img class="hero-art" src="../assets/youth-night.webp" alt="Яркая зимняя площадка со скейт-зоной, сценой, подарками и светящимися снежинками"><span class="poster-sticker">Ночь<br>вместе<span>✦</span></span><div class="youth-hero-foot"><span>Зимняя площадь FAM</span><span>демо · 2026/27</span></div></div>
+        <canvas class="snow-bank seasonal" aria-hidden="true"></canvas>
+      </section>
+      <section class="youth-lobby seasonal" aria-labelledby="lobby-title"><div><strong id="lobby-title">Включи площадку</strong><span class="snow-help">Огни и украшения реагируют на касание. Снег копится у нижнего края сцены.</span></div><div class="ornament-rail" role="group" aria-label="Украшения площадки"><button class="ornament" type="button" data-ornament aria-label="Звезда сцены" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.4 6.1 6.6.4-5.1 4.2 1.7 6.4L12 16.4l-5.6 3.5 1.7-6.4L3 9.3l6.6-.4L12 2.8Z"/></svg></button><button class="ornament" type="button" data-ornament aria-label="Шар сцены" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M10 3h4v2h-4zM12 5c-4.1 0-7 3.1-7 7s2.9 7 7 7 7-3 7-7-2.9-7-7-7Z"/><path d="m8 12 2 2 4-4"/></svg></button><button class="ornament" type="button" data-ornament aria-label="Кристалл площадки" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8M12 2.5l-2 2m2-2 2 2m-2 17 2-2m-2 2-2-2"/></svg></button></div></section>
+      <p class="surprise-note" data-surprise-note>Секрет найден: на площадке спрятан плейлист с зимними историями. Это декоративный демо-эффект, звук не включается.</p>
+      <div class="youth-content" id="events">
+        <section aria-labelledby="events-title"><div class="section-heading"><div><p class="eyebrow">Афиша · никаких настоящих записей</p><h2 id="events-title">ДОБАВЬ СЕБЯ В ИСТОРИЮ</h2></div><div class="carousel-controls"><button type="button" data-carousel="events" data-direction="-1" aria-label="Предыдущие события">←</button><button type="button" data-carousel="events" data-direction="1" aria-label="Следующие события">→</button></div></div>
+          <div class="youth-ribbon" data-carousel-track="events" tabindex="0" aria-label="Интерактивная афиша"><article class="event-card" style="--event-art:url('../assets/youth-night.webp');--event-position:52% 38%"><p>Сцена · 20 декабря</p><h3>Зимний open mic</h3><button type="button" data-demo-action="В демо вы добавлены в список интереса">Мне интересно</button></article><article class="event-card" style="--event-art:url('../assets/youth-night.webp');--event-position:89% 78%"><p>Площадка · 23 декабря</p><h3>Обмен яркими открытками</h3><button type="button" data-demo-action="Открыта карточка вымышленного события">Открыть карточку</button></article><article class="event-card" style="--event-art:url('../assets/youth-night.webp');--event-position:13% 38%"><p>Команда · до каникул</p><h3>Собрать зимний плейлист</h3><button type="button" data-demo-action="Трек добавлен в демонстрационный список">Добавить идею</button></article></div>
+        </section>
+        <section class="feed-section" id="feed" aria-labelledby="feed-title"><div class="feed-intro"><p class="eyebrow">Новый пост</p><h2 id="feed-title">КТО СЕГОДНЯ НА ПЛОЩАДКЕ?</h2><p>Демонстрационная лента работает без регистрации и не отправляет сообщения.</p></div><article class="feed-card"><span class="post-seal" aria-hidden="true">✦</span><div><strong>Зимняя команда</strong><p>Гирлянда уже включена, а на сцене ждут новые идеи. Сообщение и автор вымышлены.</p><button class="mini-action" type="button" data-demo-action="Реакция сохранена только в этой демонстрации">Кинуть снежок-реакцию</button></div></article></section>
+      </div>
+    </main>
+  </div>
+  <div class="toast" role="status" aria-live="polite" data-toast hidden></div>
+</body>
+</html>

@@ -54,8 +54,9 @@ test("chat subjects identify listings and events while dialogs retain listing id
 test("announcements, open events, and polls lead the main hero carousel",()=>{
  assert.match(html,/id="bannerCarousel"/);
  assert.doesNotMatch(html,/id="pulseAnnouncementCarousel"/);
- assert.match(html,/data-pulse-scroll="-1"/);
- assert.match(html,/data-pulse-scroll="1"/);
+ assert.doesNotMatch(html,/hero-carousel-controls|data-pulse-scroll/);
+ assert.match(html,/function startHeroTimer/);
+ assert.match(html,/scroll-to-slide/);
  assert.match(html,/scroll-snap-type:\s*x mandatory/);
  assert.match(pulse,/hero-pulse-slide pulse-generated/);
  assert.match(pulse,/priorityNews\.map\(announcementCard\)\.concat\(polls\.map\(pollCard\),otherNews\.map\(announcementCard\)\)/);
