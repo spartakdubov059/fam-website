@@ -10,12 +10,12 @@
 
 ## Publishing model in this branch
 
-1. Prepare and review a change in a PR. Merging to `main` remains a human approval.
-2. Before the first use of the new publisher, a repository owner changes **Settings → Pages → Build and deployment → Source** from **Deploy from a branch** to **GitHub Actions**. This setting cannot be changed safely by the available repository token and is intentionally not changed here.
-3. For each release, a maintainer opens **Actions → FAM — approved GitHub Pages publication → Run workflow**, selects `main`, checks `approve_pages_publish`, and runs it. The job builds an allowlisted static artifact, deploys it, and compares the live Pages files with that exact revision. It cannot run for another ref or without the explicit checkbox.
+1. Prepare and review a change in a PR. Merging to `main` is the release consent.
+2. Before enabling the new publisher, a repository owner changes **Settings → Pages → Build and deployment → Source** from **Deploy from a branch** to **GitHub Actions** and sets the repository Actions variable `FAM_GITHUB_PAGES_ACTIONS_ENABLED=true`. These settings cannot be changed safely by the available repository token and are intentionally not changed here.
+3. After that one-time setup, each approved merge to `main` automatically builds an allowlisted artifact, deploys it to Pages, and compares the live files with that exact revision. Until the variable is enabled, the workflow reports a notice and does not interfere with the existing Pages source. A manually dispatched rerun also exists and requires the explicit `approve_pages_publish` checkbox.
 4. The optional Netlify workflow has no push trigger and requires its own separate approval plus the `FAM_NETLIFY_PUBLISH_ENABLED=true` repository variable. Normal Pages releases do not use Netlify credentials.
 
-This keeps PR review as the change approval and makes each production publish deliberate. GitHub Pages' current legacy source already republishes after an approved merge; the explicit workflow takes over after the one-time Pages source setting is switched.
+This keeps PR review as the change approval and makes each production publish automatic after the approved merge. GitHub Pages' current legacy source continues publishing after merges until the owner completes the one-time switch; the action gate prevents two competing publishers.
 
 ## Old URL and domain options
 

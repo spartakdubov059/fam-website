@@ -1,6 +1,8 @@
 name: FAM — approved GitHub Pages publication
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       approve_pages_publish:
@@ -19,8 +21,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  disabled-notice:
+    if: vars.FAM_GITHUB_PAGES_ACTIONS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep the current Pages source active until one-time setup
+        run: echo "::notice::GitHub Pages Actions publishing is not enabled. Existing Pages source remains responsible for deployment."
+
   publish:
-    if: github.ref == 'refs/heads/main' && inputs.approve_pages_publish == true
+    if: github.ref == 'refs/heads/main' && vars.FAM_GITHUB_PAGES_ACTIONS_ENABLED == 'true' && (github.event_name == 'push' || inputs.approve_pages_publish == true)
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -9,11 +9,12 @@ import { CORE_FILES } from "../../scripts/fam-release-bundle.mjs";
 const pagesWorkflow = readFileSync(new URL("../../.github/workflows/fam-pages-production.yml", import.meta.url), "utf8");
 const netlifyWorkflow = readFileSync(new URL("../../.github/workflows/fam-netlify-production.yml", import.meta.url), "utf8");
 
-test("GitHub Pages release is manual, main-only, and requires a separate approval input", () => {
+test("GitHub Pages release is main-only and automatic after the approved merge", () => {
   assert.match(pagesWorkflow, /workflow_dispatch:/);
-  assert.doesNotMatch(pagesWorkflow, /\n  push:/);
+  assert.match(pagesWorkflow, /\n  push:[\s\S]*branches: \[main\]/);
   assert.match(pagesWorkflow, /approve_pages_publish:[\s\S]*type: boolean[\s\S]*required: true[\s\S]*default: false/);
-  assert.match(pagesWorkflow, /github\.ref == 'refs\/heads\/main' && inputs\.approve_pages_publish == true/);
+  assert.match(pagesWorkflow, /FAM_GITHUB_PAGES_ACTIONS_ENABLED == 'true'/);
+  assert.match(pagesWorkflow, /github\.event_name == 'push' \|\| inputs\.approve_pages_publish == true/);
   assert.match(pagesWorkflow, /pages: write/);
   assert.match(pagesWorkflow, /id-token: write/);
   assert.match(pagesWorkflow, /actions\/deploy-pages@v4/);
