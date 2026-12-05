@@ -11,7 +11,7 @@ const netlifyWorkflow = readFileSync(new URL("../../.github/workflows/fam-netlif
 test("Netlify publishing is opt-in and the paused workflow reports the free publisher", () => {
   assert.match(netlifyWorkflow, /FAM_NETLIFY_PUBLISH_ENABLED != 'true'/);
   assert.match(netlifyWorkflow, /FAM_NETLIFY_PUBLISH_ENABLED == 'true'/);
-  assert.match(netlifyWorkflow, /GitHub Pages remains the active free publisher/);
+  assert.match(netlifyWorkflow, /GitHub Pages remains an independent technical fallback/);
   const publishJob = netlifyWorkflow.slice(netlifyWorkflow.indexOf("  publish:"));
   assert.match(publishJob, /NETLIFY_AUTH_TOKEN: \$\{\{ secrets\.NETLIFY_AUTH_TOKEN \}\}/);
 });
