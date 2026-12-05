@@ -1,0 +1,98 @@
+name: FAM forward migration preflight
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fam-forward-migration-preflight.yml"
+      - "scripts/fam-forward-migration-preflight.mjs"
+      - "scripts/fam-forward-migration-rehearsal.mjs"
+      - "tests/security/fam-forward-migration-preflight.test.mjs"
+      - "tests/security/fam-forward-migration-rehearsal.test.mjs"
+      - "tests/fixtures/fam-forward-migration-plan-2026-12-01.json"
+      - "tests/fixtures/supabase-migration-ledger-2026-11-30.json"
+      - "scripts/fam-current-schema-replay.mjs"
+      - "tests/fixtures/fam-current-schema-replay/**"
+      - "docs/sql/fam-current-schema-non-lifecycle-rollback.sql"
+      - "docs/fam-pr223-independent-review.md"
+      - "docs/fam-pr231-independent-review.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fam-forward-migration-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Offline forward-plan validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
+        with:
+          node-version: "22"
+      - name: Validate pinned migration plan and exact-source fail-closed cases
+        run: node --test tests/security/fam-forward-migration-preflight.test.mjs tests/security/fam-forward-migration-rehearsal.test.mjs
+
+      - name: Checkout pinned ledger base without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: c345c161b8d60252895d9bfa0a6d8c8b9189c220
+          path: .migration-ledger
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned lifecycle candidate without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: ecf938047765825da2b919440c5a6f59139adfdd
+          path: .migration-candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout pinned LEGAL migration source without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          ref: 9d7a5a082bdbfe53f5fcce82a29a206265ba6f30
+          path: .migration-legal
+          persist-credentials: false
+
+      - name: Rehearse exact source inventory and merge tree (no SQL execution)
+        env:
+          FAM_CANDIDATE_REPOSITORY: ${{ github.workspace }}/.migration-candidate
+          FAM_LEDGER_REPOSITORY: ${{ github.workspace }}/.migration-ledger
+          FAM_EXPECTED_LEDGER_HEAD: c345c161b8d60252895d9bfa0a6d8c8b9189c220
+          FAM_OBSERVED_PR_BASE_HEAD: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/fam-forward-migration-rehearsal.mjs
+
+      - name: Add exact pinned LEGAL migrations to disposable replay candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .migration-legal rev-parse HEAD)" = "9d7a5a082bdbfe53f5fcce82a29a206265ba6f30"
+          mkdir -p .migration-candidate/supabase/migrations
+          minjust="20261201050000_fam_minjust_legal_catalog_monitor.sql"
+          draft="20261201060000_fam_regulation_draft_observation_archive.sql"
+          test "$(git -C .migration-legal rev-parse "HEAD:supabase/migrations/$minjust")" = "01f111b56778dd927911cac73a9ab6fc9aba665c"
+          test "$(git -C .migration-legal rev-parse "HEAD:supabase/migrations/$draft")" = "a19640f2bdd99fc5224a8f18a3903ce3e1fe9e74"
+          test ! -e ".migration-candidate/supabase/migrations/$minjust"
+          test ! -e ".migration-candidate/supabase/migrations/$draft"
+          git -C .migration-legal show "HEAD:supabase/migrations/$minjust" > ".migration-candidate/supabase/migrations/$minjust"
+          git -C .migration-legal show "HEAD:supabase/migrations/$draft" > ".migration-candidate/supabase/migrations/$draft"
+          test "$(git hash-object ".migration-candidate/supabase/migrations/$minjust")" = "01f111b56778dd927911cac73a9ab6fc9aba665c"
+          test "$(git hash-object ".migration-candidate/supabase/migrations/$draft")" = "a19640f2bdd99fc5224a8f18a3903ce3e1fe9e74"
+
+      - name: Install pinned disposable PostgreSQL WASM test dependency
+        run: npm ci --ignore-scripts --prefix tests/fixtures/fam-current-schema-replay
+
+      - name: Replay pending migrations and rollback assertions on current schema-only fixture (not historical/full Supabase)
+        env:
+          FAM_MIGRATION_REPOSITORY: ${{ github.workspace }}/.migration-candidate
+        run: node scripts/fam-current-schema-replay.mjs
