@@ -13,7 +13,8 @@ function prepare(mapped){
       ||mapped.rows.length<1||mapped.rows.length>500||!Array.isArray(mapped.open)||mapped.open.length>mapped.rows.length)
     return fail('INVALID_SUSPENSION_IMPORT_PLAN');
   let snapshot;try{snapshot=toYdbTimestamp(mapped.snapshot_at);}catch{return fail('INVALID_SUSPENSION_IMPORT_PLAN');}
-  const byId=new Map(),active=new Map(),expectedOpen=new Map();
+  const byId=new Map(),sourceIds=new Set(),active=new Map(),expectedOpen=new Map();
+  const capturedRows=[];
   for(const row of mapped.rows){
     if(!exact(row,targetFields)||!UUID.test(row.target_id)||!UUID.test(row.suspension_id)||typeof row.school_id!=='string'
         ||!row.school_id.trim()||!['student','council_member'].includes(row.target_role)||![24,72,168].includes(row.duration_hours)
@@ -25,7 +26,9 @@ function prepare(mapped){
         ||(row.status!=='active'&&row.lifted_at===null))return fail('INVALID_SUSPENSION_IMPORT_ROW');
     try{toYdbTimestamp(row.created_at);toYdbTimestamp(row.expires_at);if(row.lifted_at!==null)toYdbTimestamp(row.lifted_at);}catch{return fail('INVALID_SUSPENSION_IMPORT_ROW');}
     const key=`${row.target_id}\0${row.suspension_id}`;
-    if(byId.has(key))return fail('DUPLICATE_SUSPENSION_IMPORT_ROW');byId.set(key,row);
+    if(byId.has(key)||sourceIds.has(row.suspension_id.toLowerCase()))return fail('DUPLICATE_SUSPENSION_IMPORT_ROW');
+    const captured=Object.freeze({...row});
+    byId.set(key,captured);sourceIds.add(row.suspension_id.toLowerCase());capturedRows.push(captured);
     if(row.status==='active'){
       const current=active.get(row.target_id);if(current)return fail('DUPLICATE_ACTIVE_SUSPENSION');
       active.set(row.target_id,row);
@@ -40,10 +43,10 @@ function prepare(mapped){
     const expected=expectedOpen.get(row.target_id);
     if(openByTarget.has(row.target_id)||!expected||expected.suspension_id!==row.suspension_id
         ||expected.school_id!==row.school_id||expected.created_at!==row.created_at)return fail('SUSPENSION_OPEN_PLAN_MISMATCH');
-    openByTarget.set(row.target_id,row);
+    openByTarget.set(row.target_id,Object.freeze({...row}));
   }
   if(openByTarget.size!==expectedOpen.size)return fail('SUSPENSION_OPEN_PLAN_MISMATCH');
-  return {ok:true,rows:mapped.rows,openByTarget,snapshot};
+  return {ok:true,rows:Object.freeze(capturedRows),openByTarget,snapshot};
 }
 
 // Imports only prepared source records. Profile activity, roles and audit history
@@ -82,11 +85,11 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
         const lifted=row.lifted_at===null?null:toYdbTimestamp(row.lifted_at);
         const same=rows(await tx`SELECT school_id = ${row.school_id} AND target_role = ${row.target_role}
           AND duration_hours = Unwrap(CAST(${row.duration_hours} AS Uint32)) AND reason = ${row.reason} AND status = ${row.status}
-          AND ((issued_by IS NULL AND ${row.issued_by===null}) OR issued_by = CAST(${row.issued_by??''} AS Utf8?))
+          AND IF(${row.issued_by===null}, issued_by IS NULL, COALESCE(issued_by = CAST(${row.issued_by??''} AS Utf8?), false))
           AND created_at = Unwrap(CAST(${created} AS Timestamp)) AND expires_at = Unwrap(CAST(${expires} AS Timestamp))
-          AND ((lifted_by IS NULL AND ${row.lifted_by===null}) OR lifted_by = CAST(${row.lifted_by??''} AS Utf8?))
-          AND ((lifted_at IS NULL AND ${lifted===null}) OR lifted_at = CAST(${lifted??'1970-01-01T00:00:00.000000Z'} AS Timestamp?))
-          AND ((lift_reason IS NULL AND ${row.lift_reason===null}) OR lift_reason = CAST(${row.lift_reason??''} AS Utf8?)) AS exact_row
+          AND IF(${row.lifted_by===null}, lifted_by IS NULL, COALESCE(lifted_by = CAST(${row.lifted_by??''} AS Utf8?), false))
+          AND IF(${lifted===null}, lifted_at IS NULL, COALESCE(lifted_at = CAST(${lifted??'1970-01-01T00:00:00.000000Z'} AS Timestamp?), false))
+          AND IF(${row.lift_reason===null}, lift_reason IS NULL, COALESCE(lift_reason = CAST(${row.lift_reason??''} AS Utf8?), false)) AS exact_row
           FROM fam_account_suspensions WHERE target_id = ${row.target_id} AND suspension_id = ${row.suspension_id} LIMIT 2;`);
         if(existing.length){if(same.length!==1||same[0].exact_row!==true)abort('SUSPENSION_TARGET_CONFLICT');unchanged++;}
         else{

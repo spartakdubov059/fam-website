@@ -61,6 +61,16 @@ async function main(){
   const expected={ok:true,code:'SUSPENSION_BATCH_IMPORTED',inserted:4,unchanged:0,open_inserted:1,open_unchanged:0,live_import_authorized:false};
   assert.deepEqual(await importer.importBatch(mapped),expected);
   assert.deepEqual(await importer.importBatch(mapped),{...expected,inserted:0,unchanged:4,open_inserted:0,open_unchanged:1});
+  // Nullable fields must be compared exactly, not against their placeholder values.
+  await sql`UPDATE fam_account_suspensions SET lift_reason = CAST('' AS Utf8?) WHERE target_id=${targetActive} AND suspension_id=${activeId};`;
+  assert.equal((await importer.importBatch(mapped)).code,'SUSPENSION_TARGET_CONFLICT','empty target lift_reason must not match source NULL');
+  assert.equal((await sql`SELECT lift_reason FROM fam_account_suspensions WHERE target_id=${targetActive} AND suspension_id=${activeId};`)[0][0].lift_reason,'','conflict must not overwrite stored data');
+  await sql`UPDATE fam_account_suspensions SET lift_reason = CAST(NULL AS Utf8?) WHERE target_id=${targetActive} AND suspension_id=${activeId};`;
+  assert.deepEqual(await importer.importBatch(mapped),{...expected,inserted:0,unchanged:4,open_inserted:0,open_unchanged:1});
+  const alteredNullPlan={...mapped,rows:mapped.rows.map(row=>row.suspension_id===activeId?{...row,lift_reason:''}:row)};
+  assert.equal((await importer.importBatch(alteredNullPlan)).code,'SUSPENSION_TARGET_CONFLICT','source empty string must not match target NULL');
+  const duplicateSourcePlan={...mapped,rows:[...mapped.rows,{...mapped.rows[0],target_id:targetConflict}]};
+  assert.equal((await importer.importBatch(duplicateSourcePlan)).code,'DUPLICATE_SUSPENSION_IMPORT_ROW','duplicate source UUID is refused before transaction');
   const active=(await sql`SELECT status,issued_by,lift_reason FROM fam_account_suspensions WHERE suspension_id=${activeId};`)[0][0];
   assert.deepEqual(active,{status:'active',issued_by:admin,lift_reason:null});
   const lifted=(await sql`SELECT status,issued_by,lifted_by,lift_reason FROM fam_account_suspensions WHERE suspension_id=${liftedId};`)[0][0];
