@@ -1,9 +1,13 @@
-name: FAM — publish Netlify production from main
+name: FAM — optional legacy Netlify publication
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      approve_netlify_publish:
+        description: "I explicitly approve a legacy Netlify production deploy"
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -14,15 +18,15 @@ concurrency:
 
 jobs:
   paused:
-    if: vars.FAM_NETLIFY_PUBLISH_ENABLED != 'true'
+    if: vars.FAM_NETLIFY_PUBLISH_ENABLED != 'true' || inputs.approve_netlify_publish != true
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
       - name: Report that Netlify publishing is paused
-        run: echo "::notice::Netlify publishing is paused. GitHub Pages remains an independent technical fallback; no Netlify credentials or deploy endpoint were used."
+        run: echo "::notice::Legacy Netlify publication was not approved or is disabled. The GitHub Pages publisher is independent."
 
   publish:
-    if: vars.FAM_NETLIFY_PUBLISH_ENABLED == 'true'
+    if: vars.FAM_NETLIFY_PUBLISH_ENABLED == 'true' && inputs.approve_netlify_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

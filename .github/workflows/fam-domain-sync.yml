@@ -1,8 +1,6 @@
-name: FAM — verify both production domains
+name: FAM — verify the GitHub Pages publisher
 
 on:
-  push:
-    branches: [main]
   pull_request:
     paths:
       - ".github/workflows/fam-domain-sync.yml"
@@ -31,8 +29,8 @@ jobs:
       - name: Test the domain comparison and path rules
         run: node --test tests/security/fam-domain-sync.test.mjs
 
-  production-sync:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+  pages-sync:
+    if: github.event_name == 'workflow_dispatch'
     needs: unit-tests
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -43,9 +41,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Wait until both domains serve the same committed files
+      - name: Verify Pages and report legacy Netlify status
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
           GITHUB_SHA: ${{ github.sha }}
-          FAM_NETLIFY_PUBLISH_ENABLED: ${{ vars.FAM_NETLIFY_PUBLISH_ENABLED }}
         run: node scripts/check-fam-domain-sync.mjs

@@ -8,10 +8,14 @@ import { dirname, join } from "node:path";
 import { buildFAMNetlifyRelease, CORE_FILES } from "../../scripts/build-fam-netlify-release.mjs";
 const netlifyWorkflow = readFileSync(new URL("../../.github/workflows/fam-netlify-production.yml", import.meta.url), "utf8");
 
-test("Netlify publishing is opt-in and the paused workflow reports the free publisher", () => {
+test("Netlify publishing is optional, manual, and separately approved", () => {
+  assert.match(netlifyWorkflow, /workflow_dispatch:/);
+  assert.doesNotMatch(netlifyWorkflow, /\n  push:/);
+  assert.match(netlifyWorkflow, /approve_netlify_publish:[\s\S]*type: boolean[\s\S]*default: false/);
   assert.match(netlifyWorkflow, /FAM_NETLIFY_PUBLISH_ENABLED != 'true'/);
   assert.match(netlifyWorkflow, /FAM_NETLIFY_PUBLISH_ENABLED == 'true'/);
-  assert.match(netlifyWorkflow, /GitHub Pages remains an independent technical fallback/);
+  assert.match(netlifyWorkflow, /GitHub Pages publisher is independent/);
+  assert.match(netlifyWorkflow, /inputs\.approve_netlify_publish == true/);
   const publishJob = netlifyWorkflow.slice(netlifyWorkflow.indexOf("  publish:"));
   assert.match(publishJob, /NETLIFY_AUTH_TOKEN: \$\{\{ secrets\.NETLIFY_AUTH_TOKEN \}\}/);
 });
