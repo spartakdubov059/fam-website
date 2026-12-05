@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const MIME_TO_FORMAT = new Map([
   ['image/jpeg', 'jpeg'],
@@ -6,6 +6,11 @@ const MIME_TO_FORMAT = new Map([
   ['image/webp', 'webp'],
 ]);
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+const digest = value => createHash('sha256').update(value).digest('hex');
+
+function deterministicImageId(key) {
+  return `${key.slice(0, 8)}-${key.slice(8, 12)}-4${key.slice(13, 16)}-8${key.slice(17, 20)}-${key.slice(20, 32)}`;
+}
 
 // Inject the pinned Sharp factory and an S3-compatible PutObject function.
 // Bucket policy must remain private; object keys are always server generated.
@@ -19,13 +24,17 @@ export function createPendingImageStore({ sharp, putObject, bucket, maxBytes = 5
     throw new TypeError('image processing limits must be positive safe integers');
   }
   return {
-    async put({ userId, bytes, contentType, maxBytes: requestedMaxBytes }) {
+    async put({ userId, bytes, contentType, maxBytes: requestedMaxBytes, idempotencyKey, sourceSha256 }) {
       const byteLimit = requestedMaxBytes == null ? maxBytes : Math.min(maxBytes, requestedMaxBytes);
       if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw new TypeError('invalid image size limit');
       const outputLimit = Math.min(byteLimit, maxOutputBytes);
       if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) throw new TypeError('invalid user id');
       if (!Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > byteLimit) throw new TypeError('invalid image size');
       if (!MIME_TO_FORMAT.has(String(contentType).toLowerCase())) throw new TypeError('unsupported image type');
+      if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !/^[a-f0-9]{32}$/.test(idempotencyKey))) throw new TypeError('invalid image idempotency key');
+      const actualSourceSha256 = digest(bytes);
+      if (sourceSha256 !== undefined && (typeof sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceSha256)
+          || sourceSha256 !== actualSourceSha256)) throw new TypeError('invalid source image digest');
       let webp;
       try {
         const metadata = await sharp(bytes, { limitInputPixels: maxPixels, failOn: 'error' }).metadata();
@@ -53,9 +62,12 @@ export function createPendingImageStore({ sharp, putObject, bucket, maxBytes = 5
         error.code = 'image_too_large';
         throw error;
       }
-      const key = `pending/${userId}/${randomUUID()}.webp`;
-      await putObject({ Bucket: bucket, Key: key, Body: webp, ContentType: 'image/webp', ServerSideEncryption: 'AES256' });
-      return { key, contentType: 'image/webp', bytes: webp.length };
+      const objectId = idempotencyKey ? deterministicImageId(idempotencyKey) : randomUUID();
+      const key = `pending/${userId}/${objectId}.webp`;
+      const write = await putObject({ Bucket: bucket, Key: key, Body: webp, ContentType: 'image/webp',
+        ServerSideEncryption: 'AES256', ...(idempotencyKey ? { IfNoneMatch: '*' } : {}) });
+      return { key, contentType: 'image/webp', bytes: webp.length, sha256: digest(webp),
+        sourceSha256: actualSourceSha256, created: write?.created !== false };
     },
   };
 }

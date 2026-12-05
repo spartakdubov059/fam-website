@@ -20,11 +20,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Enforce immutable FAM RU workflow actions
+        run: node --test ru-migration/compat/github-actions-security.test.mjs
+      - name: Test school pulse import validation and timestamp conversion
+        run: node --test ru-migration/compat/school-pulse-ydb-import.test.mjs ru-migration/compat/school-pulse-migration.test.mjs
+      - name: Verify checked-out backend source integrity and syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          path=ru-migration/app/backend/repositories/ydb-listings.mjs
+          expected=$(git rev-parse "HEAD:$path")
+          actual=$(git hash-object --no-filters "$path")
+          printf 'YDB repository blob expected=%s actual=%s\n' "$expected" "$actual"
+          test "$expected" = "$actual"
+          while IFS= read -r -d '' file; do
+            if ! node --check "$file" > "$RUNNER_TEMP/fam-ru-syntax.log" 2>&1; then
+              printf 'Invalid syntax in tracked module: %s\n' "$file" >&2
+              cat "$RUNNER_TEMP/fam-ru-syntax.log" >&2
+              exit 1
+            fi
+          done < <(git ls-files -z -- 'ru-migration/app/backend/*.mjs' 'ru-migration/compat/*.mjs')
+          echo FAM_RU_TRACKED_MODULE_SYNTAX_PASS
       - name: Install locked SDK dependencies
         run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Start disposable local database
@@ -107,19 +130,86 @@ jobs:
           schema+="$(cat ru-migration/app/backend/schema/36_role_email_verification.yql)"
           schema+=$'\n'
           schema+="$(cat ru-migration/app/backend/schema/37_step_up_email_challenges.yql)"
+          schema+=$'\n'
+          schema+="$(cat ru-migration/app/backend/schema/38_fam_agent_inspector_signals.yql)"
+          schema+=$'\n'
+          schema+="$(cat ru-migration/app/backend/schema/39_listing_city_source_parity.yql)"
+          schema+=$'\n'
+          schema+="$(cat ru-migration/app/backend/schema/40_event_registration_legacy_id.yql)"
           for i in $(seq 1 120); do
             if docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$schema" > /tmp/fam-ydb-schema.log 2>&1; then break; fi
             if [ "$i" = 120 ]; then cat /tmp/fam-ydb-schema.log; docker logs fam-ru-test-ydb; exit 1; fi
             sleep 2
           done
+      - name: Seed a synthetic favorite before nullable schema migration
+        run: node ru-migration/compat/integration-synthetic-favorite-nullable-migration.mjs prepare
+      - name: Apply source favorite identity and timestamp migrations
+        run: |
+          for migration in 41_favorite_legacy_source_id.yql 42_favorite_nullable_source_timestamp.yql 43_announcement_nullable_author.yql 44_poll_nullable_author.yql 45_announcement_created_at.yql; do
+            echo "Applying schema/$migration"
+            docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "ru-migration/app/backend/schema/$migration")"
+          done
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/46_feedbacks.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/47_suspension_source_parity.yql)"
+      - name: Confirm nullable source columns in disposable YDB schema
+        run: |
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_polls
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_account_suspensions
+      - name: Verify the favorite schema migration preserves existing and legacy rows
+        run: node ru-migration/compat/integration-synthetic-favorite-nullable-migration.mjs verify
+      - name: Rehearse transactional favorite import on synthetic target rows
+        run: node ru-migration/compat/integration-synthetic-favorite-import.mjs
+      - name: Rehearse preserving active submission quotas in YDB
+        run: node ru-migration/compat/integration-synthetic-submission-quota-import.mjs
+      - name: Rehearse nullable pulse authors and independent creation timestamps
+        run: node ru-migration/compat/integration-synthetic-school-pulse-source-shape.mjs
+      - name: Rehearse transactional school announcements, polls and votes import
+        run: node ru-migration/compat/integration-synthetic-school-pulse-import.mjs
       - name: Exercise schema and repository with synthetic data
         run: node ru-migration/compat/integration-ydb.mjs
       - name: Exercise the scheduled school agent report on synthetic data
         run: node ru-migration/compat/integration-school-agent-report.mjs
+      - name: Rehearse aggregate-only global agent report import and rollback
+        run: node ru-migration/compat/integration-synthetic-agent-daily-report-import.mjs
       - name: Exercise one-time school admin bootstrap on synthetic data
         run: node ru-migration/compat/integration-initial-school-admin-bootstrap.mjs
       - name: Exercise the private S3 adapter over local HTTP with synthetic data
         run: node ru-migration/compat/integration-s3-adapter.mjs
+      - name: Rehearse atomic legacy account linking on synthetic data
+        run: |
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/legacy-account-link-schema.yql)"
+          node ru-migration/compat/integration-legacy-account-link.mjs
+      - name: Rehearse restoring synthetic archive into actual YDB tables
+        run: node ru-migration/compat/integration-synthetic-archive-restore.mjs
+      - name: Rehearse preserving exact notification-read timestamps in YDB
+        run: node ru-migration/compat/integration-synthetic-notification-read-import.mjs
+      - name: Rehearse event registration mapping, occupancy reconciliation and rollback
+        run: node ru-migration/compat/integration-synthetic-event-occupancy.mjs
+      - name: Rehearse copying private listing images and pending moderation state
+        run: node ru-migration/compat/integration-synthetic-listing-media-import.mjs
+      - name: Rehearse atomic idea text and image import, idempotent resume and rollback
+        run: node ru-migration/compat/integration-synthetic-idea-image-import.mjs
+      - name: Rehearse preserving synthetic event registrations and nullable timestamps
+        run: node ru-migration/compat/integration-synthetic-event-registration-import.mjs
+      - name: Rehearse synthetic message history import and rollback
+        run: node ru-migration/compat/integration-synthetic-message-import.mjs
+      - name: Rehearse privacy-preserving feedback history import
+        run: node ru-migration/compat/integration-synthetic-feedback-import.mjs
+      - name: Rehearse generated WebP avatar migration and private access
+        run: node ru-migration/compat/integration-synthetic-avatar-restore.mjs
+      - name: Rehearse infrastructure inspector signal lifecycle
+        run: node ru-migration/compat/integration-synthetic-inspector.mjs
+      - name: Rehearse remaining operational table restoration
+        run: node ru-migration/compat/integration-synthetic-operational-restore.mjs
+      - name: Rehearse preserving temporary account restrictions and rebuilding open locks
+        run: node ru-migration/compat/integration-synthetic-suspension-import.mjs
+      - name: Rehearse checkpointed synthetic batch import and resume
+        run: |
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/synthetic-migration-checkpoint-schema.yql)"
+          node ru-migration/compat/integration-synthetic-batch-import.mjs
+      - name: Rehearse cross-table resume and competing checkpoint writers
+        run: node ru-migration/compat/integration-synthetic-multitable-resume.mjs
       - name: Remove disposable database
         if: always()
         run: docker rm -f fam-ru-test-ydb || true

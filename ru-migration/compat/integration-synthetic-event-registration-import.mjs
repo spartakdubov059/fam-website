@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { Driver } from '@ydbjs/core';
+import { query } from '@ydbjs/query';
+import { mapLegacyEventRegistrations } from './event-registration-migration.mjs';
+import { deriveLegacyEventOccupancy } from './event-occupancy-migration.mjs';
+import { createEventRegistrationYdbImporter } from './event-registration-ydb-import.mjs';
+
+// Disposable-YDB rehearsal only. All identities and event rows are generated here.
+const eventId=randomUUID(),ownerId=randomUUID(),firstUserId=randomUUID(),secondUserId=randomUUID(),cancelledUserId=randomUUID();
+const firstSourceId=randomUUID(),secondSourceId=randomUUID(),cancelledSourceId=randomUUID();
+const schoolId=`synthetic-registration-${randomUUID()}`,issuer=`https://synthetic-registration-${randomUUID()}.invalid`;
+const timestamp='2026-11-20T10:00:00.123456Z';
+const sourceRows=[
+  {id:firstSourceId,event_id:eventId,user_id:firstUserId,status:'pending',created_at:null},
+  {id:secondSourceId,event_id:eventId,user_id:secondUserId,status:'pending',created_at:timestamp},
+  {id:cancelledSourceId,event_id:eventId,user_id:cancelledUserId,status:'cancelled',created_at:timestamp},
+];
+const mapped=mapLegacyEventRegistrations(sourceRows,{
+  events:[{event_id:eventId,owner_id:ownerId,school_id:schoolId,event_type:'request'}],
+  profiles:[ownerId,firstUserId,secondUserId,cancelledUserId].map(user_id=>({user_id,school_id:schoolId})),
+});
+assert.equal(mapped.ok,true,JSON.stringify(mapped));
+assert.equal(mapped.live_import_authorized,false);
+const occupancy=deriveLegacyEventOccupancy({events:[{event_id:eventId,event_type:'request',max_seats:0}],
+  registrations:mapped.rows,sourceRows:[{event_id:eventId,taken:2}]});
+assert.equal(occupancy.ok,true,JSON.stringify(occupancy));
+const driver=new Driver('grpc://127.0.0.1:2136/local');
+let sql,connected=false;
+try{
+  await driver.ready();connected=true;
+  const client=query(driver);
+  sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',()=>{});return statement;};
+  sql.begin=client.begin.bind(client);
+  await sql.begin(async tx=>{
+    for(const userId of [ownerId,firstUserId,secondUserId,cancelledUserId]){
+      await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
+        VALUES (${issuer},${userId},${userId},${schoolId},'student',true);`;
+    }
+    await tx`INSERT INTO fam_listings
+      (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
+      VALUES (${eventId},${ownerId},${schoolId},'synthetic event','synthetic event description','Мероприятия','0',true,'','',
+        'request',Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST(${timestamp} AS Timestamp)));`;
+  });
+  const importer=createEventRegistrationYdbImporter(sql);
+  assert.deepEqual(await importer.importBatch(mapped,occupancy),{
+    ok:true,code:'EVENT_REGISTRATION_BATCH_IMPORTED',inserted:3,unchanged:0,occupancy_rows_written:1,live_import_authorized:false});
+  assert.deepEqual(await importer.importBatch(mapped,occupancy),{
+    ok:true,code:'EVENT_REGISTRATION_BATCH_IMPORTED',inserted:0,unchanged:3,occupancy_rows_written:1,live_import_authorized:false});
+  const restored=(await sql`SELECT user_id,status,created_at IS NULL AS timestamp_is_null,
+      created_at=CAST(${timestamp} AS Timestamp) AS exact_timestamp,legacy_source_id
+    FROM fam_event_registrations WHERE event_id=${eventId} ORDER BY user_id;`)[0];
+  assert.equal(restored.length,3);
+  const nullTimestamp=restored.find(row=>row.user_id===firstUserId);
+  const exactTimestamp=restored.find(row=>row.user_id===secondUserId);
+  assert.deepEqual({user_id:nullTimestamp.user_id,status:nullTimestamp.status,timestamp_is_null:nullTimestamp.timestamp_is_null,
+    legacy_source_id:nullTimestamp.legacy_source_id},
+    {user_id:firstUserId,status:'pending',timestamp_is_null:true,legacy_source_id:firstSourceId});
+  assert.deepEqual({user_id:exactTimestamp.user_id,status:exactTimestamp.status,exact_timestamp:exactTimestamp.exact_timestamp,
+    legacy_source_id:exactTimestamp.legacy_source_id},
+    {user_id:secondUserId,status:'pending',exact_timestamp:true,legacy_source_id:secondSourceId});
+  assert.deepEqual(restored.find(row=>row.user_id===cancelledUserId),{
+    user_id:cancelledUserId,status:'cancelled',timestamp_is_null:false,exact_timestamp:true,legacy_source_id:cancelledSourceId,
+  });
+  const taken=(await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0];
+  assert.deepEqual(taken,[{taken:2}],'cancelled history does not consume an event seat');
+  console.log('YDB_SYNTHETIC_EVENT_REGISTRATION_IMPORT_PASS: transaction, source IDs, cancelled history, nullable/microsecond timestamps, exact retry and occupancy recovery');
+}finally{
+  if(connected){
+    await sql.begin(async tx=>{
+      await tx`DELETE FROM fam_event_registrations WHERE event_id=${eventId};`;
+      await tx`DELETE FROM fam_event_occupancy WHERE event_id=${eventId};`;
+      await tx`DELETE FROM fam_listings WHERE id=${eventId};`;
+      await tx`DELETE FROM fam_user_profiles WHERE issuer=${issuer} AND subject IN (${ownerId},${firstUserId},${secondUserId},${cancelledUserId});`;
+    });
+  }
+  await driver.close();
+}

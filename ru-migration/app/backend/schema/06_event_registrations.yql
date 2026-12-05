@@ -6,7 +6,9 @@ CREATE TABLE fam_event_registrations (
   user_id Utf8 NOT NULL,
   school_id Utf8 NOT NULL,
   status Utf8 NOT NULL,
-  created_at Timestamp NOT NULL,
+  -- Source rows may have no timestamp; imported NULL must not be invented.
+  -- RU-native writes still set this value explicitly.
+  created_at Timestamp?,
   PRIMARY KEY (event_id, user_id)
 );
 

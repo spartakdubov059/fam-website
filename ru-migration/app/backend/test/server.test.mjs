@@ -27,9 +27,10 @@ test('isolated server serves the local FAM RU shell and its price formatter with
     assert.doesNotMatch(page.headers.get('content-security-policy'), /script-src[^;]*unsafe-inline/);
     assert.match(page.headers.get('content-security-policy'), /style-src 'self'(?:;|$)/);
     assert.doesNotMatch(page.headers.get('content-security-policy'), /style-src[^;]*unsafe-inline/);
+    assert.match(page.headers.get('content-security-policy'), /img-src[^;]*https:\/\/storage\.yandexcloud\.net/);
     assert.match(html, /<script src="\/shell-bootstrap\.js"><\/script>/);
     for (const module of [
-      'public-board.js', 'messages.js', 'listing-submit.js', 'category-hints.js',
+      'public-board.js', 'messages.js', 'notifications.js', 'listing-submit.js', 'category-hints.js',
       'description-helper.js', 'listing-moderation.js', 'avatar-workflow.js',
       'profile-settings.js', 'account-workflow.js', 'idea-history.js',
       'own-listings.js', 'hero-carousel.js', 'navigation.js', 'pulse.js',
@@ -57,7 +58,7 @@ test('isolated server serves the local FAM RU shell and its price formatter with
     assert.match(bootstrapSource, /id="ruMessages"/);
     assert.doesNotMatch(bootstrapSource, /createElement\(['"]script['"]\)/);
     assert.match(bootstrapSource, /auth\/yandex\/start/);
-    assert.match(bootstrapSource, /Российская копия работает отдельно от основного FAM/);
+    assert.match(bootstrapSource, /FAM RU\./);
     assert.match(bootstrapSource, /id="ruPulse"/);
     assert.match(bootstrapSource, /fetch\("\/api\/v1\/site-errors"/);
     assert.match(bootstrapSource, /JSON\.stringify\(\{ event_code: eventCode, page_area: pageArea \}\)/);
@@ -381,6 +382,38 @@ test('isolated server routes school suspension status to listings API', async ()
   assert.equal(routed, true);
 });
 
+test('isolated server dispatches role-management target listing and revocation to listings API', async () => {
+  const routed = [];
+  await withServer({ listingsApi: async request => {
+    routed.push(`${request.method} ${new URL(request.url, 'http://localhost').pathname}`);
+    return { status: 200, body: { ok: true } };
+  } }, async origin => {
+    const targets = await fetch(new URL('/api/v1/role-management/targets', origin));
+    assert.equal(targets.status, 200);
+    const revoke = await fetch(new URL('/api/v1/role-management/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', origin), {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'revoke' }),
+    });
+    assert.equal(revoke.status, 200);
+  });
+  assert.deepEqual(routed, [
+    'GET /api/v1/role-management/targets',
+    'PATCH /api/v1/role-management/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  ]);
+});
+
+test('isolated server dispatches the authenticated own-ideas history route to listings API', async () => {
+  let routed = false;
+  await withServer({ listingsApi: async request => {
+    routed = request.method === 'GET' && new URL(request.url, 'http://localhost').pathname === '/api/v1/me/ideas';
+    return { status: 200, body: { ok: true, ideas: [] } };
+  } }, async origin => {
+    const response = await fetch(new URL('/api/v1/me/ideas', origin));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, ideas: [] });
+  });
+  assert.equal(routed, true);
+});
+
 test('isolated server routes personal suspension status to the authenticated listings API', async () => {
   await withServer({ listingsApi: async request => ({ status: 200, body: {
     ok: true, route: new URL(request.url, 'http://localhost').pathname,
@@ -432,6 +465,19 @@ test('isolated server routes school listing moderation to the backend', async ()
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true, method: 'PATCH' });
+  });
+});
+
+test('isolated server routes the owner-only event image archive API to the media backend', async () => {
+  const paths = [];
+  await withServer({ mediaApi: async request => {
+    paths.push(`${request.method} ${request.url}`);
+    return { status: 200, body: { ok: true, images: [] } };
+  } }, async origin => {
+    const response = await fetch(new URL('/api/v1/me/archived-event-images', origin));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, images: [] });
+    assert.deepEqual(paths, ['GET /api/v1/me/archived-event-images']);
   });
 });
 

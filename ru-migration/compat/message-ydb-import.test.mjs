@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMessageYdbImporter } from './message-ydb-import.mjs';
+
+const sender='edededed-eded-4ded-8ded-edededed0101';
+const receiver='edededed-eded-4ded-8ded-edededed0102';
+const listing='edededed-eded-4ded-8ded-edededed0103';
+const id='edededed-eded-4ded-8ded-edededed0104';
+const school='synthetic-school';
+const row=(overrides={})=>({id,sender_id:sender,receiver_id:receiver,school_id:school,listing_id:listing,
+  body:'Synthetic reviewed message',is_read:false,created_at:'2026-11-20T10:00:00.123456Z',...overrides});
+const plan=(rows=[row()])=>({ok:true,code:'MESSAGE_MAPPING_READY',rows,live_import_authorized:false});
+
+function memorySql(){
+  const profiles=new Map([[sender,school],[receiver,school]]);
+  const listings=new Map([[listing,{user_id:receiver,school_id:school}]]);
+  let messages=new Map(),begins=0;
+  const sql=()=>{throw new Error('unexpected query outside transaction');};
+  sql.begin=async callback=>{
+    begins++;
+    const snapshot=new Map(messages);
+    const tx=(strings,...values)=>{
+      const statement=strings.join('?');
+      if(statement.includes('SELECT school_id FROM fam_user_profiles')){
+        const found=profiles.get(values[0]);return Promise.resolve([[...(found===undefined?[]:[{school_id:found}])]]);
+      }
+      if(statement.includes('SELECT user_id,school_id FROM fam_listings')){
+        const found=listings.get(values[0]);return Promise.resolve([[...(found===undefined?[]:[found])]]);
+      }
+      if(statement.includes('SELECT id FROM fam_messages')){
+        const found=messages.get(values[0]);return Promise.resolve([[...(found===undefined?[]:[{id:found.id}])]]);
+      }
+      if(statement.includes('SELECT sender_id =')){
+        const found=messages.get(values.at(-1));
+        if(!found)return Promise.resolve([[]]);
+        const [expectedSender,expectedReceiver,expectedSchool,expectedListing,expectedBody,expectedRead,expectedTime]=values;
+        return Promise.resolve([[{
+          exact_sender:found.sender_id===expectedSender,exact_receiver:found.receiver_id===expectedReceiver,
+          exact_school:found.school_id===expectedSchool,exact_listing:found.listing_id===expectedListing,
+          exact_body:found.body===expectedBody,exact_read:found.is_read===expectedRead,
+          exact_timestamp:found.created_at===expectedTime,
+        }]]);
+      }
+      if(statement.includes('INSERT INTO fam_messages')){
+        const [messageId,senderId,receiverId,schoolId,listingId,body,isRead,createdAt]=values;
+        messages.set(messageId,{id:messageId,sender_id:senderId,receiver_id:receiverId,school_id:schoolId,
+          listing_id:listingId,body,is_read:isRead,created_at:createdAt});
+        return Promise.resolve([[]]);
+      }
+      throw new Error(`unexpected synthetic query: ${statement}`);
+    };
+    try{return await callback(tx);}catch(error){messages=snapshot;throw new Error('transaction failed',{cause:error});}
+  };
+  return {sql,state:()=>({messages,begins})};
+}
+
+test('rejects unauthorized, malformed, duplicate and empty message plans before opening YDB transaction',async()=>{
+  const db=memorySql(),importer=createMessageYdbImporter(db.sql);
+  assert.equal((await importer.importBatch({...plan(),live_import_authorized:true})).code,'INVALID_MESSAGE_IMPORT_PLAN');
+  assert.equal((await importer.importBatch(plan([row({listing_id:null})]))).code,'INVALID_MESSAGE_IMPORT_ROW');
+  assert.equal((await importer.importBatch(plan([row(),row()]))).code,'DUPLICATE_MESSAGE_IMPORT_ROW');
+  assert.equal((await importer.importBatch(plan([]))).code,'EMPTY_MESSAGE_IMPORT');
+  assert.equal(db.state().begins,0);
+});
+
+test('imports exact links, read state and microsecond timestamps; exact replay is idempotent',async()=>{
+  const db=memorySql(),importer=createMessageYdbImporter(db.sql);
+  assert.deepEqual(await importer.importBatch(plan()),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:1,unchanged:0,live_import_authorized:false});
+  assert.deepEqual(await importer.importBatch(plan()),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:0,unchanged:1,live_import_authorized:false});
+  const stored=db.state().messages.get(id);
+  assert.equal(stored.created_at,'2026-11-20T10:00:00.123456Z');
+  assert.equal(stored.listing_id,listing);assert.equal(stored.is_read,false);
+  const conflict=await importer.importBatch(plan([row({body:'Different synthetic text'})]));
+  assert.equal(conflict.code,'MESSAGE_TARGET_CONFLICT');
+  assert.equal(db.state().messages.get(id).body,'Synthetic reviewed message');
+});
+
+test('rolls back earlier rows in the batch when a later message conflicts',async()=>{
+  const db=memorySql(),importer=createMessageYdbImporter(db.sql);
+  await importer.importBatch(plan());
+  const earlier=row({id:'edededed-eded-4ded-8ded-edededed0105',listing_id:'',body:'Synthetic earlier row',created_at:'2026-11-19T10:00:00Z'});
+  const result=await importer.importBatch(plan([earlier,row({body:'Conflicting synthetic text'})]));
+  assert.equal(result.code,'MESSAGE_TARGET_CONFLICT');
+  assert.equal(db.state().messages.has(earlier.id),false);
+  assert.equal(db.state().messages.get(id).body,'Synthetic reviewed message');
+});

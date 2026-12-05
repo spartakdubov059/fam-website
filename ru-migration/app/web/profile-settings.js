@@ -101,6 +101,70 @@ export async function initializeProfileSettings({ document = globalThis.document
   section.append(form);
   if (typeof listingForm.before === 'function') listingForm.before(section); else shell.append(section);
 
+  const archive = node(document, 'section', 'ru-archive');
+  archive.setAttribute('aria-label', 'Архив фотографий мероприятий');
+  archive.append(node(document, 'h3', '', 'Архив фотографий мероприятий'));
+  archive.append(node(document, 'p', 'ru-note', 'Здесь доступны только ваши архивные фотографии. Ссылки обновляются при каждой загрузке и действуют недолго.'));
+  const archiveStatus = node(document, 'p', 'ru-note', 'Нажмите «Загрузить архив», чтобы проверить наличие фотографий.');
+  archiveStatus.setAttribute('role', 'status');
+  archiveStatus.setAttribute('aria-live', 'polite');
+  const archiveButton = node(document, 'button', 'ru-button', 'Загрузить архив');
+  archiveButton.type = 'button';
+  const gallery = node(document, 'div', 'ru-archive-grid');
+  archive.append(archiveStatus, archiveButton, gallery);
+  section.append(archive);
+
+  archiveButton.addEventListener('click', async () => {
+    if (archiveButton.disabled) return;
+    archiveButton.disabled = true;
+    archiveStatus.textContent = 'Загружаем список фотографий…';
+    gallery.replaceChildren();
+    try {
+      const listing = await fetchImpl('/api/v1/me/archived-event-images', {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
+      });
+      const listed = await readJson(listing);
+      if (listing.status === 401) throw new Error('Войдите через Яндекс ID и повторите попытку.');
+      if (!listing.ok || !listed?.ok || !Array.isArray(listed.images)
+        || listed.images.some(item => !item || typeof item.id !== 'string'
+          || !/^[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif)$/i.test(item.id)
+          || item.url !== `/api/v1/me/archived-event-images/${item.id}`)) {
+        throw new Error('Не удалось получить список архива. Попробуйте позже.');
+      }
+      if (!listed.images.length) {
+        archiveStatus.textContent = 'В архиве пока нет доступных фотографий.';
+        return;
+      }
+      archiveStatus.textContent = 'Получаем временные ссылки…';
+      let shown = 0;
+      for (const item of listed.images) {
+        const signed = await fetchImpl(`/api/v1/me/archived-event-images/${item.id}`, {
+          method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
+        });
+        const data = await readJson(signed);
+        if (!signed.ok || !data?.ok || data.expires_in_seconds !== 60 || typeof data.url !== 'string') continue;
+        let url;
+        try { url = new URL(data.url); } catch { continue; }
+        if (url.protocol !== 'https:' || url.hostname !== 'storage.yandexcloud.net' || url.username || url.password || url.hash) continue;
+        const image = document.createElement('img');
+        image.className = 'ru-archive-photo';
+        image.src = url.href;
+        image.alt = 'Архивная фотография мероприятия';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.referrerPolicy = 'no-referrer';
+        gallery.append(image);
+        shown += 1;
+      }
+      archiveStatus.textContent = shown
+        ? `Показано фотографий: ${shown}. Если ссылка истекла, нажмите кнопку ещё раз.`
+        : 'Не удалось получить доступные фотографии. Попробуйте позже.';
+    } catch (error) {
+      archiveStatus.textContent = error instanceof Error && error.message === 'Войдите через Яндекс ID и повторите попытку.'
+        ? error.message : 'Архив временно недоступен. Попробуйте позже.';
+    } finally { archiveButton.disabled = false; }
+  });
+
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (save.disabled) return;

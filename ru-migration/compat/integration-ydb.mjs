@@ -32,8 +32,21 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  const issueAccountSuspension = repo.issueAccountSuspension.bind(repo);
+  repo.issueAccountSuspension = async input => {
+    try { return await issueAccountSuspension(input); }
+    catch (error) {
+      const chain = [];
+      for (let current = error, depth = 0; current && depth < 4; current = current.cause, depth += 1) {
+        chain.push(`${current?.name || 'Error'}: ${String(current?.message || 'unknown')}`);
+        if (Array.isArray(current?.issues)) chain.push(JSON.stringify(current.issues));
+      }
+      console.error('YDB_SYNTHETIC_SUSPENSION_ISSUE_ERROR:', chain.join(' <- ').slice(0, 2400));
+      throw error;
+    }
+  };
   const schemaHealth = await createYdbSchemaHealthCheck(sql, { identifier, fragment, join })();
-  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 39, content_read: false, write_permissions_checked: false });
+  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 40, content_read: false, write_permissions_checked: false });
   const stepClock = Math.floor(Date.now() / 1000) - 10;
   const stepVerifyClock = stepClock + 1;
   const stepIdentity = { issuer: 'https://issuer.synthetic', subject: 'step-up-subject', email: 'step-up@example.test' };
@@ -754,15 +767,18 @@ try {
   assert.equal((await sql`SELECT admin_status FROM fam_ideas WHERE id = ${idea.id};`)[0][0].admin_status, 'done');
   assert.deepEqual(new Set((await sql`SELECT action FROM fam_school_content_audit WHERE entity_id = ${idea.id};`)[0].map(row => row.action)),
     new Set(['idea_text_approved', 'idea_workflow_in_progress', 'idea_workflow_done']), 'status transitions are audited without storing idea text');
+  // Use a real fixture listing belonging to the sender, not an unrelated profile UUID.
   const linkedListingId = listing.id;
+  assert.ok(linkedListingId);
   const message = await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111', school_id: 'synthetic-school', listing_id: linkedListingId, body: 'Синтетическое одобренное сообщение' });
   assert.match(message.id, /^[0-9a-f-]{36}$/i, 'message linked to an existing same-school participant listing is inserted');
   for (let index = 0; index < 7; index++) {
-    await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
-      school_id: 'synthetic-school', body: `Синтетическое сообщение ${index}` });
+    const accepted = await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
+      school_id: 'synthetic-school', listing_id: linkedListingId, body: `Синтетическое сообщение ${index}` });
+    assert.ok(accepted?.id, `message ${index + 2} must be accepted before counting quota`);
   }
   assert.deepEqual(await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
-    school_id: 'synthetic-school', body: 'Девятое синтетическое сообщение' }), { ok: false, code: 'rate_limited' });
+    school_id: 'synthetic-school', listing_id: linkedListingId, body: 'Девятое синтетическое сообщение' }), { ok: false, code: 'rate_limited' });
   const messageQuota = await sql`SELECT submission_count FROM fam_submission_quotas
     WHERE user_id = 'synthetic-user' AND action = 'message' ORDER BY window_start DESC LIMIT 1;`;
   assert.equal(messageQuota?.[0]?.[0]?.submission_count, 8, 'direct messages enforce the eight-per-minute bucket');
@@ -1218,6 +1234,26 @@ try {
   const quotaUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab';
   const quotaListing = { user_id: quotaUserId, school_id: 'synthetic-school', title: 'Синтетическое объявление',    description: 'Проверка ограничения количества', category: 'Учёба', price_text: 'Бесплатно', is_event: false,
     max_seats: 0, status: 'pending' };
+  const legacyBucketUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad';
+  const legacyBucketListing = { ...quotaListing, user_id: legacyBucketUserId, title: 'Синтетическая проверка старых окон' };
+  const firstLegacyWindow = new Date(Date.now() - 40 * 60_000);
+  const secondLegacyWindow = new Date(Date.now() - 10 * 60_000);
+  await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+    VALUES (${legacyBucketUserId}, 'listing', Unwrap(CAST(${firstLegacyWindow.toISOString()} AS Timestamp)), Unwrap(CAST(3 AS Uint32)));`;
+  await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+    VALUES (${legacyBucketUserId}, 'listing', Unwrap(CAST(${secondLegacyWindow.toISOString()} AS Timestamp)), Unwrap(CAST(1 AS Uint32)));`;
+  assert.ok((await repo.createListing(legacyBucketListing)).id,
+    'one remaining listing is allowed after aggregating both active legacy hour buckets');
+  const consolidatedLegacyQuota = await sql`SELECT window_start, submission_count FROM fam_submission_quotas
+    WHERE user_id = ${legacyBucketUserId} AND action = 'listing' ORDER BY window_start;`;
+  assert.equal(consolidatedLegacyQuota[0].length, 1, 'legacy quota buckets are consolidated in YDB');
+  assert.equal(Number(consolidatedLegacyQuota[0][0].submission_count), 5, 'legacy quota counts are preserved');
+  assert.equal(new Date(consolidatedLegacyQuota[0][0].window_start).getTime(), firstLegacyWindow.getTime(),
+    'consolidation retains the earliest active quota window');
+  assert.deepEqual(await repo.createListing(legacyBucketListing), { ok: false, code: 'rate_limited' },
+    'the next listing remains blocked after legacy buckets are consolidated');
+  await sql`DELETE FROM fam_listings WHERE user_id = ${legacyBucketUserId};`;
+  await sql`DELETE FROM fam_submission_quotas WHERE user_id = ${legacyBucketUserId};`;
   for (let i = 0; i < 5; i++) await repo.createListing(quotaListing);
   const listingQuotaState = await sql`SELECT action, submission_count, window_start FROM fam_submission_quotas WHERE user_id = ${quotaUserId};`;
   assert.equal(Number(listingQuotaState[0].find(row => row.action === 'listing')?.submission_count), 5,

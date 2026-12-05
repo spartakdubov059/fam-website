@@ -1,0 +1,170 @@
+{
+  "version": 1,
+  "baseline_revision": "a6382d84b46c475a8bc0f8216d1903092fe21b4d",
+  "scope": "FAM_RU",
+  "status": "pending_human_review",
+  "live_import_authorized": false,
+  "source_catalog_complete": false,
+  "files": {
+    "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql": "e83bfd83c453ebb1861898dfa1d2eb9a0125aeb7",
+    "supabase/migrations/20261120045732_expand_school_poll_options.sql": "c7036f04309a461d9e7167fbd329f6d97886bbe3",
+    "supabase/migrations/20261110165908_notification_read_states.sql": "b748fa7b51e291ff8725ff80c27faf50f33cc1aa",
+    "supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql": "218c7116b3456f81aff1512fa5a273e633b82de1",
+    "supabase/migrations/20261108195321_account_deletion_request_cancelled_status.sql": "a6ea3ab2819ab5980b8636ec3dda830cd5c9739f",
+    "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql": "662977d084a35dce34a9ce95bd9210b8450c3a46",
+    "ru-migration/app/backend/schema/15_school_pulse.yql": "1b4c6e99da3f1754d2ccaaab87dd2b78fa798c44",
+    "ru-migration/app/backend/schema/26_notification_reads.yql": "9aa4775044c82e2e01da734caf16a491ebdf19ef",
+    "ru-migration/app/backend/schema/11_account_deletion_requests.yql": "ca3ebdebcda174cdb8ad6e9afddf49c104b0cc95",
+    "ru-migration/app/backend/schema/08_account_suspensions.yql": "1c05feb9a4c25b9b98420621dd543e892b850cf4",
+    "ru-migration/app/backend/schema/43_announcement_nullable_author.yql": "ad5868a6102ca61d152dd7497699a4cc9fc51b46",
+    "ru-migration/app/backend/schema/44_poll_nullable_author.yql": "e05a22e522661afda0f4429783947178f0d7a909",
+    "ru-migration/app/backend/schema/45_announcement_created_at.yql": "4e8b7fb5c6846175312cfc5757bb40096e7d5a6b",
+    "ru-migration/app/backend/schema/47_suspension_source_parity.yql": "2a4c74defe1c78a7471028cb7f1db91d1f5e521a"
+  },
+  "verified_technical_gaps": [
+    {
+      "id": "poll_vote_scope",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "supabase/migrations/20261120045732_expand_school_poll_options.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "scope_note": "Synthetic mapper and disposable YDB insert derive school_id from the reconciled poll and require a matching supplied profile school plus poll-specific choice bounds. The mapper does not prove account activity. No real rows or final production catalog were inspected."
+    },
+    {
+      "id": "announcement_deleted_author",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/43_announcement_nullable_author.yql"
+      ]
+    },
+    {
+      "id": "announcement_created_at",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/45_announcement_created_at.yql"
+      ]
+    },
+    {
+      "id": "poll_deleted_author",
+      "status": "verified_in_disposable_ydb_ci",
+      "verified_commit": "fad914cfa69f73825b6be5298ebe4b2eefde7025",
+      "verification_run": "https://github.com/spartakdubov059/fam-website/actions/runs/46769772865",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/44_poll_nullable_author.yql"
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "notification_read_retention",
+      "source_table": "notification_reads",
+      "target_table": "fam_notification_reads",
+      "evidence_files": [
+        "supabase/migrations/20261110165908_notification_read_states.sql",
+        "ru-migration/app/backend/schema/26_notification_reads.yql"
+      ],
+      "observation": "Source declaration has no TTL; target declares 180 days on read_at.",
+      "required_review": "Obtain operator-approved retention and independently inspect final source schema before import.",
+      "status": "unresolved"
+    },
+    {
+      "id": "announcement_retention",
+      "source_table": "fam_school_announcements",
+      "target_table": "fam_school_announcements",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Target TTL one day after expires_at; no corresponding TTL in source declaration.",
+      "required_review": "Check final retention and operator-approved lawful disposition; do not extend or shorten by assumption.",
+      "status": "unresolved"
+    },
+    {
+      "id": "poll_vote_retention",
+      "source_table": "fam_school_poll_votes",
+      "target_table": "fam_school_poll_votes",
+      "evidence_files": [
+        "supabase/migrations/20261112231634_fam_announcements_open_events_school_polls.sql",
+        "ru-migration/app/backend/schema/15_school_pulse.yql"
+      ],
+      "observation": "Target TTL 180 days on created_at; source declaration has no TTL.",
+      "required_review": "Review actual source retention and lawful disposition before any import.",
+      "status": "unresolved"
+    },
+    {
+      "id": "deletion_nullable_actors",
+      "source_table": "account_deletion_requests",
+      "target_table": "fam_account_deletion_requests",
+      "evidence_files": [
+        "supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql",
+        "ru-migration/app/backend/schema/11_account_deletion_requests.yql"
+      ],
+      "observation": "Source requester_id and target_id nullable on account deletion; target requires both. Reviewer naming differs.",
+      "required_review": "Retain necessary historical decisions without restoring deleted accounts or fabricating identifiers.",
+      "status": "unresolved"
+    },
+    {
+      "id": "deletion_cancelled_status",
+      "source_table": "account_deletion_requests",
+      "target_table": "fam_account_deletion_requests",
+      "evidence_files": [
+        "supabase/migrations/20261108194342_account_deletion_requests_and_cleanup.sql",
+        "supabase/migrations/20261108195321_account_deletion_request_cancelled_status.sql",
+        "ru-migration/app/backend/schema/11_account_deletion_requests.yql"
+      ],
+      "observation": "Source later adds cancelled status. Target DDL uses unconstrained Utf8; actual lifecycle support and mapper not established by DDL.",
+      "required_review": "Check state transitions, cancellation, processing jobs and open index separately; do not convert terminal status to pending.",
+      "status": "unresolved"
+    },
+    {
+      "id": "suspension_nullable_issuer",
+      "source_table": "account_suspensions",
+      "target_table": "fam_account_suspensions",
+      "evidence_files": [
+        "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql",
+        "ru-migration/app/backend/schema/08_account_suspensions.yql",
+        "ru-migration/app/backend/schema/47_suspension_source_parity.yql"
+      ],
+      "observation": "Source issued_by becomes null when its actor is deleted. Additive schema 47 makes the target nullable; YDB application is pending CI and actor links still fail closed when a non-null source actor cannot be reconciled.",
+      "required_review": "Verify additive YDB migration, reconcile non-null actor identity/school links and obtain operator/legal retention review. Never manufacture an actor or grant.",
+      "status": "unresolved"
+    },
+    {
+      "id": "suspension_lift_reason",
+      "source_table": "account_suspensions",
+      "target_table": "fam_account_suspensions",
+      "evidence_files": [
+        "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql",
+        "ru-migration/app/backend/schema/08_account_suspensions.yql",
+        "ru-migration/app/backend/schema/47_suspension_source_parity.yql"
+      ],
+      "observation": "Source lift_reason is retained by additive schema 47. No historical suspension audit events are synthesized from the current-state row.",
+      "required_review": "Verify schema/import in disposable YDB and obtain operator/legal approval for retaining this restricted reason field and its retention period.",
+      "status": "unresolved"
+    },
+    {
+      "id": "suspension_status_mapping",
+      "source_table": "account_suspensions",
+      "target_table": "fam_account_suspensions",
+      "evidence_files": [
+        "supabase/migrations/20261108215655_add_temporary_account_suspensions.sql",
+        "ru-migration/app/backend/schema/08_account_suspensions.yql",
+        "ru-migration/app/backend/schema/47_suspension_source_parity.yql"
+      ],
+      "observation": "Mapper preserves active/lifted/expired values and derives the open lock only for active rows later than a bound snapshot. Disposable YDB import and exact runtime compatibility are still unverified.",
+      "required_review": "Verify YDB schema, state mapping, active lock rebuild and rollback in CI, then reconcile against the operator-approved final source catalog.",
+      "status": "unresolved"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+-- Preserve nullable deleted actors and the source lift explanation before import.
+ALTER TABLE fam_account_suspensions DROP INDEX fam_account_suspensions_issued_by_idx;
+ALTER TABLE fam_account_suspensions ALTER COLUMN issued_by DROP NOT NULL;
+ALTER TABLE fam_account_suspensions ADD COLUMN lift_reason Utf8?;
+ALTER TABLE fam_account_suspensions ADD INDEX fam_account_suspensions_issued_by_idx GLOBAL ON (issued_by);

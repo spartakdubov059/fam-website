@@ -1,0 +1,5 @@
+-- Preserve source polls whose author was deleted (ON DELETE SET NULL).
+-- Rebuild the lookup index so its internal key type follows the nullable column.
+ALTER TABLE fam_school_polls DROP INDEX fam_school_polls_author_id_idx;
+ALTER TABLE fam_school_polls ALTER COLUMN author_id DROP NOT NULL;
+ALTER TABLE fam_school_polls ADD INDEX fam_school_polls_author_id_idx GLOBAL ON (author_id);

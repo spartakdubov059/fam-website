@@ -32,13 +32,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Enforce immutable FAM RU workflow actions
+        run: node --test ru-migration/compat/github-actions-security.test.mjs
+      - name: Check shared FAM visual rules and original banners
+        run: node --test ru-migration/compat/visual-parity.test.mjs
+      - name: Verify checked-out backend source integrity and syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          path=ru-migration/app/backend/repositories/ydb-listings.mjs
+          expected=$(git rev-parse "HEAD:$path")
+          actual=$(git hash-object --no-filters "$path")
+          printf 'YDB repository blob expected=%s actual=%s\n' "$expected" "$actual"
+          test "$expected" = "$actual"
+          while IFS= read -r -d '' file; do
+            if ! node --check "$file" > "$RUNNER_TEMP/fam-ru-syntax.log" 2>&1; then
+              printf 'Invalid syntax in tracked module: %s\n' "$file" >&2
+              exit 1
+            fi
+          done < <(git ls-files -z -- 'ru-migration/app/backend/*.mjs' 'ru-migration/compat/*.mjs')
+          echo FAM_RU_TRACKED_MODULE_SYNTAX_PASS
       - name: Test Yandex Functions package composition
-        run: node --test ru-migration/deploy/package-yandex-function.test.mjs
+        run: node --test ru-migration/deploy/package-yandex-function.test.mjs ru-migration/deploy/yandex-cloud.env.test.mjs
       - name: Build and verify the direct-upload Yandex Cloud Functions package
         run: node ru-migration/deploy/package-yandex-function.mjs "$RUNNER_TEMP/fam-ru-yandex-function.zip"
       - name: Install and smoke-test packaged HTTP and timer entrypoints
@@ -47,13 +69,15 @@ jobs:
         run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Install and test isolated FAM RU backend
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund && npm test --prefix ru-migration/app/backend
+      - name: Test the complete offline migration compatibility suite
+        run: npm test --prefix ru-migration/compat
       - name: Validate systemd timer schedules and service references
         run: node ru-migration/compat/verify-systemd-timers.mjs
       - name: Test actual native image processing and SDK exports
         run: npm run --prefix ru-migration/compat check
       - name: Save compatibility lockfile for review
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: fam-ru-sdk-package-lock
           path: ru-migration/compat/package-lock.json

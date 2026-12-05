@@ -45,7 +45,7 @@ test('school board request includes the same-origin session and writes listing d
   assert.equal(options.url, '/api/v1/listings');
   assert.equal(options.init.credentials, 'same-origin');
   assert.equal(options.init.cache, 'no-store');
-  const title = boardCard(root).children[1];
+  const title = boardCard(root).children.find(node => node.className === 'l-body').children[0];
   assert.equal(title.textContent, '<script>alert(1)</script>');
   assert.equal(title.children.length, 0, 'untrusted listing title is never parsed as markup');
 });
@@ -59,7 +59,7 @@ test('listing details open an accessible modal with safe text and only the appro
       is_event: true, event_date: '2026-12-01', event_time: '18:30', photo_url: '/api/v1/listings/listing-safe/photo' }] }) }
     : { ok: false, status: 401, json: async () => ({}) } });
   const card = boardCard(root);
-  const detailsButton = card.children.find(node => node.className === 'l-details-btn');
+  const detailsButton = card.children.find(node => node.className === 'l-body').children.find(node => node.className === 'l-details-btn');
   const dialog = root.children.find(node => node.tagName === 'dialog');
   assert.ok(detailsButton);
   assert.equal(dialog.getAttribute('aria-modal'), 'true');

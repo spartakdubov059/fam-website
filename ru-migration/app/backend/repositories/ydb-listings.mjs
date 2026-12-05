@@ -5,28 +5,49 @@ import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function consumeSubmissionQuota(tx, userId, action, limit, windowMs = 3_600_000) {
-  const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
-  const rows = await tx`SELECT submission_count FROM fam_submission_quotas
-    WHERE user_id = ${userId} AND action = ${action} AND window_start = ${windowStart} LIMIT 1;`;
-  const current = Number(rows?.[0]?.[0]?.submission_count ?? 0);
-  if (!Number.isSafeInteger(current) || current < 0 || current >= limit) {
-    return false;
+  if (![60_000, 3_600_000].includes(windowMs)) throw new TypeError('unsupported submission quota window');
+  const rows = windowMs === 60_000
+    ? await tx`SELECT window_start, submission_count FROM fam_submission_quotas
+        WHERE user_id = ${userId} AND action = ${action}
+          AND window_start > CurrentUtcTimestamp() - Interval('PT1M')
+        ORDER BY window_start ASC;`
+    : await tx`SELECT window_start, submission_count FROM fam_submission_quotas
+        WHERE user_id = ${userId} AND action = ${action}
+          AND window_start > CurrentUtcTimestamp() - Interval('PT1H')
+        ORDER BY window_start ASC;`;
+  const activeRows = rows?.[0] ?? [];
+  let current = 0;
+  let earliestWindowStart = null;
+  for (const row of activeRows) {
+    const count = Number(row?.submission_count);
+    if (!Number.isSafeInteger(count) || count < 0) return false;
+    current += count;
+    const timestamp = row.window_start instanceof Date ? row.window_start.getTime()
+      : typeof row.window_start === 'string' ? Date.parse(row.window_start) : NaN;
+    if (!Number.isFinite(timestamp)) throw new Error('invalid submission quota timestamp');
+    if (!earliestWindowStart || timestamp < earliestWindowStart.timestamp) {
+      earliestWindowStart = { value: row.window_start, timestamp };
+    }
   }
-  await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-    VALUES (${userId}, ${action}, ${windowStart}, Unwrap(CAST(${current + 1} AS Uint32)));`;
-  return true;
-}
-
-async function consumeRollingSubmissionQuota(tx, userId, action, limit) {
-  const rows = await tx`SELECT submission_count FROM fam_submission_quotas
-    WHERE user_id = ${userId} AND action = ${action}
-      AND window_start > CurrentUtcTimestamp() - Interval('PT1M')
-    ORDER BY window_start DESC LIMIT 1;`;
-  const current = Number(rows?.[0]?.[0]?.submission_count ?? 0);
-  if (!Number.isSafeInteger(current) || current < 0 || current >= limit) return false;
-  await tx`DELETE FROM fam_submission_quotas WHERE user_id = ${userId} AND action = ${action};`;
-  await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-    VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(${current + 1} AS Uint32)));`;
+  if (!Number.isSafeInteger(current) || current >= limit) return false;
+  if (earliestWindowStart) {
+    // Keep the message counter alive until a full quiet minute has elapsed,
+    // matching the source message_limits behavior. For hourly quotas, preserve
+    // the earliest active start so folding old buckets cannot reset the limit.
+    await tx`DELETE FROM fam_submission_quotas WHERE user_id = ${userId} AND action = ${action};`;
+    if (windowMs === 60_000) {
+      await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+        VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(${current + 1} AS Uint32)));`;
+    } else {
+      const start = earliestWindowStart.value instanceof Date
+        ? earliestWindowStart.value.toISOString() : earliestWindowStart.value;
+      await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+        VALUES (${userId}, ${action}, Unwrap(CAST(${start} AS Timestamp)), Unwrap(CAST(${current + 1} AS Uint32)));`;
+    }
+  } else {
+    await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+      VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(1 AS Uint32)));`;
+  }
   return true;
 }
 
@@ -460,15 +481,15 @@ export function createYdbListingsRepository(sql) {
         if (durationHours === 24) {
           await tx`INSERT INTO fam_account_suspensions
             (school_id, target_id, suspension_id, target_role, duration_hours, reason, status, issued_by, created_at, expires_at, lifted_by, lifted_at)
-            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(24 AS Uint32)), ${reason}, 'active', ${actorId}, CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT24H')), NULL, NULL);`;
+            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(24 AS Uint32)), ${reason}, 'active', Unwrap(CAST(${actorId} AS Utf8)), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT24H')), NULL, NULL);`;
         } else if (durationHours === 72) {
           await tx`INSERT INTO fam_account_suspensions
             (school_id, target_id, suspension_id, target_role, duration_hours, reason, status, issued_by, created_at, expires_at, lifted_by, lifted_at)
-            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(72 AS Uint32)), ${reason}, 'active', ${actorId}, CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT72H')), NULL, NULL);`;
+            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(72 AS Uint32)), ${reason}, 'active', Unwrap(CAST(${actorId} AS Utf8)), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT72H')), NULL, NULL);`;
         } else {
           await tx`INSERT INTO fam_account_suspensions
             (school_id, target_id, suspension_id, target_role, duration_hours, reason, status, issued_by, created_at, expires_at, lifted_by, lifted_at)
-            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(168 AS Uint32)), ${reason}, 'active', ${actorId}, CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT168H')), NULL, NULL);`;
+            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(168 AS Uint32)), ${reason}, 'active', Unwrap(CAST(${actorId} AS Utf8)), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT168H')), NULL, NULL);`;
         }
         const inserted = await tx`SELECT suspension_id, target_id, target_role, duration_hours, reason, status, created_at, expires_at
           FROM fam_account_suspensions WHERE target_id = ${targetId} AND suspension_id = ${suspensionId} LIMIT 1;`;
@@ -1585,7 +1606,7 @@ export function createYdbListingsRepository(sql) {
       const id = randomUUID();
       return sql.begin(async tx => {
         if (!await messageContextIsValid(tx, record)) return { ok: false, code: 'recipient_unavailable' };
-        if (!await consumeRollingSubmissionQuota(tx, record.sender_id, 'message', 8)) {
+        if (!await consumeSubmissionQuota(tx, record.sender_id, 'message', 8, 60_000)) {
           return { ok: false, code: 'rate_limited' };
         }
         await tx`INSERT INTO fam_messages (id, sender_id, receiver_id, school_id, listing_id, body, is_read, created_at)
@@ -1603,7 +1624,7 @@ export function createYdbListingsRepository(sql) {
         if (!await messageContextIsValid(tx, record)) {
           const error = new Error('recipient unavailable'); error.code = 'recipient_unavailable'; throw error;
         }
-        if (!await consumeRollingSubmissionQuota(tx, record.sender_id, 'message', 8)) {
+        if (!await consumeSubmissionQuota(tx, record.sender_id, 'message', 8, 60_000)) {
           const error = new Error('message rate limit'); error.code = 'rate_limited'; throw error;
         }
         await tx`INSERT INTO fam_pending_messages (id, sender_id, receiver_id, school_id, listing_id, body, created_at)
@@ -2137,12 +2158,12 @@ export function createYdbListingsRepository(sql) {
         if (Number(countRows?.[0]?.[0]?.count ?? 0) >= 4) return { ok: false, code: 'daily_announcement_limit' };
         if (kind === 'open_event') {
           await tx`INSERT INTO fam_school_announcements
-            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at)
-            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, Unwrap(CAST(${eventStartsAt} AS Timestamp)), CurrentUtcTimestamp(), Unwrap(CAST(${eventStartsAt} AS Timestamp) + Interval('PT12H')));`;
+            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at, created_at)
+            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, Unwrap(CAST(${eventStartsAt} AS Timestamp)), CurrentUtcTimestamp(), Unwrap(CAST(${eventStartsAt} AS Timestamp) + Interval('PT12H')), CurrentUtcTimestamp());`;
         } else {
           await tx`INSERT INTO fam_school_announcements
-            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at)
-            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, CAST(NULL AS Timestamp?), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('P14D')));`;
+            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at, created_at)
+            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, CAST(NULL AS Timestamp?), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('P14D')), CurrentUtcTimestamp());`;
         }
         return { ok: true, id: announcementId };
       });
