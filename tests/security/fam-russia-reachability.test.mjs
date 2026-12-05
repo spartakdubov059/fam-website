@@ -8,7 +8,10 @@ test("public diagnostic uses bounded approved endpoints and Russian + EU control
   assert.ok(NODES.includes("ru2.node.check-host.net"));
   assert.ok(NODES.includes("ru3.node.check-host.net"));
   assert.ok(NODES.includes("de1.node.check-host.net"));
-  assert.equal(TARGETS.length, 5);
+  assert.equal(TARGETS.length, 9);
+  assert.ok(TARGETS.some(t => t.name === "FAM seasonal JavaScript" && t.url.endsWith("/fam-holiday.js")));
+  assert.ok(TARGETS.some(t => t.name === "FAM seasonal stylesheet" && t.url.endsWith("/fam-holiday.css")));
+  assert.ok(TARGETS.some(t => t.name === "FAM Winter Evening background" && t.url.endsWith("/winter-evening.webp")));
   assert.ok(TARGETS.some(t => t.name === "FAM GitHub Pages readiness marker" &&
     t.url === "https://spartakdubov059.github.io/fam-website/fam-domain-health.json"));
   assert.ok(TARGETS.every(t => t.url.startsWith("https://")));
@@ -32,10 +35,10 @@ test("missing and unknown results never masquerade as successes", () => {
 });
 
 test("incomplete Russian network diagnostics never report full coverage", () => {
-  assert.equal(diagnosticCoverage(5, 5), "complete");
-  assert.equal(diagnosticCoverage(1, 5), "inconclusive");
-  assert.equal(diagnosticCoverage(0, 5), "inconclusive");
-  assert.equal(diagnosticCoverage(6, 5), "inconclusive");
+  assert.equal(diagnosticCoverage(9, 9), "complete");
+  assert.equal(diagnosticCoverage(1, 9), "inconclusive");
+  assert.equal(diagnosticCoverage(0, 9), "inconclusive");
+  assert.equal(diagnosticCoverage(10, 9), "inconclusive");
   assert.equal(diagnosticCoverage(0, 0), "inconclusive");
 });
 
