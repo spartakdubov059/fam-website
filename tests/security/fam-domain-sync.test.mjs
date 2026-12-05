@@ -103,7 +103,7 @@ test("reports the host, path, status, and digest when a deployed file is stale",
 });
 
 
-test("waits for canonical Pages first, then checks paused Netlify once", async () => {
+test("checks Netlify as the primary site, then verifies Pages as a fallback", async () => {
   const root = mkdtempSync(join(tmpdir(), "fam-domain-primary-first-"));
   try {
     writeFileSync(join(root, "index.html"), "current release");
@@ -111,23 +111,24 @@ test("waits for canonical Pages first, then checks paused Netlify once", async (
     writeFileSync(join(root, "school-pulse.css"), "current css");
     const calls = { pages: 0, netlify: 0 };
     const fetchImpl = async url => {
-      if (url.startsWith(DOMAINS[0].origin)) {
-        calls.pages += 1;
+      if (url.startsWith("https://famru.netlify.app")) {
+        calls.netlify += 1;
         return new Response(url.includes("school-pulse.js") ? "current js" :
           url.includes("school-pulse.css") ? "current css" : "current release", { status: 200 });
       }
-      calls.netlify += 1;
-      return new Response("stale release", { status: 200 });
+      calls.pages += 1;
+      return new Response(url.includes("school-pulse.js") ? "current js" :
+        url.includes("school-pulse.css") ? "current css" : "current release", { status: 200 });
     };
 
     const result = await verifyProductionDomains({
       paths: ["index.html"], root, fetchImpl, cacheKey: "paused-test",
       netlifyPublishEnabled: false, timeoutMs: 0, intervalMs: 1,
     });
-    assert.equal(result.netlifyState, "paused-stale");
+    assert.equal(result.netlifyState, "synced");
     assert.equal(result.results.filter(item => item.domain === "GitHub Pages").every(item => item.matches), true);
     const stale = result.results.filter(item => item.domain === "Netlify");
-    assert.equal(stale.every(item => !item.matches && item.status === 200), true);
+    assert.equal(stale.every(item => item.matches), true);
     assert.equal(calls.pages, 3);
     assert.equal(calls.netlify, 3);
   } finally {
@@ -135,20 +136,20 @@ test("waits for canonical Pages first, then checks paused Netlify once", async (
   }
 });
 
-test("a paused Netlify outage is reported separately from an active Pages failure", async () => {
+test("a disabled Netlify release is reported while the Pages fallback stays current", async () => {
   const root = mkdtempSync(join(tmpdir(), "fam-domain-paused-outage-"));
   try {
     writeFileSync(join(root, "index.html"), "current release");
-    const fetchImpl = async url => url.startsWith(DOMAINS[0].origin)
-      ? new Response("current release", { status: 200 })
-      : new Response("not found", { status: 404 });
+    const fetchImpl = async url => url.startsWith("https://famru.netlify.app")
+      ? new Response("stale release", { status: 200 })
+      : new Response("current release", { status: 200 });
     const result = await verifyProductionDomains({
       paths: ["index.html"], root, fetchImpl, cacheKey: "paused-outage",
       netlifyPublishEnabled: false, timeoutMs: 0, intervalMs: 1,
     });
     assert.equal(result.netlifyState, "paused-stale");
     assert.equal(result.results.find(item => item.domain === "GitHub Pages").matches, true);
-    assert.equal(result.results.find(item => item.domain === "Netlify").status, 404);
+    assert.equal(result.results.find(item => item.domain === "Netlify").matches, false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -158,9 +159,9 @@ test("an enabled Netlify publisher still fails when production files are stale",
   const root = mkdtempSync(join(tmpdir(), "fam-domain-active-netlify-"));
   try {
     writeFileSync(join(root, "index.html"), "current release");
-    const fetchImpl = async url => url.startsWith(DOMAINS[0].origin)
-      ? new Response("current release", { status: 200 })
-      : new Response("stale release", { status: 200 });
+    const fetchImpl = async url => url.startsWith("https://famru.netlify.app")
+      ? new Response("stale release", { status: 200 })
+      : new Response("current release", { status: 200 });
     await assert.rejects(
       verifyProductionDomains({
         paths: ["index.html"], root, fetchImpl, cacheKey: "active-netlify",
