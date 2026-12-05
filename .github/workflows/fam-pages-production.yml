@@ -1,0 +1,58 @@
+name: FAM — approved GitHub Pages publication
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      approve_pages_publish:
+        description: "I approve publishing the current main revision to GitHub Pages"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: fam-github-pages-production
+  cancel-in-progress: false
+
+jobs:
+  disabled-notice:
+    if: vars.FAM_GITHUB_PAGES_ACTIONS_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep the current Pages source active until one-time setup
+        run: echo "::notice::GitHub Pages Actions publishing is not enabled. Existing Pages source remains responsible for deployment."
+
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.FAM_GITHUB_PAGES_ACTIONS_ENABLED == 'true' && (github.event_name == 'push' || inputs.approve_pages_publish == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate the safe public bundle
+        run: node --test tests/security/fam-pages-release.test.mjs tests/security/fam-domain-sync.test.mjs
+      - name: Build the allowlisted Pages artifact
+        run: node scripts/build-fam-pages-release.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+      - name: Deploy approved main revision
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Confirm deployed main revision on GitHub Pages
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/check-fam-domain-sync.mjs

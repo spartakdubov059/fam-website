@@ -50,13 +50,15 @@ test("adds core FAM files and ignores host-specific and non-public paths", () =>
     writeFileSync(join(root, "index.html"), "<main>FAM</main>");
     writeFileSync(join(root, "school-pulse.js"), "window.FAM = true;");
     writeFileSync(join(root, "school-pulse.css"), ".fam{}");
+    writeFileSync(join(root, "fam-holiday.js"), "window.FAMWinter = true;");
+    writeFileSync(join(root, "fam-holiday.css"), ".winter{}");
     writeFileSync(join(root, "fam-domain-health.json"), '{"site":"famru"}');
     writeFileSync(join(root, "scripts", "check.mjs"), "console.log('test')");
     const selected = selectPublicPaths(
       ["scripts/check.mjs", "school-pulse.js", "fam-domain-health.json"],
       root,
     );
-    assert.deepEqual(selected, ["index.html", "school-pulse.css", "school-pulse.js"]);
+    assert.deepEqual(selected, ["fam-holiday.css", "fam-holiday.js", "index.html", "school-pulse.css", "school-pulse.js"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -103,41 +105,45 @@ test("reports the host, path, status, and digest when a deployed file is stale",
 });
 
 
-test("checks Netlify as the primary site, then verifies Pages as a fallback", async () => {
-  const root = mkdtempSync(join(tmpdir(), "fam-domain-primary-first-"));
+test("verifies Pages as the publisher and checks legacy Netlify only once", async () => {
+  const root = mkdtempSync(join(tmpdir(), "fam-pages-primary-first-"));
   try {
-    writeFileSync(join(root, "index.html"), "current release");
-    writeFileSync(join(root, "school-pulse.js"), "current js");
-    writeFileSync(join(root, "school-pulse.css"), "current css");
+    const expected = new Map([
+      ["index.html", "current release"],
+      ["school-pulse.js", "current js"],
+      ["school-pulse.css", "current css"],
+      ["fam-holiday.js", "current winter js"],
+      ["fam-holiday.css", "current winter css"],
+    ]);
+    for (const [file, body] of expected) writeFileSync(join(root, file), body);
     const calls = { pages: 0, netlify: 0 };
     const fetchImpl = async url => {
-      if (url.startsWith("https://famru.netlify.app")) {
-        calls.netlify += 1;
-        return new Response(url.includes("school-pulse.js") ? "current js" :
-          url.includes("school-pulse.css") ? "current css" : "current release", { status: 200 });
-      }
-      calls.pages += 1;
-      return new Response(url.includes("school-pulse.js") ? "current js" :
-        url.includes("school-pulse.css") ? "current css" : "current release", { status: 200 });
+      const urlObject = new URL(url);
+      const filename = urlObject.pathname.split("/").at(-1);
+      const isNetlify = urlObject.hostname === "famru.netlify.app";
+      calls[isNetlify ? "netlify" : "pages"] += 1;
+      const body = expected.get(filename) || "unknown";
+      return new Response(isNetlify && filename === "index.html" ? "old release" : body, { status: 200 });
     };
 
     const result = await verifyProductionDomains({
       paths: ["index.html"], root, fetchImpl, cacheKey: "paused-test",
-      netlifyPublishEnabled: false, timeoutMs: 0, intervalMs: 1,
+      timeoutMs: 0, intervalMs: 1,
     });
-    assert.equal(result.netlifyState, "synced");
+    assert.equal(result.pagesState, "synced");
+    assert.equal(result.netlifyState, "paused-stale");
     assert.equal(result.results.filter(item => item.domain === "GitHub Pages").every(item => item.matches), true);
     const stale = result.results.filter(item => item.domain === "Netlify");
-    assert.equal(stale.every(item => item.matches), true);
-    assert.equal(calls.pages, 3);
-    assert.equal(calls.netlify, 3);
+    assert.equal(stale.some(item => !item.matches), true);
+    assert.equal(calls.pages, 5);
+    assert.equal(calls.netlify, 5);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("a disabled Netlify release is reported while the Pages fallback stays current", async () => {
-  const root = mkdtempSync(join(tmpdir(), "fam-domain-paused-outage-"));
+test("a failed legacy Netlify check does not block the Pages publisher", async () => {
+  const root = mkdtempSync(join(tmpdir(), "fam-domain-legacy-outage-"));
   try {
     writeFileSync(join(root, "index.html"), "current release");
     const fetchImpl = async url => url.startsWith("https://famru.netlify.app")
@@ -145,9 +151,10 @@ test("a disabled Netlify release is reported while the Pages fallback stays curr
       : new Response("current release", { status: 200 });
     const result = await verifyProductionDomains({
       paths: ["index.html"], root, fetchImpl, cacheKey: "paused-outage",
-      netlifyPublishEnabled: false, timeoutMs: 0, intervalMs: 1,
+      timeoutMs: 0, intervalMs: 1,
     });
     assert.equal(result.netlifyState, "paused-stale");
+    assert.equal(result.pagesState, "synced");
     assert.equal(result.results.find(item => item.domain === "GitHub Pages").matches, true);
     assert.equal(result.results.find(item => item.domain === "Netlify").matches, false);
   } finally {
@@ -155,19 +162,19 @@ test("a disabled Netlify release is reported while the Pages fallback stays curr
   }
 });
 
-test("an enabled Netlify publisher still fails when production files are stale", async () => {
-  const root = mkdtempSync(join(tmpdir(), "fam-domain-active-netlify-"));
+test("stale Pages content fails the required publisher check", async () => {
+  const root = mkdtempSync(join(tmpdir(), "fam-domain-stale-pages-"));
   try {
     writeFileSync(join(root, "index.html"), "current release");
-    const fetchImpl = async url => url.startsWith("https://famru.netlify.app")
-      ? new Response("stale release", { status: 200 })
-      : new Response("current release", { status: 200 });
+    const fetchImpl = async url => new URL(url).hostname === "famru.netlify.app"
+      ? new Response("current release", { status: 200 })
+      : new Response("stale release", { status: 200 });
     await assert.rejects(
       verifyProductionDomains({
         paths: ["index.html"], root, fetchImpl, cacheKey: "active-netlify",
-        netlifyPublishEnabled: true, timeoutMs: 0, intervalMs: 1,
+        timeoutMs: 0, intervalMs: 1,
       }),
-      /Netlify index\.html: status=200/,
+      /GitHub Pages index\.html: status=200/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
