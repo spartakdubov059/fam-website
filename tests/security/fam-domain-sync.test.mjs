@@ -36,7 +36,14 @@ test("maps the same repository asset to each live domain", () => {
 test("only shared public static assets are selected", () => {
   assert.equal(isPublicAssetPath("index.html"), true);
   assert.equal(isPublicAssetPath("assets/banner.webp"), true);
+  assert.equal(isPublicAssetPath("holiday-preview/season-policy.js"), true);
+  assert.equal(isPublicAssetPath("holiday-preview/assets/campaign/banner.webp"), true);
   assert.equal(isPublicAssetPath("fam-domain-health.json"), false);
+  assert.equal(isPublicAssetPath("assets/fam-preview-items/example.webp"), false);
+  assert.equal(isPublicAssetPath("holiday-preview/concepts/fairytale.html"), false);
+  assert.equal(isPublicAssetPath("holiday-preview/index.html"), false);
+  assert.equal(isPublicAssetPath("holiday-preview/shared.js"), false);
+  assert.equal(isPublicAssetPath("school-pulse-demo.html"), false);
   assert.equal(isPublicAssetPath(".github/workflows/site.yml"), false);
   assert.equal(isPublicAssetPath("supabase/functions/moderate/index.ts"), false);
   assert.equal(isPublicAssetPath("../secrets.json"), false);

@@ -20,7 +20,9 @@ const EXCLUDED_PREFIXES = [
   "tests/",
   "node_modules/",
   "coverage/",
+  "assets/fam-preview-items/",
 ];
+const EXCLUDED_FILES = new Set(["school-pulse-demo.html"]);
 
 export function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
@@ -29,6 +31,13 @@ export function sha256(bytes) {
 export function isPublicAssetPath(value) {
   const path = String(value ?? "").replaceAll("\\", "/").replace(/^\.\//, "");
   if (!path || path === "fam-domain-health.json" || path.startsWith("/") || path.split("/").includes("..")) return false;
+  if (EXCLUDED_FILES.has(path)) return false;
+  // The production artifact intentionally publishes only the approved
+  // seasonal assets and policy file from holiday-preview. Its standalone
+  // concept/demo pages are never part of the production site.
+  if (path.startsWith("holiday-preview/")
+    && !path.startsWith("holiday-preview/assets/")
+    && path !== "holiday-preview/season-policy.js") return false;
   if (EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))) return false;
   if (path.split("/").some(part => part.startsWith("."))) return false;
   return STATIC_EXTENSIONS.test(path);
