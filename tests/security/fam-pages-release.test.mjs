@@ -17,6 +17,8 @@ test("GitHub Pages release is main-only and automatic after the approved merge",
   assert.match(pagesWorkflow, /github\.event_name == 'push' \|\| inputs\.approve_pages_publish == true/);
   assert.match(pagesWorkflow, /pages: write/);
   assert.match(pagesWorkflow, /id-token: write/);
+  assert.match(pagesWorkflow, /name: fam-pages-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(pagesWorkflow, /artifact_name: fam-pages-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
   assert.match(pagesWorkflow, /actions\/deploy-pages@v4/);
 });
 
