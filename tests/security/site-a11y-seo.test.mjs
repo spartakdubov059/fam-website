@@ -38,7 +38,7 @@ test("social previews and crawler metadata are complete for the public homepage"
   assert.ok(frontend.includes('property="og:image:type" content="image/jpeg"'));
   assert.ok(frontend.includes('property="og:image:width" content="1200"'));
   assert.ok(frontend.includes('property="og:image:height" content="675"'));
-  const activeOrigin = "https://spartakdubov059.github.io/fam-website/";
+  const activeOrigin = "https://famru.netlify.app/";
   assert.ok(frontend.includes(`${activeOrigin}banner-1.jpg`));
   assert.ok(frontend.includes(`rel="canonical" href="${activeOrigin}"`));
   assert.ok(frontend.includes(`property="og:url" content="${activeOrigin}"`));

@@ -133,10 +133,8 @@ export async function verifyDomains({
   throw new Error(message);
 }
 
-// GitHub Pages is the canonical free publisher. Wait for its deployment to
-// reach the current commit first. When Netlify publishing is paused, inspect
-// that secondary host once and report stale files without spending ten minutes
-// polling an inactive paid-credit deployment.
+// Netlify is the single public/canonical publisher. GitHub Pages is kept only
+// as a technical fallback; never report it as the primary site.
 export async function verifyProductionDomains({
   paths,
   root = process.cwd(),
@@ -147,27 +145,29 @@ export async function verifyProductionDomains({
   intervalMs = 15_000,
   onAttempt = () => {},
 }) {
-  const [primary, secondary] = DOMAINS;
-  const primaryResult = await verifyDomains({
-    paths, root, fetchImpl, cacheKey, domains: [primary], timeoutMs, intervalMs,
-    onAttempt: event => onAttempt({ ...event, phase: "primary" }),
-  });
-  const secondaryResult = await verifyDomains({
-    paths, root, fetchImpl, cacheKey, domains: [secondary],
-    timeoutMs: netlifyPublishEnabled ? timeoutMs : 0, intervalMs,
+  const netlify = DOMAINS.find(domain => domain.name === "Netlify");
+  const pages = DOMAINS.find(domain => domain.name === "GitHub Pages");
+  const netlifyResult = await verifyDomains({
+    paths, root, fetchImpl, cacheKey, domains: [netlify],
+    timeoutMs: netlifyPublishEnabled ? timeoutMs : 0,
+    intervalMs,
     maxAttempts: netlifyPublishEnabled ? Number.POSITIVE_INFINITY : 1,
     allowMismatch: !netlifyPublishEnabled,
-    onAttempt: event => onAttempt({ ...event, phase: "secondary" }),
+    onAttempt: event => onAttempt({ ...event, phase: "netlify-primary" }),
   });
-  const netlifyState = secondaryResult.matches
+  const pagesResult = await verifyDomains({
+    paths, root, fetchImpl, cacheKey, domains: [pages], timeoutMs, intervalMs,
+    onAttempt: event => onAttempt({ ...event, phase: "pages-fallback" }),
+  });
+  const netlifyState = netlifyResult.matches
     ? "synced"
-    : secondaryResult.results.some(result => result.status === "network-error" || Number(result.status) >= 500)
+    : netlifyResult.results.some(result => result.status === "network-error" || Number(result.status) >= 500)
       ? "paused-unavailable"
       : "paused-stale";
   return {
-    attempts: primaryResult.attempts + secondaryResult.attempts,
-    paths: primaryResult.paths,
-    results: [...primaryResult.results, ...secondaryResult.results],
+    attempts: netlifyResult.attempts + pagesResult.attempts,
+    paths: netlifyResult.paths,
+    results: [...netlifyResult.results, ...pagesResult.results],
     netlifyState,
   };
 }
@@ -187,17 +187,17 @@ async function main() {
     },
   });
   if (result.netlifyState !== "synced") {
-    const secondary = result.results.filter(item => item.domain === "Netlify" && !item.matches);
-    const details = secondary.map(item => {
+    const primary = result.results.filter(item => item.domain === "Netlify" && !item.matches);
+    const details = primary.map(item => {
       const actual = item.digest ? item.digest.slice(0, 12) : "unavailable";
       return `${item.path}: HTTP ${item.status}, sha256=${actual}`;
     });
     const state = result.netlifyState === "paused-unavailable" ? "unavailable" : "serving stale files";
-    const warning = `Netlify publishing is paused; expected state: ${state}. GitHub Pages is current. ${details.join("; ")}`;
+    const warning = `Netlify is the primary site and did not serve the latest release (${state}). GitHub Pages remains a technical fallback only. ${details.join("; ")}`;
     console.warn(`::warning::${warning}`);
     if (process.env.GITHUB_STEP_SUMMARY) {
       await appendFile(process.env.GITHUB_STEP_SUMMARY,
-        `\n## Netlify publication paused\n\nExpected state: **${state}**. GitHub Pages serves the current source.\n\n${details.map(item => `- ${item}`).join("\n")}\n`);
+        `\n## Netlify primary site is stale or unavailable\n\nState: **${state}**. GitHub Pages remains a technical fallback, not the public primary address.\n\n${details.map(item => `- ${item}`).join("\n")}\n`);
     }
   }
   console.log(`Domain sync verified after ${result.attempts} attempt(s): ${result.paths.join(", ")}`);

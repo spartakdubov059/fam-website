@@ -236,7 +236,7 @@ async function scriptDuration(client) {
     await page.waitForSelector(".fam-holiday-scene");
     await page.locator(".fam-holiday-scene-art").evaluate((img) => img.decode());
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), concept);
-    assert.equal(await page.locator(".fam-holiday-overlay").count(), 2);
+    assert.equal(await page.locator(".fam-holiday-overlay").count(), 1, `${concept}: one shared snow canvas is installed per page`);
     assert.equal(await page.locator(".fam-holiday-choice[data-fam-holiday-mode][aria-pressed=true]").count(), 1);
     assert.equal(await page.locator(".fam-holiday-choice[data-fam-holiday-mode]").count(), 3, `${concept}: preview must expose only the three concept choices`);
     assert.equal(await page.locator('[data-fam-holiday-mode="off"], [data-fam-holiday-motion-toggle]').count(), 0, `${concept}: pause and normal-view actions must not appear in the interface`);
@@ -326,7 +326,7 @@ async function scriptDuration(client) {
     await page.waitForTimeout(450);
     assert.equal(await page.locator("#messagesSection").evaluate((el) => !el.classList.contains("hidden")), true);
     assert.equal(await page.evaluate(() => window.FAMHoliday.getMode()), concept, `${concept}: client-side navigation lost the selected concept`);
-    assert.equal(await page.locator(".fam-holiday-overlay").count(), 2, `${concept}: navigation duplicated or removed the snowfall canvases`);
+    assert.equal(await page.locator(".fam-holiday-overlay").count(), 1, `${concept}: navigation duplicated or removed the shared snowfall canvas`);
     await page.locator('#tabbar [data-tab="board"]').click();
     await page.waitForTimeout(450);
 

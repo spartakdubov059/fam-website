@@ -76,8 +76,8 @@ test("existing server-side CORS allows both real FAM hosts", () => {
   }
 });
 
-test("SEO metadata identifies the active GitHub Pages publisher without changing auth handoff", () => {
-  const activeUrl = "https://spartakdubov059.github.io/fam-website/";
+test("SEO metadata identifies Netlify as the only public primary without changing fallback auth", () => {
+  const activeUrl = primaryUrl;
   assert.ok(html.includes(`rel="canonical" href="${activeUrl}"`));
   assert.ok(html.includes(`property="og:url" content="${activeUrl}"`));
   assert.ok(html.includes(`property="og:image" content="${activeUrl}banner-1.jpg"`));
