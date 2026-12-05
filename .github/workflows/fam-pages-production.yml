@@ -49,9 +49,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
+          name: fam-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy approved main revision
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: fam-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Confirm deployed main revision on GitHub Pages
         env:
           GITHUB_SHA: ${{ github.sha }}
