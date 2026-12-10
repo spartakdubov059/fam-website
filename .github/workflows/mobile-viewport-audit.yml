@@ -39,6 +39,8 @@ jobs:
         run: node --test tests/holiday-preview/*.test.cjs
       - name: Check holiday interactions and production-data isolation
         run: CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')" node tests/holiday-integration/browser-smoke.cjs
+      - name: Check every literary banner at phone, tablet and desktop widths
+        run: CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')" node tests/holiday-integration/evening-banner-layout.cjs
       - name: Run FAM responsive browser audit
         run: node tests/ui/mobile-viewport-audit.mjs
       - name: Run School Pulse mobile visual and voting audit
