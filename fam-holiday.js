@@ -87,18 +87,21 @@
       { name: "light", density: .22, wind: 7, weight: 3 },
       { name: "steady", density: .46, wind: 12, weight: 6 },
       { name: "soft-flurry", density: .66, wind: 22, weight: 2, vortex: .08 },
+      { name: "heavy", density: .84, wind: 18, weight: 1, vortex: .12 },
       { name: "quiet", density: .08, wind: 3, weight: 1 }
     ],
     soviet: [
       { name: "light", density: .2, wind: 9, weight: 2 },
       { name: "steady", density: .5, wind: 15, weight: 6 },
       { name: "wind-gust", density: .78, wind: 34, weight: 2 },
+      { name: "heavy", density: .9, wind: 19, weight: 1 },
       { name: "quiet", density: .08, wind: 4, weight: 1 }
     ],
     evening: [
       { name: "light", density: .18, wind: 8, weight: 3 },
       { name: "steady", density: .42, wind: 18, weight: 4 },
       { name: "wind-vortex", density: .58, wind: 42, weight: 2, vortex: .22 },
+      { name: "heavy", density: .78, wind: 29, weight: 1, vortex: .14 },
       { name: "lull", density: .035, wind: 2, weight: 2 }
     ]
   };
@@ -132,13 +135,13 @@
     }
   }
 
-  function scheduleWeather(delay = random(18_000, 42_000)) {
+  function scheduleWeather(delay = random(24_000, 52_000)) {
     window.clearTimeout(weatherTimer);
     if (mode === "off" || document.hidden || reduceMotion.matches) return;
     weatherTimer = window.setTimeout(() => {
       if (mode === "off" || document.hidden || reduceMotion.matches) return;
       applyWeatherState(chooseWeatherState());
-      scheduleWeather(random(18_000, 42_000));
+      scheduleWeather(random(24_000, 52_000));
     }, delay);
   }
 
@@ -734,9 +737,14 @@
     const rect = canvas.getBoundingClientRect();
     const lowMemory = Number(navigator.deviceMemory || 8) <= 2;
     const lowCoreCount = Number(navigator.hardwareConcurrency || 8) <= 4;
-    const ratio = Math.min(lowMemory || lowCoreCount ? 1 : 1.5, window.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(rect.width * ratio));
-    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    // Fixed-resolution backing stores avoid high-DPR fill-rate spikes, a common
+    // source of heat and uneven frame times on mobile Safari.
+    const mobile = window.innerWidth <= 767;
+    const ratio = Math.min(lowMemory || lowCoreCount || mobile ? 1 : 1.35, window.devicePixelRatio || 1);
+    const backingWidth = Math.max(1, Math.round(rect.width * ratio));
+    const backingHeight = Math.max(1, Math.round(rect.height * ratio));
+    if (canvas.width !== backingWidth) canvas.width = backingWidth;
+    if (canvas.height !== backingHeight) canvas.height = backingHeight;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     return { width: rect.width, height: rect.height, ratio };
   }
@@ -756,22 +764,29 @@
 
   function resize() {
     if (!snowCanvas || !snowContext || !sparkCanvas || !sparkContext) return;
+    const oldWidth = width;
+    const oldHeight = height;
     const snowSize = sizeCanvas(snowCanvas, snowContext);
     width = snowSize.width;
     height = snowSize.height;
     pixelRatio = snowSize.ratio;
     const weakDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 2);
     const areaBudget = Math.round((width * height) / 7800);
-    const particleCap = weakDevice ? (width <= 767 ? 44 : 70) : (width <= 767 ? 64 : 104);
-    baseParticleLimit = Math.min(particleCap, Math.max(34, areaBudget));
+    const particleCap = weakDevice ? (width <= 767 ? 36 : 58) : (width <= 767 ? 48 : 84);
+    baseParticleLimit = Math.min(particleCap, Math.max(28, areaBudget));
     particleLimit = Math.min(particleLimit || baseParticleLimit, baseParticleLimit);
-    flakes = Array.from({ length: particleLimit }, () => newFlake());
+    const scaleX = oldWidth ? width / oldWidth : 1;
+    const scaleY = oldHeight ? height / oldHeight : 1;
+    for (const flake of flakes) { flake.x *= scaleX; flake.y *= scaleY; }
+    if (flakes.length > particleLimit) flakes.length = particleLimit;
+    while (flakes.length < particleLimit) flakes.push(newFlake());
   }
 
   function burstAt(element, style = "light", strength = 13) {
     if (!sparkCanvas || mode === "off" || reduceMotion.matches) return;
     const rect = element.getBoundingClientRect();
-    for (let i = 0; i < strength; i++) {
+    const available = Math.max(0, 40 - sparks.length);
+    for (let i = 0; i < Math.min(strength, available); i++) {
       const angle = Math.PI * 2 * i / strength + random(-.15, .15);
       sparks.push({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
         vx: Math.cos(angle) * random(18, style === "snow" ? 46 : 68), vy: Math.sin(angle) * random(18, style === "snow" ? 46 : 68),
@@ -808,7 +823,8 @@
   function drawFrame(timestamp) {
     rafId = 0;
     if (mode === "off" || document.hidden) return;
-    const frameInterval = window.innerWidth <= 767 ? 1000 / 24 : 1000 / 30;
+    const lowDevice = Number(navigator.hardwareConcurrency || 8) <= 4 || Number(navigator.deviceMemory || 8) <= 2;
+    const frameInterval = window.innerWidth <= 767 ? 1000 / (lowDevice ? 20 : 24) : 1000 / 30;
     const frameGap = previousFrame ? timestamp - previousFrame : frameInterval;
     if (previousFrame && frameGap < frameInterval) {
       rafId = requestAnimationFrame(drawFrame);
