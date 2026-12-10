@@ -14,6 +14,10 @@ export const NODES = [
 
 export const TARGETS = [
   { name: "FAM Netlify", url: "https://famru.netlify.app/" },
+  { name: "FAM seasonal JavaScript", url: "https://famru.netlify.app/fam-holiday.js" },
+  { name: "FAM seasonal stylesheet", url: "https://famru.netlify.app/fam-holiday.css" },
+  { name: "FAM Winter Evening background", url: "https://famru.netlify.app/holiday-preview/assets/winter-evening.webp" },
+  { name: "FAM Winter Evening literary banner artwork", url: "https://famru.netlify.app/holiday-preview/assets/campaign/evening-banner-original-1.webp" },
   { name: "FAM GitHub Pages readiness marker", url: "https://spartakdubov059.github.io/fam-website/fam-domain-health.json" },
   { name: "FAM GitHub Pages", url: "https://spartakdubov059.github.io/fam-website/" },
   { name: "FAM Supabase API", url: "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/health" },

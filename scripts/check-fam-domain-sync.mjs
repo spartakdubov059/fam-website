@@ -20,7 +20,9 @@ const EXCLUDED_PREFIXES = [
   "tests/",
   "node_modules/",
   "coverage/",
+  "assets/fam-preview-items/",
 ];
+const EXCLUDED_FILES = new Set(["school-pulse-demo.html"]);
 
 export function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
@@ -29,6 +31,13 @@ export function sha256(bytes) {
 export function isPublicAssetPath(value) {
   const path = String(value ?? "").replaceAll("\\", "/").replace(/^\.\//, "");
   if (!path || path === "fam-domain-health.json" || path.startsWith("/") || path.split("/").includes("..")) return false;
+  if (EXCLUDED_FILES.has(path)) return false;
+  // The production artifact intentionally publishes only the approved
+  // seasonal assets and policy file from holiday-preview. Its standalone
+  // concept/demo pages are never part of the production site.
+  if (path.startsWith("holiday-preview/")
+    && !path.startsWith("holiday-preview/assets/")
+    && path !== "holiday-preview/season-policy.js") return false;
   if (EXCLUDED_PREFIXES.some(prefix => path.startsWith(prefix))) return false;
   if (path.split("/").some(part => part.startsWith("."))) return false;
   return STATIC_EXTENSIONS.test(path);
@@ -36,9 +45,11 @@ export function isPublicAssetPath(value) {
 
 export function selectPublicPaths(changedPaths, root = process.cwd()) {
   const candidates = new Set((changedPaths ?? []).map(String));
-  // The health marker is a Netlify-only readiness endpoint, not part of the
-  // shared application. Check only files that both production hosts must serve.
-  for (const core of ["index.html", "school-pulse.js", "school-pulse.css"]) {
+  // Verify the live application shell and winter assets independently of the
+  // optional legacy host. The Netlify health marker is host-specific.
+  for (const core of [
+    "index.html", "school-pulse.js", "school-pulse.css", "fam-holiday.js", "fam-holiday.css"
+  ]) {
     if (existsSync(resolve(root, core))) candidates.add(core);
   }
   return [...candidates]
@@ -133,48 +144,47 @@ export async function verifyDomains({
   throw new Error(message);
 }
 
-// GitHub Pages is the canonical free publisher. Wait for its deployment to
-// reach the current commit first. When Netlify publishing is paused, inspect
-// that secondary host once and report stale files without spending ten minutes
-// polling an inactive paid-credit deployment.
+// GitHub Pages is the free publisher. Netlify is an optional legacy endpoint:
+// its mismatch is reported, but can never block an approved Pages release.
 export async function verifyProductionDomains({
   paths,
   root = process.cwd(),
   fetchImpl = fetch,
   cacheKey = process.env.GITHUB_SHA || "sync-check",
-  netlifyPublishEnabled = process.env.FAM_NETLIFY_PUBLISH_ENABLED === "true",
   timeoutMs = 10 * 60_000,
   intervalMs = 15_000,
   onAttempt = () => {},
 }) {
-  const [primary, secondary] = DOMAINS;
-  const primaryResult = await verifyDomains({
-    paths, root, fetchImpl, cacheKey, domains: [primary], timeoutMs, intervalMs,
-    onAttempt: event => onAttempt({ ...event, phase: "primary" }),
+  const netlify = DOMAINS.find(domain => domain.name === "Netlify");
+  const pages = DOMAINS.find(domain => domain.name === "GitHub Pages");
+  const pagesResult = await verifyDomains({
+    paths, root, fetchImpl, cacheKey, domains: [pages], timeoutMs, intervalMs,
+    onAttempt: event => onAttempt({ ...event, phase: "github-pages-primary" }),
   });
-  const secondaryResult = await verifyDomains({
-    paths, root, fetchImpl, cacheKey, domains: [secondary],
-    timeoutMs: netlifyPublishEnabled ? timeoutMs : 0, intervalMs,
-    maxAttempts: netlifyPublishEnabled ? Number.POSITIVE_INFINITY : 1,
-    allowMismatch: !netlifyPublishEnabled,
-    onAttempt: event => onAttempt({ ...event, phase: "secondary" }),
+  const netlifyResult = await verifyDomains({
+    paths, root, fetchImpl, cacheKey, domains: [netlify],
+    timeoutMs: 0, intervalMs, maxAttempts: 1, allowMismatch: true,
+    onAttempt: event => onAttempt({ ...event, phase: "netlify-legacy-diagnostic" }),
   });
-  const netlifyState = secondaryResult.matches
+  const netlifyState = netlifyResult.matches
     ? "synced"
-    : secondaryResult.results.some(result => result.status === "network-error" || Number(result.status) >= 500)
+    : netlifyResult.results.some(result => result.status === "network-error" || Number(result.status) >= 500)
       ? "paused-unavailable"
-      : "paused-stale";
+      : netlifyResult.results.some(result => Number(result.status) === 401 || Number(result.status) === 403)
+        ? "access-blocked"
+        : "paused-stale";
   return {
-    attempts: primaryResult.attempts + secondaryResult.attempts,
-    paths: primaryResult.paths,
-    results: [...primaryResult.results, ...secondaryResult.results],
+    attempts: pagesResult.attempts + netlifyResult.attempts,
+    paths: pagesResult.paths,
+    results: [...pagesResult.results, ...netlifyResult.results],
+    pagesState: "synced",
     netlifyState,
   };
 }
 
 async function main() {
   const paths = changedPaths();
-  console.log(`Checking ${paths.length} changed repository paths and core FAM assets on both production domains.`);
+  console.log(`Checking ${paths.length} changed paths and core FAM assets on GitHub Pages; Netlify is diagnostic only.`);
   const result = await verifyProductionDomains({
     paths,
     onAttempt: ({ phase, attempt, results }) => {
@@ -187,20 +197,21 @@ async function main() {
     },
   });
   if (result.netlifyState !== "synced") {
-    const secondary = result.results.filter(item => item.domain === "Netlify" && !item.matches);
-    const details = secondary.map(item => {
+    const netlifyOnly = result.results.filter(item => item.domain === "Netlify" && !item.matches);
+    const details = netlifyOnly.map(item => {
       const actual = item.digest ? item.digest.slice(0, 12) : "unavailable";
       return `${item.path}: HTTP ${item.status}, sha256=${actual}`;
     });
-    const state = result.netlifyState === "paused-unavailable" ? "unavailable" : "serving stale files";
-    const warning = `Netlify publishing is paused; expected state: ${state}. GitHub Pages is current. ${details.join("; ")}`;
+    const state = result.netlifyState === "paused-unavailable" ? "unavailable"
+      : result.netlifyState === "access-blocked" ? "access blocked" : "serving different files";
+    const warning = `GitHub Pages is current. Legacy Netlify did not match this revision (${state}); this does not block the Pages release. ${details.join("; ")}`;
     console.warn(`::warning::${warning}`);
     if (process.env.GITHUB_STEP_SUMMARY) {
       await appendFile(process.env.GITHUB_STEP_SUMMARY,
-        `\n## Netlify publication paused\n\nExpected state: **${state}**. GitHub Pages serves the current source.\n\n${details.map(item => `- ${item}`).join("\n")}\n`);
+        `\n## Legacy Netlify status (informational)\n\nGitHub Pages is current. Netlify state: **${state}**; this does not block publication.\n\n${details.map(item => `- ${item}`).join("\n")}\n`);
     }
   }
-  console.log(`Domain sync verified after ${result.attempts} attempt(s): ${result.paths.join(", ")}`);
+  console.log(`GitHub Pages verified after ${result.attempts} check cycle(s): ${result.paths.join(", ")}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

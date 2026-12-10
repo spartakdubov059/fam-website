@@ -66,7 +66,14 @@
   let sparkContext = null;
   let atmosphere = null;
   let worldEventClearTimer = 0;
-  let snowMultiplier = 1;
+  let snowDensity = 0;
+  let targetSnowDensity = 0;
+  let weatherTimer = 0;
+  let weatherState = "steady";
+  let slowFrameStreak = 0;
+  let stableSince = 0;
+  let particleLimit = 112;
+  let baseParticleLimit = 112;
   let demoPanel = null;
   let timeOverride = null;
   let timeUpdateTimer = 0;
@@ -75,28 +82,101 @@
   const dayPartLabels = { morning: "Утро", day: "День", evening: "Вечер", night: "Ночь" };
   const daytimeArtwork = { fairytale: "fairytale", soviet: "soviet", evening: "evening" };
   const eventAllowList = new Set(["fairy-lights","enchanted-glow","shooting-star","vintage-lights","vintage-shimmer","warm-glow","window-glow","moon-cloud","snow-gust","footprints","chimney-glow"]);
+  const snowWeather = {
+    fairytale: [
+      { name: "light", density: .22, wind: 7, weight: 3 },
+      { name: "steady", density: .46, wind: 12, weight: 6 },
+      { name: "soft-flurry", density: .66, wind: 22, weight: 2, vortex: .08 },
+      { name: "quiet", density: .08, wind: 3, weight: 1 }
+    ],
+    soviet: [
+      { name: "light", density: .2, wind: 9, weight: 2 },
+      { name: "steady", density: .5, wind: 15, weight: 6 },
+      { name: "wind-gust", density: .78, wind: 34, weight: 2 },
+      { name: "quiet", density: .08, wind: 4, weight: 1 }
+    ],
+    evening: [
+      { name: "light", density: .18, wind: 8, weight: 3 },
+      { name: "steady", density: .42, wind: 18, weight: 4 },
+      { name: "wind-vortex", density: .58, wind: 42, weight: 2, vortex: .22 },
+      { name: "lull", density: .035, wind: 2, weight: 2 }
+    ]
+  };
+
+  function chooseWeatherState() {
+    const source = snowWeather[mode] || snowWeather.fairytale;
+    const profile = source.length > 1 ? source.filter((item) => item.name !== weatherState) : source;
+    const total = profile.reduce((sum, item) => sum + item.weight, 0);
+    let pick = Math.random() * total;
+    for (const item of profile) {
+      pick -= item.weight;
+      if (pick <= 0) return item;
+    }
+    return profile[0];
+  }
+
+  function applyWeatherState(state) {
+    weatherState = state.name;
+    targetSnowDensity = state.density;
+    const direction = Math.random() < .5 ? -1 : 1;
+    targetWind = direction * random(state.wind * .38, state.wind);
+    if (atmosphere) atmosphere.dataset.weather = state.name;
+    if (state.vortex) {
+      const now = performance.now();
+      for (const flake of flakes) {
+        if (flake.depth > .35 && Math.random() < state.vortex) {
+          flake.vortex = random(.55, 1.2) * (Math.random() < .5 ? -1 : 1);
+          flake.vortexUntil = now + random(2400, 5200);
+        }
+      }
+    }
+  }
+
+  function scheduleWeather(delay = random(18_000, 42_000)) {
+    window.clearTimeout(weatherTimer);
+    if (mode === "off" || document.hidden || reduceMotion.matches) return;
+    weatherTimer = window.setTimeout(() => {
+      if (mode === "off" || document.hidden || reduceMotion.matches) return;
+      applyWeatherState(chooseWeatherState());
+      scheduleWeather(random(18_000, 42_000));
+    }, delay);
+  }
+
+  function beginWeather() {
+    if (mode === "off") return;
+    const initial = ({ fairytale: .38, soviet: .46, evening: .34 })[mode] || .38;
+    snowDensity = targetSnowDensity = initial;
+    wind = 0;
+    targetWind = ({ fairytale: 8, soviet: 13, evening: 10 })[mode] || 8;
+    weatherState = "steady";
+    if (atmosphere) atmosphere.dataset.weather = weatherState;
+    scheduleWeather(random(4500, 8000));
+  }
   function setWorldEvent(name, duration = 7000) {
     if (!atmosphere || mode === "off") return false;
     window.clearTimeout(worldEventClearTimer);
     if (!eventAllowList.has(name)) {
       atmosphere.removeAttribute("data-event");
       atmosphere.removeAttribute("data-weather");
-      targetWind = 0;
-      snowMultiplier = 1;
+      if (mode !== "off") scheduleWeather(random(2500, 5000));
       return name == null;
     }
     atmosphere.dataset.event = name;
     const storm = name === "snow-gust";
-    atmosphere.dataset.weather = storm ? "storm" : (name === "moon-cloud" ? "clouded" : "calm");
-    targetWind = storm ? random(-76, 76) : random(-22, 22);
-    snowMultiplier = storm ? 1.85 : 1;
+    if (storm) {
+      atmosphere.dataset.weather = "wind-gust";
+      targetWind = (Math.random() < .5 ? -1 : 1) * random(30, 48);
+      targetSnowDensity = mode === "evening" ? .64 : .82;
+      weatherState = "wind-gust";
+    } else if (name === "moon-cloud") atmosphere.dataset.weather = "clouded";
     if (duration > 0) worldEventClearTimer = window.setTimeout(() => setWorldEvent(null, 0), duration);
     return true;
   }
   function stopAmbient() {
     clearTimeout(worldEventClearTimer);
     if (atmosphere) { atmosphere.removeAttribute("data-event"); atmosphere.removeAttribute("data-weather"); }
-    targetWind = 0; snowMultiplier = 1;
+    window.clearTimeout(weatherTimer);
+    targetWind = 0;
   }
   let scene = null;
   let carouselObserver = null;
@@ -627,7 +707,8 @@
         return;
       }
       if (event.target.closest(".fam-holiday-demo-reset")) {
-        snowMultiplier = 1; targetWind = 0;
+        targetWind = 0;
+        targetSnowDensity = ({ fairytale: .38, soviet: .46, evening: .34 })[mode] || .38;
         setWorldEvent(null, 0);
       }
     });
@@ -662,9 +743,15 @@
 
   function newFlake(fromAbove = false) {
     const depth = Math.random();
+    const fairy = mode === "fairytale";
+    const evening = mode === "evening";
     return { x: random(0, width), y: fromAbove ? random(-height, -4) : random(-height, height), depth,
-      radius: .45 + depth * 2.45, speed: 14 + depth * 62, sway: random(4, 22), phase: random(0, Math.PI * 2),
-      alpha: .18 + depth * .54, shape: Math.random() < .18 && depth > .57 ? "crystal" : "soft", rotation: random(0, Math.PI), spin: random(-.45, .45) };
+      activation: Math.random(), radius: .7 + depth * (fairy ? 3 : evening ? 2.45 : 2.8),
+      speed: random(evening ? 12 : 16, evening ? 58 : fairy ? 46 : 68) * (.68 + Math.random() * .64),
+      sway: random(4, fairy ? 28 : evening ? 18 : 22), phase: random(0, Math.PI * 2),
+      alpha: .28 + depth * .58, drift: random(-.8, .8),
+      shape: (fairy ? Math.random() < .24 : Math.random() < .14) && depth > .62 ? "crystal" : "soft",
+      rotation: random(0, Math.PI), spin: random(-.45, .45), vortex: 0, vortexUntil: 0, vortexPhase: random(0, Math.PI * 2) };
   }
 
   function resize() {
@@ -674,7 +761,11 @@
     height = snowSize.height;
     pixelRatio = snowSize.ratio;
     const weakDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 2);
-    flakes = Array.from({ length: Math.min(weakDevice ? 70 : 112, Math.max(30, Math.round(width / (weakDevice ? 19 : 13)))) }, () => newFlake());
+    const areaBudget = Math.round((width * height) / 7800);
+    const particleCap = weakDevice ? (width <= 767 ? 44 : 70) : (width <= 767 ? 64 : 104);
+    baseParticleLimit = Math.min(particleCap, Math.max(34, areaBudget));
+    particleLimit = Math.min(particleLimit || baseParticleLimit, baseParticleLimit);
+    flakes = Array.from({ length: particleLimit }, () => newFlake());
   }
 
   function burstAt(element, style = "light", strength = 13) {
@@ -718,26 +809,57 @@
     rafId = 0;
     if (mode === "off" || document.hidden) return;
     const frameInterval = window.innerWidth <= 767 ? 1000 / 24 : 1000 / 30;
-    if (previousFrame && timestamp - previousFrame < frameInterval) {
+    const frameGap = previousFrame ? timestamp - previousFrame : frameInterval;
+    if (previousFrame && frameGap < frameInterval) {
       rafId = requestAnimationFrame(drawFrame);
       return;
     }
-    const delta = Math.min(.04, Math.max(.001, (timestamp - (previousFrame || timestamp)) / 1000));
+    const delta = Math.min(.05, Math.max(.001, frameGap / 1000));
     previousFrame = timestamp;
+    if (frameGap > frameInterval * 2.8) {
+      slowFrameStreak++;
+      stableSince = 0;
+      if (slowFrameStreak >= 3 && particleLimit > 36) {
+        particleLimit = Math.max(36, Math.floor(particleLimit * .82));
+        flakes.length = particleLimit;
+        slowFrameStreak = 0;
+      }
+    } else {
+      slowFrameStreak = Math.max(0, slowFrameStreak - 1);
+      if (!stableSince) stableSince = timestamp;
+      if (timestamp - stableSince > 12_000 && particleLimit < baseParticleLimit) {
+        particleLimit = Math.min(baseParticleLimit, particleLimit + 2);
+        if (flakes.length < particleLimit) flakes.push(newFlake(true));
+        stableSince = timestamp;
+      }
+    }
     if (snowEnabled) {
-      wind += (targetWind - wind) * .025;
+      const windBlend = 1 - Math.exp(-delta * 1.05);
+      const densityBlend = 1 - Math.exp(-delta * .52);
+      wind += (targetWind - wind) * windBlend;
+      snowDensity += (targetSnowDensity - snowDensity) * densityBlend;
       snowContext.clearRect(0, 0, width, height);
-      for (const flake of flakes) {
+      for (let index = 0; index < particleLimit; index++) {
+        const flake = flakes[index];
+        if (!flake) continue;
         flake.phase += delta * (.5 + flake.depth);
         flake.rotation += flake.spin * delta;
         const gust = Math.min(1.7, Math.abs(wind) / 52);
         flake.y += flake.speed * (1 + gust * .15) * delta;
-        flake.x += (wind * (.2 + flake.depth * .55) + Math.sin(flake.phase) * flake.sway * .18) * delta;
+        flake.x += (wind * (.14 + flake.depth * .62) + flake.drift * (4 + gust * 5) + Math.sin(flake.phase) * flake.sway * .18) * delta;
+        if (timestamp < flake.vortexUntil) {
+          flake.vortexPhase += delta * 2.8;
+          const fade = Math.min(1, (flake.vortexUntil - timestamp) / 900);
+          flake.x += Math.cos(flake.vortexPhase) * flake.vortex * 20 * fade * delta;
+          flake.y += Math.sin(flake.vortexPhase) * flake.vortex * 8 * fade * delta;
+        } else flake.vortex = 0;
         if (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24) {
           flake.y = random(-height * .2, -8);
           flake.x = random(0, width);
         }
-        snowContext.globalAlpha = flake.alpha;
+        const visibility = Math.max(0, Math.min(1, (snowDensity - flake.activation) * 9 + .12));
+        if (!visibility) continue;
+        snowContext.globalAlpha = flake.alpha * visibility;
         if (flake.shape === "crystal") {
           snowContext.strokeStyle = "#f5fbff";
           snowContext.lineWidth = .65;
@@ -830,7 +952,7 @@
     document.addEventListener("visibilitychange", () => {
       document.body.classList.toggle("fam-holiday-hidden", document.hidden);
       if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      else if (!document.hidden) { startLoop(); updateCountdown(); }
+      else if (!document.hidden) { beginWeather(); startLoop(); updateCountdown(); }
       if (document.hidden) { stopAmbient(); window.clearTimeout(countdownTimer); }
     }, { signal: activeController.signal });
     resize();
@@ -840,6 +962,8 @@
 
   function removeEffects() {
     stopAmbient();
+    window.clearTimeout(weatherTimer);
+    weatherTimer = 0;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
     window.clearTimeout(expiryId);
@@ -886,6 +1010,7 @@
       scene.className = `hero-slide fam-holiday-scene fam-holiday-scene--${mode}`;
       scene.querySelector("h2").textContent = item.title;
       scene.querySelector(".fam-holiday-description").textContent = item.description;
+      beginWeather();
       tools.querySelectorAll("[data-fam-holiday-mode]").forEach((button) => {
         button.setAttribute("aria-pressed", String(button.dataset.famHolidayMode === mode));
         button.disabled = config.emergencyOff || !seasonActive();
@@ -951,10 +1076,10 @@
 
   window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode, getTime: () => document.body.dataset.famHolidayTime || localDayPart(), setWorldEvent });
   if (demoMode) window.FAMHolidayDebug = Object.freeze({
-    getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, width, height, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})) }),
+    getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, particleLimit, weather: weatherState, density: snowDensity, targetDensity: targetSnowDensity, wind, targetWind, width, height, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})) }),
     trigger: (name) => setWorldEvent(name, 0),
     setTime: (value) => setTimeOfDay(value),
-    reset: () => { snowMultiplier = 1; targetWind = 0; setWorldEvent(null, 0); },
+    reset: () => { targetWind = 0; targetSnowDensity = ({ fairytale: .38, soviet: .46, evening: .34 })[mode] || .38; setWorldEvent(null, 0); },
     getCountdown
   });
   function syncSeasonalDots() {
@@ -1001,6 +1126,7 @@
       if (sparkContext && snowCanvas) sparkContext.clearRect(0, 0, snowCanvas.width / pixelRatio, snowCanvas.height / pixelRatio);
     } else if (mode !== "off") {
       snowEnabled = true;
+      beginWeather();
       startLoop();
     }
   });

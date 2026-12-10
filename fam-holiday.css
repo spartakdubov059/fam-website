@@ -262,6 +262,12 @@ body .fam-holiday-choice[aria-pressed="true"] { background:var(--gradient-violet
   .fam-holiday-mode-card span { padding:8px; font-size:12px; }
   .fam-holiday-demo { left:9px; bottom:calc(92px + env(safe-area-inset-bottom,0px)); width:min(320px,calc(100vw - 18px)); }
 }
+@media (max-width:767px) {
+  /* Evening artwork is 16:9 and its quotation placement is authored for the
+     full composition. Keep the ratio instead of cropping the poem image. */
+  body.fam-holiday--evening #bannerCarousel > .hero-slide.hero-img.has-fam-campaign { height:auto!important; min-height:0; aspect-ratio:16 / 9; }
+  body.fam-holiday--evening #bannerCarousel > .hero-slide.hero-img.has-fam-campaign > img:not(.fam-holiday-banner-art) { object-fit:contain!important; }
+}
 @media (max-width:380px) { .fam-holiday-mode-banner { padding-right:40px; } .fam-holiday-mode-card span { padding:6px; font-size:11px; } .fam-holiday-demo-events button { font-size:11px; } }
 @media (max-width:380px) { .fam-holiday-time-choices { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 .fam-campaign-media-copy { position:absolute; z-index:3; left:7.5%; top:13%; height:72%; width:36%; color:#fff9e9; display:flex; flex-direction:column; justify-content:space-between; text-shadow:0 2px 8px #18342dcc; pointer-events:none; }
@@ -346,8 +352,19 @@ body.fam-holiday--evening [data-campaign-design="0"] .fam-campaign-copy strong::
 body.fam-holiday--evening .fam-campaign-copy strong { font-size:clamp(20px,3.7vw,50px); line-height:1.08; }
 body.fam-holiday--evening .fam-campaign-copy strong small { margin-top:.38em; color:inherit; font:700 clamp(12px,1.25vw,16px)/1.2 Georgia,"Times New Roman",serif; letter-spacing:.025em; text-shadow:inherit; }
 @media (max-width:600px) {
- body.fam-holiday--evening .fam-campaign-copy strong { font-size:clamp(16px,4.9vw,22px); line-height:1.13; }
- body.fam-holiday--evening .fam-campaign-copy strong small { margin-top:.34em; font-size:clamp(11px,3.15vw,13px)!important; }
+ body.fam-holiday--evening .fam-campaign-copy { inset-block:8%; align-items:flex-start; justify-content:center; }
+ body.fam-holiday--evening .fam-campaign-copy strong { font-size:clamp(14px,4.2vw,18px); line-height:1.15; }
+ body.fam-holiday--evening .fam-campaign-copy strong small { margin-top:.32em; font-size:clamp(10px,2.9vw,12px)!important; line-height:1.18; }
+}
+@media (min-width:768px) {
+ /* The desktop art is 16:9 and letterboxed in the 300px carousel stage.
+    Anchor the text column to that centered art frame instead of the full
+    carousel width, which drifted outside the illustration on wide screens. */
+ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy { left:50%; right:auto; width:min(100%,533px); transform:translateX(-50%); inset-block:8%; justify-content:center; }
+ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy strong { width:43%; max-width:43%; font-size:clamp(13px,1.8vw,22px)!important; line-height:1.14; }
+ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign.fam-campaign-copy-right .fam-campaign-copy strong { margin-left:auto; margin-right:7%; }
+ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign:not(.fam-campaign-copy-right) .fam-campaign-copy strong { margin-left:7%; }
+ body.fam-holiday--evening .fam-campaign-copy strong small { margin-top:.32em; font-size:clamp(10px,1.05vw,13px)!important; line-height:1.16; }
 }
 
 /* Three distinct compact countdown treatments; the panel stays in normal document flow. */
