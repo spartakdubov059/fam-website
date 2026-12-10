@@ -757,21 +757,28 @@ async function listOpenIssues(token, fetchImpl) {
 
 export async function publishIssue(report, token, fetchImpl = fetch) {
   const existing = await listOpenIssues(token, fetchImpl);
+  const repositoryMatch = /^([A-Za-z0-9_.-]+)\/[A-Za-z0-9_.-]+$/.exec(process.env.GITHUB_REPOSITORY || "");
+  if (!repositoryMatch) throw new Error("Отчёт не записан: неизвестен владелец репозитория.");
+  const repositoryOwner = repositoryMatch[1].toLowerCase();
+  const trustedAuthors = new Set([repositoryOwner, "github-actions[bot]"]);
+  const reportTitle = "FAM: ежедневный доклад штаба агентов";
   const found = existing.find((issue) =>
     !issue.pull_request && typeof issue.body === "string" &&
-    issue.body.includes(REPORT_MARKER)
+    issue.body.includes(REPORT_MARKER) &&
+    issue.title === reportTitle &&
+    typeof issue.user?.login === "string" &&
+    trustedAuthors.has(issue.user.login.toLowerCase())
   );
-  const title = "FAM: ежедневный доклад штаба агентов";
   if (found) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",
-      body: JSON.stringify({ title, body: report }),
+      body: JSON.stringify({ title: reportTitle, body: report }),
     }, fetchImpl);
     return "Обновлена задача #" + found.number;
   }
   const created = await api("/issues", token, {
     method: "POST",
-    body: JSON.stringify({ title, body: report }),
+    body: JSON.stringify({ title: reportTitle, body: report }),
   }, fetchImpl);
   return "Создана задача #" + created.number;
 }
