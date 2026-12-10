@@ -218,7 +218,12 @@ test("scheduled report updates its existing open issue instead of creating a dup
       return Response.json({ workflow_runs: [] });
     }
     if (url.pathname.endsWith("/issues") && (options.method || "GET") === "GET") {
-      return Response.json([{ number: 123, body: "existing report " + REPORT_MARKER }]);
+      return Response.json([{
+        number: 123,
+        title: "FAM: ежедневный доклад штаба агентов",
+        user: { login: "spartakdubov059" },
+        body: "existing report " + REPORT_MARKER,
+      }]);
     }
     if (url.pathname.endsWith("/issues/123") && options.method === "PATCH") {
       updatedIssue = JSON.parse(options.body);
@@ -251,7 +256,18 @@ test("daily report reuses its issue after paginating past 100 open repository it
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
   const calls = [];
   const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
-  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  firstPage[0] = {
+    number: 1,
+    title: "FAM: ежедневный доклад штаба агентов",
+    user: { login: "untrusted-contributor" },
+    body: REPORT_MARKER + "\\nnot the report issue",
+  };
+  const reportIssue = {
+    number: 900,
+    title: "FAM: ежедневный доклад штаба агентов",
+    user: { login: "github-actions[bot]" },
+    body: REPORT_MARKER + "\\nold report",
+  };
   const fakeFetch = async (url, options = {}) => {
     calls.push({ url, options });
     if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
@@ -276,6 +292,37 @@ test("daily report reuses its issue after paginating past 100 open repository it
       title: "FAM: ежедневный доклад штаба агентов",
       body: "new daily report",
     });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
+});
+
+test("daily report never updates a matching marker issue created by an untrusted author", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const attackerIssue = {
+    number: 77,
+    title: "FAM: ежедневный доклад штаба агентов",
+    user: { login: "untrusted-contributor" },
+    body: REPORT_MARKER + "\\nattacker-controlled issue",
+  };
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
+      return { ok: true, status: 200, json: async () => [attackerIssue] };
+    }
+    if (url.endsWith("/issues") && options.method === "POST") {
+      return { ok: true, status: 201, json: async () => ({ number: 901 }) };
+    }
+    throw new Error("Untrusted marker issues must never be patched");
+  };
+  try {
+    const result = await publishIssue("new daily report", "test-token", fakeFetch);
+    assert.equal(result, "Создана задача #901");
+    assert.equal(calls.filter((call) => call.options.method === "PATCH").length, 0);
+    assert.equal(calls.filter((call) => call.options.method === "POST").length, 1);
   } finally {
     if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
     else process.env.GITHUB_REPOSITORY = previousRepository;
