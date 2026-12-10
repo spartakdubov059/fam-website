@@ -292,3 +292,73 @@ export async function fetchLegalEvidenceSummary({ url, token, fetchImpl = fetch 
   if (!response?.ok) throw new Error("FAM legal evidence summary request failed");
   return validateLegalEvidenceSummaryResponse(await response.json());
 }
+
+const MINJUST_CATALOG_URL = "https://minjust.gov.ru/ru/documents/";
+const MINJUST_CATALOG_SOURCE_ID = "minjust_document_catalog";
+
+export function validateLegalEvidenceBaselineResponse(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || body.ok !== true ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.diagnostic_id || "") ||
+      ![null, undefined].includes(body.baseline) &&
+        (!body.baseline || typeof body.baseline !== "object" || Array.isArray(body.baseline) ||
+          Object.keys(body.baseline).length !== 4 || body.baseline.source_url !== MINJUST_CATALOG_URL ||
+          typeof body.baseline.document_id !== "string" ||
+          !/^snapshot-[0-9a-f]{64}$/.test(body.baseline.document_id) ||
+          typeof body.baseline.document_sha256 !== "string" ||
+          !/^[0-9a-f]{64}$/.test(body.baseline.document_sha256) ||
+          body.baseline.document_id !== "snapshot-" + body.baseline.document_sha256 ||
+          typeof body.baseline.checked_at !== "string" || !Number.isFinite(Date.parse(body.baseline.checked_at)))) {
+    throw new Error("Invalid legal source baseline response");
+  }
+  return body.baseline ? Object.freeze({ ...body.baseline }) : null;
+}
+
+export async function fetchLegalEvidenceBaseline({ url, token, scope, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
+      !LEGAL_SCOPES.includes(scope)) throw new Error("FAM governance bridge credentials unavailable");
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_evidence_baseline", scope }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("FAM legal evidence baseline request failed");
+  return validateLegalEvidenceBaselineResponse(await response.json());
+}
+
+export function validateLegalEvidenceAppendResponse(body, expectedStatus) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 5 ||
+      body.ok !== true || typeof body.inserted !== "boolean" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.diagnostic_id || "") ||
+      !["source_checked", "change_detected", "source_unavailable"].includes(body.status) ||
+      body.status !== expectedStatus || body.decision !== "pending_human_review") {
+    throw new Error("Invalid legal evidence append response");
+  }
+  return Object.freeze({ inserted: body.inserted, status: body.status, decision: body.decision });
+}
+
+export async function appendLegalEvidenceObservation({ url, token, observation, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
+      !observation || typeof observation !== "object" || Array.isArray(observation) ||
+      Object.keys(observation).length !== 8 || !LEGAL_SCOPES.includes(observation.scope) ||
+      !/^[0-9a-f]{40}$/i.test(observation.revision || "") ||
+      observation.criterion_id !== "official_source_review" ||
+      observation.source_id !== MINJUST_CATALOG_SOURCE_ID || observation.source_url !== MINJUST_CATALOG_URL ||
+      !["source_checked", "change_detected", "source_unavailable"].includes(observation.status) ||
+      typeof observation.document_id !== "string" || typeof observation.document_sha256 !== "string" ||
+      (observation.status === "source_unavailable" && (observation.document_id !== "" || observation.document_sha256 !== "")) ||
+      (observation.status !== "source_unavailable" &&
+        (!/^snapshot-[0-9a-f]{64}$/.test(observation.document_id) ||
+          observation.document_id !== "snapshot-" + observation.document_sha256 ||
+          !/^[0-9a-f]{64}$/.test(observation.document_sha256)))) {
+    throw new Error("Invalid legal evidence observation");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_evidence_append", ...observation }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("FAM legal evidence append request failed");
+  return validateLegalEvidenceAppendResponse(await response.json(), observation.status);
+}
