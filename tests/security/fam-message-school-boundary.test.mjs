@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../../supabase/functions/submit-content/index.ts", import.meta.url), "utf8");
 const sql = readFileSync(
-  new URL("../../supabase/migrations/20261124203000_guard_same_school_message_recipients.sql", import.meta.url),
+  new URL("../../supabase/migrations/20261124193801_guard_same_school_message_recipients.sql", import.meta.url),
   "utf8"
 );
 

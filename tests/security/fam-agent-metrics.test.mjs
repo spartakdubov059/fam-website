@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { summarizeAgentQueue, summarizeQwenRuns, makeReport } from "../../scripts/fam-agent-governance.mjs";
 import { validateAgentMetricsResponse } from "../../scripts/fam-governance-bridge.mjs";
 
-const migration = readFileSync(new URL("../../supabase/migrations/20261123013500_fam_agent_task_metrics.sql", import.meta.url), "utf8");
-const recovery = readFileSync(new URL("../../supabase/migrations/20261123013000_fam_qwen_retry_recovery.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../supabase/migrations/20261123031905_fam_agent_task_metrics.sql", import.meta.url), "utf8");
+const recovery = readFileSync(new URL("../../supabase/migrations/20261123031859_fam_qwen_retry_recovery.sql", import.meta.url), "utf8");
 const bridge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
 
 test("metrics endpoint accepts only fixed aggregate agent and task states", () => {
