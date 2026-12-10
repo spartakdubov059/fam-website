@@ -77,6 +77,23 @@ test("llama.cpp server builds without unnecessary web UI assets", () => {
   assert.match(workflow, /cmake --build "\$RUNNER_TEMP\/llama\.cpp\/build" --config Release --target llama-server/);
 });
 
+test("llama.cpp cache retains the server implementation library required by the executable", () => {
+  const cacheStep = workflow.match(/- name: Восстановить сборку llama\.cpp из кэша[\s\S]*?(?=\n      - name:)/)?.[0] ?? "";
+  assert.ok(cacheStep, "llama.cpp cache step must exist");
+  assert.match(cacheStep, /path:\s*\$\{\{ runner\.temp \}\}\/llama\.cpp\/build\/bin\//);
+  assert.match(cacheStep, /2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2/);
+
+  const inferenceStep = workflow.match(/- name: Запустить локальную модель и подготовить patch[\s\S]*?(?=\n      - name:)/)?.[0] ?? "";
+  assert.match(inferenceStep, /SERVER_IMPL="\$RUNNER_TEMP\/llama\.cpp\/build\/bin\/libllama-server-impl\.so"/);
+  assert.match(inferenceStep, /-s "\$SERVER_IMPL"/);
+  assert.match(inferenceStep, /sudo install -o fam-inference -g fam-inference -m 400 "\$SERVER_IMPL" "\$INFERENCE_SERVER_IMPL"/);
+  assert.match(inferenceStep, /for executable in "\$SERVER" "\$SERVER_IMPL"/);
+  assert.match(inferenceStep, /ldd "\$executable"/);
+  assert.match(inferenceStep, /for executable in "\$INFERENCE_SERVER" "\$INFERENCE_SERVER_IMPL"/);
+  assert.match(inferenceStep, /LD_LIBRARY_PATH="\$INFERENCE_HOME" ldd "\$executable" \| awk '\/not found\//);
+  assert.match(inferenceStep, /Inference runtime is missing shared libraries/);
+});
+
 test("inference runs under an isolated uid and receives no bridge credentials", () => {
   const inferenceStep = workflow.match(/- name: Запустить локальную модель и подготовить patch[\s\S]*?(?=\n      - name:)/)?.[0] ?? "";
   assert.ok(inferenceStep, "model execution step must be present");
@@ -86,7 +103,6 @@ test("inference runs under an isolated uid and receives no bridge credentials", 
   assert.doesNotMatch(inferenceStep, /INFERENCE_HOME="\$RUNNER_TEMP\//);
   assert.match(inferenceStep, /sudo install -d -o fam-inference -g fam-inference -m 700 "\$INFERENCE_HOME"/);
   assert.match(inferenceStep, /sudo install -o fam-inference -g fam-inference -m 500 "\$SERVER" "\$INFERENCE_SERVER"/);
-  assert.match(inferenceStep, /ldd "\$SERVER" \| awk/);
   assert.match(inferenceStep, /sudo install -o fam-inference -g fam-inference -m 400 "\$library" "\$INFERENCE_HOME\/\$\(basename "\$library"\)"/);
   assert.match(inferenceStep, /LD_LIBRARY_PATH="\$INFERENCE_HOME"/);
   assert.match(inferenceStep, /sudo chmod 644 "\$MODEL"/);
