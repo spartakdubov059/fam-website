@@ -10,10 +10,31 @@ import {
   summarizeQwenRuns,
   summarizeAgentQueue,
   inspectPostMerge,
+  classifyPullEvidence,
 } from "../../scripts/fam-agent-governance.mjs";
 
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
+
+test("ARBITER and INTEGRATOR only confirm evidence from a complete PR sample", () => {
+  assert.deepEqual(classifyPullEvidence({ complete: true, disputes: [], pulls: [] }), {
+    arbiter: { state: "checked_no_signal", evidence_count: 0, detail: "в полной выборке PR пересечений файлов не обнаружено" },
+    integrator: { state: "checked_no_signal", evidence_count: 0, detail: "полная выборка не содержит открытых PR для плана внедрения" },
+  });
+  const confirmed = classifyPullEvidence({ complete: true, disputes: [{ number: 2 }], pulls: [{ number: 1 }] });
+  assert.equal(confirmed.arbiter.state, "confirmed");
+  assert.equal(confirmed.arbiter.evidence_count, 1);
+  assert.equal(confirmed.integrator.state, "confirmed");
+  assert.equal(confirmed.integrator.evidence_count, 1);
+  const incomplete = classifyPullEvidence({ complete: false, disputes: [{ number: 2 }], pulls: [{ number: 1 }] });
+  assert.equal(incomplete.arbiter.state, "no_data");
+  assert.equal(incomplete.integrator.state, "no_data");
+});
+
+test("daily Boss report is scheduled for 07:00 Moscow time", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  assert.match(workflow, /schedule:\s*\n\s*- cron: "0 4 \* \* \*"/);
+});
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
   const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
