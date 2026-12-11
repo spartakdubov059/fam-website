@@ -447,3 +447,47 @@ test('inspector signal enqueue is bounded, deduplicated and creates an infrastru
   });
   assert.deepEqual(activeResult, { ok: true, task_created: false, reason: 'coder_task_already_active' });
 });
+
+test('manual Qwen runtime smoke uses a separate INSPECTOR cooldown signature', async () => {
+  const seenEvents = new Set();
+  const queuedSignatures = new Set();
+  const signatures = [];
+  const { sql } = fakeSql((query, values) => {
+    if (query.includes('SELECT outcome FROM fam_agent_inspector_signals')) {
+      return seenEvents.has(values[0]) ? [[{ outcome: 'queued' }]] : [[]];
+    }
+    if (query.includes('SELECT event_id FROM fam_agent_inspector_signals')) {
+      return queuedSignatures.has(values[0]) ? [[{ event_id: 'prior:queued' }]] : [[]];
+    }
+    if (query.includes('SELECT id FROM fam_agent_tasks') && query.includes("task_type = 'coder_patch_request'")) return [[]];
+    if (query.includes('INSERT INTO fam_agent_inspector_signals')) {
+      const eventId = values[0];
+      const signature = values[2];
+      const outcome = query.includes("'queued'") ? 'queued' : query.includes("'deduped'") ? 'deduped' : 'active_task';
+      seenEvents.add(eventId);
+      signatures.push({ eventId, signature, outcome });
+      if (outcome === 'queued') queuedSignatures.add(signature);
+    }
+    return [[]];
+  });
+  const queue = createYdbAgentTaskQueue(sql);
+
+  const regular = await queue.enqueueInspectorSignal({
+    signalCode: 'synthetic_ci_workflow_failure', eventId: 'ci:synthetic:1', occurrences: 1,
+  });
+  const smoke = await queue.enqueueInspectorSignal({
+    signalCode: 'synthetic_ci_workflow_failure', eventId: 'runtime_smoke:manual:1', occurrences: 1,
+  });
+  const repeatSmoke = await queue.enqueueInspectorSignal({
+    signalCode: 'synthetic_ci_workflow_failure', eventId: 'runtime_smoke:manual:2', occurrences: 1,
+  });
+
+  assert.equal(regular.reason, 'queued');
+  assert.equal(smoke.reason, 'queued', 'a prior CI signal must not suppress the manual smoke run');
+  assert.deepEqual(repeatSmoke, { ok: true, task_created: false, reason: 'signal_cooldown' });
+  assert.deepEqual(signatures, [
+    { eventId: 'ci:synthetic:1', signature: 'synthetic_ci_workflow_failure', outcome: 'queued' },
+    { eventId: 'runtime_smoke:manual:1', signature: 'synthetic_ci_workflow_failure:runtime_smoke', outcome: 'queued' },
+    { eventId: 'runtime_smoke:manual:2', signature: 'synthetic_ci_workflow_failure:runtime_smoke', outcome: 'deduped' },
+  ]);
+});
