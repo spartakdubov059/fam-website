@@ -7,11 +7,17 @@ import {
   inspectQueueHealth,
   validateAgentMetricsResponse,
   fetchAgentMetrics,
+  validateDevelopmentAdvisorResponse,
+  fetchDevelopmentAdvisorSnapshots,
+  validateModerationSummaryResponse,
+  fetchModerationSummary,
+  validateLegalEvidenceSummaryResponse,
+  fetchLegalEvidenceSummary,
   enqueueInspectorTask,
   mapInspectorWarning,
   validateInspectorEnqueueResponse,
 } from "../../scripts/fam-governance-bridge.mjs";
-import { makeReport, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
+import { buildModeratorRecommendations, makeReport, renderLegalObservationStatus, renderModerationStatus, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
 
 const values = Object.freeze({
   queued: 2,
@@ -97,10 +103,167 @@ test("agent metrics client sends a fixed authenticated read-only action", async 
   assert.throws(() => validateAgentMetricsResponse({ ok: true, metrics: [{ agent_key: "technical", status: "completed", count: 1, user_id: "x" }] }));
 });
 
+test("development advisor bridge exposes only bounded listing aggregates", async () => {
+  let request;
+  const snapshots = [{ report_date: "2026-11-27", generated_at: "2026-11-27T06:00:00Z", active_listings_band: "10_24", new_listings_24h_band: "suppressed", pending_council_ideas_band: "5_9" }];
+  const result = await fetchDevelopmentAdvisorSnapshots({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "test-governance-token",
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return { ok: true, json: async () => ({ ok: true, snapshots }) };
+    },
+  });
+  assert.deepEqual(result, snapshots);
+  assert.deepEqual(JSON.parse(request.body), { action: "development_advisor_metrics" });
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], user_id: "private" }] }));
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], active_listings_band: "1_4" }] }));
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], active_listings_band: "none" }] }));
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], new_listings_24h_band: "none" }] }));
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], pending_council_ideas_band: "17" }] }));
+  assert.throws(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], pending_council_ideas: 17 }] }));
+  assert.doesNotThrow(() => validateDevelopmentAdvisorResponse({ ok: true, snapshots: [{ ...snapshots[0], pending_council_ideas_band: "unknown" }] }));
+  assert.match(edge, /get_fam_development_advisor_snapshots/);
+  assert.match(edge, /pending_council_ideas_band/);
+  assert.match(edge, /const listingBands = new Set\(\["unknown", "suppressed", "5_9", "10_24", "25_plus"\]\)/);
+  assert.match(edge, /const ideaBands = new Set\(\["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"\]\)/);
+  assert.match(edge, /active_listings_band/);
+  assert.match(edge, /active_listings_band: row\.active_listings_band/);
+  assert.match(edge, /pending_council_ideas_band: row\.pending_council_ideas_band/);
+  assert.match(workflow, /fam-development-advisor\.test\.mjs/);
+});
+
+test("moderation bridge exposes only thresholded category buckets, never raw incident data", async () => {
+  let request;
+  const summary = {
+    generated_at: "2026-11-27T06:00:00Z",
+    total_bucket: "5_9",
+    categories: [{ category: "targeted_harassment", severity: "medium", count_bucket: "5_9" }],
+  };
+  const result = await fetchModerationSummary({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "test-governance-token",
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return { ok: true, json: async () => ({ ok: true, summary }) };
+    },
+  });
+  assert.deepEqual(result, summary);
+  assert.deepEqual(JSON.parse(request.body), { action: "moderation_metrics" });
+  assert.equal(request.headers["x-fam-agent-token"], "test-governance-token");
+  for (const unsafe of [
+    { ...summary, user_id: "private" },
+    { ...summary, categories: [{ ...summary.categories[0], evidence_excerpt: "private" }] },
+    { ...summary, categories: [{ category: "unknown", severity: "high", count_bucket: "5_9" }] },
+    { ...summary, categories: [{ ...summary.categories[0], count_bucket: "1_4" }] },
+    { ...summary, categories: [summary.categories[0], summary.categories[0]] },
+    { ...summary, total_bucket: "suppressed" },
+  ]) assert.throws(() => validateModerationSummaryResponse({ ok: true, summary: unsafe }));
+  assert.match(edge, /get_fam_moderation_aggregate_summary/);
+  assert.match(edge, /body\.action === "moderation_metrics"/);
+  assert.match(workflow, /fam-governance-bridge\.test\.mjs/);
+});
+
+test("moderator report distinguishes no signal, suppressed data and unavailable source", () => {
+  const none = renderModerationStatus({
+    generated_at: "2026-11-27T06:00:00Z", total_bucket: "none", categories: [],
+  }, "connected");
+  assert.match(none, /школ с сигналами за последние 7 дней не обнаружено/);
+  assert.match(none, /FAM_RU не оценён/);
+
+  const suppressed = renderModerationStatus({
+    generated_at: "2026-11-27T06:00:00Z", total_bucket: "suppressed", categories: [],
+  }, "connected");
+  assert.match(suppressed, /меньше пяти; данные скрыты/);
+
+  const unavailable = renderModerationStatus(null, "unavailable");
+  assert.match(unavailable, /результат неизвестен/);
+  assert.doesNotMatch(makeReport(), /школ с сигналами за последние 7 дней не обнаружено/);
+});
+
+test("LEGAL summary accepts only two fixed scopes and metadata-only source observations", () => {
+  const scopes = [
+    { scope: "FAM_CURRENT", latest_checked_at: "2026-11-28T04:00:00Z", latest_status: "source_checked", observations_30d: 2 },
+    { scope: "FAM_RU", latest_checked_at: null, latest_status: "not_assessed", observations_30d: 0 },
+  ];
+  assert.deepEqual(validateLegalEvidenceSummaryResponse({ ok: true, scopes }), scopes);
+  for (const unsafe of [
+    [scopes[0]],
+    [scopes[0], scopes[0]],
+    [scopes[0], { ...scopes[1], source_url: "https://publication.pravo.gov.ru/secret" }],
+    [scopes[0], { ...scopes[1], latest_status: "approved" }],
+    [scopes[0], { ...scopes[1], observations_30d: "0" }],
+    [scopes[0], { ...scopes[1], observations_30d: 100_001 }],
+    [scopes[0], { ...scopes[1], latest_checked_at: "2026-11-28T04:00:00Z" }],
+    [scopes[0], { ...scopes[1], observations_30d: 1 }],
+    [{ ...scopes[0], latest_checked_at: null }, scopes[1]],
+    [{ ...scopes[0], observations_30d: 0 }, scopes[1]],
+  ]) assert.throws(() => validateLegalEvidenceSummaryResponse({ ok: true, scopes: unsafe }));
+});
+
+test("LEGAL report distinguishes observations from readiness and keeps FAM scopes separate", () => {
+  const report = renderLegalObservationStatus([
+    { scope: "FAM_CURRENT", latest_checked_at: "2026-11-28T04:00:00Z", latest_status: "change_detected", observations_30d: 2 },
+    { scope: "FAM_RU", latest_checked_at: null, latest_status: "not_assessed", observations_30d: 0 },
+  ], "connected");
+  assert.match(report, /FAM_CURRENT.*изменение источника, требуется проверка человеком/);
+  assert.match(report, /FAM_RU.*наблюдений в архиве нет/);
+  assert.match(report, /не устанавливает применимость закона, юридическую готовность или разрешение на выпуск/);
+  assert.match(renderLegalObservationStatus(null, "unavailable"), /статус неизвестен/);
+});
+
+test("LEGAL summary bridge sends one fixed read-only action and rejects extra fields", async () => {
+  const scopes = [
+    { scope: "FAM_CURRENT", latest_checked_at: null, latest_status: "not_assessed", observations_30d: 0 },
+    { scope: "FAM_RU", latest_checked_at: null, latest_status: "not_assessed", observations_30d: 0 },
+  ];
+  let request;
+  const result = await fetchLegalEvidenceSummary({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "test-governance-token",
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return { ok: true, json: async () => ({ ok: true, scopes }) };
+    },
+  });
+  assert.deepEqual(result, scopes);
+  assert.deepEqual(JSON.parse(request.body), { action: "legal_evidence_summary" });
+  assert.match(edge, /get_fam_legal_evidence_summary/);
+  assert.match(edge, /body\.action === "legal_evidence_summary"/);
+  assert.throws(() => validateLegalEvidenceSummaryResponse({ ok: true, scopes: scopes.map((row) => ({ ...row, user_id: "private" })) }));
+});
+
+test("moderator recommendations are fixed QA-only guidance from thresholded categories", () => {
+  const summary = {
+    generated_at: "2026-11-27T06:00:00Z",
+    total_bucket: "5_9",
+    categories: [
+      { category: "targeted_harassment", severity: "medium", count_bucket: "5_9" },
+      { category: "threat_or_intimidation", severity: "high", count_bucket: "10_24" },
+      { category: "unknown", severity: "high", count_bucket: "25_plus" },
+      { category: "unsafe_image", severity: "critical", count_bucket: "5_9" },
+    ],
+  };
+  const recommendations = buildModeratorRecommendations(summary);
+  assert.equal(recommendations.length, 2);
+  assert.ok(recommendations.every((item) => item.includes("синтетическ")));
+  assert.ok(recommendations.every((item) => !/ученик|наказать|санкц|заблокировать/i.test(item)));
+
+  for (const total_bucket of ["none", "suppressed"]) {
+    assert.deepEqual(buildModeratorRecommendations({ ...summary, total_bucket }), []);
+  }
+  const report = renderModerationStatus(summary, "connected");
+  assert.match(report, /Рекомендации для Испытателя \(QA\)/);
+  assert.match(report, /без санкций, автоматических задач и изменений production/);
+  assert.match(renderModerationStatus({ ...summary, total_bucket: "suppressed", categories: [] }, "connected"), /Рекомендаций по агрегату нет/);
+});
+
 test("INSPECTOR maps only high-confidence technical warnings to a fixed task allowlist", () => {
   assert.deepEqual(mapInspectorWarning({ code: "postmerge_workflow_failure", severity: "high", count: 2 }), {
-    signal_code: "ci_workflow_failure", occurrences: 2,
+    signal_code: "ci_workflow_failure", source: "github_actions",
+    confirmed: true, source_verified: true, occurrences: 2,
   });
+  assert.equal(mapInspectorWarning({ code: "supabase_expired_leases", severity: "high", count: 1 }).source, "worker_queue");
   assert.deepEqual(mapInspectorWarning({ code: "supabase_expired_leases", severity: "high", count: 0 }).occurrences, 1);
   for (const warning of [
     { code: "stale_prs", severity: "medium", count: 5 },
@@ -120,7 +283,7 @@ test("INSPECTOR enqueue sends only a fixed code, synthetic event key, and bounde
       return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
     },
   });
-  assert.deepEqual(result, { task_created: true, reason: "queued" });
+  assert.deepEqual(result, { task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" });
   assert.deepEqual(JSON.parse(request.body), {
     action: "inspector_enqueue", signal_code: "synthetic_ci_workflow_failure", event_id: "synthetic:12345", occurrences: 1,
   });
@@ -146,9 +309,10 @@ test("server queue uses dedup, seven-day cooldown, two attempts and no raw logs"
   assert.match(workflow, /synthetic_signal/);
   assert.match(workflow, /actions: write/);
   assert.match(governanceScript, /GITHUB_EVENT_NAME === "workflow_dispatch"/);
-  assert.match(governanceScript, /enqueueInspectorTask\(/);
-  assert.match(governanceScript, /if \(result\.task_created\)[\s\S]*?actions\/workflows\/fam-codex-developer\.yml\/dispatches/);
-  assert.doesNotMatch(governanceScript, /if \(result\.task_created\)[\s\S]*?gh pr merge/);
+  assert.match(governanceScript, /runInspectorPipeline\(/);
+  assert.match(governanceScript, /enqueue: \(signal\) => enqueueInspectorTask/);
+  assert.match(governanceScript, /dispatch: \(\) => api\("\/actions\/workflows\/fam-codex-developer\.yml\/dispatches"/);
+  assert.doesNotMatch(governanceScript, /gh pr merge/);
 });
 
 test("INSPECTOR differentiates healthy, failed and stalled aggregate queue", () => {
@@ -172,7 +336,8 @@ test("report marks disconnected bridge as unknown, never as healthy", () => {
 });
 
 test("edge function requires server token and exposes only fixed aggregate RPC on health", () => {
-  assert.match(edge, /if \(!await sameSecret\(/);
+  assert.match(edge, /const expectedToken = body\.action === "resolve" \? INTEGRATOR_TOKEN : WORKER_TOKEN/);
+  assert.match(edge, /if \(!expectedToken \|\|[\s\S]*?await sameSecret/);
   assert.match(edge, /origin_not_allowed/);
   assert.match(edge, /body\.action === "health" && Object\.keys\(body\)\.length === 1/);
   assert.match(edge, /rpc\("get_fam_agent_queue_health", \{\}\)/);
@@ -180,6 +345,7 @@ test("edge function requires server token and exposes only fixed aggregate RPC o
   assert.doesNotMatch(edge, /rpc\(body\./);
   assert.match(workflow, /FAM_AGENT_BRIDGE_URL: \$\{\{ secrets\.FAM_AGENT_BRIDGE_URL \}\}/);
   assert.match(workflow, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_WORKER_TOKEN \}\}/);
+  assert.match(workflow, /FAM_AGENT_INTEGRATOR_TOKEN: \$\{\{ secrets\.FAM_AGENT_INTEGRATOR_TOKEN \}\}/);
   assert.match(workflow, /github\.event_name != 'pull_request'/);
   assert.match(workflow, /contents: read/);
   assert.match(edge, /body\.action === "inspector_enqueue"/);

@@ -1,5 +1,7 @@
 import { appendFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { buildLegalConsultation } from "./fam-legal-consultation.mjs";
 
 export const TASK_PROMPTS = Object.freeze({
   audit_frontend_runtime:
@@ -47,7 +49,7 @@ const INSPECTOR_SIGNAL_CODES = new Set([
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function validateClaimResponse(data) {
+export function validateClaimResponse(data, revision, branch) {
   if (!data || typeof data !== "object" || data.ok !== true) {
     throw new Error("Bridge claim failed.");
   }
@@ -64,6 +66,13 @@ export function validateClaimResponse(data) {
     !Number.isSafeInteger(task.occurrences) ||
     task.occurrences < 0 || task.occurrences > 1000
   ) throw new Error("Bridge returned an invalid task.");
+  const legalConsultation = buildLegalConsultation({
+    scope: "FAM_CURRENT",
+    branch,
+    revision,
+    changedFiles: [],
+    taskKey: task.task_key,
+  });
   return Object.freeze({
     id: task.id,
     task_key: task.task_key,
@@ -72,7 +81,9 @@ export function validateClaimResponse(data) {
       " Карточка задачи: " + JSON.stringify(TASK_CONTRACT) +
       ". Контекст: код события " + task.event_code +
       ", раздел " + task.page_area +
-      ", агрегированное число событий " + task.occurrences + ".",
+      ", агрегированное число событий " + task.occurrences + "." +
+      " Предварительная консультация LEGAL (не юридическое заключение и не разрешение на выпуск): " +
+      JSON.stringify(legalConsultation),
   });
 }
 
@@ -145,8 +156,10 @@ async function main() {
   const token = process.env.FAM_AGENT_WORKER_TOKEN || "";
   if (mode === "claim") {
     if (!url || !token) throw new Error("Safe task bridge is unavailable; model execution is blocked.");
+    const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     const data = await bridgeRequest({ url, token, body: { action: "claim" } });
-    const task = validateClaimResponse(data);
+    const branch = process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || "";
+    const task = validateClaimResponse(data, revision, branch);
     if (!task) {
       if (output) appendFileSync(output, "claimed=false\n");
       console.log("No queued coder task; model download and execution are skipped.");
@@ -213,9 +226,41 @@ async function main() {
     const taskId = process.env.FAM_CODER_TASK_ID || "";
     const stage = process.env.FAM_RESULT_STAGE || "";
     if (!taskId) return;
+    const resolutionStages = new Set([
+      "owner_approved", "merged", "postmerge_verified",
+      "postmerge_failed", "pr_closed_unmerged",
+    ]);
+    if (resolutionStages.has(stage)) {
+      const prNumber = Number(process.env.FAM_PR_NUMBER);
+      const headSha = process.env.FAM_HEAD_SHA || "";
+      const mergeSha = process.env.FAM_MERGE_SHA || "";
+      if (!Number.isSafeInteger(prNumber) || prNumber < 1 ||
+          !/^[0-9a-f]{40}$/i.test(headSha)) {
+        throw new Error("A lifecycle stage requires exact PR and head SHA evidence.");
+      }
+      const body = {
+        action: "resolve",
+        task_id: taskId,
+        stage,
+        pr_number: prNumber,
+        head_sha: headSha.toLowerCase(),
+      };
+      if (["merged", "postmerge_verified", "postmerge_failed"].includes(stage)) {
+        if (!/^[0-9a-f]{40}$/i.test(mergeSha)) {
+          throw new Error("A merge lifecycle stage requires an exact merge SHA.");
+        }
+        body.merge_commit_sha = mergeSha.toLowerCase();
+      }
+      const result = await bridgeRequest({ url, token, body });
+      if (result?.ok !== true || result?.resolved !== true) {
+        throw new Error("Bridge did not persist the verified lifecycle stage.");
+      }
+      console.log("Verified coder lifecycle stage persisted.");
+      return;
+    }
     const body = { action: "advance", task_id: taskId, stage };
     if (!body.stage) throw new Error("A lifecycle stage is required.");
-    if (["pr_created", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
+    if (["pr_created", "pr_ci_failed", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
       body.pr_number = Number(process.env.FAM_PR_NUMBER);
     }
     const result = await bridgeRequest({ url, token, body });

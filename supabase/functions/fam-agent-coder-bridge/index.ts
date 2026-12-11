@@ -1,5 +1,6 @@
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
+const INTEGRATOR_TOKEN = Deno.env.get("FAM_AGENT_INTEGRATOR_TOKEN") ?? "";
 
 function readDefaultKey(variable: string): string {
   const raw = Deno.env.get(variable) ?? "";
@@ -20,6 +21,7 @@ const SUPABASE_SECRET_KEY =
   "";
 const LEGACY_SECRET_IS_JWT = SUPABASE_SECRET_KEY.startsWith("eyJ");
 const WORKER_ID = "fam-agent-qwen-coder-v1";
+const INTEGRATOR_ID = "fam-agent-integrator-v1";
 const MAX_BODY_BYTES = 2048;
 const EVENT_CODES = new Set([
   "js_runtime", "unhandled_rejection", "supabase_sdk_unavailable",
@@ -91,11 +93,8 @@ Deno.serve(async (req: Request) => {
   const diagnosticId = crypto.randomUUID();
   if (req.method !== "POST") return json({ ok: false, error_code: "method_not_allowed", stage: "request" , diagnostic_id: diagnosticId }, 405, diagnosticId);
   if (req.headers.get("origin")) return json({ ok: false, error_code: "origin_not_allowed", stage: "request", diagnostic_id: diagnosticId }, 403, diagnosticId);
-  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !WORKER_TOKEN) {
+  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
     return json({ ok: false, error_code: "bridge_not_configured", stage: "configuration", diagnostic_id: diagnosticId }, 503, diagnosticId);
-  }
-  if (!await sameSecret(req.headers.get("x-fam-agent-token") ?? "", WORKER_TOKEN)) {
-    return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
 
   const declaredLength = Number(req.headers.get("content-length") ?? "0");
@@ -116,6 +115,11 @@ Deno.serve(async (req: Request) => {
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+  }
+  const expectedToken = body.action === "resolve" ? INTEGRATOR_TOKEN : WORKER_TOKEN;
+  if (!expectedToken || (body.action === "resolve" && expectedToken === WORKER_TOKEN) ||
+      !await sameSecret(req.headers.get("x-fam-agent-token") ?? "", expectedToken)) {
+    return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
 
   try {
@@ -173,6 +177,94 @@ Deno.serve(async (req: Request) => {
       )) return json({ ok: false, error: "invalid_task_metrics" }, 502);
       const safe = metrics.map((row) => ({ agent_key: row.agent_key, status: row.status, count: Number(row.count) }));
       return json({ ok: true, metrics: safe, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "development_advisor_metrics" && Object.keys(body).length === 1) {
+      const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
+      const listingBands = new Set(["unknown", "suppressed", "5_9", "10_24", "25_plus"]);
+      const ideaBands = new Set(["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"]);
+      if (!Array.isArray(snapshots) || snapshots.length > 7 || snapshots.some((row) =>
+        !row || typeof row.report_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.report_date) ||
+        typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
+        !listingBands.has(row.active_listings_band) ||
+        !listingBands.has(row.new_listings_24h_band) ||
+        !ideaBands.has(row.pending_council_ideas_band)
+      )) return json({ ok: false, error: "invalid_development_advisor_metrics" }, 502);
+      const safe = snapshots.map((row) => ({
+        report_date: row.report_date,
+        generated_at: row.generated_at,
+        active_listings_band: row.active_listings_band,
+        new_listings_24h_band: row.new_listings_24h_band,
+        pending_council_ideas_band: row.pending_council_ideas_band,
+      }));
+      return json({ ok: true, snapshots: safe, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "moderation_metrics" && Object.keys(body).length === 1) {
+      const summaries = await rpc("get_fam_moderation_aggregate_summary", {});
+      const categories = new Set([
+        "targeted_harassment", "hate_or_discrimination", "threat_or_intimidation",
+        "negative_personal_call", "spam_or_repeated_abuse", "unsafe_image",
+        "personal_data_in_image", "unclear_safety_signal",
+      ]);
+      const severities = new Set(["medium", "high"]);
+      const buckets = new Set(["5_9", "10_24", "25_plus"]);
+      const totalBuckets = new Set(["none", "suppressed", "5_9", "10_24", "25_plus"]);
+      if (!Array.isArray(summaries) || summaries.length !== 1) {
+        return json({ ok: false, error: "invalid_moderation_summary" }, 502);
+      }
+      const row = summaries[0];
+      if (!row || Object.keys(row).length !== 3 ||
+          typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
+          !totalBuckets.has(row.total_bucket) || !Array.isArray(row.categories) || row.categories.length > 16 ||
+          row.categories.some((item) => !item || Object.keys(item).length !== 3 ||
+            !categories.has(item.category) || !severities.has(item.severity) || !buckets.has(item.count_bucket))) {
+        return json({ ok: false, error: "invalid_moderation_summary" }, 502);
+      }
+      const seen = new Set(row.categories.map((item) => item.category + ":" + item.severity));
+      if (seen.size !== row.categories.length ||
+          (["none", "suppressed"].includes(row.total_bucket) && row.categories.length > 0)) {
+        return json({ ok: false, error: "invalid_moderation_summary" }, 502);
+      }
+      return json({
+        ok: true,
+        summary: {
+          generated_at: row.generated_at,
+          total_bucket: row.total_bucket,
+          categories: row.categories.map((item) => ({
+            category: item.category,
+            severity: item.severity,
+            count_bucket: item.count_bucket,
+          })),
+        },
+        diagnostic_id: diagnosticId,
+      }, 200, diagnosticId);
+    }
+
+    if (body.action === "legal_evidence_summary" && Object.keys(body).length === 1) {
+      const observations = await rpc("get_fam_legal_evidence_summary", {});
+      const scopes = new Set(["FAM_CURRENT", "FAM_RU"]);
+      const statuses = new Set(["not_assessed", "source_checked", "change_detected", "source_unavailable"]);
+      if (!Array.isArray(observations) || observations.length !== 2 || observations.some((row) =>
+        !row || Object.keys(row).length !== 4 || !scopes.has(row.scope) || !statuses.has(row.latest_status) ||
+        (row.latest_checked_at !== null &&
+          (typeof row.latest_checked_at !== "string" || !Number.isFinite(Date.parse(row.latest_checked_at)))) ||
+        !Number.isSafeInteger(row.observations_30d) || row.observations_30d < 0 || row.observations_30d > 100_000 ||
+        (row.latest_status === "not_assessed" && (row.latest_checked_at !== null || row.observations_30d !== 0)) ||
+        (row.latest_status !== "not_assessed" && (row.latest_checked_at === null || row.observations_30d < 1))
+      ) || new Set(observations.map((row) => row.scope)).size !== 2) {
+        return json({ ok: false, error_code: "invalid_legal_evidence_summary", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({
+        ok: true,
+        scopes: observations.map((row) => ({
+          scope: row.scope,
+          latest_checked_at: row.latest_checked_at,
+          latest_status: row.latest_status,
+          observations_30d: row.observations_30d,
+        })),
+        diagnostic_id: diagnosticId,
+      }, 200, diagnosticId);
     }
 
     if (body.action === "claim" && Object.keys(body).length === 1) {
@@ -246,9 +338,9 @@ Deno.serve(async (req: Request) => {
       (Object.keys(body).length === 3 || Object.keys(body).length === 4) &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
-      ["model_generated", "qa_passed", "pr_created", "qa_failed", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
-      ((body.stage === "pr_created" && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000) ||
-       (body.stage !== "pr_created" && body.pr_number === undefined))
+      ["model_generated", "qa_passed", "pr_created", "pr_ci_failed", "pr_creation_failed", "qa_failed", "qa_unavailable", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
+      ((["pr_created", "pr_ci_failed"].includes(body.stage) && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000) ||
+       (!["pr_created", "pr_ci_failed"].includes(body.stage) && body.pr_number === undefined))
     ) {
       const advanced = await rpc("advance_fam_agent_coder_task", {
         p_task_id: body.task_id,
@@ -257,6 +349,33 @@ Deno.serve(async (req: Request) => {
         p_pr_number: body.pr_number ?? null,
       });
       return json({ ok: true, advanced: advanced === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (
+      body.action === "resolve" &&
+      typeof body.task_id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      ["owner_approved", "merged", "postmerge_verified", "postmerge_failed", "pr_closed_unmerged"].includes(body.stage) &&
+      Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000 &&
+      typeof body.head_sha === "string" && /^[0-9a-f]{40}$/i.test(body.head_sha) &&
+      ((["merged", "postmerge_verified", "postmerge_failed"].includes(body.stage) &&
+        typeof body.merge_commit_sha === "string" && /^[0-9a-f]{40}$/i.test(body.merge_commit_sha)) ||
+       (!["merged", "postmerge_verified", "postmerge_failed"].includes(body.stage) &&
+        body.merge_commit_sha === undefined))
+    ) {
+      const keyCount = Object.keys(body).length;
+      if (keyCount !== (body.merge_commit_sha === undefined ? 5 : 6)) {
+        return json({ ok: false, error_code: "invalid_action", stage: "action_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+      }
+      const resolved = await rpc("resolve_fam_agent_coder_lifecycle", {
+        p_task_id: body.task_id,
+        p_worker_id: INTEGRATOR_ID,
+        p_stage: body.stage,
+        p_pr_number: body.pr_number,
+        p_head_sha: body.head_sha,
+        p_merge_commit_sha: body.merge_commit_sha ?? null,
+      });
+      return json({ ok: true, resolved: resolved === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (

@@ -5,13 +5,31 @@ on:
     paths:
       - ".github/workflows/fam-agent-governance.yml"
       - "scripts/fam-agent-governance.mjs"
+      - "scripts/fam-agent-lifecycle.mjs"
+      - "scripts/fam-agent-orchestration.mjs"
+      - "scripts/fam-integration-admission.mjs"
+      - "tests/security/fam-integration-admission.test.mjs"
+      - "tests/security/fam-inspector-outcome.test.mjs"
+      - "scripts/fam-agent-staff-snapshot.mjs"
+      - "scripts/fam-development-advisor.mjs"
+      - "scripts/fam-agent-authority.mjs"
       - "scripts/fam-governance-bridge.mjs"
+      - "scripts/fam-owner-preview-policy.mjs"
+      - "tests/security/fam-owner-preview-policy.test.mjs"
+      - "previews/owner/fam-newyear-2026-27/**"
       - "supabase/migrations/*fam_inspector_bounded_coder_enqueue.sql"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "supabase/migrations/*fam_agent_task_metrics.sql"
+      - "supabase/migrations/*fam_development_advisor_aggregate_snapshots.sql"
+      - "supabase/migrations/*fam_moderator_aggregate_summary.sql"
       - "supabase/migrations/*fam_qwen_retry_recovery.sql"
       - "scripts/fam-integration-coordinator.mjs"
+      - "scripts/fam-agent-lifecycle.mjs"
       - "tests/security/fam-agent-governance.test.mjs"
+      - "tests/security/fam-agent-staff-snapshot.test.mjs"
+      - "tests/security/fam-development-advisor.test.mjs"
+      - "tests/security/fam-governance-bridge.test.mjs"
+      - "tests/security/fam-agent-authority.test.mjs"
       - "tests/security/fam-agent-metrics.test.mjs"
       - "tests/security/fam-integration-coordinator.test.mjs"
   workflow_dispatch:
@@ -22,8 +40,14 @@ on:
         type: choice
         options: [none, synthetic_ci_workflow_failure, synthetic_qwen_runtime_smoke]
         default: none
+      qwen_loader_smoke:
+        description: "Изолированно проверить загрузку llama-server без весов модели и Supabase"
+        required: false
+        type: boolean
+        default: false
   schedule:
-    - cron: "45 4 * * *"
+    # 04:00 UTC = 07:00 Europe/Moscow.
+    - cron: "0 4 * * *"
 
 permissions:
   contents: read
@@ -44,7 +68,13 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs
+      - name: Проверить контракт поручений владельца, если он входит в ревизию
+        if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
+        run: node --test tests/security/fam-owner-preview-policy.test.mjs
+      - name: Проверить локальный preview, если он входит в ревизию
+        if: hashFiles('previews/owner/fam-newyear-2026-27/*.test.mjs') != ''
+        run: node --test previews/owner/fam-newyear-2026-27/*.test.mjs
 
   governance:
     name: Арбитр, инспектор и рекрутер
@@ -61,13 +91,94 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v4
         with:
           node-version: "22"
       - name: Собрать доказательные сигналы из метаданных GitHub
         env:
           GH_TOKEN: ${{ github.token }}
+          FAM_INDEPENDENT_REVIEWERS: ${{ vars.FAM_INDEPENDENT_REVIEWERS }}
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_AGENT_INTEGRATOR_TOKEN: ${{ secrets.FAM_AGENT_INTEGRATOR_TOKEN }}
           FAM_INSPECTOR_SYNTHETIC_SIGNAL: ${{ inputs.synthetic_signal || 'none' }}
         run: node scripts/fam-agent-governance.mjs
+
+  qwen_loader_smoke:
+    name: Изолированная загрузка llama-server без модели
+    if: github.event_name == 'workflow_dispatch' && inputs.qwen_loader_smoke == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          persist-credentials: false
+      - name: Восстановить сборку llama.cpp
+        id: llama-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
+        with:
+          path: ${{ runner.temp }}/llama.cpp/build/bin/
+          key: fam-llama-cpu-${{ runner.os }}-${{ runner.arch }}-2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2
+      - name: Собрать закреплённый llama.cpp при отсутствии кэша
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        env:
+          LLAMA_CPP_COMMIT: 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" fetch --depth 1 origin "$LLAMA_CPP_COMMIT"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_CPP_COMMIT"
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DGGML_AVX2=ON \
+            -DGGML_FMA=ON \
+            -DGGML_CUDA=OFF \
+            -DGGML_VULKAN=OFF \
+            -DGGML_METAL=OFF \
+            -DGGML_OPENMP=ON \
+            -DLLAMA_BUILD_UI=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j 4
+      - name: Проверить plugin и запуск справки под изолированной учётной записью
+        run: |
+          set -euo pipefail
+          BUILD_BIN="$RUNNER_TEMP/llama.cpp/build/bin"
+          SERVER="$BUILD_BIN/llama-server"
+          SERVER_IMPL="$BUILD_BIN/libllama-server-impl.so"
+          INFERENCE_HOME="/tmp/fam-inference-loader-smoke"
+          INFERENCE_SERVER="$INFERENCE_HOME/llama-server"
+          INFERENCE_SERVER_IMPL="$INFERENCE_HOME/libllama-server-impl.so"
+          test -s "$SERVER"
+          test -s "$SERVER_IMPL"
+          sudo groupadd --system fam-inference
+          sudo useradd --system --gid fam-inference --no-create-home --shell /usr/sbin/nologin fam-inference
+          sudo install -d -o fam-inference -g fam-inference -m 700 "$INFERENCE_HOME"
+          sudo install -o fam-inference -g fam-inference -m 500 "$SERVER" "$INFERENCE_SERVER"
+          sudo install -o fam-inference -g fam-inference -m 400 "$SERVER_IMPL" "$INFERENCE_SERVER_IMPL"
+          for executable in "$SERVER" "$SERVER_IMPL"; do
+            while IFS= read -r library; do
+              case "$library" in
+                "$BUILD_BIN/"*)
+                  sudo install -o fam-inference -g fam-inference -m 400 "$library" "$INFERENCE_HOME/$(basename "$library")"
+                  ;;
+              esac
+            done < <(ldd "$executable" | awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}')
+          done
+          for executable in "$INFERENCE_SERVER" "$INFERENCE_SERVER_IMPL"; do
+            unresolved="$(sudo -u fam-inference env -i PATH="/usr/bin:/bin" LD_LIBRARY_PATH="$INFERENCE_HOME" ldd "$executable" | awk '/not found/ {print $1}')"
+            if [[ -n "$unresolved" ]]; then
+              echo "::error::Isolated llama-server smoke is missing shared libraries: $unresolved"
+              exit 1
+            fi
+          done
+          if ! timeout 20s sudo -u fam-inference env -i \
+            PATH="/usr/bin:/bin" HOME="$INFERENCE_HOME" TMPDIR="$INFERENCE_HOME" LD_LIBRARY_PATH="$INFERENCE_HOME" \
+            "$INFERENCE_SERVER" --help > "$RUNNER_TEMP/fam-llama-loader-smoke.log" 2>&1; then
+            tail -n 60 "$RUNNER_TEMP/fam-llama-loader-smoke.log"
+            echo "::error::Isolated llama-server failed to load its implementation library."
+            exit 1
+          fi
+          echo "Pinned llama-server and libllama-server-impl.so loaded in a secret-free user environment; model weights and bridge were not used."
