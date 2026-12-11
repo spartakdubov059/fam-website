@@ -294,6 +294,41 @@ test("daily report reuses its issue after paginating past 100 open repository it
   }
 });
 
+test("daily report renames and reuses the trusted legacy control-tower issue", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
+  const calls = [];
+  const legacyIssue = {
+    number: 82,
+    title: "FAM: контроль конфликтов, работоспособности и найма агентов",
+    user: { login: "spartakdubov059" },
+    body: REPORT_MARKER + "\\nlegacy daily control-tower report",
+  };
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
+      return { ok: true, status: 200, json: async () => [legacyIssue] };
+    }
+    if (url.endsWith("/issues/82") && options.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => ({ number: 82 }) };
+    }
+    throw new Error("Trusted legacy report should be updated rather than duplicated");
+  };
+  try {
+    const result = await publishIssue("new daily report", "test-token", fakeFetch);
+    assert.equal(result, "Обновлена задача #82");
+    assert.equal(calls.filter((call) => call.options.method === "PATCH").length, 1);
+    assert.equal(calls.filter((call) => call.options.method === "POST").length, 0);
+    assert.deepEqual(JSON.parse(calls.at(-1).options.body), {
+      title: "FAM: ежедневный доклад штаба агентов",
+      body: "new daily report",
+    });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
+});
+
 test("daily report never updates a matching marker issue created by an untrusted author", async () => {
   const previousRepository = process.env.GITHUB_REPOSITORY;
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";

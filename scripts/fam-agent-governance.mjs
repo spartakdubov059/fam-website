@@ -762,10 +762,11 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
   const repositoryOwner = repositoryMatch[1].toLowerCase();
   const trustedAuthors = new Set([repositoryOwner, "github-actions[bot]"]);
   const reportTitle = "FAM: ежедневный доклад штаба агентов";
+  const legacyReportTitle = "FAM: контроль конфликтов, работоспособности и найма агентов";
   const found = existing.find((issue) =>
     !issue.pull_request && typeof issue.body === "string" &&
     issue.body.includes(REPORT_MARKER) &&
-    issue.title === reportTitle &&
+    (issue.title === reportTitle || issue.title === legacyReportTitle) &&
     typeof issue.user?.login === "string" &&
     trustedAuthors.has(issue.user.login.toLowerCase())
   );
