@@ -126,7 +126,7 @@ export function inspectQueueHealth(queue) {
 }
 
 const METRIC_AGENTS = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
-const METRIC_STATES = new Set(["queued", "claimed", "in_progress", "blocked", "completed", "failed", "cancelled"]);
+const METRIC_STATES = new Set(["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"]);
 
 export function validateAgentMetricsResponse(body) {
   if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.metrics) || body.metrics.length > 49) {

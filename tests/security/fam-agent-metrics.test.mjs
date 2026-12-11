@@ -13,6 +13,9 @@ test("metrics endpoint accepts only fixed aggregate agent and task states", () =
     { agent_key: "technical", status: "completed", count: 12 },
   ] });
   assert.deepEqual(rows, [{ agent_key: "technical", status: "completed", count: 12 }]);
+  assert.deepEqual(validateAgentMetricsResponse({ ok: true, metrics: [
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
+  ] }), [{ agent_key: "technical", status: "awaiting_approval", count: 2 }]);
   for (const metrics of [
     [{ agent_key: "technical", status: "completed", count: 1, payload: "private" }],
     [{ agent_key: "unknown", status: "completed", count: 1 }],
@@ -30,10 +33,12 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   const runs = summarizeQwenRuns([
     { ...base, id: 1, jobs: [{ name: "Локальная модель готовит исправление", status: "completed", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Проверить настройки затрат до сборки модели", conclusion: "success" }, { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" }] }] },
     { ...base, id: 2, jobs: [{ name: "Локальная модель готовит исправление", status: "completed", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", status: "completed", conclusion: "success" }, { name: "Подготовить PR и проверить исправление без публикации", status: "completed", conclusion: "success" }] },
-  ]);
+    { ...base, id: 3, jobs: [{ name: "Локальная модель готовит исправление", status: "completed", conclusion: "failure", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", status: "completed", conclusion: "failure" }] },
+  ], [{ number: 42, html_url: "https://github.com/example/fam/pull/42", head: { ref: "codex/fam-run-2", sha: "0123456789abcdef0123456789abcdef01234567" } }], "example/fam");
   assert.equal(runs.no_task, 1);
-  assert.equal(runs.model_generated, 1);
+  assert.equal(runs.model_generated, 2);
   assert.equal(runs.qa_passed, 1);
+  assert.equal(runs.qa_failed, 1);
   assert.equal(runs.pr_created, 1);
   const failedBeforeModel = summarizeQwenRuns([
     { ...base, id: 3, status: "failure", jobs: [{
@@ -50,15 +55,25 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   ]);
   assert.equal(failedBeforeModel.no_task, 0, "an earlier setup failure is not an empty queue");
   assert.equal(failedBeforeModel.failed, 1);
+  assert.deepEqual(runs.open_prs, [{ number: 42, url: "https://github.com/example/fam/pull/42", commit_sha: "0123456789abcdef0123456789abcdef01234567" }]);
   const agents = summarizeAgentQueue([
     { agent_key: "technical", status: "completed", count: 2 },
     { agent_key: "technical", status: "failed", count: 1 },
     { agent_key: "technical", status: "in_progress", count: 1 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
   ]);
-  assert.deepEqual(agents, [{ agent: "technical", total: 4, completed: 2, failed: 1, active: 1 }]);
+  assert.deepEqual(agents, [{ agent: "technical", total: 6, completed: 2, failed: 1, active: 1, awaiting_approval: 2 }]);
   const report = makeReport({ agentMetrics: agents, qwenMetrics: runs });
   assert.match(report, /анализ без patch 0/);
   assert.match(report, /QA прошла 1/);
+  assert.match(report, /QA\/проверка завершилась ошибкой 1/);
+  assert.match(report, /PR Qwen #42: https:\/\/github\.com\/example\/fam\/pull\/42/);
+  assert.match(report, /commit 0123456789abcdef0123456789abcdef01234567/);
+  const rejectedPR = summarizeQwenRuns([
+    { ...base, id: 2, jobs: [{ name: "Подготовить PR и проверить исправление без публикации", conclusion: "success" }] },
+  ], [{ number: 42, html_url: "https://github.com/other/repo/pull/42", head: { ref: "codex/fam-run-2", sha: "invalid" } }], "example/fam");
+  assert.equal(rejectedPR.pr_created, 0);
+  assert.deepEqual(rejectedPR.open_prs, []);
   assert.match(report, /runner-минуты/);
 });
 
@@ -83,9 +98,9 @@ test("incomplete and failed job evidence is not counted as confirmed no-patch or
     {jobs:[gen,{...qa,conclusion:"skipped"}]},
     {jobs:[{...gen,conclusion:"failure"},{...qa,conclusion:"skipped"}]},
     {jobs:[gen,{...qa,status:"queued",conclusion:null}]},
-    {jobs:[gen,qa,pr]},
+    {id: 5, jobs:[gen,qa,pr]},
     {jobs:[gen,{...qa,conclusion:"failure"},pr]},
-  ]);
+  ], [{ number: 51, html_url: "https://github.com/example/fam/pull/51", head: { ref: "codex/fam-run-5", sha: "0123456789abcdef0123456789abcdef01234567" } }], "example/fam");
   assert.equal(metrics.model_no_patch,1);
   assert.equal(metrics.model_result_unconfirmed,3);
   assert.equal(metrics.model_generated,3);
