@@ -1,41 +1,87 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const migrationDirectory = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
+const ledgerPath = fileURLToPath(new URL("../fixtures/supabase-migration-ledger-2026-11-30.json", import.meta.url));
+const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
 
-test("migration filenames match the versions already recorded in FAM production", () => {
+// Supabase identifies migrations by version, not by the full filename.
+// Validate the entire directory, including historical and pending files.
+function assertUniqueMigrationVersions(filenames) {
+  const versions = new Map();
+  for (const filename of filenames) {
+    const match = /^(\d{14})_[a-z0-9_]+\.sql$/.exec(filename);
+    assert.ok(match, `Invalid migration filename: ${filename}`);
+    const previous = versions.get(match[1]);
+    assert.ok(!previous, `Duplicate migration version ${match[1]}: ${previous} and ${filename}`);
+    versions.set(match[1], filename);
+  }
+}
+
+test("all migration versions are unique across applied, historical and pending sources", () => {
+  const entries = readdirSync(migrationDirectory, { withFileTypes: true })
+    .filter((entry) => entry.name.endsWith(".sql"));
+  for (const entry of entries) {
+    assert.ok(entry.isFile(), `Migration must be a regular SQL file: ${entry.name}`);
+  }
+  assertUniqueMigrationVersions(entries.map((entry) => entry.name));
+  assertUniqueMigrationVersions(ledger.applied.map(({ version, name }) => `${version}_${name}.sql`));
+});
+
+test("migration identity guard rejects duplicate versions even with different SQL filenames", () => {
+  assert.doesNotThrow(() => assertUniqueMigrationVersions([
+    "20261108001537_existing.sql", "20261130000000_pending.sql",
+  ]));
+  assert.throws(() => assertUniqueMigrationVersions([
+    "20261108001537_existing.sql", "20261108001537_historical_extra.sql",
+  ]), /Duplicate migration version 20261108001537/);
+  assert.throws(() => assertUniqueMigrationVersions([
+    "20261130000000_pending.sql", "20261130000000_another_pending.sql",
+  ]), /Duplicate migration version 20261130000000/);
+  assert.throws(() => assertUniqueMigrationVersions([
+    "invalid_pending.sql",
+  ]), /Invalid migration filename/);
+});
+
+
+test("tracked migration filenames match the recorded production ledger snapshot", () => {
   const files = new Set(readdirSync(migrationDirectory));
-  const appliedFiles = [
-    "20261109152842_school_scoped_agent_reports_and_free_analysts.sql",
-    "20261110181754_20261110180500_fam_agent_moscow_morning_schedule.sql",
-    "20261110210025_add_persistent_listing_image_review_queue.sql",
-    "20261111164217_restrict_unapproved_ideas_from_council.sql",
-    "20261111182622_recover_expired_fam_coder_tasks_after_final_attempt.sql",
-    "20261111183253_monitor_qwen_coder_producer_schedule.sql",
-    "20261111184531_scope_qwen_retry_reaper_to_claimed_system_tasks.sql",
-    "20261123001553_fam_qwen_lease_and_lifecycle.sql",
-  ];
-  const staleFiles = [
-    "20261123001000_fam_qwen_lease_and_lifecycle.sql",
-    "20261109162500_school_scoped_agent_reports_and_free_analysts.sql",
-    "20261110180500_fam_agent_moscow_morning_schedule.sql",
-    "20261110204600_add_persistent_listing_image_review_queue.sql",
-    "20261111163500_restrict_unapproved_ideas_from_council.sql",
-  ];
-  const proposedFiles = [
-    "20261123013000_fam_qwen_retry_recovery.sql",
-    "20261123013500_fam_agent_task_metrics.sql",
-  ];
+  const expectedNames = ledger.applied.map(({ version, name }) => `${version}_${name}.sql`);
+  const missingTrackedSources = expectedNames.filter((name) => !files.has(name));
 
-  for (const file of appliedFiles) {
-    assert.ok(files.has(file), `Missing production migration version: ${file}`);
+  assert.deepEqual(
+    missingTrackedSources,
+    ledger.source_missing,
+    "Only the explicitly documented production migrations may lack source files",
+  );
+
+  for (const name of ledger.source_missing) {
+    assert.ok(!files.has(name), `Do not add reconstructed or guessed SQL for missing source: ${name}`);
   }
-  for (const file of staleFiles) {
-    assert.ok(!files.has(file), `Stale migration version could be reapplied: ${file}`);
+});
+
+test("unapplied migrations newer than the live snapshot are allowed as pending PRs", () => {
+  const appliedNames = new Set(ledger.applied.map(({ version, name }) => `${version}_${name}.sql`));
+  const repositoryOnly = [...readdirSync(migrationDirectory)]
+    .filter((name) => name.endsWith(".sql") && !appliedNames.has(name))
+    .sort();
+  const latestAppliedVersion = ledger.applied.reduce(
+    (latest, migration) => migration.version > latest ? migration.version : latest,
+    "",
+  );
+  const historicalUnapplied = [];
+  const pending = [];
+
+  for (const filename of repositoryOnly) {
+    const match = /^(\d{14})_[a-z0-9_]+\.sql$/.exec(filename);
+    assert.ok(match, `Migration filename must have a 14-digit version: ${filename}`);
+    if (match[1] > latestAppliedVersion) pending.push(filename);
+    else historicalUnapplied.push(filename);
   }
-  for (const file of proposedFiles) {
-    assert.ok(files.has(file), `Missing proposed migration: ${file}`);
-  }
+
+  assert.deepEqual(historicalUnapplied, [...ledger.repository_unapplied].sort());
+  const pendingVersions = pending.map((filename) => filename.slice(0, 14));
+  assert.equal(new Set(pendingVersions).size, pendingVersions.length, "Pending migrations must have unique versions");
 });

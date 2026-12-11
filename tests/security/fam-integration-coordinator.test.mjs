@@ -4,10 +4,7 @@ import {
   buildIntegrationPlan,
   formatIntegrationPlan,
 } from "../../scripts/fam-integration-coordinator.mjs";
-import {
-  proposeRecruitment,
-  makeReport,
-} from "../../scripts/fam-agent-governance.mjs";
+import { makeReport } from "../../scripts/fam-agent-governance.mjs";
 
 test("INTEGRATOR groups transitive conflicts without inventing separate groups", () => {
   const plan = buildIntegrationPlan({
@@ -77,12 +74,18 @@ test("INTEGRATOR escapes untrusted file paths before writing GitHub issue", () =
   assert.match(report, /&lt;script&gt;/);
 });
 
-test("RECRUITER stops suggesting a specialist after it has been hired", () => {
-  const gaps = [{ prs: [1, 2] }, { prs: [2, 3] }, { prs: [1, 3] }];
-  assert.equal(proposeRecruitment({ disputes: gaps }).at(0).key, "integration_specialist");
-  assert.deepEqual(proposeRecruitment({
-    disputes: gaps, activeRoles: ["integration_specialist"],
-  }), []);
+test("INTEGRATOR plan handles overlapping PRs without inventing extra roles", () => {
+  const plan = buildIntegrationPlan({
+    pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
+    disputes: [
+      { prs: [1, 2], files: ["scripts/a.mjs"], highRisk: false },
+      { prs: [2, 3], files: ["scripts/b.mjs"], highRisk: false },
+      { prs: [1, 3], files: ["scripts/c.mjs"], highRisk: false },
+    ],
+  });
+  const report = makeReport({ integrationPlan: plan });
+  assert.match(report, /INTEGRATOR/);
+  assert.doesNotMatch(report, /integration_specialist|новая должность|предложения по найму/);
 });
 
 test("INTEGRATOR appears in the existing single governance issue report", () => {

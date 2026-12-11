@@ -6,6 +6,7 @@ const TASK_RISK_TOPICS = Object.freeze({
   audit_client_resilience: Object.freeze(["external_processing"]),
   audit_accessibility: Object.freeze([]),
   audit_agent_infrastructure: Object.freeze(["access_control", "external_processing"]),
+  owner_code_request: Object.freeze(["access_control", "content_moderation", "database_change", "external_processing", "student_data_handling"]),
 });
 const FEATURE_KEYS = new Set([
   "announcements",
