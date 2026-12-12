@@ -257,7 +257,7 @@
   }
 
   function syncDaytimeArtwork() {
-    if (!atmosphere || !["morning", "day", "evening"].includes(atmosphere.dataset.time) || mode === "off") return;
+    if (!atmosphere || !["morning", "day"].includes(atmosphere.dataset.time) || mode === "off") return;
     const image = atmosphere.querySelector(".fam-holiday-day-art");
     if (!image) return;
     const source = daytimeArtworkSource(mode);
@@ -272,7 +272,7 @@
     image.classList.remove("is-ready");
     const preload = new Image();
     preload.onload = () => {
-      if (!image.isConnected || image.dataset.requested !== source || !["morning", "day", "evening"].includes(atmosphere.dataset.time)) return;
+      if (!image.isConnected || image.dataset.requested !== source || !["morning", "day"].includes(atmosphere.dataset.time)) return;
       image.src = source;
       image.dataset.asset = source;
       atmosphere.style.setProperty("--holiday-current-wallpaper", `url("${source}")`);
@@ -395,7 +395,7 @@
       evening: [
         ['Здравствуй, гостья-зима!\nПросим милости к нам', 'И. С. Никитин'],
         ['Мама! глянь-ка из окошка…', 'А. А. Фет'],
-        ['Мороз и солнце;\nдень чудесный!', 'А. С. Пушкин'],
+        ['Мороз и солнце; день чудесный!', 'А. С. Пушкин'],
         ['Чудная картина,\nКак ты мне родна:', 'А. А. Фет'],
         ['Буря мглою небо кроет,\nВихри снежные крутя;', 'А. С. Пушкин'],
         ['Серебро, огни и блестки, —\nЦелый мир из серебра!', 'В. Я. Брюсов'],
@@ -555,7 +555,7 @@
       window.addEventListener("resize", () => {
         const source = daytimeArtworkSource(mode);
         const image = atmosphere?.querySelector(".fam-holiday-day-art");
-        if (image && source !== image.dataset.requested && ["morning", "day", "evening"].includes(atmosphere.dataset.time)) syncDaytimeArtwork();
+        if (image && source !== image.dataset.requested && ["morning", "day"].includes(atmosphere.dataset.time)) syncDaytimeArtwork();
       }, { passive: true });
       daytimeResizeAttached = true;
     }
@@ -753,7 +753,7 @@
     const depth = Math.random();
     const fairy = mode === "fairytale";
     const evening = mode === "evening";
-    return { x: random(0, width), y: fromAbove ? random(-height, -4) : random(-height, height), depth,
+    return { x: random(0, width), y: fromAbove ? random(-height, -4) : random(-height * .08, height), depth,
       activation: Math.random(), radius: .7 + depth * (fairy ? 3 : evening ? 2.45 : 2.8),
       speed: random(evening ? 12 : 16, evening ? 58 : fairy ? 46 : 68) * (.68 + Math.random() * .64),
       sway: random(4, fairy ? 28 : evening ? 18 : 22), phase: random(0, Math.PI * 2),
@@ -824,9 +824,9 @@
     rafId = 0;
     if (mode === "off" || document.hidden) return;
     const lowDevice = Number(navigator.hardwareConcurrency || 8) <= 4 || Number(navigator.deviceMemory || 8) <= 2;
-    const frameInterval = window.innerWidth <= 767 ? 1000 / (lowDevice ? 20 : 24) : 1000 / 30;
+    const frameInterval = window.innerWidth <= 767 ? 1000 / (lowDevice ? 20 : 30) : 1000 / 30;
     const frameGap = previousFrame ? timestamp - previousFrame : frameInterval;
-    if (previousFrame && frameGap < frameInterval) {
+    if (previousFrame && frameGap < frameInterval - 1) {
       rafId = requestAnimationFrame(drawFrame);
       return;
     }
@@ -835,9 +835,8 @@
     if (frameGap > frameInterval * 2.8) {
       slowFrameStreak++;
       stableSince = 0;
-      if (slowFrameStreak >= 3 && particleLimit > 36) {
-        particleLimit = Math.max(36, Math.floor(particleLimit * .82));
-        flakes.length = particleLimit;
+      if (slowFrameStreak >= 3 && particleLimit > 18) {
+        particleLimit = Math.max(18, Math.floor(particleLimit * .82));
         slowFrameStreak = 0;
       }
     } else {
@@ -845,7 +844,7 @@
       if (!stableSince) stableSince = timestamp;
       if (timestamp - stableSince > 12_000 && particleLimit < baseParticleLimit) {
         particleLimit = Math.min(baseParticleLimit, particleLimit + 2);
-        if (flakes.length < particleLimit) flakes.push(newFlake(true));
+        while (flakes.length < particleLimit) flakes.push(newFlake(true));
         stableSince = timestamp;
       }
     }

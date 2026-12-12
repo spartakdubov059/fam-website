@@ -137,12 +137,12 @@ body.fam-holiday--fairytale .header::after { background-image:url("./holiday-pre
 .fam-holiday-atmosphere[data-event="fairy-lights"]::after { background:radial-gradient(circle at 72% 45%,rgba(255,201,101,.3),transparent 5%),radial-gradient(circle at 48% 58%,rgba(255,216,124,.2),transparent 3%); animation:famAmbientPulse 5s ease-in-out infinite alternate; }
 .fam-holiday-atmosphere[data-event="enchanted-glow"]::after { background:radial-gradient(circle at 25% 35%,rgba(172,218,255,.24),transparent 9%),radial-gradient(circle at 83% 63%,rgba(255,219,136,.22),transparent 7%); animation:famAmbientDrift 8s ease-in-out infinite alternate; }
 .fam-holiday-atmosphere[data-event="shooting-star"]::after { background:linear-gradient(155deg,transparent 47%,rgba(228,243,255,.7) 49%,transparent 51%) 65% 18% / 80px 25px no-repeat; animation:famShootingStar 5s ease-out both; }
-.fam-holiday-atmosphere[data-event="vintage-lights"]::after,.fam-holiday-atmosphere[data-event="warm-glow"]::after { background:radial-gradient(circle at 70% 39%,rgba(255,196,93,.25),transparent 19%),radial-gradient(circle at 83% 24%,rgba(255,218,143,.2),transparent 7%); animation:famAmbientPulse 4s ease-in-out infinite alternate; }
-.fam-holiday-atmosphere[data-event="vintage-shimmer"]::after { background:linear-gradient(112deg,transparent 36%,rgba(255,219,160,.17) 48%,transparent 60%); animation:famAmbientDrift 6s ease-in-out infinite alternate; }
-.fam-holiday-atmosphere[data-event="window-glow"]::after { background:radial-gradient(ellipse at 23% 60%,rgba(255,182,85,.27),transparent 11%),radial-gradient(ellipse at 83% 59%,rgba(255,184,99,.17),transparent 8%); animation:famAmbientPulse 6s ease-in-out infinite alternate; }
+
+
+
 .fam-holiday-atmosphere[data-event="moon-cloud"]::after { background:linear-gradient(110deg,transparent 30%,rgba(167,196,231,.14) 47%,transparent 65%); animation:famAmbientDrift 9s ease-in-out infinite alternate; }
 .fam-holiday-atmosphere[data-event="snow-gust"]::after { background:radial-gradient(ellipse at 68% 58%,rgba(205,226,250,.16),transparent 38%),linear-gradient(165deg,transparent 39%,rgba(218,234,255,.065) 49%,transparent 60%); filter:blur(11px); animation:famAmbientDrift 7s ease-in-out infinite alternate; }
-.fam-holiday-atmosphere[data-event="chimney-glow"]::after { background:radial-gradient(ellipse at 88% 55%,rgba(255,176,77,.26),transparent 12%); animation:famAmbientPulse 5.2s ease-in-out infinite alternate; }
+
 .fam-holiday-atmosphere[data-event="footprints"]::after { background:radial-gradient(ellipse at 52% 83%,rgba(225,240,255,.16),transparent 3%),radial-gradient(ellipse at 57% 87%,rgba(225,240,255,.13),transparent 2.5%); animation:famAmbientFootprintTrace 8s ease-out both; }
 @keyframes famAmbientWeatherSweep { from { transform:translateX(-1.5%) scale(1.02); } to { transform:translateX(1.5%) scale(1.03); } }
 @keyframes famAmbientFootprintTrace { 0% { opacity:0; filter:blur(1px); } 25% { opacity:.8; filter:blur(0); } 85% { opacity:.38; } 100% { opacity:0; filter:blur(2px); } }
@@ -442,3 +442,6 @@ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy
   body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy strong { width:58%; max-width:58%; font-size:clamp(12px,3.8vw,16px)!important; line-height:1.14!important; }
   body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy strong small { margin-top:.32em!important; font-size:clamp(9px,2.9vw,12px)!important; }
 }
+
+.fam-holiday-atmosphere:is([data-event="vintage-lights"],[data-event="vintage-shimmer"],[data-event="window-glow"],[data-event="chimney-glow"]) .fam-ambient-house-light { animation-duration:6s; }
+@media (prefers-reduced-motion:reduce) { .fam-holiday-overlay { display:none!important } }
