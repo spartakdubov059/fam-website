@@ -32,6 +32,15 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
       await page.waitForSelector('.fam-ambient-world--'+mode);
       assert.equal(await page.locator('.fam-holiday-overlay').count(),1);
       assert.equal(await page.locator('.fam-ambient-world').count(),1);
+      const lens = page.locator('#tabbar .fam-optical-lens');
+      assert.equal(await lens.count(),1);
+      await page.waitForFunction(() => {
+        const c = document.querySelector('.fam-optical-lens');
+        if (!c || c.width <= 300) return false;
+        const ctx = c.getContext('2d');
+        return ctx.getImageData(c.width/2,2,1,1).data[3]>0 &&
+          ctx.getImageData(c.width/2,c.height/2,1,1).data[3]===0;
+      });
       await page.mouse.move(...await point(0));
       await page.mouse.down();
       await page.mouse.move(...await point(1),{steps:6});
@@ -44,6 +53,8 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>!window.FAMHolidayDebug.getSnowDiagnostics().snowEnabled);
     assert.equal(await page.locator('.fam-ambient-world').count(),0);
+    await page.evaluate(()=>window.FAMHoliday.disable());
+    assert.equal(await page.locator('.fam-optical-lens').count(),0);
     assert.deepEqual(errors,[]);
     console.log('Three drags, three taps, unique overlays and reduced motion passed');
   } finally { await browser.close(); }

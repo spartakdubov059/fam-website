@@ -864,23 +864,22 @@
       snowDensity += (targetSnowDensity - snowDensity) * densityBlend;
       snowContext.clearRect(0, 0, width, height);
       const gust = Math.min(1.7, Math.abs(wind) / 52);
+      const turnAge=swirl ? (timestamp-swirl.start)/9000 : 1;
+      if (turnAge>=1) swirl=null;
+      const rotation=swirl ? swirl.direction*Math.sin(Math.PI*turnAge)*delta*3.4 : 0;
+      const windStep=wind*delta;
       for (let index = 0; index < particleLimit; index++) {
         const flake = flakes[index];
         if (!flake) continue;
         flake.phase += delta * (.5 + flake.depth);
         flake.rotation += flake.spin * delta;
         flake.y += flake.speed * (1 + gust * .15) * delta;
-        flake.x += (wind * (.14 + flake.depth * .62) + flake.drift * (4 + gust * 5) + Math.sin(flake.phase) * flake.sway * .18) * delta;
+        flake.x += windStep * (.14 + flake.depth * .62) + ( flake.drift * (4 + gust * 5) + Math.sin(flake.phase) * flake.sway * .18) * delta;
         if (swirl) {
-          const age = (timestamp-swirl.start)/9000;
-          if (age >= 1) swirl = null;
-          else {
-            const dx=flake.x-swirl.x, dy=flake.y-swirl.y;
-            const falloff=Math.max(0,1-(dx*dx+dy*dy)/(swirl.radius*swirl.radius));
-            const turn=falloff*swirl.direction*Math.sin(Math.PI*age)*delta*3.4;
-            flake.x-=dy*turn;
-            flake.y+=dx*turn;
-          }
+          const dx=flake.x-swirl.x,dy=flake.y-swirl.y;
+          const turn=rotation*Math.max(0,1-(dx*dx+dy*dy)/(swirl.radius*swirl.radius));
+          flake.x-=dy*turn;
+          flake.y+=dx*turn;
         }
         if (flake.x < -24) flake.x += width+48;
         if (flake.x > width+24) flake.x -= width+48;
@@ -896,12 +895,13 @@
           snowContext.lineWidth = .65;
           snowContext.lineCap = "round";
           snowContext.beginPath();
+          let dx=Math.cos(flake.rotation)*flake.radius,dy=Math.sin(flake.rotation)*flake.radius;
           for (let arm = 0; arm < 3; arm++) {
-            const angle = flake.rotation + arm * Math.PI / 3;
-            const dx = Math.cos(angle) * flake.radius;
-            const dy = Math.sin(angle) * flake.radius;
             snowContext.moveTo(flake.x - dx, flake.y - dy);
             snowContext.lineTo(flake.x + dx, flake.y + dy);
+            const next=dx*.5-dy*.8660254;
+            dy=dy*.5+dx*.8660254;
+            dx=next;
           }
           snowContext.stroke();
         } else {
@@ -959,6 +959,87 @@
     if (rafId && !sparks.length) { cancelAnimationFrame(rafId); rafId = 0; }
   }
 
+  // Bake the stationary landscape through a curved glass rim. Only the small
+  // exposed strips are sampled. Scrolling UI and falling snow remain live.
+  function mountOptics(signal) {
+    const dock = document.getElementById("tabbar");
+    if (!dock) return;
+    const lens = document.createElement("canvas");
+    lens.className = "fam-optical-lens";
+    lens.setAttribute("aria-hidden","true");
+    dock.prepend(lens);
+    let frame=0, generation=0, last="";
+    function schedule() {
+      if (!frame && !document.hidden && !signal.aborted) frame=requestAnimationFrame(render);
+    }
+    async function render() {
+      frame=0;
+      const rect=dock.getBoundingClientRect();
+      if (!rect.width || !atmosphere || signal.aborted) return;
+      const day=["day","morning"].includes(atmosphere.dataset.time);
+      const source=day ? daytimeArtworkSource(mode) :
+        getComputedStyle(atmosphere).backgroundImage.match(/url\(["']?([^"')]+)/)?.[1];
+      const key=[source,innerWidth,innerHeight,rect.width,rect.height,rect.top].join("|");
+      const ticket=++generation;
+      if (!source || key===last) return;
+      const image=new Image();
+      image.src=source;
+      try { await image.decode(); } catch { return; }
+      if (ticket!==generation || signal.aborted) return;
+      last=key;
+      const d=Math.min(2,devicePixelRatio || 1);
+      const w=lens.width=Math.round(rect.width*d), h=lens.height=Math.round(rect.height*d);
+      const ctx=lens.getContext("2d",{willReadFrequently:true});
+      const scale=Math.max(innerWidth/image.width,innerHeight/image.height);
+      ctx.drawImage(image,((innerWidth-image.width*scale)/2-rect.x)*d,
+        ((innerHeight-image.height*scale)/2-rect.y)*d,image.width*scale*d,image.height*scale*d);
+      const src=ctx.getImageData(0,0,w,h).data, out=ctx.createImageData(w,h);
+      const radius=Math.min(h/2,parseFloat(getComputedStyle(dock).borderTopLeftRadius)*d);
+      const bevel=12*d;
+      // Rounded rectangle normal, Snell's law (air to glass), Fresnel reflection.
+      for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+        if (w>2*radius+2 && x===Math.ceil(radius) && y>bevel && y<h-bevel) x=w-Math.ceil(radius);
+        const u=x+.5-w/2,v=y+.5-h/2;
+        const a=Math.abs(u)-w/2+radius,b=Math.abs(v)-h/2+radius;
+        const len=a>0&&b>0?Math.sqrt(a*a+b*b):0;
+        const depth=radius-(len||Math.max(a,b));
+        if(depth<0 || depth>bevel) continue;
+        const nx=Math.sign(u)*(len?a/len:Number(a>b));
+        const ny=Math.sign(v)*(len?b/len:Number(b>=a));
+        const sin=.965*(1-depth/bevel),cos=Math.sqrt(1-sin*sin);
+        const offset=11*d*Math.tan(Math.asin(sin)-Math.asin(sin/1.49));
+        const sx=Math.max(0,Math.min(w-1,x-offset*nx));
+        const sy=Math.max(0,Math.min(h-1,y-offset*ny));
+        const px=Math.floor(sx),py=Math.floor(sy),fx=sx-px,fy=sy-py;
+        const i=(y*w+x)*4,j=(py*w+px)*4,k=((h-1-py)*w+px)*4;
+        const right=px===w-1?0:4,down=py===h-1?0:w*4;
+        const reflect=.04+.96*(1-cos)**5;
+        for(let c=0;c<3;c++) {
+          const top=src[j+c]*(1-fx)+src[j+right+c]*fx;
+          const bottom=src[j+down+c]*(1-fx)+src[j+down+right+c]*fx;
+          out.data[i+c]=(top*(1-fy)+bottom*fy)*(1-reflect)+src[k+c]*reflect+reflect*62;
+        }
+        out.data[i+3]=185*sin*sin*(3-2*sin);
+      }
+      ctx.putImageData(out,0,0);
+    }
+    document.addEventListener("pointerdown",event=>{
+      if(reduceMotion.matches) return;
+      const control=event.target.closest?.("#tabbar,#searchInput,.fam-holiday-mode-toggle,.fam-holiday-tools");
+      if(!control) return;
+      const box=control.getBoundingClientRect();
+      control.style.setProperty("--shine",100*(event.clientX-box.left)/box.width+"%");
+    },{passive:true,signal});
+    const observer=new ResizeObserver(schedule);
+    observer.observe(dock);
+    const theme=new MutationObserver(schedule);
+    theme.observe(document.body,{attributes:true,attributeFilter:["class","data-fam-holiday-time"]});
+    window.addEventListener("resize",schedule,{signal,passive:true});
+    document.addEventListener("visibilitychange",schedule,{signal});
+    signal.addEventListener("abort",()=>{observer.disconnect();theme.disconnect();cancelAnimationFrame(frame);lens.remove();},{once:true});
+    schedule();
+  }
+
   function mountEffects() {
     snowCanvas = document.createElement("canvas");
     snowCanvas.className = "fam-holiday-overlay";
@@ -969,6 +1050,7 @@
     sparkContext = snowContext;
     snowEnabled = !reduceMotion.matches;
     activeController = new AbortController();
+    mountOptics(activeController.signal);
     window.addEventListener("resize", () => {
       if (resizeFrame) return;
       resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
