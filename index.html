@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-1Z/ELbDPJtPzu5nMdHP3r+sIsQqnodyUePyYts9B2z8=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-Xr9u0cmtoFR5HeV5CcgIoWFRXZ6Dhr9er7oq7YuryBE=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>FAM — Свои рядом</title>
@@ -5291,13 +5291,16 @@ window.onunhandledrejection = function() {
     button.onclick=e=>{e.preventDefault();if(Date.now()<suppressTabClickUntil)return;showTab(button.dataset.tab);};
     button.addEventListener("pointerdown",event=>{
       if(event.button!==undefined&&event.button!==0)return;
-      tabDragState={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,moved:false,target:button};
+      tabDragState={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,moved:false,target:button,original:tabbarEl.querySelector(".active")};
       button.setPointerCapture?.(event.pointerId);
     });
     button.addEventListener("pointermove",event=>{
       if(!tabDragState||tabDragState.pointerId!==event.pointerId)return;
       if(!tabDragState.moved&&Math.hypot(event.clientX-tabDragState.startX,event.clientY-tabDragState.startY)<5)return;
-      tabDragState.moved=true;moveTabIndicatorToPoint(event.clientX,event.clientY);
+      tabDragState.moved=true;
+      const bounds=tabbarEl.getBoundingClientRect();
+      tabbarEl.style.setProperty("--shine",100*(event.clientX-bounds.left)/bounds.width+"%");
+      moveTabIndicatorToPoint(event.clientX,bounds.top+bounds.height/2-7);
       const hit=tabAtPoint(event.clientX,event.clientY);
       tabButtons.forEach(item=>item.classList.toggle("drag-target",item===hit));
       if(hit){tabDragState.target=hit;document.querySelectorAll(".tab-btn").forEach(item=>item.classList.toggle("active",item===hit));}
@@ -5306,7 +5309,10 @@ window.onunhandledrejection = function() {
       if(!tabDragState||tabDragState.pointerId!==event.pointerId)return;
       const state=tabDragState;tabDragState=null;
       tabButtons.forEach(item=>item.classList.remove("drag-target"));
-      if(state.moved){
+      if(state.moved && event.type==="pointercancel"){
+        tabButtons.forEach(item=>item.classList.toggle("active",item===state.original));
+        positionIndicator(false);
+      }else if(state.moved){
         suppressTabClickUntil=Date.now()+350;
         const hit=tabAtPoint(event.clientX,event.clientY)||state.target;
         if(hit)showTab(hit.dataset.tab,true);else positionIndicator(false);

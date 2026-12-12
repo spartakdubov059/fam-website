@@ -1,0 +1,50 @@
+// Run against an isolated preview. No backend requests leave the local host.
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const origin = new URL(process.env.FAM_PREVIEW_URL || 'http://127.0.0.1:3033');
+assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
+(async () => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium'});
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin.origin) return route.continue();
+      if (url.href === 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0') {
+        if (process.env.FAM_SDK_PATH) return route.fulfill({path:process.env.FAM_SDK_PATH,
+          contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
+        return route.continue();
+      }
+      return route.abort();
+    });
+    await page.goto(origin.href+'?fam-preview=sandbox&fam-demo=1&fam-holiday=fairytale');
+    await page.waitForSelector('.fam-ambient-world');
+    const active = page.locator('#tabbar .tab-btn.active');
+    const buttons = page.locator('#tabbar .tab-btn');
+    const point = async index => {
+      const box = await buttons.nth(index).boundingBox();
+      return [box.x+box.width/2,box.y+20];
+    };
+    for (const mode of ['fairytale','soviet','evening']) {
+      await page.evaluate(m=>window.FAMHoliday.setMode(m),mode);
+      await page.waitForSelector('.fam-ambient-world--'+mode);
+      assert.equal(await page.locator('.fam-holiday-overlay').count(),1);
+      assert.equal(await page.locator('.fam-ambient-world').count(),1);
+      await page.mouse.move(...await point(0));
+      await page.mouse.down();
+      await page.mouse.move(...await point(1),{steps:6});
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+      assert.equal(await active.getAttribute('data-tab'),'messages');
+      await buttons.first().tap();
+      assert.equal(await active.getAttribute('data-tab'),'board');
+    }
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>!window.FAMHolidayDebug.getSnowDiagnostics().snowEnabled);
+    assert.equal(await page.locator('.fam-ambient-world').count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('Three drags, three taps, unique overlays and reduced motion passed');
+  } finally { await browser.close(); }
+})().catch(err=>{console.error(err);process.exitCode=1;});

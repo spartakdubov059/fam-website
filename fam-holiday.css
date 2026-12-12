@@ -445,3 +445,39 @@ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy
 
 .fam-holiday-atmosphere:is([data-event="vintage-lights"],[data-event="vintage-shimmer"],[data-event="window-glow"],[data-event="chimney-glow"]) .fam-ambient-house-light { animation-duration:6s; }
 @media (prefers-reduced-motion:reduce) { .fam-holiday-overlay { display:none!important } }
+
+/* Frosted dock. Keep the indicator dimensions constant during spring motion. */
+.fam-holiday--fairytale { --ice:#aff6ff; --lake:#142954bd; --rim:#c6a9ff; --curve:38px }
+.fam-holiday--soviet { --ice:#ffe5c0; --lake:#143c38db; --rim:#ff9890; --curve:24px }
+.fam-holiday--evening { --ice:#e1eaff; --lake:#192a43cc; --rim:#95b9de; --curve:30px }
+.fam-winter-active #tabbar,.fam-winter-active :is(#searchInput,.notif-panel,.fam-holiday-mode-toggle,.fam-holiday-tools,.modal.open .modal-content) {
+ background:radial-gradient(ellipse at var(--shine,18%) 0%,#ffffff26,transparent 46%),linear-gradient(122deg,#ffffff12,transparent 54%,#fff1),var(--lake);
+ border:1px solid #ffffff47; color:white;
+ box-shadow:inset 0 1px 0 #ffffff66,inset 0 -2px 3px #ffffff12,0 10px 24px #06102647;
+ -webkit-backdrop-filter:blur(16px) saturate(145%);backdrop-filter:blur(16px) saturate(145%);
+}
+.fam-winter-active #tabbar {border-radius:var(--curve);padding-inline:7px;column-gap:1px}
+.fam-winter-active #tabbar .tab-btn:nth-of-type(2){margin-right:22px}
+.fam-winter-active #tabbar .tab-btn:nth-of-type(3){margin-left:22px}
+.fam-winter-active #tabbar .tab-btn {color:#ebf6ff;touch-action:none}
+.fam-winter-active #tabbar .tab-label {color:white;text-shadow:0 1px 3px #071326}
+.fam-winter-active #tabIndicator {width:clamp(54px,16vw,76px);height:45px;border-radius:calc(var(--curve)*.72);background:linear-gradient(145deg,#fff,var(--ice) 62%,var(--rim));box-shadow:inset 0 2px 3px white,inset 0 -2px 5px #38609245,0 3px 12px #07143255;transition:transform .49s cubic-bezier(.21,1.32,.37,1),scale .35s ease}
+.fam-winter-active #tabIndicator.dragging {scale:1.13 .89;transition:scale .16s}
+.fam-winter-active #fabBtn {background:linear-gradient(140deg,white,var(--ice) 45%,var(--rim));color:#132839;border:2px solid #ffffffaa;box-shadow:0 4px 12px #09193270,inset 0 2px 4px white}
+.fam-holiday--soviet #fabBtn {background:linear-gradient(145deg,#de6054,#932332);color:white}
+.fam-winter-active .fam-holiday-mode-toggle::before {content:"";width:25px;height:25px;background:center/contain no-repeat url('./holiday-preview/assets/ambient/ice.png')}
+.fam-winter-active .fam-holiday-mode-toggle svg {display:none}
+.fam-winter-active #searchInput::placeholder{color:#e0e9f4}
+@media(prefers-reduced-motion:no-preference){
+ .fam-winter-active :is(.tab-ico,#fabBtn,.fam-holiday-choice,.fam-holiday-mode-toggle,.button-primary){transition:scale .32s cubic-bezier(.2,1.55,.4,1),box-shadow .3s}
+ .fam-winter-active :is(.tab-btn:active .tab-ico,#fabBtn:active,.fam-holiday-choice:active,.fam-holiday-mode-toggle:active,.button-primary:active){scale:.91 .86;box-shadow:inset 0 0 12px var(--ice)}
+}
+@media(prefers-reduced-motion:reduce){.fam-winter-active #tabIndicator{transition:none;scale:none}}
+@media(prefers-reduced-transparency:reduce){.fam-winter-active{--lake:#17283e}}
+.fam-winter-literary #bannerCarousel>.has-fam-campaign .fam-campaign-copy {container-type:inline-size}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign .fam-campaign-copy strong {white-space:pre;letter-spacing:-.02em!important;font:italic 600 min(3.64cqw,20px)/1.26 Georgia,serif!important;text-shadow:0 0 5px #fff,0 1px 2px #fff}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign:not(.fam-campaign-light-art) strong {text-shadow:0 1px 4px #07172e}
+/* Bryusov: reserve the window mullions for the illustration. */
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign[data-campaign-number="5"] .fam-campaign-copy strong {
+ width:43%;font-size:min(3.35cqw,18px)!important;margin-right:3%!important;
+}

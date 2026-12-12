@@ -106,6 +106,18 @@
     ]
   };
 
+  // Winter Snow Engine: shared states with different wind exposure.
+  let swirl = null;
+  for (const [theme, states] of Object.entries(snowWeather)) {
+    const exposure = theme === "evening" ? 1.15 : theme === "soviet" ? 1 : .72;
+    const add = (name,density,wind,weight=1) => states.push({name,density,wind:wind*exposure,weight});
+    add("calm",.31,5,2);
+    add("spindrift",.42,36);
+    add("blizzard",.96,68);
+    if (!states.some(s=>s.name==="wind-gust")) add("wind-gust",.56,44);
+    if (!states.some(s=>s.name==="wind-vortex")) add("wind-vortex",.62,24);
+  }
+
   function chooseWeatherState() {
     const source = snowWeather[mode] || snowWeather.fairytale;
     const profile = source.length > 1 ? source.filter((item) => item.name !== weatherState) : source;
@@ -124,15 +136,11 @@
     const direction = Math.random() < .5 ? -1 : 1;
     targetWind = direction * random(state.wind * .38, state.wind);
     if (atmosphere) atmosphere.dataset.weather = state.name;
-    if (state.vortex) {
-      const now = performance.now();
-      for (const flake of flakes) {
-        if (flake.depth > .35 && Math.random() < state.vortex) {
-          flake.vortex = random(.55, 1.2) * (Math.random() < .5 ? -1 : 1);
-          flake.vortexUntil = now + random(2400, 5200);
-        }
-      }
-    }
+    swirl = state.name === "wind-vortex" ? {
+      x:random(.28,.72)*width,y:random(.38,.74)*height,
+      radius:Math.min(width,height)*.32,start:performance.now(),direction
+    } : null;
+    atmosphere?.style.setProperty("--smoke-wind",targetWind*.56+"px");
   }
 
   function scheduleWeather(delay = random(24_000, 52_000)) {
@@ -141,7 +149,7 @@
     weatherTimer = window.setTimeout(() => {
       if (mode === "off" || document.hidden || reduceMotion.matches) return;
       applyWeatherState(chooseWeatherState());
-      scheduleWeather(random(24_000, 52_000));
+      scheduleWeather(weatherState === "blizzard" ? random(6800,10500) : random(15000,31000));
     }, delay);
   }
 
@@ -151,6 +159,7 @@
     snowDensity = targetSnowDensity = initial;
     wind = 0;
     targetWind = ({ fairytale: 8, soviet: 13, evening: 10 })[mode] || 8;
+    swirl = null;
     weatherState = "steady";
     if (atmosphere) atmosphere.dataset.weather = weatherState;
     scheduleWeather(random(4500, 8000));
@@ -161,7 +170,7 @@
     if (!eventAllowList.has(name)) {
       atmosphere.removeAttribute("data-event");
       atmosphere.removeAttribute("data-weather");
-      if (mode !== "off") scheduleWeather(random(2500, 5000));
+      atmosphere.dataset.weather = weatherState;
       return name == null;
     }
     atmosphere.dataset.event = name;
@@ -824,13 +833,13 @@
     rafId = 0;
     if (mode === "off" || document.hidden) return;
     const lowDevice = Number(navigator.hardwareConcurrency || 8) <= 4 || Number(navigator.deviceMemory || 8) <= 2;
-    const frameInterval = window.innerWidth <= 767 ? 1000 / (lowDevice ? 20 : 30) : 1000 / 30;
+    const frameInterval = lowDevice ? 1000 / 20 : window.innerWidth <= 767 ? 1000 / 24 : 1000 / 30;
     const frameGap = previousFrame ? timestamp - previousFrame : frameInterval;
     if (previousFrame && frameGap < frameInterval - 1) {
       rafId = requestAnimationFrame(drawFrame);
       return;
     }
-    const delta = Math.min(.05, Math.max(.001, frameGap / 1000));
+    const delta = Math.min(.085, Math.max(.001, frameGap / 1000));
     previousFrame = timestamp;
     if (frameGap > frameInterval * 2.8) {
       slowFrameStreak++;
@@ -854,21 +863,28 @@
       wind += (targetWind - wind) * windBlend;
       snowDensity += (targetSnowDensity - snowDensity) * densityBlend;
       snowContext.clearRect(0, 0, width, height);
+      const gust = Math.min(1.7, Math.abs(wind) / 52);
       for (let index = 0; index < particleLimit; index++) {
         const flake = flakes[index];
         if (!flake) continue;
         flake.phase += delta * (.5 + flake.depth);
         flake.rotation += flake.spin * delta;
-        const gust = Math.min(1.7, Math.abs(wind) / 52);
         flake.y += flake.speed * (1 + gust * .15) * delta;
         flake.x += (wind * (.14 + flake.depth * .62) + flake.drift * (4 + gust * 5) + Math.sin(flake.phase) * flake.sway * .18) * delta;
-        if (timestamp < flake.vortexUntil) {
-          flake.vortexPhase += delta * 2.8;
-          const fade = Math.min(1, (flake.vortexUntil - timestamp) / 900);
-          flake.x += Math.cos(flake.vortexPhase) * flake.vortex * 20 * fade * delta;
-          flake.y += Math.sin(flake.vortexPhase) * flake.vortex * 8 * fade * delta;
-        } else flake.vortex = 0;
-        if (flake.y > height + 8 || flake.x < -24 || flake.x > width + 24) {
+        if (swirl) {
+          const age = (timestamp-swirl.start)/9000;
+          if (age >= 1) swirl = null;
+          else {
+            const dx=flake.x-swirl.x, dy=flake.y-swirl.y;
+            const falloff=Math.max(0,1-(dx*dx+dy*dy)/(swirl.radius*swirl.radius));
+            const turn=falloff*swirl.direction*Math.sin(Math.PI*age)*delta*3.4;
+            flake.x-=dy*turn;
+            flake.y+=dx*turn;
+          }
+        }
+        if (flake.x < -24) flake.x += width+48;
+        if (flake.x > width+24) flake.x -= width+48;
+        if (flake.y > height + 8) {
           flake.y = random(-height * .2, -8);
           flake.x = random(0, width);
         }
@@ -960,7 +976,8 @@
     document.addEventListener("click", (event) => {
       const control = event.target?.closest?.(".cat-tile, .tab-btn, .tab-plus");
       if (!control || control.disabled) return;
-      if (control.matches(".cat-tile")) burstAt(control, "snow", 8);
+      if (mode === "fairytale") burstAt(control,"light",6);
+      else if (control.matches(".cat-tile")) burstAt(control, "snow", 8);
       else if (control.matches(".tab-btn")) burstAt(control, "snow", 6);
       else burstAt(control, "light", 7);
     }, { passive: true, signal: activeController.signal });
