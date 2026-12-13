@@ -80,6 +80,103 @@ export function verifyLegalArchive(archive = []) {
   return true;
 }
 
+/**
+ * Returns a legal-priority recommendation only from exact-scope/revision entries
+ * with a separately verified human decision. Technical path signals and catalog
+ * hashes must use the consultation module's technical triage instead.
+ */
+function verifiedPriorityReviewer(entry, verifyReviewer) {
+  if (typeof verifyReviewer !== "function") return null;
+  try {
+    const result = verifyReviewer(entry);
+    const expectedRole = entry.status === "counsel_reviewed" ? "qualified_counsel" : "operator";
+    if (!result || typeof result !== "object" || Array.isArray(result) ||
+        Object.keys(result).sort().join(",") !== "reviewer_key_hash,role,verified" ||
+        result.verified !== true || result.role !== expectedRole ||
+        !ENTRY_SHA.test(result.reviewer_key_hash || "")) return null;
+    return Object.freeze({ role: result.role, reviewer_key_hash: result.reviewer_key_hash });
+  } catch { return null; }
+}
+
+export function assessLegalRiskPriority({ scope, revision, archive = [], verifyReviewer } = {}) {
+  if (!SCOPES.has(scope) || !SHA.test(revision || "") || !verifyLegalArchive(archive)) {
+    throw new Error("Legal priority input is invalid.");
+  }
+  const verified = archive.flatMap((entry) => {
+    const reviewer = verifiedPriorityReviewer(entry, verifyReviewer);
+    if (!reviewer) return [];
+    return [{ entry, reviewer }];
+  }).filter(({ entry }) =>
+    entry.scope === scope && entry.revision === revision && entry.decision === "confirmed" &&
+    ["operator_reviewed", "counsel_reviewed"].includes(entry.status)
+  );
+  const latestByCriterion = new Map();
+  for (const record of verified) {
+    const previous = latestByCriterion.get(record.entry.criterion_id);
+    if (!previous || Date.parse(record.entry.checked_at) >= Date.parse(previous.entry.checked_at)) {
+      latestByCriterion.set(record.entry.criterion_id, record);
+    }
+  }
+  const latest = [...latestByCriterion.values()];
+  const source = latestByCriterion.get("official_source_review");
+  const counsel = latestByCriterion.get("qualified_counsel_review");
+  const sourceCritical = source?.entry.priority === "critical" && source.entry.status === "operator_reviewed" &&
+    source.reviewer.role === "operator";
+  const counselCritical = counsel?.entry.priority === "critical" && counsel.entry.status === "counsel_reviewed" &&
+    counsel.reviewer.role === "qualified_counsel";
+  const independentReviewers = sourceCritical && counselCritical &&
+    source.reviewer.reviewer_key_hash !== counsel.reviewer.reviewer_key_hash;
+  const hasCriticalSignal = latest.some(({ entry }) => entry.priority === "critical");
+  const criticalPending = hasCriticalSignal && !independentReviewers;
+
+  if (independentReviewers) {
+    return Object.freeze({
+      scope, revision, priority: "critical", status: "human_confirmed",
+      verified_criteria: Object.freeze([source.entry.criterion_id, counsel.entry.criterion_id]),
+      reviewers_independent: true,
+      recommended_action: "urgent_operator_escalation_and_hold_affected_unverified_release",
+      release_gate: "hold_affected_unverified_release_until_owner_decision",
+      legal_opinion: false, release_authority: false,
+    });
+  }
+  if (criticalPending) {
+    return Object.freeze({
+      scope, revision, priority: "unassessed", status: "critical_confirmation_pending",
+      verified_criteria: Object.freeze(latest.filter(({ entry }) => entry.priority === "critical").map(({ entry }) => entry.criterion_id)),
+      reviewers_independent: false,
+      recommended_action: "urgent_operator_escalation_for_independent_priority_review",
+      release_gate: "hold_affected_unverified_release_until_priority_review",
+      legal_opinion: false, release_authority: false,
+    });
+  }
+  const confirmedPriorities = latest.map(({ entry }) => entry.priority);
+  if (confirmedPriorities.includes("significant")) {
+    return Object.freeze({
+      scope, revision, priority: "significant", status: "human_confirmed",
+      verified_criteria: Object.freeze(latest.filter(({ entry }) => entry.priority === "significant").map(({ entry }) => entry.criterion_id)),
+      recommended_action: "route_bounded_remediation_to_boss_with_QA_acceptance_and_operator_set_urgency",
+      release_gate: "review_required_for_affected_scope",
+      legal_opinion: false, release_authority: false,
+    });
+  }
+  if (confirmedPriorities.includes("advisory")) {
+    return Object.freeze({
+      scope, revision, priority: "advisory", status: "human_confirmed",
+      verified_criteria: Object.freeze(latest.filter(({ entry }) => entry.priority === "advisory").map(({ entry }) => entry.criterion_id)),
+      recommended_action: "advisory_only_no_release_block",
+      release_gate: "no_priority_gate_from_advisory_evidence",
+      legal_opinion: false, release_authority: false,
+    });
+  }
+  return Object.freeze({
+    scope, revision, priority: "unassessed", status: "human_priority_evidence_unavailable",
+    verified_criteria: Object.freeze([]),
+    recommended_action: "obtain_exact_scope_revision_human_review_before_claiming_legal_priority",
+    release_gate: "not_authorized_by_legal_evidence",
+    legal_opinion: false, release_authority: false,
+  });
+}
+
 // Returns a new snapshot. The hash chain detects accidental edits but does not
 // authenticate an operator/counsel identity or authorize any release action.
 export function appendLegalArchiveEntry(archive = [], input = {}) {

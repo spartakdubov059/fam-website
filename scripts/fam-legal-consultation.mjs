@@ -208,6 +208,7 @@ export function buildLegalConsultation({ scope, branch, revision, changedFiles =
     signal_status: taskKey && TASK_RISK_TOPICS[taskKey].includes(category)
       ? "allowlisted_task_scope_signal" : "declared_path_signal",
     priority: "unassessed",
+    technical_triage_priority: "significant",
     source_status: "not_verified",
     recommendation: RISK_OPTIONS[category].recommendation,
     alternatives: RISK_OPTIONS[category].alternatives,
@@ -222,8 +223,19 @@ export function buildLegalConsultation({ scope, branch, revision, changedFiles =
     version_scopes: versionScopes,
     revision,
     risk_categories: riskCategories,
-    provisional_priority: "advisory",
-    priority_basis: "Правовые источники и применимость к этой ревизии не проверялись; тип задачи и пути дают только технические сигналы.",
+    provisional_priority: riskCategories.length ? "significant" : "advisory",
+    priority_basis: riskCategories.length
+      ? "Технический triage: allowlisted задача, флаги функции или пути затрагивают чувствительную область. Юридический приоритет остаётся unassessed до проверки источника и применимости человеком."
+      : "Не обнаружено allowlisted технических сигналов риска; это рекомендация, а не правовая оценка или подтверждение отсутствия риска.",
+    priority_assessment: Object.freeze({
+      technical_triage_priority: riskCategories.length ? "significant" : "advisory",
+      legal_priority: "unassessed",
+      recommended_action: riskCategories.length
+        ? "Передать Боссу на ограниченную оценку срочности и составить QA-критерии; автоматически задачу не создавать."
+        : "Оставить рекомендацией без блокировки; отсутствие сигналов не подтверждает правовую готовность.",
+      critical_rule: "Критический правовой приоритет требует точных доказательств для scope и revision, подтверждённого официального источника и отдельной проверки квалифицированным юристом; пути, хеши и недоступность источника недостаточны.",
+      release_authority: false,
+    }),
     status: reviewRequired ? "advisory_review_pending" : "no_trigger_detected_not_legal_approval",
     human_review_required: reviewRequired,
     legal_opinion: false,
@@ -245,6 +257,14 @@ export function buildLegalConsultation({ scope, branch, revision, changedFiles =
     risk_options: riskOptions,
     qwen_guidance: {
       goal: "Учитывать перечисленные технические риски и не выходить за согласованный scope.",
+      priority_assessment: Object.freeze({
+        technical_triage_priority: riskCategories.length ? "significant" : "advisory",
+        legal_priority: "unassessed",
+        recommended_action: riskCategories.length
+          ? "Передать Боссу на ограниченную оценку срочности и составить QA-критерии; автоматически задачу не создавать."
+          : "Оставить рекомендацией без блокировки; отсутствие сигналов не подтверждает правовую готовность.",
+        critical_rule: "Не назначать critical по путям, хешам или непроверенным данным.",
+      }),
       restrictions: ["Не включать реальные данные школьников или секреты.", "Не менять Auth, RLS, роли или production-модерацию без отдельного согласования."],
       qa_acceptance_checks: checks,
       alternatives: riskOptions,

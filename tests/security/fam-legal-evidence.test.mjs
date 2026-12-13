@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 import {
   appendLegalArchiveEntry,
+  assessLegalRiskPriority,
   evaluateLegalReadiness,
   scopesForLegalAssessment,
   verifyLegalArchive,
@@ -113,6 +114,61 @@ test("counsel review is not inferred from operator review", () => {
   });
   assert.equal(result.verified_criteria, 0);
   assert.equal(result.readiness_percent, 0);
+});
+
+test("critical priority requires exact scope and revision plus independent source and counsel decisions", () => {
+  let archive = appendLegalArchiveEntry([], baseEntry({ priority: "critical" }));
+  archive = appendLegalArchiveEntry(archive, baseEntry({
+    criterion_id: "qualified_counsel_review", status: "counsel_reviewed", priority: "critical",
+    checked_at: "2026-11-27T05:00:00Z",
+  }));
+  const trusted = new Set(archive.map((entry) => entry.entry_hash));
+  const result = assessLegalRiskPriority({
+    scope: "FAM_CURRENT", revision: REVISION, archive,
+    verifyReviewer: (entry) => trusted.has(entry.entry_hash) ? { verified: true, role: entry.status === "counsel_reviewed" ? "qualified_counsel" : "operator", reviewer_key_hash: entry.status === "counsel_reviewed" ? "b".repeat(64) : "c".repeat(64) } : null,
+  });
+  assert.equal(result.priority, "critical");
+  assert.equal(result.status, "human_confirmed");
+  assert.deepEqual(result.verified_criteria, ["official_source_review", "qualified_counsel_review"]);
+  assert.equal(result.release_gate, "hold_affected_unverified_release_until_owner_decision");
+  assert.equal(result.legal_opinion, false);
+  assert.equal(result.release_authority, false);
+});
+
+test("unverified or partial critical evidence stays unassessed and escalates without a legal conclusion", () => {
+  const sourceOnly = appendLegalArchiveEntry([], baseEntry({ priority: "critical" }));
+  const noVerifier = assessLegalRiskPriority({ scope: "FAM_CURRENT", revision: REVISION, archive: sourceOnly });
+  assert.equal(noVerifier.priority, "unassessed");
+  assert.equal(noVerifier.status, "human_priority_evidence_unavailable");
+
+  const trusted = new Set(sourceOnly.map((entry) => entry.entry_hash));
+  const pending = assessLegalRiskPriority({
+    scope: "FAM_CURRENT", revision: REVISION, archive: sourceOnly,
+    verifyReviewer: (entry) => trusted.has(entry.entry_hash) ? { verified: true, role: entry.status === "counsel_reviewed" ? "qualified_counsel" : "operator", reviewer_key_hash: entry.status === "counsel_reviewed" ? "b".repeat(64) : "c".repeat(64) } : null,
+  });
+  assert.equal(pending.priority, "unassessed");
+  assert.equal(pending.status, "critical_confirmation_pending");
+  assert.equal(pending.recommended_action, "urgent_operator_escalation_for_independent_priority_review");
+  assert.equal(pending.release_gate, "hold_affected_unverified_release_until_priority_review");
+  assert.equal(pending.legal_opinion, false);
+});
+
+test("legal priority never transfers between product scopes or revisions", () => {
+  const otherScope = appendLegalArchiveEntry([], baseEntry({ scope: "FAM_RU", priority: "significant" }));
+  const otherRevision = appendLegalArchiveEntry(otherScope, baseEntry({
+    revision: "b".repeat(40), priority: "critical", checked_at: "2026-11-27T05:00:00Z",
+  }));
+  const hashes = new Set(otherRevision.map((entry) => entry.entry_hash));
+  const result = assessLegalRiskPriority({
+    scope: "FAM_CURRENT", revision: REVISION, archive: otherRevision,
+    verifyReviewer: (entry) => hashes.has(entry.entry_hash) ? { verified: true, role: "operator", reviewer_key_hash: "c".repeat(64) } : null,
+  });
+  assert.equal(result.priority, "unassessed");
+  assert.equal(result.status, "human_priority_evidence_unavailable");
+  assert.throws(() => assessLegalRiskPriority({
+    scope: "FAM_CURRENT", revision: REVISION, archive: [{ ...otherRevision[0], priority: "critical" }],
+    verifyReviewer: () => ({ verified: true, role: "operator", reviewer_key_hash: "c".repeat(64) }),
+  }), /Legal priority input is invalid/);
 });
 
 test("official portal probe is bounded, nonblocking, and does not persist source content", () => {

@@ -15,6 +15,13 @@ test("ordinary FAM_CURRENT changes receive advisory guidance without a migration
   assert.equal(advice.release_authority, false);
   assert.deepEqual(advice.version_scopes, ["FAM_CURRENT"]);
   assert.equal(advice.provisional_priority, "advisory");
+  assert.deepEqual(advice.priority_assessment, {
+    technical_triage_priority: "advisory",
+    legal_priority: "unassessed",
+    recommended_action: "Оставить рекомендацией без блокировки; отсутствие сигналов не подтверждает правовую готовность.",
+    critical_rule: "Критический правовой приоритет требует точных доказательств для scope и revision, подтверждённого официального источника и отдельной проверки квалифицированным юристом; пути, хеши и недоступность источника недостаточны.",
+    release_authority: false,
+  });
   assert.equal(advice.source_verification.status, "not_performed");
   assert.equal(advice.scope_assessments[0].status, "not_assessed");
   assert.equal(advice.scope_assessments[0].readiness_percent, null);
@@ -31,6 +38,12 @@ test("sensitive paths produce category-only evidence and keep the review pending
   assert.ok(advice.risk_categories.includes("access_control"));
   assert.ok(advice.risk_categories.includes("student_data_handling"));
   assert.ok(advice.risk_categories.includes("content_moderation"));
+  assert.equal(advice.provisional_priority, "significant");
+  assert.equal(advice.priority_assessment.technical_triage_priority, "significant");
+  assert.equal(advice.priority_assessment.legal_priority, "unassessed");
+  assert.match(advice.priority_assessment.recommended_action, /Боссу/);
+  assert.equal(advice.priority_assessment.release_authority, false);
+  assert.match(advice.priority_assessment.critical_rule, /квалифицированным юристом/);
   assert.deepEqual(advice.evidence.risk_counts, {
     access_control: 1,
     content_moderation: 1,
@@ -38,7 +51,8 @@ test("sensitive paths produce category-only evidence and keep the review pending
     student_data_handling: 1,
   });
   assert.equal(advice.independent_review, "pending_human_review");
-  assert.equal(advice.risk_options.every((option) => option.priority === "unassessed" && option.source_status === "not_verified"), true);
+  assert.equal(advice.risk_options.every((option) => option.priority === "unassessed" &&
+    option.technical_triage_priority === "significant" && option.source_status === "not_verified"), true);
   assert.ok(advice.risk_options.find((option) => option.category === "content_moderation")
     .qa_acceptance_check.includes("травли, угроз и запрещённых контактов"));
   assert.ok(advice.qwen_guidance.alternatives.some((option) => option.category === "student_data_handling"));
@@ -69,6 +83,8 @@ test("the bridge gets advisory risk topics from the allowlisted task scope", () 
   assert.equal(advice.evidence.changed_file_count, 0);
   assert.equal(advice.evidence.signal_source, "allowlisted_task_scope_and_declared_paths");
   assert.equal(advice.status, "advisory_review_pending");
+  assert.equal(advice.priority_assessment.technical_triage_priority, "significant");
+  assert.equal(advice.priority_assessment.legal_priority, "unassessed");
   assert.equal(advice.legal_opinion, false);
   assert.equal(advice.release_authority, false);
   assert.throws(() => consult({
