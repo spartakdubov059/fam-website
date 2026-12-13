@@ -13,11 +13,15 @@ import {
   fetchModerationSummary,
   validateLegalEvidenceSummaryResponse,
   fetchLegalEvidenceSummary,
+  validateLegalEvidenceBaselineResponse,
+  fetchLegalEvidenceBaseline,
+  validateLegalEvidenceAppendResponse,
+  appendLegalEvidenceObservation,
   enqueueInspectorTask,
   mapInspectorWarning,
   validateInspectorEnqueueResponse,
 } from "../../scripts/fam-governance-bridge.mjs";
-import { buildModeratorRecommendations, makeReport, renderLegalObservationStatus, renderModerationStatus, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
+import { buildModeratorRecommendations, inspectLegalEvidenceWarnings, makeReport, renderLegalObservationStatus, renderMinjustMonitorStatus, renderModerationStatus, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
 
 const values = Object.freeze({
   queued: 2,
@@ -229,8 +233,73 @@ test("LEGAL summary bridge sends one fixed read-only action and rejects extra fi
   assert.deepEqual(result, scopes);
   assert.deepEqual(JSON.parse(request.body), { action: "legal_evidence_summary" });
   assert.match(edge, /get_fam_legal_evidence_summary/);
+  assert.match(edge, /LEGAL_ARCHIVE_ACTIONS/);
   assert.match(edge, /body\.action === "legal_evidence_summary"/);
   assert.throws(() => validateLegalEvidenceSummaryResponse({ ok: true, scopes: scopes.map((row) => ({ ...row, user_id: "private" })) }));
+});
+
+test("LEGAL MinJust baseline and append use fixed scopes, URLs, source and integrator actions", async () => {
+  const digest = "a".repeat(64);
+  const baseline = {
+    source_url: "https://minjust.gov.ru/ru/documents/",
+    document_id: "snapshot-" + digest,
+    document_sha256: digest,
+    checked_at: "2026-12-01T04:00:00Z",
+  };
+  let request;
+  const fetched = await fetchLegalEvidenceBaseline({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "test-integrator-token",
+    scope: "FAM_CURRENT",
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return { ok: true, json: async () => ({ ok: true, baseline, diagnostic_id: "11111111-1111-4111-8111-111111111111" }) };
+    },
+  });
+  assert.deepEqual(fetched, baseline);
+  assert.deepEqual(JSON.parse(request.body), { action: "legal_evidence_baseline", scope: "FAM_CURRENT" });
+  assert.throws(() => validateLegalEvidenceBaselineResponse({ ok: true, baseline: { ...baseline, title: "private" }, diagnostic_id: "11111111-1111-4111-8111-111111111111" }));
+  assert.throws(() => validateLegalEvidenceBaselineResponse({ ok: true, baseline: { ...baseline, source_url: "http://minjust.gov.ru/ru/documents/" }, diagnostic_id: "11111111-1111-4111-8111-111111111111" }));
+  await assert.rejects(() => fetchLegalEvidenceBaseline({
+    url: "https://example.invalid", token: "test-integrator-token", scope: "SHARED",
+  }));
+
+  const observation = {
+    scope: "FAM_CURRENT", revision: "b".repeat(40), criterion_id: "official_source_review",
+    source_id: "minjust_document_catalog", source_url: "https://minjust.gov.ru/ru/documents/",
+    status: "change_detected", document_id: "snapshot-" + digest, document_sha256: digest,
+  };
+  const appended = await appendLegalEvidenceObservation({
+    url: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
+    token: "test-integrator-token", observation,
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return { ok: true, json: async () => ({ ok: true, inserted: true, status: "change_detected", decision: "pending_human_review", diagnostic_id: "11111111-1111-4111-8111-111111111111" }) };
+    },
+  });
+  assert.deepEqual(appended, { inserted: true, status: "change_detected", decision: "pending_human_review" });
+  assert.deepEqual(JSON.parse(request.body), { action: "legal_evidence_append", ...observation });
+  assert.equal(request.headers["x-fam-agent-token"], "test-integrator-token");
+  assert.throws(() => validateLegalEvidenceAppendResponse({ ok: true, inserted: true, status: "merged", decision: "confirmed", diagnostic_id: "11111111-1111-4111-8111-111111111111" }, "change_detected"));
+  await assert.rejects(() => appendLegalEvidenceObservation({
+    url: "https://example.invalid", token: "test-integrator-token",
+    observation: { ...observation, source_url: "https://evil.example/" },
+  }));
+});
+
+test("LEGAL report keeps catalog changes advisory and human-reviewed", () => {
+  const changed = [
+    { scope: "FAM_CURRENT", latest_checked_at: "2026-12-01T04:00:00Z", latest_status: "change_detected", observations_30d: 2 },
+    { scope: "FAM_RU", latest_checked_at: "2026-12-01T04:00:00Z", latest_status: "source_checked", observations_30d: 1 },
+  ];
+  const warning = inspectLegalEvidenceWarnings(changed);
+  assert.equal(warning.length, 1);
+  assert.match(warning[0].message, /проверка человеком/);
+  const report = makeReport({ legalEvidenceSummary: changed, legalEvidenceLink: "connected",
+    legalSourceMonitor: { status: "source_checked", new_changes: 1 } });
+  assert.match(report, /Обнаружено изменений каталога: 1/);
+  assert.match(report, /ограниченный источник документов Минюста, не полный монитор законодательства/);
+  assert.match(renderMinjustMonitorStatus({ status: "baseline_unavailable" }), /изменение не оценено/);
 });
 
 test("moderator recommendations are fixed QA-only guidance from thresholded categories", () => {
@@ -336,7 +405,7 @@ test("report marks disconnected bridge as unknown, never as healthy", () => {
 });
 
 test("edge function requires server token and exposes only fixed aggregate RPC on health", () => {
-  assert.match(edge, /const expectedToken = body\.action === "resolve" \? INTEGRATOR_TOKEN : WORKER_TOKEN/);
+  assert.match(edge, /const integratorAction = body\.action === "resolve" \|\| LEGAL_ARCHIVE_ACTIONS\.has\(body\.action\)/);
   assert.match(edge, /if \(!expectedToken \|\|[\s\S]*?await sameSecret/);
   assert.match(edge, /origin_not_allowed/);
   assert.match(edge, /body\.action === "health" && Object\.keys\(body\)\.length === 1/);

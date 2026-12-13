@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/*fam_legal_evidence_observation_archive.sql"
+      - "supabase/migrations/*fam_minjust_legal_catalog_monitor.sql"
       - "tests/fixtures/fam-legal-evidence-archive/**"
       - ".github/workflows/fam-legal-evidence-archive-sql.yml"
 
@@ -38,6 +39,10 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fam_test
       - name: Apply archive migration in disposable database
         run: psql "${{ env.TEST_DATABASE_URL }}" -v ON_ERROR_STOP=1 -f supabase/migrations/20261127070343_fam_legal_evidence_observation_archive.sql
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fam_test
+      - name: Apply MinJust catalog extension in disposable database
+        run: psql "${{ env.TEST_DATABASE_URL }}" -v ON_ERROR_STOP=1 -f supabase/migrations/20261201050000_fam_minjust_legal_catalog_monitor.sql
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fam_test
       - name: Assert access, append-only and idempotency contracts
