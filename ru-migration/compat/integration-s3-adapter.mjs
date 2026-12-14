@@ -16,7 +16,8 @@ const server = createServer(async (request, response) => {
     const [, bucket, ...keyParts] = url.pathname.split('/');
     const key = keyParts.map(decodeURIComponent).join('/');
     requests.push({ method: request.method, bucket, key, authorization: request.headers.authorization,
-      contentType: request.headers['content-type'], encryption: request.headers['x-amz-server-side-encryption'] });
+      contentType: request.headers['content-type'], encryption: request.headers['x-amz-server-side-encryption'],
+      ifNoneMatch: request.headers['if-none-match'] });
     if (bucket !== 'fam-synthetic-private' || !request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) {
       response.writeHead(403, { 'content-type': 'application/xml' });
       response.end('<Error><Code>AccessDenied</Code></Error>');
@@ -29,6 +30,11 @@ const server = createServer(async (request, response) => {
       if (!key || request.headers['x-amz-server-side-encryption'] !== 'AES256') {
         response.writeHead(400, { 'content-type': 'application/xml' });
         response.end('<Error><Code>InvalidRequest</Code></Error>');
+        return;
+      }
+      if (request.headers['if-none-match'] === '*' && objects.has(key)) {
+        response.writeHead(412, { 'content-type': 'application/xml' });
+        response.end('<Error><Code>PreconditionFailed</Code><Message>Object already exists</Message></Error>');
         return;
       }
       objects.set(key, { body, contentType: request.headers['content-type'] || 'application/octet-stream' });
@@ -102,6 +108,35 @@ try {
   assert.deepEqual(requests.map(item => item.method), ['PUT', 'GET', 'GET', 'GET', 'DELETE', 'GET']);
   assert.ok(requests.every(item => item.authorization?.startsWith('AWS4-HMAC-SHA256 ')));
   assert.equal(requests.filter(item => item.method === 'PUT')[0].encryption, 'AES256');
+
+  const archivedBytes = await sharp({ create: { width: 24, height: 16, channels: 3, background: '#557799' } }).png().toBuffer();
+  const sourceKey = `${userId}/event-1/photo.png`;
+  const archivedSha = createHash('sha256').update(archivedBytes).digest('hex');
+  const sourceKeyHash = createHash('sha256').update(sourceKey).digest('hex').slice(0, 20);
+  const targetKey = `legacy-event-images/${userId}/${sourceKeyHash}-${archivedSha}.png`;
+  const archivedInput = { source_key: sourceKey, owner_id: userId, target_key: targetKey,
+    content_type: 'image/png', size: archivedBytes.length, sha256: archivedSha, bytes: archivedBytes };
+  const archivedFirst = await store.putArchivedEventImage(archivedInput);
+  assert.equal(archivedFirst.created, true);
+  assert.equal(archivedFirst.target_key, targetKey);
+  assert.deepEqual(objects.get(targetKey).body, archivedBytes);
+  const archivedReplay = await store.putArchivedEventImage(archivedInput);
+  assert.equal(archivedReplay.created, false, 'conditional retry must verify the stored object');
+  assert.deepEqual(objects.get(targetKey).body, archivedBytes);
+  assert.ok(requests.filter(item => item.key === targetKey && item.method === 'PUT')
+    .every(item => item.ifNoneMatch === '*'), 'archived writes must use If-None-Match: *');
+
+  const conflictSourceKey = `${userId}/event-2/photo.png`;
+  const conflictSha = createHash('sha256').update(archivedBytes).digest('hex');
+  const conflictPrefix = createHash('sha256').update(conflictSourceKey).digest('hex').slice(0, 20);
+  const conflictKey = `legacy-event-images/${userId}/${conflictPrefix}-${conflictSha}.png`;
+  const conflictingStoredBytes = Buffer.from('different synthetic object');
+  objects.set(conflictKey, { body: conflictingStoredBytes, contentType: 'image/png' });
+  await assert.rejects(() => store.putArchivedEventImage({ ...archivedInput,
+    source_key: conflictSourceKey, target_key: conflictKey }), /different or invalid bytes/);
+  assert.deepEqual(objects.get(conflictKey).body, conflictingStoredBytes,
+    'a conflicting pre-existing object must never be overwritten');
+  console.log('ARCHIVED_EVENT_IMAGE_CONDITIONAL_REPLAY_PASS');
   console.log('S3_SYNTHETIC_HTTP_UPLOAD_READ_LIST_DELETE_PASS');
 } finally {
   store.close();
