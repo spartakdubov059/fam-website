@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import sharp from 'sharp';
 import { createS3PendingImageStore } from '../app/backend/media/s3-pending-store.mjs';
+import { importLegacyEventImageBatch } from './legacy-event-image-import.mjs';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const objects = new Map();
@@ -136,6 +137,44 @@ try {
     source_key: conflictSourceKey, target_key: conflictKey }), /different or invalid bytes/);
   assert.deepEqual(objects.get(conflictKey).body, conflictingStoredBytes,
     'a conflicting pre-existing object must never be overwritten');
+  const batchRows = [
+    { key: `${userId}/event-10/photo.png`, bytes: archivedBytes },
+    { key: `${userId}/event-11/photo.png`, bytes: Buffer.from(archivedBytes) },
+  ];
+  let batchCalls = 0;
+  let batchInterrupted = false;
+  const batchOptions = {
+    targetProfileIds: new Set([userId]),
+    inspectImage: async bytes => {
+      const metadata = await sharp(bytes, { limitInputPixels: 20_000_000 }).metadata();
+      return { format: metadata.format, width: metadata.width, height: metadata.height };
+    },
+    maxBytes: 16 * 1024 * 1024,
+    maxTotalBytes: 128 * 1024 * 1024,
+    putArchivedEventImage: async image => {
+      batchCalls++;
+      if (!batchInterrupted && batchCalls === 2) {
+        batchInterrupted = true;
+        throw new Error('synthetic batch interruption');
+      }
+      return store.putArchivedEventImage(image);
+    },
+  };
+  const interruptedBatch = await importLegacyEventImageBatch(batchRows, batchOptions);
+  assert.equal(interruptedBatch.code, 'EVENT_IMAGE_IMPORT_INTERRUPTED');
+  assert.equal(interruptedBatch.imported.length, 1);
+  assert.equal(interruptedBatch.next_index, 1);
+  const resumedBatch = await importLegacyEventImageBatch(batchRows, batchOptions);
+  assert.equal(resumedBatch.ok, true);
+  assert.equal(resumedBatch.imported.length, 2);
+  assert.equal(resumedBatch.imported[0].created, false);
+  assert.equal(resumedBatch.imported[1].created, true);
+  for (const item of resumedBatch.imported) {
+    const actual = await store.get(item.target_key);
+    assert.equal(createHash('sha256').update(actual).digest('hex'), item.sha256);
+  }
+  assert.equal(batchCalls, 4);
+  console.log('LEGACY_EVENT_IMAGE_BATCH_S3_INTERRUPTION_RESUME_PASS');
   console.log('ARCHIVED_EVENT_IMAGE_CONDITIONAL_REPLAY_PASS');
   console.log('S3_SYNTHETIC_HTTP_UPLOAD_READ_LIST_DELETE_PASS');
 } finally {
