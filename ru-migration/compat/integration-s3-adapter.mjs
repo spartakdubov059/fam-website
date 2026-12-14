@@ -170,8 +170,10 @@ try {
   assert.equal(resumedBatch.imported[0].created, false);
   assert.equal(resumedBatch.imported[1].created, true);
   for (const item of resumedBatch.imported) {
-    const actual = await store.get(item.target_key);
-    assert.equal(createHash('sha256').update(actual).digest('hex'), item.sha256);
+    const actual = objects.get(item.target_key);
+    assert.ok(actual, 'archived object must exist in the S3 test server');
+    assert.equal(actual.contentType, 'image/png');
+    assert.equal(createHash('sha256').update(actual.body).digest('hex'), item.sha256);
   }
   assert.equal(batchCalls, 4);
   console.log('LEGACY_EVENT_IMAGE_BATCH_S3_INTERRUPTION_RESUME_PASS');
