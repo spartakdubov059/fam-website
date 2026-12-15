@@ -49,7 +49,6 @@
   let expiryId = 0;
   let statusTimer = 0;
   let countdownTimer = 0;
-  let bannerThemeFrame = 0;
   let countdownEl = null;
   let flakes = [];
   let sparks = [];
@@ -373,16 +372,16 @@
     // mode preserves what every school banner is about.
     const volnaCampaigns = {
       "01": { artwork: "banner-original-1", detail: "Сообщество лицея, где каждый находит своих." },
-      "02": { artwork: "banner-original-2", detail: "Радиостудия: голос лицея, истории, музыка и интервью." },
+      "02": { artwork: "banner-original-2", detail: "Музыка, истории и интервью в радиостудии." },
       "03": { artwork: "banner-original-3", detail: "Маршруты, прогулки и природа вокруг лицея." },
-      "04": { artwork: "banner-original-4", detail: "Ученический совет: идеи учеников становятся общими решениями." },
+      "04": { artwork: "banner-original-4", detail: "Предложи свою идею ученическому совету." },
       "05": { artwork: "banner-original-5", detail: "КиноДумка: смотрим кино и обсуждаем его вместе." },
-      "06": { artwork: "banner-original-6", detail: "Лицейский формат: сцена для встреч и школьных событий." },
-      "07": { artwork: "banner-clean-1", detail: "Тихая встреча школьного сообщества после уроков." },
-      "08": { artwork: "banner-clean-4", detail: "Лига внешкольных достижений: творчество, волонтёрство, наука и спорт." },
-      "10": { artwork: "banner-clean-5", detail: "Открывай новое: исследуй школьный двор и мир вокруг." },
-      "11": { artwork: "banner-clean-2", detail: "Лицей в объективе: фотоаппарат и кадры школьных историй." },
-      "12": { artwork: "banner-clean-6", detail: "Агрегатор счастья: волонтёрский отряд и добрые дела." }
+      "06": { artwork: "banner-original-6", detail: "«Лицейский формат» приглашает на встречу." },
+      "07": { artwork: "banner-clean-1", detail: "Встречаемся после уроков." },
+      "08": { artwork: "banner-clean-4", detail: "Наука, спорт и творчество в Лиге внешкольных достижений." },
+      "10": { artwork: "banner-clean-5", detail: "Исследуй школьный двор и мир вокруг." },
+      "11": { artwork: "banner-clean-2", detail: "Праздничные кадры «Лицея в объективе»." },
+      "12": { artwork: "banner-clean-6", detail: "Волонтёры «Агрегатора счастья»." }
     };
     const campaignCopy = {
       'banner-original-1': [`${brand} ближе, чем кажется`, 'Это не просто сообщество. Это — мы.'],
@@ -399,8 +398,8 @@
       'banner-clean-6': ['Ученический совет', 'Инициативы, помощь, развитие школьной жизни.']
     };
     const seasonalTitles = {
-      fairytale: ['Там, где дружба зажигает звёзды', 'У каждой истории есть свой огонёк', 'За тропой открывается чудо', 'Открой страницу зимних открытий', 'Из искры рождается сказка', 'Вечер, в котором встречаются чудеса', 'Вместе теплее даже в метель', 'Новости из нашего зимнего мира', 'Пусть нужные вещи находят хозяев', 'Каждое открытие — маленькое волшебство', 'Идеи расправляют снежные крылья', 'Добрые дела освещают путь'],
-      soviet: ['В Новый год — с друзьями!', 'Кадр за кадром — к новым историям!', 'В добрый путь, к зимним открытиям!', 'Новый год — новые знания!', 'Мастерская праздничных идей', 'На огонёк! Встречаем праздник вместе', 'Пусть друзей становится больше!', 'Новогодняя школьная афиша', 'Полезные вещи — в добрые руки', 'Учиться, мечтать, открывать!', 'Творческим идеям — зелёный свет!', 'Добрые дела — общая забота'],
+      fairytale: ['Там, где дружба зажигает звёзды', 'У каждой истории есть свой огонёк', 'За тропой открывается чудо', 'Пусть твою идею услышат', 'Из искры рождается сказка', 'Вечер, в котором встречаются чудеса', 'Вместе теплее даже в метель', 'Новости из нашего зимнего мира', 'Пусть нужные вещи находят хозяев', 'Каждое открытие — маленькое волшебство', 'Идеи расправляют снежные крылья', 'Добрые дела освещают путь'],
+      soviet: ['В Новый год — с друзьями!', 'В эфире — «Голос лицея»!', 'В добрый путь, друзья!', 'Новый год — новые идеи!', 'Мастерская праздничных идей', 'Приходите на огонёк!', 'Пусть друзей становится больше!', 'Новогодняя школьная афиша', 'Полезные вещи — в добрые руки', 'Учиться, мечтать, открывать!', 'Творческим идеям — зелёный свет!', 'Добрые дела — общая забота'],
       evening: [
         ['Здравствуй, гостья-зима!\nПросим милости к нам', 'И. С. Никитин'],
         ['Мама! глянь-ка из окошка —\nЗнать, вчера недаром кошка', 'А. А. Фет'],
@@ -413,7 +412,7 @@
         ['Белый снег, пушистый\nВ воздухе кружится', 'И. З. Суриков'],
         ['Сквозь волнистые туманы\nПробирается луна,', 'А. С. Пушкин'],
         ['Белая берёза\nПод моим окном', 'С. А. Есенин'],
-        ['На печальные поляны\nЛьет печально свет она.', 'А. С. Пушкин']
+        ['На печальные поляны\nЛьёт печально свет она.', 'А. С. Пушкин']
       ]
     };
     const campaignOrder = [...Array.from({ length: 6 }, (_, i) => `banner-original-${i + 1}`), ...Array.from({ length: 6 }, (_, i) => `banner-clean-${i + 1}`)];
@@ -425,8 +424,6 @@
     const banner = document.querySelector("#bannerCarousel");
     if (!banner) return;
     document.body.dataset.famHolidayMode = nextMode;
-    const carouselStep = (banner.firstElementChild?.getBoundingClientRect().width || 1) + 14;
-    const activeSlideIndex = Math.round(banner.scrollLeft / carouselStep);
     banner.querySelectorAll(":scope > .hero-slide.hero-img").forEach((slide) => {
       const campaignBase = slide.querySelector(':scope > img:not(.fam-holiday-banner-art)');
       if (campaignBase) {
@@ -448,52 +445,32 @@
             if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
           } else {
             const src = `./holiday-preview/assets/campaign/${desiredMode}-${name}.webp`;
-            const slideIndex = Array.prototype.indexOf.call(banner.children, slide);
-            if (Math.abs(slideIndex - activeSlideIndex) > 1 && campaignBase.dataset.famCampaignRendered !== desiredMode) {
-              slide.dataset.famCampaignLazySource = src;
-            } else if ((campaignBase.dataset.famCampaignRendered !== desiredMode || campaignBase.getAttribute("src") !== src) && campaignBase.dataset.famCampaignLoading !== desiredMode) {
-            slide.dataset.famCampaignLazySource = "";
-            campaignBase.dataset.famCampaignLoading = desiredMode;
-            const preload = new Image();
-            preload.onload = () => {
-              if (!slide.isConnected) return;
-              if (slide.dataset.famCampaignRequested !== desiredMode) {
-                if (campaignBase.dataset.famCampaignLoading === desiredMode) campaignBase.dataset.famCampaignLoading = "";
-                return;
-              }
-              campaignBase.setAttribute('src', src);
-              let copy = slide.querySelector(':scope > .fam-campaign-copy');
-              if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; slide.append(copy); }
-              copy.removeAttribute('aria-hidden');
-              copy.replaceChildren();
-              const index = campaignOrder.indexOf(name);
-              const text = seasonalTitles[desiredMode]?.[index];
-              slide.dataset.campaignDesign = String(index % 4);
-              slide.dataset.campaignNumber = String(index);
-              const title = document.createElement('strong'); title.textContent = Array.isArray(text) ? text[0] : (text || campaignCopy[name][0]);
-              const detail = document.createElement('span'); detail.textContent = desiredMode === "evening" ? "" : (volnaCampaign?.detail || campaignCopy[name][1]);
-              if (Array.isArray(text)) {
-                const credit = document.createElement('small'); credit.textContent = text[1]; title.append(credit);
-              }
-              copy.append(title);
-              if (desiredMode !== "evening") copy.append(detail);
-              slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
-              const copyRight = desiredMode !== 'soviet' && name !== 'banner-original-2' && name !== 'banner-clean-2' && !(desiredMode === 'evening' && name === 'banner-original-1');
-              slide.classList.toggle('fam-campaign-copy-right', copyRight);
-              slide.classList.toggle('fam-campaign-light-art', desiredMode === 'evening' && name !== 'banner-original-2');
-              slide.classList.add('has-fam-campaign');
-              campaignBase.dataset.famCampaignRendered = desiredMode;
-              campaignBase.dataset.famCampaignLoading = "";
-            };
-            preload.onerror = () => {
-              if (campaignBase.dataset.famCampaignLoading === desiredMode) campaignBase.dataset.famCampaignLoading = "";
-              if (slide.dataset.famCampaignRequested !== desiredMode) return;
-              clearCampaign();
-              if (campaignBase.getAttribute('src') !== original) campaignBase.setAttribute('src', original);
-            };
-            preload.src = src;
+            if (campaignBase.getAttribute('src') === src && campaignBase.dataset.famCampaignRendered === desiredMode) return;
+            // Native lazy loading defers bytes, never the choice of collection.
+            campaignBase.setAttribute('src', src);
+            let copy = slide.querySelector(':scope > .fam-campaign-copy');
+            if (!copy) { copy = document.createElement('div'); copy.className = 'fam-campaign-copy'; slide.append(copy); }
+            copy.removeAttribute('aria-hidden');
+            copy.replaceChildren();
+            const index = campaignOrder.indexOf(name);
+            const text = seasonalTitles[desiredMode]?.[index];
+            slide.dataset.campaignDesign = String(index % 4);
+            slide.dataset.campaignNumber = String(index);
+            const title = document.createElement('strong'); title.textContent = Array.isArray(text) ? text[0] : (text || campaignCopy[name][0]);
+            const detail = document.createElement('span'); detail.textContent = desiredMode === "evening" ? "" : (volnaCampaign?.detail || campaignCopy[name][1]);
+            if (Array.isArray(text)) {
+              const credit = document.createElement('small'); credit.textContent = text[1]; title.append(credit);
             }
+            copy.append(title);
+            if (desiredMode !== "evening") copy.append(detail);
+            slide.querySelector(':scope > .fam-campaign-media-copy')?.remove();
+            const copyRight = desiredMode !== 'soviet' && name !== 'banner-original-2' && name !== 'banner-clean-2' && !(desiredMode === 'evening' && name === 'banner-original-1');
+            slide.classList.toggle('fam-campaign-copy-right', copyRight);
+            slide.classList.toggle('fam-campaign-light-art', desiredMode === 'evening' && name !== 'banner-original-2');
+            slide.classList.add('has-fam-campaign');
+            campaignBase.dataset.famCampaignRendered = desiredMode;
           }
+          return;
         }
       }
       const pending = slide.querySelector(":scope > .fam-holiday-banner-art.is-entering");
@@ -1351,7 +1328,7 @@
     expiryId = window.setTimeout(scheduleExpiryCheck, Math.min(remaining, 2_147_000_000));
   }
 
-  window.FAMHoliday = Object.freeze({ setMode, disable: () => setMode("off"), getMode: () => mode, getTime: () => document.body.dataset.famHolidayTime || localDayPart(), setWorldEvent });
+  window.FAMHoliday = Object.freeze({ refreshBanners: () => updateBannerTheme(mode), setMode, disable: () => setMode("off"), getMode: () => mode, getTime: () => document.body.dataset.famHolidayTime || localDayPart(), setWorldEvent });
   if (demoMode) window.FAMHolidayDebug = Object.freeze({
     getSnowDiagnostics: () => ({ snowEnabled, flakes: flakes.length, particleLimit, weather: weatherState, density: snowDensity, targetDensity: targetSnowDensity, wind, targetWind, width, height, sample: flakes.slice(0, 5).map(({x,y,speed}) => ({x,y,speed})) }),
     trigger: (name) => setWorldEvent(name, 0),
@@ -1379,10 +1356,6 @@
   }
   const carousel = document.getElementById("bannerCarousel");
   if (carousel) {
-    carousel.addEventListener("scroll", () => {
-      if (mode === "off" || bannerThemeFrame) return;
-      bannerThemeFrame = requestAnimationFrame(() => { bannerThemeFrame = 0; updateBannerTheme(mode); });
-    }, { passive: true });
     carouselObserver = new MutationObserver((records) => {
       syncSeasonalDots();
       if (mode !== "off" && records.some(record => [...record.addedNodes].some(node => node.nodeType === 1 && node.matches('.hero-slide.hero-img')))) updateBannerTheme(mode);

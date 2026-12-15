@@ -615,7 +615,7 @@ body.fam-winter-active .header {
 }
 .winter-festoon {
   position:relative; flex:1; min-width:0; max-width:440px; margin:0 12px;
-  pointer-events:none; aspect-ratio:1536/300; max-height:0; --bulb:#ffdd94;
+  pointer-events:none; height:0; --bulb:#ffdd94;
 }
 .winter-festoon::before {
   content:""; position:absolute; width:100%; aspect-ratio:1536/300;
@@ -657,3 +657,49 @@ body.fam-winter-active[data-rim-only] :is(#tabbar,.fam-holiday-countdown,.search
  -webkit-backdrop-filter:none;backdrop-filter:none;
  background-color:rgb(var(--tint)/.87);
 }
+
+/* Coordinates follow the illustrated 16:9 canvas, including on wide stages. */
+body:is(.fam-holiday--soviet,.fam-holiday--fairytale) #bannerCarousel>.has-fam-campaign {
+  container-type:inline-size; --art:min(100cqw,533.33px);
+}
+@media(max-width:767px){
+  body:is(.fam-holiday--soviet,.fam-holiday--fairytale) #bannerCarousel>.has-fam-campaign {--art:100cqw}
+}
+body:is(.fam-holiday--soviet,.fam-holiday--fairytale) #bannerCarousel>.has-fam-campaign .fam-campaign-copy {
+  inset:var(--top,15%) auto auto calc(50% - var(--art)*.445);
+  width:calc(var(--art)*var(--col,.385)); gap:calc(var(--art)*.026);
+  justify-content:flex-start; text-wrap:balance;
+}
+body.fam-holiday--fairytale #bannerCarousel>.has-fam-campaign.fam-campaign-copy-right .fam-campaign-copy {
+  left:auto;right:calc(50% - var(--art)*.455);
+}
+body:is(.fam-holiday--soviet,.fam-holiday--fairytale) #bannerCarousel .has-fam-campaign .fam-campaign-copy strong {
+  font-size:calc(var(--art)*var(--size,.049))!important; line-height:1.04;
+}
+body:is(.fam-holiday--soviet,.fam-holiday--fairytale) #bannerCarousel .has-fam-campaign .fam-campaign-copy span {
+  font-size:max(10px,calc(var(--art)*.031))!important; line-height:1.23;
+  text-shadow:0 1px 2px #091427,0 0 5px #071329,0 0 10px #071329;
+}
+.fam-holiday--soviet [data-campaign-number="0"] {--top:12%;--size:.054}
+.fam-holiday--soviet [data-campaign-number="1"] {--top:20%;--col:.35;--size:.046}
+.fam-holiday--soviet [data-campaign-number="2"] {--top:23%;--size:.056}
+.fam-holiday--soviet [data-campaign-number="3"] {--top:13%;--size:.045}
+.fam-holiday--soviet [data-campaign-number="4"] {--top:10%;--size:.045}
+.fam-holiday--soviet [data-campaign-number="5"] {--top:8%;--size:.046;--col:.34}
+.fam-holiday--soviet [data-campaign-number="6"] {--top:21%;--col:.35}
+.fam-holiday--soviet [data-campaign-number="7"] {--top:11%;--size:.053;--col:.357}
+.fam-holiday--soviet [data-campaign-number="7"] strong {text-transform:none!important;font-family:Georgia,serif!important}
+.fam-holiday--soviet [data-campaign-number="9"] {--top:11%;--size:.045}
+.fam-holiday--soviet [data-campaign-number="10"] {--top:10%;--size:.043}
+.fam-holiday--soviet [data-campaign-number="11"] {--top:9%;--size:.039;--col:.305}
+.fam-holiday--fairytale [data-campaign-number="0"] {--top:12%;--col:.43}
+.fam-holiday--fairytale [data-campaign-number="1"] {--top:20%;--col:.37}
+.fam-holiday--fairytale [data-campaign-number="2"] {--top:11%;--col:.44}
+.fam-holiday--fairytale [data-campaign-number="3"] {--top:12%;--col:.41}
+.fam-holiday--fairytale [data-campaign-number="4"] {--top:18%;--col:.418}
+.fam-holiday--fairytale [data-campaign-number="5"] {--top:12%;--size:.045}
+.fam-holiday--fairytale [data-campaign-number="6"] {--top:9%;--col:.42}
+.fam-holiday--fairytale [data-campaign-number="7"] {--top:19%;--col:.44}
+.fam-holiday--fairytale [data-campaign-number="9"] {--top:13%;--size:.044}
+.fam-holiday--fairytale [data-campaign-number="10"] {--top:11%;--size:.046}
+.fam-holiday--fairytale [data-campaign-number="11"] {--top:20%;--col:.4}

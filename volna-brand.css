@@ -26,3 +26,17 @@ body.fam-winter-active .logo-mark {border:1px solid #ffffff55;box-shadow:inset 0
 @media (prefers-reduced-motion:reduce){#tabbar #tabIndicator.dragging{transition:none;scale:none}}
 /* Individual translate precedes scale in CSS transform order. */
 #tabbar #tabIndicator.dragging {transform:none!important;translate:var(--drag-x) var(--drag-y);transition:scale .12s ease}
+
+/* Keep the landscape continuous. Contrast belongs to each control. */
+body.fam-winter-active header.header {
+  background:transparent!important; border-color:transparent; box-shadow:none;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+body.fam-winter-active header .logo-text {display:none}
+body.fam-winter-active header .logo-mark {
+  flex:0 0 64px; width:64px; height:44px; background:none!important; border:0; border-radius:0;
+  box-shadow:none; filter:drop-shadow(0 1px 2px #071a37ce);
+}
+body.fam-winter-active header .logo-mark::before,
+body.fam-winter-active header .logo-mark::after {content:none}
+body.fam-winter-active header .volna-symbol {width:100%}
