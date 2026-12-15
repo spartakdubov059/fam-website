@@ -37,6 +37,17 @@ export function loadPilotManifest(path = MANIFEST_PATH) {
   return manifest;
 }
 
+export function assertExpectedPatchPaths(paths, expectedPath) {
+  if (!Array.isArray(paths) || typeof expectedPath !== "string") {
+    throw new Error("Pilot patch path check requires an expected path and a path list.");
+  }
+  const actual = [...new Set(paths.filter((path) => typeof path === "string" && path.length > 0))].sort();
+  if (actual.length !== 1 || actual[0] !== expectedPath) {
+    throw new Error("Qwen patch changed files outside its one-file synthetic scope.");
+  }
+  return actual;
+}
+
 export function summarizeComparison(rows) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error("At least one before/after pair is required.");
   const manifest = loadPilotManifest();

@@ -164,6 +164,9 @@ jobs:
           import { readFileSync, writeFileSync, openSync, closeSync } from 'node:fs';
           import { createHash } from 'node:crypto';
           import { execFileSync } from 'node:child_process';
+          import { resolve } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const { assertExpectedPatchPaths } = await import(pathToFileURL(resolve('scripts/fam-qwen-skill-pilot.mjs')));
           const [caseId, baselineDir, candidateDir] = process.argv.slice(2);
           const manifest = JSON.parse(readFileSync('docs/FAM_QWEN_SKILL_PILOT.json', 'utf8'));
           const item = manifest.cases.find((entry) => entry.id === caseId);
@@ -197,8 +200,17 @@ jobs:
               if (diffPaths.length !== 1 || diffPaths[0][0] !== item.target_path || diffPaths[0][1] !== item.target_path) throw new Error(`${variant}: patch escaped the expected one-file target`);
               execFileSync('git', ['-C', root, 'apply', '--check', patchPath], { stdio: 'inherit' });
               execFileSync('git', ['-C', root, 'apply', patchPath], { stdio: 'inherit' });
+              const modified = execFileSync('git', ['-C', root, 'diff', '--name-only'], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
+              const untracked = execFileSync('git', ['-C', root, 'ls-files', '--others', '--exclude-standard'], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
+              assertExpectedPatchPaths([...modified, ...untracked], item.target_path);
+              const qaRoot = `${process.env.RUNNER_TEMP}/pilot-results/${variant}-qa`;
+              const fixtureRoot = `${qaRoot}/tests/fixtures/qwen-skill-pilot`;
+              const testsRoot = `${qaRoot}/tests/agent-benchmark/qwen-skill-pilot`;
+              execFileSync('mkdir', ['-p', fixtureRoot, testsRoot]);
+              execFileSync('cp', ['-R', `${root}/tests/fixtures/qwen-skill-pilot/.`, fixtureRoot]);
+              execFileSync('cp', ['-R', `${root}/tests/agent-benchmark/qwen-skill-pilot/.`, testsRoot]);
               try {
-                execFileSync('node', ['--test', item.acceptance_test], { cwd: root, stdio: 'inherit', timeout: 60_000 });
+                execFileSync('docker', ['run', '--rm', '--network', 'none', '--read-only', '--user', '65532:65532', '--pids-limit', '64', '--memory', '512m', '--cpus', '1', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m', '--mount', `type=bind,source=${qaRoot},target=/workspace,readonly`, '--workdir', '/workspace', 'node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498', 'node', '--test', item.acceptance_test], { stdio: 'inherit', timeout: 60_000 });
                 qaPassed = true;
               } catch {}
             }

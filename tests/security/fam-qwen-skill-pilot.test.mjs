@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
+import { readFileSync } from "node:fs";
+import { assertExpectedPatchPaths, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
 
 test("pilot manifest covers six isolated engineering skills and valid artifacts", () => {
   const manifest = loadPilotManifest();
@@ -11,6 +12,21 @@ test("pilot manifest covers six isolated engineering skills and valid artifacts"
     assert.equal(item.expected_changed_paths.length, 1);
     assert.equal(item.expected_changed_paths[0], item.target_path);
   }
+});
+
+test("patch allowlist rejects extra, missing and duplicate changed paths", () => {
+  assert.deepEqual(assertExpectedPatchPaths(["tests/fixtures/example.mjs"], "tests/fixtures/example.mjs"), ["tests/fixtures/example.mjs"]);
+  assert.throws(() => assertExpectedPatchPaths([], "tests/fixtures/example.mjs"), /one-file synthetic scope/);
+  assert.throws(() => assertExpectedPatchPaths(["tests/fixtures/example.mjs", "index.html"], "tests/fixtures/example.mjs"), /one-file synthetic scope/);
+});
+
+test("generated tests run in a networkless, read-only container without repository secrets", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/qwen-skill-pilot.yml", import.meta.url), "utf8");
+  assert.match(workflow, /'--network', 'none'/);
+  assert.match(workflow, /'--read-only'/);
+  assert.match(workflow, /'--cap-drop', 'ALL'/);
+  assert.match(workflow, /node:22-alpine@sha256:[a-f0-9]{64}/);
+  assert.doesNotMatch(workflow, /secrets\./i);
 });
 
 test("comparison requires paired identical model and task measurements", () => {
