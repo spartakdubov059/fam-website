@@ -80,4 +80,8 @@ test("run-scoped Qwen leases can be recovered by a different workflow run", () =
   assert.match(replay, /claim_fam_agent_coder_tasks\('fam-agent-qwen-coder-v1-1001-1',1,7200\)/);
   assert.match(replay, /claim_fam_agent_coder_tasks\('fam-agent-qwen-coder-v1-1002-1',1,7200\)/);
   assert.match(replay, /claim_fam_agent_coder_tasks\('fam-agent-qwen-coder-v1-1003-1',1,7200\)/);
+  assert.match(replay, /prior_run_heartbeat_rejected/);
+  assert.match(replay, /prior_run_advance_rejected/);
+  assert.match(replay, /prior_run_finish_rejected/);
+  assert.match(replay, /recovered_task_still_owned_by_current_run/);
 });

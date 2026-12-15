@@ -430,6 +430,34 @@ select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-
   \echo 'Qwen could not resume its bounded owner-task retry'
   \quit 1
 \endif
+-- The prior run and its lease are fenced out after cross-run recovery.
+select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) is false as prior_run_heartbeat_rejected \gset
+select public.advance_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_generated',null) is false as prior_run_advance_rejected \gset
+select public.finish_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_no_patch') is false as prior_run_finish_rejected \gset
+\if :prior_run_heartbeat_rejected
+\else
+  \echo 'Previous Qwen run renewed a lease after recovery'
+  \quit 1
+\endif
+\if :prior_run_advance_rejected
+\else
+  \echo 'Previous Qwen run advanced a task after recovery'
+  \quit 1
+\endif
+\if :prior_run_finish_rejected
+\else
+  \echo 'Previous Qwen run finished a task after recovery'
+  \quit 1
+\endif
+select count(*)=1 as recovered_task_still_owned_by_current_run
+from private.fam_agent_tasks
+where id=:'retry_qwen_task_id'::uuid and status='in_progress' and attempt_count=2
+  and claimed_by='fam-agent-qwen-coder-v1-1002-1' \gset
+\if :recovered_task_still_owned_by_current_run
+\else
+  \echo 'A stale Qwen action modified the recovered task state'
+  \quit 1
+\endif
 select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1002-1',1800) as retry_qwen_heartbeat \gset
 \if :retry_qwen_heartbeat
 \else
