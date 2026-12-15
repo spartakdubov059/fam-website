@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { assertExpectedPatchPaths, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
 
 test("pilot manifest covers six isolated engineering skills and valid artifacts", () => {
@@ -58,4 +61,38 @@ test("comparison requires paired identical model and task measurements", () => {
   assert.equal(complete.complete, true);
   assert.equal(complete.remaining_cases, 0);
   assert.equal(complete.candidate_success_rate, 1);
+});
+
+test("CLI combines separate per-case artifacts and marks the full pilot complete", () => {
+  const manifest = loadPilotManifest();
+  const directory = mkdtempSync(resolve(tmpdir(), "fam-qwen-pilot-results-"));
+  try {
+    const files = manifest.cases.map((item, index) => {
+      const make = (variant, passed) => ({
+        variant,
+        case_id: item.id,
+        model: manifest.model,
+        revision: variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision,
+        task_sha256: `task-${item.id}`,
+        patch_available: passed,
+        qa_passed: passed,
+        elapsed_seconds: index + 10,
+        model_retry_attempts: 0,
+        codex_interventions: 0,
+      });
+      const path = resolve(directory, `${item.id}.json`);
+      writeFileSync(path, JSON.stringify([make("baseline", false), make("candidate", true)]));
+      return path;
+    });
+    const output = execFileSync(process.execPath, [
+      resolve("scripts/fam-qwen-skill-pilot.mjs"), "--score", ...files,
+    ], { encoding: "utf8" });
+    const summary = JSON.parse(output);
+    assert.equal(summary.complete, true);
+    assert.equal(summary.cases, 6);
+    assert.equal(summary.baseline_success_rate, 0);
+    assert.equal(summary.candidate_success_rate, 1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
