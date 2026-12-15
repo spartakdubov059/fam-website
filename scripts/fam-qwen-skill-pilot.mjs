@@ -92,6 +92,8 @@ export function summarizeComparison(rows) {
   const candidatePassed = comparisons.filter((item) => item.candidate.qa_passed).length;
   return {
     cases: total,
+    complete: total === manifest.cases.length,
+    remaining_cases: manifest.cases.length - total,
     baseline_success_rate: baselinePassed / total,
     candidate_success_rate: candidatePassed / total,
     baseline_errors: total - baselinePassed,
@@ -119,7 +121,11 @@ if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).
     if (!item) throw new Error("Unknown Qwen pilot case.");
     process.stdout.write(Buffer.from(item.task, "utf8").toString("base64") + "\n");
   } else if (args[0] === "--score" && args[1]) {
-    const rows = JSON.parse(readFileSync(args[1], "utf8"));
+    const rows = args.slice(1).flatMap((path) => {
+      const parsed = JSON.parse(readFileSync(path, "utf8"));
+      if (!Array.isArray(parsed)) throw new Error("Each pilot result file must contain an array of paired rows.");
+      return parsed;
+    });
     process.stdout.write(JSON.stringify(summarizeComparison(rows), null, 2) + "\n");
   } else if (args.length === 0) {
     loadPilotManifest();

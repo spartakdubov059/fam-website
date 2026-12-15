@@ -31,12 +31,12 @@ test("generated tests run in a networkless, read-only container without reposito
 
 test("comparison requires paired identical model and task measurements", () => {
   const manifest = loadPilotManifest();
-  const row = (variant, passed) => ({
+  const row = (variant, passed, caseId = "logic-normalization") => ({
     variant,
-    case_id: "logic-normalization",
+    case_id: caseId,
     model: manifest.model,
     revision: variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision,
-    task_sha256: "same-task-digest",
+    task_sha256: `task-${caseId}`,
     patch_available: passed,
     qa_passed: passed,
     elapsed_seconds: variant === "baseline" ? 20 : 10,
@@ -46,9 +46,16 @@ test("comparison requires paired identical model and task measurements", () => {
   const result = summarizeComparison([row("baseline", false), row("candidate", true)]);
   assert.equal(result.baseline_success_rate, 0);
   assert.equal(result.candidate_success_rate, 1);
+  assert.equal(result.complete, false);
+  assert.equal(result.remaining_cases, 5);
   assert.equal(result.candidate_errors, 0);
   assert.equal(result.comparisons[0].time_delta_seconds, -10);
   assert.throws(() => summarizeComparison([row("baseline", false)]), /before\/after pair/);
   assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: "different" }]), /same model and exact task/);
   assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), revision: "unexpected" }]), /invalid or missing measured fields/);
+  const allRows = manifest.cases.flatMap((item) => [row("baseline", false, item.id), row("candidate", true, item.id)]);
+  const complete = summarizeComparison(allRows);
+  assert.equal(complete.complete, true);
+  assert.equal(complete.remaining_cases, 0);
+  assert.equal(complete.candidate_success_rate, 1);
 });
