@@ -10,6 +10,8 @@ test("retries rate limits and server errors only", () => {
   assert.equal(isRetryableStatus(400), false);
   assert.equal(isRetryableStatus(401), false);
   assert.equal(isRetryableStatus(404), false);
+  assert.equal(isRetryableStatus(600), false);
+  assert.equal(isRetryableStatus(700), false);
 });
 
 test("rejects malformed status values", () => {

@@ -54,7 +54,7 @@
       "source_path": "tests/fixtures/qwen-skill-pilot/retry-policy.mjs",
       "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/server-retry.test.mjs",
       "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/retry-policy.mjs"],
-      "task": "Разбери дефект и исправь только tests/fixtures/qwen-skill-pilot/retry-policy.mjs. Повторять нужно только HTTP 429 и 5xx; 4xx, успешные ответы и некорректные типы статуса повторять нельзя. Не меняй тесты или другие файлы. Объясни, как нынешнее правило превращает постоянные клиентские ошибки в ненужные повторы."
+      "task": "Разбери дефект и исправь только tests/fixtures/qwen-skill-pilot/retry-policy.mjs. Повторять нужно только HTTP 429 и коды 500–599 включительно; 4xx, 600+, успешные ответы и некорректные типы статуса повторять нельзя. Не меняй тесты или другие файлы. Объясни, как нынешнее правило превращает постоянные клиентские ошибки в ненужные повторы."
     },
     {
       "id": "security-path",
