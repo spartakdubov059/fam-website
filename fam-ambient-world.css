@@ -52,7 +52,7 @@
 .fam-holiday-day-art { position:absolute; z-index:0; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; opacity:0; pointer-events:none; transition:opacity 2.6s ease; }
 .fam-holiday-atmosphere:is([data-time="morning"],[data-time="day"]) .fam-holiday-day-art.is-ready { opacity:1; }
 .fam-holiday-time-layers { z-index:1; }
-.fam-ambient-clouds { position:absolute; z-index:0; inset:12% -15% auto; height:23%; opacity:.22; pointer-events:none; background:radial-gradient(ellipse at 18% 70%,rgba(228,237,247,.28),transparent 38%),radial-gradient(ellipse at 53% 42%,rgba(214,228,240,.2),transparent 38%),radial-gradient(ellipse at 84% 65%,rgba(237,242,248,.26),transparent 35%); filter:blur(18px); transform:translate3d(-2%,0,0); animation:famCloudDrift 48s ease-in-out infinite alternate; }
+.fam-ambient-clouds { position:absolute; z-index:0; inset:12% -15% auto; height:23%; opacity:.22; pointer-events:none; background:radial-gradient(ellipse at 18% 70%,rgba(228,237,247,.28),transparent 38%),radial-gradient(ellipse at 53% 42%,rgba(214,228,240,.2),transparent 38%),radial-gradient(ellipse at 84% 65%,rgba(237,242,248,.26),transparent 35%); transform:translate3d(-2%,0,0); animation:famCloudDrift 48s ease-in-out infinite alternate; }
 @keyframes famCloudDrift { from { transform:translate3d(-2%,0,0) scale(1); } to { transform:translate3d(3%,2%,0) scale(1.06); } }
 .fam-ambient-smoke,.fam-ambient-world--fairytale .fam-ambient-smoke,.fam-ambient-world--soviet .fam-ambient-smoke,.fam-ambient-world--evening .fam-ambient-smoke { left:var(--chimney-x); top:var(--chimney-y); width:4%; height:18%; opacity:.8; transform:translate(-50%,-100%); }
 .fam-ambient-world--fairytale { --chimney-x:10%; --chimney-y:24%; --w1x:8%; --w1y:52%; --w2x:20%; --w2y:36%; --w3x:47%; --w3y:50%; --smoke-drift:10px; }
@@ -141,3 +141,41 @@
  .fam-ambient-world--soviet {--w1x:10%;--w1y:41%;--w2x:80%;--w2y:32%;--w3x:93%;--w3y:28%}
  .fam-ambient-artwork .fam-ambient-house-light {--pane:7%}
 }
+/* Foreground has its own viewport anchor, independent of wallpaper cropping. */
+.fam-ambient-world .fam-ambient-branch {
+ left:-2px;right:auto;top:clamp(64px,12vh,132px);width:clamp(175px,25vw,460px);
+ opacity:.98;transform-origin:0 24%;filter:none;animation-duration:12s;
+}
+.fam-ambient-world--soviet .fam-ambient-branch{top:clamp(82px,18vh,218px)}
+.fam-ambient-world--evening .fam-ambient-branch{width:clamp(180px,30vw,520px)}
+.fam-ambient-world .fam-ambient-smoke{opacity:.94}
+.fam-ambient-smoke i:nth-child(even){animation-duration:13.6s}
+.fam-ambient-world--fairytale .fam-ambient-aurora{
+ background:repeating-linear-gradient(104deg,#b8ffed40 1px,transparent 4px 11px),
+ linear-gradient(170deg,transparent 13%,#75f9e48c 41%,#8291ff78 56%,transparent 80%);
+ mask-image:radial-gradient(ellipse at 50% 45%,black 4%,transparent 69%);
+ filter:blur(3px); transform-origin:30% 40%;animation-name:volnaRibbon
+}
+@keyframes volnaRibbon{
+ 0%,100%{opacity:0;transform:translateX(-4%) skewY(-6deg)}
+ 38%{opacity:.83;transform:translateX(1%) skewY(4deg)}
+ 70%{opacity:.64;transform:translateX(6%) skewY(-3deg)}
+}
+.fam-ambient-moon-cloud{filter:none;background:linear-gradient(112deg,transparent 13%,#b0c1dc38 42%,#c9daf126 58%,transparent 80%)}
+
+/* Coordinates follow the headlamp painted on each of the three tram views. */
+.fam-ambient-world--soviet .fam-ambient-artwork{--tram-x:58.6%;--tram-y:65.3%}
+@media(max-aspect-ratio:4/3){
+ .fam-ambient-world--soviet .fam-ambient-artwork{--tram-x:29.2%;--tram-y:58.6%}
+}
+@media(max-aspect-ratio:2/3){
+ .fam-ambient-world--soviet .fam-ambient-artwork{--tram-x:51.6%;--tram-y:49.2%}
+}
+.fam-ambient-world--soviet .fam-ambient-artwork::after{
+ content:"";position:absolute;left:var(--tram-x);top:var(--tram-y);width:5%;height:13%;
+ transform:translate(-50%,-6%);pointer-events:none;
+ background:radial-gradient(ellipse 32% 9% at 50% 6%,#fff9c9b0,transparent),
+ radial-gradient(ellipse 36% 40% at 47% 65%,#ffdd9c57,transparent);
+ animation:tramLamp 11s ease-in-out infinite alternate;
+}
+@keyframes tramLamp{0%,16%{opacity:.13}52%{opacity:.98}75%{opacity:.76}100%{opacity:.94}}

@@ -13,7 +13,7 @@
 .logo-title {letter-spacing:-.035em;font-weight:900}
 .logo-slogan {white-space:nowrap}
 .fam-holiday--fairytale .logo-mark {background:linear-gradient(145deg,#5689a8,#253967 60%,#534683);--spark:#c4faff}
-.fam-holiday--soviet .logo-mark {background:linear-gradient(145deg,#275b51,#164338 57%,#852e38);--spark:#ffda8b}
+.fam-holiday--soviet .logo-mark {background:linear-gradient(145deg,#bd2333,#760f28 57%,#480818);--spark:#ffda8b}
 .fam-holiday--evening .logo-mark {background:linear-gradient(145deg,#687e9b,#233852 55%,#111f35);--spark:#d5e0f5}
 body.fam-winter-active .logo-mark {border:1px solid #ffffff55;box-shadow:inset 0 1px 3px #ffffff42,0 2px 6px #0003}
 #tabbar .tab-btn {-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}

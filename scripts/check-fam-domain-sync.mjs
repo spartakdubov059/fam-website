@@ -48,7 +48,7 @@ export function selectPublicPaths(changedPaths, root = process.cwd()) {
   // Verify the live application shell and winter assets independently of the
   // optional legacy host. The Netlify health marker is host-specific.
   for (const core of [
-    "index.html", "school-pulse.js", "school-pulse.css", "fam-holiday.js", "fam-holiday.css"
+    "index.html", "school-pulse.js", "school-pulse.css", "fam-holiday.js", "fam-holiday.css", "fam-holiday-config.js", "volna-mark.svg"
   ]) {
     if (existsSync(resolve(root, core))) candidates.add(core);
   }
@@ -184,9 +184,12 @@ export async function verifyProductionDomains({
 
 async function main() {
   const paths = changedPaths();
+  // Compare the published bytes after the Pages-only fixture removal.
+  const root = process.env.FAM_VERIFY_PAGES_DIST === "true" ? resolve("dist") : process.cwd();
+  if (!existsSync(resolve(root,"index.html"))) throw new Error("Missing Pages verification root");
   console.log(`Checking ${paths.length} changed paths and core FAM assets on GitHub Pages; Netlify is diagnostic only.`);
   const result = await verifyProductionDomains({
-    paths,
+    paths, root,
     onAttempt: ({ phase, attempt, results }) => {
       const waiting = results.filter(item => !item.matches);
       if (waiting.length) {

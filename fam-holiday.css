@@ -1,7 +1,7 @@
 /* Seasonal visual layer for the existing FAM single-page application. */
 body.fam-holiday--fairytale {
-  --accent:#f0d39a; --accent-hover:#ffe9b8; --violet:#9d7152; --violet2:#e1b979;
-  --lime:#f1d798; --pink:#eaa37d; --gradient-violet:linear-gradient(135deg,#9d7152 0%,#d1a96b 100%);
+  --accent:#bef3ff; --accent-hover:#ebfcff; --violet:#4883b5; --violet2:#bfefff;
+  --lime:#caf4ff; --pink:#d5c6ff; --gradient-violet:linear-gradient(135deg,#385687,#9ed9ef);
   --season-glow:rgba(255,199,112,.16); --season-border:rgba(255,221,163,.38);
 }
 body.fam-holiday--soviet {
@@ -43,7 +43,6 @@ body.fam-holiday-enabled[data-fam-holiday-mode="fairytale"] #bannerCarousel .fam
 body.fam-holiday-enabled[data-fam-holiday-mode="evening"] #bannerCarousel .fam-holiday-banner-art img:first-child { top:0; right:0; }
 body.fam-holiday-enabled[data-fam-holiday-mode="fairytale"] #bannerCarousel .fam-holiday-banner-art img:last-child,
 body.fam-holiday-enabled[data-fam-holiday-mode="evening"] #bannerCarousel .fam-holiday-banner-art img:last-child { bottom:0; left:0; }
-body.fam-holiday-enabled .header::after { position:absolute; z-index:1; right:24%; bottom:-15px; left:24%; height:40px; content:""; background:url("./holiday-preview/assets/garland.svg") center top / 100% 100% no-repeat; filter:saturate(1.35) drop-shadow(0 1px 5px rgba(255,214,129,.38)); pointer-events:none; opacity:1; animation:famHolidayGarlandBreath 5.2s ease-in-out infinite alternate; }
 body.fam-holiday-enabled .header-inner { position:relative; z-index:2; }
 body.fam-holiday-enabled .hero-dots .hero-dot.active { background:var(--accent); }
 body.fam-holiday-enabled .cat-tile { border-color:var(--season-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 8px 22px var(--season-glow); }
@@ -125,9 +124,6 @@ body.fam-holiday--evening { --holiday-wallpaper: url("./holiday-preview/assets/e
 body.fam-holiday--fairytale { --holiday-mobile-wallpaper:url("./holiday-preview/assets/fairytale-mobile.webp"); --holiday-tablet-wallpaper:url("./holiday-preview/assets/fairytale-tablet.webp"); --holiday-banner-art:url("./holiday-preview/assets/overlays/fairytale-corners.webp"); }
 body.fam-holiday--soviet { --holiday-mobile-wallpaper:url("./holiday-preview/assets/soviet-mobile.webp"); --holiday-tablet-wallpaper:url("./holiday-preview/assets/soviet-tablet.webp"); --holiday-banner-art:url("./holiday-preview/assets/overlays/soviet-corners.webp"); }
 body.fam-holiday--evening { --holiday-mobile-wallpaper:url("./holiday-preview/assets/evening-mobile.webp"); --holiday-tablet-wallpaper:url("./holiday-preview/assets/evening-tablet.webp"); --holiday-banner-art:url("./holiday-preview/assets/overlays/evening-corners.webp"); }
-body.fam-holiday--soviet .header::after { background-image:url("./holiday-preview/assets/garland-soviet.svg"); filter:saturate(1.45) drop-shadow(0 1px 5px rgba(255,130,89,.38)); animation-duration:4.8s; }
-body.fam-holiday--evening .header::after { background-image:url("./holiday-preview/assets/garland-winter.svg"); filter:saturate(1.3) drop-shadow(0 1px 5px rgba(255,205,127,.38)); animation-duration:5.8s; }
-body.fam-holiday--fairytale .header::after { background-image:url("./holiday-preview/assets/garland.svg"); filter:saturate(1.35) drop-shadow(0 1px 5px rgba(255,214,129,.38)); animation-duration:4.6s; }
 /* A single transient event layer keeps the interface clickable and the scene calm. */
 .fam-holiday-atmosphere::after { content:""; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity 2.5s ease; }
 .fam-holiday-atmosphere::before { position:absolute; z-index:0; inset:0; content:""; pointer-events:none; opacity:0; transition:opacity 3s ease; }
@@ -152,7 +148,6 @@ body.fam-holiday--fairytale .header::after { background-image:url("./holiday-pre
 body.fam-holiday-season-off { background-image:none!important; background-color:initial!important; }
 
 @media (max-aspect-ratio: 4 / 3) {
-  body.fam-holiday-enabled .header::after { right:33%; left:33%; bottom:-14px; height:38px; }
   .fam-holiday-atmosphere { background-position:var(--holiday-mobile-position,center center); }
   .fam-holiday-scene { grid-template-columns:minmax(0,1fr); min-height:clamp(310px,100vw,390px); margin-top:3px; border-radius:17px; }
   .fam-holiday-scene-copy { align-self:end; padding:24px 17px 76px; }
@@ -448,7 +443,7 @@ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy
 
 /* Frosted dock. Keep the indicator dimensions constant during spring motion. */
 .fam-holiday--fairytale { --ice:#aff6ff; --lake:#142954bd; --rim:#c6a9ff; --curve:38px }
-.fam-holiday--soviet { --ice:#ffe5c0; --lake:#143c38db; --rim:#ff9890; --curve:24px }
+.fam-holiday--soviet { --ice:#ffe5c0; --lake:#730f26db; --rim:#ff9890; --curve:24px }
 .fam-holiday--evening { --ice:#e1eaff; --lake:#192a43cc; --rim:#95b9de; --curve:30px }
 .fam-winter-active #tabbar,.fam-winter-active :is(#searchInput,.notif-panel,.fam-holiday-mode-toggle,.fam-holiday-tools,.modal.open .modal-content) {
  background:radial-gradient(ellipse at var(--shine,18%) 0%,#ffffff26,transparent 46%),linear-gradient(122deg,#ffffff12,transparent 54%,#fff1),var(--lake);
@@ -504,7 +499,7 @@ body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign[data-campa
 
 /* Shared refractive surfaces. Ink and controls sit above the sampled rim. */
 .fam-holiday--fairytale {--tint:21 49 90;--glint:178 237 255;--winter-radius:24px;--lake:#1429549e}
-.fam-holiday--soviet {--tint:21 58 51;--glint:255 222 159;--winter-radius:15px;--lake:#103631b8}
+.fam-holiday--soviet {--tint:111 12 35;--glint:255 222 155;--winter-radius:18px;--lake:#700d23cb}
 .fam-holiday--evening {--tint:32 44 66;--glint:213 226 251;--winter-radius:21px;--lake:#192a43ac}
 body.fam-winter-active :is(.search-pill,.cat-tile,.fam-holiday-countdown,.fam-holiday-mode-toggle,.icon-round,.fam-wish-card) {
  position:relative;isolation:isolate;border-radius:var(--winter-radius);border:1px solid #fff4;
@@ -566,7 +561,7 @@ body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign[data-campa
 body.fam-winter-literary #bannerCarousel [data-campaign-number="1"] .fam-campaign-copy strong::before{display:none}
 .fam-winter-literary [data-campaign-number="0"]{--line-x:4%;--line-y:20%;--verse:2.95cqw}
 @media(max-width:600px){.fam-winter-literary [data-campaign-number="0"]{--line-x:3%;--line-y:23%;--verse:3.05cqw}}
-.fam-winter-literary [data-campaign-number="1"]{--line-x:4%;--line-y:21%;--verse:3.18cqw}
+.fam-winter-literary [data-campaign-number="1"]{--line-x:4%;--line-y:23%;--verse:3.18cqw}
 @media(max-width:600px){.fam-winter-literary [data-campaign-number="1"]{--line-x:4%;--line-y:19%;--verse:3.2cqw}}
 .fam-winter-literary [data-campaign-number="2"]{--line-x:43%;--line-y:27%;--verse:3.65cqw}
 @media(max-width:600px){.fam-winter-literary [data-campaign-number="2"]{--line-x:42%;--line-y:30%;--verse:3.75cqw}}
@@ -611,4 +606,54 @@ body.fam-winter-active :is(.search-pill,.fam-holiday-countdown,#tabbar) {
 }
 body.fam-winter-active :is(.fam-wish-card,.cat-tile,.icon-round) {
  -webkit-backdrop-filter:none;backdrop-filter:none
+}
+
+/* A single isolated, non-interactive light strip fits the header's free space. */
+body.fam-winter-active .header {
+  background:linear-gradient(110deg,rgb(var(--tint)/.95),#101828ef 75%);
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+.winter-festoon {
+  position:relative; flex:1; min-width:0; max-width:440px; margin:0 12px;
+  pointer-events:none; aspect-ratio:1536/300; max-height:0; --bulb:#ffdd94;
+}
+.winter-festoon::before {
+  content:""; position:absolute; width:100%; aspect-ratio:1536/300;
+  left:0; top:50%; transform:translateY(-46%); background:var(--trim) center/contain no-repeat;
+}
+.fam-holiday--fairytale .winter-festoon {--trim:url("./holiday-preview/assets/trim/fairytale.webp");--bulb:#9cefff}
+.fam-holiday--evening .winter-festoon {--trim:url("./holiday-preview/assets/trim/evening.webp")}
+.fam-holiday--soviet .winter-festoon {--trim:url("./holiday-preview/assets/trim/soviet.webp")}
+.winter-festoon i {
+  display:none; position:absolute; width:10%; aspect-ratio:1; transform:translate(-50%,-50%);
+  background:radial-gradient(circle,#fff 0 5%,var(--bulb) 9%,transparent 66%);opacity:.56;
+}
+.fam-holiday--fairytale .bulb-fairytale,.fam-holiday--soviet .bulb-soviet,.fam-holiday--evening .bulb-evening {display:block}
+.bulb-soviet:nth-child(3n){--bulb:#ff6043}
+.bulb-soviet:nth-child(4n){--bulb:#82ecff}
+@media(prefers-reduced-motion:no-preference){
+ .winter-festoon i {animation:winterIncandescent ease-in-out infinite}
+ .winter-festoon.sleep i {animation-play-state:paused}
+}
+@keyframes winterIncandescent {0%,100%{opacity:.17}38%{opacity:.85}58%{opacity:.56}70%{opacity:.73}}
+@media(max-width:640px) {
+ .winter-festoon {position:absolute;width:min(67vw,252px);margin:0;left:50%;bottom:-10px;transform:translateX(-50%)}
+ body.fam-winter-active .header {margin-bottom:26px}
+}
+body.fam-holiday--soviet #tabIndicator {
+ background:linear-gradient(152deg,#fff1ce,#ffd994 28%,#f7b264 80%,#fff5cd);
+ box-shadow:inset 0 1px 2px #fff,0 3px 9px #49011680;
+}
+body.fam-holiday--soviet #fabBtn{background:linear-gradient(155deg,#ff5141,#b80f28 63%,#790d20);color:#fff3cb}
+body.fam-holiday--soviet .fam-holiday-countdown[data-mode] .fam-wish-card{background:linear-gradient(110deg,#c11c31da,#850e29b8)}
+body.fam-holiday--soviet .search-pill:focus-within{box-shadow:0 0 0 2px #ffd483,inset 0 1px 4px #fff3}
+body.fam-holiday--fairytale .fam-holiday-countdown[data-mode] .fam-wish-card{background:linear-gradient(126deg,#4063999e,#35699280,#7775bf8f)}
+body.fam-holiday--evening .fam-countdown-lead{font-family:FAM-Literata,Georgia,serif}
+@media(prefers-reduced-transparency:reduce){body.fam-winter-active .header{background:rgb(var(--tint))}}
+.winter-festoon>span{position:absolute;width:100%;left:0;aspect-ratio:1536/300;top:50%;transform:translateY(-46%)}
+/* Avoid repeated backdrop captures on slow compositors. Refraction and
+   the foreground particle pass use the same maps at either load level. */
+body.fam-winter-active[data-rim-only] :is(#tabbar,.fam-holiday-countdown,.search-pill,.fam-holiday-mode-toggle){
+ -webkit-backdrop-filter:none;backdrop-filter:none;
+ background-color:rgb(var(--tint)/.87);
 }

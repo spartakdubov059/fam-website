@@ -42,6 +42,8 @@ test("GitHub Pages artifact is allowlisted and excludes preview data and reposit
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), "FAM public test file");
     }
+    writeFileSync(join(root, "fam-holiday-config.js"),
+      "/* preview-fixtures:start */viewer@example.test/* preview-fixtures:end */keepNetworkGuard()");
     writeFileSync(join(root, "banner-1.webp"), "campaign art");
     writeFileSync(join(root, "assets", "fam-art.svg"), "<svg/>");
     writeFileSync(join(root, "assets", "fam-preview-items", "synthetic.webp"), "preview only");
@@ -58,6 +60,7 @@ test("GitHub Pages artifact is allowlisted and excludes preview data and reposit
       assert.ok(files.includes(expected), `missing public file ${expected}`);
       assert.ok(existsSync(join(root, "dist", expected)));
     }
+    assert.equal(readFileSync(join(root,"dist","fam-holiday-config.js"),"utf8"), "keepNetworkGuard()");
     for (const forbidden of [".github", ".git", "supabase", "tests", "scripts"]) {
       assert.equal(existsSync(join(root, "dist", forbidden)), false, `${forbidden} must not ship`);
     }

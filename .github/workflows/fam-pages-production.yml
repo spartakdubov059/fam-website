@@ -57,5 +57,6 @@ jobs:
           artifact_name: fam-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Confirm deployed main revision on GitHub Pages
         env:
+          FAM_VERIFY_PAGES_DIST: "true"
           GITHUB_SHA: ${{ github.sha }}
         run: node scripts/check-fam-domain-sync.mjs

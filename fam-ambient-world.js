@@ -110,8 +110,8 @@
     const artwork = document.createElement('div'); artwork.className = 'fam-ambient-artwork';
     const branch = document.createElement('img');
     branch.className = 'fam-ambient-branch'; branch.alt = ''; branch.decoding = 'async';
-    branch.src = assets + 'branch.webp'; branch.setAttribute('aria-hidden', 'true');
-    artwork.append(branch);
+    branch.src = './holiday-preview/assets/trim/branch-' + mode + '.webp'; branch.setAttribute('aria-hidden', 'true');
+    world.append(branch);
     const cloud = document.createElement('span'); cloud.className = 'fam-ambient-clouds'; cloud.setAttribute('aria-hidden', 'true');
     artwork.append(cloud);
     for (let i=0; i<3; i++) { const light=document.createElement('span'); light.className=`fam-ambient-house-light fam-ambient-house-light--${i+1}`; artwork.append(light); }

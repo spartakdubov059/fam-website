@@ -13,6 +13,7 @@
   var demoMode = sandbox && (explicitDemo === "1" || (explicitDemo !== "0" && !isLocalSandbox));
 
   window.FAMPreviewSandbox = sandbox;
+  /* preview-fixtures:start */
   if (demoMode) {
     var demoUserId = "10000000-0000-4000-8000-000000000001";
     var demoOtherId = "10000000-0000-4000-8000-000000000002";
@@ -36,6 +37,7 @@
       notifications: Object.freeze([{ id:"40000000-0000-4000-8000-000000000001", kind:"listing", title:"На доске появилось новое объявление", body:"Посмотри зимние вещи и школьные находки.", created_at:minutesAgo(8), is_read:false }])
     });
   }
+  /* preview-fixtures:end */
   window.FAMHolidayConfig = window.FAMHolidayConfig || Object.freeze({
     enabled: true,
     defaultConcept: "fairytale",

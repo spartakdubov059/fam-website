@@ -29,7 +29,7 @@ u=x+nx*k*(height+27);v=y+ny*k*(height+27)
 rx=2*nx*nz;ry=2*ny*nz
 def band(a,width):return np.exp(-.5*(a/width)**2)
 def rgb(hex):return np.array(ImageColor.getrgb('#'+hex))/255.
-for name,base,light,accent in [('permanent','295ac5','cbd5ff','efffff'),('fairytale','5276d9','94f5ff','ead6ff'),('evening','394e76','b6d6f1','ffe2b1'),('soviet','116466','8ae3cd','ffbc69')]:
+for name,base,light,accent in [('permanent','295ac5','cbd5ff','efffff'),('fairytale','5276d9','94f5ff','ead6ff'),('evening','394e76','b6d6f1','ffe2b1'),('soviet','900c2b','ff5443','ffda8b')]:
  q=.36+.16*np.sin(v*.066+u*.012)+.09*ry+.21*(y/142)
  col=rgb(base)+(rgb(light)-rgb(base))*np.clip(q,0,1)[...,None]
  glint=band(ry+.49+.16*rx,.22)*.22+band(ry-.74,.30)*.22+band(rx+.68,.16)*.14
@@ -38,7 +38,7 @@ for name,base,light,accent in [('permanent','295ac5','cbd5ff','efffff'),('fairyt
  col+=band(v-u*.28-18,7.8)[...,None]*rgb(accent)*.17
  if name=='soviet':
   for cx,cy,c in [(46,64,'ffd287'),(84,74,'ff6146'),(136,82,'ffb554'),(174,24,'ff6352'),(205,74,'ff955f')]:
-   col+=band(u-cx,10)[...,None]*band(v-cy,17)[...,None]*rgb(c)*1.24
+   col+=band(u-cx,10)[...,None]*band(v-cy,17)[...,None]*rgb(c)*0.62
  if name=='fairytale':
   for cx,cy in [(65,44),(148,110),(191,14),(232,62)]:
    col+=(band(x-cx,1)*band(y-cy,8)+band(x-cx,7)*band(y-cy,1))[...,None]

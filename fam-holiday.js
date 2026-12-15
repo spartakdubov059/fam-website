@@ -36,7 +36,7 @@
   const previewSession = window.FAMPreviewSandbox === true;
   const queryPreview = previewSession && (Object.hasOwn(concepts, queryMode) || queryMode === "off");
   const designPreview = previewSession;
-  const demoMode = previewSession && new URLSearchParams(window.location.search).get("fam-demo") === "1";
+  const demoMode = previewSession && Boolean(window.FAMPreviewDemoData) && new URLSearchParams(window.location.search).get("fam-demo") === "1";
   const initialMode = config.emergencyOff ? "off" : (
     queryPreview ? queryMode : (previewSession ? (Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "fairytale") : (config.enabled && Object.hasOwn(concepts, config.defaultConcept) ? config.defaultConcept : "off"))
   );
@@ -58,7 +58,7 @@
   let pixelRatio = 1;
   let wind = 0;
   let targetWind = 0;
-  let previousFrame = 0;
+  let previousFrame = 0, filterDebt = 0, recoveredAt = 0;
   let resizeFrame = 0;
   let snowCanvas = null;
   let snowContext = null;
@@ -403,7 +403,7 @@
       soviet: ['В Новый год — с друзьями!', 'Кадр за кадром — к новым историям!', 'В добрый путь, к зимним открытиям!', 'Новый год — новые знания!', 'Мастерская праздничных идей', 'На огонёк! Встречаем праздник вместе', 'Пусть друзей становится больше!', 'Новогодняя школьная афиша', 'Полезные вещи — в добрые руки', 'Учиться, мечтать, открывать!', 'Творческим идеям — зелёный свет!', 'Добрые дела — общая забота'],
       evening: [
         ['Здравствуй, гостья-зима!\nПросим милости к нам', 'И. С. Никитин'],
-        ['Мама! глянь-ка из окошка —', 'А. А. Фет'],
+        ['Мама! глянь-ка из окошка —\nЗнать, вчера недаром кошка', 'А. А. Фет'],
         ['Под голубыми небесами\nВеликолепными коврами,', 'А. С. Пушкин'],
         ['Чудная картина,\nКак ты мне родна:', 'А. А. Фет'],
         ['Буря мглою небо кроет,\nВихри снежные крутя;', 'А. С. Пушкин'],
@@ -829,10 +829,11 @@
     feedbackObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
   }
 
+  const snowRims=[];
+  const lowDevice = Number(navigator.hardwareConcurrency || 8) <= 4 || Number(navigator.deviceMemory || 8) <= 2;
   function drawFrame(timestamp) {
     rafId = 0;
     if (mode === "off" || document.hidden) return;
-    const lowDevice = Number(navigator.hardwareConcurrency || 8) <= 4 || Number(navigator.deviceMemory || 8) <= 2;
     const frameInterval = lowDevice ? 1000 / 20 : window.innerWidth <= 767 ? 1000 / 24 : 1000 / 30;
     const frameGap = previousFrame ? timestamp - previousFrame : frameInterval;
     if (previousFrame && frameGap < frameInterval - 1) {
@@ -841,6 +842,17 @@
     }
     const delta = Math.min(.085, Math.max(.001, frameGap / 1000));
     previousFrame = timestamp;
+    // Keep optical displacement live even when the compositor can't afford blur.
+    filterDebt = Math.min(8,Math.max(0,filterDebt + (frameGap > 82 ? 2 : -1)));
+    if (filterDebt >= 6 && !document.body.hasAttribute("data-rim-only")) {
+      document.body.setAttribute("data-rim-only","");
+    }
+    if (frameGap > 62) recoveredAt=0;
+    else if (!recoveredAt) recoveredAt=timestamp;
+    else if (timestamp-recoveredAt>16000 && document.body.hasAttribute("data-rim-only")) {
+      document.body.removeAttribute("data-rim-only");
+      recoveredAt=0;
+    }
     if (frameGap > frameInterval * 2.8) {
       slowFrameStreak++;
       stableSince = 0;
@@ -889,7 +901,27 @@
         }
         const visibility = Math.max(0, Math.min(1, (snowDensity - flake.activation) * 9 + .12));
         if (!visibility) continue;
-        snowContext.globalAlpha = flake.alpha * visibility;
+        // Refract the far snow plane without sampling the page or changing
+        // particle trajectories. Near crystals remain in front of the glass.
+        let sx=flake.x, sy=flake.y, transmission=1;
+        if(flake.depth<.72) {
+          for(const rim of snowRims) {
+            const u=sx-rim.cx, v=sy-rim.cy;
+            if(Math.abs(u)>rim.hw || Math.abs(v)>rim.hh) continue;
+            const a=Math.abs(u)-rim.hw+rim.radius, b=Math.abs(v)-rim.hh+rim.radius;
+            const len=a>0 && b>0 ? Math.sqrt(a*a+b*b) : 0;
+            const depth=rim.radius-(len||Math.max(a,b));
+            if(depth<0) continue;
+            transmission=.22+.78*Math.max(0,1-depth/4);
+            if(depth<rim.bevel) {
+              const bend=rim.bend[Math.round(depth/rim.bevel*64)];
+              sx-=Math.sign(u)*bend*(len?a/len:Number(a>b));
+              sy-=Math.sign(v)*bend*(len?b/len:Number(b>=a));
+            }
+            break;
+          }
+        }
+        snowContext.globalAlpha = flake.alpha * visibility * transmission;
         if (flake.shape === "crystal") {
           snowContext.strokeStyle = "#f5fbff";
           snowContext.lineWidth = .65;
@@ -897,8 +929,8 @@
           snowContext.beginPath();
           let dx=Math.cos(flake.rotation)*flake.radius,dy=Math.sin(flake.rotation)*flake.radius;
           for (let arm = 0; arm < 3; arm++) {
-            snowContext.moveTo(flake.x - dx, flake.y - dy);
-            snowContext.lineTo(flake.x + dx, flake.y + dy);
+            snowContext.moveTo(sx - dx, sy - dy);
+            snowContext.lineTo(sx + dx, sy + dy);
             const next=dx*.5-dy*.8660254;
             dy=dy*.5+dx*.8660254;
             dx=next;
@@ -907,7 +939,7 @@
         } else {
           snowContext.fillStyle = flake.depth > .7 ? "#f4faff" : "#ffffff";
           snowContext.beginPath();
-          snowContext.ellipse(flake.x, flake.y, flake.radius, flake.radius * (.72 + flake.depth * .28), flake.rotation, 0, Math.PI * 2);
+          snowContext.ellipse(sx, sy, flake.radius, flake.radius * (.72 + flake.depth * .28), flake.rotation, 0, Math.PI * 2);
           snowContext.fill();
         }
       }
@@ -999,6 +1031,10 @@
       signal.addEventListener("abort",()=>{clear.remove();input.placeholder=oldHint;},{once:true});
     }
     const maps=new Map(), lenses=[];
+    const bend=Float32Array.from({length:65},(_,i)=>{
+      const sin=.965*(1-i/64);
+      return 11*Math.tan(Math.asin(sin)-Math.asin(sin/1.49));
+    });
     let frame=0, texture=null, source="", dirty=true;
     const schedule=()=>{
       if (!frame && !signal.aborted && !document.hidden) frame=requestAnimationFrame(draw);
@@ -1013,7 +1049,7 @@
     signal.addEventListener("abort",()=>{
       observer.disconnect(); theme.disconnect(); cancelAnimationFrame(frame);
       lenses.forEach(({lens})=>lens.remove());
-      maps.clear(); texture=null;
+      maps.clear(); snowRims.length=0; texture=null;
     },{once:true});
     // Nested controls (wish and active tab) share their parent's optical surface.
     document.querySelectorAll("#tabbar,.search-pill,.cat-tile,#fabBtn,.fam-holiday-countdown,.fam-holiday-mode-toggle,.icon-round,.notif-panel").forEach(dock=>{
@@ -1062,6 +1098,7 @@
       if(!texture) return;
       const {d,width,height,data:src}=texture;
       const pending=[];
+      snowRims.length=0;
       // Complete layout reads before touching any canvas backing store.
       for(const item of lenses){
         const {dock,fixed}=item;
@@ -1069,14 +1106,18 @@
         if(!r.width || !r.height || r.bottom<=0 || r.top>=innerHeight || r.right<=0 || r.left>=innerWidth) continue;
         const x=Math.round(r.x*d),y=Math.round(r.y*d);
         const w=Math.round(dock.offsetWidth*d), h=Math.round(dock.offsetHeight*d);
-        if(!w || !h || (!dirty && item.x===x && item.y===y && item.w===w && item.h===h)) continue;
+        if(!w || !h) continue;
         if(dirty || !item.map || item.w!==w || item.h!==h){
           const css=getComputedStyle(dock).borderTopLeftRadius;
           const radius=Math.min(w/2,h/2,parseFloat(css)*(css.endsWith("%")?Math.min(w,h)/100:d))||0;
           const bevel=Math.min(radius,(fixed?15:10)*d);
+          item.rim={hw:w/(2*d),hh:h/(2*d),radius:radius/d,bevel:bevel/d,bend};
           const mapKey=[w,h,radius,bevel,d].join("/");
           item.map=maps.get(mapKey)||buildMap(w,h,radius,bevel,d,mapKey);
         }
+        item.rim.cx=r.x+r.width/2; item.rim.cy=r.y+r.height/2;
+        snowRims.push(item.rim);
+        if(!dirty && item.x===x && item.y===y && item.w===w && item.h===h) continue;
         Object.assign(item,{x,y,w,h});
         pending.push(item);
       }
@@ -1094,7 +1135,10 @@
           const j=(sy*width+sx)*4;
           const ry=y+h-1-map[n+2],k=ry<0||ry>=height?j:(ry*width+sx)*4;
           const reflect=map[n+3];
-          for(let c=0;c<3;c++) pixels[i+c]=src[j+c]*(1-reflect)+(src[k+c]+62)*reflect;
+          const transmit=1-reflect;
+          pixels[i]=src[j]*transmit+(src[k]+62)*reflect;
+          pixels[i+1]=src[j+1]*transmit+(src[k+1]+62)*reflect;
+          pixels[i+2]=src[j+2]*transmit+(src[k+2]+62)*reflect;
           pixels[i+3]=map[n+4];
         }
         ctx.putImageData(item.out,0,0);
@@ -1113,7 +1157,7 @@
           const nx=Math.sign(u)*(len?a/len:Number(a>b));
           const ny=Math.sign(v)*(len?b/len:Number(b>=a));
           const sin=.965*(1-depth/bevel),cos=Math.sqrt(1-sin*sin);
-          const offset=11*d*Math.tan(Math.asin(sin)-Math.asin(sin/1.49));
+          const offset=d*bend[Math.round(depth/bevel*64)];
           const sx=Math.max(0,Math.min(w-1,x-offset*nx));
           const sy=Math.max(0,Math.min(h-1,y-offset*ny));
           const reflect=.05+.95*(1-cos)**5;
@@ -1124,6 +1168,36 @@
         maps.set(mapKey,map);
         return map;
     }
+  }
+
+  function mountFestoon(signal) {
+    const header = document.querySelector(".header-inner");
+    if (!header) return;
+    const trim = document.createElement("span");
+    trim.className = "winter-festoon";
+    const lights=document.createElement("span"); trim.append(lights);
+    trim.setAttribute("aria-hidden","true");
+    const bulbs = {
+      fairytale:[[16,51],[21,31],[36,52],[43,45],[57,54],[64,53],[73,33],[84,53]],
+      soviet:[[8,50],[13,48],[26,51],[30,35],[42,50],[58,52],[72,51],[87,49],[92,55]],
+      evening:[[12,27],[30,29],[51,23],[71,28],[88,28]]
+    };
+    for (const [theme, points] of Object.entries(bulbs)) {
+      points.forEach(([x,y], i)=>{
+        const glow = document.createElement("i");
+        glow.className = "bulb-"+theme;
+        glow.style.left = x+"%";
+        glow.style.top = y+"%";
+        glow.style.animationDuration = (3.4+(i*1.37)%3)+"s";
+        glow.style.animationDelay = (-i*1.83)+"s";
+        lights.append(glow);
+      });
+    }
+    header.querySelector(".logo")?.after(trim);
+    const sync=()=>trim.classList.toggle("sleep",document.hidden);
+    document.addEventListener("visibilitychange",sync,{signal});
+    sync();
+    signal.addEventListener("abort",()=>trim.remove(),{once:true});
   }
 
   function mountEffects() {
@@ -1137,6 +1211,7 @@
     snowEnabled = !reduceMotion.matches;
     activeController = new AbortController();
     mountOptics(activeController.signal);
+    mountFestoon(activeController.signal);
     window.addEventListener("resize", () => {
       if (resizeFrame) return;
       resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
@@ -1161,6 +1236,8 @@
   }
 
   function removeEffects() {
+    filterDebt=recoveredAt=0;
+    document.body.removeAttribute("data-rim-only");
     stopAmbient();
     window.clearTimeout(weatherTimer);
     weatherTimer = 0;
@@ -1314,7 +1391,11 @@
   }
   if (queryPreview || initialMode !== "off") ensureUI();
   applyMode(initialMode, false);
-  if (mode !== "off") expiryId = window.setTimeout(scheduleExpiryCheck, 60_000);
+  if (mode !== "off") scheduleExpiryCheck();
+  window.addEventListener("pageshow", scheduleExpiryCheck);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) scheduleExpiryCheck();
+  });
   reduceMotion.addEventListener?.("change", (event) => {
     document.body.classList.toggle("fam-holiday-motion-off", event.matches);
     if (event.matches && mode !== "off") {
