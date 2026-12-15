@@ -282,10 +282,11 @@ async function scriptDuration(client) {
       }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    // Small events can start up to 12 seconds apart, then fade in.
     await page.waitForFunction(() => {
       const event = document.querySelector(".fam-ambient-object");
       return event && Number.parseFloat(getComputedStyle(event).opacity) > .1;
-    }, null, { timeout: 10_000 });
+    }, null, { timeout: 16_000 });
     await page.screenshot({ path: path.join(screenshots, `${concept}-desktop.png`), fullPage: true, animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(screenshots, `${concept}-mobile.png`), fullPage: true, animations: "disabled" });
