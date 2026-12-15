@@ -16,9 +16,16 @@ WORKERS = [f"fam-agent-qwen-coder-v1-{930000000000 + i}-1" for i in range(CLAIME
 
 def psql(sql, *, capture=False):
     environment = os.environ.copy()
+    environment.setdefault("PGHOST", "127.0.0.1")
+    environment.setdefault("PGPORT", "5432")
+    environment.setdefault("PGUSER", "postgres")
     environment.setdefault("PGDATABASE", "fam_owner_test")
     result = subprocess.run(
-        ["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
+        [
+            "psql", "-h", environment["PGHOST"], "-p", environment["PGPORT"],
+            "-U", environment["PGUSER"], "-d", environment["PGDATABASE"],
+            "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql,
+        ],
         text=True,
         capture_output=capture,
         check=False,
