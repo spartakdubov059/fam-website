@@ -9,7 +9,7 @@ const sitemap = readFileSync(new URL("../../sitemap.xml", import.meta.url), "utf
 test("the homepage has one semantic H1 and a continuous heading hierarchy", () => {
   assert.equal((frontend.match(/<h1\b/gi) || []).length, 1, "the homepage has one semantic H1");
   assert.doesNotMatch(frontend, /<h[56]\b/i);
-  assert.ok(frontend.includes('<h1 class="sr-only">FAM — свои рядом</h1>'));
+  assert.ok(frontend.includes('<h1 class="sr-only">Волна — свои рядом</h1>'));
 });
 
 test("interactive controls have a visible keyboard focus treatment and honor reduced motion", () => {
@@ -20,7 +20,9 @@ test("interactive controls have a visible keyboard focus treatment and honor red
 test("banner images accept English or Russian artwork labels and fail safely", () => {
   assert.doesNotMatch(frontend, /\sonerror\s*=/i);
   assert.ok(frontend.includes('querySelectorAll(".hero-img img")'));
-  assert.ok(frontend.includes('src="${src}.jpg" width="1200" height="675"') || frontend.includes('src="${src}.webp" width="1200" height="675"'));
+  assert.ok(frontend.includes('data-fam-campaign-original="${src}.jpg" width="1200" height="675"'));
+  assert.ok(frontend.includes("img.src = img.dataset.famCampaignOriginal;"));
+  assert.ok(frontend.includes("window.FAMHoliday.refreshBanners()"));
   assert.ok(frontend.includes('alt="${alt}"'), "alt text is present without requiring a specific language");
   assert.ok(frontend.includes('addEventListener("error"'));
 });
