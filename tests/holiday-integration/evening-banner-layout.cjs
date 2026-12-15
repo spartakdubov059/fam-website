@@ -35,6 +35,8 @@ const viewports = [360, 390, 768, 1024, 1440];
           const slide = document.querySelectorAll("#bannerCarousel > .hero-slide.hero-img")[i];
           return slide?.querySelector("img")?.dataset.famCampaignRendered === "evening" && slide.querySelector(".fam-campaign-copy small");
         }, index, { timeout: 8000 });
+        // A selected source may still be awaiting native lazy loading. Measure decoded pixels.
+        await slide.evaluate(el => el.querySelector(":scope > img").decode());
         const measured = await slide.evaluate((el) => {
           const img = el.querySelector(":scope > img:not(.fam-holiday-banner-art)");
           const quote = el.querySelector(":scope > .fam-campaign-copy strong");
