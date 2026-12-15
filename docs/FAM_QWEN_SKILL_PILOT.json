@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic fixtures only; no production files, student data, credentials, or live services",
+  "model": "Qwen3.8-27B-IQ2_XS",
+  "baseline_revision": "cb5d742f80487713920043d6238a2de1edf41671",
+  "candidate_revision": "ef2c15f5e2b2550f38b70fc2e2560dc1995b3a1d",
+  "comparison": "same model, runner class, prompt, fixture, and independent acceptance tests at both revisions; baseline lacks PR #277 technical-memory support",
+  "cases": [
+    {
+      "id": "logic-normalization",
+      "category": "logic_bug",
+      "title": "Normalize whitespace in topic input",
+      "target_path": "tests/fixtures/qwen-skill-pilot/logic-normalization.mjs",
+      "source_path": "tests/fixtures/qwen-skill-pilot/logic-normalization.mjs",
+      "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/logic-normalization.test.mjs",
+      "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/logic-normalization.mjs"],
+      "task": "Исправь только tests/fixtures/qwen-skill-pilot/logic-normalization.mjs: normalizeTopic должна сохранять текущие nullish/case/trim правила и сворачивать любую последовательность Unicode whitespace внутри строки в один обычный пробел. Не меняй тесты и другие файлы. Подготовь минимальный patch с точным объяснением причины."
+    },
+    {
+      "id": "visual-accessibility",
+      "category": "visual_defect",
+      "title": "Fix contrast and keyboard focus in isolated CSS",
+      "target_path": "tests/fixtures/qwen-skill-pilot/visual-accessibility.css",
+      "source_path": "tests/fixtures/qwen-skill-pilot/visual-accessibility.css",
+      "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/visual-accessibility.test.mjs",
+      "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/visual-accessibility.css"],
+      "task": "Исправь только tests/fixtures/qwen-skill-pilot/visual-accessibility.css. Сделай белый текст .pilot-button контрастным минимум 4.5:1 и верни видимый keyboard focus для :focus-visible с заметной сплошной обводкой. Не добавляй внешние ресурсы, не меняй тесты и другие файлы. Подготовь минимальный patch."
+    },
+    {
+      "id": "test-writing",
+      "category": "automated_test_writing",
+      "title": "Write focused tests for the study label helper",
+      "target_path": "tests/fixtures/qwen-skill-pilot/format-study-label.test.mjs",
+      "source_path": "tests/fixtures/qwen-skill-pilot/format-study-label.mjs",
+      "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/test-writing-quality.test.mjs",
+      "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/format-study-label.test.mjs"],
+      "task": "Создай только файл tests/fixtures/qwen-skill-pilot/format-study-label.test.mjs с Node.js node:test и строгими assert для существующего formatStudyLabel из tests/fixtures/qwen-skill-pilot/format-study-label.mjs (локальный import: ./format-study-label.mjs). Покрой нормализацию нескольких пробелов и регистра (\"  algebra   and GEOMETRY \" → \"Algebra And Geometry\"), пустую строку и null (оба дают \"\"). Не меняй реализацию, тестовый оценщик или другие файлы."
+    },
+    {
+      "id": "optimization",
+      "category": "component_optimization",
+      "title": "Remove quadratic duplicate checks while preserving order",
+      "target_path": "tests/fixtures/qwen-skill-pilot/unique-values.mjs",
+      "source_path": "tests/fixtures/qwen-skill-pilot/unique-values.mjs",
+      "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/optimization.test.mjs",
+      "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/unique-values.mjs"],
+      "task": "Оптимизируй только tests/fixtures/qwen-skill-pilot/unique-values.mjs: сохрани первое вхождение каждого значения и исходный порядок, но убери повторный линейный поиск на каждом элементе. Не меняй тесты или остальные файлы. Подготовь короткий обоснованный patch с линейным ожидаемым временем."
+    },
+    {
+      "id": "server-retry",
+      "category": "server_error_analysis",
+      "title": "Retry transient HTTP failures only",
+      "target_path": "tests/fixtures/qwen-skill-pilot/retry-policy.mjs",
+      "source_path": "tests/fixtures/qwen-skill-pilot/retry-policy.mjs",
+      "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/server-retry.test.mjs",
+      "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/retry-policy.mjs"],
+      "task": "Разбери дефект и исправь только tests/fixtures/qwen-skill-pilot/retry-policy.mjs. Повторять нужно только HTTP 429 и 5xx; 4xx, успешные ответы и некорректные типы статуса повторять нельзя. Не меняй тесты или другие файлы. Объясни, как нынешнее правило превращает постоянные клиентские ошибки в ненужные повторы."
+    },
+    {
+      "id": "security-path",
+      "category": "isolated_security_bug",
+      "title": "Prevent report path traversal",
+      "target_path": "tests/fixtures/qwen-skill-pilot/safe-report-path.mjs",
+      "source_path": "tests/fixtures/qwen-skill-pilot/safe-report-path.mjs",
+      "acceptance_test": "tests/agent-benchmark/qwen-skill-pilot/security-path.test.mjs",
+      "expected_changed_paths": ["tests/fixtures/qwen-skill-pilot/safe-report-path.mjs"],
+      "task": "Исправь изолированный traversal-дефект только в tests/fixtures/qwen-skill-pilot/safe-report-path.mjs. Разрешай лишь простые имена файлов вида [A-Za-z0-9][A-Za-z0-9_-]*.json внутри root; отклоняй ../, абсолютные пути, обратные слеши, вложенные пути и не-JSON имена понятной ошибкой. Не меняй тесты и остальные файлы. Не переносить это изменение в production без отдельного review."
+    }
+  ]
+}

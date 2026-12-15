@@ -1,0 +1,119 @@
+import { existsSync, readFileSync } from "node:fs";
+
+const MANIFEST_PATH = "docs/FAM_QWEN_SKILL_PILOT.json";
+const ALLOWED_CATEGORIES = new Set([
+  "logic_bug",
+  "visual_defect",
+  "automated_test_writing",
+  "component_optimization",
+  "server_error_analysis",
+  "isolated_security_bug",
+]);
+
+export function loadPilotManifest(path = MANIFEST_PATH) {
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  if (manifest.schema_version !== 1 || !Array.isArray(manifest.cases) || manifest.cases.length !== 6) {
+    throw new Error("Qwen pilot manifest must contain exactly six version-1 cases.");
+  }
+  const ids = new Set();
+  const categories = new Set();
+  for (const item of manifest.cases) {
+    if (!/^[a-z0-9-]+$/.test(item.id) || ids.has(item.id)) throw new Error("Invalid or duplicate pilot case id.");
+    ids.add(item.id);
+    if (!ALLOWED_CATEGORIES.has(item.category) || categories.has(item.category)) {
+      throw new Error("Invalid or duplicate pilot case category.");
+    }
+    categories.add(item.category);
+    if (!item.target_path.startsWith("tests/fixtures/qwen-skill-pilot/") ||
+        !item.source_path.startsWith("tests/fixtures/qwen-skill-pilot/") ||
+        !item.acceptance_test.startsWith("tests/agent-benchmark/qwen-skill-pilot/") ||
+        item.expected_changed_paths.length !== 1 || item.expected_changed_paths[0] !== item.target_path ||
+        typeof item.task !== "string" || item.task.length > 2000 ||
+        !existsSync(item.source_path) || !existsSync(item.acceptance_test)) {
+      throw new Error("Pilot case escapes its one-file synthetic scope.");
+    }
+  }
+  if (categories.size !== ALLOWED_CATEGORIES.size) throw new Error("Qwen pilot category coverage is incomplete.");
+  return manifest;
+}
+
+export function summarizeComparison(rows) {
+  if (!Array.isArray(rows) || rows.length < 2) throw new Error("At least one before/after pair is required.");
+  const manifest = loadPilotManifest();
+  const validCaseIds = new Set(manifest.cases.map((item) => item.id));
+  const grouped = new Map();
+  for (const row of rows) {
+    if (!row || !["baseline", "candidate"].includes(row.variant) || !validCaseIds.has(row.case_id) ||
+        typeof row.patch_available !== "boolean" || typeof row.qa_passed !== "boolean" ||
+        typeof row.elapsed_seconds !== "number" || !Number.isFinite(row.elapsed_seconds) || row.elapsed_seconds < 0 ||
+        !Number.isInteger(row.model_retry_attempts) || row.model_retry_attempts < 0 ||
+        !Number.isInteger(row.codex_interventions) || row.codex_interventions < 0 ||
+        (row.qa_passed && !row.patch_available) || row.model !== manifest.model ||
+        row.revision !== (row.variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision)) {
+      throw new Error("Pilot result row is invalid or missing measured fields.");
+    }
+    const key = row.case_id;
+    const pair = grouped.get(key) || {};
+    if (pair[row.variant]) throw new Error("Duplicate result row for one case and variant.");
+    pair[row.variant] = row;
+    grouped.set(key, pair);
+  }
+  const comparisons = [...grouped].map(([caseId, pair]) => {
+    if (!pair.baseline || !pair.candidate) throw new Error("Every case requires a baseline and candidate result.");
+    if (pair.baseline.model !== pair.candidate.model || pair.baseline.task_sha256 !== pair.candidate.task_sha256) {
+      throw new Error("Before/after rows must use the same model and exact task.");
+    }
+    return {
+      case_id: caseId,
+      baseline: pair.baseline,
+      candidate: pair.candidate,
+      qa_delta: Number(pair.candidate.qa_passed) - Number(pair.baseline.qa_passed),
+      time_delta_seconds: pair.candidate.elapsed_seconds - pair.baseline.elapsed_seconds,
+      retry_delta: pair.candidate.model_retry_attempts - pair.baseline.model_retry_attempts,
+      codex_interventions: {
+        baseline: pair.baseline.codex_interventions,
+        candidate: pair.candidate.codex_interventions,
+      },
+    };
+  });
+  const total = comparisons.length;
+  const baselinePassed = comparisons.filter((item) => item.baseline.qa_passed).length;
+  const candidatePassed = comparisons.filter((item) => item.candidate.qa_passed).length;
+  return {
+    cases: total,
+    baseline_success_rate: baselinePassed / total,
+    candidate_success_rate: candidatePassed / total,
+    baseline_errors: total - baselinePassed,
+    candidate_errors: total - candidatePassed,
+    mean_baseline_seconds: comparisons.reduce((sum, item) => sum + item.baseline.elapsed_seconds, 0) / total,
+    mean_candidate_seconds: comparisons.reduce((sum, item) => sum + item.candidate.elapsed_seconds, 0) / total,
+    mean_baseline_retries: comparisons.reduce((sum, item) => sum + item.baseline.model_retry_attempts, 0) / total,
+    mean_candidate_retries: comparisons.reduce((sum, item) => sum + item.candidate.model_retry_attempts, 0) / total,
+    baseline_codex_interventions: comparisons.reduce((sum, item) => sum + item.baseline.codex_interventions, 0),
+    candidate_codex_interventions: comparisons.reduce((sum, item) => sum + item.candidate.codex_interventions, 0),
+    comparisons,
+  };
+}
+
+if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).href) {
+  const args = process.argv.slice(2);
+  if (args[0] === "--list") {
+    process.stdout.write(JSON.stringify(loadPilotManifest().cases.map(({ id, category, title }) => ({ id, category, title }))) + "\n");
+  } else if (args[0] === "--case" && args[1]) {
+    const item = loadPilotManifest().cases.find((entry) => entry.id === args[1]);
+    if (!item) throw new Error("Unknown Qwen pilot case.");
+    process.stdout.write(JSON.stringify(item) + "\n");
+  } else if (args[0] === "--case-task-b64" && args[1]) {
+    const item = loadPilotManifest().cases.find((entry) => entry.id === args[1]);
+    if (!item) throw new Error("Unknown Qwen pilot case.");
+    process.stdout.write(Buffer.from(item.task, "utf8").toString("base64") + "\n");
+  } else if (args[0] === "--score" && args[1]) {
+    const rows = JSON.parse(readFileSync(args[1], "utf8"));
+    process.stdout.write(JSON.stringify(summarizeComparison(rows), null, 2) + "\n");
+  } else if (args.length === 0) {
+    loadPilotManifest();
+    process.stdout.write("Qwen skill pilot manifest is valid.\n");
+  } else {
+    throw new Error("Usage: node scripts/fam-qwen-skill-pilot.mjs [--list|--case ID|--case-task-b64 ID|--score RESULTS.json]");
+  }
+}

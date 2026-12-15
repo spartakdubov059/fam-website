@@ -1,0 +1,9 @@
+.pilot-button {
+  color: #ffffff;
+  background-color: #9ca3af;
+  border: 0;
+}
+
+.pilot-button:focus-visible {
+  outline: none;
+}

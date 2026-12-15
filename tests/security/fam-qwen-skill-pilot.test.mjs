@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
+
+test("pilot manifest covers six isolated engineering skills and valid artifacts", () => {
+  const manifest = loadPilotManifest();
+  assert.equal(manifest.cases.length, 6);
+  for (const item of manifest.cases) {
+    assert.ok(item.task.includes(item.target_path));
+    assert.ok(item.task.includes(item.source_path));
+    assert.equal(item.expected_changed_paths.length, 1);
+    assert.equal(item.expected_changed_paths[0], item.target_path);
+  }
+});
+
+test("comparison requires paired identical model and task measurements", () => {
+  const manifest = loadPilotManifest();
+  const row = (variant, passed) => ({
+    variant,
+    case_id: "logic-normalization",
+    model: manifest.model,
+    revision: variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision,
+    task_sha256: "same-task-digest",
+    patch_available: passed,
+    qa_passed: passed,
+    elapsed_seconds: variant === "baseline" ? 20 : 10,
+    model_retry_attempts: 0,
+    codex_interventions: 0,
+  });
+  const result = summarizeComparison([row("baseline", false), row("candidate", true)]);
+  assert.equal(result.baseline_success_rate, 0);
+  assert.equal(result.candidate_success_rate, 1);
+  assert.equal(result.candidate_errors, 0);
+  assert.equal(result.comparisons[0].time_delta_seconds, -10);
+  assert.throws(() => summarizeComparison([row("baseline", false)]), /before\/after pair/);
+  assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: "different" }]), /same model and exact task/);
+  assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), revision: "unexpected" }]), /invalid or missing measured fields/);
+});
