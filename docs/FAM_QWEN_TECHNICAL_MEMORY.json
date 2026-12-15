@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "memory_policy": "Curated technical hints only. Verify each claim against the checked-out revision before acting. Never store secrets, student data, user content, or unverified assumptions here.",
+  "records": [
+    {
+      "id": "qwen-agent-boundaries",
+      "category": "architecture",
+      "tags": [
+        "qwen",
+        "agent",
+        "pipeline",
+        "architecture",
+        "context",
+        "privacy",
+        "security"
+      ],
+      "status": "verified",
+      "verified_at_revision": "836ee326fe6cc65db7b2166bc0a331f686181ecd",
+      "summary": "The Qwen harness first selects up to four allowlisted files, then sends bounded source excerpts to the local model. The inference process receives no bridge token. Its output is a proposal; a separate workflow job validates and tests patches. Qwen has no merge or deploy authority.",
+      "evidence": [
+        "scripts/run-local-coder.mjs",
+        ".github/workflows/fam-codex-developer.yml",
+        ".github/prompts/fam-codex-developer.md"
+      ]
+    },
+    {
+      "id": "qwen-evidence-and-patch-guards",
+      "category": "verified-technique",
+      "tags": [
+        "qwen",
+        "patch",
+        "evidence",
+        "validation",
+        "tests",
+        "qa",
+        "security"
+      ],
+      "status": "verified",
+      "verified_at_revision": "836ee326fe6cc65db7b2166bc0a331f686181ecd",
+      "summary": "A model patch is withheld unless evidence quotes match the provided source. The independent job checks the allowed paths, applies the patch to a clean checkout, and runs its test/security checks. Never treat model-generated text or a green model step alone as QA approval.",
+      "evidence": [
+        "scripts/local-model-evidence.mjs",
+        "scripts/validate-local-agent-patch.mjs",
+        ".github/workflows/fam-codex-developer.yml"
+      ]
+    },
+    {
+      "id": "qwen-qa-repair-gap",
+      "category": "known-limitation",
+      "tags": [
+        "qwen",
+        "qa",
+        "repair",
+        "retry",
+        "test-failure",
+        "self-correction"
+      ],
+      "status": "verified-limitation",
+      "verified_at_revision": "836ee326fe6cc65db7b2166bc0a331f686181ecd",
+      "summary": "The model harness retries malformed JSON once and may request one focused patch retry when a finding has no diff. It does not yet feed independent test failures back to Qwen for a bounded repair attempt. Keep QA independent; any future repair loop needs a strict attempt cap and a second independent QA run.",
+      "evidence": [
+        "scripts/run-local-coder.mjs",
+        ".github/workflows/fam-codex-developer.yml"
+      ]
+    },
+    {
+      "id": "qwen-cross-run-lease-fence",
+      "category": "failure-and-fix",
+      "tags": [
+        "qwen",
+        "lease",
+        "retry",
+        "worker",
+        "recovery",
+        "supabase"
+      ],
+      "status": "proposed-in-open-pr",
+      "verified_at_revision": "836ee326fe6cc65db7b2166bc0a331f686181ecd",
+      "summary": "A confirmed recovery defect was that reaping an expired task required claimed_by to equal the new run-scoped worker ID. PR #276 proposes accepting only expired Qwen tasks whose previous worker ID matches the strict run-scoped format; claim, heartbeat, and finish remain fenced to the current worker. This fix is not in main or production and must be rechecked against the current branch before reuse.",
+      "evidence": [
+        "supabase/migrations/20261215120000_fam_qwen_cross_run_lease_recovery.sql",
+        "tests/sql/fam-owner-triage-replay.sql",
+        "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+      ]
+    },
+    {
+      "id": "qwen-benchmark-coverage-gap",
+      "category": "known-limitation",
+      "tags": [
+        "qwen",
+        "benchmark",
+        "evaluation",
+        "metrics",
+        "quality",
+        "comparison"
+      ],
+      "status": "verified-limitation",
+      "verified_at_revision": "836ee326fe6cc65db7b2166bc0a331f686181ecd",
+      "summary": "The existing model benchmark uses one coding task to compare different model builds. It does not yet establish a 6–8 task baseline for the same Qwen model before and after harness changes. Do not claim a measured improvement until identical tasks, acceptance tests, timeouts, and independent QA results are recorded for both runs.",
+      "evidence": [
+        ".github/workflows/qwen-model-benchmark.yml",
+        "docs/QWEN_MODEL_BENCHMARK.md"
+      ]
+    }
+  ]
+}
