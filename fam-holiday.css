@@ -501,3 +501,105 @@ body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign[data-campa
  .fam-winter-active :is(#searchInput,.fam-holiday-mode-toggle,#fabBtn):active {scale:.98 .94}
 }
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){.fam-optical-lens{display:none}}
+
+/* Shared refractive surfaces. Ink and controls sit above the sampled rim. */
+.fam-holiday--fairytale {--tint:21 49 90;--glint:178 237 255;--winter-radius:24px;--lake:#1429549e}
+.fam-holiday--soviet {--tint:21 58 51;--glint:255 222 159;--winter-radius:15px;--lake:#103631b8}
+.fam-holiday--evening {--tint:32 44 66;--glint:213 226 251;--winter-radius:21px;--lake:#192a43ac}
+body.fam-winter-active :is(.search-pill,.cat-tile,.fam-holiday-countdown,.fam-holiday-mode-toggle,.icon-round,.fam-wish-card) {
+ position:relative;isolation:isolate;border-radius:var(--winter-radius);border:1px solid #fff4;
+ background:radial-gradient(ellipse 52% 94% at var(--shine,24%) 0%,rgb(var(--glint)/.22),transparent),linear-gradient(155deg,#ffffff0d,transparent 58%,#ffffff12),rgb(var(--tint)/.74);
+ box-shadow:inset 0 1px 1px #ffffff57,inset 0 -1px 2px #c7dfff26,0 5px 14px #06102626;
+ color:white;text-shadow:0 1px 3px #0e1e35a6;
+}
+body.fam-winter-active :is(.fam-holiday-mode-toggle,.icon-round){border-radius:50%}
+body.fam-winter-active .fam-wish-card{background:linear-gradient(120deg,#ffffff1f,#ffffff0a);border-radius:calc(var(--winter-radius)*.7);box-shadow:inset 0 1px 0 #ffffff36}
+body.fam-winter-active .fam-wish-card :is(.fam-countdown-message,.fam-countdown-expanded,.fam-wish-seal){color:#fff;background:transparent}
+body.fam-winter-active .fam-countdown-lead{color:rgb(var(--glint))}
+body.fam-winter-active .cat-tile.active{background:rgb(var(--tint)/.92);border-color:rgb(var(--glint));box-shadow:inset 0 -3px rgb(var(--glint))}
+body.fam-winter-active :is(.search-pill,.fam-holiday-countdown){-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+body.fam-winter-active .search-pill{border-radius:999px;min-height:52px;padding:3px 4px 3px 18px;gap:10px;overflow:hidden}
+body.fam-winter-active .search-pill>svg{width:20px;height:20px;color:rgb(var(--glint))}
+body.fam-winter-active .search-pill #searchInput{
+ -webkit-appearance:none;appearance:none;min-width:0;flex:1;margin:0;padding:0;height:44px;
+ font:400 16px/1.35 system-ui;color:white;caret-color:rgb(var(--glint));
+ background:transparent!important;outline:0!important;border:0!important;box-shadow:none!important;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important;scale:none;
+}
+.fam-winter-active #searchInput::-webkit-search-cancel-button{display:none!important;appearance:none!important;-webkit-appearance:none!important;width:0;height:0}
+.fam-clear-query{display:grid;place-items:center;flex:none;width:44px;height:44px;background:transparent;color:white;font:300 25px/1 system-ui;border:none;border-radius:50%;cursor:pointer}
+#searchInput:placeholder-shown+.fam-clear-query{visibility:hidden}
+body.fam-winter-active .search-pill:focus-within{border-color:rgb(var(--glint));box-shadow:0 0 0 2px rgb(var(--tint)/.62),inset 0 1px 4px #fff3}
+body.fam-winter-active .search-pill:has(input:not(:placeholder-shown)){background-color:rgb(var(--tint)/.86)}
+body.fam-winter-active #tabIndicator{background:linear-gradient(148deg,#fff9,transparent 51%,#fff5),rgb(var(--glint)/.86);border:1px solid #fff7;box-shadow:inset 0 1px 2px white,inset 0 -2px 4px #243a5a38,0 4px 9px #111f3d45}
+body.fam-winter-active #fabBtn{isolation:isolate;border:1px solid #fff9;background:linear-gradient(145deg,#fff9,transparent 60%),rgb(var(--glint)/.88);box-shadow:inset 0 1px 3px white,0 4px 12px #0d1b3e50}
+body.fam-holiday--soviet #fabBtn{background:linear-gradient(150deg,#ef8c6b,#972a37 68%);color:white}
+body.fam-winter-active #tabbar{backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+@media(prefers-reduced-motion:no-preference){
+ .fam-winter-active .search-pill,.fam-winter-active .search-pill>svg,.fam-winter-active .fam-clear-query,.fam-winter-active .cat-tile{transition:scale .28s cubic-bezier(.2,1.35,.4,1),box-shadow .25s,background-color .25s}
+ .fam-winter-active .search-pill:focus-within>svg{scale:1.1}
+ .fam-winter-active .search-pill:active{scale:.993 .975}
+ .fam-winter-active :is(.cat-tile,.fam-clear-query):active{scale:.96 .93}
+}
+@media(prefers-reduced-transparency:reduce){body.fam-winter-active :is(.search-pill,.cat-tile,.fam-holiday-countdown,#tabbar){background:rgb(var(--tint))}}
+@font-face{font-family:FAM-Literata;src:url("./holiday-preview/assets/letterpress/literata.ttf") format("truetype");font-style:italic;font-weight:500;font-display:swap}
+/* x and y measured against the illustration, independent of slide gutters. */
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign .fam-campaign-copy{
+ inset:50% auto auto 50%;width:min(100%,533px);height:auto;aspect-ratio:16/9;transform:translate(-50%,-50%);overflow:visible;pointer-events:none;
+}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign[data-campaign-number] .fam-campaign-copy strong{
+ position:absolute;inset:var(--line-y) auto auto var(--line-x);width:max-content;max-width:none;white-space:pre;text-wrap:nowrap;
+ margin:0!important;padding:0!important;font:italic 500 var(--verse)/1.34 FAM-Literata,Georgia,serif!important;
+ letter-spacing:-.025em!important;color:#18283b;text-align:left;animation:none!important;
+ text-shadow:0 1px 2px #fff9,0 0 7px #fffc;isolation:isolate;
+}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign .fam-campaign-copy strong::before{
+ content:"";position:absolute;inset:-35% -17%;z-index:-1;background:radial-gradient(ellipse,#fff9eec7 8%,#fff9ee83 45%,transparent 73%);pointer-events:none;
+}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign .fam-campaign-copy strong::after{display:none}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign .fam-campaign-copy strong small{
+ display:block;color:inherit;font:normal 500 clamp(9px,2.95cqw,15px)/1.2 Georgia,serif!important;letter-spacing:.045em!important;
+ margin:.6em 0 0!important;white-space:nowrap;opacity:1;text-align:left;
+}
+body.fam-winter-literary #bannerCarousel .fam-campaign-copy small::before{content:"";display:inline-block;width:1.55em;height:1px;vertical-align:middle;background:currentColor;opacity:.63;margin-right:.56em}
+body.fam-winter-literary #bannerCarousel>.hero-slide.has-fam-campaign[data-campaign-number="1"] .fam-campaign-copy strong{color:#fff3d8;text-shadow:0 1px 4px #251409}
+body.fam-winter-literary #bannerCarousel [data-campaign-number="1"] .fam-campaign-copy strong::before{display:none}
+.fam-winter-literary [data-campaign-number="0"]{--line-x:4%;--line-y:20%;--verse:2.95cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="0"]{--line-x:3%;--line-y:23%;--verse:3.05cqw}}
+.fam-winter-literary [data-campaign-number="1"]{--line-x:4%;--line-y:21%;--verse:3.18cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="1"]{--line-x:4%;--line-y:19%;--verse:3.2cqw}}
+.fam-winter-literary [data-campaign-number="2"]{--line-x:43%;--line-y:27%;--verse:3.65cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="2"]{--line-x:42%;--line-y:30%;--verse:3.75cqw}}
+.fam-winter-literary [data-campaign-number="3"]{--line-x:56%;--line-y:29%;--verse:4.05cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="3"]{--line-x:55%;--line-y:33%;--verse:4.12cqw}}
+.fam-winter-literary [data-campaign-number="4"]{--line-x:61%;--line-y:28%;--verse:3.04cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="4"]{--line-x:60%;--line-y:30%;--verse:3.18cqw}}
+.fam-winter-literary [data-campaign-number="5"]{--line-x:53%;--line-y:30%;--verse:3.18cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="5"]{--line-x:52%;--line-y:32%;--verse:3.34cqw}}
+.fam-winter-literary [data-campaign-number="6"]{--line-x:56%;--line-y:37%;--verse:3.27cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="6"]{--line-x:55%;--line-y:39%;--verse:3.44cqw}}
+.fam-winter-literary [data-campaign-number="7"]{--line-x:4%;--line-y:36%;--verse:3.25cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="7"]{--line-x:4%;--line-y:40%;--verse:3.38cqw}}
+.fam-winter-literary [data-campaign-number="8"]{--line-x:51%;--line-y:25%;--verse:3.78cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="8"]{--line-x:50%;--line-y:29%;--verse:3.97cqw}}
+.fam-winter-literary [data-campaign-number="9"]{--line-x:55%;--line-y:32%;--verse:3.05cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="9"]{--line-x:54%;--line-y:30%;--verse:3.24cqw}}
+.fam-winter-literary [data-campaign-number="10"]{--line-x:57%;--line-y:21%;--verse:4.28cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="10"]{--line-x:56%;--line-y:24%;--verse:4.45cqw}}
+.fam-winter-literary [data-campaign-number="11"]{--line-x:51%;--line-y:27%;--verse:3.65cqw}
+@media(max-width:600px){.fam-winter-literary [data-campaign-number="11"]{--line-x:50%;--line-y:29%;--verse:3.78cqw}}
+body.fam-winter-active .fam-holiday-countdown[data-mode] .fam-wish-card{
+ border:1px solid rgb(var(--glint)/.31);border-radius:calc(var(--winter-radius)*.72);
+ background:radial-gradient(ellipse at var(--shine,12%) 0%,rgb(var(--glint)/.18),transparent 50%),linear-gradient(120deg,#ffffff12,#06152c30);
+}
+body.fam-holiday--soviet .fam-holiday-countdown[data-mode] .fam-wish-card{background:linear-gradient(120deg,#a74843db,#60232bba)}
+body.fam-winter-active .fam-holiday-countdown[data-mode] .fam-wish-seal{color:rgb(var(--glint));background:#fff1}
+body.fam-holiday--evening .fam-holiday-countdown[data-mode] .fam-wish-seal{color:#f8dfac}
+body.fam-winter-active :is(.cat-tile,.fam-holiday-mode-toggle,#fabBtn) .fam-optical-lens{opacity:.55}
+body.fam-winter-active .cat-tile{background-color:rgb(var(--tint)/.79)}
+body.fam-winter-active .cat-tile.active{background-color:rgb(var(--tint)/.94)}
+body.fam-winter-active .fam-holiday-countdown .fam-countdown-values span{border:none;border-radius:10px;background:#ffffff16}
+.fam-winter-literary [data-campaign-number="5"]{--line-x:56%;--verse:3.05cqw}
+.fam-winter-literary [data-campaign-number="6"]{--line-x:57%;--verse:3.22cqw}
+body.fam-winter-active:has(#searchInput:focus) .fam-holiday-demo:not([open]){visibility:hidden}
+body.fam-winter-active .search-pill{scroll-margin-block:72px 120px}

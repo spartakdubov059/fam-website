@@ -32,15 +32,25 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
       await page.waitForSelector('.fam-ambient-world--'+mode);
       assert.equal(await page.locator('.fam-holiday-overlay').count(),1);
       assert.equal(await page.locator('.fam-ambient-world').count(),1);
-      const lens = page.locator('#tabbar .fam-optical-lens');
+      const lens = page.locator('#tabbar > .fam-optical-lens');
       assert.equal(await lens.count(),1);
       await page.waitForFunction(() => {
-        const c = document.querySelector('.fam-optical-lens');
+        const c = document.querySelector('#tabbar > .fam-optical-lens');
         if (!c || c.width <= 300) return false;
         const ctx = c.getContext('2d');
         return ctx.getImageData(c.width/2,2,1,1).data[3]>0 &&
           ctx.getImageData(c.width/2,c.height/2,1,1).data[3]===0;
       });
+      const search = page.locator('#searchInput');
+      assert.deepEqual(await search.evaluate(el=>{
+        const style=getComputedStyle(el);
+        return [style.backgroundColor,style.borderTopWidth,style.backdropFilter];
+      }),['rgba(0, 0, 0, 0)','0px','none']);
+      await search.fill('Акварель');
+      await page.locator('.fam-clear-query').tap();
+      assert.equal(await search.inputValue(),'');
+      assert.ok(await search.evaluate(el=>document.activeElement===el));
+      await search.blur();
       await page.mouse.move(...await point(0));
       await page.mouse.down();
       await page.mouse.move(...await point(1),{steps:6});
