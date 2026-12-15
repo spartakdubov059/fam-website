@@ -603,3 +603,12 @@ body.fam-winter-active .fam-holiday-countdown .fam-countdown-values span{border:
 .fam-winter-literary [data-campaign-number="6"]{--line-x:57%;--verse:3.22cqw}
 body.fam-winter-active:has(#searchInput:focus) .fam-holiday-demo:not([open]){visibility:hidden}
 body.fam-winter-active .search-pill{scroll-margin-block:72px 120px}
+
+/* Contain rim invalidation. Nested controls share the parent's backdrop pass. */
+.fam-optical-lens {contain:strict;transform:translateZ(0)}
+body.fam-winter-active :is(.search-pill,.fam-holiday-countdown,#tabbar) {
+ -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)
+}
+body.fam-winter-active :is(.fam-wish-card,.cat-tile,.icon-round) {
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}

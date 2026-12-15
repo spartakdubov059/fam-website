@@ -1,4 +1,14 @@
-/* The existing winter lockup from b22deb24, retained outside the season. */
+/* Derived Figma 4:7 study. All materials use exactly the same stroke. */
+:root{--volna-material:url("./holiday-preview/assets/volna/permanent.webp")}
+.fam-holiday--fairytale{--volna-material:url("./holiday-preview/assets/volna/fairytale.webp")}
+.fam-holiday--soviet{--volna-material:url("./holiday-preview/assets/volna/soviet.webp")}
+.fam-holiday--evening{--volna-material:url("./holiday-preview/assets/volna/evening.webp")}
+.volna-symbol{display:block;width:94%;aspect-ratio:244/136;background:var(--volna-material) center/contain no-repeat;position:relative;pointer-events:none}
+.auth-symbol{width:88px;margin:0 auto 12px}
+@media(prefers-reduced-motion:no-preference){
+ .fam-winter-active .volna-symbol::after{content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 42%,#fff9 50%,transparent 58%) 100% 0/350% 100% no-repeat;-webkit-mask:var(--volna-material) center/contain no-repeat;mask:var(--volna-material) center/contain no-repeat;animation:volnaCatchlight 9s ease-in-out infinite}
+ @keyframes volnaCatchlight{0%,74%{background-position:100% 0}100%{background-position:0 0}}
+}
 .logo-mark {position:relative;isolation:isolate;background:#152842;color:#f3faff;letter-spacing:-.04em}
 .logo-title {letter-spacing:-.035em;font-weight:900}
 .logo-slogan {white-space:nowrap}
@@ -6,13 +16,6 @@
 .fam-holiday--soviet .logo-mark {background:linear-gradient(145deg,#275b51,#164338 57%,#852e38);--spark:#ffda8b}
 .fam-holiday--evening .logo-mark {background:linear-gradient(145deg,#687e9b,#233852 55%,#111f35);--spark:#d5e0f5}
 body.fam-winter-active .logo-mark {border:1px solid #ffffff55;box-shadow:inset 0 1px 3px #ffffff42,0 2px 6px #0003}
-.fam-winter-active .logo-mark::after {content:"✦";position:absolute;right:2px;top:1px;font:12px/1 Georgia;color:var(--spark);text-shadow:0 0 6px var(--spark)}
-.fam-holiday--soviet .logo-mark::after {content:"";left:18%;right:18%;top:3px;height:4px;background:radial-gradient(circle at 12%,#ffc677 1.4px,transparent 2px),radial-gradient(circle at 50%,#ff7b71 1.4px,transparent 2px),radial-gradient(circle at 88%,#99f7d8 1.4px,transparent 2px)}
-.fam-holiday--evening .logo-mark::after {content:"☾";font-size:11px}
-@media (prefers-reduced-motion:no-preference) {
- .fam-winter-active .logo-mark::after{animation:volnaWinterGlow 4.8s ease-in-out infinite alternate}
- @keyframes volnaWinterGlow{from{opacity:.55}to{opacity:1}}
-}
 #tabbar .tab-btn {-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 #tabbar .tab-ico {pointer-events:none}
 #tabbar .tab-btn:active .tab-ico {box-shadow:none;scale:none}
