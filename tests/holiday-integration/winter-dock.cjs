@@ -41,6 +41,26 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
         return ctx.getImageData(c.width/2,2,1,1).data[3]>0 &&
           ctx.getImageData(c.width/2,c.height/2,1,1).data[3]===0;
       });
+      // A settled-only repaint leaves the bevel frozen throughout a gesture.
+      const writes = await page.evaluate(async () => {
+        const tile=document.querySelector('.cat-tile');
+        const lens=tile.querySelector('.fam-optical-lens');
+        const ctx=lens.getContext('2d');
+        let writes=0;
+        const paint=ctx.putImageData;
+        ctx.putImageData=function(...args){ writes++; return paint.apply(this,args); };
+        const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+        try {
+          window.scrollTo({top:0,behavior:'instant'});
+          await frame();
+          for(const y of [10,20,30,40,50,45,30,15,0]){
+            window.scrollTo({top:y,behavior:'instant'});
+            await frame();
+          }
+          return writes;
+        } finally { delete ctx.putImageData; }
+      });
+      assert.ok(writes>=6,'expected live refraction while scrolling, got '+writes);
       const search = page.locator('#searchInput');
       assert.deepEqual(await search.evaluate(el=>{
         const style=getComputedStyle(el);

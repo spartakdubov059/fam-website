@@ -959,7 +959,7 @@
     if (rafId && !sparks.length) { cancelAnimationFrame(rafId); rafId = 0; }
   }
 
-  // Bake the stationary landscape through a curved glass rim. Only the small
+  // Share a viewport texture across curved glass rims. Only the small
   // exposed strips are sampled. Scrolling UI and falling snow remain live.
   function mountOptics(signal) {
     const pill=document.querySelector(".search-pill");
@@ -998,19 +998,33 @@
       },{signal});
       signal.addEventListener("abort",()=>{clear.remove();input.placeholder=oldHint;},{once:true});
     }
-    const maps=new Map(),moving=[],all=[];
-    let settle;
-    const refresh=()=>all.forEach(fn=>fn());
+    const maps=new Map(), lenses=[];
+    let frame=0, texture=null, source="", dirty=true;
+    const schedule=()=>{
+      if (!frame && !signal.aborted && !document.hidden) frame=requestAnimationFrame(draw);
+    };
+    const refresh=()=>{ dirty=true; schedule(); };
     const theme=new MutationObserver(refresh);
     theme.observe(document.body,{attributes:true,attributeFilter:["class","data-fam-holiday-time"]});
+    const observer=new ResizeObserver(refresh);
     window.addEventListener("resize",refresh,{signal,passive:true});
     document.addEventListener("visibilitychange",refresh,{signal});
-    document.addEventListener("scroll",()=>{
-      clearTimeout(settle);
-      settle=setTimeout(()=>moving.forEach(fn=>fn()),135);
-    },{capture:true,passive:true,signal});
-    signal.addEventListener("abort",()=>{clearTimeout(settle);theme.disconnect();maps.clear();},{once:true});
-    document.querySelectorAll("#tabbar,.search-pill,.cat-tile,#fabBtn,.fam-holiday-countdown,.fam-holiday-mode-toggle").forEach(mountLens);
+    document.addEventListener("scroll",schedule,{capture:true,passive:true,signal});
+    signal.addEventListener("abort",()=>{
+      observer.disconnect(); theme.disconnect(); cancelAnimationFrame(frame);
+      lenses.forEach(({lens})=>lens.remove());
+      maps.clear(); texture=null;
+    },{once:true});
+    // Nested controls (wish and active tab) share their parent's optical surface.
+    document.querySelectorAll("#tabbar,.search-pill,.cat-tile,#fabBtn,.fam-holiday-countdown,.fam-holiday-mode-toggle,.icon-round,.notif-panel").forEach(dock=>{
+      const lens=document.createElement("canvas");
+      lens.className="fam-optical-lens";
+      lens.setAttribute("aria-hidden","true");
+      dock.append(lens);
+      lenses.push({dock,lens,ctx:lens.getContext("2d"),fixed:dock.matches("#tabbar,#fabBtn,.fam-holiday-mode-toggle")});
+      observer.observe(dock);
+    });
+    schedule();
     document.addEventListener("pointerdown",event=>{
       if(reduceMotion.matches) return;
       const control=event.target.closest?.("#fabBtn,#tabbar,.search-pill,.fam-holiday-mode-toggle,.fam-holiday-tools,.cat-tile,.icon-round,.fam-wish-card");
@@ -1018,44 +1032,76 @@
       const box=control.getBoundingClientRect();
       control.style.setProperty("--shine",100*(event.clientX-box.left)/box.width+"%");
     },{passive:true,signal});
-    function mountLens(dock) {
-      const fixed=dock.matches("#tabbar,#fabBtn,.fam-holiday-mode-toggle");
-      const lens = document.createElement("canvas");
-      lens.className = "fam-optical-lens";
-      lens.setAttribute("aria-hidden","true");
-      dock.append(lens);
-      let frame=0, generation=0, last="";
-      function schedule() {
-        if (!frame && !document.hidden && !signal.aborted) frame=requestAnimationFrame(render);
+    // Decode once per artwork. No asynchronous work or canvas readback on scroll.
+    function prepare(){
+      const url=["day","morning"].includes(atmosphere.dataset.time) ? daytimeArtworkSource(mode) :
+        getComputedStyle(atmosphere).backgroundImage.match(/url\(["']?([^"')]+)/)?.[1];
+      if (!url) return;
+      const key=[url,innerWidth,innerHeight,devicePixelRatio].join("|");
+      if(key===source) return;
+      source=key;
+      const img=new Image();
+      img.src=url;
+      img.decode().then(()=>{
+        if(signal.aborted || source!==key) return;
+        const d=Math.min(devicePixelRatio||1,2,Math.sqrt(2400000/(innerWidth*innerHeight)));
+        const canvas=document.createElement("canvas");
+        const width=canvas.width=Math.ceil(innerWidth*d), height=canvas.height=Math.ceil(innerHeight*d);
+        const scale=Math.max(width/img.width,height/img.height);
+        const ctx=canvas.getContext("2d",{willReadFrequently:true});
+        ctx.drawImage(img,(width-img.width*scale)/2,(height-img.height*scale)/2,img.width*scale,img.height*scale);
+        texture={d,width,height,data:ctx.getImageData(0,0,width,height).data};
+        canvas.width=0;
+        refresh();
+      }).catch(()=>{if(source===key) source="";});
+    }
+    function draw(){
+      frame=0;
+      if(document.hidden || !atmosphere || signal.aborted) return;
+      if(dirty) prepare();
+      if(!texture) return;
+      const {d,width,height,data:src}=texture;
+      const pending=[];
+      // Complete layout reads before touching any canvas backing store.
+      for(const item of lenses){
+        const {dock,fixed}=item;
+        const r=dock.getBoundingClientRect();
+        if(!r.width || !r.height || r.bottom<=0 || r.top>=innerHeight || r.right<=0 || r.left>=innerWidth) continue;
+        const x=Math.round(r.x*d),y=Math.round(r.y*d);
+        const w=Math.round(dock.offsetWidth*d), h=Math.round(dock.offsetHeight*d);
+        if(!w || !h || (!dirty && item.x===x && item.y===y && item.w===w && item.h===h)) continue;
+        if(dirty || !item.map || item.w!==w || item.h!==h){
+          const css=getComputedStyle(dock).borderTopLeftRadius;
+          const radius=Math.min(w/2,h/2,parseFloat(css)*(css.endsWith("%")?Math.min(w,h)/100:d))||0;
+          const bevel=Math.min(radius,(fixed?15:10)*d);
+          const mapKey=[w,h,radius,bevel,d].join("/");
+          item.map=maps.get(mapKey)||buildMap(w,h,radius,bevel,d,mapKey);
+        }
+        Object.assign(item,{x,y,w,h});
+        pending.push(item);
       }
-      async function render() {
-        frame=0;
-        const rect=dock.getBoundingClientRect();
-        if (!rect.width || !rect.height || rect.bottom<0 || rect.top>innerHeight || !atmosphere || signal.aborted) return;
-        const day=["day","morning"].includes(atmosphere.dataset.time);
-        const source=day ? daytimeArtworkSource(mode) :
-          getComputedStyle(atmosphere).backgroundImage.match(/url\(["']?([^"')]+)/)?.[1];
-        const key=[source,innerWidth,innerHeight,rect.width,rect.height,rect.top,rect.left,mode].join("|");
-        const ticket=++generation;
-        if (!source || key===last) return;
-        const image=new Image();
-        image.src=source;
-        try { await image.decode(); } catch { return; }
-        if (ticket!==generation || signal.aborted) return;
-        last=key;
-        const d=Math.min(fixed?2:1.5,devicePixelRatio || 1);
-        const w=lens.width=Math.round(rect.width*d), h=lens.height=Math.round(rect.height*d);
-        const ctx=lens.getContext("2d",{willReadFrequently:true});
-        const scale=Math.max(innerWidth/image.width,innerHeight/image.height);
-        ctx.drawImage(image,((innerWidth-image.width*scale)/2-rect.x)*d,
-          ((innerHeight-image.height*scale)/2-rect.y)*d,image.width*scale*d,image.height*scale*d);
-        const src=ctx.getImageData(0,0,w,h).data, out=ctx.createImageData(w,h);
-        const radius=Math.min(w/2,h/2,parseFloat(getComputedStyle(dock).borderTopLeftRadius)*d);
-        const bevel=Math.min(radius, (fixed?15:10)*d);
-        const mapKey=[w,h,radius,bevel].join("/");
-        let map=maps.get(mapKey);
-        if(!map) {
-        map=new Float32Array(w*h*3);
+      dirty=false;
+      for(const item of pending){
+        const {lens,ctx,x,y,w,h,map}=item;
+        if(!item.out || lens.width!==w || lens.height!==h){
+          lens.width=w; lens.height=h;
+          item.out=ctx.createImageData(w,h);
+        }
+        const pixels=item.out.data;
+        for(let n=0;n<map.length;n+=5){
+          const i=map[n],sx=x+map[n+1],sy=y+map[n+2];
+          if(sx<0 || sx>=width || sy<0 || sy>=height){pixels[i+3]=0;continue;}
+          const j=(sy*width+sx)*4;
+          const ry=y+h-1-map[n+2],k=ry<0||ry>=height?j:(ry*width+sx)*4;
+          const reflect=map[n+3];
+          for(let c=0;c<3;c++) pixels[i+c]=src[j+c]*(1-reflect)+(src[k+c]+62)*reflect;
+          pixels[i+3]=map[n+4];
+        }
+        ctx.putImageData(item.out,0,0);
+      }
+    }
+    function buildMap(w,h,radius,bevel,d,mapKey){
+        const samples=[];
         // Rounded rectangle normal, Snell's law (air to glass), Fresnel reflection.
         for(let y=0;y<h;y++) for(let x=0;x<w;x++){
           if (w>2*radius+2 && x===Math.ceil(radius) && y>bevel && y<h-bevel) x=w-Math.ceil(radius);
@@ -1070,34 +1116,13 @@
           const offset=11*d*Math.tan(Math.asin(sin)-Math.asin(sin/1.49));
           const sx=Math.max(0,Math.min(w-1,x-offset*nx));
           const sy=Math.max(0,Math.min(h-1,y-offset*ny));
-          const n=(y*w+x)*3;
-          map[n]=sx;map[n+1]=sy;map[n+2]=sin;
+          const reflect=.05+.95*(1-cos)**5;
+          samples.push((y*w+x)*4,Math.round(sx),Math.round(sy),reflect,165*sin*sin*(3-2*sin));
         }
-        if(maps.size>=8) maps.delete(maps.keys().next().value);
+        const map=new Float32Array(samples);
+        if(maps.size>=12) maps.delete(maps.keys().next().value);
         maps.set(mapKey,map);
-        }
-        for(let n=0,i=0;n<map.length;n+=3,i+=4) {
-          const sin=map[n+2];
-          if(!sin) continue;
-          const sx=map[n],sy=map[n+1],px=Math.floor(sx),py=Math.floor(sy),fx=sx-px,fy=sy-py;
-          const j=(py*w+px)*4,k=((h-1-py)*w+px)*4;
-          const right=px===w-1?0:4,down=py===h-1?0:w*4;
-          const reflect=.05+.95*(1-Math.sqrt(1-sin*sin))**5;
-          for(let c=0;c<3;c++) {
-            const top=src[j+c]*(1-fx)+src[j+right+c]*fx;
-            const bottom=src[j+down+c]*(1-fx)+src[j+down+right+c]*fx;
-            out.data[i+c]=(top*(1-fy)+bottom*fy)*(1-reflect)+src[k+c]*reflect+reflect*62;
-          }
-          out.data[i+3]=165*sin*sin*(3-2*sin);
-        }
-        ctx.putImageData(out,0,0);
-      }
-      all.push(schedule);
-      if(!fixed) moving.push(schedule);
-      const observer=new ResizeObserver(schedule);
-      observer.observe(dock);
-      signal.addEventListener("abort",()=>{observer.disconnect();cancelAnimationFrame(frame);lens.remove();},{once:true});
-      schedule();
+        return map;
     }
   }
 
