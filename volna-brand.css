@@ -1,9 +1,9 @@
-/* Derived Figma 4:7 study. All materials use exactly the same stroke. */
+/* Reconstructed from the 271 × 142 reference. All materials share one contour. */
 :root{--volna-material:url("./holiday-preview/assets/volna/permanent.webp")}
 .fam-holiday--fairytale{--volna-material:url("./holiday-preview/assets/volna/fairytale.webp")}
 .fam-holiday--soviet{--volna-material:url("./holiday-preview/assets/volna/soviet.webp")}
 .fam-holiday--evening{--volna-material:url("./holiday-preview/assets/volna/evening.webp")}
-.volna-symbol{display:block;width:94%;aspect-ratio:244/136;background:var(--volna-material) center/contain no-repeat;position:relative;pointer-events:none}
+.volna-symbol{display:block;width:94%;aspect-ratio:271/142;background:var(--volna-material) center/contain no-repeat;position:relative;pointer-events:none}
 .auth-symbol{width:88px;margin:0 auto 12px}
 @media(prefers-reduced-motion:no-preference){
  .fam-winter-active .volna-symbol::after{content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 42%,#fff9 50%,transparent 58%) 100% 0/350% 100% no-repeat;-webkit-mask:var(--volna-material) center/contain no-repeat;mask:var(--volna-material) center/contain no-repeat;animation:volnaCatchlight 9s ease-in-out infinite}
