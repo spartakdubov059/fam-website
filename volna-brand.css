@@ -24,8 +24,6 @@ body.fam-winter-active .logo-mark {border:1px solid #ffffff55;box-shadow:inset 0
 #tabbar #tabIndicator.dragging {transition:scale .12s ease;will-change:translate;pointer-events:none}
 #tabbar #tabIndicator.dragging::after {content:"";position:absolute;inset:1px;border-radius:inherit;background:linear-gradient(135deg,#fff5,transparent 50%);pointer-events:none}
 @media (prefers-reduced-motion:reduce){#tabbar #tabIndicator.dragging{transition:none;scale:none}}
-/* Individual translate precedes scale in CSS transform order. */
-#tabbar #tabIndicator.dragging {transform:none!important;translate:var(--drag-x) var(--drag-y);transition:scale .12s ease}
 
 /* Keep the landscape continuous. Contrast belongs to each control. */
 body.fam-winter-active header.header {

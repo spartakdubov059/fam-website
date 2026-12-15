@@ -29,6 +29,9 @@ const { chromium } = require("playwright");
       }
       check();
     });
+    // Mobile browsers may retain both hover and focus on a tapped theme.
+    await box.locator('.fam-holiday-mode-card[data-fam-holiday-mode="fairytale"]').tap();
+    assert.equal(await page.evaluate(() => FAMHoliday.getMode()), "fairytale");
     const initial = await box.evaluate(el => el.scrollLeft);
     await page.waitForFunction(x => Math.abs(document.querySelector("#bannerCarousel").scrollLeft - x) > 250, initial, { timeout: 24000 });
     console.log("Autoplay passed");
