@@ -25,6 +25,7 @@ on:
   push:
     branches:
       - codex/fam-qwen-skill-pilot-20261215
+    # Opt in one synthetic case with a commit subject: qwen-pilot:<case-id>.
 
 permissions:
   contents: read
