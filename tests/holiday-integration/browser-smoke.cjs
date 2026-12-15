@@ -151,7 +151,7 @@ async function scriptDuration(client) {
   assert.equal(await productionMode.evaluate(() => window.FAMPreviewSandbox), false, "production mode must run outside the preview sandbox");
   assert.equal(await productionMode.evaluate(() => window.FAMHoliday.getMode()), "fairytale", "the enabled production season must start in its configured default theme");
   assert.equal(await productionMode.locator(".fam-holiday-mode-toggle").isVisible(), true, "production theme switcher must be available");
-  assert.equal(await productionMode.locator("#bannerCarousel > .fam-holiday-mode-banner").count(), 0, "the comparison card remains preview-only");
+  assert.equal(await productionMode.locator("#bannerCarousel > .fam-holiday-mode-banner:first-child").count(), 1, "winter selector opens the production carousel");
   await productionMode.locator(".fam-holiday-mode-toggle").click();
   assert.equal(await productionMode.locator(".fam-holiday-tools").isVisible(), true);
   assert.equal(await productionMode.locator(".fam-holiday-tools [data-fam-holiday-mode]").count(), 3, "production offers the three winter modes");
@@ -162,7 +162,7 @@ async function scriptDuration(client) {
   assert.equal(await seasonalCampaignSlides.count(), 11, "the latest Volna carousel should contain 11 firm campaign slides");
   for (let index = 0; index < 11; index += 1) {
     await productionMode.locator("#bannerCarousel").evaluate((carousel, slideIndex) => {
-      const slide = carousel.children[slideIndex];
+      const slide = carousel.querySelectorAll(":scope > .hero-slide.hero-img")[slideIndex];
       carousel.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
     }, index);
     await productionMode.waitForFunction((slideIndex) => {

@@ -593,7 +593,7 @@
       }
 
     }
-    if (designPreview) ensureSelectorSlide(hero);
+    if (mode !== "off") ensureSelectorSlide(hero);
     ensureCountdown();
 
     if (!scene) {
@@ -664,7 +664,12 @@
         setMode(button.dataset.famHolidayMode);
       });
     }
-    if (selectorSlide.parentNode !== carousel) carousel.append(selectorSlide);
+    if (carousel.firstElementChild !== selectorSlide) {
+      carousel.prepend(selectorSlide);
+      // Counter scroll anchoring when renderHero rebuilds the track at startup.
+      carousel.scrollTo({ left: 0, behavior: "instant" });
+      carousel.dispatchEvent(new Event("scroll"));
+    }
   }
 
   function ensureDemoPanel() {
@@ -1282,6 +1287,7 @@
       atmosphere?.remove(); atmosphere = null;
       scene?.remove();
       countdownEl?.remove();
+      selectorSlide?.remove();
       syncSeasonalDots();
       scene?.classList.remove("is-unlit");
       scene?.querySelectorAll(".fam-holiday-ornament").forEach((button) => {
@@ -1339,7 +1345,7 @@
   function syncSeasonalDots() {
     const carousel = document.getElementById("bannerCarousel");
     const dots = document.getElementById("heroDots");
-    if (designPreview) {
+    if (mode !== "off") {
       const hero = document.querySelector("#boardSection .hero-wrap");
       if (hero) ensureSelectorSlide(hero);
     }
