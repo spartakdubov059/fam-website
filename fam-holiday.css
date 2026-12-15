@@ -470,7 +470,7 @@ body.fam-holiday--evening #bannerCarousel > .has-fam-campaign .fam-campaign-copy
 .fam-winter-active #searchInput::placeholder{color:#e0e9f4}
 @media(prefers-reduced-motion:no-preference){
  .fam-winter-active :is(.tab-ico,#fabBtn,.fam-holiday-choice,.fam-holiday-mode-toggle,.button-primary){transition:scale .32s cubic-bezier(.2,1.55,.4,1),box-shadow .3s}
- .fam-winter-active :is(.tab-btn:active .tab-ico,#fabBtn:active,.fam-holiday-choice:active,.fam-holiday-mode-toggle:active,.button-primary:active){scale:.91 .86;box-shadow:inset 0 0 12px var(--ice)}
+ .fam-winter-active :is(#fabBtn:active,.fam-holiday-choice:active,.fam-holiday-mode-toggle:active,.button-primary:active){scale:.91 .86;box-shadow:inset 0 0 12px var(--ice)}
 }
 @media(prefers-reduced-motion:reduce){.fam-winter-active #tabIndicator{transition:none;scale:none}}
 @media(prefers-reduced-transparency:reduce){.fam-winter-active{--lake:#17283e}}

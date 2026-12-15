@@ -54,6 +54,18 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
       await page.mouse.move(...await point(0));
       await page.mouse.down();
       await page.mouse.move(...await point(1),{steps:6});
+      const drag = await page.evaluate(()=>{
+        const capsule = document.querySelector('#tabIndicator').getBoundingClientRect();
+        const icon = document.querySelector('[data-tab="messages"] .tab-ico').getBoundingClientRect();
+        return {
+          offset: Math.abs(capsule.x+capsule.width/2-icon.x-icon.width/2),
+          shadow: getComputedStyle(document.querySelector('.tab-btn.active .tab-ico')).boxShadow,
+          selected: document.querySelector('.tab-btn.active').dataset.tab
+        };
+      });
+      assert.ok(drag.offset<1.6, "Capsule must track the pointer even at full stretch");
+      assert.equal(drag.shadow,'none');
+      assert.equal(drag.selected,'board');
       await page.mouse.up();
       await page.waitForTimeout(500);
       assert.equal(await active.getAttribute('data-tab'),'messages');
@@ -65,6 +77,7 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname));
     assert.equal(await page.locator('.fam-ambient-world').count(),0);
     await page.evaluate(()=>window.FAMHoliday.disable());
     assert.equal(await page.locator('.fam-optical-lens').count(),0);
+    assert.equal(await page.locator('.logo-title').innerText(),'Волна');
     assert.deepEqual(errors,[]);
     console.log('Three drags, three taps, unique overlays and reduced motion passed');
   } finally { await browser.close(); }

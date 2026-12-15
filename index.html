@@ -1,32 +1,32 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-Xr9u0cmtoFR5HeV5CcgIoWFRXZ6Dhr9er7oq7YuryBE=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-Qb5/OsImKkWfSx2/c0zJRVkw37+27kSjhDWS5m1iaL0=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>FAM — Свои рядом</title>
+  <title>Волна — Свои рядом</title>
 
-  <meta name="description" content="FAM — школьная доска объявлений. Найди своих: вещи, услуги, учёба и афиша рядом с тобой.">
+  <meta name="description" content="Волна — школьная доска объявлений. Найди своих: вещи, услуги, учёба и афиша рядом с тобой.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#0F1014">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://famru.netlify.app/">
-  <meta property="og:title" content="FAM — Свои рядом">
+  <meta property="og:title" content="Волна — Свои рядом">
   <meta property="og:description" content="Школьная доска объявлений. Вещи, услуги, учёба и афиша.">
   <meta property="og:image" content="https://famru.netlify.app/banner-1.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="675">
-  <meta property="og:image:alt" content="Друзья FAM вместе проводят время; сообщество ближе, чем кажется">
+  <meta property="og:image:alt" content="Друзья «Волны» вместе проводят время; сообщество ближе, чем кажется">
   <meta property="og:url" content="https://famru.netlify.app/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="ru_RU">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="FAM — Свои рядом">
+  <meta name="twitter:title" content="Волна — Свои рядом">
   <meta name="twitter:description" content="Школьная доска объявлений.">
   <meta name="twitter:image" content="https://famru.netlify.app/banner-1.jpg">
-  <meta name="twitter:image:alt" content="Друзья FAM вместе проводят время; сообщество ближе, чем кажется">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎒</text></svg>">
+  <meta name="twitter:image:alt" content="Друзья «Волны» вместе проводят время; сообщество ближе, чем кажется">
+  <link rel="icon" type="image/svg+xml" href="./volna-mark.svg">
 
   <script src="./supabase-cdn-fallback.js"></script>
   <script id="famSupabaseSdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
@@ -442,7 +442,7 @@
     .profile-box .button { transition:transform .16s ease, opacity .16s ease; }
     .profile-box .button:active { transform:scale(.985); }
     .profile-box :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-    /* Agent analytics are intentionally not rendered inside the FAM application. */
+    /* Agent analytics are intentionally not rendered inside the Волна application. */
     @media (max-width:520px) {
       .profile-hero { border-radius:16px; }
       .profile-disclosure > summary { padding:13px 12px; }
@@ -530,7 +530,7 @@
 }
 
 
-/* FAM designer pass: opaque, high-contrast profile controls and a visible Council workspace. */
+/* Волна designer pass: opaque, high-contrast profile controls and a visible Council workspace. */
 #profileLoggedIn .profile-shortcut {
   min-height: 70px;
   background: #303946;
@@ -755,7 +755,7 @@
       .db-title, .db-sub { max-width: 74%; }
     }
 
-/* Keep the Council panel header on the same neutral palette as the rest of FAM. */
+/* Keep the Council panel header on the same neutral palette as the rest of Волна. */
 #adminIdeasDash > summary {
   background: var(--surface);
   color: var(--text);
@@ -784,7 +784,7 @@
 }
 
 
-    /* FAM mobile-first foundation: phones are the primary experience */
+    /* Волна mobile-first foundation: phones are the primary experience */
     :root {
       --tap-size: 44px;
       --mobile-gutter: 14px;
@@ -900,7 +900,7 @@
     }
 
 
-    /* FAM listing details and mobile-first layout */
+    /* Волна listing details and mobile-first layout */
     .l-grid { width: 100%; min-width: 0; }
     .l-card { min-width: 0; overflow: hidden; }
     .l-description { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -948,7 +948,7 @@
     @media (max-width: 359px) { .l-grid { grid-template-columns: minmax(0, 1fr); } }
 
   
-/* FAM: all photo banners use identical original 16:9 centered presentation. */
+/* Волна: all photo banners use identical original 16:9 centered presentation. */
 .fam-photo-panel {
   position: relative; height: 100%; max-width: 100%; aspect-ratio: 16 / 9;
   overflow: hidden; border-radius: 28px; flex: 0 1 auto;
@@ -966,7 +966,7 @@
 }
 
 
-/* FAM unified full-bleed banners: real photographs remain 16:9 without
+/* Волна unified full-bleed banners: real photographs remain 16:9 without
    blur borders, and school announcements get the same edge-to-edge stage. */
 #bannerCarousel { align-items: stretch; }
 #bannerCarousel > .hero-slide.hero-pulse-slide {
@@ -1279,6 +1279,7 @@
       .tabbar-indicator,.tab-ico,.tab-label { transition:none!important; }
     }
 </style>
+<link rel="stylesheet" href="./volna-brand.css">
 </head>
 <body>
   <noscript>
@@ -1292,9 +1293,9 @@
 <header class="header">
   <div class="header-inner">
     <a href="#" class="logo" data-action="go-board">
-      <div class="logo-mark">F.</div>
+      <div class="logo-mark" aria-hidden="true">В.</div>
       <div class="logo-text">
-        <span class="logo-title">FAM.</span>
+        <span class="logo-title">Волна</span>
         <span class="logo-slogan">Свои рядом</span>
       </div>
     </a>
@@ -1315,7 +1316,7 @@
 </div>
 
 <main id="mainContent">
-  <h1 class="sr-only">FAM — свои рядом</h1>
+  <h1 class="sr-only">Волна — свои рядом</h1>
   <div id="aiOfflineBanner" class="ai-offline-banner hidden" role="status" aria-live="polite">
     <div class="icon">⚠️</div>
     <div>
@@ -1342,7 +1343,7 @@
     </div>
     <section id="schoolPulse" class="school-pulse hidden" aria-labelledby="pulseTitle" style="display:none!important">
       <div class="pulse-header"><div>
-        <span class="pulse-eyebrow">FAM / СЕГОДНЯ</span>
+        <span class="pulse-eyebrow">Волна / СЕГОДНЯ</span>
         <h2 class="pulse-title" id="pulseTitle">Школьные опросы <span class="pulse-heading-star" aria-hidden="true">✦</span></h2>
         <p class="pulse-subtitle">Опросы участников школы</p>
       </div><button type="button" class="pulse-refresh" id="pulseRefreshBtn">Обновить</button></div>
@@ -1404,7 +1405,7 @@
     <div id="profileLoggedIn" class="hidden">
       <div id="mySuspensionNotice" class="profile-box hidden" role="status" style="border-color:var(--danger);margin-bottom:12px;">
         <h3 style="font-size:13px;margin:0 0 6px;color:var(--danger);">Временное ограничение аккаунта</h3>
-        <p style="font-size:10px;color:var(--muted);margin:0 0 6px;">Некоторые действия в FAM временно недоступны. Просматривать объявления и читать свои данные можно.</p>
+        <p style="font-size:10px;color:var(--muted);margin:0 0 6px;">Некоторые действия в «Волне» временно недоступны. Просматривать объявления и читать свои данные можно.</p>
         <div style="font-size:10px;margin:0 0 4px;">Действует до: <b id="mySuspensionUntil"></b></div>
         <div style="font-size:10px;">Причина: <span id="mySuspensionReason"></span></div>
       </div>
@@ -1415,7 +1416,7 @@
           <label class="button button-secondary button-small profile-avatar-edit" for="avatarInput">Изменить фото</label>
           <input type="file" id="avatarInput" accept="image/jpeg,image/png,image/webp" style="display:none;">
         </div>
-        <div class="profile-hero-note">Ваш аккаунт и действия в FAM</div>
+        <div class="profile-hero-note">Ваш аккаунт и действия в «Волне»</div>
       </div>
       
       <details id="adminIdeasDash" class="profile-box profile-disclosure profile-council-disclosure hidden"><summary class="council-dashboard-summary"><span class="profile-disclosure-title"><span class="profile-shortcut-icon">🏫</span><span><b>Управление школой</b><small>Заявки, участники и настройки школы</small></span></span><span class="profile-disclosure-arrow">⌄</span></summary><div class="profile-disclosure-body"><p class="council-dashboard-note">Рабочее пространство Совета. Доступные действия зависят от вашей подтверждённой роли в школе.</p>
@@ -1434,7 +1435,7 @@
             <div class="form-group">
               <label for="councilDeletionReasonCode">Причина</label>
               <select id="councilDeletionReasonCode" class="form-control">
-                <option value="rules_violation">Нарушение правил FAM</option>
+                <option value="rules_violation">Нарушение правил «Волны»</option>
                 <option value="harassment">Травля или агрессивное поведение</option>
                 <option value="fake_account">Подозрение на фальшивый аккаунт</option>
                 <option value="spam">Спам или повторные нарушения</option>
@@ -1585,7 +1586,7 @@
         <input type="text" id="chatInput" class="form-control" style="flex:1; font-size:13px;" placeholder="Написать..." maxlength="1000" aria-label="Текст сообщения" autocomplete="off">
         <button type="submit" class="button button-primary">→</button>
       </form>
-      <p style="font-size:9px;color:var(--muted);line-height:1.4;margin:6px 2px 0;">Сообщения автоматически проверяются ИИ на нарушения правил FAM и безопасность участников.</p>
+      <p style="font-size:9px;color:var(--muted);line-height:1.4;margin:6px 2px 0;">Сообщения автоматически проверяются ИИ на нарушения правил «Волны» и безопасность участников.</p>
     </div>
   </section>
 </main>
@@ -1613,7 +1614,7 @@
   <button class="tab-plus" id="fabBtn" aria-label="Создать объявление"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
 </nav>
 
-<footer class="footer"><div class="footer-lockup" aria-label="SPR Studio — FAM Digital"><span class="footer-mark" aria-hidden="true">SPR</span><span class="footer-brand">SPR STUDIO<small>FAM DIGITAL</small></span></div></footer>
+<footer class="footer"><div class="footer-lockup" aria-label="SPR Studio — Волна Digital"><span class="footer-mark" aria-hidden="true">SPR</span><span class="footer-brand">SPR STUDIO<small>Волна DIGITAL</small></span></div></footer>
 
 <div class="modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
   <div class="modal-content">
@@ -1753,12 +1754,12 @@ function reportFamSiteError(eventCode, pageArea) {
 }
 
 window.onerror = function() {
-  console.error("Ошибка JavaScript FAM");
+  console.error("Ошибка JavaScript Волна");
   reportFamSiteError("js_runtime", "other");
   return false;
 };
 window.onunhandledrejection = function() {
-  console.error("Необработанный промис FAM");
+  console.error("Необработанный промис Волна");
   reportFamSiteError("unhandled_rejection", "other");
 };
 
@@ -1776,7 +1777,7 @@ window.onunhandledrejection = function() {
   let user = null, profile = null;
   let listings = [], regs = [], occupancy = [], ideas = [], favorites = [];
   let listingsLoadFailed = false; // Keep the last valid board on transient backend errors.
-  // FAM intentionally keeps GitHub Pages as a standalone fallback for users who
+  // Волна intentionally keeps GitHub Pages as a standalone fallback for users who
   // cannot reach Netlify. Never send confirmation links to a different host.
   // Both exact URLs must be allowlisted in Supabase Auth -> URL Configuration.
   function famSignupRedirectUrl() {
@@ -2060,7 +2061,7 @@ window.onunhandledrejection = function() {
     if (!categories.length) {
       hint.textContent = $("lTitle").value.trim() || $("lDesc").value.trim()
         ? "Пока не могу уверенно определить категорию. Проверьте название и выберите её вручную."
-        : "Начните вводить название и описание — FAM подскажет подходящую категорию.";
+        : "Начните вводить название и описание — Волна подскажет подходящую категорию.";
       return;
     }
 
@@ -2219,7 +2220,7 @@ window.onunhandledrejection = function() {
       return;
     }
     if (draft.length > 1000) {
-      $("descriptionHelperNote").textContent = "Черновик длиннее лимита FAM в 1000 символов. Сократите его перед применением.";
+      $("descriptionHelperNote").textContent = "Черновик длиннее лимита «Волны» в 1000 символов. Сократите его перед применением.";
       return;
     }
     $("lDesc").value = draft;
@@ -2261,19 +2262,19 @@ window.onunhandledrejection = function() {
   const NOTIFICATION_RELEASES = Object.freeze([
     {
       id: "release:fam-notification-feed-2026-11",
-      title: "Обновление FAM",
+      title: "Обновление «Волны»",
       text: "Прочтение и скрытие уведомлений теперь сохраняются в аккаунте.",
       time: Date.parse("2026-11-10T16:59:08Z")
     },
     {
       id: "release:fam-agent-reports-2026-11",
-      title: "Обновление FAM",
+      title: "Обновление «Волны»",
       text: "Технические сводки перенесены в отдельный отчёт главного агента и больше не смешиваются с уведомлениями школьной панели.",
       time: Date.parse("2026-11-09T18:00:00Z")
     },
     {
       id: "release:fam-admin-clarity-2026-11",
-      title: "Обновление FAM",
+      title: "Обновление «Волны»",
       text: "Уточнены статусы проверки объявлений, подписи заявок и счётчик непрочитанных сообщений.",
       time: Date.parse("2026-11-10T22:00:00Z")
     }
@@ -2721,7 +2722,7 @@ window.onunhandledrejection = function() {
         if (!dialogs[key]) dialogs[key] = {
           otherId,
           listingId,
-          subject: titleByListing.get(listingId) ? (listingIsEvent.get(listingId) ? "Переписка по мероприятию «" : "Переписка по объявлению «") + titleByListing.get(listingId) + "»" : "Переписка в FAM",
+          subject: titleByListing.get(listingId) ? (listingIsEvent.get(listingId) ? "Переписка по мероприятию «" : "Переписка по объявлению «") + titleByListing.get(listingId) + "»" : "Переписка в «Волне»",
           text: m.body,
           created_at: m.created_at,
           unreadCount: unreadByOther.get(key) || 0
@@ -2734,7 +2735,7 @@ window.onunhandledrejection = function() {
         dialogs[key] = {
           otherId,
           listingId,
-          subject: titleByListing.get(listingId) ? (listingIsEvent.get(listingId) ? "Переписка по мероприятию «" : "Переписка по объявлению «") + titleByListing.get(listingId) + "»" : "Переписка в FAM",
+          subject: titleByListing.get(listingId) ? (listingIsEvent.get(listingId) ? "Переписка по мероприятию «" : "Переписка по объявлению «") + titleByListing.get(listingId) + "»" : "Переписка в «Волне»",
           text: "Есть непрочитанные сообщения",
           created_at: null,
           unreadCount
@@ -2752,7 +2753,7 @@ window.onunhandledrejection = function() {
         dialogsList.innerHTML = list.map(d => `
           <div class="idea-card chat-dialog-card" data-action="open-dialog" data-user-id="${esc(d.otherId)}" data-listing-id="${esc(d.listingId || "")}" style="cursor:pointer; margin-bottom:8px;">
             <div class="chat-dialog-heading">
-              <b style="font-size:12px;">${esc(d.subject || "Переписка в FAM")}</b>
+              <b style="font-size:12px;">${esc(d.subject || "Переписка в «Волне»")}</b>
               ${d.unreadCount > 0 ? `<span class="chat-unread-pill">Непрочитано: ${d.unreadCount > 999 ? "999+" : d.unreadCount}</span>` : ""}
             </div>
             <div style="font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:4px;">${esc(d.text)}</div>
@@ -2931,7 +2932,7 @@ window.onunhandledrejection = function() {
       if (schoolPulse) void schoolPulse.refresh().then(() => { if(curCat==="Мероприятия") renderListings(); });
       if(!$("profileSection").classList.contains("hidden")) renderProfile();
     } catch (e) {
-      console.error("Ошибка загрузки данных FAM");
+      console.error("Ошибка загрузки данных Волна");
       reportFamSiteError("database_request_failed", "database");
       listingsLoadFailed = true;
       if ($("listingsGrid")) renderListings();
@@ -3043,7 +3044,7 @@ window.onunhandledrejection = function() {
     const box = $("bannerCarousel");
     let html = [];
     const banners = [
-      { src: "volna-banner-01", alt: "Зимний знак сообщества рядом с лицеем. FAM — свои рядом." },
+      { src: "volna-banner-01", alt: "Зимний знак сообщества рядом с лицеем. Волна — свои рядом." },
       { src: "volna-banner-02", alt: "Радиостудия лицея: микрофоны и пульт. Голос Лицея." },
       { src: "volna-banner-03", alt: "Маршрут прогулки по Сочи и природе вокруг лицея." },
       { src: "volna-banner-04", alt: "Ученический совет: идеи учеников становятся общими решениями." },
@@ -3193,7 +3194,7 @@ window.onunhandledrejection = function() {
       grid.innerHTML = '<div style="grid-column:1/-1;max-width:520px;margin:16px auto;padding:24px;text-align:center;border:1px solid var(--border);border-radius:18px;background:var(--surface);">' +
         '<h3 style="font-size:16px;margin:0 0 9px;">Объявления только для участников школы</h3>' +
         '<p style="font-size:12px;color:var(--muted);margin-bottom:15px;">Войдите, чтобы смотреть объявления своей школы и общаться с другими участниками.</p>' +
-        '<button type="button" class="button button-primary" data-action="open-auth">Войти в FAM</button></div>';
+        '<button type="button" class="button button-primary" data-action="open-auth">Войти в «Волну»</button></div>';
       return;
     }
     const search = $("searchInput").value.toLowerCase();
@@ -3285,7 +3286,7 @@ window.onunhandledrejection = function() {
     const relatedListing = listingId ? listings.find(item => item.id === listingId) : null;
     const chatSubject = relatedListing?.title
       ? (relatedListing.is_event ? "Переписка по мероприятию «" : "Переписка по объявлению «") + relatedListing.title + "»"
-      : (title || "Переписка в FAM");
+      : (title || "Переписка в «Волне»");
     chatOpenTimeout = setTimeout(() => {
       chatOpenTimeout = null;
       if (currentTab !== 'messages' || !user || userId === user.id) return;
@@ -3944,8 +3945,8 @@ window.onunhandledrejection = function() {
           showSchoolAdminAccessStatus(
             "Обычный пользователь",
             profile.school_id
-              ? "Это стандартный статус каждого нового аккаунта FAM. Если вы состоите в Ученическом совете, выберите свою роль и отправьте одну заявку."
-              : "Это стандартный статус каждого нового аккаунта FAM. Сначала выберите школу в профиле."
+              ? "Это стандартный статус каждого нового аккаунта «Волны». Если вы состоите в Ученическом совете, выберите свою роль и отправьте одну заявку."
+              : "Это стандартный статус каждого нового аккаунта «Волны». Сначала выберите школу в профиле."
           );
           if (roleSelect) { roleSelect.disabled = !profile.school_id; roleSelect.classList.remove("hidden"); }
           if (applyBtn) { applyBtn.classList.remove("hidden"); applyBtn.disabled = !profile.school_id; }
@@ -4439,7 +4440,7 @@ window.onunhandledrejection = function() {
 
   function deletionReasonLabel(code) {
     const labels = {
-      rules_violation: "Нарушение правил FAM",
+      rules_violation: "Нарушение правил «Волны»",
       harassment: "Травля или агрессивное поведение",
       fake_account: "Подозрение на фальшивый аккаунт",
       spam: "Спам или повторные нарушения",
@@ -4605,7 +4606,7 @@ window.onunhandledrejection = function() {
     const button = $("selfDeleteAccountBtn");
     if (!password) return notice("Введите текущий пароль для повторного входа.");
     if (confirmation !== "УДАЛИТЬ МОЙ АККАУНТ") return notice("Введите точную фразу подтверждения.");
-    if (!confirm("Удалить ваш аккаунт FAM навсегда? Восстановить данные будет нельзя.")) return;
+    if (!confirm("Удалить ваш аккаунт в «Волне» навсегда? Восстановить данные будет нельзя.")) return;
 
     if (button) { button.disabled = true; button.textContent = "Проверяем пароль..."; }
     try {
@@ -4875,7 +4876,7 @@ window.onunhandledrejection = function() {
     }
     $("accountEmail").value = user.email || "";
     const displayName = [profile?.first_name, profile?.last_name].filter(value => typeof value === "string" && value.trim()).map(value => value.trim()).join(" ");
-    $("profEmail").textContent = displayName || "Участник FAM";
+    $("profEmail").textContent = displayName || "Участник «Волны»";
     if ($("profileFirstName")) $("profileFirstName").value = profile?.first_name || "";
     if ($("profileLastName")) $("profileLastName").value = profile?.last_name || "";
     if ($("profileClassName")) $("profileClassName").value = profile?.class_name || "";
@@ -4927,7 +4928,7 @@ window.onunhandledrejection = function() {
         if (res.error) throw res.error;
         const pending = res.data || [];
         $("adminReqList").innerHTML = pending.length ? pending.map(r => {
-          const applicantName = [r.applicant_first_name, r.applicant_last_name].filter(Boolean).join(" ") || "Участник FAM";
+          const applicantName = [r.applicant_first_name, r.applicant_last_name].filter(Boolean).join(" ") || "Участник «Волны»";
           const applicantKind = r.applicant_person_type === "student" ? (r.applicant_class || "Ученик")
             : r.applicant_person_type === "school_staff" ? "Учитель или сотрудник школы" + (r.applicant_staff_position ? " · " + r.applicant_staff_position : "")
             : "Родитель или законный представитель";
@@ -5156,7 +5157,7 @@ window.onunhandledrejection = function() {
           .select("id,avatar_url,created_at,city,school_id,role,first_name,last_name,class_name,person_type,staff_position,staff_verification_status")
           .eq("id", res.data.user.id).maybeSingle();
         if (profileReadError) throw profileReadError;
-        if (!pd) throw new Error("Профиль не найден. Обратитесь к администратору FAM.");
+        if (!pd) throw new Error("Профиль не найден. Обратитесь к администратору «Волны».");
       }
       closeModal('authModal');
       if (isReg) alert("✅ Регистрация успешна!");
@@ -5172,14 +5173,15 @@ window.onunhandledrejection = function() {
 
   function positionIndicator(squish) {
     const ind = $("tabIndicator");
+    if(ind.classList.contains("dragging")) return;
     const active = document.querySelector(".tab-btn.active .tab-ico");
     if (!active) { ind.classList.add("idle"); return; }
     const wasIdle = ind.classList.contains("idle");
     ind.classList.remove("idle");
     const barRect = $("tabbar").getBoundingClientRect();
     const icoRect = active.getBoundingClientRect();
-    const x = icoRect.left - barRect.left + (icoRect.width - ind.offsetWidth) / 2;
-    const y = icoRect.top - barRect.top + (icoRect.height - ind.offsetHeight) / 2;
+    const x = icoRect.left - barRect.left - $("tabbar").clientLeft + (icoRect.width - ind.offsetWidth) / 2;
+    const y = icoRect.top - barRect.top - $("tabbar").clientTop + (icoRect.height - ind.offsetHeight) / 2;
     ind.style.transform = `translate(${x}px, ${y}px)`;
     if (squish && !wasIdle) {
       ind.classList.remove("moving"); void ind.offsetWidth; ind.classList.add("moving");
@@ -5274,54 +5276,81 @@ window.onunhandledrejection = function() {
   }
 
   let tabDragState = null;
-  let suppressTabClickUntil = 0;
+  let suppressDragClick = null;
   const tabbarEl = $("tabbar");
-  const tabButtons = Array.from(document.querySelectorAll(".tab-btn[data-tab]"));
-  function tabAtPoint(x,y){
-    const hit=document.elementFromPoint(x,y)?.closest(".tab-btn[data-tab]");
-    if(hit&&tabbarEl.contains(hit))return hit;
-    return tabButtons.find(button=>{const r=button.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;})||null;
+  const tabButtons = Array.from(tabbarEl.querySelectorAll(".tab-btn[data-tab]"));
+  const capsule = $("tabIndicator");
+
+  // No layout reads or route changes while a finger moves.
+  function followTab(state, x) {
+    const center = Math.max(state.centers[0], Math.min(state.centers.at(-1), x));
+    capsule.style.setProperty("--drag-x",(center-state.origin)+"px");
+    let nearest = 0;
+    for (let i=1;i<state.centers.length;i++) {
+      if (Math.abs(center-state.centers[i]) < Math.abs(center-state.centers[nearest])) nearest=i;
+    }
+    const next = tabButtons[nearest];
+    if (state.target !== next) {
+      state.target.classList.remove("drag-target");
+      next.classList.add("drag-target");
+      state.target=next;
+    }
   }
-  function moveTabIndicatorToPoint(x,y){
-    const indicator=$("tabIndicator"),bar=tabbarEl.getBoundingClientRect();
-    indicator.classList.add("dragging");indicator.classList.remove("idle");
-    indicator.style.transform=`translate(${Math.max(0,Math.min(bar.width-indicator.offsetWidth,x-bar.left-indicator.offsetWidth/2))}px,${Math.max(0,Math.min(bar.height-indicator.offsetHeight,y-bar.top-indicator.offsetHeight/2))}px)`;
+  function finishTabDrag(event) {
+    const state=tabDragState;
+    if (!state || (event.pointerId!=null && state.pointerId!==event.pointerId)) return;
+    tabDragState=null;
+    const commit=event.type==="pointerup" && Math.abs(event.clientY-state.startY)<state.height;
+    const moved=state.moved || (commit && Math.abs(event.clientX-state.startX)>=4);
+    if (!moved) return;
+    if (commit) followTab(state,event.clientX);
+    state.target.classList.remove("drag-target");
+    capsule.style.transform="translate("+capsule.style.getPropertyValue("--drag-x")+","+state.y+"px)";
+    capsule.classList.remove("dragging");
+    capsule.style.transition="none";
+    void capsule.offsetWidth;
+    capsule.style.removeProperty("transition");
+    tabbarEl.classList.remove("tracking");
+    suppressDragClick=state.source;
+    if (commit) showTab(state.target.dataset.tab,true);
+    else positionIndicator(false);
   }
   tabButtons.forEach(button=>{
-    button.onclick=e=>{e.preventDefault();if(Date.now()<suppressTabClickUntil)return;showTab(button.dataset.tab);};
+    button.onclick=e=>{
+      e.preventDefault();
+      if (suppressDragClick===button && e.detail>0) {suppressDragClick=null;return;}
+      showTab(button.dataset.tab);
+    };
     button.addEventListener("pointerdown",event=>{
-      if(event.button!==undefined&&event.button!==0)return;
-      tabDragState={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,moved:false,target:button,original:tabbarEl.querySelector(".active")};
-      button.setPointerCapture?.(event.pointerId);
+      if(!event.isPrimary || event.button!==0 || tabDragState) return;
+      suppressDragClick=null;
+      const bounds=tabbarEl.getBoundingClientRect();
+      const icons=tabButtons.map(item=>item.querySelector(".tab-ico").getBoundingClientRect());
+      const centers=icons.map(box=>box.left+box.width/2);
+      tabDragState={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,
+        moved:false,target:button,source:button,centers,height:bounds.height,
+        origin:bounds.left+tabbarEl.clientLeft+capsule.offsetWidth/2,
+        y:icons[0].top+icons[0].height/2-bounds.top-tabbarEl.clientTop-capsule.offsetHeight/2};
+      button.setPointerCapture(event.pointerId);
     });
     button.addEventListener("pointermove",event=>{
-      if(!tabDragState||tabDragState.pointerId!==event.pointerId)return;
-      if(!tabDragState.moved&&Math.hypot(event.clientX-tabDragState.startX,event.clientY-tabDragState.startY)<5)return;
-      tabDragState.moved=true;
-      const bounds=tabbarEl.getBoundingClientRect();
-      tabbarEl.style.setProperty("--shine",100*(event.clientX-bounds.left)/bounds.width+"%");
-      moveTabIndicatorToPoint(event.clientX,bounds.top+bounds.height/2-7);
-      const hit=tabAtPoint(event.clientX,event.clientY);
-      tabButtons.forEach(item=>item.classList.toggle("drag-target",item===hit));
-      if(hit){tabDragState.target=hit;document.querySelectorAll(".tab-btn").forEach(item=>item.classList.toggle("active",item===hit));}
-    });
-    const finishDrag=event=>{
-      if(!tabDragState||tabDragState.pointerId!==event.pointerId)return;
-      const state=tabDragState;tabDragState=null;
-      tabButtons.forEach(item=>item.classList.remove("drag-target"));
-      if(state.moved && event.type==="pointercancel"){
-        tabButtons.forEach(item=>item.classList.toggle("active",item===state.original));
-        positionIndicator(false);
-      }else if(state.moved){
-        suppressTabClickUntil=Date.now()+350;
-        const hit=tabAtPoint(event.clientX,event.clientY)||state.target;
-        if(hit)showTab(hit.dataset.tab,true);else positionIndicator(false);
+      const state=tabDragState;
+      if (!state || state.pointerId!==event.pointerId) return;
+      if (!state.moved) {
+        if(Math.abs(event.clientX-state.startX)<4) return;
+        state.moved=true;
+        capsule.classList.remove("idle","moving");
+        capsule.style.setProperty("--drag-y",state.y+"px");
+        capsule.classList.add("dragging");
+        tabbarEl.classList.add("tracking");
+        button.classList.add("drag-target");
       }
-      $("tabIndicator").classList.remove("dragging");
-    };
-    button.addEventListener("pointerup",finishDrag);
-    button.addEventListener("pointercancel",finishDrag);
+      followTab(state,event.clientX);
+    });
+    for(const type of ["pointerup","pointercancel","lostpointercapture"]) button.addEventListener(type,finishTabDrag);
   });
+  window.addEventListener("blur",finishTabDrag);
+  window.addEventListener("resize",finishTabDrag);
 
   function jumpToProfileSection(targetId) {
     let target = targetId ? $(targetId) : null;
@@ -5356,7 +5385,7 @@ window.onunhandledrejection = function() {
     else if (action === 'dismiss-notification') { dismissNotification(btn.dataset.id); }
     else if (action === 'mark-all-notifications-read') { markNotificationsRead(notificationsCache.map(item => item.id)); }
     else if (action === 'clear-notifications') { clearNotifications(); }
-    else if (action === 'open-notification-chat') { window.startChat(btn.dataset.userId, 'Переписка в FAM'); closeNotifPanel(); }
+    else if (action === 'open-notification-chat') { window.startChat(btn.dataset.userId, 'Переписка в «Волне»'); closeNotifPanel(); }
     else if (action === 'select-hint-category') {
       const category = btn.dataset.category;
       const allowed = ["Вещи", "Услуги", "Творчество", "Учёба"].includes(category) ||
@@ -5398,7 +5427,7 @@ window.onunhandledrejection = function() {
     else if (action === 'delete-own-listing') { deleteOwnListing(btn.dataset.id); }
     else if (action === 'cancel-reg') { cancelRegAction(btn.dataset.id); }
     else if (action === 'start-chat') { window.startChat(btn.dataset.userId, "Переписка по объявлению «" + btn.dataset.title + "»", null, btn.dataset.id || null); }
-    else if (action === 'open-dialog') { const item = listings.find(row => row.id === btn.dataset.listingId); window.startChat(btn.dataset.userId, item?.title ? (item.is_event ? "Переписка по мероприятию «" : "Переписка по объявлению «") + item.title + "»" : "Переписка в FAM", null, btn.dataset.listingId || null); }
+    else if (action === 'open-dialog') { const item = listings.find(row => row.id === btn.dataset.listingId); window.startChat(btn.dataset.userId, item?.title ? (item.is_event ? "Переписка по мероприятию «" : "Переписка по объявлению «") + item.title + "»" : "Переписка в «Волне»", null, btn.dataset.listingId || null); }
     else if (action === 'handle-event') { window.handleEventBtn(btn.dataset.id); }
     else if (action === 'chat-back') {
       stopChatSession(true);
@@ -5579,7 +5608,7 @@ window.onunhandledrejection = function() {
       } else {
         renderListings();
         if (submission.photo_review_bypassed === true) {
-          notice("Фото опубликовано без ИИ-проверки изображения для подтверждённой роли. Текст объявления прошёл обычную проверку FAM.");
+          notice("Фото опубликовано без ИИ-проверки изображения для подтверждённой роли. Текст объявления прошёл обычную проверку Волна.");
         }
       }
     } catch (error) {
@@ -5626,7 +5655,7 @@ window.onunhandledrejection = function() {
   initialProfile.then(res => {
     if (res && res.data) profile = res.data;
     if (user && !profile) {
-      console.warn("FAM: own profile could not be loaded; account data are not reset.");
+      console.warn("Волна: own profile could not be loaded; account data are not reset.");
       reportFamSiteError("database_request_failed", "database");
     }
     if (user && profile) {

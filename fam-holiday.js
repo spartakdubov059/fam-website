@@ -367,7 +367,7 @@
   }
 
   function updateBannerTheme(nextMode) {
-    const brand = "FAM";
+    const brand = "Волна";
     // The current carousel contains the 11 Volna school campaigns. Give each
     // campaign its own seasonal artwork slot and explanatory line so holiday
     // mode preserves what every school banner is about.
@@ -625,13 +625,13 @@
       scene.setAttribute("aria-labelledby", "famHolidayTitle");
       scene.innerHTML = '<img class="fam-holiday-scene-art" alt="" decoding="async" fetchpriority="low">' +
         '<img class="fam-holiday-garland" src="./holiday-preview/assets/garland.svg" alt="" aria-hidden="true">' +
-        '<div class="fam-holiday-scene-copy"><p class="fam-holiday-kicker">FAM · новогодняя история</p><h2 id="famHolidayTitle"></h2><p class="fam-holiday-description"></p></div>' +
+        '<div class="fam-holiday-scene-copy"><p class="fam-holiday-kicker">Волна · новогодняя история</p><h2 id="famHolidayTitle"></h2><p class="fam-holiday-description"></p></div>' +
         '<div class="fam-holiday-ornaments" role="group" aria-label="Интерактивные праздничные украшения">' +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь звезду" aria-pressed="false">${svgIcon("star")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь ёлочный шар" aria-pressed="false">${svgIcon("ornament")}</button>` +
         `<button type="button" class="fam-holiday-ornament" aria-label="Зажечь снежный кристалл" aria-pressed="false">${svgIcon("crystal")}</button></div>`;
       if (designPreview || config.enabled) document.body.append(tools);
-      scene.querySelector(".fam-holiday-kicker").textContent = "FAM · зимняя история";
+      scene.querySelector(".fam-holiday-kicker").textContent = "Волна · зимняя история";
       scene.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch" || reduceMotion.matches) return;
         const rect = scene.getBoundingClientRect();
@@ -680,7 +680,7 @@
       selectorSlide.className = "hero-slide fam-holiday-mode-banner";
       selectorSlide.setAttribute("aria-label", "Выбор зимнего мира");
       const cards = Object.entries(concepts).map(([key, item]) => `<button type="button" class="fam-holiday-mode-card" data-fam-holiday-mode="${key}" aria-pressed="false"><img src="${item.art}" alt="" decoding="async"><span>${item.name}</span></button>`).join("");
-      selectorSlide.innerHTML = '<div class="fam-holiday-mode-banner-heading"><p>ОДНОШКОЛЬНИКИ · ЗИМА 2026/27</p><h3>Выбери свой зимний мир</h3></div><div class="fam-holiday-mode-cards">' + cards + '</div>';
+      selectorSlide.innerHTML = '<div class="fam-holiday-mode-banner-heading"><p>Волна · ЗИМА 2026/27</p><h3>Выбери свой зимний мир</h3></div><div class="fam-holiday-mode-cards">' + cards + '</div>';
       selectorSlide.addEventListener("click", (event) => {
         const button = event.target.closest("[data-fam-holiday-mode]");
         if (!button || button.disabled) return;
