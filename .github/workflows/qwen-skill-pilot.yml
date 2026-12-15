@@ -22,6 +22,9 @@ on:
           - optimization
           - server-retry
           - security-path
+  push:
+    branches:
+      - codex/fam-qwen-skill-pilot-20261215
 
 permissions:
   contents: read
@@ -50,7 +53,7 @@ jobs:
 
   paired-pilot:
     needs: manifest-and-harness
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'qwen-pilot:'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -61,6 +64,23 @@ jobs:
       MODEL_URL: https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf
       LLAMA_CPP_COMMIT: 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
     steps:
+      - name: Select one explicitly requested synthetic case
+        id: pilot-case
+        env:
+          INPUT_CASE_ID: ${{ inputs.case_id }}
+        run: |
+          set -euo pipefail
+          case_id="$INPUT_CASE_ID"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            message="$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")"
+            case_id="${message#qwen-pilot:}"
+          fi
+          case "$case_id" in
+            logic-normalization|visual-accessibility|test-writing|optimization|server-retry|security-path) ;;
+            *) echo '::error::A single allowlisted pilot case must be selected.'; exit 1 ;;
+          esac
+          echo "case_id=$case_id" >> "$GITHUB_OUTPUT"
+
       - name: Checkout the selected candidate revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
         with:
@@ -78,7 +98,7 @@ jobs:
           if (manifest.baseline_revision !== process.env.BASELINE_SHA || manifest.candidate_revision !== process.env.CANDIDATE_SHA) throw new Error('Pilot revision pins do not match the manifest');
           NODE
         env:
-          CASE_ID: ${{ inputs.case_id }}
+          CASE_ID: ${{ steps.pilot-case.outputs.case_id }}
 
       - name: Set up Node.js
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
@@ -156,7 +176,7 @@ jobs:
       - name: Run the identical synthetic task before and after the memory change
         id: compare
         env:
-          CASE_ID: ${{ inputs.case_id }}
+          CASE_ID: ${{ steps.pilot-case.outputs.case_id }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pilot-results"
@@ -230,7 +250,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact v4
         with:
-          name: qwen-skill-pilot-${{ inputs.case_id }}-${{ github.run_id }}
+          name: qwen-skill-pilot-${{ steps.pilot-case.outputs.case_id }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/pilot-results/paired-results.json
             ${{ runner.temp }}/pilot-results/baseline/fam-agent/summary.json

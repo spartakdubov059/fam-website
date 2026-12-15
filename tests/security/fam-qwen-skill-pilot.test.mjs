@@ -32,6 +32,17 @@ test("generated tests run in a networkless, read-only container without reposito
   assert.doesNotMatch(workflow, /secrets\./i);
 });
 
+test("one-time push launch is restricted to the pilot branch and explicit allowlisted commit message", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/qwen-skill-pilot.yml", import.meta.url), "utf8");
+  assert.match(workflow, /push:\s+branches:\s+- codex\/fam-qwen-skill-pilot-20261215/);
+  assert.match(workflow, /startsWith\(github\.event\.head_commit\.message, 'qwen-pilot:'\)/);
+  assert.match(workflow, /case_id="\$\{message#qwen-pilot:\}"/);
+  for (const id of ["logic-normalization", "visual-accessibility", "test-writing", "optimization", "server-retry", "security-path"]) {
+    assert.match(workflow, new RegExp(`\\b${id}\\b`));
+  }
+  assert.match(workflow, /A single allowlisted pilot case must be selected/);
+});
+
 test("comparison requires paired identical model and task measurements", () => {
   const manifest = loadPilotManifest();
   const row = (variant, passed, caseId = "logic-normalization") => ({
