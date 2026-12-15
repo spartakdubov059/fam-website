@@ -411,9 +411,9 @@ select set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
 where id=:'retry_qwen_task_id'::uuid;
-select id as qwen_retry_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
+select id as qwen_retry_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1002-1',1,7200) \gset
 select :'qwen_retry_task_id'::uuid = :'retry_qwen_task_id'::uuid as qwen_owner_task_reclaimed,
-  (select attempt_count=2 from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid) as qwen_second_attempt \gset
+  (select attempt_count=2 and claimed_by='fam-agent-qwen-coder-v1-1002-1' from private.fam_agent_tasks where id=:'retry_qwen_task_id'::uuid) as qwen_second_attempt \gset
 \if :qwen_owner_task_reclaimed
 \else
   \echo 'Qwen owner task did not recover after lease expiry'
@@ -424,13 +424,13 @@ select :'qwen_retry_task_id'::uuid = :'retry_qwen_task_id'::uuid as qwen_owner_t
   \echo 'Qwen owner task did not consume only its second attempt'
   \quit 1
 \endif
-select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as retry_qwen_restarted \gset
+select public.start_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1002-1',1800) as retry_qwen_restarted \gset
 \if :retry_qwen_restarted
 \else
   \echo 'Qwen could not resume its bounded owner-task retry'
   \quit 1
 \endif
-select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800) as retry_qwen_heartbeat \gset
+select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-agent-qwen-coder-v1-1002-1',1800) as retry_qwen_heartbeat \gset
 \if :retry_qwen_heartbeat
 \else
   \echo 'Qwen could not heartbeat its bounded owner-task retry'
@@ -439,7 +439,7 @@ select public.heartbeat_fam_agent_coder_task(:'retry_qwen_task_id'::uuid,'fam-ag
 update private.fam_agent_tasks set lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
 where id=:'retry_qwen_task_id'::uuid;
 select count(*)=0 as no_third_qwen_attempt
-from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
+from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1003-1',1,7200) \gset
 \if :no_third_qwen_attempt
 \else
   \echo 'Qwen owner task exceeded the two-attempt limit'

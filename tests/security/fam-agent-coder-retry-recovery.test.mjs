@@ -62,3 +62,22 @@ test("new Qwen recovery migration requeues only expired retryable Qwen tasks and
   assert.match(migration, /for update skip locked/i);
   assert.doesNotMatch(migration, /delete from private\.fam_agent_tasks/i);
 });
+
+test("run-scoped Qwen leases can be recovered by a different workflow run", () => {
+  const migration = readFileSync(
+    new URL("../../supabase/migrations/20261215120000_fam_qwen_cross_run_lease_recovery.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /v_occurrences = 2/);
+  assert.match(migration, /t\.claimed_by ~ '\^fam-agent-qwen-coder-v1-\[0-9\]\{1,20\}-\[1-9\]\[0-9\]\{0,8\}\$'/);
+  assert.match(migration, /Unexpected Qwen retry reaper definition/);
+  assert.doesNotMatch(migration, /set status\s*=\s*'queued'/i);
+
+  const replay = readFileSync(
+    new URL("../sql/fam-owner-triage-replay.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(replay, /claim_fam_agent_coder_tasks\('fam-agent-qwen-coder-v1-1001-1',1,7200\)/);
+  assert.match(replay, /claim_fam_agent_coder_tasks\('fam-agent-qwen-coder-v1-1002-1',1,7200\)/);
+  assert.match(replay, /claim_fam_agent_coder_tasks\('fam-agent-qwen-coder-v1-1003-1',1,7200\)/);
+});
