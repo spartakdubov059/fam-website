@@ -82,7 +82,11 @@ test("each declared capability is role-specific and inspectable while runtime ga
   for (const [role, authority] of Object.entries(STAFF_AUTHORITY_CONTRACT)) {
     for (const action of authority.allowed_actions.filter((item) =>
       !["propose_reassign", "enqueue_allowlisted_signal", "dispatch_queued_qwen_task"].includes(item))) {
-      assert.equal(authorizeStaffAction({ role, action, scope: "FAM_CURRENT" }).allowed, true, `${role}:${action}`);
+      assert.deepEqual(authorizeStaffAction({ role, action, scope: "FAM_CURRENT" }), {
+        allowed: true,
+        reason: "allowlisted_role_action",
+        effect: "recommendation_only_no_action",
+      }, `${role}:${action}`);
     }
   }
   assert.equal(authorizeStaffAction({ role: "inspector", action: "enqueue_allowlisted_signal", scope: "FAM_CURRENT" }).allowed, false);

@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createOwnerChatAdapter} from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
+import {processOwnerTriage} from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+const id="8d9f09ef-168c-43c5-9927-6a576a06d83f", key="4f4f0114-d465-44bd-bbb5-4448d2bb7b42", task="0e9f09ef-168c-43c5-9927-6a576a06d83f";
+const args={command:"audit_accessibility",scope:"FAM_CURRENT",idempotency_key:key};
+test("two chat adapters share the existing RPC contract and real Boss routing, with synthetic storage",async()=>{
+  let stored=null, plan=null, calls=0;
+  const ownerRpc=async(name,p)=>{
+    if(name==="submit_fam_owner_request"){
+      const inserted=!stored;
+      if(stored)assert.deepEqual(p,stored);
+      else stored=p;
+      return [{request_id:id,request_status:"triage_pending",inserted}];
+    }
+    assert.equal(name,"get_fam_owner_request_triage");
+    assert.equal(p.p_request_id,id);
+    return plan?[{request_id:id,triage_status:"task_queued",plan,task_id:task,task_status:"queued",task_result:null}]:[];
+  };
+  const chatGPT=createOwnerChatAdapter({ownerRpc}), alice=createOwnerChatAdapter({ownerRpc});
+  assert.equal((await chatGPT("submit_task",args)).request_id,id);
+  assert.equal((await alice("submit_task",args)).duplicate,true);
+  assert.equal((await alice("get_task",{request_id:id})).code,"not_found_or_not_yet_triaged");
+  const result=await processOwnerTriage(async(name,p)=>{
+    if(name==="claim_fam_owner_request_triage")return [{request_id:id,lease_token:key,scope:stored.p_scope,request_text:stored.p_request_text}];
+    assert.equal(name,"finish_fam_owner_request_triage");assert.equal(p.p_request_id,id);
+    assert.equal(p.p_status,"task_queued");assert.equal(p.p_plan.executor_task_key,"audit_accessibility");
+    plan=p.p_plan;calls++;return true;
+  });
+  assert.equal(result.dispatched,1);assert.equal(calls,1);
+  const a=await alice("get_boss_report",{request_id:id}),b=await chatGPT("get_task",{request_id:id});
+  assert.deepEqual(a,b);assert.equal(a.task_id,task);assert.equal(a.task_status,"queued");assert.equal(a.release_authorized,false);
+});
+test("rejects unapproved operations, identity, raw text and malformed commands before RPC",async()=>{
+  let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
+  for(const a of [{...args,request_text:"free text"},{...args,owner_id:id},{...args,command:"__proto__"},{...args,idempotency_key:"bad"}])assert.equal((await call("submit_task",a)).ok,false);
+  for(const op of ["approve","reject","preview","merge","deploy"])assert.equal((await call(op,{request_id:id})).code,"operation_not_enabled");
+  assert.equal(n,0);
+});
+test("unknown transport outcome is never retried automatically, and errors are sanitized",async()=>{
+  let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("private backend details")}});
+  assert.deepEqual(await call("submit_task",args),{ok:false,code:"owner_rpc_unconfirmed"});
+  assert.equal(n,1);
+});
+test("rejects wrong receipt or unrecognized task states and projects only fixed codes",async()=>{
+  const call=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"task_queued",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit",raw:"PRIVATE"},task_id:task,task_status:"queued",task_result:"PRIVATE",secret:"PRIVATE"}]});
+  const result=await call("get_task",{request_id:id});
+  assert.equal(result.ok,true);assert.equal(result.task_result,null);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+  const bad=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:task,triage_status:"task_queued"}]});
+  assert.equal((await bad("get_task",{request_id:id})).ok,false);
+});
+
+test("owner status projection accepts only truthful QA and PR lifecycle codes",async()=>{
+  const call=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"qa_passed",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  const qa=await call("get_task",{request_id:id});
+  assert.equal(qa.task_result,"qa_passed");
+  const pr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:4242,plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  const prStatus=await pr("get_task",{request_id:id});
+  assert.equal(prStatus.task_result,"pr_created");
+  assert.equal(prStatus.pr_number,4242);
+  assert.equal(prStatus.pr_url,"https://github.com/spartakdubov059/fam-website/pull/4242");
+  const invalidPr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:0,plan:{}}]});
+  assert.equal((await invalidPr("get_task",{request_id:id})).code,"status_unverified");
+  const untrusted=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"owner_approved",plan:{}}]});
+  assert.equal((await untrusted("get_task",{request_id:id})).task_result,null);
+});
+
+test("history is bounded, projects only safe fields, and reports control versions",async()=>{
+ const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+   assert.equal(name,"list_fam_owner_chat_requests");assert.deepEqual(p,{p_limit:10});
+   return [{request_id:id,scope:"FAM_CURRENT",triage_status:"paused",task_id:null,task_status:null,priority:"high",control_version:2,request_text:"PRIVATE"}];
+ }});
+ const result=await call("history",{limit:10});
+ assert.equal(result.ok,true);assert.equal(result.items[0].control_version,2);assert.equal(result.items[0].triage_status,"paused");
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+ for(const limit of [0,21,1.1,null])assert.equal((await call("history",{limit})).ok,false);
+});
+test("control uses stable operation ID and expected version, rejects active/stale or malformed replies",async()=>{
+ let n=0;
+ const operation_id="77777777-7777-4777-8777-777777777777";
+ const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+   n++;assert.equal(name,"control_fam_owner_chat_request");
+   assert.deepEqual(p,{p_request_id:id,p_operation_id:operation_id,p_expected_version:1,p_operation:"pause"});
+   return [{request_id:id,triage_status:"paused",priority:"high",control_version:2,duplicate:n===2}];
+ }});
+ const a={request_id:id,operation_id,expected_version:1};
+ assert.equal((await call("pause_task",a)).duplicate,false);
+ assert.equal((await call("pause_task",a)).duplicate,true);
+ assert.equal((await call("pause_task",{...a,owner_id:id})).ok,false);
+ assert.equal(n,2);
+ const stale=createOwnerChatAdapter({ownerRpc:async()=>[]});
+ assert.equal((await stale("pause_task",a)).code,"control_not_applied_refresh_history");
+ const malformed=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"queued",priority:"high",control_version:2,duplicate:false}]});
+ assert.equal((await malformed("pause_task",a)).code,"control_receipt_unverified");
+});
+test("chat execution is limited to the currently implemented FAM_CURRENT worker",async()=>{
+ let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
+ assert.equal((await call("submit_task",{...args,scope:"FAM_RU"})).ok,false);assert.equal(n,0);
+});

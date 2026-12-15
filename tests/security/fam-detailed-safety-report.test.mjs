@@ -8,7 +8,7 @@ const council = readFileSync(new URL("supabase/functions/council-management/inde
 const safetyAgent = readFileSync(new URL("supabase/functions/moderate/user-safety-agent.ts", root), "utf8");
 const moderator = readFileSync(new URL("supabase/functions/moderate/index.ts", root), "utf8");
 const migration = readFileSync(
-  new URL("supabase/migrations/20261112060000_enrich_fam_safety_incidents_with_actor_and_evidence.sql", root),
+  new URL("supabase/migrations/20261112043343_enrich_fam_safety_incidents_with_actor_and_evidence.sql", root),
   "utf8",
 );
 

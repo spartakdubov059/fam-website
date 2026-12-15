@@ -48,7 +48,8 @@ test("smoke task is a zero-occurrence aggregate-only audit, not a fabricated inc
   assert.equal(valid.task_key, "audit_accessibility");
   assert.doesNotMatch(valid.prompt, /must-never-reach-Qwen/);
   assert.match(valid.prompt, /Предварительная консультация LEGAL/);
-  assert.deepEqual(Object.keys(valid), ["id", "task_key", "contract", "prompt"]);
+  assert.deepEqual(Object.keys(valid), ["id", "task_key", "privateOwnerRequest", "contract", "prompt"]);
+  assert.equal(valid.privateOwnerRequest, false);
 });
 
 test("server bridge has fixed claim/finish contracts, no raw task instructions", () => {

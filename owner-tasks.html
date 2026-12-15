@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Поручение штабу FAM</title>
+  <script id="famSupabaseSdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #111820; color: #eef4fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 16px; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border: 1px solid #334455; border-radius: 16px; background: #1b2632; }
+    h1 { margin-top: 0; font-size: clamp(1.45rem, 4vw, 2rem); }
+    p { line-height: 1.55; color: #c6d2de; }
+    label { display: block; margin: 18px 0 8px; font-weight: 650; }
+    textarea, select { width: 100%; padding: 12px; border: 1px solid #52677b; border-radius: 8px; background: #121b24; color: #fff; font: inherit; }
+    textarea { min-height: 170px; resize: vertical; }
+    button { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 8px; background: #66d3a6; color: #102019; font: inherit; font-weight: 750; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .note { padding: 12px; border-left: 3px solid #e1b665; background: #2a2a27; }
+    .status { min-height: 1.5em; margin-top: 16px; font-weight: 650; overflow-wrap: anywhere; }
+    a { color: #8edbc0; }
+    .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 450; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Поручение штабу FAM</h1>
+    <p>Эта закрытая форма отправляет запрос от вашей действующей учётной записи. Сначала он попадёт в защищённый список на разбор Боссом. Одна отправка пока не запускает Разработчика и не означает, что задача выполнена.</p>
+    <p class="note">Эта форма принимает поручения только для действующего FAM. Для FAM RU нужна отдельная очередь. Не указывайте данные учеников, контакты, пароли, ключи или другие личные сведения. Проверка распознаёт только распространённые шаблоны и не заменяет полную проверку приватности. При передаче Боссу текст не отправляется модели.</p>
+    <p class="note">Только эти точные формулировки могут создать задание для локального Qwen. Дополнительные слова означают, что задание не будет запущено:</p>
+    <ul>
+      <li>Создай зимний вариант оформления главной страницы</li>
+      <li>Добавь кнопку обратной связи на страницу проекта</li>
+      <li>Исправь отображение блока объявлений на сайте</li>
+    </ul>
+    <p id="sessionState" role="status">Проверяем вход…</p>
+    <form id="ownerTaskForm">
+      <p><strong>Проект:</strong> Действующий FAM</p>
+      <label for="requestText">Что нужно сделать?</label>
+      <textarea id="requestText" name="request_text" maxlength="4000" minlength="10" required placeholder="Опишите цель обычными словами"></textarea>
+      <label class="check"><input id="privacyConfirmed" type="checkbox" required> Подтверждаю, что текст не содержит данных учеников, личных контактов или секретов.</label>
+      <button id="submitRequest" type="submit" disabled>Передать Боссу на разбор</button>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </form>
+    <section aria-labelledby="triageTitle">
+      <h2 id="triageTitle">Статус разбора</h2>
+      <button id="refreshTriage" type="button" disabled>Проверить последний запрос</button>
+      <div id="triageStatus" class="status" role="status" aria-live="polite"></div>
+    </section>
+    <section aria-labelledby="historyTitle">
+      <h2 id="historyTitle">Мои последние поручения</h2>
+      <p>Показываются только поручения этой учётной записи; исходный текст здесь не отображается.</p>
+      <button id="refreshHistory" type="button" disabled>Обновить историю</button>
+      <div id="historyStatus" class="status" role="status" aria-live="polite"></div>
+      <ul id="historyList" aria-label="Последние поручения"></ul>
+    </section>
+    <p><a href="./">Вернуться на FAM</a></p>
+  </main>
+  <script>
+    (() => {
+      const URL = "https://tfacqpljrvfpcrhdovbu.supabase.co";
+      const KEY = "sb_publishable_r-hL_4KacupEsWa4v0BLPQ_O5drs3aG";
+      const state = document.getElementById("sessionState");
+      const form = document.getElementById("ownerTaskForm");
+      const button = document.getElementById("submitRequest");
+      const status = document.getElementById("status");
+      const refreshTriage = document.getElementById("refreshTriage");
+      const triageStatus = document.getElementById("triageStatus");
+      const refreshHistory = document.getElementById("refreshHistory");
+      const historyStatus = document.getElementById("historyStatus");
+      const historyList = document.getElementById("historyList");
+      const triageLabels = {
+        triage_pending: "Ожидает разбора Боссом",
+        queued: "Ожидает Босса",
+        claimed: "Босс разбирает запрос",
+        plan_ready: "План подготовлен; исполнители ещё не запущены",
+        task_queued: "Безопасное задание передано Разработчику (Qwen)",
+        needs_clarification: "Нужно уточнение владельца",
+        failed: "Разбор остановлен после ограниченных попыток",
+        blocked: "Разбор остановлен защитной проверкой",
+        paused: "Поручение приостановлено владельцем",
+      };
+      const taskStatusLabels = {
+        queued: "ожидает запуска Qwen",
+        claimed: "получено Qwen",
+        in_progress: "в работе у Qwen",
+        completed: "этап задания завершён",
+        awaiting_approval: "PR ожидает решения владельца",
+        blocked: "остановлено защитной проверкой",
+        failed: "завершено с ошибкой",
+        cancelled: "отменено",
+        expired: "срок аренды истёк; состояние проверяется очередью",
+      };
+      if (!window.supabase?.createClient) {
+        state.textContent = "Не удалось загрузить безопасный модуль входа. Обновите страницу позже.";
+        return;
+      }
+      const client = window.supabase.createClient(URL, KEY);
+      let latestRequestId = "";
+      client.auth.getSession().then(({ data, error }) => {
+        const session = data?.session;
+        if (error || !session?.access_token) {
+          state.textContent = "Войдите в FAM в этом браузере, затем откройте форму ещё раз.";
+          return;
+        }
+        state.textContent = "Учётная запись подтверждена. Доступ к штабу проверит сервер.";
+        button.disabled = false;
+        refreshTriage.disabled = false;
+        refreshHistory.disabled = false;
+        loadHistory();
+      }).catch(() => {
+        state.textContent = "Не удалось проверить вход. Запрос не отправлен.";
+      });
+
+      let pendingFingerprint = "";
+      let pendingKey = "";
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        status.textContent = "";
+        const requestText = document.getElementById("requestText").value.trim();
+        const scope = "FAM_CURRENT";
+        if (!form.reportValidity()) return;
+        if (!button.disabled && requestText) {
+          const fingerprint = scope + "\n" + requestText;
+          if (fingerprint !== pendingFingerprint) {
+            pendingFingerprint = fingerprint;
+            pendingKey = crypto.randomUUID();
+          }
+          button.disabled = true;
+          try {
+            const { data } = await client.auth.getSession();
+            const token = data?.session?.access_token;
+            if (!token) throw new Error("session_expired");
+            const result = await fetch(URL + "/functions/v1/fam-owner-task-intake", {
+              method: "POST",
+              headers: {
+                "Authorization": "Bearer " + token,
+                "apikey": KEY,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ request_text: requestText, scope, idempotency_key: pendingKey,
+                privacy_confirmed: document.getElementById("privacyConfirmed").checked }),
+            });
+            const body = await result.json().catch(() => ({}));
+            if (result.status === 401) throw new Error("session_expired");
+            if (result.status === 403 && body.error === "owner_not_authorized") throw new Error("owner_not_provisioned");
+            if (!result.ok || body.ok !== true) throw new Error("request_not_saved");
+            status.textContent = (body.duplicate ? "Эта отправка уже была принята. " : "Поручение принято. ") +
+              "Статус: ожидает разбора Боссом. Номер: " + body.request_id + ". Исполнение ещё не началось.";
+            latestRequestId = body.request_id;
+            triageStatus.textContent = "Нажмите «Проверить последний запрос», чтобы узнать результат разбора.";
+            loadHistory();
+            form.reset();
+            pendingFingerprint = "";
+            pendingKey = "";
+          } catch (error) {
+            const messages = {
+              session_expired: "Сессия истекла. Войдите в FAM снова; текст не был подтверждён как принятый.",
+              owner_not_provisioned: "Доступ к штабу ещё не включён для этой учётной записи. Запрос не сохранён.",
+              request_not_saved: "Не удалось подтвердить сохранение. Можно повторить отправку того же текста.",
+            };
+            status.textContent = messages[error?.message] || messages.request_not_saved;
+          } finally {
+            button.disabled = false;
+          }
+        }
+      });
+      async function loadHistory() {
+        refreshHistory.disabled = true;
+        historyStatus.textContent = "Загружаем историю…";
+        historyList.replaceChildren();
+        try {
+          const { data: sessionData } = await client.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (!token) throw new Error("session_expired");
+          const { data, error } = await client.rpc("list_fam_owner_chat_requests", { p_limit: 20 });
+          if (error || !Array.isArray(data) || data.length > 20) throw new Error("history_unavailable");
+          const seen = new Set();
+          for (const row of data) {
+            if (!row || typeof row.request_id !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.request_id) ||
+                seen.has(row.request_id) || row.scope !== "FAM_CURRENT" ||
+                !Object.hasOwn(triageLabels, row.triage_status) ||
+                (row.task_status != null && !Object.hasOwn(taskStatusLabels, row.task_status))) {
+              throw new Error("history_unavailable");
+            }
+            seen.add(row.request_id);
+            const item = document.createElement("li");
+            const summary = document.createElement("span");
+            summary.textContent = "Поручение " + row.request_id.slice(0, 8) + ": " + triageLabels[row.triage_status] +
+              (row.task_status ? "; Qwen: " + taskStatusLabels[row.task_status] : "");
+            const open = document.createElement("button");
+            open.type = "button";
+            open.textContent = "Показать подробный статус";
+            open.addEventListener("click", () => {
+              latestRequestId = row.request_id;
+              triageStatus.textContent = "Проверяем статус поручения…";
+              refreshTriage.click();
+            });
+            item.append(summary, document.createTextNode(" "), open);
+            historyList.append(item);
+          }
+          historyStatus.textContent = data.length ? "Показаны последние " + data.length + " поручений." : "Поручений пока нет.";
+        } catch {
+          historyList.replaceChildren();
+          historyStatus.textContent = "Не удалось безопасно загрузить историю. Попробуйте позже.";
+        } finally {
+          refreshHistory.disabled = false;
+        }
+      }
+      refreshHistory.addEventListener("click", loadHistory);
+      refreshTriage.addEventListener("click", async () => {
+        if (!latestRequestId) {
+          triageStatus.textContent = "В этой вкладке пока нет принятого запроса для проверки.";
+          return;
+        }
+        refreshTriage.disabled = true;
+        try {
+          const { data: sessionData } = await client.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (!token) throw new Error("session_expired");
+          const { data, error } = await client.rpc("get_fam_owner_request_triage", { p_request_id: latestRequestId });
+          if (error || !Array.isArray(data) || data.length !== 1) throw new Error("status_unavailable");
+          const row = data[0];
+          const labels = triageLabels;
+          const roleLabels = {
+            orchestrator: "Босс", technical: "Разработчик", database: "Специалист по данным",
+            moderation: "Надзиратель", safety: "Проверяющий", quality: "Испытатель",
+            growth: "Советник по развитию", legal: "Юрист", integrator: "Связной",
+            recruiter: "Советник", clarification: "Уточнение",
+          };
+          const stepLabels = {
+            legal_advisory: "Юрист подготовит правовую консультацию",
+            security_review: "Проверяющий подготовит технический обзор безопасности",
+            confirm_technical_issue: "Проверяющий подтвердит техническую проблему по исходному коду",
+            prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра",
+            inspect_aggregate_operations: "Босс проверит агрегированные показатели системы",
+            ask_owner_to_clarify_or_split_request: "Нужно уточнить поручение или разделить его на части",
+            queue_fixed_qwen_audit: "Передан только заранее утверждённый аудит по фиксированному шаблону",
+          };
+          const riskLabels = { low: "низкий", medium: "средний", high: "высокий" };
+          const plan = row.plan && typeof row.plan === "object" ? row.plan : {};
+          const lead = roleLabels[plan.lead_role] || "не назначен";
+          const nextStep = stepLabels[plan.next_step] || "следующий шаг не распознан";
+          const risk = riskLabels[plan.risk] || "не определён";
+          const support = Array.isArray(plan.support_roles)
+            ? plan.support_roles.map((role) => roleLabels[role]).filter(Boolean).join(", ")
+            : "";
+          const taskStatusLabels = {
+            queued: "Задание ожидает запуска Qwen",
+            claimed: "Qwen получил задание",
+            in_progress: "Qwen выполняет анализ",
+            completed: "Этап задания завершён",
+            awaiting_approval: "PR создан; ожидает решения владельца",
+            blocked: "Задание остановлено защитной проверкой",
+            failed: "Задание завершилось с ошибкой",
+            cancelled: "Задание отменено",
+          };
+          const taskProgress = row.triage_status === "task_queued"
+            ? ". " + (taskStatusLabels[row.task_status] || "Исполнение ещё не подтверждено")
+            : "";
+          const taskResultLabels = {
+            no_patch: "Qwen не нашёл подтверждённую проблему; PR не создаётся.",
+            patch_proposed: "Qwen предложил изменение; оно не внедрено и ждёт независимой QA и решения владельца.",
+            qa_passed: "Независимая QA прошла; PR ещё не создан и решение о внедрении не принималось.",
+            pr_created: "PR создан после независимой QA и ожидает решения владельца; слияние не выполнено.",
+            failed: "Qwen завершил задание с ошибкой; автоматическое исправление не подтверждено.",
+            blocked: "Задание остановлено защитной проверкой.",
+          };
+          const taskResult = row.triage_status === "task_queued" && row.task_result
+            ? ". " + (taskResultLabels[row.task_result] || "Результат ожидает безопасной проверки")
+            : "";
+          triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
+            (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification" || row.triage_status === "task_queued"
+              ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
+                ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
+            (row.triage_status === "task_queued"
+              ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
+              : " Исполнение, создание PR и публикация этим разбором не выполняются.");
+          if (row.task_result === "pr_created" && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
+            const prLink = document.createElement("a");
+            prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
+            prLink.target = "_blank";
+            prLink.rel = "noopener noreferrer";
+            prLink.textContent = "Открыть PR №" + row.pr_number;
+            triageStatus.append(document.createTextNode(" "), prLink);
+          }
+        } catch (error) {
+          triageStatus.textContent = error?.message === "session_expired"
+            ? "Сессия истекла. Войдите снова и повторите проверку."
+            : "Не удалось получить статус. Повторите проверку позже.";
+        } finally {
+          refreshTriage.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -110,7 +110,7 @@ test("staff snapshot keeps partial aggregate work distinct from no signal", () =
 
 test("existing governance report includes the nine-role snapshot without inventing missing outcomes", () => {
   const report = makeReport({ now: Date.parse("2026-11-27T04:00:00Z") });
-  for (const role of ["Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)", "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник штаба (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
+  for (const role of ["Босс (ARBITER)", "Проверяющий (INSPECTOR)", "Юрист (LEGAL)", "Разработчик (Qwen)", "Испытатель (QA)", "Связной (INTEGRATOR)", "Советник (RECRUITER)", "Надзиратель (MODERATOR)", "Советник по развитию"]) {
     assert.ok(report.includes(role), "missing " + role);
   }
   assert.match(report, /нет подтверждённых данных/);
