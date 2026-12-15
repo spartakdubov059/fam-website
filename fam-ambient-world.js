@@ -69,11 +69,16 @@
     syncSceneEvent();
     return true;
   }
-  function loop(tier, first = false) {
+  // Winter Atmosphere Engine. Two slots, with one active effect per group.
+  for (const theme of Object.keys(catalogue)) {
+    const motion = {fairytale:"fireflies", soviet:"frost", evening:"mist"}[theme];
+    catalogue[theme][motion]={motion,group:"detail",time:4700,tier:"small"};
+    catalogue[theme].meteor={motion:"shooting-star",group:"sky",time:5300,tier:"rare"};
+  }
+  function loop(tier) {
     const token = generation;
-    const delay = first
-      ? (tier === 'rare' ? random(30000, 45000) : random(3000, 5000))
-      : (tier === 'rare' ? random(30000, 90000) : random(3000, 8000));
+    const delay = tier==="small" ? random(4000,mode==="fairytale"?9000:12000)
+      : tier==="rare" ? random(40000,90000) : random(15000,35000);
     later(() => {
       if (token !== generation || !available()) return;
       // Travellers have no scene-specific path or occlusion yet. Keep them out of
@@ -81,13 +86,13 @@
       const time = document.body.dataset.famHolidayTime || 'night';
       const options = Object.keys(catalogue[mode]).filter(id => {
         const event = catalogue[mode][id];
-        if (event.tier !== tier || event.group === 'traveller') return false;
+        if (event.tier !== tier || (event.group === 'traveller' && id !== 'santa_sleigh')) return false;
         if (id === 'shooting_star' || id === 'aurora' || id === 'moon_cloud') return time === 'night';
         if (id === 'window_lights' || id === 'shimmer' || id === 'chimney_glow') return time === 'evening' || time === 'night';
         if (id === 'footprints') return time === 'morning' || time === 'day';
         return true;
       });
-      if (!options.length) return;
+      if (!options.length) { loop(tier); return; }
       const candidates = options.length > 1 ? options.filter(id => id !== lastByTier.get(tier)) : options;
       const choice = candidates[Math.floor(Math.random() * candidates.length)];
       if (play(choice)) lastByTier.set(tier, choice);
@@ -105,8 +110,8 @@
     const artwork = document.createElement('div'); artwork.className = 'fam-ambient-artwork';
     const branch = document.createElement('img');
     branch.className = 'fam-ambient-branch'; branch.alt = ''; branch.decoding = 'async';
-    branch.src = assets + 'branch.webp'; branch.setAttribute('aria-hidden', 'true');
-    artwork.append(branch);
+    branch.src = './holiday-preview/assets/trim/branch-' + mode + '.webp'; branch.setAttribute('aria-hidden', 'true');
+    world.append(branch);
     const cloud = document.createElement('span'); cloud.className = 'fam-ambient-clouds'; cloud.setAttribute('aria-hidden', 'true');
     artwork.append(cloud);
     for (let i=0; i<3; i++) { const light=document.createElement('span'); light.className=`fam-ambient-house-light fam-ambient-house-light--${i+1}`; artwork.append(light); }
@@ -114,7 +119,7 @@
     for (let i=0; i<4; i++) {
       const plume=document.createElement('i');
       plume.style.setProperty('--plume', i);
-      plume.style.setProperty('--plume-x', `${(i - 1.5) * 12}px`);
+      plume.style.setProperty('--plume-x', `${(i - 1.5) * 2}px`);
       smoke.append(plume);
     }
     artwork.append(smoke); world.append(artwork);
@@ -131,7 +136,7 @@
       parent.style.setProperty('--depth-x', `${x.toFixed(1)}px`);
       parent.style.setProperty('--depth-y', `${y.toFixed(1)}px`);
     }, { passive: true, signal: pointerController.signal });
-    loop('periodic', true); loop('rare', true);
+    loop('small'); loop('periodic'); loop('rare');
   }
   function sync() {
     const body = document.body;

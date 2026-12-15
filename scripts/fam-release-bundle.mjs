@@ -7,6 +7,7 @@ import { basename, join, resolve } from "node:path";
 // preview-only student fixtures out of every production artifact.
 export const CORE_FILES = Object.freeze([
   "index.html", "school-pulse.js", "school-pulse.css",
+  "volna-brand.css", "volna-mark.svg",
   "price-format.js", "supabase-cdn-fallback.js",
   "fam-holiday.css", "fam-ambient-world.css", "fam-holiday-config.js",
   "fam-holiday.js", "fam-ambient-world.js", "holiday-preview/season-policy.js",
@@ -34,7 +35,8 @@ function copySafeAssetTree(root, dest, relative, published) {
     const child = join(relative, item.name);
     if (item.isDirectory()) {
       copySafeAssetTree(root, dest, child, published);
-    } else if (item.isFile() && SAFE_ASSET.test(item.name)) {
+    } else if (item.isFile() && (SAFE_ASSET.test(item.name) ||
+      (relative === join("holiday-preview", "assets", "letterpress") && ["literata.ttf", "OFL.txt"].includes(item.name)))) {
       copyRelative(root, dest, child, published);
     } else {
       throw new Error(`Unsupported FAM public asset: ${child}`);

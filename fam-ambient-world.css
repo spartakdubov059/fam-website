@@ -50,9 +50,9 @@
 .fam-ambient-artwork { position:absolute; width:max(100vw,177.7778vh); height:max(100vh,56.25vw); left:50%; top:50%; transform:translate(-50%,-50%); }
 .fam-ambient-world { z-index:2; }
 .fam-holiday-day-art { position:absolute; z-index:0; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; opacity:0; pointer-events:none; transition:opacity 2.6s ease; }
-.fam-holiday-atmosphere:is([data-time="morning"],[data-time="day"],[data-time="evening"]) .fam-holiday-day-art.is-ready { opacity:1; }
+.fam-holiday-atmosphere:is([data-time="morning"],[data-time="day"]) .fam-holiday-day-art.is-ready { opacity:1; }
 .fam-holiday-time-layers { z-index:1; }
-.fam-ambient-clouds { position:absolute; z-index:0; inset:12% -15% auto; height:23%; opacity:.22; pointer-events:none; background:radial-gradient(ellipse at 18% 70%,rgba(228,237,247,.28),transparent 38%),radial-gradient(ellipse at 53% 42%,rgba(214,228,240,.2),transparent 38%),radial-gradient(ellipse at 84% 65%,rgba(237,242,248,.26),transparent 35%); filter:blur(18px); transform:translate3d(-2%,0,0); animation:famCloudDrift 48s ease-in-out infinite alternate; }
+.fam-ambient-clouds { position:absolute; z-index:0; inset:12% -15% auto; height:23%; opacity:.22; pointer-events:none; background:radial-gradient(ellipse at 18% 70%,rgba(228,237,247,.28),transparent 38%),radial-gradient(ellipse at 53% 42%,rgba(214,228,240,.2),transparent 38%),radial-gradient(ellipse at 84% 65%,rgba(237,242,248,.26),transparent 35%); transform:translate3d(-2%,0,0); animation:famCloudDrift 48s ease-in-out infinite alternate; }
 @keyframes famCloudDrift { from { transform:translate3d(-2%,0,0) scale(1); } to { transform:translate3d(3%,2%,0) scale(1.06); } }
 .fam-ambient-smoke,.fam-ambient-world--fairytale .fam-ambient-smoke,.fam-ambient-world--soviet .fam-ambient-smoke,.fam-ambient-world--evening .fam-ambient-smoke { left:var(--chimney-x); top:var(--chimney-y); width:4%; height:18%; opacity:.8; transform:translate(-50%,-100%); }
 .fam-ambient-world--fairytale { --chimney-x:10%; --chimney-y:24%; --w1x:8%; --w1y:52%; --w2x:20%; --w2y:36%; --w3x:47%; --w3y:50%; --smoke-drift:10px; }
@@ -80,48 +80,8 @@
  .fam-ambient-house-light { width:8%; height:7%; }
 }
 
-/* The light layer reuses the actual painting, clipped to its window panes.
-   This changes the window itself rather than projecting a glow onto the scene. */
-.fam-ambient-house-light {
-  inset:0; width:auto; height:auto; left:0; top:0; transform:none;
-  background-image:var(--holiday-current-wallpaper,var(--holiday-wallpaper)); background-size:100% 100%; background-repeat:no-repeat;
-  mix-blend-mode:normal; opacity:1; filter:brightness(.92) saturate(.96);
-  animation:famWindowOn 12s ease-in-out infinite;
-}
-.fam-ambient-house-light--1 { clip-path:polygon(var(--window-one)); animation-delay:0s; }
-.fam-ambient-house-light--2 { clip-path:polygon(var(--window-two)); animation-name:famWindowOff; animation-delay:0s; }
-.fam-ambient-house-light--3 { clip-path:polygon(var(--window-three)); animation-delay:-4s; animation-duration:17s; }
-/* Keep the duplicated artwork close to the source luminance. Earlier low values
-   (0.3–0.4) made the clipped pane masks read as opaque black rectangles. */
-@keyframes famWindowOn { 0%,8% { filter:brightness(.92) saturate(.96); } 38%,62% { filter:brightness(1.12) saturate(1.08); } 95%,100% { filter:brightness(.94) saturate(.98); } }
-@keyframes famWindowOff { 0%,8% { filter:brightness(1.12) saturate(1.08); } 38%,62% { filter:brightness(.92) saturate(.96); } 95%,100% { filter:brightness(1.08) saturate(1.04); } }
-.fam-ambient-world--evening { --window-one:14.8% 53.8%,18.7% 53.8%,18.7% 62.2%,14.8% 62.2%; --window-two:23.1% 54.2%,26.3% 54.2%,26.3% 62.5%,23.1% 62.5%; --window-three:30.3% 55.2%,33.5% 55.2%,33.5% 63.2%,30.3% 63.2%; }
-.fam-ambient-world--fairytale { --window-one:6.4% 45.4%,10.5% 45.4%,10.5% 51.6%,6.4% 51.6%; --window-two:15.3% 47.8%,19.1% 47.8%,19.1% 54.1%,15.3% 54.1%; --window-three:43.1% 45.2%,47.2% 45.2%,47.2% 50.2%,43.1% 50.2%; }
-.fam-ambient-world--soviet { --window-one:12.3% 18.5%,15.7% 18.5%,15.7% 33.4%,12.3% 33.4%; --window-two:19.3% 22.7%,21.9% 22.7%,21.9% 36.2%,19.3% 36.2%; --window-three:25.2% 26%,27.9% 26%,27.9% 37.2%,25.2% 37.2%; }
-@media (max-aspect-ratio: 4/3) and (min-aspect-ratio: 2/3) {
- .fam-ambient-house-light { background-image:var(--holiday-current-wallpaper,var(--holiday-tablet-wallpaper)); }
- .fam-ambient-world--evening { --window-one:66% 53.2%,70% 53.2%,70% 59.4%,66% 59.4%; --window-two:75% 53.2%,79.2% 53.2%,79.2% 59.4%,75% 59.4%; --window-three:83% 56.8%,86.4% 56.8%,86.4% 62.2%,83% 62.2%; }
- .fam-ambient-world--fairytale { --window-one:8.2% 59.3%,12% 59.3%,12% 64.7%,8.2% 64.7%; --window-two:16.5% 60.3%,20.3% 60.3%,20.3% 65.8%,16.5% 65.8%; --window-three:76% 57.8%,80% 57.8%,80% 63%,76% 63%; }
- .fam-ambient-world--soviet { --window-one:81.3% 18.6%,84.3% 18.6%,84.3% 23.2%,81.3% 23.2%; --window-two:94% 26.4%,97% 26.4%,97% 30.3%,94% 30.3%; --window-three:81.6% 37.5%,85% 37.5%,85% 41.4%,81.6% 41.4%; }
-}
-@media (max-aspect-ratio: 2/3) {
- .fam-ambient-house-light { background-image:var(--holiday-current-wallpaper,var(--holiday-mobile-wallpaper)); }
- .fam-ambient-world--evening { --window-one:67.7% 46.8%,73.2% 46.8%,73.2% 51.5%,67.7% 51.5%; --window-two:77% 46.8%,82.1% 46.8%,82.1% 51.5%,77% 51.5%; --window-three:79% 58.2%,83% 58.2%,83% 62.3%,79% 62.3%; }
- .fam-ambient-world--fairytale { --window-one:4.2% 71.2%,10% 71.2%,10% 78.2%,4.2% 78.2%; --window-two:13% 71.2%,18.5% 71.2%,18.5% 78.2%,13% 78.2%; --window-three:51% 65.5%,55.8% 65.5%,55.8% 70.5%,51% 70.5%; }
- .fam-ambient-world--soviet { --window-one:3.3% 33.2%,15.5% 33.2%,15.5% 47.2%,3.3% 47.2%; --window-two:77% 29%,81% 29%,81% 32.2%,77% 32.2%; --window-three:95% 26.8%,98% 26.8%,98% 29.7%,95% 29.7%; }
-}
-/* Irregular overlapping wisps, rather than discrete white circles. Negative
-   delays ensure a continuous plume is already present on the first frame. */
-.fam-ambient-smoke i {
- width:110%; height:24%; border-radius:40% 58% 47% 60%;
- background:radial-gradient(ellipse at 32% 62%,rgba(228,232,231,.42),transparent 55%),radial-gradient(ellipse at 65% 39%,rgba(208,219,228,.38),transparent 58%),radial-gradient(ellipse at 48% 45%,rgba(233,236,237,.28),transparent 70%);
- filter:blur(3px); animation:famSmokeRise 11s linear infinite; animation-delay:calc(var(--plume) * -1.833s);
-}
-/* Window highlights are clipped to three measured window polygons below.
-   A luminance mask was removed: its generated bright snow/branches also
-   allowed the copied painting to leak beyond the window frames. */
 /* A four-wisp textured plume rises from each measured chimney anchor. */
-.fam-ambient-smoke i { inset:auto; left:calc(50% + var(--plume-x,0px)); bottom:0; width:clamp(80px,9vw,145px); height:auto; aspect-ratio:2/3; border-radius:0; background:url('./holiday-preview/assets/ambient/chimney-smoke.webp') center bottom / contain no-repeat; filter:blur(.7px); opacity:.78; transform-origin:50% 100%; animation:famTexturedSmoke 12s ease-in-out infinite; animation-delay:calc(var(--plume) * -3s); }
+.fam-ambient-smoke i { inset:auto; left:calc(50% + var(--plume-x,0px)); bottom:0; width:clamp(80px,9vw,145px); height:auto; aspect-ratio:2/3; border-radius:0; background:url('./holiday-preview/assets/ambient/chimney-smoke.webp') center bottom / contain no-repeat; filter:none; opacity:.78; transform-origin:50% 100%; animation:famTexturedSmoke 12s ease-in-out infinite; animation-delay:calc(var(--plume) * -3s); }
 .fam-ambient-smoke i:nth-child(2n) { width:clamp(72px,8vw,132px); opacity:.62; }
 @keyframes famTexturedSmoke { 0% { transform:translate3d(0,1%,0) skewX(-2deg) scale(.5,.58); opacity:.04; } 12% { opacity:.82; } 45% { transform:translate3d(var(--smoke-drift,8px),-40%,0) skewX(2deg) scale(.82,.86); opacity:.7; } 76% { transform:translate3d(calc(var(--smoke-drift,8px) * 1.5),-90%,0) skewX(5deg) scale(1.02,1.1); opacity:.48; } 100% { transform:translate3d(calc(var(--smoke-drift,8px) * 2),-130%,0) skewX(7deg) scale(1.16,1.3); opacity:0; } }
 
@@ -129,24 +89,93 @@
    None applies a dark veil to the site or changes the page's foreground colors. */
 .fam-holiday-time-layers { position:absolute; z-index:0; inset:0; overflow:hidden; pointer-events:none; }
 .fam-holiday-time-layer { position:absolute; inset:0; opacity:0; transition:opacity 2.6s ease; will-change:opacity; }
-.fam-holiday-atmosphere[data-time="morning"] .fam-holiday-time--morning { opacity:.94; mix-blend-mode:screen; background:radial-gradient(ellipse at var(--sunrise-x,74%) var(--sunrise-y,43%),rgba(255,192,119,.94) 0 7%,rgba(255,171,145,.58) 15%,transparent 35%),radial-gradient(ellipse at 48% 45%,rgba(255,171,179,.43),transparent 43%),linear-gradient(180deg,rgba(227,195,235,.42) 0%,rgba(255,192,171,.34) 34%,rgba(255,221,181,.25) 53%,transparent 73%),radial-gradient(ellipse at 50% 63%,rgba(255,238,213,.38),transparent 31%); animation:famMorningLight 25s ease-in-out infinite alternate; }
-.fam-holiday-atmosphere[data-time="day"] .fam-holiday-time--day { opacity:.78; mix-blend-mode:screen; background:radial-gradient(ellipse at 58% 20%,rgba(255,255,244,.82) 0 7%,rgba(237,249,255,.36) 16%,transparent 31%),linear-gradient(180deg,rgba(141,204,245,.5) 0%,rgba(190,224,249,.25) 36%,rgba(255,255,255,.12) 58%,transparent 73%),radial-gradient(ellipse at 50% 78%,rgba(245,252,255,.24),transparent 34%); }
-.fam-holiday-atmosphere[data-time="evening"] .fam-holiday-time--evening { opacity:.94; mix-blend-mode:screen; background:radial-gradient(ellipse at var(--sunset-x,72%) var(--sunset-y,66%),rgba(255,183,115,.82) 0 6%,rgba(255,139,139,.55) 15%,transparent 34%),radial-gradient(ellipse at 46% 52%,rgba(214,126,167,.33),transparent 48%),linear-gradient(180deg,rgba(73,98,152,.48) 0%,rgba(120,119,164,.28) 37%,rgba(239,143,153,.3) 59%,rgba(255,192,139,.28) 75%,transparent 88%),radial-gradient(ellipse at 27% 75%,rgba(255,193,131,.33),transparent 28%); animation:famEveningLight 19s ease-in-out infinite alternate; }
-.fam-holiday-atmosphere[data-time="night"] .fam-holiday-time--night { opacity:.92; mix-blend-mode:normal; background:radial-gradient(ellipse at var(--moon-x,78%) var(--moon-y,16%),rgba(213,231,255,.74),transparent 24%),radial-gradient(circle at 12% 12%,rgba(247,248,255,.92) 0 1px,transparent 2.2px),radial-gradient(circle at 41% 8%,rgba(247,248,255,.84) 0 1px,transparent 2px),radial-gradient(circle at 61% 27%,rgba(247,248,255,.9) 0 1px,transparent 2px),radial-gradient(circle at 89% 31%,rgba(247,248,255,.84) 0 1px,transparent 2px),radial-gradient(circle at 33% 18%,rgba(247,248,255,.72) 0 1px,transparent 1.8px),radial-gradient(circle at 76% 10%,rgba(247,248,255,.78) 0 1px,transparent 1.8px),linear-gradient(180deg,rgba(8,22,55,.52),rgba(12,28,58,.34) 48%,rgba(9,20,43,.16)); background-size:auto,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,auto; }
-body.fam-holiday--fairytale .fam-holiday-atmosphere { --sunrise-x:68%; --sunrise-y:43%; --sunset-x:72%; --sunset-y:67%; --moon-x:54%; --moon-y:27%; --home-glow-x:46%; --home-glow-y:53%; }
-body.fam-holiday--soviet .fam-holiday-atmosphere { --sunrise-x:65%; --sunrise-y:51%; --sunset-x:76%; --sunset-y:74%; --moon-x:68%; --moon-y:24%; --home-glow-x:28%; --home-glow-y:38%; }
-body.fam-holiday--evening .fam-holiday-atmosphere { --sunrise-x:72%; --sunrise-y:32%; --sunset-x:80%; --sunset-y:63%; --moon-x:78%; --moon-y:17%; --home-glow-x:22%; --home-glow-y:59%; }
-@keyframes famMorningLight { from { background-position:0 0,0 -8%; } to { background-position:5% -1%,0 8%; } }
-@keyframes famEveningLight { from { background-position:0 0,0 0,0 0; } to { background-position:2% 2%,-4% -2%,0 3%; } }
-@keyframes famNightSky { from { background-position:0 0,0 0,0 0,0 0,0 0,0 0,0 0; } to { background-position:2% -1%,0 0,0 0,0 0,0 0,0 0,0 0; } }
-.fam-holiday-atmosphere[data-time="day"] .fam-ambient-house-light { animation-name:famWindowDay; }
-.fam-holiday-atmosphere[data-time="morning"] .fam-ambient-house-light--1 { animation-name:famWindowMorning; }
-.fam-holiday-atmosphere[data-time="evening"] .fam-ambient-house-light--1 { animation-name:famWindowEvening; }
-.fam-holiday-atmosphere[data-time="evening"] .fam-ambient-house-light--2 { animation-name:famWindowOff; }
-.fam-holiday-atmosphere[data-time="night"] .fam-ambient-house-light--1 { animation-name:famWindowNight; }
-@keyframes famWindowDay { 0%,100% { filter:brightness(.98) saturate(1); } }
-@keyframes famWindowMorning { 0%,8% { filter:brightness(.94) saturate(.97); } 32%,55% { filter:brightness(1.14) saturate(1.04); } 100% { filter:brightness(1) saturate(1); } }
-@keyframes famWindowEvening { 0%,22% { filter:brightness(.94) saturate(.97); } 48%,72% { filter:brightness(1.17) saturate(1.06); } 100% { filter:brightness(.98) saturate(1); } }
-@keyframes famWindowNight { 0%,100% { filter:brightness(.98) saturate(.98); } 48%,72% { filter:brightness(1.14) saturate(1.04); } }
-@media (max-aspect-ratio:2/3) { .fam-ambient-clouds { top:18%; height:20%; opacity:.15; } }
-@media (prefers-reduced-motion:reduce) { .fam-holiday-time-layer,.fam-ambient-clouds,.fam-holiday-day-art { animation:none!important; transition:none!important; } }
+
+/* Keep the artist's sunset. Only the upper sky catches diffused light. */
+.fam-holiday-time-layer { bottom:62%; will-change:auto; }
+[data-time="morning"] .fam-holiday-time--morning { opacity:1; background:linear-gradient(#ffe5dc24,transparent); }
+[data-time="night"] .fam-holiday-time--night { opacity:1; background:linear-gradient(#17295033,transparent); }
+.fam-ambient-artwork .fam-ambient-house-light {
+ width:var(--pane,3%); height:6%; border-radius:50%; filter:none;
+ background:radial-gradient(ellipse,#fff5bcaa, #ffc56c55 39%,transparent 72%);
+ animation:famPane 13s ease-in-out infinite;
+}
+.fam-ambient-artwork .fam-ambient-house-light--2 { animation-duration:17s; animation-delay:-7s }
+.fam-ambient-artwork .fam-ambient-house-light--3 { animation-duration:21s; animation-delay:-16s }
+@keyframes famPane { 0%,12%,100% {opacity:.04} 32%,45% {opacity:.88} 51% {opacity:.71} 57% {opacity:.83} 78% {opacity:.12} }
+[data-time="day"] .fam-ambient-artwork .fam-ambient-house-light { opacity:.35; mix-blend-mode:normal; background:radial-gradient(ellipse,#fff8d68c,transparent 71%) }
+.fam-ambient-smoke i { margin-left:calc(-1 * clamp(40px,4.5vw,72.5px)); }
+.fam-ambient-smoke i:nth-child(even) { margin-left:calc(-1 * clamp(36px,4vw,66px)); }
+.fam-ambient-world--soviet .fam-ambient-smoke { display:none }
+@media(prefers-reduced-motion:reduce) { .fam-holiday-day-art,.fam-holiday-time-layer { transition:none } }
+.fam-ambient-world--evening { --chimney-x:22%; --chimney-y:26%; --w1x:17%; --w1y:60%; --w2x:26%; --w2y:61%; --w3x:33%; --w3y:62%; }
+.fam-ambient-world--fairytale { --chimney-x:10%; --chimney-y:23%; --w1x:8%; --w1y:54%; --w2x:18%; --w2y:54%; --w3x:21%; --w3y:36%; }
+.fam-ambient-world--soviet { --chimney-x:0%; --chimney-y:0%; --w1x:14%; --w1y:26%; --w2x:21%; --w2y:29%; --w3x:26%; --w3y:32%; }
+@media (max-aspect-ratio:4/3) {
+.fam-ambient-world--evening { --chimney-x:30%; --chimney-y:36%; --w1x:20%; --w1y:60%; --w2x:29%; --w2y:60%; --w3x:38%; --w3y:60%; }
+.fam-ambient-world--fairytale { --chimney-x:11%; --chimney-y:37%; --w1x:13%; --w1y:53%; --w2x:24%; --w2y:46%; --w3x:28%; --w3y:53%; }
+.fam-ambient-world--soviet { --chimney-x:0%; --chimney-y:0%; --w1x:83%; --w1y:21%; --w2x:96%; --w2y:28%; --w3x:83%; --w3y:39%; }
+}
+@media (max-aspect-ratio:2/3) {
+.fam-ambient-world--evening { --chimney-x:9%; --chimney-y:33%; --w1x:11%; --w1y:61%; --w2x:25%; --w2y:61%; --w3x:76%; --w3y:48%; }
+.fam-ambient-world--fairytale { --chimney-x:9%; --chimney-y:42%; --w1x:6%; --w1y:62%; --w2x:15%; --w2y:62%; --w3x:30%; --w3y:64%; }
+.fam-ambient-world--soviet { --chimney-x:0%; --chimney-y:0%; --w1x:9%; --w1y:42%; --w2x:80%; --w2y:31%; --w3x:96%; --w3y:28%; }
+}
+.fam-ambient-smoke { --smoke-drift:var(--smoke-wind,9px); transition:rotate 3s ease; transform-origin:50% 100% }
+.fam-ambient-fireflies,.fam-ambient-frost { left:12%;top:59%;width:4px;height:4px;border-radius:50%;background:#fff;box-shadow:0 0 7px 2px #c5faff,6vw -7vh 3px #fff,14vw 1vh 4px #aaf2ff,54vw -3vh 3px #fff,67vw 4vh 4px #fff;animation-name:iceDance }
+.fam-ambient-frost {top:68%;left:18%;height:1px;width:13px;box-shadow:0 0 6px #fff,13vw 4vh 4px #fff,45vw 3vh 3px #fff}
+@keyframes iceDance {0%,100%{opacity:0}40%{opacity:.95}100%{transform:translate(3vw,-5vh)}}
+.fam-ambient-mist,.fam-ambient-world:has(.fam-ambient-flurry)::after,.fam-holiday-atmosphere[data-weather="spindrift"] .fam-ambient-world::after {content:"";position:absolute;inset:68% -12% 4%;background:radial-gradient(ellipse 42% 13% at 40% 62%,#effaff69,transparent),radial-gradient(ellipse 26% 7% at 69% 50%,#e4f2ff63,transparent);animation:mistPass 4.7s ease-in-out infinite}
+@keyframes mistPass {0%,100%{opacity:0}45%{opacity:.84}from{transform:translateX(-15%)}to{transform:translateX(15%)}}
+.fam-ambient-shimmer,.fam-ambient-chimney-glow {background:none}
+.fam-ambient-santa_sleigh {animation-iteration-count:1,infinite;width:clamp(72px,14vw,165px)}
+/* Local highlights follow the daylight artwork plane. */
+[data-time="day"] .fam-ambient-house-light::after {
+ content:"";position:absolute;inset:113% -40% -41%;border-radius:50%;
+ background:radial-gradient(ellipse,#ffefd952,transparent 69%);transform:skewX(-18deg)
+}
+.fam-ambient-world--soviet .fam-ambient-house-light::after {display:none}
+.fam-ambient-world--evening .fam-ambient-house-light {--pane:4%}
+@media (max-aspect-ratio:2/3) {
+ .fam-ambient-world--evening {--w1x:11%;--w2x:24%;--w3x:73%;--w3y:49%}
+ .fam-ambient-world--fairytale {--w1x:6%;--w2x:15%;--w3x:30%;--w3y:65%}
+ .fam-ambient-world--soviet {--w1x:10%;--w1y:41%;--w2x:80%;--w2y:32%;--w3x:93%;--w3y:28%}
+ .fam-ambient-artwork .fam-ambient-house-light {--pane:7%}
+}
+/* Foreground has its own viewport anchor, independent of wallpaper cropping. */
+.fam-ambient-world .fam-ambient-branch {
+ left:-2px;right:auto;top:clamp(64px,12vh,132px);width:clamp(175px,25vw,460px);
+ opacity:.98;transform-origin:0 24%;filter:none;animation-duration:12s;
+}
+.fam-ambient-world--soviet .fam-ambient-branch{top:clamp(82px,18vh,218px)}
+.fam-ambient-world--evening .fam-ambient-branch{width:clamp(180px,30vw,520px)}
+.fam-ambient-world .fam-ambient-smoke{opacity:.94}
+.fam-ambient-smoke i:nth-child(even){animation-duration:13.6s}
+.fam-ambient-world--fairytale .fam-ambient-aurora{
+ background:repeating-linear-gradient(104deg,#b8ffed40 1px,transparent 4px 11px),
+ linear-gradient(170deg,transparent 13%,#75f9e48c 41%,#8291ff78 56%,transparent 80%);
+ mask-image:radial-gradient(ellipse at 50% 45%,black 4%,transparent 69%);
+ filter:blur(3px); transform-origin:30% 40%;animation-name:volnaRibbon
+}
+@keyframes volnaRibbon{
+ 0%,100%{opacity:0;transform:translateX(-4%) skewY(-6deg)}
+ 38%{opacity:.83;transform:translateX(1%) skewY(4deg)}
+ 70%{opacity:.64;transform:translateX(6%) skewY(-3deg)}
+}
+.fam-ambient-moon-cloud{filter:none;background:linear-gradient(112deg,transparent 13%,#b0c1dc38 42%,#c9daf126 58%,transparent 80%)}
+
+/* Coordinates follow the headlamp painted on each of the three tram views. */
+.fam-ambient-world--soviet .fam-ambient-artwork{--tram-x:58.6%;--tram-y:65.3%}
+@media(max-aspect-ratio:4/3){
+ .fam-ambient-world--soviet .fam-ambient-artwork{--tram-x:29.2%;--tram-y:58.6%}
+}
+@media(max-aspect-ratio:2/3){
+ .fam-ambient-world--soviet .fam-ambient-artwork{--tram-x:51.6%;--tram-y:49.2%}
+}
+.fam-ambient-world--soviet .fam-ambient-artwork::after{
+ content:"";position:absolute;left:var(--tram-x);top:var(--tram-y);width:5%;height:13%;
+ transform:translate(-50%,-6%);pointer-events:none;
+ background:radial-gradient(ellipse 32% 9% at 50% 6%,#fff9c9b0,transparent),
+ radial-gradient(ellipse 36% 40% at 47% 65%,#ffdd9c57,transparent);
+ animation:tramLamp 11s ease-in-out infinite alternate;
+}
+@keyframes tramLamp{0%,16%{opacity:.13}52%{opacity:.98}75%{opacity:.76}100%{opacity:.94}}

@@ -37,7 +37,7 @@ test("idea photos are limited, staged privately, checked before server-side publ
 
 test("profile shows the student's name with a neutral fallback and keeps email in account settings",()=>{
  assert.match(html,/const displayName = \[profile\?\.first_name, profile\?\.last_name\]/);
- assert.match(html,/displayName \|\| "Участник FAM"/);
+ assert.match(html,/displayName \|\| "Участник «Волны»"/);
  assert.match(html,/id="accountEmail"/);
  assert.match(html,/\$\("accountEmail"\)\.value = user\.email/);
  assert.doesNotMatch(html,/\$\("profEmail"\)\.textContent = user\.email/);

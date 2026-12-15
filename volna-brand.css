@@ -1,0 +1,42 @@
+/* Reconstructed from the 271 × 142 reference. All materials share one contour. */
+:root{--volna-material:url("./holiday-preview/assets/volna/permanent.webp")}
+.fam-holiday--fairytale{--volna-material:url("./holiday-preview/assets/volna/fairytale.webp")}
+.fam-holiday--soviet{--volna-material:url("./holiday-preview/assets/volna/soviet.webp")}
+.fam-holiday--evening{--volna-material:url("./holiday-preview/assets/volna/evening.webp")}
+.volna-symbol{display:block;width:94%;aspect-ratio:271/142;background:var(--volna-material) center/contain no-repeat;position:relative;pointer-events:none}
+.auth-symbol{width:88px;margin:0 auto 12px}
+@media(prefers-reduced-motion:no-preference){
+ .fam-winter-active .volna-symbol::after{content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 42%,#fff9 50%,transparent 58%) 100% 0/350% 100% no-repeat;-webkit-mask:var(--volna-material) center/contain no-repeat;mask:var(--volna-material) center/contain no-repeat;animation:volnaCatchlight 9s ease-in-out infinite}
+ @keyframes volnaCatchlight{0%,74%{background-position:100% 0}100%{background-position:0 0}}
+}
+.logo-mark {position:relative;isolation:isolate;background:#152842;color:#f3faff;letter-spacing:-.04em}
+.logo-title {letter-spacing:-.035em;font-weight:900}
+.logo-slogan {white-space:nowrap}
+.fam-holiday--fairytale .logo-mark {background:linear-gradient(145deg,#5689a8,#253967 60%,#534683);--spark:#c4faff}
+.fam-holiday--soviet .logo-mark {background:linear-gradient(145deg,#bd2333,#760f28 57%,#480818);--spark:#ffda8b}
+.fam-holiday--evening .logo-mark {background:linear-gradient(145deg,#687e9b,#233852 55%,#111f35);--spark:#d5e0f5}
+body.fam-winter-active .logo-mark {border:1px solid #ffffff55;box-shadow:inset 0 1px 3px #ffffff42,0 2px 6px #0003}
+#tabbar .tab-btn {-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#tabbar .tab-ico {pointer-events:none}
+#tabbar .tab-btn:active .tab-ico {box-shadow:none;scale:none}
+#tabbar.tracking .tab-btn .tab-ico {transform:none;transition:none;color:inherit}
+#tabbar.tracking .tab-btn.drag-target .tab-ico {color:#121e2c}
+#tabbar #tabIndicator.dragging {transition:scale .12s ease;will-change:translate;pointer-events:none}
+#tabbar #tabIndicator.dragging::after {content:"";position:absolute;inset:1px;border-radius:inherit;background:linear-gradient(135deg,#fff5,transparent 50%);pointer-events:none}
+@media (prefers-reduced-motion:reduce){#tabbar #tabIndicator.dragging{transition:none;scale:none}}
+/* Individual translate precedes scale in CSS transform order. */
+#tabbar #tabIndicator.dragging {transform:none!important;translate:var(--drag-x) var(--drag-y);transition:scale .12s ease}
+
+/* Keep the landscape continuous. Contrast belongs to each control. */
+body.fam-winter-active header.header {
+  background:transparent!important; border-color:transparent; box-shadow:none;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+body.fam-winter-active header .logo-text {display:none}
+body.fam-winter-active header .logo-mark {
+  flex:0 0 64px; width:64px; height:44px; background:none!important; border:0; border-radius:0;
+  box-shadow:none; filter:drop-shadow(0 1px 2px #071a37ce);
+}
+body.fam-winter-active header .logo-mark::before,
+body.fam-winter-active header .logo-mark::after {content:none}
+body.fam-winter-active header .volna-symbol {width:100%}

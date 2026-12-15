@@ -66,7 +66,7 @@ test("both frontend entry points have working relative assets", () => {
   assert.ok(sdkFallback.includes("document.write("));
   assert.ok(sdkFallback.includes("https://unpkg.com/@supabase/supabase-js@2.119.0"));
   assert.match(sdkFallback, /integrity="sha384-[^"]+" crossorigin="anonymous"/);
-  assert.ok(sdkFallback.includes("Не удалось загрузить модуль FAM"));
+  assert.ok(sdkFallback.includes("Не удалось загрузить модуль «Волны»"));
 });
 
 test("existing server-side CORS allows both real FAM hosts", () => {
