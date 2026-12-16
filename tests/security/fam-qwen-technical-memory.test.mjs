@@ -13,6 +13,11 @@ test("technical memory selects architecture and task-matched evidence within a s
   assert.ok(memory.length <= QWEN_TECHNICAL_MEMORY_LIMITS.maxOutputChars);
 });
 
+test("Russian lease recovery wording selects the matching lifecycle memory", () => {
+  const memory = selectQwenTechnicalMemory("Проверь восстановление аренды после сбоя исполнителя");
+  assert.match(memory, /qwen-cross-run-lease-fence/);
+});
+
 test("technical memory reports QA repair and benchmark limits without asserting success", () => {
   const memory = selectQwenTechnicalMemory("Сравнить benchmark Qwen, улучшить self-correction и QA");
   assert.match(memory, /qwen-qa-repair-gap/);
