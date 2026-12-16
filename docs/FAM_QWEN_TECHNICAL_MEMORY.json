@@ -72,7 +72,15 @@
         "retry",
         "worker",
         "recovery",
-        "supabase"
+        "supabase",
+        "аренда",
+        "аренды",
+        "восстановление",
+        "восстановить",
+        "исполнителя",
+        "сбой",
+        "сбоя",
+        "повторов"
       ],
       "status": "proposed-in-open-pr",
       "verified_at_revision": "836ee326fe6cc65db7b2166bc0a331f686181ecd",
