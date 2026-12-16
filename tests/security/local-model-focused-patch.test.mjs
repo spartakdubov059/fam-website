@@ -41,3 +41,9 @@ test("unchanged replacements do not create a patch", () => {
   const range = locateFocusedFunction(source, "value");
   assert.equal(buildFocusedFunctionPatch("index.html", source, "value", range.body), "");
 });
+
+test("rejects patches outside the permitted source paths", () => {
+  for (const path of [".github/workflows/test.yml", "js/../private.mjs", "tests/example.mjs"]) {
+    assert.equal(buildFocusedFunctionPatch(path, source, "value", replacement), "");
+  }
+});
