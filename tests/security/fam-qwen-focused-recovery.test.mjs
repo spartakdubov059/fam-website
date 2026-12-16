@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtempSync, cpSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+
+const root = resolve(import.meta.dirname, "../..");
+
+async function runScenario(t, proposals) {
+  // All files are synthetic and the copied runner can only contact this loopback server.
+  const dir = mkdtempSync(join(tmpdir(), "fam-focused-test-"));
+  const calls = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      const request = JSON.parse(body);
+      const schema = request.response_format?.json_schema?.name;
+      calls.push(schema);
+      const answer = schema === "fam_file_plan"
+        ? { finding_status: "issue_found", files: ["index.html"], plan: "Fix value" }
+        : proposals.shift();
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+    });
+  });
+  await new Promise((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
+  t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+  const port = server.address().port;
+  cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+  mkdirSync(join(dir, ".github/prompts"), { recursive: true });
+  mkdirSync(join(dir, "docs"));
+  cpSync(join(root, ".github/prompts/fam-codex-developer.md"), join(dir, ".github/prompts/fam-codex-developer.md"));
+  cpSync(join(root, "docs/FAM_QWEN_TECHNICAL_MEMORY.json"), join(dir, "docs/FAM_QWEN_TECHNICAL_MEMORY.json"));
+  writeFileSync(join(dir, "index.html"), "function value(n) {\n  return n/60;\n}\n");
+  const runner = join(dir, "scripts/run-local-coder.mjs");
+  const script = readFileSync(runner, "utf8");
+  const endpoint = '"http://127.0.0.1:8080/v1/chat/completions"';
+  assert.ok(script.includes(endpoint));
+  writeFileSync(runner, script.replace(endpoint, JSON.stringify(`http://127.0.0.1:${port}/v1/chat/completions`)));
+  const env = {
+    PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+    GITHUB_WORKSPACE: dir, RUNNER_TEMP: dir, FAM_TASK: "Исправь функцию value в index.html",
+    FAM_MODEL_ID: "synthetic-test",
+  };
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env, stdio: "pipe" });
+  git("init", "-q");
+  git("add", "index.html");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "synthetic fixture");
+  const exit = await new Promise((ok, fail) => {
+    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: "ignore" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+    child.once("error", fail);
+    child.once("close", (code) => { clearTimeout(timer); ok(code); });
+  });
+  return { calls, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
+}
+
+test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
+  const result = await runScenario(t, [
+    { old_text: "not in source", new_text: "return 0;", root_cause: "test" },
+    { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
+  ]);
+  assert.equal(result.exit, 0);
+  assert.deepEqual(result.calls, ["fam_file_plan", "fam_focused_edit", "fam_focused_edit"]);
+  assert.equal(result.patch, true);
+});
+
+test("repeated invalid edits stop without a patch", async (t) => {
+  const invalid = { old_text: "not in source", new_text: "return 0;", root_cause: "test" };
+  const result = await runScenario(t, [{ ...invalid }, { ...invalid }]);
+  assert.equal(result.exit, 0);
+  assert.equal(result.calls.length, 3);
+  assert.equal(result.patch, false);
+});
+
+test("an intentional decline does not trigger a repair", async (t) => {
+  const result = await runScenario(t, [{ old_text: "", new_text: "", root_cause: "no safe edit" }]);
+  assert.equal(result.exit, 0);
+  assert.equal(result.calls.length, 2);
+  assert.equal(result.patch, false);
+});
