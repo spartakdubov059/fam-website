@@ -193,3 +193,19 @@ body {
 .ru-pulse-form input, .ru-pulse-form textarea, .ru-pulse-form select { width: 100%; box-sizing: border-box; padding: 0.65rem; border: 1px solid #454752; border-radius: 0.6rem; background: #111218; color: #f5f6f8; font: inherit; }
 .ru-pulse-form textarea { min-height: 5rem; resize: vertical; }
 .ru-pulse-form input[hidden] { display: none; }
+
+/* Keep guest guidance legible over the seasonal artwork. */
+.ru-winter-active .ru-board-status,
+.ru-winter-active .ru-board-login {
+  grid-column: 1 / -1;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: .55rem .8rem;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: .75rem;
+  background: #101923;
+  color: #f5f6f8;
+}
+.ru-winter-active .ru-board-login { text-decoration: underline; }
+.ru-winter-active .foryou-row h2 { text-shadow: 0 2px 6px #101923, 0 0 16px #101923; }
