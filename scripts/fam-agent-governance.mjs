@@ -4,6 +4,46 @@ import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-develop
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, reserveInspectorDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
+// Keep uncertain network outcomes visible without losing the daily report.
+// Reservations are consumed before dispatch and bounded atomically in SQL.
+export async function coordinateInspector({
+  signal = null, scheduled = false, bridgeUrl, bridgeToken, dispatch,
+  enqueue = enqueueInspectorTask, reserve = reserveInspectorDispatch,
+} = {}) {
+  if (!bridgeUrl || !bridgeToken) return "защищённый мост не настроен";
+  if (!signal && !scheduled) return "нет сигнала для запуска";
+  const outcomes = [];
+  if (signal) {
+    try {
+      const result = await enqueue({
+        url: bridgeUrl, token: bridgeToken, signalCode: signal.signal_code,
+        eventId: signal.event_id, occurrences: signal.occurrences,
+      });
+      if (typeof result?.task_created !== "boolean" ||
+          typeof result.reason !== "string" || !/^[a-z_]{1,48}$/.test(result.reason)) {
+        return "результат постановки не подтверждён; повтор в этом запуске запрещён";
+      }
+      outcomes.push(result.task_created ? "задание создано" : "новое задание не создано");
+    } catch {
+      return "результат постановки не подтверждён; повтор в этом запуске запрещён";
+    }
+  }
+  let reserved;
+  try {
+    reserved = await reserve({ url: bridgeUrl, token: bridgeToken });
+  } catch {
+    return [...outcomes, "резервация запуска не подтверждена"].join("; ");
+  }
+  if (reserved !== true) return [...outcomes, "запуск не зарезервирован"].join("; ");
+  try {
+    await dispatch();
+    outcomes.push("Qwen workflow запущен по ограниченной резервации");
+  } catch {
+    outcomes.push("запуск Qwen не подтверждён; немедленный повтор запрещён");
+  }
+  return outcomes.join("; ");
+}
+
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
@@ -711,27 +751,14 @@ export async function main() {
       };
     }
   }
-  if (selectedSignal && bridgeUrl && bridgeToken) {
-    const result = await enqueueInspectorTask({
-      url: bridgeUrl, token: bridgeToken,
-      signalCode: selectedSignal.signal_code,
-      eventId: selectedSignal.event_id,
-      occurrences: selectedSignal.occurrences,
-    });
-    inspectorOutcome += "; результат очереди: " + result.reason +
-      (result.task_created ? "; задание создано" : "; новое задание не создано");
-  }
-  // Recover a queued task even if the original dispatch failed. The database
-  // atomically limits reservations and applies a cooldown across workflows.
-  if (bridgeUrl && bridgeToken && (selectedSignal || process.env.GITHUB_EVENT_NAME === "schedule")) {
-    if (await reserveInspectorDispatch({ url: bridgeUrl, token: bridgeToken })) {
-      await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
-        method: "POST",
-        body: JSON.stringify({ ref: "main" }),
-      });
-      inspectorOutcome += "; Qwen workflow запущен по ограниченной резервации";
-    }
-  }
+  const inspectorResult = await coordinateInspector({
+    signal: selectedSignal, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
+    bridgeUrl, bridgeToken,
+    dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+      method: "POST", body: JSON.stringify({ ref: "main" }),
+    }),
+  });
+  inspectorOutcome += "; " + inspectorResult;
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes,
