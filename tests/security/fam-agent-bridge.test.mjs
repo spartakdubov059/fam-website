@@ -78,7 +78,14 @@ test("rejects non-aggregate and out-of-range payloads", () => {
 test("maps model results to fixed result codes only", () => {
   assert.equal(chooseResultCode({ finding_status: "issue_found", patch_available: true }), "model_generated");
   assert.equal(chooseResultCode({ finding_status: "no_issue", patch_available: false }), "model_no_patch");
-  assert.equal(chooseResultCode({ finding_status: "blocked" }), "model_blocked");
+  assert.equal(chooseResultCode({ finding_status: "blocked", patch_available: false }), "model_blocked");
+  for (const summary of [
+    {}, [], { finding_status: "needs_research", patch_available: false },
+    { finding_status: "issue_found", patch_available: false },
+    { finding_status: "no_issue", patch_available: true },
+    { finding_status: "no_issue" }, { finding_status: "blocked", patch_available: true },
+    { finding_status: "unknown", patch_available: false },
+  ]) assert.equal(chooseResultCode(summary), "model_failed");
   assert.equal(chooseResultCode(null), "model_failed");
   assert.equal(chooseResultCode({}, false), "model_failed");
 });
@@ -92,7 +99,7 @@ test("reads the persisted model summary before selecting a queue result", async 
     await writeFile(summaryPath, JSON.stringify(expected), "utf8");
     const summary = await readTaskSummary(summaryPath);
     assert.deepEqual(summary, expected);
-    assert.equal(chooseResultCode(summary, true), "model_no_patch");
+    assert.equal(chooseResultCode(summary, true), "model_failed");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
