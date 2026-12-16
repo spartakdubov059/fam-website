@@ -1,17 +1,52 @@
 -- Trusted GitHub observations only. Neither the model nor an owner-facing RPC
 -- can approve, merge, or verify a change. No raw comments or task text are returned.
 begin;
+-- Rotate the bounded scan so unresolved early PRs cannot starve later ones.
+-- A failed scan is revisited after the cursor wraps; no task state is changed.
+create table private.fam_owner_pr_scan_cursor (
+  singleton boolean primary key default true check (singleton),
+  last_task_id uuid
+);
+alter table private.fam_owner_pr_scan_cursor enable row level security;
+alter table private.fam_owner_pr_scan_cursor force row level security;
+revoke all on private.fam_owner_pr_scan_cursor from public,anon,authenticated;
+grant select,insert,update on private.fam_owner_pr_scan_cursor to service_role;
+insert into private.fam_owner_pr_scan_cursor(singleton) values (true);
+
 create function public.list_fam_owner_pr_observations()
 returns table(task_id uuid, pr_number integer, head_sha text)
-language sql stable security invoker set search_path = ''
+language plpgsql volatile security invoker set search_path = ''
 as $function$
-  select t.id, pg_catalog.regexp_replace(t.pr_url, '^.*/', '')::integer, t.commit_sha
-  from private.fam_agent_tasks t
-  join private.fam_owner_request_triage r on r.agent_task_id=t.id
-  where t.source='owner_request' and t.status='awaiting_approval'
-    and t.pr_url ~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$'
-    and t.commit_sha ~ '^[0-9a-f]{40}$'
-  order by t.updated_at, t.id limit 20
+declare
+  cursor_id uuid;
+begin
+  select c.last_task_id into cursor_id from private.fam_owner_pr_scan_cursor c
+  where c.singleton for update;
+  if not found then raise exception 'Owner PR scan cursor unavailable'; end if;
+  if cursor_id is not null and not exists (
+    select 1 from private.fam_agent_tasks t
+    join private.fam_owner_request_triage r on r.agent_task_id=t.id
+    where t.id > cursor_id and t.source='owner_request' and t.status='awaiting_approval'
+      and t.pr_url ~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$'
+      and t.commit_sha ~ '^[0-9a-f]{40}$'
+  ) then cursor_id := null; end if;
+  return query
+  with selected as materialized (
+    select t.id, pg_catalog.regexp_replace(t.pr_url, '^.*/', '')::integer as number, t.commit_sha
+    from private.fam_agent_tasks t
+    join private.fam_owner_request_triage r on r.agent_task_id=t.id
+    where (cursor_id is null or t.id > cursor_id)
+      and t.source='owner_request' and t.status='awaiting_approval'
+      and t.pr_url ~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$'
+      and t.commit_sha ~ '^[0-9a-f]{40}$'
+    order by t.id limit 20
+  ), advanced as (
+    update private.fam_owner_pr_scan_cursor c
+    set last_task_id=(select s.id from selected s order by s.id desc limit 1)
+    where c.singleton returning c.singleton
+  )
+  select s.id,s.number,s.commit_sha from selected s cross join advanced order by s.id;
+end;
 $function$;
 revoke all on function public.list_fam_owner_pr_observations() from public,anon,authenticated;
 grant execute on function public.list_fam_owner_pr_observations() to service_role;

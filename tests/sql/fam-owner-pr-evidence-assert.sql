@@ -89,5 +89,32 @@ select not has_function_privilege('authenticated','public.record_fam_owner_pr_ob
   \echo 'Owner can forge evidence'
   \quit 1
 \endif
+-- Unresolved early PRs must not starve later owner requests.
+do $test$
+declare i integer; v_request_id uuid; v_task_id uuid; first_batch uuid[]; second_batch uuid[];
+begin
+  for i in 1..22 loop
+    v_request_id := pg_catalog.gen_random_uuid();
+    v_task_id := pg_catalog.gen_random_uuid();
+    insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+    values(v_request_id,'11111111-1111-4111-8111-111111111111',pg_catalog.gen_random_uuid(),
+      'FAM_CURRENT','Synthetic queue pagination test');
+    insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,source,status,
+      approval_required,pr_url,commit_sha)
+    values(v_task_id,'technical','coder_patch_request','Synthetic scan','Synthetic scan only',
+      'owner_request','awaiting_approval',false,
+      'https://github.com/spartakdubov059/fam-website/pull/' || (5000+i),repeat('a',40));
+    update private.fam_owner_request_triage t set status='task_queued',agent_task_id=v_task_id,
+      finished_at=pg_catalog.now() where t.request_id=v_request_id;
+  end loop;
+  update private.fam_owner_pr_scan_cursor set last_task_id=null where singleton;
+  select array_agg(x.task_id) into first_batch from public.list_fam_owner_pr_observations() x;
+  select array_agg(x.task_id) into second_batch from public.list_fam_owner_pr_observations() x;
+  if cardinality(first_batch) is distinct from 20 or cardinality(second_batch) is distinct from 2
+     or first_batch && second_batch then raise exception 'Owner PR scan starved or duplicated'; end if;
+  select array_agg(x.task_id) into second_batch from public.list_fam_owner_pr_observations() x;
+  if first_batch is distinct from second_batch then raise exception 'Owner PR scan did not wrap'; end if;
+end;
+$test$;
 rollback;
 \echo FAM_OWNER_PR_EVIDENCE_PASSED
