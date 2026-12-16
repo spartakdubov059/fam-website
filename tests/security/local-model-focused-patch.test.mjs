@@ -47,3 +47,16 @@ test("rejects patches outside the permitted source paths", () => {
     assert.equal(buildFocusedFunctionPatch(path, source, "value", replacement), "");
   }
 });
+
+test("exact edits are unique, bounded and cannot escape the function", async () => {
+  const { buildFocusedEditPatch } = await import("../../scripts/local-model-focused-patch.mjs");
+  const edit = buildFocusedEditPatch("index.html", source, "value", "return n/60;", "return n === 0 ? 0 : n/60;");
+  assert.ok(edit?.patch);
+  assert.equal(edit.evidence, "index.html:3: return n/60;");
+  assert.match(edit.patch, /^diff --git a\/index.html b\/index.html/);
+  assert.equal(buildFocusedEditPatch("index.html", source, "value", "missing text", "replacement"), null);
+  assert.equal(buildFocusedEditPatch("index.html", source, "value", "return n/60;", "}; evil(); function x() {"), null);
+  assert.equal(buildFocusedEditPatch("index.html", source, "value", "return n/60;", "x".repeat(601)), null);
+  const repeated = "function value(n) {\n  const a = 1;\n  const a = 1;\n}\n";
+  assert.equal(buildFocusedEditPatch("index.html", repeated, "value", "const a = 1;", "const b = 2;"), null);
+});
