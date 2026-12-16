@@ -174,3 +174,15 @@ test("CLI combines separate per-case artifacts and marks the full pilot complete
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("reused baseline records the exact measured task and revision", () => {
+  const snapshot = JSON.parse(readFileSync("docs/FAM_QWEN_PILOT_BASELINE_TIME_AGO.json", "utf8"));
+  const manifest = loadPilotManifest();
+  const task = manifest.cases.find((entry) => entry.id === "time-ago").task;
+  assert.equal(snapshot.row.revision, manifest.baseline_revision);
+  assert.equal(snapshot.row.model, manifest.model);
+  assert.equal(snapshot.row.task_sha256, createHash("sha256").update(task).digest("hex"));
+  assert.equal(snapshot.row.qa_passed, false);
+  assert.equal(snapshot.row.inference_error_code, "timeout");
+  assert.match(snapshot.source_run, /\/actions\/runs\/49880669919$/);
+});
