@@ -405,28 +405,36 @@ jobs:
           NODE
           node --check /tmp/fam-inline-scripts.js
 
-      - name: Отметить независимую QA как пройденную
-        if: success() && needs.generate.outputs.has_patch == 'true'
+  # Never expose bridge credentials on a runner that executed model-proposed
+  # code. This job only checks out the trusted workflow revision.
+  record_qa:
+    name: Записать результат независимой проверки
+    needs: [generate, verify]
+    if: always() && needs.generate.result == 'success' && needs.generate.outputs.has_patch == 'true' && (needs.verify.result == 'success' || needs.verify.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Записать только подтверждённый результат QA
         env:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_passed
-        run: node scripts/fam-agent-bridge.mjs advance
-
-      - name: Отметить независимую QA как проваленную
-        if: failure() && needs.generate.outputs.has_patch == 'true' && needs.generate.result == 'success'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_failed
+          FAM_RESULT_STAGE: ${{ needs.verify.result == 'success' && 'qa_passed' || 'qa_failed' }}
         run: node scripts/fam-agent-bridge.mjs advance
 
   prepare_review:
     name: Подготовить PR и проверить исправление без публикации
-    needs: [generate, verify]
-    if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success'
+    needs: [generate, verify, record_qa]
+    if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success' && needs.record_qa.result == 'success'
+    outputs:
+      pr_url: ${{ steps.pr.outputs.pr_url }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -489,14 +497,12 @@ jobs:
           PR_URL="$(gh pr create --draft --base main --head "$BRANCH" --title "Предложение локального ИИ: исправление FAM" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
           echo "requires_approval=true" >> "$GITHUB_OUTPUT"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Дождаться независимых проверок PR и оставить его на утверждение владельца
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ steps.pr.outputs.pr_url }}
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
         run: |
           set -euo pipefail
           # Step-local shell variables do not survive into this step.
@@ -505,9 +511,6 @@ jobs:
           gh workflow run .github/workflows/moderation-regression.yml --ref "$BRANCH"
           TEST_RUN_ID=""
           for attempt in $(seq 1 60); do
-            if (( attempt % 12 == 0 )) && [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-              node scripts/fam-agent-bridge.mjs heartbeat
-            fi
             TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,event --jq ".[] | select(.headSha == \"$BRANCH_SHA\" and .event == \"workflow_dispatch\") | .databaseId" | head -n 1)"
             [[ -n "$TEST_RUN_ID" ]] && break
             sleep 5
@@ -523,15 +526,6 @@ jobs:
             exit 1
           fi
           gh pr comment "$PR_URL" --body "Независимые регрессионные проверки прошли успешно. Production не изменён. PR оставлен открытым: для публикации требуется отдельное явное разрешение владельца и ручное объединение PR."
-          if [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-            # QA was already recorded by the independent verify job.
-            export FAM_RESULT_STAGE="pr_created"
-            export FAM_PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
-            export FAM_PR_URL="$PR_URL"
-            export FAM_PR_COMMIT_SHA="$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)"
-            [[ "$FAM_PR_COMMIT_SHA" == "$(git rev-parse HEAD)" ]] || { echo "::error::PR head changed"; exit 1; }
-            node scripts/fam-agent-bridge.mjs advance
-          fi
         if: success()
       - name: Сохранить отчёт о PR
         if: always()
@@ -539,3 +533,43 @@ jobs:
           echo "Результат локального ИИ-разработчика FAM:"
           echo "PR: ${{ steps.pr.outputs.pr_url }}"
           echo "Автоматическое объединение и публикация запрещены; PR ожидает отдельного разрешения владельца."
+
+  # PR preparation can check out model-proposed files. Record its result from a
+  # fresh trusted runner and never download or execute the proposed patch here.
+  record_pr:
+    name: Записать проверенную ссылку PR
+    needs: [generate, prepare_review]
+    if: needs.prepare_review.result == 'success' && needs.generate.outputs.fam_task_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Сверить точную ревизию PR и записать ссылку
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
+          EXPECTED_HEAD: ${{ needs.prepare_review.outputs.head_sha }}
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_URL" =~ ^https://github\.com/[^/]+/[^/]+/pull/[1-9][0-9]{0,7}$ ]]
+          [[ "$PR_URL" == "https://github.com/${GITHUB_REPOSITORY}/pull/"* ]]
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          PR_DATA="$(gh pr view "$PR_URL" --json number,url,headRefOid,headRefName,baseRefName,isDraft)"
+          [[ "$(jq -r '.headRefOid' <<< "$PR_DATA")" == "$EXPECTED_HEAD" ]]
+          [[ "$(jq -r '.headRefName' <<< "$PR_DATA")" == "codex/fam-run-${GITHUB_RUN_ID}" ]]
+          [[ "$(jq -r '.baseRefName' <<< "$PR_DATA")" == "main" ]]
+          [[ "$(jq -r '.isDraft' <<< "$PR_DATA")" == "true" ]]
+          export FAM_RESULT_STAGE="pr_created"
+          export FAM_PR_NUMBER="$(jq -r '.number' <<< "$PR_DATA")"
+          export FAM_PR_URL="$PR_URL"
+          export FAM_PR_COMMIT_SHA="$EXPECTED_HEAD"
+          node scripts/fam-agent-bridge.mjs advance

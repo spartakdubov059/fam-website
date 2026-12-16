@@ -22,18 +22,34 @@ test("bridge requires a run-scoped identity for every lifecycle action", () => {
   assert.doesNotMatch(edge, /p_worker_id: WORKER_ID/);
 });
 
-test("QA success is recorded after every independent syntax check", () => {
+test("QA results are recorded only on a fresh trusted runner after verification", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
-  const success = workflow.indexOf("name: Отметить независимую QA как пройденную");
-  const failed = workflow.indexOf("name: Отметить независимую QA как проваленную");
-  assert.ok(success > workflow.indexOf("name: Проверить синтаксис встроенного JavaScript"));
-  assert.ok(failed > success && failed < workflow.indexOf("  prepare_review:"));
+  const verify = workflow.split("  verify:\n")[1]?.split("  record_qa:\n")[0];
+  const record = workflow.split("  record_qa:\n")[1]?.split("  prepare_review:\n")[0];
+  assert.ok(verify && record);
+  assert.match(verify, /name: Проверить синтаксис встроенного JavaScript/);
+  assert.doesNotMatch(verify, /secrets\.|FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL/);
+  assert.match(record, /needs: \[generate, verify\]/);
+  assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(record, /qa_passed.*qa_failed/);
+  assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
 
-test("PR preparation does not repeat the already recorded QA transition", () => {
+test("PR preparation never receives bridge credentials or records its own result", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
-  const preparation = workflow.split("  prepare_review:")[1];
-  assert.ok(preparation);
-  assert.doesNotMatch(preparation, /FAM_RESULT_STAGE="qa_passed"/);
-  assert.match(preparation, /FAM_RESULT_STAGE="pr_created"/);
+  const preparation = workflow.split("  prepare_review:\n")[1]?.split("  record_pr:\n")[0];
+  const record = workflow.split("  record_pr:\n")[1];
+  assert.ok(preparation && record);
+  assert.doesNotMatch(preparation, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_RESULT_STAGE=/);
+  assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(record, /FAM_RESULT_STAGE="pr_created"/);
+  assert.match(record, /headRefOid/);
+  assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
+});
+
+test("dispatched regression tests do not persist checkout credentials", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/moderation-regression.yml", import.meta.url), "utf8");
+  assert.match(workflow, /permissions:\n  contents: read/);
+  assert.match(workflow, /uses: actions\/checkout@[^\n]+\n\s+with:\n\s+persist-credentials: false/);
+  assert.doesNotMatch(workflow, /secrets\./);
 });
