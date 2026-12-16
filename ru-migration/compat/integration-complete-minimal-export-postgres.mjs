@@ -16,6 +16,8 @@ import {createMessageYdbImporter} from './message-ydb-import.mjs';
 import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
 import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
 import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
+import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
+import {legacyFeedbackReviewDigest} from './feedback-source-export.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 
 
@@ -63,6 +65,9 @@ try{
     [visitor,'synthetic-notification',stamp]);
   await pool.query(`INSERT INTO public.ideas(id,user_id,school_id,text,ai_status,ai_summary,ai_reason,admin_status,created_at,image_paths)
     VALUES($1,$2,$3,'Синтетическая идея','approved','','','new',$4,ARRAY[]::text[])`,[randomUUID(),visitor,school,stamp]);
+  const feedback={id:randomUUID(),event_id:listing,user_id:visitor,stars:5,text:'Синтетический отзыв',created_at:stamp};
+  await pool.query('INSERT INTO public.feedbacks(id,event_id,user_id,stars,text,created_at) VALUES($1,$2,$3,$4,$5,$6)',
+    [feedback.id,listing,visitor,feedback.stars,feedback.text,stamp]);
   const quotaNow=Date.now();
   const quotaStamp=new Date(quotaNow-5000).toISOString().replace(/(\d{3})Z$/,(_,ms)=>ms+'456Z');
   const messageStamp=new Date(quotaNow-1000).toISOString().replace(/(\d{3})Z$/,(_,ms)=>ms+'789Z');
@@ -79,7 +84,8 @@ try{
   set('agent-idea',{linkedProfiles:[],reviewManifest:[]});
   set('event-registration',{});
   set('favorite',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{listing_id:listing}]});
-  set('feedback',{profiles:[],listings:[],reviewManifest:[]});
+  set('feedback',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{id:listing}],
+    reviewManifest:[{source_id:feedback.id,source_sha256:legacyFeedbackReviewDigest(feedback),decision:'approved'}]});
   set('idea',{profiles});
   set('idea-queue',{ideas:[],mediaPlan:{ok:true,idea_images:[],image_integrity:[]},decisions:[]});
   set('legacy-event',{decisions:[],existingListingIds:new Set()});
@@ -121,6 +127,8 @@ try{
   assert.equal(exported('public.messages').mapping.rows[0].body,sourceMessage.body);
   assert.equal(exported('public.ideas').content.ideas.length,1);
   assert.equal(exported('public.notification_reads').mapping.rows.length,1);
+  const feedbackPlan=exported('public.feedbacks').mapping;
+  assert.deepEqual(feedbackPlan.rows,[feedback]);
   const quotas=exported('private.content_rate_limits').mapping;
   assert.deepEqual(quotas.rows.map(row=>[row.action,row.submission_count]),[['listing',6],['message',9]]);
   if(process.env.FAM_RU_SYNTHETIC_LINKED_YDB==='1'){
@@ -150,6 +158,16 @@ try{
         assert.equal(repeat.inserted,0,JSON.stringify(repeat));
         assert.equal(repeat.unchanged,1,JSON.stringify(repeat));
       }
+      const feedbackImporter=createFeedbackYdbImporter(sql);
+      const feedbackFirst=await feedbackImporter.importBatch(feedbackPlan);
+      assert.equal(feedbackFirst.ok,true,JSON.stringify(feedbackFirst));
+      assert.equal(feedbackFirst.inserted,1);
+      const feedbackRepeat=await feedbackImporter.importBatch(feedbackPlan);
+      assert.equal(feedbackRepeat.ok,true,JSON.stringify(feedbackRepeat));
+      assert.equal(feedbackRepeat.unchanged,1);
+      const savedFeedback=(await sql`SELECT event_id,user_id,text,stars,created_at=CAST(${stamp} AS Timestamp) AS exact_time
+        FROM fam_feedbacks WHERE id=${feedback.id};`)[0];
+      assert.deepEqual(savedFeedback,[{event_id:listing,user_id:visitor,text:feedback.text,stars:5,exact_time:true}]);
       const quotaImporter=createSubmissionQuotaYdbImporter(sql);
       const quotaFirst=await quotaImporter.importBatch(quotas);
       assert.equal(quotaFirst.ok,true,JSON.stringify(quotaFirst));
