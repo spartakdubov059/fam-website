@@ -87,12 +87,13 @@ export async function readTaskSummary(filePath) {
 
 export function chooseResultCode(summary, executionSucceeded = true) {
   if (!executionSucceeded) return "model_failed";
-  if (!summary || typeof summary !== "object") return "model_failed";
-  if (summary.finding_status === "blocked") return "model_blocked";
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) return "model_failed";
+  if (summary.finding_status === "blocked" && summary.patch_available === false) return "model_blocked";
   if (summary.finding_status === "issue_found" && summary.patch_available === true) {
     return "model_generated";
   }
-  return "model_no_patch";
+  if (summary.finding_status === "no_issue" && summary.patch_available === false) return "model_no_patch";
+  return "model_failed";
 }
 
 export async function bridgeRequest({ url, token, body, fetchImpl = fetch }) {
