@@ -21,3 +21,19 @@ test("bridge requires a run-scoped identity for every lifecycle action", () => {
   assert.match(script, /worker_id: workerId/);
   assert.doesNotMatch(edge, /p_worker_id: WORKER_ID/);
 });
+
+test("QA success is recorded after every independent syntax check", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const success = workflow.indexOf("name: Отметить независимую QA как пройденную");
+  const failed = workflow.indexOf("name: Отметить независимую QA как проваленную");
+  assert.ok(success > workflow.indexOf("name: Проверить синтаксис встроенного JavaScript"));
+  assert.ok(failed > success && failed < workflow.indexOf("  prepare_review:"));
+});
+
+test("PR preparation does not repeat the already recorded QA transition", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const preparation = workflow.split("  prepare_review:")[1];
+  assert.ok(preparation);
+  assert.doesNotMatch(preparation, /FAM_RESULT_STAGE="qa_passed"/);
+  assert.match(preparation, /FAM_RESULT_STAGE="pr_created"/);
+});

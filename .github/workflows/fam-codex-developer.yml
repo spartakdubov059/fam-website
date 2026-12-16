@@ -383,24 +383,6 @@ jobs:
       - name: Выполнить полный набор регрессионных тестов
         run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
 
-      - name: Отметить независимую QA как пройденную
-        if: success() && needs.generate.outputs.has_patch == 'true'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_passed
-        run: node scripts/fam-agent-bridge.mjs advance
-
-      - name: Отметить независимую QA как проваленную
-        if: failure() && needs.generate.outputs.has_patch == 'true' && needs.generate.result == 'success'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_failed
-        run: node scripts/fam-agent-bridge.mjs advance
-
       - name: Проверить синтаксис скриптов локального агента
         run: |
           set -euo pipefail
@@ -422,6 +404,24 @@ jobs:
           fs.writeFileSync("/tmp/fam-inline-scripts.js", scripts.join("\n;\n"));
           NODE
           node --check /tmp/fam-inline-scripts.js
+
+      - name: Отметить независимую QA как пройденную
+        if: success() && needs.generate.outputs.has_patch == 'true'
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+          FAM_RESULT_STAGE: qa_passed
+        run: node scripts/fam-agent-bridge.mjs advance
+
+      - name: Отметить независимую QA как проваленную
+        if: failure() && needs.generate.outputs.has_patch == 'true' && needs.generate.result == 'success'
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+          FAM_RESULT_STAGE: qa_failed
+        run: node scripts/fam-agent-bridge.mjs advance
 
   prepare_review:
     name: Подготовить PR и проверить исправление без публикации
@@ -529,8 +529,7 @@ jobs:
           fi
           gh pr comment "$PR_URL" --body "Независимые регрессионные проверки прошли успешно. Production не изменён. PR оставлен открытым: для публикации требуется отдельное явное разрешение владельца и ручное объединение PR."
           if [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-            export FAM_RESULT_STAGE="qa_passed"
-            node scripts/fam-agent-bridge.mjs advance
+            # QA was already recorded by the independent verify job.
             export FAM_RESULT_STAGE="pr_created"
             export FAM_PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
             node scripts/fam-agent-bridge.mjs advance

@@ -57,3 +57,32 @@ end;
 $check$;
 reset role;
 select 'QWEN_ATTEMPT_FENCING_OK' as result;
+
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,approval_required,payload)
+values
+ ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','technical','coder_patch_request','Synthetic','Synthetic','claimed','system',false,'{}'),
+ ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','technical','coder_patch_request','Synthetic','Synthetic','claimed','system',false,'{}');
+update private.fam_agent_tasks set claimed_by='fam-agent-qwen-coder-v1-1003-1',
+  lease_expires_at=now()+interval '1 hour' where id in
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+set role service_role;
+do $qa$
+declare
+  a uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  b uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  worker text := 'fam-agent-qwen-coder-v1-1003-1';
+begin
+  if not public.start_fam_agent_coder_task(a,worker,1800) then raise exception 'Start A failed'; end if;
+  if not public.advance_fam_agent_coder_task(a,worker,'model_generated',null) then raise exception 'Generate A failed'; end if;
+  if not public.advance_fam_agent_coder_task(a,worker,'qa_failed',null) then raise exception 'QA failure A not recorded'; end if;
+  if not public.start_fam_agent_coder_task(b,worker,1800) then raise exception 'Start B failed'; end if;
+  if not public.advance_fam_agent_coder_task(b,worker,'model_generated',null) then raise exception 'Generate B failed'; end if;
+  if not public.advance_fam_agent_coder_task(b,worker,'qa_passed',null) then raise exception 'QA pass B failed'; end if;
+  if not public.advance_fam_agent_coder_task(b,worker,'qa_failed',null) then raise exception 'QA failure B not recorded'; end if;
+  if (select count(*) from private.fam_agent_tasks where id in (a,b) and status='blocked' and claimed_by is null) <> 2 then
+    raise exception 'QA failure left tasks active';
+  end if;
+end;
+$qa$;
+reset role;
+select 'QWEN_QA_FAILURE_OK' as result;

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql"
+      - "supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql"
       - "supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql"
       - "supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql"
       - "tests/fixtures/fam-qwen-attempt-fencing/**"
@@ -43,5 +44,8 @@ jobs:
             -f supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql \
             -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
             -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
+            -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
+            -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
             -f tests/fixtures/fam-qwen-attempt-fencing/assertions.sql | tee "$RUNNER_TEMP/fencing.log"
           grep -q QWEN_ATTEMPT_FENCING_OK "$RUNNER_TEMP/fencing.log"
+          grep -q QWEN_QA_FAILURE_OK "$RUNNER_TEMP/fencing.log"
