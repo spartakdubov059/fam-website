@@ -258,7 +258,8 @@ test("general Qwen planner stays model-authored with compact JSON and independen
   assert.match(runner, /Если предлагаешь непустой unified_diff, evidence обязательно содержит минимум одну проверяемую ссылку/);
   assert.match(runner, /verifyModelEvidence\(response\.evidence, sourceByPath\)/);
   assert.match(runner, /Model proposed a patch without verifiable source evidence; patch withheld/);
-  assert.match(runner, /if \(plan\.finding_status !== "issue_found"/);
+  assert.match(runner, /!directFocus && plan\.finding_status !== "issue_found"/);
+  assert.match(runner, /const directFocus = !narrowTimeAgo && focusedFunction/);
   assert.match(runner, /return isAllowedAgentPath\(path\)/);
   assert.match(runner, /Unverified model-generated candidate; independent QA and owner approval required/);
   assert.match(runner, /requires_approval: true/);

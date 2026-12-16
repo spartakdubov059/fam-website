@@ -65,7 +65,7 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
     { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
-  assert.deepEqual(result.calls, ["fam_file_plan", "fam_focused_edit", "fam_focused_edit"]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_edit"]);
   assert.equal(result.patch, true);
 });
 
@@ -73,13 +73,13 @@ test("repeated invalid edits stop without a patch", async (t) => {
   const invalid = { old_text: "not in source", new_text: "return 0;", root_cause: "test" };
   const result = await runScenario(t, [{ ...invalid }, { ...invalid }]);
   assert.equal(result.exit, 0);
-  assert.equal(result.calls.length, 3);
+  assert.equal(result.calls.length, 2);
   assert.equal(result.patch, false);
 });
 
 test("an intentional decline does not trigger a repair", async (t) => {
   const result = await runScenario(t, [{ old_text: "", new_text: "", root_cause: "no safe edit" }]);
   assert.equal(result.exit, 0);
-  assert.equal(result.calls.length, 2);
+  assert.deepEqual(result.calls, ["fam_focused_edit"]);
   assert.equal(result.patch, false);
 });

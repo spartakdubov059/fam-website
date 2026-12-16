@@ -255,6 +255,10 @@ const planSchema = {
 // The isolated timeAgo benchmark skips the expensive general repository planner.
 // The model still must independently generate the complete patch and pass all QA.
 const narrowTimeAgo = process.env.FAM_NARROW_TIMEAGO_BENCHMARK === "1";
+// An explicit, unambiguous function already provides a bounded inspection
+// target. The model must still establish a real defect before proposing a patch.
+const directFocus = !narrowTimeAgo && focusedFunction &&
+  locateFocusedFunction(readFileSync(focusedFunction.path, "utf8"), focusedFunction.name);
 const plan = narrowTimeAgo ? {
   finding_status: "issue_found",
   problem_summary: "Validate invalid timestamps and preserve Unix epoch zero in timeAgo",
@@ -263,6 +267,10 @@ const plan = narrowTimeAgo ? {
   files: ["index.html"],
   keywords: ["timeAgo"],
   plan: "Fix only the timeAgo function without modifying tests or any other file"
+} : directFocus ? {
+  finding_status: "needs_research",
+  files: [focusedFunction.path],
+  plan: "Inspect the explicitly named function and propose a change only if the defect is supported by its source.",
 } : await askModel([
   {
     role: "system",
@@ -303,7 +311,7 @@ if (!narrowTimeAgo) {
   plan.keywords = taskTokens(task).filter((term) => !STOP_WORDS.has(term)).slice(0, 14);
 }
 
-if (plan.finding_status !== "issue_found" || !Array.isArray(plan.files) || plan.files.length === 0) {
+if ((!directFocus && plan.finding_status !== "issue_found") || !Array.isArray(plan.files) || plan.files.length === 0) {
   const outDir = process.env.RUNNER_TEMP || "/tmp";
   mkdirSync(join(outDir, "fam-agent"), { recursive: true });
   writeFileSync(join(outDir, "fam-agent", "base.sha"), git(["rev-parse", "HEAD"]).trim() + "\n");
