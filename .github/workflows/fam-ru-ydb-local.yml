@@ -292,11 +292,13 @@ jobs:
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/legacy-agent-event-archive.yql)"
           node ru-migration/compat/integration-agent-event-archive-ydb.mjs
+      - name: Rehearse coordinated PostgreSQL to YDB migration
+        env:
+          FAM_RU_SYNTHETIC_LINKED_YDB: '1'
+        run: bash ru-migration/compat/run-synthetic-postgres.sh
       - name: Remove disposable database
         if: always()
         run: docker rm -f fam-ru-test-ydb || true
-      - name: Rehearse restricted legacy auth status reader on disposable PostgreSQL
-        run: bash ru-migration/compat/run-synthetic-postgres.sh
       - name: Exercise local synthetic platform over HTTP
         env:
           CONTAINER_ENGINE: docker

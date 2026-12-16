@@ -34,3 +34,6 @@ FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-idea-queue-post
 FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-school-accounts-postgres.mjs
 FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-coordinated-private-sources-postgres.mjs
 FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-migration-catalog-postgres.mjs
+if [[ "${FAM_RU_SYNTHETIC_LINKED_YDB:-0}" == 1 ]]; then
+  FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-postgres-ydb-linked-migration.mjs
+fi

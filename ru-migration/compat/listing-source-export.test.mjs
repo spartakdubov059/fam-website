@@ -59,8 +59,9 @@ function source(rows, { mutateOnSecondRead = false, failOnRead = false, queueRow
             queueRequests.push({ sql, params });
             if (failQueueRead) throw new Error('synthetic private queue read failure');
             const [after, limit] = params;
-            const data = inTransaction.queue.filter(item => after === null || item.listing_id > after)
-              .sort((a, b) => a.listing_id.localeCompare(b.listing_id)).slice(0, limit);
+            const data = inTransaction.queue.map(item=>({queue_id:item.queue_id??item.listing_id,...item}))
+              .filter(item => after === null || item.queue_id > after)
+              .sort((a, b) => a.queue_id.localeCompare(b.queue_id)).slice(0, limit);
             return { rows: data };
           }
           throw new Error('unexpected SQL in synthetic source');
@@ -136,7 +137,8 @@ test('PostgreSQL snapshot reads public listings and private queue in one read-on
             snapshot = { listings, queue: [rowValue] }; return { rows: [] };
           }
           if (sql.includes('FROM public.listings')) return { rows: snapshot.listings.slice(0, params[1]) };
-          if (sql.includes('FROM private.listing_image_moderation_queue')) return { rows: snapshot.queue.slice(0, params[1]) };
+          if (sql.includes('FROM private.listing_image_moderation_queue')) return { rows: snapshot.queue.slice(0, params[1])
+            .map(row=>({queue_id:row.listing_id,...row})) };
           return { rows: [] };
         },
         release() {},
@@ -149,7 +151,7 @@ test('PostgreSQL snapshot reads public listings and private queue in one read-on
   assert.equal(calls[0].sql, 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   assert.match(calls.find(call => call.sql.includes('FROM public.listings')).sql, /FROM public\.listings/);
   const queueQuery = calls.find(call => call.sql.includes('FROM private.listing_image_moderation_queue'));
-  assert.match(queueQuery.sql, /^SELECT listing_id, user_id, image_path, status,/);
+  assert.match(queueQuery.sql, /^SELECT id AS queue_id, listing_id, user_id, image_path, status,/);
   assert.doesNotMatch(queueQuery.sql, /attempts|next_attempt_at|locked_until|last_reason/i);
   assert.deepEqual(queueQuery.params, [null, 25]);
   assert.equal(calls.at(-1).sql, 'COMMIT');
@@ -320,4 +322,14 @@ test('rejects orphan image queue rows even when no listings exist',async()=>{
   const result=await fixture.snapshotReader.readSnapshot();
   assert.equal(result.code,'LISTING_IMAGE_QUEUE_SCOPE_INVALID');
   assert.equal(result.ok,false);
+});
+
+test('detects multiple queue records for one listing across page boundaries',async()=>{
+  const listing='12345678-1234-4234-8234-123456789001';
+  const base={listing_id:listing,user_id:owner,image_path:'synthetic.webp',status:'queued',created_at:'2026-12-01T10:00:00Z'};
+  const fixture=source([row(listing)],{queueRows:[
+    {...base,queue_id:'12345678-1234-4234-8234-123456789011'},
+    {...base,queue_id:'12345678-1234-4234-8234-123456789012'},
+  ]});
+  assert.equal((await fixture.snapshotReader.readSnapshot({pageSize:1})).code,'LISTING_IMAGE_QUEUE_AMBIGUOUS');
 });

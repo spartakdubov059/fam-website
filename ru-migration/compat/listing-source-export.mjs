@@ -6,7 +6,7 @@ const SOURCE_COLUMNS = Object.freeze([
   'image_url', 'city', 'school_id', 'is_event', 'max_seats', 'event_date', 'event_time', 'event_type',
   'moderation_status', 'photo_status',
 ]);
-const IMAGE_QUEUE_COLUMNS = Object.freeze(['listing_id', 'user_id', 'image_path', 'status', 'created_at']);
+const IMAGE_QUEUE_COLUMNS = Object.freeze(['queue_id','listing_id', 'user_id', 'image_path', 'status', 'created_at']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail = code => Object.freeze({ ok: false, code, live_import_authorized: false });
 const digest = (label, rows) => createHash('sha256')
@@ -15,18 +15,18 @@ const digest = (label, rows) => createHash('sha256')
 
 const LISTINGS_SQL = `SELECT id, user_id, title, category, description, price_text, status,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
-  image_url, city, school_id, is_event, max_seats, event_date, event_time, event_type,
+  image_url, city, school_id, is_event, max_seats, event_date::text AS event_date, event_time::text AS event_time, event_type,
   moderation_status, photo_status
   FROM public.listings
   WHERE ($1::uuid IS NULL OR id > $1::uuid)
   ORDER BY id ASC
   LIMIT $2`;
 
-const IMAGE_QUEUE_SQL = `SELECT listing_id, user_id, image_path, status,
+const IMAGE_QUEUE_SQL = `SELECT id AS queue_id, listing_id, user_id, image_path, status,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
   FROM private.listing_image_moderation_queue
-  WHERE ($1::uuid IS NULL OR listing_id > $1::uuid)
-  ORDER BY listing_id ASC
+  WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  ORDER BY id ASC
   LIMIT $2`;
 
 const exactFields = (row, fields) => row !== null && typeof row === 'object' && !Array.isArray(row)
@@ -94,14 +94,18 @@ export function createPostgresListingSnapshotReader(pool) {
         if (ids.some(id => !UUID.test(id)) || new Set(ids).size !== ids.length) throw sourceError('LISTING_IDS_INVALID');
         // Read the entire queue, including orphaned rows. Filtering by known
         // listings would silently hide broken source relationships.
-        const imageQueue = await readPages(client.query.bind(client), {
+        const queueRows = await readPages(client.query.bind(client), {
           sql: IMAGE_QUEUE_SQL, fields: IMAGE_QUEUE_COLUMNS, pageSize, maxRows,
-          afterOf: row => row.listing_id,
+          afterOf: row => row.queue_id,
           paramsForPage: (after, limit) => [after, limit],
           readFailureCode: 'LISTING_IMAGE_QUEUE_READ_FAILED',
         });
+        const imageQueue=queueRows.map(({queue_id,...row})=>row);
+        if(queueRows.some(row=>!UUID.test(row.queue_id)))throw sourceError('LISTING_IMAGE_QUEUE_ID_INVALID');
         const listingIds=new Set(ids);
         if (imageQueue.some(row => !listingIds.has(row.listing_id))) throw sourceError('LISTING_IMAGE_QUEUE_SCOPE_INVALID');
+        if(new Set(imageQueue.map(row=>row.listing_id)).size!==imageQueue.length)
+          throw sourceError('LISTING_IMAGE_QUEUE_AMBIGUOUS');
         await client.query('COMMIT');
         inTransaction = false;
         return Object.freeze({

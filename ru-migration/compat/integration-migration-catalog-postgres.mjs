@@ -8,6 +8,7 @@ import {createPostgresSchoolCatalogPageReader,createPostgresSchoolAgentReportRea
 import {exportPublicSchoolCatalog} from './school-catalog-source-export.mjs';
 import {exportPrivateSchoolAgentReports} from './school-agent-report-source-export.mjs';
 import {legacySchoolAgentReportDigest} from './school-agent-report-migration.mjs';
+import {createPostgresListingSnapshotReader} from './listing-source-export.mjs';
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1')throw Error('Disposable PostgreSQL only');
 const base={host:'127.0.0.1',port:55432,user:'postgres',password:'synthetic-local-only'};
@@ -20,6 +21,11 @@ try{
   // This fixture checks relation coverage only, not production column schemas.
   for(const {table} of MIGRATION_SOURCE_CATALOG){
     if(table==='public.schools')await pool.query('CREATE TABLE public.schools(id text PRIMARY KEY,name text,city text)');
+    else if(table==='public.listings')await pool.query(`CREATE TABLE public.listings(id uuid PRIMARY KEY,user_id uuid,title text,
+      category text,description text,price_text text,status text,created_at timestamptz,image_url text,city text,school_id text,
+      is_event boolean,max_seats int,event_date date,event_time time,event_type text,moderation_status text,photo_status text)`);
+    else if(table==='private.listing_image_moderation_queue')await pool.query(`CREATE TABLE private.listing_image_moderation_queue(
+      id uuid PRIMARY KEY,listing_id uuid,user_id uuid,image_path text,status text,created_at timestamptz)`);
     else if(table==='private.fam_agent_school_daily_reports')await pool.query(`CREATE TABLE private.fam_agent_school_daily_reports(
       school_id text,report_date date,generated_at timestamptz,metrics jsonb,summary text,PRIMARY KEY(school_id,report_date))`);
     else await pool.query('CREATE TABLE '+table+' (id text PRIMARY KEY, payload jsonb)');
@@ -30,6 +36,19 @@ try{
   await pool.query("INSERT INTO public.schools VALUES ('synthetic-school','Синтетическая школа',NULL)");
   await pool.query('INSERT INTO private.fam_agent_school_daily_reports VALUES ($1,$2,$3,$4,$5)',
     [report.school_id,report.report_date,report.generated_at,report.metrics,'not exported']);
+  const listing=randomUUID(),user=randomUUID(),queue=randomUUID();
+  await pool.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,school_id,
+    is_event,max_seats,event_date,event_time,moderation_status,photo_status)
+    VALUES($1,$2,'Синтетическое событие','Мероприятия','Описание','0','active',now(),'synthetic-school',true,1,
+      '2026-12-20','12:30','approved','pending')`,[listing,user]);
+  await pool.query(`INSERT INTO private.listing_image_moderation_queue VALUES($1,$2,$3,'synthetic.webp','queued',now())`,
+    [queue,listing,user]);
+  const listings=await createPostgresListingSnapshotReader(pool).readSnapshot({pageSize:1});
+  assert.equal(listings.ok,true,JSON.stringify(listings));assert.equal(listings.listings[0].event_date,'2026-12-20');
+  assert.equal(listings.imageQueue.length,1);
+  await pool.query(`INSERT INTO private.listing_image_moderation_queue VALUES($1,$2,$3,'other.webp','queued',now())`,
+    [randomUUID(),listing,user]);
+  assert.equal((await createPostgresListingSnapshotReader(pool).readSnapshot({pageSize:1})).code,'LISTING_IMAGE_QUEUE_AMBIGUOUS');
   const task='private.fam_agent_tasks';
   await pool.query("INSERT INTO private.fam_agent_tasks VALUES ('synthetic-task','{\"state\":\"claimed\"}')");
   assert.equal((await inspectMigrationSourceCatalog(pool)).ok,true);
