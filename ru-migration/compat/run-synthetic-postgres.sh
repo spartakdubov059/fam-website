@@ -17,7 +17,9 @@ trap 'exit 143' TERM
   -e POSTGRES_DB=synthetic_famru -e POSTGRES_PASSWORD=synthetic-local-only "$image" >/dev/null
 created=1
 for ((i=1;i<=60;i++)); do
-  if "${engine[@]}" exec "$name" pg_isready -U postgres -d synthetic_famru >/dev/null 2>&1; then break; fi
+  # The image starts a temporary Unix-socket-only server during initdb.
+  # Wait for the final TCP listener before connecting through the published port.
+  if "${engine[@]}" exec "$name" pg_isready -h 127.0.0.1 -p 5432 -U postgres -d synthetic_famru >/dev/null 2>&1; then break; fi
   if (( i == 60 )); then echo 'PostgreSQL did not become ready' >&2; exit 1; fi
   sleep 1
 done
