@@ -3,8 +3,8 @@
   "scope": "one existing public FAM helper plus five synthetic fixtures; no student data, credentials, or live services",
   "model": "Qwen3.8-27B-IQ2_XS",
   "baseline_revision": "cb5d742f80487713920043d6238a2de1edf41671",
-  "candidate_revision": "28e36fe5a83a29a485c04be1d8fb5743d79a3274",
-  "comparison": "same model, runner class, prompt, fixture, and independent acceptance tests at both revisions; candidate adds PR #277 memory and focused planning from PR #281; baseline lacks both",
+  "candidate_revision": "0bed73d1a4fde5401a4362336755abdac2dfd931",
+  "comparison": "same model, runner class, prompt, fixture, and independent acceptance tests at both revisions; candidate adds PR #277 memory and focused planning and bounded function replacement from PR #281; baseline lacks both",
   "cases": [
     {
       "id": "time-ago",
