@@ -38,6 +38,21 @@ export function createSafetyIncidentYdbImporter(sql){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid safety incident query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
+  // Verify every nullable and non-null field on both first insertion and replay.
+  // A key-only check cannot detect a truncated or incorrectly encoded record.
+  const matches=async(tx,row,key,created,reviewed)=>{
+    const same=rows(await tx`SELECT severity = ${row.severity} AS exact_severity,
+      created_at = CAST(${created} AS Timestamp) AS exact_created,
+      IF(${row.reviewed_at===null},reviewed_at IS NULL,COALESCE(reviewed_at = CAST(${reviewed??'1970-01-01T00:00:00.000000Z'} AS Timestamp?),false)) AS exact_reviewed,
+      IF(${row.reviewed_by===null},reviewed_by IS NULL,COALESCE(reviewed_by = CAST(${row.reviewed_by??''} AS Utf8?),false)) AS exact_reviewer,
+      IF(${row.actor_id===null},actor_id IS NULL,COALESCE(actor_id = CAST(${row.actor_id??''} AS Utf8?),false)) AS exact_actor,
+      IF(${row.target_id===null},target_id IS NULL,COALESCE(target_id = CAST(${row.target_id??''} AS Utf8?),false)) AS exact_target,
+      IF(${row.source_origin===null},source_origin IS NULL,COALESCE(source_origin = CAST(${row.source_origin??''} AS Utf8?),false)) AS exact_origin,
+      IF(${row.evidence_excerpt===null},evidence_excerpt IS NULL,COALESCE(evidence_excerpt = CAST(${row.evidence_excerpt??''} AS Utf8?),false)) AS exact_excerpt
+      FROM fam_safety_incidents WHERE school_id = ${key[0]} AND pair_fingerprint = ${key[1]} AND source_kind = ${key[2]}
+        AND category = ${key[3]} AND incident_id = ${key[4]} LIMIT 2;`);
+    return same.length===1&&Object.values(same[0]).every(value=>value===true);
+  };
   return Object.freeze({async importBatch(mapped){
     const plan=prepare(mapped);if(!plan.ok)return plan;
     if(!plan.rows.length)return {ok:true,code:'SAFETY_INCIDENT_BATCH_IMPORTED',inserted:0,unchanged:0,live_import_authorized:false};
@@ -54,16 +69,7 @@ export function createSafetyIncidentYdbImporter(sql){
         if(existing.length>1)abort('SAFETY_INCIDENT_TARGET_DUPLICATE');
         const created=toYdbTimestamp(row.created_at),reviewed=row.reviewed_at===null?null:toYdbTimestamp(row.reviewed_at);
         if(existing.length){
-          const same=rows(await tx`SELECT severity = ${row.severity} AS exact_severity,created_at = CAST(${created} AS Timestamp) AS exact_created,
-            ((reviewed_at IS NULL AND ${row.reviewed_at===null}) OR reviewed_at = CAST(${reviewed??'1970-01-01T00:00:00.000000Z'} AS Timestamp?)) AS exact_reviewed,
-            ((reviewed_by IS NULL AND ${row.reviewed_by===null}) OR reviewed_by = CAST(${row.reviewed_by??''} AS Utf8?)) AS exact_reviewer,
-            ((actor_id IS NULL AND ${row.actor_id===null}) OR actor_id = CAST(${row.actor_id??''} AS Utf8?)) AS exact_actor,
-            ((target_id IS NULL AND ${row.target_id===null}) OR target_id = CAST(${row.target_id??''} AS Utf8?)) AS exact_target,
-            ((source_origin IS NULL AND ${row.source_origin===null}) OR source_origin = CAST(${row.source_origin??''} AS Utf8?)) AS exact_origin,
-            ((evidence_excerpt IS NULL AND ${row.evidence_excerpt===null}) OR evidence_excerpt = CAST(${row.evidence_excerpt??''} AS Utf8?)) AS exact_excerpt
-            FROM fam_safety_incidents WHERE school_id = ${key[0]} AND pair_fingerprint = ${key[1]} AND source_kind = ${key[2]}
-              AND category = ${key[3]} AND incident_id = ${key[4]} LIMIT 2;`);
-          if(same.length!==1||Object.values(same[0]).some(value=>value!==true))abort('SAFETY_INCIDENT_TARGET_CONFLICT');
+          if(!await matches(tx,row,key,created,reviewed))abort('SAFETY_INCIDENT_TARGET_CONFLICT');
           unchanged++;continue;
         }
         await tx`INSERT INTO fam_safety_incidents (school_id,pair_fingerprint,source_kind,category,incident_id,severity,created_at,
@@ -75,9 +81,8 @@ export function createSafetyIncidentYdbImporter(sql){
           IF(${row.target_id===null},CAST(NULL AS Utf8?),CAST(${row.target_id??''} AS Utf8?)),
           IF(${row.source_origin===null},CAST(NULL AS Utf8?),CAST(${row.source_origin??''} AS Utf8?)),
           IF(${row.evidence_excerpt===null},CAST(NULL AS Utf8?),CAST(${row.evidence_excerpt??''} AS Utf8?)));`;
-        const confirmed=rows(await tx`SELECT incident_id FROM fam_safety_incidents WHERE school_id = ${key[0]} AND pair_fingerprint = ${key[1]} AND source_kind = ${key[2]}
-          AND category = ${key[3]} AND incident_id = ${key[4]} LIMIT 2;`);
-        if(confirmed.length!==1)throw Error('safety incident import postcondition failed');inserted++;
+        if(!await matches(tx,row,key,created,reviewed))throw Error('safety incident import postcondition failed');
+        inserted++;
       }
       return {ok:true,code:'SAFETY_INCIDENT_BATCH_IMPORTED',inserted,unchanged,live_import_authorized:false};
     });}catch(error){return fail(errorCode(error)??'SAFETY_INCIDENT_IMPORT_ROLLED_BACK');}

@@ -183,6 +183,15 @@ try{
         WHERE school_id=${school} AND incident_id=${incident.id};`)[0];
       assert.deepEqual(savedSafety,[{actor_id:visitor,target_id:owner,reviewed_by:owner,
         source_origin:incident.source_origin,exact_time:true}]);
+      // A null excerpt and an empty excerpt are different source values.
+      await sql`UPDATE fam_safety_incidents SET evidence_excerpt=CAST('' AS Utf8?)
+        WHERE school_id=${school} AND pair_fingerprint=${incident.pair_fingerprint}
+          AND source_kind=${incident.source_kind} AND category=${incident.category} AND incident_id=${incident.id};`;
+      assert.equal((await safetyImporter.importBatch(safetyPlan)).code,'SAFETY_INCIDENT_TARGET_CONFLICT');
+      await sql`UPDATE fam_safety_incidents SET evidence_excerpt=CAST(NULL AS Utf8?)
+        WHERE school_id=${school} AND pair_fingerprint=${incident.pair_fingerprint}
+          AND source_kind=${incident.source_kind} AND category=${incident.category} AND incident_id=${incident.id};`;
+      assert.equal((await safetyImporter.importBatch(safetyPlan)).unchanged,1);
       const feedbackImporter=createFeedbackYdbImporter(sql);
       const feedbackFirst=await feedbackImporter.importBatch(feedbackPlan);
       assert.equal(feedbackFirst.ok,true,JSON.stringify(feedbackFirst));
