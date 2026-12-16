@@ -50,7 +50,7 @@ test("one-time push launch is restricted to the pilot branch and explicit allowl
 
 test("comparison requires paired identical model and task measurements", () => {
   const manifest = loadPilotManifest();
-  const row = (variant, passed, caseId = "logic-normalization") => ({
+  const row = (variant, passed, caseId = "time-ago") => ({
     variant,
     case_id: caseId,
     model: manifest.model,
