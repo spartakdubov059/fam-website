@@ -1,3 +1,8 @@
+
+test("focused edit rejects an unknown function", async () => {
+  const { buildFocusedEditPatch } = await import("../../scripts/local-model-focused-patch.mjs");
+  assert.equal(buildFocusedEditPatch("index.html", source.source, "missing", "return date;", "return null;"), null);
+});
 import test from "node:test";
 import assert from "node:assert/strict";
 import { findFocusedFunction, modelFailureCategory } from "../../scripts/local-model-context.mjs";
