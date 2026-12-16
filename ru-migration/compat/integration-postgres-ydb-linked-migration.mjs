@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
+import sharp from 'sharp';
+import {createS3PendingImageStore} from '../app/backend/media/s3-pending-store.mjs';
 import pg from 'pg';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
@@ -18,14 +21,47 @@ const database='synthetic_linked_'+randomUUID().replaceAll('-','');
 const control=new pg.Pool({...base,database:'synthetic_famru'});
 const admin=new pg.Pool({...base,database,max:4});
 const reader=new pg.Pool({...base,database,user:'synthetic_linked_reader',password:'synthetic-linked-only',max:4});
-const driver=new Driver('grpc://127.0.0.1:2136/local');
+const ydbEndpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT??'grpc://127.0.0.1:2136/local';
+if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(ydbEndpoint))
+  throw Error('Disposable loopback YDB only');
+const driver=new Driver(ydbEndpoint);
+const objects=new Map();
+const storage=createServer(async(req,res)=>{
+  try{
+    const [,bucket,...parts]=new URL(req.url,'http://127.0.0.1').pathname.split('/');
+    const key=parts.map(decodeURIComponent).join('/');
+    if(bucket!=='fam-synthetic-private'||!req.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')){
+      res.writeHead(403);res.end();return;
+    }
+    if(req.method==='PUT'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      if(req.headers['x-amz-server-side-encryption']!=='AES256'||req.headers['content-type']!=='image/webp'){
+        res.writeHead(400);res.end();return;
+      }
+      if(req.headers['if-none-match']==='*'&&objects.has(key)){res.writeHead(412);res.end();return;}
+      const body=Buffer.concat(chunks);objects.set(key,body);
+      res.writeHead(200,{etag:`"${createHash('md5').update(body).digest('hex')}"`});res.end();return;
+    }
+    if(req.method==='GET'&&objects.has(key)){
+      const body=objects.get(key);res.writeHead(200,{'content-type':'image/webp','content-length':body.length});res.end(body);return;
+    }
+    if(req.method==='DELETE'){objects.delete(key);res.writeHead(204);res.end();return;}
+    res.writeHead(404);res.end();
+  }catch{res.writeHead(500);res.end();}
+});
 const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),favorite=randomUUID(),message=randomUUID();
 const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+randomUUID()+'.invalid';
 const stamp='2026-11-29T13:14:15.123456Z',key='synthetic-'+randomUUID();
+const objectId=randomUUID(),sourceOrigin='https://source.synthetic.invalid';
 const profiles=[owner,visitor].map(user_id=>({user_id,school_id:school}));
 const listingLinks=[{listing_id:listing,owner_id:owner,school_id:school}];
 const sourceMessage={id:message,sender_id:visitor,receiver_id:owner,listing_id:listing,body:'Синтетическое сообщение',is_read:true,created_at:stamp};
 try{
+  await new Promise((resolve,reject)=>{storage.once('error',reject);storage.listen(0,'127.0.0.1',resolve);});
+  const mediaStore=createS3PendingImageStore({FAM_RU_S3_ENDPOINT:`http://127.0.0.1:${storage.address().port}`,
+    FAM_RU_S3_BUCKET:'fam-synthetic-private',FAM_RU_S3_ACCESS_KEY_ID:'synthetic-access-key',
+    FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-secret-key',FAM_RU_S3_REGION:'ru-central1'});
+  const image=await sharp({create:{width:24,height:16,channels:3,background:'#345678'}}).png().toBuffer();
   await control.query('CREATE DATABASE '+database);
   await admin.query(`CREATE SCHEMA private;
     CREATE TABLE public.listings(id uuid PRIMARY KEY,user_id uuid,title text,category text,description text,price_text text,
@@ -41,15 +77,20 @@ try{
     GRANT USAGE ON SCHEMA public,private TO synthetic_linked_reader;
     GRANT SELECT ON ALL TABLES IN SCHEMA public,private TO synthetic_linked_reader;`);
   await admin.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,school_id,
-    is_event,max_seats,moderation_status,photo_status) VALUES($1,$2,'Учебник','Учёба','Синтетическое описание','0',
-    'active',$3,$4,false,0,'approved','none')`,[listing,owner,stamp,school]);
+    is_event,max_seats,moderation_status,photo_status,image_url) VALUES($1,$2,'Учебник','Учёба','Синтетическое описание','0',
+    'active',$3,$4,false,0,'approved','approved',$5)`,[listing,owner,stamp,school,
+      `${sourceOrigin}/storage/v1/object/public/listings-images/listing_${owner}_${objectId}.png`]);
   await admin.query('INSERT INTO public.favorites VALUES($1,$2,$3,$4)',[favorite,visitor,listing,stamp]);
   await admin.query('INSERT INTO public.messages VALUES($1,$2,$3,$4,$5,$6,$7)',
     [message,visitor,owner,listing,sourceMessage.body,true,stamp]);
   await admin.query('INSERT INTO public.notification_reads VALUES($1,$2,$3)',[visitor,key,stamp]);
   const jobs=[
     {tables:['public.listings','private.listing_image_moderation_queue'],async export(pool){
-      const result=await exportPublicListings({snapshotReader:createPostgresListingSnapshotReader(pool),profiles});
+      const result=await exportPublicListings({snapshotReader:createPostgresListingSnapshotReader(pool),profiles,
+        sourceOrigin,mediaStore,readSourceObject:async({bucket,key,userId})=>{
+          assert.equal(bucket,'listings-images');assert.equal(key,`listing_${owner}_${objectId}.png`);
+          assert.equal(userId,owner);return {bytes:image,contentType:'image/png'};
+        }});
       // A concurrent source change must not enter the remaining exports.
       await admin.query('UPDATE public.messages SET body=$1 WHERE id=$2',['Изменено после снимка',message]);
       return result;
@@ -77,7 +118,7 @@ try{
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
   assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-  const resumedDriver=new Driver('grpc://127.0.0.1:2136/local');
+  const resumedDriver=new Driver(ydbEndpoint);
   try{
     await resumedDriver.ready();const resumedClient=query(resumedDriver);
     const resumed=(strings,...values)=>{const s=resumedClient(strings,...values);s.on('error',()=>{});return s;};
@@ -93,5 +134,17 @@ try{
   }finally{await resumedDriver.close();}
   const stored=(await sql`SELECT body,created_at=CAST(${stamp} AS Timestamp) AS exact_time FROM fam_messages WHERE id=${message};`)[0];
   assert.deepEqual(stored,[{body:sourceMessage.body,exact_time:true}]);
-  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared source snapshot, reviewed message, real writers and idempotent replay');
-}finally{await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);}
+  const media=plans[0].listing_media[0],storedImage=objects.get(media.image_key);
+  assert.ok(storedImage);
+  assert.equal(createHash('sha256').update(image).digest('hex'),media.source_sha256);
+  assert.equal(createHash('sha256').update(storedImage).digest('hex'),media.target_sha256);
+  assert.equal((await sharp(storedImage).metadata()).format,'webp');
+  assert.deepEqual((await sql`SELECT image_key,status,photo_status FROM fam_listings WHERE id=${listing};`)[0],
+    [{image_key:media.image_key,status:'hidden',photo_status:'pending'}]);
+  assert.deepEqual((await sql`SELECT user_id,status FROM fam_pending_media WHERE object_key=${media.image_key};`)[0],
+    [{user_id:owner,status:'linked'}]);
+  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo checksum, reviewed message and replay');
+}finally{
+  await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);
+  if(storage.listening)await new Promise(resolve=>storage.close(resolve));
+}
