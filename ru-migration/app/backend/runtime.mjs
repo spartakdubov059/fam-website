@@ -1,6 +1,6 @@
 import { Driver } from '@ydbjs/core';
 import { query, identifier, fragment, join } from '@ydbjs/query';
-import { MetadataCredentialsProvider } from '@ydbjs/auth/metadata';
+import { createYdbCredentials } from './auth/ydb-credentials.mjs';
 import { createOidcBearerAuthenticator } from './auth/oidc-bearer.mjs';
 import { createDatabaseActorResolver } from './auth/database-actor.mjs';
 import { createSuspensionWriteGuard } from './auth/suspension-write-guard.mjs';
@@ -115,8 +115,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
     && env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY);
   const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
-  const metadataEndpoint = env.FAM_RU_YDB_METADATA_URL;
-  const credentialsProvider = new MetadataCredentialsProvider(metadataEndpoint ? { endpoint: metadataEndpoint, flavor: 'Google' } : {});
+  const credentialsProvider = createYdbCredentials(env);
   const driver = new Driver(databaseUrl, { credentialsProvider });
   await driver.ready();
   const sql = query(driver);
