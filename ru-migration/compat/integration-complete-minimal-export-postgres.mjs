@@ -15,6 +15,7 @@ import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
 import {createMessageYdbImporter} from './message-ydb-import.mjs';
 import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
 import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
+import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 
 
@@ -62,6 +63,13 @@ try{
     [visitor,'synthetic-notification',stamp]);
   await pool.query(`INSERT INTO public.ideas(id,user_id,school_id,text,ai_status,ai_summary,ai_reason,admin_status,created_at,image_paths)
     VALUES($1,$2,$3,'Синтетическая идея','approved','','','new',$4,ARRAY[]::text[])`,[randomUUID(),visitor,school,stamp]);
+  const quotaNow=Date.now();
+  const quotaStamp=new Date(quotaNow-5000).toISOString().replace(/(\d{3})Z$/,(_,ms)=>ms+'456Z');
+  const messageStamp=new Date(quotaNow-1000).toISOString().replace(/(\d{3})Z$/,(_,ms)=>ms+'789Z');
+  await pool.query('INSERT INTO private.content_rate_limits(user_id,kind,window_started_at,submission_count) VALUES($1,$2,$3,$4),($1,$5,$3,$6)',
+    [visitor,'listing',quotaStamp,6,'message',9]);
+  await pool.query('INSERT INTO public.message_limits(user_id,last_sent_at,count_last_minute) VALUES($1,$2,$3)',
+    [visitor,messageStamp,8]);
   const profiles=[owner,visitor].map(user_id=>({user_id,school_id:school}));
   // Empty tables still require explicit review for sources whose normal
   // nonempty path requires review. This fixture has no personal information.
@@ -83,7 +91,8 @@ try{
   set('school-admin-audit',{linkedProfiles:[]});
   set('school-agent-report',{reviewManifest:[]});
   set('school-role-request',{linkedProfiles:[]});
-  set('submission-quota',{linkedProfiles:[]});
+  set('submission-quota',{now:quotaNow,linkedProfiles:[{source_user_id:visitor,user_id:visitor,
+    issuer:'https://synthetic.example.test',subject:visitor,school_id:school}]});
   set('suspension',{linkedProfiles:[],auditReviewManifest:[],snapshotAt:'2026-12-17T00:00:00Z'});
   context['school-accounts-disposition.mjs']={decisions:[]};
   context['legacy-agent-event-archive.mjs']={decisions:[]};
@@ -112,6 +121,8 @@ try{
   assert.equal(exported('public.messages').mapping.rows[0].body,sourceMessage.body);
   assert.equal(exported('public.ideas').content.ideas.length,1);
   assert.equal(exported('public.notification_reads').mapping.rows.length,1);
+  const quotas=exported('private.content_rate_limits').mapping;
+  assert.deepEqual(quotas.rows.map(row=>[row.action,row.submission_count]),[['listing',6],['message',9]]);
   if(process.env.FAM_RU_SYNTHETIC_LINKED_YDB==='1'){
     const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT;
     if(endpoint!=='grpc://127.0.0.1:2236/local')throw Error('Isolated loopback YDB required');
@@ -139,6 +150,17 @@ try{
         assert.equal(repeat.inserted,0,JSON.stringify(repeat));
         assert.equal(repeat.unchanged,1,JSON.stringify(repeat));
       }
+      const quotaImporter=createSubmissionQuotaYdbImporter(sql);
+      const quotaFirst=await quotaImporter.importBatch(quotas);
+      assert.equal(quotaFirst.ok,true,JSON.stringify(quotaFirst));
+      assert.equal(quotaFirst.inserted,2);
+      const quotaRepeat=await quotaImporter.importBatch(quotas);
+      assert.equal(quotaRepeat.ok,true,JSON.stringify(quotaRepeat));
+      assert.equal(quotaRepeat.unchanged,2);
+      const stored=(await sql`SELECT action,submission_count,window_start=CAST(${messageStamp} AS Timestamp) AS exact_message
+        FROM fam_submission_quotas WHERE user_id=${visitor} ORDER BY action;`)[0];
+      assert.deepEqual(stored.map(row=>[row.action,Number(row.submission_count),row.exact_message]),
+        [['listing',6,false],['message',9,true]]);
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
     }finally{
       // The next synthetic rehearsal requires its own exact school catalogue.
