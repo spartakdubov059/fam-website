@@ -148,3 +148,20 @@ export async function fetchAgentMetrics({ url, token, fetchImpl = fetch }) {
   if (!response?.ok) throw new Error("FAM aggregate metrics request failed");
   return validateAgentMetricsResponse(await response.json());
 }
+
+/** Reserve before dispatch. A timeout is ambiguous, so never retry the POST here. */
+export async function reserveInspectorDispatch({ url, token, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {
+    throw new Error("FAM governance bridge credentials unavailable");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "reserve_inspector_dispatch" }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("INSPECTOR dispatch reservation failed");
+  const body = await response.json();
+  if (body?.ok !== true || typeof body.reserved !== "boolean") throw new Error("Invalid INSPECTOR dispatch reservation");
+  return body.reserved;
+}

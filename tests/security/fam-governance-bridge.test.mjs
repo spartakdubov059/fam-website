@@ -147,7 +147,7 @@ test("server queue uses dedup, seven-day cooldown, two attempts and no raw logs"
   assert.match(workflow, /actions: write/);
   assert.match(governanceScript, /GITHUB_EVENT_NAME === "workflow_dispatch"/);
   assert.match(governanceScript, /enqueueInspectorTask\(/);
-  assert.match(governanceScript, /if \(result\.task_created\)[\s\S]*?actions\/workflows\/fam-codex-developer\.yml\/dispatches/);
+  assert.match(governanceScript, /await reserveInspectorDispatch\([\s\S]*?actions\/workflows\/fam-codex-developer\.yml\/dispatches/);
   assert.doesNotMatch(governanceScript, /if \(result\.task_created\)[\s\S]*?gh pr merge/);
 });
 
@@ -186,4 +186,25 @@ test("edge function requires server token and exposes only fixed aggregate RPC o
   assert.match(edge, /rpc\("enqueue_fam_agent_inspector_task"/);
   assert.doesNotMatch(edge, /INSPECTOR_SIGNALS\.has\(body\.signal_code\)[\s\S]*?body\.description/);
   assert.doesNotMatch(workflow, /gh pr merge/);
+});
+
+test("dispatch reservation accepts only a boolean and never retries ambiguous responses", async () => {
+  const { reserveInspectorDispatch } = await import("../../scripts/fam-governance-bridge.mjs");
+  const config = { url: "https://example.invalid/bridge", token: "test-governance-token" };
+  let calls = 0;
+  const fetchImpl = async (_url, options) => {
+    calls += 1;
+    assert.deepEqual(JSON.parse(options.body), { action: "reserve_inspector_dispatch" });
+    return { ok: true, json: async () => ({ ok: true, reserved: false }) };
+  };
+  assert.equal(await reserveInspectorDispatch({ ...config, fetchImpl }), false);
+  assert.equal(calls, 1);
+  await assert.rejects(() => reserveInspectorDispatch({
+    ...config, fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, reserved: "true" }) }),
+  }), /Invalid INSPECTOR dispatch reservation/);
+  calls = 0;
+  await assert.rejects(() => reserveInspectorDispatch({
+    ...config, fetchImpl: async () => { calls += 1; throw new Error("timeout"); },
+  }), /timeout/);
+  assert.equal(calls, 1);
 });
