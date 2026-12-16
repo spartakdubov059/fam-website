@@ -56,6 +56,7 @@ export function summarizeComparison(rows) {
   for (const row of rows) {
     if (!row || !["baseline", "candidate"].includes(row.variant) || !validCaseIds.has(row.case_id) ||
         typeof row.patch_available !== "boolean" || typeof row.qa_passed !== "boolean" ||
+        typeof row.task_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(row.task_sha256) ||
         typeof row.elapsed_seconds !== "number" || !Number.isFinite(row.elapsed_seconds) || row.elapsed_seconds < 0 ||
         !Number.isInteger(row.model_retry_attempts) || row.model_retry_attempts < 0 ||
         !Number.isInteger(row.codex_interventions) || row.codex_interventions < 0 ||
