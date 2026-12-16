@@ -1,0 +1,47 @@
+name: FAM Qwen coding regression
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fam-qwen-coding-regression.yml"
+      - ".github/workflows/fam-codex-developer.yml"
+      - "scripts/run-local-coder.mjs"
+      - "scripts/local-model-*.mjs"
+      - "scripts/fam-qwen-technical-memory.mjs"
+      - "docs/FAM_QWEN_TECHNICAL_MEMORY.json"
+      - "tests/security/local-model-*.test.mjs"
+      - "tests/security/fam-codex-developer-workflow.test.mjs"
+      - "tests/security/fam-qwen-technical-memory.test.mjs"
+      - "index.html"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/fam-qwen-coding-regression.yml"
+      - ".github/workflows/fam-codex-developer.yml"
+      - "scripts/run-local-coder.mjs"
+      - "scripts/local-model-*.mjs"
+      - "scripts/fam-qwen-technical-memory.mjs"
+      - "docs/FAM_QWEN_TECHNICAL_MEMORY.json"
+      - "tests/security/local-model-*.test.mjs"
+      - "tests/security/fam-codex-developer-workflow.test.mjs"
+      - "tests/security/fam-qwen-technical-memory.test.mjs"
+      - "index.html"
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Test coding contracts without inference
+        run: |
+          node --check scripts/run-local-coder.mjs
+          node --test tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs
