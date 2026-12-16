@@ -18,6 +18,8 @@ import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
 import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 import {legacyFeedbackReviewDigest} from './feedback-source-export.mjs';
+import {safetyIncidentReviewDigest} from './safety-incident-source-export.mjs';
+import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 
 
@@ -68,6 +70,14 @@ try{
   const feedback={id:randomUUID(),event_id:listing,user_id:visitor,stars:5,text:'Синтетический отзыв',created_at:stamp};
   await pool.query('INSERT INTO public.feedbacks(id,event_id,user_id,stars,text,created_at) VALUES($1,$2,$3,$4,$5,$6)',
     [feedback.id,listing,visitor,feedback.stars,feedback.text,stamp]);
+  const incident={id:randomUUID(),school_id:school,pair_fingerprint:'a'.repeat(64),source_kind:'message',
+    category:'targeted_harassment',severity:'medium',created_at:stamp,reviewed_at:stamp,
+    reviewed_by:owner,actor_id:visitor,target_id:owner,source_origin:'synthetic.invalid',evidence_excerpt:null};
+  await pool.query(`INSERT INTO public.fam_safety_incidents(id,school_id,pair_fingerprint,source_kind,category,severity,
+    created_at,reviewed_at,reviewed_by,actor_id,target_id,source_origin,evidence_excerpt)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$8,$10,NULL)`,
+    [incident.id,school,incident.pair_fingerprint,incident.source_kind,incident.category,incident.severity,stamp,
+      owner,visitor,incident.source_origin]);
   const quotaNow=Date.now();
   const quotaStamp=new Date(quotaNow-5000).toISOString().replace(/(\d{3})Z$/,(_,ms)=>ms+'456Z');
   const messageStamp=new Date(quotaNow-1000).toISOString().replace(/(\d{3})Z$/,(_,ms)=>ms+'789Z');
@@ -93,7 +103,8 @@ try{
   set('listing',{profiles});
   set('message',{profiles,listings:[{listing_id:listing,owner_id:owner,school_id:school}],
     reviewManifest:[{source_id:message,source_sha256:legacyMessageReviewDigest(sourceMessage),decision:'approved'}]});
-  set('safety-incident',{linkedProfiles:[],decisions:[]});
+  set('safety-incident',{nowMs:Date.parse(stamp)+60000,linkedProfiles:profiles,decisions:[{
+    id:incident.id,sha256:safetyIncidentReviewDigest(incident),decision:'retain_minimized'}]});
   set('school-admin-audit',{linkedProfiles:[]});
   set('school-agent-report',{reviewManifest:[]});
   set('school-role-request',{linkedProfiles:[]});
@@ -127,6 +138,8 @@ try{
   assert.equal(exported('public.messages').mapping.rows[0].body,sourceMessage.body);
   assert.equal(exported('public.ideas').content.ideas.length,1);
   assert.equal(exported('public.notification_reads').mapping.rows.length,1);
+  const safetyPlan=exported('public.fam_safety_incidents').mapping;
+  assert.equal(safetyPlan.rows[0].incident_id,incident.id);
   const feedbackPlan=exported('public.feedbacks').mapping;
   assert.deepEqual(feedbackPlan.rows,[feedback]);
   const quotas=exported('private.content_rate_limits').mapping;
@@ -158,6 +171,18 @@ try{
         assert.equal(repeat.inserted,0,JSON.stringify(repeat));
         assert.equal(repeat.unchanged,1,JSON.stringify(repeat));
       }
+      const safetyImporter=createSafetyIncidentYdbImporter(sql);
+      const safetyFirst=await safetyImporter.importBatch(safetyPlan);
+      assert.equal(safetyFirst.ok,true,JSON.stringify(safetyFirst));
+      assert.equal(safetyFirst.inserted,1);
+      const safetyRepeat=await safetyImporter.importBatch(safetyPlan);
+      assert.equal(safetyRepeat.ok,true,JSON.stringify(safetyRepeat));
+      assert.equal(safetyRepeat.unchanged,1);
+      const savedSafety=(await sql`SELECT actor_id,target_id,reviewed_by,source_origin,
+        created_at=CAST(${stamp} AS Timestamp) AS exact_time FROM fam_safety_incidents
+        WHERE school_id=${school} AND incident_id=${incident.id};`)[0];
+      assert.deepEqual(savedSafety,[{actor_id:visitor,target_id:owner,reviewed_by:owner,
+        source_origin:incident.source_origin,exact_time:true}]);
       const feedbackImporter=createFeedbackYdbImporter(sql);
       const feedbackFirst=await feedbackImporter.importBatch(feedbackPlan);
       assert.equal(feedbackFirst.ok,true,JSON.stringify(feedbackFirst));
