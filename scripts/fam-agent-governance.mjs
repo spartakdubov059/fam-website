@@ -1,7 +1,76 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, reserveInspectorDispatch, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+
+// Prefer safety-critical queue recovery to repeated symptoms of the same failure.
+const INSPECTOR_PRIORITY = Object.freeze([
+  "worker_expired_lease", "worker_queue_failure", "qwen_stuck_run",
+  "qwen_repeated_failure", "ci_workflow_failure",
+]);
+
+export function selectInspectorSignals(warnings, runId) {
+  if (!Array.isArray(warnings) || !/^[1-9][0-9]{0,19}$/.test(String(runId || ""))) return [];
+  const byCode = new Map();
+  for (const warning of warnings) {
+    const signal = mapInspectorWarning(warning);
+    if (!signal || !INSPECTOR_PRIORITY.includes(signal.signal_code)) continue;
+    const previous = byCode.get(signal.signal_code);
+    if (!previous || signal.occurrences > previous.occurrences) byCode.set(signal.signal_code, signal);
+  }
+  return INSPECTOR_PRIORITY.filter((code) => byCode.has(code)).map((code) => ({
+    ...byCode.get(code), event_id: "github:" + runId + ":" + code,
+  }));
+}
+
+// Keep uncertain network outcomes visible without losing the daily report.
+// Reservations are consumed before dispatch and bounded atomically in SQL.
+export async function coordinateInspector({
+  signal = null, signals = null, scheduled = false, bridgeUrl, bridgeToken, dispatch,
+  enqueue = enqueueInspectorTask, reserve = reserveInspectorDispatch,
+} = {}) {
+  if (!bridgeUrl || !bridgeToken) return "защищённый мост не настроен";
+  const candidates = Array.isArray(signals) ? signals.slice(0, INSPECTOR_PRIORITY.length) : signal ? [signal] : [];
+  if (!candidates.length && !scheduled) return "нет сигнала для запуска";
+  const outcomes = [];
+  for (const candidate of candidates) {
+    try {
+      const result = await enqueue({
+        url: bridgeUrl, token: bridgeToken, signalCode: candidate.signal_code,
+        eventId: candidate.event_id, occurrences: candidate.occurrences,
+      });
+      if (typeof result?.task_created !== "boolean" ||
+          typeof result.reason !== "string" || !/^[a-z_]{1,48}$/.test(result.reason)) {
+        return "результат постановки не подтверждён; повтор в этом запуске запрещён";
+      }
+      if (result.task_created) {
+        outcomes.push("задание создано");
+        break;
+      }
+      outcomes.push("новое задание не создано");
+      // A cooldown on one signal must not starve other confirmed signals.
+      // An active task blocks all candidates, and an unknown outcome is never retried.
+      if (!["duplicate_event", "signal_cooldown"].includes(result.reason)) break;
+    } catch {
+      return "результат постановки не подтверждён; повтор в этом запуске запрещён";
+    }
+  }
+  let reserved;
+  try {
+    reserved = await reserve({ url: bridgeUrl, token: bridgeToken });
+  } catch {
+    return [...outcomes, "резервация запуска не подтверждена"].join("; ");
+  }
+  if (reserved !== true) return [...outcomes, "запуск не зарезервирован"].join("; ");
+  try {
+    await dispatch();
+    outcomes.push("Qwen workflow запущен по ограниченной резервации");
+  } catch {
+    outcomes.push("запуск Qwen не подтверждён; немедленный повтор запрещён");
+  }
+  return outcomes.join("; ");
+}
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
@@ -27,11 +96,15 @@ export function summarizeQwenRuns(runs = []) {
     const reportedCode = outcomeSteps.length === 1 ? outcomeSteps[0].name.slice("Результат Qwen / ".length) : "";
     const outcome = modelOutcome === "success" && outcomeCodes.has(reportedCode) ? reportedCode : "unknown";
 
+    const legalMarkers = (job.steps || []).filter((step) => step.conclusion === "success" &&
+      ["Юрист / advisory_review_pending", "Юрист / no_trigger_detected_not_legal_approval"].includes(step.name));
+    const legalStatus = legalMarkers.length === 1 ? legalMarkers[0].name : null;
     const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
       no_task: noTask,
+      legal_status: legalStatus,
       model_outcome: modelOutcome || "not_run",
       generated: outcome === "patch_prepared",
       outcome,
@@ -51,6 +124,8 @@ export function summarizeQwenRuns(runs = []) {
     successful: count((row) => row.status === "success"),
     failed: count((row) => row.status === "failure"),
     no_task: count((row) => row.no_task),
+    legal_pending: count((row) => row.legal_status === "Юрист / advisory_review_pending"),
+    legal_no_trigger: count((row) => row.legal_status === "Юрист / no_trigger_detected_not_legal_approval"),
     model_generated: count((row) => row.generated),
     model_no_patch: count((row) => row.outcome === "no_issue"),
     model_blocked: count((row) => row.outcome === "blocked"),
@@ -80,7 +155,8 @@ const STAFF_ROLES = Object.freeze([
 export function summarizeStaffCoverage({
   warnings = [], disputes = [], proposals = [], pullGovernance = null,
   queueLink = "not_configured", qwenMetrics = null, limited = false,
-  deploymentAuditAvailable = false,
+  deploymentAuditAvailable = false, developmentAdvisor = null, developmentAdvisorLink = "not_configured",
+  moderationSummary = null, moderationLink = "not_configured",
 } = {}) {
   const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
   const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
@@ -107,18 +183,32 @@ export function summarizeStaffCoverage({
     : partialSources
     ? make("recruiter", "no_data", "нельзя подтвердить отсутствие потребности: источники неполны")
     : make("recruiter", "checked_no_signal", "подтверждённых оснований для новых ролей нет");
+  const advisor = developmentAdvisorLink !== "connected" || !developmentAdvisor ||
+    developmentAdvisor.state === "no_data"
+    ? make("development_advisor", "no_data", "свежие агрегаты продукта недоступны или недостаточны")
+    : developmentAdvisor.state === "partial_data"
+    ? make("development_advisor", "partial", "часть агрегатов скрыта или недоступна")
+    : make("development_advisor", developmentAdvisor.proposals.length ? "evidence_found" : "checked_no_signal",
+      `предложений по проверяемым гипотезам: ${developmentAdvisor.proposals.length}`);
+  const moderator = moderationLink !== "connected" || !moderationSummary || moderationSummary.total_bucket === "suppressed"
+    ? make("moderator", "no_data", "агрегаты недоступны или скрыты порогом приватности")
+    : moderationSummary.total_bucket === "none"
+      ? make("moderator", "checked_no_signal", "в сохранённом семидневном агрегате сигналов нет; полнота источника не доказана")
+      : make("moderator", "evidence_found", "доступны обезличенные сигналы для синтетической проверки QA");
   const arbiter = make("arbiter", "report_generated",
     `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; автоматическое распределение заданий не подключено`);
   return Object.freeze([
     arbiter,
     inspector,
-    make("legal", "no_data", "юридический мониторинг и заключения не подключены к этому отчёту"),
+    qwenMetrics && (qwenMetrics.legal_pending || qwenMetrics.legal_no_trigger)
+      ? make("legal", "evidence_found", `предварительных консультаций с рисками: ${qwenMetrics.legal_pending || 0}; без сигнала: ${qwenMetrics.legal_no_trigger || 0}; источники права не проверены`)
+      : make("legal", "no_data", "подтверждений предварительной консультации нет; юридический мониторинг не подключён"),
     developer,
     qa,
     integrator,
     recruiter,
-    make("moderator", "no_data", "обезличенные показатели модерации не подключены"),
-    make("development_advisor", "no_data", "агрегаты использования продукта и предложения не подключены"),
+    moderator,
+    advisor,
   ]);
 }
 
@@ -367,7 +457,66 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
+const MODERATOR_QA_GUIDANCE = Object.freeze({
+  targeted_harassment: "Проверить синтетические примеры адресной травли и отличать их от несогласия без личных нападок.",
+  hate_or_discrimination: "Проверить синтетические примеры дискриминационного нападения и нейтрального обсуждения темы.",
+  threat_or_intimidation: "Проверить синтетические примеры прямых угроз и отличать их от безобидного образного выражения.",
+  negative_personal_call: "Проверить границу между критикой действий и оскорблением человека на синтетических примерах.",
+  spam_or_repeated_abuse: "Проверить синтетические повторы и убедиться, что обычное повторное сообщение не трактуется как травля.",
+  unsafe_image: "Проверить синтетические изображения и безопасные тестовые заглушки для запрещённых визуальных материалов.",
+  personal_data_in_image: "Проверить синтетические изображения с тестовыми контактными данными и отсутствие их вывода в отчёт.",
+  unclear_safety_signal: "Проверить неоднозначные синтетические примеры и понятную передачу сложных случаев человеку.",
+});
+
+export function buildModeratorRecommendations(summary = null) {
+  if (!summary || !Array.isArray(summary.categories) ||
+      summary.total_bucket === "none" || summary.total_bucket === "suppressed") return [];
+  const seen = new Set();
+  const recommendations = [];
+  for (const item of summary.categories.slice(0, 16)) {
+    if (!item || !Object.hasOwn(MODERATOR_QA_GUIDANCE, item.category) ||
+        !["medium", "high"].includes(item.severity) ||
+        !["5_9", "10_24", "25_plus"].includes(item.count_bucket)) continue;
+    const key = item.category + ":" + item.severity;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recommendations.push(MODERATOR_QA_GUIDANCE[item.category]);
+  }
+  return recommendations;
+}
+
+export function renderModerationStatus(summary = null, link = "not_configured") {
+  const heading = "## MODERATOR — обезличенные сигналы безопасности";
+  if (link !== "connected" || !summary) {
+    return [heading, link === "not_configured"
+      ? "Источник защищённых агрегатов не настроен; работа Надзирателя не подтверждена."
+      : "Источник защищённых агрегатов недоступен или ответ отклонён; результат неизвестен."].join("\n");
+  }
+  const bucketLabel = {
+    none: "школ с сигналами за последние 7 дней не обнаружено",
+    suppressed: "школ с сигналами меньше пяти; данные скрыты и детализация не оценивается",
+    "5_9": "школ с сигналами: 5–9",
+    "10_24": "школ с сигналами: 10–24",
+    "25_plus": "школ с сигналами: 25 и более",
+  }[summary.total_bucket];
+  const categories = summary.categories.map((item) =>
+    item.category + "/" + item.severity + ": " + item.count_bucket.replace("_", "–")
+  );
+  const recommendations = buildModeratorRecommendations(summary);
+  return [
+    heading,
+    "Период: 7 дней; только FAM_CURRENT; " + bucketLabel + ".",
+    categories.length ? "Категории, отмеченные не менее чем в пяти школах: " + categories.join(", ") + "." :
+      "Категории, встречающиеся менее чем в пяти школах, скрыты; выводы по ним не делаются.",
+    "Это автоматические сигналы для проверки, не подтверждённые нарушения. FAM_RU не оценён.",
+    recommendations.length
+      ? "Рекомендации для Испытателя (QA): " + recommendations.join(" ") + " Только синтетические проверки; без санкций, автоматических задач и изменений production."
+      : "Рекомендаций по агрегату нет; скрытые малые группы не интерпретируются.",
+  ].join("\n");
+}
+
+
+export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, moderationSummary = null, moderationLink = "not_configured", staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -447,6 +596,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
+  lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
+  lines.push("", renderModerationStatus(moderationSummary, moderationLink));
   lines.push("", "## RECRUITER — предложения по найму");
   if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
   for (const p of proposals) {
@@ -589,50 +740,55 @@ export async function main() {
       message: "Не полностью настроено подключение штаба к защищённой очереди Supabase",
     });
   }
+  let moderationSummary = null;
+  let moderationLink = "not_configured";
+  if (bridgeUrl && bridgeToken) {
+    try {
+      moderationSummary = await fetchModerationSummary({ url: bridgeUrl, token: bridgeToken });
+      moderationLink = "connected";
+    } catch {
+      moderationLink = "unavailable";
+      warnings.push({ code: "moderation_summary_unavailable", severity: "medium", count: 1,
+        message: "Защищённые агрегаты Надзирателя недоступны" });
+    }
+  }
+  let developmentAdvisor = null;
+  let developmentAdvisorLink = "not_configured";
+  if (bridgeUrl && bridgeToken) {
+    try {
+      developmentAdvisor = buildDevelopmentAdvisor(await fetchDevelopmentAdvisorSnapshots({ url: bridgeUrl, token: bridgeToken }));
+      developmentAdvisorLink = "connected";
+    } catch {
+      developmentAdvisorLink = "unavailable";
+      warnings.push({ code: "development_advisor_unavailable", severity: "medium", count: 1,
+        message: "Защищённые агрегаты Советника по развитию недоступны" });
+    }
+  }
   let inspectorOutcome = "Автоматическая постановка не запускалась: нет подтверждённого сигнала или защищённого моста.";
   const syntheticSignal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
     ? (process.env.FAM_INSPECTOR_SYNTHETIC_SIGNAL || "none") : "none";
   if (!new Set(["none", "synthetic_ci_workflow_failure", "synthetic_qwen_runtime_smoke"]).has(syntheticSignal)) {
     throw new Error("Недопустимый код синтетического сигнала INSPECTOR.");
   }
-  let selectedSignal = null;
+  let selectedSignals = [];
   if (syntheticSignal === "synthetic_ci_workflow_failure" || syntheticSignal === "synthetic_qwen_runtime_smoke") {
-    selectedSignal = {
+    selectedSignals = [{
       signal_code: "synthetic_ci_workflow_failure",
       occurrences: 1,
       event_id: (syntheticSignal === "synthetic_qwen_runtime_smoke" ? "runtime_smoke:" : "synthetic:") + (process.env.GITHUB_RUN_ID || "missing"),
-    };
+    }];
     inspectorOutcome = "Синтетическое испытание INSPECTOR: CI-сигнал тестовый, ошибка сайта не создавалась.";
   } else if (bridgeUrl && bridgeToken) {
-    const candidate = warnings.map(mapInspectorWarning).find(Boolean);
-    if (candidate) {
-      selectedSignal = {
-        ...candidate,
-        event_id: "github:" + (process.env.GITHUB_RUN_ID || "missing") + ":" + candidate.signal_code,
-      };
-    }
+    selectedSignals = selectInspectorSignals(warnings, process.env.GITHUB_RUN_ID);
   }
-  if (selectedSignal && bridgeUrl && bridgeToken) {
-    const result = await enqueueInspectorTask({
-      url: bridgeUrl, token: bridgeToken,
-      signalCode: selectedSignal.signal_code,
-      eventId: selectedSignal.event_id,
-      occurrences: selectedSignal.occurrences,
-    });
-    inspectorOutcome += "; результат очереди: " + result.reason +
-      (result.task_created ? "; задание создано" : "; новое задание не создано");
-  }
-  // Recover a queued task even if the original dispatch failed. The database
-  // atomically limits reservations and applies a cooldown across workflows.
-  if (bridgeUrl && bridgeToken && (selectedSignal || process.env.GITHUB_EVENT_NAME === "schedule")) {
-    if (await reserveInspectorDispatch({ url: bridgeUrl, token: bridgeToken })) {
-      await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
-        method: "POST",
-        body: JSON.stringify({ ref: "main" }),
-      });
-      inspectorOutcome += "; Qwen workflow запущен по ограниченной резервации";
-    }
-  }
+  const inspectorResult = await coordinateInspector({
+    signals: selectedSignals, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
+    bridgeUrl, bridgeToken,
+    dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+      method: "POST", body: JSON.stringify({ ref: "main" }),
+    }),
+  });
+  inspectorOutcome += "; " + inspectorResult;
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes,
@@ -642,11 +798,11 @@ export async function main() {
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-    deploymentAuditAvailable,
+    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink,
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, staffCoverage, count: selected.length,
+    qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {

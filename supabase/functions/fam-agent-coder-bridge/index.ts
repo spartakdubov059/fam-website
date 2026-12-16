@@ -19,7 +19,7 @@ const SUPABASE_SECRET_KEY =
   Deno.env.get("SUPABASE_SECRET_KEY") ||
   "";
 const LEGACY_SECRET_IS_JWT = SUPABASE_SECRET_KEY.startsWith("eyJ");
-const WORKER_ID = "fam-agent-qwen-coder-v1";
+const WORKER_ID_RE = /^fam-agent-qwen-coder-v1-[1-9][0-9]{0,19}-[1-9][0-9]{0,8}$/;
 const MAX_BODY_BYTES = 2048;
 const EVENT_CODES = new Set([
   "js_runtime", "unhandled_rejection", "supabase_sdk_unavailable",
@@ -151,6 +151,68 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "development_advisor_metrics" && Object.keys(body).length === 1) {
+      const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
+      const listingBands = new Set(["unknown", "suppressed", "5_9", "10_24", "25_plus"]);
+      const ideaBands = new Set(["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"]);
+      if (!Array.isArray(snapshots) || snapshots.length > 7 || snapshots.some((row) =>
+        !row || Object.keys(row).length !== 5 || typeof row.report_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.report_date) ||
+        typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
+        !listingBands.has(row.active_listings_band) ||
+        !listingBands.has(row.new_listings_24h_band) ||
+        !ideaBands.has(row.pending_council_ideas_band)
+      )) return json({ ok: false, error: "invalid_development_advisor_metrics" }, 502);
+      const safe = snapshots.map((row) => ({
+        report_date: row.report_date,
+        generated_at: row.generated_at,
+        active_listings_band: row.active_listings_band,
+        new_listings_24h_band: row.new_listings_24h_band,
+        pending_council_ideas_band: row.pending_council_ideas_band,
+      }));
+      return json({ ok: true, snapshots: safe, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "moderation_metrics" && Object.keys(body).length === 1) {
+      const summaries = await rpc("get_fam_moderation_aggregate_summary", {});
+      const categories = new Set([
+        "targeted_harassment", "hate_or_discrimination", "threat_or_intimidation",
+        "negative_personal_call", "spam_or_repeated_abuse", "unsafe_image",
+        "personal_data_in_image", "unclear_safety_signal",
+      ]);
+      const severities = new Set(["medium", "high"]);
+      const buckets = new Set(["5_9", "10_24", "25_plus"]);
+      const totalBuckets = new Set(["none", "suppressed", "5_9", "10_24", "25_plus"]);
+      if (!Array.isArray(summaries) || summaries.length !== 1) {
+        return json({ ok: false, error: "invalid_moderation_summary" }, 502);
+      }
+      const row = summaries[0];
+      if (!row || Object.keys(row).length !== 3 ||
+          typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
+          !totalBuckets.has(row.total_bucket) || !Array.isArray(row.categories) || row.categories.length > 16 ||
+          row.categories.some((item) => !item || Object.keys(item).length !== 3 ||
+            !categories.has(item.category) || !severities.has(item.severity) || !buckets.has(item.count_bucket))) {
+        return json({ ok: false, error: "invalid_moderation_summary" }, 502);
+      }
+      const seen = new Set(row.categories.map((item) => item.category + ":" + item.severity));
+      if (seen.size !== row.categories.length ||
+          (["none", "suppressed"].includes(row.total_bucket) && row.categories.length > 0)) {
+        return json({ ok: false, error: "invalid_moderation_summary" }, 502);
+      }
+      return json({
+        ok: true,
+        summary: {
+          generated_at: row.generated_at,
+          total_bucket: row.total_bucket,
+          categories: row.categories.map((item) => ({
+            category: item.category,
+            severity: item.severity,
+            count_bucket: item.count_bucket,
+          })),
+        },
+        diagnostic_id: diagnosticId,
+      }, 200, diagnosticId);
+    }
+
     // Read-only control tower link: no task IDs, descriptions or user information.
     if (body.action === "health" && Object.keys(body).length === 1) {
       const stats = await rpc("get_fam_agent_queue_health", {});
@@ -184,9 +246,14 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, metrics: safe, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
-    if (body.action === "claim" && Object.keys(body).length === 1) {
+    const workerId = typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id)
+      ? body.worker_id : null;
+    if (["claim", "start", "heartbeat", "advance", "finish"].includes(body.action) && !workerId) {
+      return json({ ok: false, error_code: "invalid_worker", stage: "action_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+    }
+    if (body.action === "claim" && Object.keys(body).length === 2) {
       const tasks = await rpc("claim_fam_agent_coder_tasks", {
-        p_worker_id: WORKER_ID,
+        p_worker_id: workerId,
         p_limit: 1,
         p_lease_seconds: 7200,
       });
@@ -224,13 +291,13 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "start" &&
-      Object.keys(body).length === 2 &&
+      Object.keys(body).length === 3 &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id)
     ) {
       const started = await rpc("start_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: workerId,
         p_lease_seconds: 1800,
       });
       return json({ ok: true, started: started === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
@@ -238,13 +305,13 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "heartbeat" &&
-      Object.keys(body).length === 2 &&
+      Object.keys(body).length === 3 &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id)
     ) {
       const renewed = await rpc("heartbeat_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: workerId,
         p_lease_seconds: 1800,
       });
       return json({ ok: true, renewed: renewed === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
@@ -252,7 +319,7 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "advance" &&
-      (Object.keys(body).length === 3 || Object.keys(body).length === 4) &&
+      (Object.keys(body).length === 4 || Object.keys(body).length === 5) &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       ["model_generated", "qa_passed", "pr_created", "qa_failed", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
@@ -261,7 +328,7 @@ Deno.serve(async (req: Request) => {
     ) {
       const advanced = await rpc("advance_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: workerId,
         p_stage: body.stage,
         p_pr_number: body.pr_number ?? null,
       });
@@ -270,14 +337,14 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "finish" &&
-      Object.keys(body).length === 3 &&
+      Object.keys(body).length === 4 &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       ["model_no_patch", "model_failed", "model_blocked"].includes(body.result_code)
     ) {
       const saved = await rpc("finish_fam_agent_coder_task", {
         p_task_id: body.task_id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: workerId,
         p_result_code: body.result_code,
       });
       return json({ ok: true, saved: saved === true, diagnostic_id: diagnosticId }, 200, diagnosticId);

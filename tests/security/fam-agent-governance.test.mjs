@@ -352,11 +352,29 @@ test("Qwen outcome metrics require a single successful fixed-code marker", () =>
 
 test("coder outcome exports only consistent fixed codes", async () => {
   const { classifyCoderOutcome } = await import("../../scripts/fam-coder-outcome.mjs");
-  assert.equal(classifyCoderOutcome({ finding_status: "no_issue", patch_available: false }), "no_issue");
-  assert.equal(classifyCoderOutcome({ finding_status: "issue_found", patch_available: true }), "patch_prepared");
-  assert.equal(classifyCoderOutcome({ finding_status: "issue_found", patch_available: false }), "needs_research");
-  assert.equal(classifyCoderOutcome({ finding_status: "blocked", patch_available: false }), "blocked");
-  assert.equal(classifyCoderOutcome({ finding_status: "no_issue", patch_available: true }), "invalid");
+  const { buildAgentReport } = await import("../../scripts/fam-agent-report.mjs");
+  const noIssue = buildAgentReport({ finding_status: "no_issue" });
+  const patch = buildAgentReport({ finding_status: "issue_found", problem_summary: "Synthetic issue",
+    evidence: ["index.html:1: synthetic"], unified_diff: "synthetic patch" });
+  assert.equal(classifyCoderOutcome(noIssue), "no_issue");
+  assert.equal(classifyCoderOutcome(patch), "patch_prepared");
+  assert.equal(classifyCoderOutcome(buildAgentReport({ finding_status: "issue_found" })), "needs_research");
+  assert.equal(classifyCoderOutcome(buildAgentReport({ finding_status: "blocked" })), "blocked");
+  assert.equal(classifyCoderOutcome({ ...noIssue, patch_available: true }), "invalid");
+  assert.equal(classifyCoderOutcome({ ...patch, verification_status: "passed" }), "invalid");
   assert.equal(classifyCoderOutcome({ finding_status: "private text" }), "invalid");
   assert.equal(classifyCoderOutcome(null), "invalid");
+});
+
+test("legal reporting requires one successful fixed advisory marker", () => {
+  const run = (steps) => ({ jobs: [{ name: "Локальная модель готовит исправление", steps }] });
+  const pending = { name: "Юрист / advisory_review_pending", conclusion: "success" };
+  const clean = { name: "Юрист / no_trigger_detected_not_legal_approval", conclusion: "success" };
+  const metrics = summarizeQwenRuns([run([pending]), run([clean]), run([pending, clean]),
+    run([{ ...pending, conclusion: "failure" }])]);
+  assert.equal(metrics.legal_pending, 1);
+  assert.equal(metrics.legal_no_trigger, 1);
+  const coverage = summarizeStaffCoverage({ qwenMetrics: metrics });
+  assert.equal(coverage.find(x => x.key === "legal").status, "evidence_found");
+  assert.match(coverage.find(x => x.key === "legal").detail, /источники права не проверены/);
 });
