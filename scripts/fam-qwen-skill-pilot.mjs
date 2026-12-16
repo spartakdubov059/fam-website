@@ -24,9 +24,10 @@ export function loadPilotManifest(path = MANIFEST_PATH) {
       throw new Error("Invalid or duplicate pilot case category.");
     }
     categories.add(item.category);
-    if (!item.target_path.startsWith("tests/fixtures/qwen-skill-pilot/") ||
-        !item.source_path.startsWith("tests/fixtures/qwen-skill-pilot/") ||
-        !item.acceptance_test.startsWith("tests/agent-benchmark/qwen-skill-pilot/") ||
+    const allowedTarget = item.target_path === "index.html" || item.target_path.startsWith("tests/fixtures/qwen-skill-pilot/");
+    const allowedSource = item.source_path === "index.html" || item.source_path.startsWith("tests/fixtures/qwen-skill-pilot/");
+    const allowedAcceptance = item.acceptance_test === "tests/agent-benchmark/time-ago.test.mjs" || item.acceptance_test.startsWith("tests/agent-benchmark/qwen-skill-pilot/");
+    if (!allowedTarget || !allowedSource || !allowedAcceptance ||
         item.expected_changed_paths.length !== 1 || item.expected_changed_paths[0] !== item.target_path ||
         typeof item.task !== "string" || item.task.length > 2000 ||
         !existsSync(item.source_path) || !existsSync(item.acceptance_test)) {
