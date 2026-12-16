@@ -98,7 +98,9 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17
+        # Same official PostgreSQL 17 image, pinned by multi-platform digest.
+        # The public mirror avoids anonymous Docker Hub rate-limit failures.
+        image: mirror.gcr.io/library/postgres@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
         env:
           POSTGRES_DB: fam_owner_test
           POSTGRES_USER: postgres
