@@ -253,6 +253,15 @@ jobs:
             git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
           fi
 
+      - name: Определить безопасный код результата Qwen
+        id: outcome
+        if: always() && steps.agent.outcome == 'success'
+        run: node scripts/fam-coder-outcome.mjs "$RUNNER_TEMP/fam-agent/summary.json" "$GITHUB_OUTPUT"
+
+      - name: Результат Qwen / ${{ steps.outcome.outputs.code }}
+        if: always() && steps.outcome.outcome == 'success'
+        run: echo "Fixed outcome recorded for the control tower."
+
       - name: Зафиксировать сбой генерации без публикации
         if: always() && steps.preflight.outputs.schedule_enabled == 'true' && steps.coder-queue.outputs.claimed == 'true' && steps.agent.outcome == 'failure'
         run: |

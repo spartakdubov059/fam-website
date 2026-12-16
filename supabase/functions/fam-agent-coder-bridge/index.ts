@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
     if (body.action === "metrics" && Object.keys(body).length === 1) {
       const metrics = await rpc("get_fam_agent_task_metrics", {});
       const allowedAgents = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
-      const allowedStatuses = new Set(["queued", "claimed", "in_progress", "blocked", "completed", "failed", "cancelled"]);
+      const allowedStatuses = new Set(["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"]);
       if (!Array.isArray(metrics) || metrics.length > 49 || metrics.some((row) =>
         !row || !allowedAgents.has(row.agent_key) || !allowedStatuses.has(row.status) ||
         !Number.isSafeInteger(Number(row.count)) || Number(row.count) < 0 || Number(row.count) > 10_000_000

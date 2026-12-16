@@ -11,8 +11,12 @@ const bridge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-br
 test("metrics endpoint accepts only fixed aggregate agent and task states", () => {
   const rows = validateAgentMetricsResponse({ ok: true, metrics: [
     { agent_key: "technical", status: "completed", count: 12 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
   ] });
-  assert.deepEqual(rows, [{ agent_key: "technical", status: "completed", count: 12 }]);
+  assert.deepEqual(rows, [
+    { agent_key: "technical", status: "completed", count: 12 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
+  ]);
   for (const metrics of [
     [{ agent_key: "technical", status: "completed", count: 1, payload: "private" }],
     [{ agent_key: "unknown", status: "completed", count: 1 }],
@@ -20,6 +24,7 @@ test("metrics endpoint accepts only fixed aggregate agent and task states", () =
   ]) assert.throws(() => validateAgentMetricsResponse({ ok: true, metrics }));
   assert.match(bridge, /body\.action === "metrics" && Object\.keys\(body\)\.length === 1/);
   assert.match(bridge, /rpc\("get_fam_agent_task_metrics", \{\}\)/);
+  assert.match(bridge, /allowedStatuses\s*=\s*new Set\(\[[^\]]*"awaiting_approval"/);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /set search_path = ''/i);
   assert.match(migration, /revoke all on function public\.get_fam_agent_task_metrics[^;]+from public,anon,authenticated/i);
@@ -29,21 +34,26 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   const base = { status: "success", run_minutes: 14, created_at: "2026-11-23T00:00:00Z", updated_at: "2026-11-23T00:15:00Z" };
   const runs = summarizeQwenRuns([
     { ...base, id: 1, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Проверить настройки затрат до сборки модели", conclusion: "success" }, { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" }] }] },
-    { ...base, id: 2, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", conclusion: "success" }, { name: "Подготовить PR и проверить исправление без публикации", conclusion: "success" }] },
+    { ...base, id: 2, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }, { name: "Результат Qwen / patch_prepared", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", conclusion: "success" }, { name: "Подготовить PR и проверить исправление без публикации", conclusion: "success" }] },
   ]);
   assert.equal(runs.no_task, 1);
   assert.equal(runs.model_generated, 1);
   assert.equal(runs.qa_passed, 1);
+  assert.equal(runs.qa_job_failed, 0);
   assert.equal(runs.pr_created, 1);
   const agents = summarizeAgentQueue([
     { agent_key: "technical", status: "completed", count: 2 },
     { agent_key: "technical", status: "failed", count: 1 },
     { agent_key: "technical", status: "in_progress", count: 1 },
+    { agent_key: "technical", status: "awaiting_approval", count: 2 },
   ]);
-  assert.deepEqual(agents, [{ agent: "technical", total: 4, completed: 2, failed: 1, active: 1 }]);
+  assert.deepEqual(agents, [{ agent: "technical", total: 6, completed: 2, failed: 1, blocked: 0, cancelled: 0, active: 1, awaiting_approval: 2 }]);
   const report = makeReport({ agentMetrics: agents, qwenMetrics: runs });
   assert.match(report, /анализ без patch 0/);
-  assert.match(report, /QA прошла 1/);
+  assert.match(report, /QA job успешно 1/);
+  assert.match(report, /ждут решения владельца 2/);
+  assert.match(report, /по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам/);
+  assert.match(report, /Индивидуальные отчёты сотрудников пока не подключены/);
   assert.match(report, /runner-минуты/);
 });
 

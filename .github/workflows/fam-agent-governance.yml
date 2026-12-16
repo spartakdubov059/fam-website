@@ -4,7 +4,11 @@ on:
   pull_request:
     paths:
       - ".github/workflows/fam-agent-governance.yml"
+      - ".github/workflows/fam-inspector-workflow-failure.yml"
       - "scripts/fam-agent-governance.mjs"
+      - "scripts/fam-coder-outcome.mjs"
+      - ".github/workflows/fam-codex-developer.yml"
+      - "scripts/fam-inspector-workflow-failure.mjs"
       - "scripts/fam-governance-bridge.mjs"
       - "supabase/migrations/*fam_inspector_bounded_coder_enqueue.sql"
       - "supabase/functions/fam-agent-coder-bridge/**"
@@ -12,6 +16,7 @@ on:
       - "supabase/migrations/*fam_qwen_retry_recovery.sql"
       - "scripts/fam-integration-coordinator.mjs"
       - "tests/security/fam-agent-governance.test.mjs"
+      - "tests/security/fam-inspector-workflow-failure.test.mjs"
       - "tests/security/fam-agent-metrics.test.mjs"
       - "tests/security/fam-integration-coordinator.test.mjs"
   workflow_dispatch:
@@ -23,7 +28,8 @@ on:
         options: [none, synthetic_ci_workflow_failure, synthetic_qwen_runtime_smoke]
         default: none
   schedule:
-    - cron: "45 4 * * *"
+    # GitHub cron is UTC: 04:00 UTC = 07:00 Moscow time.
+    - cron: "0 4 * * *"
 
 permissions:
   contents: read
@@ -44,7 +50,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs
 
   governance:
     name: Арбитр, инспектор и рекрутер
@@ -54,8 +60,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
+      checks: read
       contents: read
       pull-requests: read
+      statuses: read
       issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
