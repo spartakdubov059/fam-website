@@ -35,3 +35,12 @@ test('a failed source shape preflight prevents every exporter from running',asyn
   assert.equal(called,false);assert.equal(result.reason,'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED');
   assert.equal(result.exports,undefined);assert.equal(result.live_import_authorized,false);
 });
+
+test('failed exporters identify the source without returning partial data',async()=>{
+  const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites','public.messages'],
+    jobs:[job('public.favorites'),{tables:['public.messages'],async export(){return {ok:false,code:'MESSAGE_REVIEW_REQUIRED'};}}]});
+  assert.equal(result.code,'COORDINATED_SOURCE_EXPORT_FAILED');
+  assert.deepEqual(result.tables,['public.messages']);
+  assert.equal(result.reason,'MESSAGE_REVIEW_REQUIRED');
+  assert.equal(result.exports,undefined);
+});

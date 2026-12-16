@@ -34,7 +34,10 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
       const exports=[], evidence=[];
       for (const job of jobs) {
         const result=await job.export(scopedPool);
-        if (!result?.ok || result.live_import_authorized!==false) return fail('COORDINATED_SOURCE_EXPORT_FAILED');
+        if (!result?.ok || result.live_import_authorized!==false) return {
+          ...fail('COORDINATED_SOURCE_EXPORT_FAILED'),tables:[...job.tables],
+          reason:typeof result?.code==='string'&&/^[A-Z0-9_]{1,100}$/.test(result.code)?result.code:'EXPORT_UNVERIFIED',
+        };
         const names=result.source_tables ?? (result.source_table ? [result.source_table] : []);
         if (!job.tables.every(t=>names.includes(t))) return fail('COORDINATED_SOURCE_EVIDENCE_MISMATCH');
         const digest=result.snapshot_digest ?? result.source_digest;

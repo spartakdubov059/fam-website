@@ -52,3 +52,11 @@ test('synthetic YDB rehearsal connects the source exporter to content and image 
   assert.ok(integration.includes('importer.importBatch(plan.content,plan.media)'));
   assert.ok(workflow.includes('integration-synthetic-idea-image-import.mjs'));
 });
+
+test('an empty verified idea source yields an empty content plan',()=>{
+  const result=mapLegacyIdeas([],{profiles:[]});
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.ideas,[]);
+  assert.deepEqual(result.image_manifest,[]);
+  assert.equal(result.live_import_authorized,false);
+});

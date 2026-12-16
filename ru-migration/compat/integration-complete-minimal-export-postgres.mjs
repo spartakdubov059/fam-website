@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import pg from 'pg';
+import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
+import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
+import {legacyMessageReviewDigest} from './message-migration.mjs';
+import {createPostgresAvatarQueueReader} from './avatar-queue-source-export.mjs';
+import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
+import {Driver} from '@ydbjs/core';
+import {query} from '@ydbjs/query';
+import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
+import {createListingYdbImporter} from './listing-ydb-import.mjs';
+import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
+import {createMessageYdbImporter} from './message-ydb-import.mjs';
+import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
+import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
+import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
+
+
+if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1')throw Error('Disposable PostgreSQL only');
+const base={host:'127.0.0.1',port:55432,user:'postgres',password:'synthetic-local-only'};
+const database='synthetic_complete_'+randomUUID().replaceAll('-','');
+const control=new pg.Pool({...base,database:'synthetic_famru'});
+const pool=new pg.Pool({...base,database,max:5});
+const baseline=JSON.parse(readFileSync(new URL('./source-schema-baseline-2026-12-03.json',import.meta.url)));
+const ident=s=>{if(!/^[a-z][a-z0-9_]*$/.test(s))throw Error('invalid fixture identifier');return '"'+s+'"';};
+const relation=s=>s.split('.').map(ident).join('.');
+const types=new Set(['uuid','text','timestamp with time zone','boolean','integer','date','time without time zone','ARRAY','jsonb','smallint','bigint']);
+try{
+  await control.query('CREATE DATABASE '+ident(database));
+  await pool.query('CREATE SCHEMA private; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, deleted_at timestamptz, banned_until timestamptz, is_anonymous boolean);');
+  for(const [name,table] of Object.entries(baseline)){
+    const columns=Object.entries(table.columns).map(([field,type])=>{
+      if(!types.has(type))throw Error('invalid fixture type');
+      return ident(field)+' '+(type==='ARRAY'?'text[]':type);
+    });
+    columns.push('PRIMARY KEY ('+table.primary_key.map(ident).join(',')+')');
+    await pool.query('CREATE TABLE '+relation(name)+' ('+columns.join(',')+');');
+    if(table.rls)await pool.query('ALTER TABLE '+relation(name)+' ENABLE ROW LEVEL SECURITY');
+  }
+  for(const [name,table] of Object.entries(baseline))for(const [field,target,column] of table.foreign_keys)
+    await pool.query('ALTER TABLE '+relation(name)+' ADD FOREIGN KEY ('+ident(field)+') REFERENCES '+relation(target)+' ('+ident(column)+')');
+  await pool.query("INSERT INTO public.schools(id,name,city) VALUES ('synthetic-school','Синтетическая школа',NULL)");
+  const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),message=randomUUID();
+  const stamp='2026-11-29T13:14:15.123456Z',school='synthetic-school';
+  await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false),($2,false)',[owner,visitor]);
+  await pool.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
+    VALUES($1,$2,'student','Synthetic','Owner','7А','student','not_required'),
+          ($3,$2,'student','Synthetic','Visitor','7А','student','not_required')`,[owner,school,visitor]);
+  await pool.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,
+    school_id,is_event,max_seats,moderation_status,photo_status)
+    VALUES($1,$2,'Учебник','Учёба','Синтетическое описание','0','active',$3,$4,false,0,'approved','none')`,
+    [listing,owner,stamp,school]);
+  await pool.query('INSERT INTO public.favorites(id,user_id,listing_id,created_at) VALUES($1,$2,$3,$4)',
+    [randomUUID(),visitor,listing,stamp]);
+  const sourceMessage={id:message,sender_id:visitor,receiver_id:owner,listing_id:listing,
+    body:'Синтетическое сообщение',is_read:true,created_at:stamp};
+  await pool.query('INSERT INTO public.messages(id,sender_id,receiver_id,listing_id,body,is_read,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
+    [message,visitor,owner,listing,sourceMessage.body,true,stamp]);
+  await pool.query('INSERT INTO public.notification_reads(user_id,notification_key,read_at) VALUES($1,$2,$3)',
+    [visitor,'synthetic-notification',stamp]);
+  await pool.query(`INSERT INTO public.ideas(id,user_id,school_id,text,ai_status,ai_summary,ai_reason,admin_status,created_at,image_paths)
+    VALUES($1,$2,$3,'Синтетическая идея','approved','','','new',$4,ARRAY[]::text[])`,[randomUUID(),visitor,school,stamp]);
+  const profiles=[owner,visitor].map(user_id=>({user_id,school_id:school}));
+  // Empty tables still require explicit review for sources whose normal
+  // nonempty path requires review. This fixture has no personal information.
+  const reviewer=randomUUID(),context={};
+  const set=(name,values)=>{context[name+'-source-export.mjs']=values;};
+  set('account-deletion-request',{linkedProfiles:[],reviewManifest:[]});
+  set('agent-idea',{linkedProfiles:[],reviewManifest:[]});
+  set('event-registration',{});
+  set('favorite',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{listing_id:listing}]});
+  set('feedback',{profiles:[],listings:[],reviewManifest:[]});
+  set('idea',{profiles});
+  set('idea-queue',{ideas:[],mediaPlan:{ok:true,idea_images:[],image_integrity:[]},decisions:[]});
+  set('legacy-event',{decisions:[],existingListingIds:new Set()});
+  set('legacy-profile',{schoolIds:['synthetic-school']});
+  set('listing',{profiles});
+  set('message',{profiles,listings:[{listing_id:listing,owner_id:owner,school_id:school}],
+    reviewManifest:[{source_id:message,source_sha256:legacyMessageReviewDigest(sourceMessage),decision:'approved'}]});
+  set('safety-incident',{linkedProfiles:[],decisions:[]});
+  set('school-admin-audit',{linkedProfiles:[]});
+  set('school-agent-report',{reviewManifest:[]});
+  set('school-role-request',{linkedProfiles:[]});
+  set('submission-quota',{linkedProfiles:[]});
+  set('suspension',{linkedProfiles:[],auditReviewManifest:[],snapshotAt:'2026-12-17T00:00:00Z'});
+  context['school-accounts-disposition.mjs']={decisions:[]};
+  context['legacy-agent-event-archive.mjs']={decisions:[]};
+  const avatar=await createPostgresAvatarQueueReader(pool).readSnapshot();
+  assert.equal(avatar.ok,true);
+  set('avatar-queue',{reviewManifest:[],emptyDisposition:{source_digest:avatar.snapshotDigest,
+    reviewed_by:reviewer,disposition:'no_rows_verified'}});
+  const restart=createPostgresRestartSourceReader(pool);
+  for(const table of ['private.fam_agent_tasks','private.fam_site_error_counts','private.fam_agent_inspector_signals']){
+    const snapshot=await restart.inspect(table);assert.equal(snapshot.ok,true,JSON.stringify(snapshot));
+    context['restart:'+table]={decision:{table,source_digest:snapshot.source_digest,reviewed_by:reviewer,
+      disposition:'rebuild_without_replay'}};
+  }
+  const result=await exportLegacyMigrationSources({pool,context,maxDurationMs:120000});
+  assert.equal(result.ok,true,JSON.stringify(result));
+  const covered=result.evidence.flatMap(item=>item.tables).sort();
+  assert.deepEqual(covered,MIGRATION_SOURCE_CATALOG.map(item=>item.table).sort());
+  assert.equal(result.live_import_authorized,false);
+  const schools=result.exports.find(item=>item.source_table==='public.schools');
+  assert.equal(schools.row_count,1);
+  const exported=table=>result.exports.find(item=>item.source_table===table)
+    ??result.exports.find(item=>item.source_tables?.includes(table));
+  assert.equal(exported('public.profiles').stage_snapshots.length,2);
+  assert.equal(exported('public.listings').mapping.listings.length,1);
+  assert.equal(exported('public.favorites').mapping.rows.length,1);
+  assert.equal(exported('public.messages').mapping.rows[0].body,sourceMessage.body);
+  assert.equal(exported('public.ideas').content.ideas.length,1);
+  assert.equal(exported('public.notification_reads').mapping.rows.length,1);
+  if(process.env.FAM_RU_SYNTHETIC_LINKED_YDB==='1'){
+    const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT;
+    if(endpoint!=='grpc://127.0.0.1:2236/local')throw Error('Isolated loopback YDB required');
+    const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
+    try{
+      await driver.ready();
+      const client=query(driver);
+      const sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',()=>{});return statement;};
+      sql.begin=client.begin.bind(client);
+      const schoolResult=await createSchoolCatalogYdbImporter(sql).importBatch(schools.mapping);
+      assert.equal(schoolResult.ok,true,JSON.stringify(schoolResult));
+      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
+      const batches=[
+        [createListingYdbImporter(sql),exported('public.listings').mapping],
+        [createFavoriteYdbImporter(sql),exported('public.favorites').mapping],
+        [createMessageYdbImporter(sql),exported('public.messages').mapping],
+        [createNotificationReadYdbImporter(sql),exported('public.notification_reads').mapping],
+        [createIdeaYdbImporter(sql),exported('public.ideas').content,exported('public.ideas').media],
+      ];
+      for(const [importer,...plans] of batches){
+        const first=await importer.importBatch(...plans);
+        assert.equal(first.ok,true,JSON.stringify(first));
+        const repeat=await importer.importBatch(...plans);
+        assert.equal(repeat.ok,true,JSON.stringify(repeat));
+        assert.equal(repeat.inserted,0,JSON.stringify(repeat));
+        assert.equal(repeat.unchanged,1,JSON.stringify(repeat));
+      }
+      console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
+    }finally{
+      // The next synthetic rehearsal requires its own exact school catalogue.
+      // Remove only the school created by this fixture in the disposable YDB.
+      if(driver)try{
+        const cleanup=query(driver);
+        const statement=cleanup`DELETE FROM fam_schools WHERE id=${school};`;
+        statement.on('error',()=>{});
+        await statement;
+      }finally{await driver.close();}
+    }
+  }
+  await pool.query('ALTER TABLE public.schools ADD COLUMN unexpected text');
+  const drift=await exportLegacyMigrationSources({pool,context,maxDurationMs:120000});
+  assert.equal(drift.code,'COORDINATED_SOURCE_CATALOG_MISMATCH');
+  assert.equal(drift.reason,'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED');
+  assert.equal(drift.exports,undefined);
+  console.log('POSTGRES_COMPLETE_MINIMAL_EXPORT_PASS: all catalogued sources, linked synthetic records, explicit empty dispositions, shared snapshot');
+}finally{await pool.end();await control.end();}
