@@ -11,9 +11,9 @@ assert.ok(match, "School Pulse poll/admin section must stay inside the board");
 assert.ok(main.includes('id="bannerCarousel"'), "Main hero carousel is retained");
 const pageHtml='<!DOCTYPE html><html lang="ru"><head><meta name="viewport" content="width=device-width,initial-scale=1">'+
   '<style>:root{--bg:#0F1014;--surface:#1A1C22;--text:#F5F6F8;--muted:#AEB3C0;--border:#2A2D36;--violet:#8B5CF6;--lime:#C8F542;}*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:14px sans-serif;margin:0;padding:14px}.hidden{display:none!important}input,select,textarea,button{font:inherit}</style>'+
-  '<style>'+styles+'.hero{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory}.hero-slide{flex:0 0 100%;scroll-snap-align:start}.hero-pulse-slide .pulse-card{flex:none;width:100%;min-height:0}.pulse-card{padding:14px}.pulse-options{display:grid;gap:6px}.hero-carousel-controls{display:flex}@media(max-width:600px){.hero-carousel-controls{display:none}}</style></head><body>'+
-  '<div class="hero-wrap"><div id="bannerCarousel" class="hero"></div><div id="heroDots" class="hero-dots"></div><div class="hero-carousel-controls"><button data-pulse-scroll="-1">‹</button><button data-pulse-scroll="1">›</button></div></div>'+match[0]+'<script>'+script+'</script></body></html>';
-const browser=await chromium.launch({headless:true});
+  '<style>'+styles+'.hero{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory}.hero-slide{flex:0 0 100%;scroll-snap-align:start}.hero-pulse-slide .pulse-card{flex:none;width:100%;min-height:0}.pulse-card{padding:14px}.pulse-options{display:grid;gap:6px}</style></head><body>'+
+  '<div class="hero-wrap"><div id="bannerCarousel" class="hero"></div><div id="heroDots" class="hero-dots"></div></div>'+match[0]+'<script>'+script+'</script></body></html>';
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
 const testId="8b07e0b4-4fd3-4a95-9715-7cdac57d22b1";
 try{
   for(const width of [320,360,390,768,1024]){
@@ -50,13 +50,12 @@ try{
     assert.equal(await page.locator("#bannerCarousel > .hero-pulse-poll").count(),1,"poll is a native hero slide");
     assert.match(await page.locator(".pulse-open-foot").innerText(),/Без записи/);
     assert.equal(await page.locator("#bannerCarousel").isVisible(),true,"announcement cards are in the hero carousel");
-    if(width>600){
-      await page.locator('[data-pulse-scroll="1"]').click();
-      assert.ok(await page.locator("#bannerCarousel").evaluate(node=>node.scrollLeft>0),"desktop arrow advances announcements");
-    }else{
-      const canSwipe=await page.locator("#bannerCarousel").evaluate(node=>node.scrollWidth>node.clientWidth&&getComputedStyle(node).overflowX==="auto");
-      assert.ok(canSwipe,"mobile carousel supports horizontal touch scrolling");
-    }
+    const carousel=page.locator("#bannerCarousel");
+    const canSwipe=await carousel.evaluate(node=>node.scrollWidth>node.clientWidth&&getComputedStyle(node).overflowX==="auto");
+    assert.ok(canSwipe,"carousel supports horizontal scrolling without arrow controls");
+    await carousel.evaluate(node=>{node.scrollLeft=node.clientWidth+10;});
+    assert.ok(await carousel.evaluate(node=>node.scrollLeft>0),"carousel content remains scrollable by swipe/drag");
+    assert.equal(await page.locator(".hero-carousel-controls, [data-pulse-scroll]").count(),0,"carousel has no arrow controls");
     const geometry=await page.evaluate(()=>({
       documentWidth:document.documentElement.scrollWidth,
       viewportWidth:window.innerWidth,

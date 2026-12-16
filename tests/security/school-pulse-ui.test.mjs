@@ -60,8 +60,9 @@ test("Open events behave as announcements with no bookings, attendee cap or publ
 });
 test("Announcements and open events use the main hero carousel, not a duplicate section",()=>{
  assert.match(html,/id="bannerCarousel"/);
- assert.match(html,/data-pulse-scroll="-1"/);
- assert.match(html,/data-pulse-scroll="1"/);
+ assert.doesNotMatch(html,/hero-carousel-controls|data-pulse-scroll/);
+ assert.match(html,/function startHeroTimer/);
+ assert.match(html,/scroll-to-slide/);
  assert.doesNotMatch(html,/id="pulseAnnouncementCarousel"/);
  assert.doesNotMatch(html,/id="pulseAnnouncementTrack"/);
  assert.match(css,/@keyframes pulseReveal/);

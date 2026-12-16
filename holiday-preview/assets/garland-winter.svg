@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 150" fill="none">
+  <defs>
+    <linearGradient id="pine" x1="40" y1="24" x2="1150" y2="120" gradientUnits="userSpaceOnUse"><stop stop-color="#263F3B"/><stop offset=".48" stop-color="#769386"/><stop offset="1" stop-color="#243C3A"/></linearGradient>
+    <radialGradient id="candle"><stop stop-color="#FFFBE2"/><stop offset=".2" stop-color="#FFE3A0"/><stop offset=".55" stop-color="#E9A85B"/><stop offset="1" stop-color="#A7623B"/></radialGradient>
+    <filter id="warm" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <g id="sprig" stroke="url(#pine)" stroke-linecap="round"><path d="M0 0c-25-9-44-23-61-43m61 43c22-13 44-27 62-48" stroke-width="3"/><path d="M-15-6-38-10m14 18-34 2m4 8-29 12m54-41-12-29m30 30 10-29m-4 42 31-23m-28 33 37-9" stroke-width="2"/><path d="M-27-15-48-28m54 28 20-26m-3 40 30-7M-32 13-54 31m65-27 25-8" stroke="#B6C7BB" stroke-opacity=".6" stroke-width="1.3"/></g>
+  </defs>
+  <path d="M18 22c142 10 179 78 318 72 127-5 161-65 290-64 132 2 170 71 300 67 116-4 174-61 258-76" stroke="#A27B4F" stroke-opacity=".85" stroke-width="2.5" stroke-linecap="round"/>
+  <g opacity=".96">
+    <use href="#sprig" transform="translate(95 33) rotate(-8)"/><use href="#sprig" transform="translate(155 58) rotate(24)"/>
+    <use href="#sprig" transform="translate(265 82) rotate(-12)"/><use href="#sprig" transform="translate(365 87) rotate(12)"/>
+    <use href="#sprig" transform="translate(475 73) rotate(-18)"/><use href="#sprig" transform="translate(590 45) rotate(7)"/>
+    <use href="#sprig" transform="translate(710 43) rotate(-10)"/><use href="#sprig" transform="translate(825 67) rotate(18)"/>
+    <use href="#sprig" transform="translate(940 86) rotate(-14)"/><use href="#sprig" transform="translate(1060 72) rotate(8)"/>
+    <use href="#sprig" transform="translate(1152 40) rotate(-22)"/>
+  </g>
+  <g filter="url(#warm)">
+    <path d="M137 43c0-7 4-11 9-11s9 4 9 11v9h-18v-9Zm224 45c0-7 4-11 9-11s9 4 9 11v9h-18v-9Zm225-43c0-7 4-11 9-11s9 4 9 11v9h-18v-9Zm233 23c0-7 4-11 9-11s9 4 9 11v9h-18v-9Zm232 8c0-7 4-11 9-11s9 4 9 11v9h-18v-9Z" fill="url(#candle)"/>
+    <path d="M146 32c-3-7 0-12 3-16 4 5 7 9 3 16m224 45c-3-7 0-12 3-16 4 5 7 9 3 16m225-44c-3-7 0-12 3-16 4 5 7 9 3 16m224 24c-3-7 0-12 3-16 4 5 7 9 3 16m224 9c-3-7 0-12 3-16 4 5 7 9 3 16" fill="#FFF0BB"/>
+  </g>
+  <g fill="#9F3935" stroke="#E5B26E" stroke-width="1.4"><circle cx="289" cy="84" r="5"/><circle cx="530" cy="55" r="4"/><circle cx="774" cy="62" r="5"/><circle cx="1000" cy="84" r="4"/></g>
+  <g stroke="#E8F0E9" stroke-opacity=".76" stroke-width="2" stroke-linecap="round"><path d="m94 26 12 4m57 25-14 3m223 23-11 7m245-38 12 5m205-4-12 5m245 26-11 6m197-58-12 4"/></g>
+</svg>
