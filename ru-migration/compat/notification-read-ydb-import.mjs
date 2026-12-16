@@ -59,6 +59,8 @@ export function createNotificationReadYdbImporter(sql){
       return await sql.begin(async tx=>{
         let inserted=0,unchanged=0;
         for(const row of plan.rows){
+          const users=rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${row.user_id} LIMIT 2;`);
+          if(users.length!==1)abort('NOTIFICATION_READ_TARGET_USER_MISSING_OR_AMBIGUOUS');
           const targetReadAt=toYdbTimestamp(row.read_at);
           const existing=rows(await tx`SELECT user_id FROM fam_notification_reads
             WHERE user_id = ${row.user_id} AND notification_key = ${row.notification_key} LIMIT 2;`);

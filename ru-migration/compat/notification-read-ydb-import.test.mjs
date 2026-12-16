@@ -37,6 +37,7 @@ test('preserves specific conflict codes through the YDB transaction cause wrappe
   sql.begin=async callback=>{
     const tx=(strings)=>{
       const statement=strings.join('?');
+      if(statement.includes('SELECT user_id FROM fam_user_profiles'))return Promise.resolve([[{user_id:user}]]);
       if(statement.includes('SELECT user_id FROM fam_notification_reads'))return Promise.resolve([[{user_id:user}]]);
       if(statement.includes('SELECT read_at = CAST'))return Promise.resolve([[{exact_timestamp:false}]]);
       throw new Error('unexpected synthetic YDB statement');
@@ -45,4 +46,14 @@ test('preserves specific conflict codes through the YDB transaction cause wrappe
   };
   const result=await createNotificationReadYdbImporter(sql).importBatch(plan());
   assert.equal(result.code,'NOTIFICATION_READ_TARGET_CONFLICT');
+});
+
+test('refuses orphan notification reads before writing',async()=>{
+  const sql=()=>{throw new Error('unexpected query outside transaction');};
+  sql.begin=async callback=>callback(strings=>{
+    assert.match(strings.join('?'),/SELECT user_id FROM fam_user_profiles/);
+    return Promise.resolve([[]]);
+  });
+  assert.equal((await createNotificationReadYdbImporter(sql).importBatch(plan())).code,
+    'NOTIFICATION_READ_TARGET_USER_MISSING_OR_AMBIGUOUS');
 });

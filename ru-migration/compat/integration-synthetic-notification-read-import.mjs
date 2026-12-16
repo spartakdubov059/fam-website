@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import {exportLegacyNotificationReads} from './notification-read-source-export.mjs';
 import {createNotificationReadYdbImporter,toYdbTimestamp} from './notification-read-ydb-import.mjs';
 
-const user='edededed-eded-4ded-8ded-edededed0101';
+const user=randomUUID(),issuer='https://synthetic-notification-'+randomUUID()+'.invalid';
 const goodRows=[
   {user_id:user,notification_key:'synthetic:migration:notice-1',read_at:'2026-11-27T12:00:00.123456Z'},
   {user_id:user,notification_key:'synthetic:migration:notice-2',read_at:'2026-11-27T15:00:00.654321+03:00'},
@@ -26,7 +26,7 @@ async function exportRows(rows){
 }
 
 async function run(){
-  const driver=new Driver('grpc://127.0.0.1:2136/local');let ready=false,reserved=false;
+  const driver=new Driver('grpc://127.0.0.1:2136/local');let ready=false,reserved=false,profileCreated=false;
   try{
     await driver.ready();ready=true;
     const client=query(driver);
@@ -40,6 +40,10 @@ async function run(){
     const importer=createNotificationReadYdbImporter(sql);
     const mapped=await exportRows(goodRows);
     assert.equal(mapped.ok,true);
+    assert.equal((await importer.importBatch(mapped)).code,'NOTIFICATION_READ_TARGET_USER_MISSING_OR_AMBIGUOUS');
+    await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
+      VALUES (${issuer},${user},${user},'synthetic-notification-school','student',true);`;
+    profileCreated=true;
     assert.deepEqual(await importer.importBatch(mapped),{
       ok:true,code:'NOTIFICATION_READ_BATCH_IMPORTED',inserted:2,unchanged:0,live_import_authorized:false,
     });
@@ -79,6 +83,7 @@ async function run(){
         const client=query(driver);
         const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
         for(const key of keys)await sql`DELETE FROM fam_notification_reads WHERE user_id = ${user} AND notification_key = ${key};`;
+        if(profileCreated)await sql`DELETE FROM fam_user_profiles WHERE issuer=${issuer} AND subject=${user};`;
       }
     }finally{await driver.close();}
   }
