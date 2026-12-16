@@ -52,13 +52,15 @@ async function runScenario(t, proposals) {
   git("init", "-q");
   git("add", "index.html");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "synthetic fixture");
+  let output = "";
   const exit = await new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: "ignore" });
+    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.on("data", (chunk) => { output += chunk; });
     const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
     child.once("error", fail);
     child.once("close", (code) => { clearTimeout(timer); ok(code); });
   });
-  return { calls, requests, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
+  return { calls, requests, output, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
 }
 
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
@@ -69,6 +71,8 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
   assert.equal(result.exit, 0);
   assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_edit"]);
   assert.equal(result.patch, true);
+  assert.match(result.output, /FAM_QWEN_EDIT=invalid/);
+  assert.match(result.output, /FAM_QWEN_EDIT=ready/);
 });
 
 test("repeated invalid edits stop without a patch", async (t) => {
