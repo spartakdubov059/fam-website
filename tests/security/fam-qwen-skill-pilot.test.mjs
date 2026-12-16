@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,7 +51,7 @@ test("comparison requires paired identical model and task measurements", () => {
     case_id: caseId,
     model: manifest.model,
     revision: variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision,
-    task_sha256: `task-${caseId}`,
+    task_sha256: createHash("sha256").update(manifest.cases.find((item) => item.id === caseId).task).digest("hex"),
     patch_available: passed,
     qa_passed: passed,
     elapsed_seconds: variant === "baseline" ? 20 : 10,
@@ -67,6 +68,7 @@ test("comparison requires paired identical model and task measurements", () => {
   assert.throws(() => summarizeComparison([row("baseline", false)]), /before\/after pair/);
   assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: "different" }]), /same model and exact task/);
   assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), revision: "unexpected" }]), /invalid or missing measured fields/);
+  assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: "not-a-sha256" }]), /invalid or missing measured fields/);
   const allRows = manifest.cases.flatMap((item) => [row("baseline", false, item.id), row("candidate", true, item.id)]);
   const complete = summarizeComparison(allRows);
   assert.equal(complete.complete, true);
@@ -84,7 +86,7 @@ test("CLI combines separate per-case artifacts and marks the full pilot complete
         case_id: item.id,
         model: manifest.model,
         revision: variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision,
-        task_sha256: `task-${item.id}`,
+        task_sha256: createHash("sha256").update(item.task).digest("hex"),
         patch_available: passed,
         qa_passed: passed,
         elapsed_seconds: index + 10,
