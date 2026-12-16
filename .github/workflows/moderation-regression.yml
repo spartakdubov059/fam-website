@@ -8,12 +8,14 @@ on:
       - 'supabase/**'
       - 'tests/**'
       - 'index.html'
+      - 'volna-banner-*.jpg'
       - '.github/workflows/**'
   pull_request:
     paths:
       - 'supabase/**'
       - 'tests/**'
       - 'index.html'
+      - 'volna-banner-*.jpg'
       - '.github/workflows/**'
 
 permissions:

@@ -96,7 +96,9 @@
           const type=allowedKinds.has(kind)?kind:"announcement";
           return '<div class="hero-slide hero-pulse-slide pulse-generated hero-pulse-'+type+'">'+html+'</div>';
         }).join("");
-        announcementTrack.insertAdjacentHTML("afterbegin",slides);
+        const selector = announcementTrack.querySelector(":scope > .fam-holiday-mode-banner");
+        if (selector) selector.insertAdjacentHTML("afterend",slides);
+        else announcementTrack.insertAdjacentHTML("afterbegin",slides);
       }
       if(keepSlide&&oldSlide.isConnected){
         const left=oldSlide.getBoundingClientRect().left-announcementTrack.getBoundingClientRect().left+announcementTrack.scrollLeft;
