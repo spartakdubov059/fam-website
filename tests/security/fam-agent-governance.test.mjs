@@ -352,11 +352,16 @@ test("Qwen outcome metrics require a single successful fixed-code marker", () =>
 
 test("coder outcome exports only consistent fixed codes", async () => {
   const { classifyCoderOutcome } = await import("../../scripts/fam-coder-outcome.mjs");
-  assert.equal(classifyCoderOutcome({ finding_status: "no_issue", patch_available: false }), "no_issue");
-  assert.equal(classifyCoderOutcome({ finding_status: "issue_found", patch_available: true }), "patch_prepared");
-  assert.equal(classifyCoderOutcome({ finding_status: "issue_found", patch_available: false }), "needs_research");
-  assert.equal(classifyCoderOutcome({ finding_status: "blocked", patch_available: false }), "blocked");
-  assert.equal(classifyCoderOutcome({ finding_status: "no_issue", patch_available: true }), "invalid");
+  const { buildAgentReport } = await import("../../scripts/fam-agent-report.mjs");
+  const noIssue = buildAgentReport({ finding_status: "no_issue" });
+  const patch = buildAgentReport({ finding_status: "issue_found", problem_summary: "Synthetic issue",
+    evidence: ["index.html:1: synthetic"], unified_diff: "synthetic patch" });
+  assert.equal(classifyCoderOutcome(noIssue), "no_issue");
+  assert.equal(classifyCoderOutcome(patch), "patch_prepared");
+  assert.equal(classifyCoderOutcome(buildAgentReport({ finding_status: "issue_found" })), "needs_research");
+  assert.equal(classifyCoderOutcome(buildAgentReport({ finding_status: "blocked" })), "blocked");
+  assert.equal(classifyCoderOutcome({ ...noIssue, patch_available: true }), "invalid");
+  assert.equal(classifyCoderOutcome({ ...patch, verification_status: "passed" }), "invalid");
   assert.equal(classifyCoderOutcome({ finding_status: "private text" }), "invalid");
   assert.equal(classifyCoderOutcome(null), "invalid");
 });

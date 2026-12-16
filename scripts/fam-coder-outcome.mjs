@@ -4,12 +4,17 @@ import { pathToFileURL } from "node:url";
 
 // Only fixed codes leave the generation job. Never export model text.
 export function classifyCoderOutcome(summary) {
-  if (!summary || typeof summary !== "object" || typeof summary.patch_available !== "boolean") return "invalid";
-  if (summary.finding_status === "issue_found" && summary.patch_available) return "patch_prepared";
-  if (summary.patch_available) return "invalid";
-  if (summary.finding_status === "no_issue") return "no_issue";
-  if (summary.finding_status === "blocked") return "blocked";
-  if (summary.finding_status === "needs_research" || summary.finding_status === "issue_found") return "needs_research";
+  if (!summary || typeof summary !== "object" || summary.schema_version !== 1 ||
+      typeof summary.patch_available !== "boolean") return "invalid";
+  const { finding_status: finding, patch_available: patch, outcome, verification_status: verification } = summary;
+  if (patch) {
+    return finding === "issue_found" && outcome === "patch_prepared" &&
+      verification === "pending" && summary.problem_found === true ? "patch_prepared" : "invalid";
+  }
+  if (verification !== "not_run_no_patch") return "invalid";
+  if (finding === "no_issue" && outcome === "no_issue" && summary.problem_found === false) return "no_issue";
+  if (finding === "blocked" && outcome === "blocked" && summary.problem_found === false) return "blocked";
+  if (["needs_research", "issue_found"].includes(finding) && outcome === "needs_research") return "needs_research";
   return "invalid";
 }
 

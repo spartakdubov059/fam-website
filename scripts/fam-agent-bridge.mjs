@@ -1,3 +1,4 @@
+import { classifyCoderOutcome } from "./fam-coder-outcome.mjs";
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
@@ -87,12 +88,12 @@ export async function readTaskSummary(filePath) {
 
 export function chooseResultCode(summary, executionSucceeded = true) {
   if (!executionSucceeded) return "model_failed";
-  if (!summary || typeof summary !== "object") return "model_failed";
-  if (summary.finding_status === "blocked") return "model_blocked";
-  if (summary.finding_status === "issue_found" && summary.patch_available === true) {
-    return "model_generated";
+  switch (classifyCoderOutcome(summary)) {
+    case "patch_prepared": return "model_generated";
+    case "no_issue": return "model_no_patch";
+    case "blocked": return "model_blocked";
+    default: return "model_failed";
   }
-  return "model_no_patch";
 }
 
 export async function bridgeRequest({ url, token, body, fetchImpl = fetch }) {
