@@ -86,3 +86,22 @@ export function buildFocusedFunctionPatch(path, source, name, replacement) {
     "@@ -" + (first + 1) + "," + oldCount + " +" + (first + 1) + "," + newCount + " @@",
     ...before, ...oldLines, ...newLines, ...after].join("\n") + "\n";
 }
+
+// Apply one exact, bounded edit inside the named function. Model text never
+// supplies a diff header or chooses a filesystem path.
+export function buildFocusedEditPatch(path, source, name, oldText, newText) {
+  if (typeof oldText !== "string" || typeof newText !== "string" ||
+      oldText.length < 8 || oldText.length > 600 || newText.length > 600 ||
+      oldText === newText || oldText.split("\n").length > 5 || newText.split("\n").length > 5) return null;
+  const range = locateFocusedFunction(source, name);
+  if (!range) return null;
+  const index = range.body.indexOf(oldText);
+  if (index < 0 || range.body.indexOf(oldText, index + 1) !== -1) return null;
+  const replacement = range.body.slice(0, index) + newText + range.body.slice(index + oldText.length);
+  const patch = buildFocusedFunctionPatch(path, source, name, replacement);
+  if (!patch) return null;
+  const lineOffset = range.body.slice(0, index).split("\n").length - 1;
+  const line = range.lines[range.start + lineOffset];
+  if (!line?.trim()) return null;
+  return { patch, evidence: path + ":" + (range.start + lineOffset + 1) + ": " + line.trim() };
+}
