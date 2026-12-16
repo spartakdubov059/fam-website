@@ -25,7 +25,12 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
   if (covered.size!==expected.size) return fail('COORDINATED_EXPORT_SCOPE_MISMATCH');
   try {
     return await withCoordinatedSourceSnapshot(pool, async scopedPool => {
-      if(validateScope && !(await validateScope(scopedPool))?.ok) return fail('COORDINATED_SOURCE_CATALOG_MISMATCH');
+      if(validateScope){
+        const scope=await validateScope(scopedPool);
+        if(!scope?.ok)return {...fail('COORDINATED_SOURCE_CATALOG_MISMATCH'),
+          reason:typeof scope?.code==='string'?scope.code:'SOURCE_SCOPE_UNVERIFIED',
+          ...(Array.isArray(scope?.differences)?{differences:scope.differences}:{})};
+      }
       const exports=[], evidence=[];
       for (const job of jobs) {
         const result=await job.export(scopedPool);

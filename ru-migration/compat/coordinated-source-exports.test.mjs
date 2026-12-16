@@ -25,3 +25,13 @@ test('returns deterministic evidence without granting import permission',async()
   assert.equal(first.ok,true); assert.equal(first.live_import_authorized,false);
   assert.equal(first.manifest_digest,second.manifest_digest);
 });
+
+test('a failed source shape preflight prevents every exporter from running',async()=>{
+  let called=false;
+  const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites'],
+    validateScope:async()=>({ok:false,code:'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED',
+      differences:[{table:'public.favorites',property:'columns'}]}),
+    jobs:[{tables:['public.favorites'],async export(){called=true;return {};}}]});
+  assert.equal(called,false);assert.equal(result.reason,'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED');
+  assert.equal(result.exports,undefined);assert.equal(result.live_import_authorized,false);
+});

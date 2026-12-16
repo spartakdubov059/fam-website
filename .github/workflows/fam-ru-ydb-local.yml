@@ -32,7 +32,7 @@ jobs:
       - name: Enforce immutable FAM RU workflow actions
         run: node --test ru-migration/compat/github-actions-security.test.mjs
       - name: Verify reviewed source export coverage
-        run: node --test ru-migration/compat/source-export-coverage.test.mjs
+        run: node --test ru-migration/compat/source-export-coverage.test.mjs ru-migration/compat/source-schema-shape.test.mjs
       - name: Test coordinated read-only source snapshots
         run: node --test ru-migration/compat/coordinated-source-snapshot.test.mjs ru-migration/compat/coordinated-source-exports.test.mjs
       - name: Verify pinned Волна winter artwork

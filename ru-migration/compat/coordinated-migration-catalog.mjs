@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {exportCoordinatedSources} from './coordinated-source-exports.mjs';
+import {inspectSourceSchemaShape} from './source-schema-shape.mjs';
 
 const manifest=JSON.parse(readFileSync(new URL('./source-export-coverage.json',import.meta.url),'utf8'));
 // Supplemental entries may describe an already catalogued table. They never add a second job.
@@ -65,5 +66,9 @@ export async function exportCompleteMigrationSources({pool,adapters,maxDurationM
     return result;
   }}));
   return exportCoordinatedSources({pool,requiredTables:[...catalog.keys()],jobs,maxDurationMs,
-    validateScope:inspectMigrationSourceCatalog});
+    validateScope:async scopedPool=>{
+      const catalogCheck=await inspectMigrationSourceCatalog(scopedPool);
+      if(!catalogCheck.ok)return catalogCheck;
+      return inspectSourceSchemaShape(scopedPool);
+    }});
 }
