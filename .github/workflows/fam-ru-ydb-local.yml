@@ -52,7 +52,7 @@ jobs:
       - name: Test reviewed legacy agent idea migration
         run: node --test ru-migration/compat/agent-idea-migration.test.mjs ru-migration/compat/agent-idea-source-export.test.mjs
       - name: Test avatar queue source reader
-        run: node --test ru-migration/compat/avatar-queue-source-export.test.mjs
+        run: node --test ru-migration/compat/avatar-queue-source-export.test.mjs ru-migration/compat/avatar-review-migration.test.mjs
       - name: Test idea queue reconciliation
         run: node --test ru-migration/compat/idea-queue-source-export.test.mjs
       - name: Test school account dispositions

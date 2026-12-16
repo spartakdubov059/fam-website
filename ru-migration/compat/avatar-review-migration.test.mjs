@@ -167,3 +167,15 @@ test('avatar import refuses edited, incomplete, duplicate, or live-authorized pl
   ]){const invalid=structuredClone(importFixture());mutate(invalid);assert.equal((await importer.importBatch(invalid)).code,code);}
   assert.equal(begins,0);
 });
+
+test('reviewed exclusions preserve receipts without reading or copying private media',async()=>{
+  const rows=[queue(staleId,'superseded')];
+  const mapped=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(),reviewManifest:reviews(rows)});
+  assert.equal(mapped.ok,true,JSON.stringify(mapped));
+  assert.deepEqual(mapped.reviews,[]);assert.deepEqual(mapped.pending_media,[]);
+  assert.equal(mapped.source_receipts[0].decision,'exclude');
+  assert.equal(prepareAvatarReviewImportPlan(mapped).ok,true);
+  assert.equal(prepareAvatarReviewImportPlan({...mapped,source_receipts:[]}).ok,false);
+  const invalid=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(staleId),reviewManifest:reviews(rows)});
+  assert.equal(invalid.ok,false,'a current request cannot be excluded as stale');
+});

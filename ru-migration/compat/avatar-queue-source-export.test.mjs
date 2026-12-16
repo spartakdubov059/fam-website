@@ -47,3 +47,18 @@ test('export requires unchanged snapshot and digest-bound review before reading 
   const changing={async readSnapshot(){const s=await reader.readSnapshot();return ++count===1?s:{...s,snapshotDigest:'0'.repeat(64)};}};
   assert.equal((await exportLegacyAvatarQueue({...config,snapshotReader:changing})).code,'INVALID_AVATAR_SOURCE_SNAPSHOT');
 });
+
+test('empty avatar source requires an exact snapshot-bound disposition',async()=>{
+  const emptyPool={async connect(){return {async query(){return {rows:[]};},release(){}};}};
+  const snapshotReader=createPostgresAvatarQueueReader(emptyPool);
+  const snapshot=await snapshotReader.readSnapshot();
+  assert.equal(snapshot.ok,true);
+  const config={snapshotReader,reviewManifest:[]};
+  assert.equal((await exportLegacyAvatarQueue(config)).code,'EMPTY_AVATAR_SOURCE_REQUIRES_DISPOSITION');
+  const emptyDisposition={source_digest:snapshot.snapshotDigest,reviewed_by:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    disposition:'no_rows_verified'};
+  const result=await exportLegacyAvatarQueue({...config,emptyDisposition});
+  assert.equal(result.code,'AVATAR_QUEUE_EMPTY_REVIEWED');assert.equal(result.live_import_authorized,false);
+  assert.equal((await exportLegacyAvatarQueue({...config,emptyDisposition:{...emptyDisposition,source_digest:'0'.repeat(64)}})).ok,false);
+  assert.equal((await exportLegacyAvatarQueue({...config,emptyDisposition:{...emptyDisposition,reviewed_by:'unknown'}})).ok,false);
+});

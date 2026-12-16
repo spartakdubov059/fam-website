@@ -53,7 +53,7 @@ export function createPostgresAvatarQueueReader(pool){
   }});
 }
 
-export async function exportLegacyAvatarQueue({snapshotReader,reviewManifest,readSourceObject,mediaStore,
+export async function exportLegacyAvatarQueue({snapshotReader,reviewManifest,emptyDisposition,readSourceObject,mediaStore,
   pageSize=100,maxRows=500}={}){
   if(typeof snapshotReader?.readSnapshot!=='function')return fail('INVALID_AVATAR_SOURCE_CONFIG');
   let first,second;
@@ -68,7 +68,17 @@ export async function exportLegacyAvatarQueue({snapshotReader,reviewManifest,rea
       ||snapshot.snapshotDigest!==digest(snapshot.rows,snapshot.profiles))return fail('INVALID_AVATAR_SOURCE_SNAPSHOT');
   }
   if(first.snapshotDigest!==second.snapshotDigest)return fail('AVATAR_SOURCE_CHANGED_DURING_EXPORT');
-  if(!second.rows.length)return fail('EMPTY_AVATAR_SOURCE_REQUIRES_DISPOSITION');
+  if(!second.rows.length){
+    // An empty source is a reviewed disposition, never an inferred successful
+    // media import. Bind the decision to the exact snapshot and reviewer.
+    if(!exact(emptyDisposition,['source_digest','reviewed_by','disposition'])
+        ||emptyDisposition.source_digest!==second.snapshotDigest||!uuid.test(emptyDisposition.reviewed_by)
+        ||emptyDisposition.disposition!=='no_rows_verified'||!Array.isArray(reviewManifest)||reviewManifest.length)
+      return fail('EMPTY_AVATAR_SOURCE_REQUIRES_DISPOSITION');
+    return Object.freeze({ok:true,code:'AVATAR_QUEUE_EMPTY_REVIEWED',
+      source_tables:Object.freeze(['private.avatar_image_moderation_queue']),source_digest:second.snapshotDigest,
+      disposition:'no_rows_verified',reviewed_by:emptyDisposition.reviewed_by,live_import_authorized:false});
+  }
   const mapped=await mapLegacyAvatarQueueWithMedia(second.rows,{profiles:second.profiles,reviewManifest,readSourceObject,mediaStore});
   if(!mapped.ok)return mapped;
   return Object.freeze({ok:true,code:'AVATAR_QUEUE_SOURCE_EXPORTED',mapping:mapped,

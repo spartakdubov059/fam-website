@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
-import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
+import {legacyAvatarQueueDigest,mapLegacyAvatarQueueWithMedia} from './avatar-review-migration.mjs';
 import {createPostgresAvatarQueueReader,exportLegacyAvatarQueue} from './avatar-queue-source-export.mjs';
 import {createAvatarReviewYdbImporter} from './avatar-review-ydb-import.mjs';
 
@@ -42,7 +42,9 @@ assert.equal(exported.ok,true,JSON.stringify(exported));
 const mapped=exported.mapping;
 
 async function run(){
-  const driver=new Driver('grpc://127.0.0.1:2136/local');let sql,connected=false,reserved=false;
+  const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT??'grpc://127.0.0.1:2136/local';
+  if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(endpoint))throw Error('Loopback YDB only');
+  const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});let sql,connected=false,reserved=false;
   try{
     await driver.ready();connected=true;
     const client=query(driver);sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
@@ -57,6 +59,18 @@ async function run(){
     await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
       VALUES ('https://synthetic-avatar-review.invalid',${reviewer},${reviewer},${school},'school_admin',true);`;
     const importer=createAvatarReviewYdbImporter(sql,{mediaStore:{delete:async()=>{}}});
+    const excludedId=randomUUID();
+    const excludedRow={...sourceRow,id:excludedId,status:'superseded'};
+    const excluded=await mapLegacyAvatarQueueWithMedia([excludedRow],{
+      profiles:[{id:owner,school_id:school,pending_avatar_request_id:request}],
+      reviewManifest:[{queue_id:excludedId,source_sha256:legacyAvatarQueueDigest(excludedRow),
+        decision:'exclude',reason_code:'stale_not_current',reviewed_by:reviewer,reviewed_at:'2026-11-25T10:00:00Z'}],
+    });
+    assert.equal(excluded.ok,true,JSON.stringify(excluded));
+    const exclusionResult=await importer.importBatch(excluded);
+    assert.equal(exclusionResult.code,'AVATAR_REVIEW_BATCH_IMPORTED',JSON.stringify(exclusionResult));
+    assert.equal(exclusionResult.excluded,1);assert.equal(exclusionResult.inserted,0);
+    assert.equal((await sql`SELECT id FROM fam_avatar_reviews WHERE id=${excludedId};`)[0].length,0);
     const firstImport=await importer.importBatch(mapped);
     assert.equal(firstImport.code,'AVATAR_REVIEW_BATCH_IMPORTED',JSON.stringify(firstImport));
     assert.equal((await importer.importBatch(mapped)).code,'AVATAR_REVIEW_BATCH_IMPORTED');

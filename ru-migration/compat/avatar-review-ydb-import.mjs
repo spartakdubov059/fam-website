@@ -16,9 +16,12 @@ const validTime=value=>{try{toYdbTimestamp(value);return Number.isFinite(Date.pa
 export function prepareAvatarReviewImportPlan(mapped){
   if(!exact(mapped,['ok','code','reviews','pending_media','integrity','source_receipts','review_manifest','excluded','live_import_authorized'])
       ||mapped.ok!==true||mapped.code!=='AVATAR_REVIEW_MAPPING_READY'||mapped.live_import_authorized!==false
-      ||!Array.isArray(mapped.reviews)||mapped.reviews.length<1||mapped.reviews.length>500
+      ||!Array.isArray(mapped.reviews)||mapped.reviews.length>500
       ||!Array.isArray(mapped.pending_media)||!Array.isArray(mapped.integrity)||!Array.isArray(mapped.source_receipts)
       ||!Array.isArray(mapped.review_manifest)||!Array.isArray(mapped.excluded))return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
+  if(!mapped.reviews.length&&(!mapped.source_receipts.length||mapped.source_receipts.length>500
+      ||mapped.source_receipts.some(row=>row?.decision!=='exclude')))
+    return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
   const receiptById=new Map(),decisionById=new Map(),excludedById=new Map(),reviewById=new Map(),mediaByKey=new Map(),integrityById=new Map();
   for(const receipt of mapped.source_receipts){
     if(!exact(receipt,['source_id','user_id','school_id','source_status','created_at','source_sha256','current_request_match','decision'])
