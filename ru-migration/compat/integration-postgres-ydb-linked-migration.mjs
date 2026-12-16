@@ -14,6 +14,7 @@ import {createPostgresNotificationReadSnapshotReader,exportLegacyNotificationRea
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresEventRegistrationSnapshotReader,exportLegacyEventRegistrations} from './event-registration-source-export.mjs';
 import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles} from './legacy-profile-source-export.mjs';
+import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 
@@ -53,7 +54,7 @@ const storage=createServer(async(req,res)=>{
   }catch{res.writeHead(500);res.end();}
 });
 const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),favorite=randomUUID(),message=randomUUID();
-const event=randomUUID(),registration=randomUUID();
+const event=randomUUID(),registration=randomUUID(),announcement=randomUUID(),poll=randomUUID();
 const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+randomUUID()+'.invalid';
 const stamp='2026-11-29T13:14:15.123456Z',key='synthetic-'+randomUUID();
 const objectId=randomUUID(),sourceOrigin='https://source.synthetic.invalid';
@@ -83,6 +84,12 @@ try{
     CREATE TABLE auth.users(id uuid PRIMARY KEY,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean);
     CREATE TABLE public.event_registrations(id uuid PRIMARY KEY,event_id uuid,user_id uuid,status text,created_at timestamptz);
     CREATE TABLE public.event_occupancy(event_id uuid PRIMARY KEY,taken integer);
+    CREATE TABLE public.fam_school_announcements(id uuid PRIMARY KEY,school_id text,author_id uuid,title text,body text,
+      kind text,event_starts_at timestamptz,published_at timestamptz,expires_at timestamptz,created_at timestamptz);
+    CREATE TABLE public.fam_school_polls(id uuid PRIMARY KEY,school_id text,author_id uuid,question text,options jsonb,
+      closes_at timestamptz,created_at timestamptz);
+    CREATE TABLE public.fam_school_poll_votes(poll_id uuid,voter_id uuid,choice_index integer,created_at timestamptz,
+      PRIMARY KEY(poll_id,voter_id));
     CREATE ROLE synthetic_linked_reader LOGIN PASSWORD 'synthetic-linked-only';
     GRANT USAGE ON SCHEMA public,private,auth TO synthetic_linked_reader;
     GRANT SELECT ON ALL TABLES IN SCHEMA public,private,auth TO synthetic_linked_reader;`);
@@ -104,6 +111,12 @@ try{
   await admin.query('INSERT INTO public.event_registrations VALUES($1,$2,$3,$4,$5)',
     [registration,event,visitor,'pending',stamp]);
   await admin.query('INSERT INTO public.event_occupancy VALUES($1,1)',[event]);
+  await admin.query('INSERT INTO public.fam_school_announcements VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [announcement,school,owner,'Школьная новость','Синтетическое объявление школы','news',null,stamp,'2026-12-03T13:14:15.123456Z',stamp]);
+  await admin.query('INSERT INTO public.fam_school_polls VALUES($1,$2,$3,$4,$5,$6,$7)',
+    [poll,school,owner,'Какой кружок выбрать?',JSON.stringify(['Музыка','Наука']),'2026-12-02T13:14:15.123456Z',stamp]);
+  await admin.query('INSERT INTO public.fam_school_poll_votes VALUES($1,$2,$3,$4)',
+    [poll,visitor,1,'2026-11-29T13:15:15.123456Z']);
   const jobs=[
     {tables:['public.listings','private.listing_image_moderation_queue'],async export(pool){
       const result=await exportPublicListings({snapshotReader:createPostgresListingSnapshotReader(pool),profiles,
@@ -125,7 +138,9 @@ try{
     {tables:['public.event_registrations','public.event_occupancy'],export:pool=>exportLegacyEventRegistrations({
       snapshotReader:createPostgresEventRegistrationSnapshotReader(pool)})},
     {tables:['public.profiles'],export:pool=>exportLegacyProfiles({
-      snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school]})}
+      snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school]})},
+    {tables:['public.fam_school_announcements','public.fam_school_polls','public.fam_school_poll_votes'],
+      export:pool=>exportLegacySchoolPulse({snapshotReader:createPostgresSchoolPulseSnapshotReader(pool)})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -135,7 +150,7 @@ try{
   const sql=(strings,...values)=>{const s=client(strings,...values);s.on('error',()=>{});return s;};
   sql.begin=client.begin.bind(client);
   await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor]});
-  const plans=batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),runId='synthetic-linked-'+randomUUID();
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -149,6 +164,10 @@ try{
       if(step==='event_registrations')throw Error('synthetic interruption after occupancy commit');
     }});
     assert.equal(interruptedAgain.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const interruptedPulse=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+      if(step==='school_pulse')throw Error('synthetic interruption after school pulse commit');
+    }});
+    assert.equal(interruptedPulse.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
@@ -176,7 +195,11 @@ try{
     [{user_id:visitor,status:'pending',legacy_source_id:registration}]);
   const occupancy=(await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${event};`)[0];
   assert.equal(occupancy.length,1);assert.equal(Number(occupancy[0].taken),1);
-  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy and replay');
+  assert.deepEqual((await sql`SELECT school_id,author_id,title FROM fam_school_announcements WHERE announcement_id=${announcement};`)[0],
+    [{school_id:school,author_id:owner,title:'Школьная новость'}]);
+  assert.deepEqual((await sql`SELECT school_id,voter_id,choice_index FROM fam_school_poll_votes WHERE poll_id=${poll} AND voter_id=${visitor};`)[0],
+    [{school_id:school,voter_id:visitor,choice_index:1}]);
+  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes and replay');
 }finally{
   await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);
   if(storage.listening)await new Promise(resolve=>storage.close(resolve));
