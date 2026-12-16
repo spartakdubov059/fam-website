@@ -1,0 +1,75 @@
+import {createHash} from 'node:crypto';
+import {createListingYdbImporter} from './listing-ydb-import.mjs';
+import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
+import {createMessageYdbImporter} from './message-ydb-import.mjs';
+import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
+
+// Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
+// Importers commit independently. A crash before the checkpoint is recovered by
+// their exact idempotent replay. Completed steps must still exist and match.
+const steps=[
+  {name:'listings',factory:createListingYdbImporter,rows:'listings'},
+  {name:'favorites',factory:createFavoriteYdbImporter,rows:'rows'},
+  {name:'messages',factory:createMessageYdbImporter,rows:'rows'},
+  {name:'notification_reads',factory:createNotificationReadYdbImporter,rows:'rows'},
+];
+const fail=code=>({ok:false,code,live_cutover_authorized:false});
+const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const rows=result=>{if(!Array.isArray(result?.[0]))throw Error('invalid query result');return result[0];};
+
+async function targetExists(sql,index,plan){
+  for(const row of plan[steps[index].rows]){
+    let found;
+    if(index===0)found=rows(await sql`SELECT id FROM fam_listings WHERE id=${row.id} LIMIT 2;`);
+    else if(index===1)found=rows(await sql`SELECT user_id FROM fam_favorites
+      WHERE user_id=${row.user_id} AND listing_id=${row.listing_id} LIMIT 2;`);
+    else if(index===2)found=rows(await sql`SELECT id FROM fam_messages WHERE id=${row.id} LIMIT 2;`);
+    else found=rows(await sql`SELECT user_id FROM fam_notification_reads
+      WHERE user_id=${row.user_id} AND notification_key=${row.notification_key} LIMIT 2;`);
+    if(found.length!==1)return false;
+  }
+  return true;
+}
+
+export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImport=async()=>{}}={}){
+  if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||plans.length!==steps.length
+    ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
+      ||!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length<1||p[steps[i].rows].length>500))
+    return fail('INVALID_SYNTHETIC_LINKED_PLAN');
+  const digest=hash(['fam-ru-linked-rehearsal-v1',steps.map(x=>x.name),plans]);
+  const read=async()=>rows(await sql`SELECT step_number,manifest_digest FROM fam_linked_rehearsal_checkpoints
+    WHERE run_id=${runId};`);
+  const checkpoint=async step=>sql.begin(async tx=>{
+    const existing=rows(await tx`SELECT step_number,manifest_digest FROM fam_linked_rehearsal_checkpoints
+      WHERE run_id=${runId} AND step_number=Unwrap(CAST(${step} AS Uint32));`);
+    if(existing.length)return existing.length===1&&existing[0].manifest_digest===digest;
+    await tx`INSERT INTO fam_linked_rehearsal_checkpoints(run_id,step_number,manifest_digest,completed_at)
+      VALUES(${runId},Unwrap(CAST(${step} AS Uint32)),${digest},CurrentUtcTimestamp());`;
+    return true;
+  });
+  try{
+    if(!await checkpoint(0))return fail('LINKED_MANIFEST_MISMATCH');
+    const receipts=await read();
+    const numbers=receipts.map(r=>Number(r.step_number)).sort((a,b)=>a-b);
+    if(receipts.some(r=>r.manifest_digest!==digest)||numbers.length>steps.length+1
+      ||numbers.some((n,i)=>n!==i))return fail('LINKED_CHECKPOINT_MISMATCH');
+    const completed=numbers.length-1;
+    for(let i=0;i<steps.length;i++){
+      const importer=steps[i].factory(sql);
+      if(i<completed){
+        if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
+        const replay=await importer.importBatch(plans[i]);
+        if(!replay.ok||replay.inserted!==0||replay.unchanged!==plans[i][steps[i].rows].length)
+          return fail('LINKED_COMMITTED_TARGET_MISMATCH');
+        continue;
+      }
+      const result=await importer.importBatch(plans[i]);
+      if(!result.ok)return fail('LINKED_IMPORT_FAILED');
+      await afterImport(steps[i].name);
+      if(!await checkpoint(i+1))return fail('LINKED_CHECKPOINT_MISMATCH');
+    }
+    return {ok:true,code:'SYNTHETIC_LINKED_REHEARSAL_COMPLETE',steps:steps.length,manifest_digest:digest,
+      live_cutover_authorized:false};
+  }catch{return fail('LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');}
+}

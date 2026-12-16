@@ -9,10 +9,7 @@ import {createPostgresFavoriteSnapshotReader,exportLegacyFavorites} from './favo
 import {createPostgresMessageSnapshotReader,exportLegacyMessages} from './message-source-export.mjs';
 import {createPostgresNotificationReadSnapshotReader,exportLegacyNotificationReads} from './notification-read-source-export.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
-import {createListingYdbImporter} from './listing-ydb-import.mjs';
-import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
-import {createMessageYdbImporter} from './message-ydb-import.mjs';
-import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
+import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1'||process.env.FAM_RU_SYNTHETIC_LINKED_YDB!=='1')
   throw Error('Disposable PostgreSQL and YDB only');
@@ -75,13 +72,25 @@ try{
   // Synthetic linked profiles represent the separately verified account-link precondition.
   for(const user of [owner,visitor])await sql`INSERT INTO fam_user_profiles(issuer,subject,user_id,school_id,role,active)
     VALUES(${issuer},${user},${user},${school},'student',true);`;
-  const importers=[createListingYdbImporter(sql),createFavoriteYdbImporter(sql),createMessageYdbImporter(sql),
-    createNotificationReadYdbImporter(sql)];
-  for(let i=0;i<importers.length;i++){
-    const result=await importers[i].importBatch(batch.exports[i].mapping);
-    assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.inserted,1);
-  }
-  for(let i=0;i<importers.length;i++)assert.equal((await importers[i].importBatch(batch.exports[i].mapping)).unchanged,1);
+  const plans=batch.exports.map(x=>x.mapping),runId='synthetic-linked-'+randomUUID();
+  const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
+    if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
+  }});
+  assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+  const resumedDriver=new Driver('grpc://127.0.0.1:2136/local');
+  try{
+    await resumedDriver.ready();const resumedClient=query(resumedDriver);
+    const resumed=(strings,...values)=>{const s=resumedClient(strings,...values);s.on('error',()=>{});return s;};
+    resumed.begin=resumedClient.begin.bind(resumedClient);
+    const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
+    assert.equal(result.ok,true,JSON.stringify(result));
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
+    const changed=structuredClone(plans);changed[2].rows[0].body='Изменённый текст';
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans:changed})).code,'LINKED_MANIFEST_MISMATCH');
+    // Delete only this run's synthetic favorite to model target corruption.
+    await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+  }finally{await resumedDriver.close();}
   const stored=(await sql`SELECT body,created_at=CAST(${stamp} AS Timestamp) AS exact_time FROM fam_messages WHERE id=${message};`)[0];
   assert.deepEqual(stored,[{body:sourceMessage.body,exact_time:true}]);
   console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared source snapshot, reviewed message, real writers and idempotent replay');

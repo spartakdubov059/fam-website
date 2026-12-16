@@ -26,3 +26,11 @@ CREATE TABLE fam_migration_rehearsal_batches (
   committed_at Timestamp NOT NULL,
   PRIMARY KEY (snapshot_id, table_name, batch_offset)
 );
+
+CREATE TABLE fam_linked_rehearsal_checkpoints (
+  run_id Utf8 NOT NULL,
+  step_number Uint32 NOT NULL,
+  manifest_digest Utf8 NOT NULL,
+  completed_at Timestamp NOT NULL,
+  PRIMARY KEY (run_id, step_number)
+);
