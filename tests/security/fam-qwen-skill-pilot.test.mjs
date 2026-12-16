@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { assertExpectedPatchPaths, classifyRunnerError, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
+import { assertExpectedPatchPaths, classifyModelLogDiagnostic, classifyRunnerError, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
 
 test("pilot manifest covers six engineering skills, including one real FAM source helper", () => {
   const manifest = loadPilotManifest();
@@ -33,6 +33,22 @@ test("pilot runner errors are reduced to fixed diagnostic codes without raw erro
   assert.deepEqual(classifyRunnerError({ status: 1, stderr: "model output" }), { code: "runner_exit", exit_code: 1 });
   assert.deepEqual(classifyRunnerError({ signal: "SIGTERM", message: "private output" }), { code: "runner_signal", exit_code: null });
   assert.deepEqual(classifyRunnerError(new Error("untrusted raw output")), { code: "runner_error", exit_code: null });
+});
+
+test("pilot model diagnostics classify terminal failures without returning log content", () => {
+  const terminal = "Local model failed to return a schema-complete JSON object after one retry:";
+  for (const [message, code] of [
+    ["Local inference timed out after 45 minutes.", "model_timeout"],
+    ["Local inference failed with HTTP 429", "http_429"],
+    ["Local inference failed with HTTP 503", "http_5xx"],
+    ["Local inference failed with HTTP 403", "http_4xx"],
+    ["Local model did not return a valid JSON object.", "invalid_model_json"],
+    ["model response is missing required fields: private-value", "invalid_model_schema"],
+    ["connect ECONNREFUSED private-value", "transport_error"],
+    ["private-value", "model_error_unclassified"],
+  ]) assert.equal(classifyModelLogDiagnostic(`${terminal} ${message}`), code);
+  assert.equal(classifyModelLogDiagnostic("private-value without terminal error"), null);
+  assert.equal(classifyModelLogDiagnostic(`${terminal} HTTP 503\n${terminal} Local inference failed with HTTP 429`), "http_429");
 });
 
 test("generated tests run in a networkless, read-only container without repository secrets", () => {

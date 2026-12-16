@@ -60,6 +60,35 @@ export function classifyRunnerError(error) {
   return { code: "runner_error", exit_code: null };
 }
 
+const MODEL_DIAGNOSTICS = new Set([
+  "model_timeout", "http_429", "http_4xx", "http_5xx", "http_other",
+  "invalid_model_json", "invalid_model_schema", "response_interrupted",
+  "response_too_large", "transport_error", "model_error_unclassified",
+]);
+
+// Read only the terminal error produced by askModel. Never return log text.
+export function classifyModelLogDiagnostic(log) {
+  if (typeof log !== "string") return null;
+  const marker = "Local model failed to return a schema-complete JSON object after one retry:";
+  const index = log.lastIndexOf(marker);
+  if (index < 0) return null;
+  const tail = log.slice(index + marker.length, index + marker.length + 500);
+  if (/timed out/i.test(tail)) return "model_timeout";
+  const status = tail.match(/Local inference failed with HTTP (\d{3})\b/i)?.[1];
+  if (status) {
+    if (status === "429") return "http_429";
+    if (status.startsWith("4")) return "http_4xx";
+    if (status.startsWith("5")) return "http_5xx";
+    return "http_other";
+  }
+  if (/missing required fields|must be a JSON object/i.test(tail)) return "invalid_model_schema";
+  if (/did not return a valid JSON object|non-text response|returned invalid JSON/i.test(tail)) return "invalid_model_json";
+  if (/response was interrupted/i.test(tail)) return "response_interrupted";
+  if (/exceeded the 8 MiB limit/i.test(tail)) return "response_too_large";
+  if (/ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|socket hang up/i.test(tail)) return "transport_error";
+  return "model_error_unclassified";
+}
+
 export function summarizeComparison(rows) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error("At least one before/after pair is required.");
   const manifest = loadPilotManifest();
@@ -72,6 +101,7 @@ export function summarizeComparison(rows) {
         typeof row.elapsed_seconds !== "number" || !Number.isFinite(row.elapsed_seconds) || row.elapsed_seconds < 0 ||
         !Number.isInteger(row.model_retry_attempts) || row.model_retry_attempts < 0 ||
         !Number.isInteger(row.codex_interventions) || row.codex_interventions < 0 ||
+        (row.model_error_code != null && !MODEL_DIAGNOSTICS.has(row.model_error_code)) ||
         (row.qa_passed && !row.patch_available) || row.model !== manifest.model ||
         row.revision !== (row.variant === "baseline" ? manifest.baseline_revision : manifest.candidate_revision)) {
       throw new Error("Pilot result row is invalid or missing measured fields.");
