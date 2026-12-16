@@ -1,3 +1,10 @@
+test("report lookup propagates a failed later page without selecting a report", async () => {
+  await assert.rejects(findExistingReportIssue(async (page) => {
+    if (page === 1) return Array.from({ length: 100 }, (_, i) => ({ number: i + 1, pull_request: {} }));
+    throw new Error("page unavailable");
+  }), /page unavailable/);
+});
+
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
