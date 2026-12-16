@@ -105,3 +105,16 @@ export function buildFocusedEditPatch(path, source, name, oldText, newText) {
   if (!line?.trim()) return null;
   return { patch, evidence: path + ":" + (range.start + lineOffset + 1) + ": " + line.trim() };
 }
+
+// Distinguish an intentional refusal from an unusable proposed edit. Only the
+// latter merits one bounded format repair. Never trust model-supplied paths.
+export function evaluateFocusedEdit(path, source, name, response) {
+  if (!response || typeof response.old_text !== "string" || typeof response.new_text !== "string") {
+    return { state: "invalid", edit: null };
+  }
+  if (response.old_text === "" && response.new_text === "") {
+    return { state: "declined", edit: null };
+  }
+  const edit = buildFocusedEditPatch(path, source, name, response.old_text, response.new_text);
+  return { state: edit ? "ready" : "invalid", edit };
+}

@@ -60,3 +60,20 @@ test("exact edits are unique, bounded and cannot escape the function", async () 
   const repeated = "function value(n) {\n  const a = 1;\n  const a = 1;\n}\n";
   assert.equal(buildFocusedEditPatch("index.html", repeated, "value", "const a = 1;", "const b = 2;"), null);
 });
+
+test("focused edit recovery distinguishes invalid proposals from deliberate declines", async () => {
+  const { evaluateFocusedEdit } = await import("../../scripts/local-model-focused-patch.mjs");
+  assert.equal(evaluateFocusedEdit("index.html", source, "value", { old_text: "", new_text: "" }).state, "declined");
+  for (const response of [
+    { old_text: "not in source", new_text: "replacement" },
+    { old_text: "return n/60;", new_text: "}; evil(); function x() {" },
+    { old_text: null, new_text: "replacement" },
+  ]) assert.equal(evaluateFocusedEdit("index.html", source, "value", response).state, "invalid");
+  assert.equal(evaluateFocusedEdit("index.html", source, "value", { old_text: "return n/60;", new_text: "" }).state, "ready");
+  const ready = evaluateFocusedEdit("index.html", source, "value", {
+    old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;",
+  });
+  assert.equal(ready.state, "ready");
+  assert.ok(ready.edit.patch);
+  assert.equal(ready.edit.evidence, "index.html:3: return n/60;");
+});
