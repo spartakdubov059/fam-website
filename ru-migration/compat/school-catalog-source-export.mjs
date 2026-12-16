@@ -73,3 +73,28 @@ export async function exportPublicSchoolCatalog({ client, readPage, pageSize = 2
     live_import_authorized: false,
   });
 }
+
+// PostgreSQL adapter for the same reviewed public catalogue. All pages and both
+// passes use one read-only snapshot, including when the pool is coordinated.
+export async function exportLegacySchoolCatalog({pool,pageSize=250,maxRows=10000}={}) {
+  if(typeof pool?.connect!=='function')return fail('INVALID_SCHOOL_CATALOG_EXPORT_CONFIG');
+  let client,active=false;
+  try {
+    client=await pool.connect();
+    if(typeof client?.query!=='function'||typeof client?.release!=='function')
+      return fail('SCHOOL_CATALOG_SOURCE_READ_FAILED');
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');active=true;
+    const result=await exportPublicSchoolCatalog({pageSize,maxRows,readPage:async({after,limit})=>{
+      const page=await client.query(
+        'SELECT id,name,city FROM public.schools WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2',
+        [after,limit]);
+      return {data:page.rows,error:null};
+    }});
+    await client.query('COMMIT');active=false;
+    return result;
+  }catch{return fail('SCHOOL_CATALOG_SOURCE_READ_FAILED');}
+  finally {
+    if(active)try{await client.query('ROLLBACK');}catch{}
+    if(typeof client?.release==='function')client.release();
+  }
+}

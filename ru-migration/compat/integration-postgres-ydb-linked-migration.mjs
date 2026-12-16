@@ -14,7 +14,7 @@ import {createPostgresNotificationReadSnapshotReader,exportLegacyNotificationRea
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresEventRegistrationSnapshotReader,exportLegacyEventRegistrations} from './event-registration-source-export.mjs';
 import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles} from './legacy-profile-source-export.mjs';
-import {exportPublicSchoolCatalog} from './school-catalog-source-export.mjs';
+import {exportLegacySchoolCatalog} from './school-catalog-source-export.mjs';
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
@@ -156,18 +156,7 @@ try{
         assert.equal(bucket,'idea-images');assert.equal(key,ideaImageKey);assert.equal(userId,visitor);
         return {bytes:image,contentType:'image/png'};
       }})},
-    {tables:['public.schools'],export:pool=>exportPublicSchoolCatalog({readPage:async({after,limit})=>{
-      const client=await pool.connect();let completed=false;
-      try{
-        await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-        const result=await client.query('SELECT id,name,city FROM public.schools WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2',[after,limit]);
-        await client.query('COMMIT');completed=true;
-        return {data:result.rows,error:null};
-      }finally{
-        if(!completed)try{await client.query('ROLLBACK');}catch{}
-        client.release();
-      }
-    }})}
+    {tables:['public.schools'],export:pool=>exportLegacySchoolCatalog({pool})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exportPublicSchoolCatalog } from './school-catalog-source-export.mjs';
+import { exportPublicSchoolCatalog, exportLegacySchoolCatalog } from './school-catalog-source-export.mjs';
 
 function clientFor(seed, { mutateAfterReads = Infinity, onReadError = false } = {}) {
   const state = seed.map(row => ({ ...row }));
@@ -92,4 +92,36 @@ test('public school export refuses empty, malformed, oversized, and failed reads
   const result = await exportPublicSchoolCatalog({ client: failed.client });
   assert.equal(result.code, 'SCHOOL_CATALOG_SOURCE_READ_FAILED');
   assert.doesNotMatch(JSON.stringify(result), /private source error/);
+});
+
+test('PostgreSQL adapter reads one read-only snapshot and releases the connection', async () => {
+  const calls=[];
+  let released=false;
+  const pool={async connect(){return {
+    async query(sql,params){
+      calls.push([sql,params]);
+      if(sql.startsWith('SELECT'))return {rows:params[0]===null?[{id:'school-a',name:'School A',city:null}]:[]};
+      return {rows:[]};
+    },
+    release(){released=true;},
+  };}};
+  const result=await exportLegacySchoolCatalog({pool});
+  assert.equal(result.ok,true);
+  assert.equal(result.mapping.rows[0].id,'school-a');
+  assert.equal(calls[0][0],'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  assert.equal(calls.at(-1)[0],'COMMIT');
+  assert.equal(released,true);
+});
+
+test('PostgreSQL adapter rolls back a failed transaction without exposing source errors', async () => {
+  const calls=[];
+  let released=false;
+  const result=await exportLegacySchoolCatalog({pool:{async connect(){return {
+    async query(sql){calls.push(sql);if(sql==='COMMIT')throw Error('private source error');return {rows:[{id:'school-a',name:'School A',city:null}]};},
+    release(){released=true;},
+  };}}});
+  assert.equal(result.code,'SCHOOL_CATALOG_SOURCE_READ_FAILED');
+  assert.equal(calls.at(-1),'ROLLBACK');
+  assert.equal(released,true);
+  assert.doesNotMatch(JSON.stringify(result),/private source error/);
 });
