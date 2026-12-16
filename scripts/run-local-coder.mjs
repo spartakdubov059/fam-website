@@ -527,6 +527,7 @@ async function requestPatch(messages) {
       focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name, response,
     );
     focusedEditInvalid = evaluation.state === "invalid";
+    console.log("FAM_QWEN_EDIT=" + evaluation.state);
     response.unified_diff = evaluation.edit?.patch || "";
     response.evidence = evaluation.edit ? [evaluation.edit.evidence] : [];
   }
