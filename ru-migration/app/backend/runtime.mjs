@@ -28,6 +28,7 @@ import { checkSystemdTimerHealth } from './services/systemd-timer-health.mjs';
 import { createYdbSchemaHealthCheck } from './services/ydb-schema-health.mjs';
 import { createYandexPostboxSender } from './services/yandex-postbox.mjs';
 import { createStepUpCookie } from './auth/step-up-cookie.mjs';
+import { initializeOptionalLocalModeration } from './services/optional-local-moderation.mjs';
 
 export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, mediaConfigured }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
@@ -127,8 +128,12 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const stepUpCookie = yandexAuth ? createStepUpCookie({ secret: env.FAM_RU_SESSION_SECRET,
     secure: new URL(env.FAM_RU_YANDEX_REDIRECT_URI).protocol === 'https:' }) : null;
   // Explicit opt-in; the model and its package must be provisioned locally.
-  const moderationAdvisor = env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1' && !allowBackgroundJobsOnly
-    ? await (await import('../../moderation-lab/local-advisor.mjs')).createLocalModerationAdvisor() : null;
+  const { advisor: moderationAdvisor, status: moderationAdvisorStatus } = await initializeOptionalLocalModeration({
+    enabled: env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1' && !allowBackgroundJobsOnly,
+  });
+  if (moderationAdvisorStatus === 'unavailable_manual_review') {
+    console.warn('Local moderation advisor unavailable; manual review remains required.');
+  }
   const agentTaskQueue = createYdbAgentTaskQueue(sql);
   const legalDecisionArchive = createYdbLegalDecisionArchive(sql);
   const coderTaskBridge = createCoderTaskBridge({ queue: agentTaskQueue, token: env.FAM_RU_CODER_WORKER_TOKEN,
