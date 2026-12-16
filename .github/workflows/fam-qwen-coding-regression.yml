@@ -12,6 +12,7 @@ on:
       - "tests/security/local-model-*.test.mjs"
       - "tests/security/fam-codex-developer-workflow.test.mjs"
       - "tests/security/fam-qwen-technical-memory.test.mjs"
+      - "tests/security/fam-qwen-focused-recovery.test.mjs"
       - "index.html"
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - "tests/security/local-model-*.test.mjs"
       - "tests/security/fam-codex-developer-workflow.test.mjs"
       - "tests/security/fam-qwen-technical-memory.test.mjs"
+      - "tests/security/fam-qwen-focused-recovery.test.mjs"
       - "index.html"
 
 permissions:
@@ -44,4 +46,4 @@ jobs:
       - name: Test coding contracts without inference
         run: |
           node --check scripts/run-local-coder.mjs
-          node --test tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs
+          node --test tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs
