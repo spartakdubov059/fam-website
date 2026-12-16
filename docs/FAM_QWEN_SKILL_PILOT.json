@@ -3,7 +3,7 @@
   "scope": "one existing public FAM helper plus five synthetic fixtures; no student data, credentials, or live services",
   "model": "Qwen3.8-27B-IQ2_XS",
   "baseline_revision": "cb5d742f80487713920043d6238a2de1edf41671",
-  "candidate_revision": "ef2c15f5e2b2550f38b70fc2e2560dc1995b3a1d",
+  "candidate_revision": "bf76d79d833e6e064352c0babe5bef844e26b2e5",
   "comparison": "same model, runner class, prompt, fixture, and independent acceptance tests at both revisions; baseline lacks PR #277 technical-memory support",
   "cases": [
     {

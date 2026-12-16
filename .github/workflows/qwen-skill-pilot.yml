@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 180
     env:
       BASELINE_SHA: cb5d742f80487713920043d6238a2de1edf41671
-      CANDIDATE_SHA: ef2c15f5e2b2550f38b70fc2e2560dc1995b3a1d
+      CANDIDATE_SHA: bf76d79d833e6e064352c0babe5bef844e26b2e5
       MODEL_ID: Qwen3.8-27B-IQ2_XS
       MODEL_SHA256: eaeb705c72e5b7a55268f9f9a84b855ec3c1dd1b1f8c414cfc2d9ea52ad9eb23
       MODEL_URL: https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf
