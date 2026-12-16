@@ -172,7 +172,9 @@ jobs:
             const inferenceLog = readFileSync(`${output}/inference.log`, 'utf8');
             const stageMarkers = [...inferenceLog.matchAll(/^FAM_QWEN_STAGE=(plan|patch):(start|passed|failed)(?::([a-z0-9_]+|[0-9]+s))?$/gm)];
             const lastStage = stageMarkers.at(-1);
-            const stageDiagnostic = lastStage ? { stage: lastStage[1], state: lastStage[2] } : null;
+            const allowedStageCodes = new Set(['timeout', 'http_429', 'http_4xx', 'http_5xx', 'http_other', 'invalid_schema', 'invalid_json', 'transport', 'response_too_large', 'request_failed']);
+            const stageCode = lastStage?.[3];
+            const stageDiagnostic = lastStage ? { stage: lastStage[1], state: lastStage[2], code: allowedStageCodes.has(stageCode) ? stageCode : null } : null;
             const modelRetryAttempts = (inferenceLog.match(/retrying once in JSON mode|requesting one focused repair/gi) || []).length;
             const patchPath = `${output}/fam-agent/fam-agent.patch`;
             let patchAvailable = false;
@@ -205,7 +207,7 @@ jobs:
                 qaPassed = true;
               } catch {}
             }
-            rows.push({ variant, case_id: caseId, revision, model: report?.model ?? process.env.MODEL_ID, task_sha256: createHash('sha256').update(item.task).digest('hex'), patch_available: patchAvailable, qa_passed: qaPassed, elapsed_seconds: elapsed, model_retry_attempts: modelRetryAttempts, codex_interventions: 0, changed_paths: changedPaths, finding_status: report?.finding_status ?? 'inference_failed', outcome: report?.outcome ?? 'inference_failed', inference_error_code: inferenceError ? runnerDiagnostic.code : null, runner_exit_code: runnerDiagnostic?.exit_code ?? null, stage_diagnostic: stageDiagnostic, model_error_code: inferenceError ? classifyModelLogDiagnostic(inferenceLog) : null });
+            rows.push({ variant, case_id: caseId, revision, model: report?.model ?? process.env.MODEL_ID, task_sha256: createHash('sha256').update(item.task).digest('hex'), patch_available: patchAvailable, qa_passed: qaPassed, elapsed_seconds: elapsed, model_retry_attempts: modelRetryAttempts, codex_interventions: 0, changed_paths: changedPaths, finding_status: report?.finding_status ?? 'inference_failed', outcome: report?.outcome ?? 'inference_failed', inference_error_code: inferenceError ? runnerDiagnostic.code : null, runner_exit_code: runnerDiagnostic?.exit_code ?? null, stage_diagnostic: stageDiagnostic, model_error_code: inferenceError ? (stageDiagnostic?.code ?? classifyModelLogDiagnostic(inferenceLog)) : null });
           }
           writeFileSync(`${process.env.RUNNER_TEMP}/pilot-results/candidate-results.json`, JSON.stringify(rows, null, 2) + '\n');
           writeFileSync(`${process.env.GITHUB_STEP_SUMMARY}`, `## Compact Qwen pilot: ${caseId}\n\n| Поколение | Revision | Patch | Независимая QA | Время, сек | Повторы Qwen | Диагностика | Код завершения |\n|---|---|---:|---|---:|---:|---|---:|\n${rows.map((row) => `| ${row.variant} | ${row.revision.slice(0, 12)} | ${row.patch_available} | ${row.qa_passed ? 'passed' : 'failed / no patch'} | ${row.elapsed_seconds} | ${row.model_retry_attempts} | ${row.inference_error_code ?? 'none'} ${row.stage_diagnostic ? row.stage_diagnostic.stage + ':' + row.stage_diagnostic.state : ''} | ${row.runner_exit_code ?? '—'} |`).join('\n')}\n\nThis run measures the compact model on the same pinned candidate and time-ago task. Compare with the recorded 27B runs separately. Retries count the runner's explicit JSON-format and patch-repair retries. Diagnostic fields contain fixed codes only, not prompt or model output. Codex interventions are zero because no Codex edit or retry occurs inside this workflow. Each patch is restricted to the declared file and tested in a separate disposable worktree. No PR is created or merged.\n`);
@@ -221,7 +223,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact v4
         with:
-          name: qwen-skill-pilot-${{ steps.pilot-case.outputs.case_id }}-${{ github.run_id }}
+          name: qwen-compact-time-ago-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/pilot-results/candidate-results.json
             ${{ runner.temp }}/pilot-results/candidate/fam-agent/summary.json
