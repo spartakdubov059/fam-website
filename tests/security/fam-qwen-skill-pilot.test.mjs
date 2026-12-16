@@ -56,6 +56,26 @@ test("one-time push launch is restricted to the pilot branch and explicit allowl
   assert.match(workflow, /item\.acceptance_test === "tests\/agent-benchmark\/time-ago\.test\.mjs"/);
 });
 
+test("paired workflow runner script is valid JavaScript", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/qwen-skill-pilot.yml", import.meta.url), "utf8");
+  const marker = "node --input-type=module - \"$CASE_ID\" \"$RUNNER_TEMP/qwen-baseline\" \"$RUNNER_TEMP/qwen-candidate\" <<'NODE'\n";
+  const start = workflow.indexOf(marker);
+  assert.notEqual(start, -1);
+  const bodyStart = start + marker.length;
+  const endMarker = /\n\s+NODE\n/g;
+  endMarker.lastIndex = bodyStart;
+  const endMatch = endMarker.exec(workflow);
+  assert.ok(endMatch);
+  const directory = mkdtempSync(resolve(tmpdir(), "fam-qwen-pilot-workflow-"));
+  const scriptPath = resolve(directory, "paired-runner.mjs");
+  try {
+    writeFileSync(scriptPath, workflow.slice(bodyStart, endMatch.index));
+    execFileSync(process.execPath, ["--check", scriptPath]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("comparison requires paired identical model and task measurements", () => {
   const manifest = loadPilotManifest();
   const row = (variant, passed, caseId = "time-ago") => ({
