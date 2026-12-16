@@ -1,0 +1,23 @@
+{
+  "source_run": "https://github.com/spartakdubov059/fam-website/actions/runs/49880669919",
+  "artifact_id": 17040558843,
+  "row": {
+    "variant": "baseline",
+    "case_id": "time-ago",
+    "revision": "cb5d742f80487713920043d6238a2de1edf41671",
+    "model": "Qwen3.8-27B-IQ2_XS",
+    "task_sha256": "cbf5a54ef4d77d2fa2c22ec4712443646ef3b87f48b333bcc0954872ae5cf7d6",
+    "patch_available": false,
+    "qa_passed": false,
+    "elapsed_seconds": 900,
+    "model_retry_attempts": 0,
+    "codex_interventions": 0,
+    "changed_paths": [],
+    "finding_status": "inference_failed",
+    "outcome": "inference_failed",
+    "inference_error_code": "timeout",
+    "runner_exit_code": null,
+    "stage_diagnostic": null,
+    "model_error_code": null
+  }
+}
