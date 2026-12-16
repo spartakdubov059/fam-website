@@ -62,7 +62,9 @@ test("owner status projection accepts only truthful QA and PR lifecycle codes",a
   const invalidPr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:0,plan:{}}]});
   assert.equal((await invalidPr("get_task",{request_id:id})).code,"status_unverified");
   const untrusted=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"owner_approved",plan:{}}]});
-  assert.equal((await untrusted("get_task",{request_id:id})).task_result,null);
+  assert.equal((await untrusted("get_task",{request_id:id})).code,"status_unverified");
+  const approved=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"awaiting_approval",task_result:"owner_approved",pr_number:4242,plan:{}}]});
+  assert.equal((await approved("get_task",{request_id:id})).pr_number,4242);
 });
 
 test("history is bounded, projects only safe fields, and reports control versions",async()=>{

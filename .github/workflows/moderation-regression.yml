@@ -8,6 +8,11 @@ on:
       - 'supabase/**'
       - 'tests/**'
       - 'index.html'
+      - 'css/**'
+      - 'js/**'
+      - 'assets/**'
+      - 'docs/**'
+      - 'scripts/**'
       - '.github/workflows/**'
   pull_request:
     paths:

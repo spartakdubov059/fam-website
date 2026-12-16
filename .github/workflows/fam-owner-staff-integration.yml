@@ -52,7 +52,8 @@ jobs:
             -f supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql \
             -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
             -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
-            -f supabase/migrations/20261217150000_fam_owner_dispatch_reservation.sql
+            -f supabase/migrations/20261217150000_fam_owner_dispatch_reservation.sql \
+            -f supabase/migrations/20261217160000_fam_owner_pr_evidence.sql
           psql -v ON_ERROR_STOP=1 -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')"
           sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' docs/sql/fam-owner-request-inbox-enable.sql > /tmp/fam-owner-request-inbox-enable.sql
           psql -v ON_ERROR_STOP=1 -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-assert.sql -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-disabled-assert.sql
@@ -62,3 +63,5 @@ jobs:
           grep -q FAM_OWNER_TRIAGE_REPLAY_PASSED /tmp/fam-owner-replay.log
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-qa-failure-assert.sql | tee /tmp/fam-owner-qa.log
           grep -q FAM_OWNER_QA_FAILURE_PASSED /tmp/fam-owner-qa.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-pr-evidence-assert.sql | tee /tmp/fam-owner-evidence.log
+          grep -q FAM_OWNER_PR_EVIDENCE_PASSED /tmp/fam-owner-evidence.log

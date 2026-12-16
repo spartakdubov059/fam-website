@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluateOwnerPrEvidence } from "../../scripts/fam-owner-pr-evidence.mjs";
+import { syncOwnerPrEvidence } from "../../scripts/fam-owner-pr-sync.mjs";
+
+const head = "a".repeat(40), merge = "b".repeat(40);
+const repository = "example/project", owner = "owner";
+const task = { task_id: "00000000-0000-4000-8000-000000000001", pr_number: 42, head_sha: head };
+const pr = { number: 42, head: { sha: head }, base: { ref: "main", repo: { full_name: repository } },
+  draft: false, merged: true, merge_commit_sha: merge, merged_at: "2026-12-17T12:00:00Z" };
+const review = { user: { login: owner }, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T11:00:00Z" };
+const run = { id: 123, head_sha: merge, head_branch: "main", event: "push", status: "completed",
+  conclusion: "success", path: ".github/workflows/moderation-regression.yml" };
+const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run], owner, repository, ...extra });
+
+test("only owner approval of the exact head and CI on the exact merge commit advance", () => {
+  assert.deepEqual(evaluate({}).map(e => e.stage), ["owner_approved", "merged", "postmerge_verified"]);
+  for (const extra of [
+    { reviews: [{ ...review, user: { login: "bot" } }] },
+    { reviews: [{ ...review, commit_id: "c".repeat(40) }] },
+    { reviews: [{ ...review, submitted_at: "2026-12-17T13:00:00Z" }] },
+    { pr: { ...pr, draft: true } }, { pr: { ...pr, head: { sha: "c".repeat(40) } } },
+    { pr: { ...pr, base: { ref: "other", repo: { full_name: repository } } } },
+    { reviews: Array(100).fill(review) },
+  ]) assert.deepEqual(evaluate(extra), []);
+  for (const bad of [{ head_sha: head }, { conclusion: "failure" }, { head_branch: "other" }, { event: "pull_request" }, { path: "other" }]) {
+    assert.deepEqual(evaluate({ runs: [{ ...run, ...bad }] }).map(e => e.stage), ["owner_approved", "merged"]);
+  }
+});
+test("explicit rejection and conflicting decisions never count as approval", () => {
+  const comment = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head, created_at: "2026-12-17T11:30:00Z" };
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [comment] }), [{ stage: "owner_rejected", approval_kind: "owner_comment" }]);
+  assert.deepEqual(evaluate({ comments: [comment] }), []);
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [{ ...comment, created_at: review.submitted_at }] }), []);
+});
+test("sync projects fixed evidence only and preserves earlier stages if CI lookup fails", async () => {
+  const writes = [];
+  const result = await syncOwnerPrEvidence({
+    owner, repository,
+    bridge: async body => {
+      if (body.action === "owner_pr_observations") return { ok: true, rows: [task] };
+      writes.push(body); return { ok: true, saved: true };
+    },
+    github: async path => {
+      if (path === "/pulls/42") return pr;
+      if (path.includes("/reviews")) return [review];
+      if (path.includes("/comments")) return [{ body: "private irrelevant", user: { login: "other" } }];
+      throw Error("unavailable");
+    },
+  });
+  assert.equal(result.unavailable, 1);
+  assert.deepEqual(writes.map(x => x.stage), ["owner_approved", "merged"]);
+  assert.doesNotMatch(JSON.stringify(writes), /private irrelevant/);
+});

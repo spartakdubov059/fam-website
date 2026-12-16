@@ -253,7 +253,7 @@
             claimed: "Qwen получил задание",
             in_progress: "Qwen выполняет анализ",
             completed: "Этап задания завершён",
-            awaiting_approval: "PR создан; ожидает решения владельца",
+            awaiting_approval: "PR создан; проверяется решение и результат объединения",
             blocked: "Задание остановлено защитной проверкой",
             failed: "Задание завершилось с ошибкой",
             cancelled: "Задание отменено",
@@ -266,6 +266,10 @@
             patch_proposed: "Qwen предложил изменение; оно не внедрено и ждёт независимой QA и решения владельца.",
             qa_passed: "Независимая QA прошла; PR ещё не создан и решение о внедрении не принималось.",
             pr_created: "PR создан после независимой QA и ожидает решения владельца; слияние не выполнено.",
+            owner_approved: "Владелец одобрил точную ревизию PR; объединение ещё не подтверждено.",
+            owner_rejected: "Владелец отклонил точную ревизию PR.",
+            merged: "Объединение подтверждено GitHub; проверка после объединения ожидается.",
+            postmerge_verified: "CI после объединения прошёл на точном коммите. Публикация сайта этим не подтверждается.",
             failed: "Qwen завершил задание с ошибкой; автоматическое исправление не подтверждено.",
             blocked: "Задание остановлено защитной проверкой.",
           };
@@ -279,7 +283,7 @@
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
               : " Исполнение, создание PR и публикация этим разбором не выполняются.");
-          if (row.task_result === "pr_created" && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
+          if (["pr_created", "owner_approved", "owner_rejected", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
             const prLink = document.createElement("a");
             prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
             prLink.target = "_blank";

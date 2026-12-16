@@ -165,6 +165,33 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "owner_pr_observations" && Object.keys(body).length === 1) {
+      const rows = await rpc("list_fam_owner_pr_observations", {});
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!Array.isArray(rows) || rows.length > 20 || rows.some(row =>
+        !row || Object.keys(row).length !== 3 || !uuid.test(row.task_id) ||
+        !Number.isSafeInteger(row.pr_number) || row.pr_number < 1 || row.pr_number > 99999999 ||
+        typeof row.head_sha !== "string" || !/^[0-9a-f]{40}$/.test(row.head_sha))) {
+        return json({ ok: false, error_code: "invalid_owner_pr_observations", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, rows: rows.map(row => ({ task_id: row.task_id, pr_number: row.pr_number, head_sha: row.head_sha })), diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "record_owner_pr_observation" && Object.keys(body).length === 8 &&
+      typeof body.task_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number <= 99999999 &&
+      typeof body.head_sha === "string" && /^[0-9a-f]{40}$/.test(body.head_sha) &&
+      ["owner_approved", "owner_rejected", "merged", "postmerge_verified"].includes(body.stage) &&
+      (body.approval_kind === null || ["review", "owner_comment"].includes(body.approval_kind)) &&
+      (body.merge_sha === null || (typeof body.merge_sha === "string" && /^[0-9a-f]{40}$/.test(body.merge_sha))) &&
+      (body.run_id === null || (typeof body.run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.run_id)))) {
+      const saved = await rpc("record_fam_owner_pr_observation", {
+        p_task_id: body.task_id, p_pr_number: body.pr_number, p_head_sha: body.head_sha,
+        p_stage: body.stage, p_approval_kind: body.approval_kind, p_merge_sha: body.merge_sha, p_run_id: body.run_id,
+      });
+      return json({ ok: true, saved: saved === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "development_advisor_metrics" && Object.keys(body).length === 1) {
       const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
       const listingBands = new Set(["unknown", "suppressed", "5_9", "10_24", "25_plus"]);

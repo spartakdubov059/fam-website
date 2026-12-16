@@ -1,3 +1,5 @@
+import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
+import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
@@ -728,6 +730,21 @@ export async function main() {
   // Raw Supabase task payloads and student content never enter GitHub.
   const bridgeUrl = process.env.FAM_AGENT_BRIDGE_URL || "";
   const bridgeToken = process.env.FAM_AGENT_WORKER_TOKEN || "";
+  let ownerEvidence = "защищённый мост недоступен";
+  if (bridgeUrl && bridgeToken) {
+    try {
+      const result = await syncOwnerPrEvidence({
+        bridge: body => bridgeRequest({ url: bridgeUrl, token: bridgeToken, body }),
+        github: path => api(path, token),
+        owner: process.env.GITHUB_REPOSITORY.split("/")[0],
+        repository: process.env.GITHUB_REPOSITORY,
+      });
+      ownerEvidence = "проверено PR " + result.checked + ", обработано подтверждений " + result.recorded +
+        ", недоступно " + result.unavailable;
+    } catch {
+      ownerEvidence = "проверка подтверждений недоступна";
+    }
+  }
   let queueHealth = null;
   let queueLink = "not_configured";
   let agentMetrics = [];
@@ -827,7 +844,7 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-  }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n";
+  }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");
