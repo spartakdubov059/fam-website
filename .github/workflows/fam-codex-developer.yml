@@ -15,6 +15,7 @@ on:
       - "scripts/run-local-coder.mjs"
       - "scripts/local-model-http.mjs"
       - "scripts/fam-agent-bridge.mjs"
+      - "scripts/fam-qwen-worker-identity.mjs"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "scripts/validate-local-agent-patch.mjs"
       - "scripts/fam-agent-report.mjs"

@@ -1,0 +1,47 @@
+name: FAM Qwen attempt fencing SQL
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql"
+      - "supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql"
+      - "supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql"
+      - "tests/fixtures/fam-qwen-attempt-fencing/**"
+      - ".github/workflows/fam-qwen-attempt-fencing.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  fencing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Проверить аренды на синтетической базе
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f tests/fixtures/fam-qwen-attempt-fencing/setup.sql \
+            -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
+            -f supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql \
+            -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
+            -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
+            -f tests/fixtures/fam-qwen-attempt-fencing/assertions.sql | tee "$RUNNER_TEMP/fencing.log"
+          grep -q QWEN_ATTEMPT_FENCING_OK "$RUNNER_TEMP/fencing.log"

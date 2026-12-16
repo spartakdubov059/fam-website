@@ -1,3 +1,4 @@
+import { qwenWorkerIdentity } from "./fam-qwen-worker-identity.mjs";
 import { classifyCoderOutcome } from "./fam-coder-outcome.mjs";
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -144,9 +145,11 @@ async function main() {
   const envFile = process.env.GITHUB_ENV;
   const url = process.env.FAM_AGENT_BRIDGE_URL || "";
   const token = process.env.FAM_AGENT_WORKER_TOKEN || "";
+  const workerId = qwenWorkerIdentity();
+  const request = (body) => bridgeRequest({ url, token, body: { ...body, worker_id: workerId } });
   if (mode === "claim") {
     if (!url || !token) throw new Error("Safe task bridge is unavailable; model execution is blocked.");
-    const data = await bridgeRequest({ url, token, body: { action: "claim" } });
+    const data = await request({ action: "claim" });
     const task = validateClaimResponse(data);
     if (!task) {
       if (output) appendFileSync(output, "claimed=false\n");
@@ -163,9 +166,7 @@ async function main() {
   if (mode === "start") {
     const taskId = process.env.FAM_CODER_TASK_ID || "";
     if (!taskId) return;
-    const result = await bridgeRequest({
-      url, token, body: { action: "start", task_id: taskId },
-    });
+    const result = await request({ action: "start", task_id: taskId });
     if (result?.ok !== true || result?.started !== true) {
       throw new Error("Bridge did not start the claimed task.");
     }
@@ -177,7 +178,7 @@ async function main() {
   if (mode === "heartbeat") {
     const taskId = process.env.FAM_CODER_TASK_ID || "";
     if (!taskId) return;
-    const result = await bridgeRequest({ url, token, body: { action: "heartbeat", task_id: taskId } });
+    const result = await request({ action: "heartbeat", task_id: taskId });
     if (result?.ok !== true || result?.renewed !== true) {
       throw new Error("Bridge did not renew the task lease.");
     }
@@ -191,18 +192,14 @@ async function main() {
     const summary = await readTaskSummary(process.env.FAM_SUMMARY_PATH || "");
     const code = chooseResultCode(summary, process.env.FAM_MODEL_STEP_OUTCOME !== "failure");
     if (code === "model_generated") {
-      const result = await bridgeRequest({
-        url, token, body: { action: "advance", task_id: taskId, stage: code },
-      });
+      const result = await request({ action: "advance", task_id: taskId, stage: code });
       if (result?.ok !== true || result?.advanced !== true) {
         throw new Error("Bridge did not accept the generated model stage.");
       }
       console.log("Model output recorded as a proposal pending independent QA.");
       return;
     }
-    const result = await bridgeRequest({
-      url, token, body: { action: "finish", task_id: taskId, result_code: code },
-    });
+    const result = await request({ action: "finish", task_id: taskId, result_code: code });
     if (result?.ok !== true || result?.saved !== true) {
       throw new Error("Bridge did not accept the task result.");
     }
@@ -219,7 +216,7 @@ async function main() {
     if (["pr_created", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
       body.pr_number = Number(process.env.FAM_PR_NUMBER);
     }
-    const result = await bridgeRequest({ url, token, body });
+    const result = await request(body);
     if (result?.ok !== true || result?.advanced !== true) {
       throw new Error("Bridge did not accept the task stage.");
     }
