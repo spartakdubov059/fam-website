@@ -25,11 +25,13 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
   if (covered.size!==expected.size) return fail('COORDINATED_EXPORT_SCOPE_MISMATCH');
   try {
     return await withCoordinatedSourceSnapshot(pool, async scopedPool => {
+      let scopeDigest;
       if(validateScope){
         const scope=await validateScope(scopedPool);
         if(!scope?.ok)return {...fail('COORDINATED_SOURCE_CATALOG_MISMATCH'),
           reason:typeof scope?.code==='string'?scope.code:'SOURCE_SCOPE_UNVERIFIED',
           ...(Array.isArray(scope?.differences)?{differences:scope.differences}:{})};
+        if(typeof scope.digest==='string'&&sha.test(scope.digest))scopeDigest=scope.digest;
       }
       const exports=[], evidence=[];
       for (const job of jobs) {
@@ -46,9 +48,11 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
         evidence.push({tables:[...job.tables].sort(),digest});
       }
       evidence.sort((a,b)=>a.tables[0].localeCompare(b.tables[0]));
-      const manifestDigest=createHash('sha256').update(JSON.stringify(['fam-ru-coordinated-export-v1',evidence])).digest('hex');
+      const manifestInput=scopeDigest?['fam-ru-coordinated-export-v2',scopeDigest,evidence]:['fam-ru-coordinated-export-v1',evidence];
+      const manifestDigest=createHash('sha256').update(JSON.stringify(manifestInput)).digest('hex');
       return Object.freeze({ok:true,code:'COORDINATED_SOURCES_EXPORTED',exports:Object.freeze(exports),
-        evidence:Object.freeze(evidence),manifest_digest:manifestDigest,live_import_authorized:false});
+        evidence:Object.freeze(evidence),...(scopeDigest?{scope_digest:scopeDigest}:{}),
+        manifest_digest:manifestDigest,live_import_authorized:false});
     },{maxDurationMs});
   } catch { return fail('COORDINATED_SOURCE_SNAPSHOT_FAILED'); }
 }

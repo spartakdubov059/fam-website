@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {exportCoordinatedSources} from './coordinated-source-exports.mjs';
 import {inspectSourceSchemaShape} from './source-schema-shape.mjs';
+import {verifySourceSecurityReview} from './source-security-metadata.mjs';
 
 const manifest=JSON.parse(readFileSync(new URL('./source-export-coverage.json',import.meta.url),'utf8'));
 // Supplemental entries may describe an already catalogued table. They never add a second job.
@@ -48,7 +49,7 @@ export async function inspectMigrationSourceCatalog(pool){
 // Jobs are trusted, reviewed adapters keyed by the catalog artifact (or restart:<table>).
 // Every source is assigned once. Missing restart adapters and unresolved entries block
 // the entire export. This does not authorize live access or perform a cutover.
-export async function exportCompleteMigrationSources({pool,adapters,maxDurationMs=60000}={}){
+export async function exportCompleteMigrationSources({pool,adapters,schemaSecurityReview,maxDurationMs=60000}={}){
   if(!adapters||typeof adapters!=='object'||Array.isArray(adapters))return fail('INVALID_MIGRATION_ADAPTERS');
   if(MIGRATION_SOURCE_CATALOG.some(row=>row.state==='unresolved'||!row.job))return fail('MIGRATION_CATALOG_UNRESOLVED');
   const groups=new Map();
@@ -69,6 +70,8 @@ export async function exportCompleteMigrationSources({pool,adapters,maxDurationM
     validateScope:async scopedPool=>{
       const catalogCheck=await inspectMigrationSourceCatalog(scopedPool);
       if(!catalogCheck.ok)return catalogCheck;
-      return inspectSourceSchemaShape(scopedPool);
+      const shape=await inspectSourceSchemaShape(scopedPool);
+      if(!shape.ok)return shape;
+      return verifySourceSecurityReview(scopedPool,schemaSecurityReview);
     }});
 }

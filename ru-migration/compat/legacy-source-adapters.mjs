@@ -72,6 +72,6 @@ export function createLegacySourceAdapters(context={}){
   return Object.freeze(adapters);
 }
 
-export function exportLegacyMigrationSources({pool,context,maxDurationMs=60000}={}){
-  return exportCompleteMigrationSources({pool,adapters:createLegacySourceAdapters(context),maxDurationMs});
+export function exportLegacyMigrationSources({pool,context,schemaSecurityReview,maxDurationMs=60000}={}){
+  return exportCompleteMigrationSources({pool,adapters:createLegacySourceAdapters(context),schemaSecurityReview,maxDurationMs});
 }
