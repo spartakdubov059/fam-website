@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   generate:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/fam-qwen-focused-live-pilot-20261216' && github.actor == 'spartakdubov059' && (github.event.action == 'opened' || github.event.before == 'a5a2ba12962031ed4537796d2c933c305671905d')
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/fam-qwen-focused-live-pilot-20261216' && github.actor == 'spartakdubov059' && (github.event.action == 'opened' || github.event.before == '577acf2c7cde027dd6ff616c1ffe304e5c47932c')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: c5e929eaf136adf9bc04786bbf3fe325bd0165fa
+          ref: 60a18e5f43cb58c5f8b5b20125c472c08c76ca89
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
@@ -95,7 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: c5e929eaf136adf9bc04786bbf3fe325bd0165fa
+          ref: 60a18e5f43cb58c5f8b5b20125c472c08c76ca89
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
