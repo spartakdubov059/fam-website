@@ -66,7 +66,7 @@ test("comparison requires paired identical model and task measurements", () => {
   assert.equal(result.candidate_errors, 0);
   assert.equal(result.comparisons[0].time_delta_seconds, -10);
   assert.throws(() => summarizeComparison([row("baseline", false)]), /before\/after pair/);
-  assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: "different" }]), /same model and exact task/);
+  assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: createHash("sha256").update("different task").digest("hex") }]), /same model and exact task/);
   assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), revision: "unexpected" }]), /invalid or missing measured fields/);
   assert.throws(() => summarizeComparison([row("baseline", false), { ...row("candidate", true), task_sha256: "not-a-sha256" }]), /invalid or missing measured fields/);
   const allRows = manifest.cases.flatMap((item) => [row("baseline", false, item.id), row("candidate", true, item.id)]);
