@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
           if [[ ! -x "$SERVER" ]]; then echo '::error::llama-server cache is incomplete.'; exit 1; fi
-          env -i PATH="$PATH" "$SERVER" -m "$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf" --host 127.0.0.1 --port 8080 -c 32768 -t 4 -np 1 > "$RUNNER_TEMP/qwen-skill-pilot-llama.log" 2>&1 &
+          env -i PATH="$PATH" "$SERVER" -m "$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf" --host 127.0.0.1 --port 8080 -c 16384 -t 4 -np 1 --reasoning off > "$RUNNER_TEMP/qwen-skill-pilot-llama.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/qwen-skill-pilot-llama.pid"
           ready=false
           for attempt in $(seq 1 180); do

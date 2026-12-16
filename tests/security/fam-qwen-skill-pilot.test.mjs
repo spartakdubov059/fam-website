@@ -81,6 +81,14 @@ test("paired workflow uses the exact baseline and candidate revisions recorded i
   assert.equal(candidate, manifest.candidate_revision);
 });
 
+test("pilot uses the production Qwen context and reasoning settings", () => {
+  const pilot = readFileSync(new URL("../../.github/workflows/qwen-skill-pilot.yml", import.meta.url), "utf8");
+  const production = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  for (const workflow of [pilot, production]) {
+    assert.match(workflow, /-c 16384 -t 4 -np 1 --reasoning off/);
+  }
+});
+
 test("paired workflow runner script is valid JavaScript", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/qwen-skill-pilot.yml", import.meta.url), "utf8");
   const marker = "node --input-type=module - \"$CASE_ID\" \"$RUNNER_TEMP/qwen-baseline\" \"$RUNNER_TEMP/qwen-candidate\" <<'NODE'\n";
