@@ -52,7 +52,8 @@ async function askModel(messages, schema, maxTokens) {
           ...messages,
           {
             role: "user",
-            content: "Повтори предыдущий ответ как один корректный JSON-объект. Не добавляй Markdown, пояснения или текст до/после JSON. Обязательно заполни все обязательные поля схемы.",
+            content: "Верни один JSON-объект без Markdown. Ответ обязан соответствовать этой JSON Schema: " +
+              JSON.stringify(schema.schema),
           },
         ];
     const responseFormat = attempt === 0
@@ -517,7 +518,7 @@ async function requestPatch(messages) {
   const response = await askModel(
     messages,
     narrowTimeAgo ? narrowPatchSchema : focusedRange ? focusedPatchSchema : patchSchema,
-    narrowTimeAgo ? 2800 : focusedRange ? 256 : 7000,
+    narrowTimeAgo ? 2800 : focusedRange ? 512 : 7000,
   );
   if (narrowTimeAgo) return normalizeNarrowPatchResult(response);
   let focusedEditInvalid = false;
@@ -526,6 +527,7 @@ async function requestPatch(messages) {
       focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name, response,
     );
     focusedEditInvalid = evaluation.state === "invalid";
+    console.log("FAM_QWEN_EDIT=" + evaluation.state);
     response.unified_diff = evaluation.edit?.patch || "";
     response.evidence = evaluation.edit ? [evaluation.edit.evidence] : [];
   }

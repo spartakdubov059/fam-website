@@ -12,6 +12,7 @@ async function runScenario(t, proposals) {
   // All files are synthetic and the copied runner can only contact this loopback server.
   const dir = mkdtempSync(join(tmpdir(), "fam-focused-test-"));
   const calls = [];
+  const requests = [];
   const server = createServer((req, res) => {
     let body = "";
     req.setEncoding("utf8");
@@ -20,6 +21,7 @@ async function runScenario(t, proposals) {
       const request = JSON.parse(body);
       const schema = request.response_format?.json_schema?.name;
       calls.push(schema);
+      requests.push(request);
       const answer = schema === "fam_file_plan"
         ? { finding_status: "issue_found", files: ["index.html"], plan: "Fix value" }
         : proposals.shift();
@@ -50,13 +52,15 @@ async function runScenario(t, proposals) {
   git("init", "-q");
   git("add", "index.html");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "synthetic fixture");
+  let output = "";
   const exit = await new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: "ignore" });
+    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.on("data", (chunk) => { output += chunk; });
     const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
     child.once("error", fail);
     child.once("close", (code) => { clearTimeout(timer); ok(code); });
   });
-  return { calls, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
+  return { calls, requests, output, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
 }
 
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
@@ -67,6 +71,8 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
   assert.equal(result.exit, 0);
   assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_edit"]);
   assert.equal(result.patch, true);
+  assert.match(result.output, /FAM_QWEN_EDIT=invalid/);
+  assert.match(result.output, /FAM_QWEN_EDIT=ready/);
 });
 
 test("repeated invalid edits stop without a patch", async (t) => {
@@ -82,4 +88,17 @@ test("an intentional decline does not trigger a repair", async (t) => {
   assert.equal(result.exit, 0);
   assert.deepEqual(result.calls, ["fam_focused_edit"]);
   assert.equal(result.patch, false);
+});
+
+test("JSON fallback repeats the exact required focused schema", async (t) => {
+  const result = await runScenario(t, [
+    { summary: "wrong shape" },
+    { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
+  ]);
+  assert.equal(result.exit, 0);
+  assert.equal(result.patch, true);
+  assert.equal(result.requests[1].response_format.type, "json_object");
+  const retry = result.requests[1].messages.at(-1).content;
+  for (const field of ["old_text", "new_text", "root_cause"]) assert.ok(retry.includes(field));
+  assert.ok(retry.includes('"required"'));
 });
