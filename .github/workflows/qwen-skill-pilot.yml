@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 180
     env:
       BASELINE_SHA: cb5d742f80487713920043d6238a2de1edf41671
-      CANDIDATE_SHA: 0bed73d1a4fde5401a4362336755abdac2dfd931
+      CANDIDATE_SHA: 3f2c214699316d12db8e76a840f609ed65aaf4a1
       MODEL_ID: Qwen3.8-27B-IQ2_XS
       MODEL_SHA256: eaeb705c72e5b7a55268f9f9a84b855ec3c1dd1b1f8c414cfc2d9ea52ad9eb23
       MODEL_URL: https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf
@@ -195,6 +195,22 @@ jobs:
           const taskB64 = Buffer.from(item.task, 'utf8').toString('base64');
           const rows = [];
           for (const [variant, root, revision] of [['baseline', baselineDir, process.env.BASELINE_SHA], ['candidate', candidateDir, process.env.CANDIDATE_SHA]]) {
+            // Reuse the measured baseline for this exact task instead of loading
+            // the unchanged baseline model again. The source run is recorded.
+            if (variant === 'baseline' && caseId === 'time-ago') {
+              const snapshot = JSON.parse(readFileSync('docs/FAM_QWEN_PILOT_BASELINE_TIME_AGO.json', 'utf8'));
+              const row = snapshot.row;
+              const taskHash = createHash('sha256').update(item.task).digest('hex');
+              if (snapshot.source_run !== 'https://github.com/spartakdubov059/fam-website/actions/runs/49880669919' ||
+                  snapshot.artifact_id !== 17040558843 || row.variant !== variant || row.case_id !== caseId ||
+                  row.revision !== revision || row.model !== process.env.MODEL_ID || row.task_sha256 !== taskHash ||
+                  row.outcome !== 'inference_failed' || row.inference_error_code !== 'timeout' ||
+                  row.patch_available !== false || row.qa_passed !== false || row.elapsed_seconds !== 900) {
+                throw new Error('Stored baseline does not match the pinned task and revision');
+              }
+              rows.push({ ...row, measurement_source: snapshot.source_run });
+              continue;
+            }
             const output = `${process.env.RUNNER_TEMP}/pilot-results/${variant}`;
             execFileSync('mkdir', ['-p', output]);
             const started = Date.now();
@@ -250,7 +266,7 @@ jobs:
             rows.push({ variant, case_id: caseId, revision, model: report?.model ?? process.env.MODEL_ID, task_sha256: createHash('sha256').update(item.task).digest('hex'), patch_available: patchAvailable, qa_passed: qaPassed, elapsed_seconds: elapsed, model_retry_attempts: modelRetryAttempts, codex_interventions: 0, changed_paths: changedPaths, finding_status: report?.finding_status ?? 'inference_failed', outcome: report?.outcome ?? 'inference_failed', inference_error_code: inferenceError ? runnerDiagnostic.code : null, runner_exit_code: runnerDiagnostic?.exit_code ?? null, stage_diagnostic: stageDiagnostic, model_error_code: inferenceError ? classifyModelLogDiagnostic(inferenceLog) : null });
           }
           writeFileSync(`${process.env.RUNNER_TEMP}/pilot-results/paired-results.json`, JSON.stringify(rows, null, 2) + '\n');
-          writeFileSync(`${process.env.GITHUB_STEP_SUMMARY}`, `## Qwen pilot: ${caseId}\n\n| Поколение | Revision | Patch | Независимая QA | Время, сек | Повторы Qwen | Диагностика | Код завершения |\n|---|---|---:|---|---:|---:|---|---:|\n${rows.map((row) => `| ${row.variant} | ${row.revision.slice(0, 12)} | ${row.patch_available} | ${row.qa_passed ? 'passed' : 'failed / no patch'} | ${row.elapsed_seconds} | ${row.model_retry_attempts} | ${row.inference_error_code ?? 'none'} ${row.stage_diagnostic ? row.stage_diagnostic.stage + ':' + row.stage_diagnostic.state : ''} | ${row.runner_exit_code ?? '—'} |`).join('\n')}\n\nRetries count the runner's explicit JSON-format and patch-repair retries. Diagnostic fields contain fixed codes only, not prompt or model output. Codex interventions are zero because no Codex edit or retry occurs inside this workflow. Each patch is restricted to the declared file and tested in a separate disposable worktree. No PR is created or merged.\n`);
+          writeFileSync(`${process.env.GITHUB_STEP_SUMMARY}`, `## Qwen pilot: ${caseId}\n\n| Поколение | Revision | Patch | Независимая QA | Время, сек | Повторы Qwen | Диагностика | Код завершения |\n|---|---|---:|---|---:|---:|---|---:|\n${rows.map((row) => `| ${row.variant} | ${row.revision.slice(0, 12)} | ${row.patch_available} | ${row.qa_passed ? 'passed' : 'failed / no patch'} | ${row.elapsed_seconds} | ${row.model_retry_attempts} | ${row.inference_error_code ?? 'none'} ${row.stage_diagnostic ? row.stage_diagnostic.stage + ':' + row.stage_diagnostic.state : ''} | ${row.runner_exit_code ?? '—'} |`).join('\n')}\n\nFor time-ago the baseline is reused from run 49880669919; the candidate is measured in this run. Retries count the runner's explicit JSON-format and patch-repair retries. Diagnostic fields contain fixed codes only, not prompt or model output. Codex interventions are zero because no Codex edit or retry occurs inside this workflow. Each patch is restricted to the declared file and tested in a separate disposable worktree. No PR is created or merged.\n`);
           if (rows.some((row) => !row.qa_passed)) process.exitCode = 1;
           NODE
 
