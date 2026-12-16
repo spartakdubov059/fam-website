@@ -327,3 +327,36 @@ test("INSPECTOR flags failed post-merge workflows without triggering rollback", 
   assert.equal(typeof summarizeQwenRuns, "function");
   assert.equal(typeof summarizeAgentQueue, "function");
 });
+
+test("Qwen outcome metrics require a single successful fixed-code marker", () => {
+  const run = (steps, extra = []) => ({
+    created_at: "2026-12-17T10:00:00Z",
+    jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success",
+      steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }, ...steps] }, ...extra],
+  });
+  const marker = (code, conclusion = "success") => ({ name: "Результат Qwen / " + code, conclusion });
+  const metrics = summarizeQwenRuns([
+    run([marker("no_issue")]),
+    run([marker("patch_prepared")], [{ name: "Независимая проверка без модели и секретов", conclusion: "failure" }]),
+    run([marker("blocked")]), run([marker("needs_research")]), run([]),
+    run([marker("no_issue"), marker("patch_prepared")]), run([marker("no_issue", "skipped")]),
+  ]);
+  assert.equal(metrics.model_no_patch, 1);
+  assert.equal(metrics.model_generated, 1);
+  assert.equal(metrics.qa_passed, 0);
+  assert.equal(metrics.qa_job_failed, 1);
+  assert.equal(metrics.model_blocked, 1);
+  assert.equal(metrics.model_needs_research, 1);
+  assert.equal(metrics.model_unknown, 3);
+});
+
+test("coder outcome exports only consistent fixed codes", async () => {
+  const { classifyCoderOutcome } = await import("../../scripts/fam-coder-outcome.mjs");
+  assert.equal(classifyCoderOutcome({ finding_status: "no_issue", patch_available: false }), "no_issue");
+  assert.equal(classifyCoderOutcome({ finding_status: "issue_found", patch_available: true }), "patch_prepared");
+  assert.equal(classifyCoderOutcome({ finding_status: "issue_found", patch_available: false }), "needs_research");
+  assert.equal(classifyCoderOutcome({ finding_status: "blocked", patch_available: false }), "blocked");
+  assert.equal(classifyCoderOutcome({ finding_status: "no_issue", patch_available: true }), "invalid");
+  assert.equal(classifyCoderOutcome({ finding_status: "private text" }), "invalid");
+  assert.equal(classifyCoderOutcome(null), "invalid");
+});

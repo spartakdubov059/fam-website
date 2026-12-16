@@ -6,6 +6,8 @@ on:
       - ".github/workflows/fam-agent-governance.yml"
       - ".github/workflows/fam-inspector-workflow-failure.yml"
       - "scripts/fam-agent-governance.mjs"
+      - "scripts/fam-coder-outcome.mjs"
+      - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-inspector-workflow-failure.mjs"
       - "scripts/fam-governance-bridge.mjs"
       - "supabase/migrations/*fam_inspector_bounded_coder_enqueue.sql"

@@ -21,13 +21,20 @@ export function summarizeQwenRuns(runs = []) {
     const preflight = (job.steps || []).find((step) => step.name === "Проверить настройки затрат до сборки модели");
     const modelDownload = (job.steps || []).find((step) => step.name === "Скачать бесплатную модель с лицензией Apache 2.0");
     const noTask = preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped";
+    const outcomeCodes = new Set(["patch_prepared", "no_issue", "blocked", "needs_research", "invalid"]);
+    const outcomeSteps = (job.steps || []).filter((step) =>
+      step.conclusion === "success" && typeof step.name === "string" && step.name.startsWith("Результат Qwen / "));
+    const reportedCode = outcomeSteps.length === 1 ? outcomeSteps[0].name.slice("Результат Qwen / ".length) : "";
+    const outcome = modelOutcome === "success" && outcomeCodes.has(reportedCode) ? reportedCode : "unknown";
+
     const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
       no_task: noTask,
       model_outcome: modelOutcome || "not_run",
-      generated: modelOutcome === "success" && verifyJob?.conclusion !== "skipped" && Boolean(verifyJob),
+      generated: outcome === "patch_prepared",
+      outcome,
       qa_passed: verifyJob?.conclusion === "success",
       qa_job_failed: verifyJob?.conclusion === "failure",
       pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
@@ -45,7 +52,10 @@ export function summarizeQwenRuns(runs = []) {
     failed: count((row) => row.status === "failure"),
     no_task: count((row) => row.no_task),
     model_generated: count((row) => row.generated),
-    model_no_patch: count((row) => row.model_outcome === "success" && !row.generated && !row.no_task),
+    model_no_patch: count((row) => row.outcome === "no_issue"),
+    model_blocked: count((row) => row.outcome === "blocked"),
+    model_needs_research: count((row) => row.outcome === "needs_research"),
+    model_unknown: count((row) => row.outcome === "unknown" || row.outcome === "invalid"),
     qa_passed: count((row) => row.qa_passed),
     qa_job_failed: count((row) => row.qa_job_failed),
     pr_created: count((row) => row.pr_created),
@@ -431,6 +441,9 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("- " + clean(item.role, 80) + ": " + (staffStatuses[item.status] || "статус неизвестен") + "; " + clean(item.detail, 180) + ".");
   }
   if (qwenMetrics) {
+    lines.push("Другие результаты Qwen: заблокировано " + (qwenMetrics.model_blocked || 0) +
+      ", требуется исследование " + (qwenMetrics.model_needs_research || 0) +
+      ", код не подтверждён " + (qwenMetrics.model_unknown || 0) + ".");
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
