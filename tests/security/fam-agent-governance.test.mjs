@@ -1,8 +1,16 @@
+test("report lookup propagates a failed later page without selecting a report", async () => {
+  await assert.rejects(findExistingReportIssue(async (page) => {
+    if (page === 1) return Array.from({ length: 100 }, (_, i) => ({ number: i + 1, pull_request: {} }));
+    throw new Error("page unavailable");
+  }), /page unavailable/);
+});
+
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   REPORT_MARKER,
+  findExistingReportIssue,
   findDisputes,
   inspectAgents,
   proposeRecruitment,
@@ -148,4 +156,25 @@ test("INSPECTOR flags failed post-merge workflows without triggering rollback", 
   assert.deepEqual(inspectPostMerge({ runs: [{ conclusion: "success", event: "push", created_at: earlier(1) }], now: NOW }), []);
   assert.equal(typeof summarizeQwenRuns, "function");
   assert.equal(typeof summarizeAgentQueue, "function");
+});
+
+
+test("report lookup skips PRs and finds the report after a full first page", async () => {
+  const first = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, pull_request: {}, body: REPORT_MARKER }));
+  const pages = [];
+  const found = await findExistingReportIssue(async (page) => {
+    pages.push(page);
+    return page === 1 ? first : [{ number: 101, body: REPORT_MARKER }];
+  });
+  assert.equal(found.number, 101);
+  assert.deepEqual(pages, [1, 2]);
+});
+
+test("report lookup fails closed for duplicates, malformed pages and exhausted limits", async () => {
+  await assert.rejects(findExistingReportIssue(async () => [
+    { number: 1, body: REPORT_MARKER }, { number: 2, body: REPORT_MARKER }
+  ]), /несколько/);
+  await assert.rejects(findExistingReportIssue(async () => null), /Недостаточно/);
+  await assert.rejects(findExistingReportIssue(async () => Array(100).fill({ pull_request: {} }), 1), /Недостаточно/);
+  assert.equal(await findExistingReportIssue(async () => []), null);
 });

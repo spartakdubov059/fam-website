@@ -281,14 +281,37 @@ async function api(path, token, options = {}) {
   return response.json();
 }
 
-async function publishIssue(report, token) {
-  const existing = await api("/issues?state=open&per_page=100", token);
-  if (!Array.isArray(existing) || existing.length === 100) {
-    throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+// The issues endpoint also returns pull requests. Scan bounded, stable pages
+// before writing so a full first page cannot hide the existing report.
+export async function findExistingReportIssue(fetchPage, maxPages = 20) {
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 20) {
+    throw new Error("Некорректный лимит поиска отчёта.");
   }
-  const found = existing.find((issue) =>
-    !issue.pull_request && typeof issue.body === "string" &&
-    issue.body.includes(REPORT_MARKER)
+  let found = null;
+  for (let page = 1; page <= maxPages; page++) {
+    const entries = await fetchPage(page);
+    if (!Array.isArray(entries) || entries.length > 100) {
+      throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+    }
+    for (const issue of entries) {
+      if (!issue || issue.pull_request || typeof issue.body !== "string" ||
+          !issue.body.includes(REPORT_MARKER)) continue;
+      if (!Number.isSafeInteger(issue.number) || issue.number < 1) {
+        throw new Error("Некорректный номер задачи отчёта.");
+      }
+      if (found && found.number !== issue.number) {
+        throw new Error("Найдено несколько открытых отчётов; автоматическое обновление остановлено.");
+      }
+      found = issue;
+    }
+    if (entries.length < 100) return found;
+  }
+  throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+}
+
+async function publishIssue(report, token) {
+  const found = await findExistingReportIssue((page) =>
+    api("/issues?state=open&per_page=100&sort=created&direction=asc&page=" + page, token)
   );
   const title = "FAM: контроль конфликтов, работоспособности и найма агентов";
   if (found) {
