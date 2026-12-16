@@ -45,6 +45,10 @@ export async function withCoordinatedSourceSnapshot(pool, run, { maxDurationMs =
             state = 'ending';
             try { return await client.query(sql); } finally { state = 'ended'; }
           }
+          // Existing narrow readers set these fixed local timeouts. Never accept
+          // arbitrary SET statements or changes to transaction isolation.
+          if (params===undefined && ["SET LOCAL statement_timeout = '5s'","SET LOCAL statement_timeout = '10s'"].includes(sql))
+            return client.query(sql);
           // Exporters use fixed SELECT statements. PostgreSQL enforces READ ONLY.
           if (!/^SELECT\s/i.test(sql.trimStart())) throw failure('SOURCE_SNAPSHOT_READ_REQUIRED');
           return client.query(sql, params);

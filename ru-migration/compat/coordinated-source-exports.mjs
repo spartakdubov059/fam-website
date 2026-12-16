@@ -7,10 +7,11 @@ const fail = code => Object.freeze({ok:false, code, live_import_authorized:false
 
 // The caller supplies the reviewed source-table scope and trusted exporter
 // functions. No source connections or live migration authorization are created here.
-export async function exportCoordinatedSources({pool, requiredTables, jobs, maxDurationMs=60000}={}) {
+export async function exportCoordinatedSources({pool, requiredTables, jobs, maxDurationMs=60000, validateScope}={}) {
   if (!Array.isArray(requiredTables) || !requiredTables.length || requiredTables.length > 100
       || requiredTables.some(t=>typeof t!=='string'||!tableName.test(t))
-      || new Set(requiredTables).size!==requiredTables.length || !Array.isArray(jobs) || !jobs.length)
+      || new Set(requiredTables).size!==requiredTables.length || !Array.isArray(jobs) || !jobs.length
+      || (validateScope!==undefined && typeof validateScope!=='function'))
     return fail('INVALID_COORDINATED_EXPORT_SCOPE');
   const expected=new Set(requiredTables), covered=new Set();
   for (const job of jobs) {
@@ -24,6 +25,7 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
   if (covered.size!==expected.size) return fail('COORDINATED_EXPORT_SCOPE_MISMATCH');
   try {
     return await withCoordinatedSourceSnapshot(pool, async scopedPool => {
+      if(validateScope && !(await validateScope(scopedPool))?.ok) return fail('COORDINATED_SOURCE_CATALOG_MISMATCH');
       const exports=[], evidence=[];
       for (const job of jobs) {
         const result=await job.export(scopedPool);

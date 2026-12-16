@@ -25,10 +25,9 @@ const LISTINGS_SQL = `SELECT id, user_id, title, category, description, price_te
 const IMAGE_QUEUE_SQL = `SELECT listing_id, user_id, image_path, status,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
   FROM private.listing_image_moderation_queue
-  WHERE listing_id = ANY($1::uuid[])
-    AND ($2::uuid IS NULL OR listing_id > $2::uuid)
+  WHERE ($1::uuid IS NULL OR listing_id > $1::uuid)
   ORDER BY listing_id ASC
-  LIMIT $3`;
+  LIMIT $2`;
 
 const exactFields = (row, fields) => row !== null && typeof row === 'object' && !Array.isArray(row)
   && Object.keys(row).length === fields.length && fields.every(field => Object.hasOwn(row, field));
@@ -93,13 +92,16 @@ export function createPostgresListingSnapshotReader(pool) {
         });
         const ids = listings.map(row => row.id);
         if (ids.some(id => !UUID.test(id)) || new Set(ids).size !== ids.length) throw sourceError('LISTING_IDS_INVALID');
-        const imageQueue = ids.length ? await readPages(client.query.bind(client), {
+        // Read the entire queue, including orphaned rows. Filtering by known
+        // listings would silently hide broken source relationships.
+        const imageQueue = await readPages(client.query.bind(client), {
           sql: IMAGE_QUEUE_SQL, fields: IMAGE_QUEUE_COLUMNS, pageSize, maxRows,
           afterOf: row => row.listing_id,
-          paramsForPage: (after, limit) => [ids, after, limit],
+          paramsForPage: (after, limit) => [after, limit],
           readFailureCode: 'LISTING_IMAGE_QUEUE_READ_FAILED',
-        }) : [];
-        if (imageQueue.some(row => !ids.includes(row.listing_id))) throw sourceError('LISTING_IMAGE_QUEUE_SCOPE_INVALID');
+        });
+        const listingIds=new Set(ids);
+        if (imageQueue.some(row => !listingIds.has(row.listing_id))) throw sourceError('LISTING_IMAGE_QUEUE_SCOPE_INVALID');
         await client.query('COMMIT');
         inTransaction = false;
         return Object.freeze({
@@ -162,6 +164,7 @@ export async function exportPublicListings({ snapshotReader, profiles, pageSize 
     ok: true,
     code: 'LISTING_SOURCE_EXPORTED',
     source_table: 'public.listings',
+    source_tables: Object.freeze(['public.listings','private.listing_image_moderation_queue']),
     row_count: second.listings.length,
     source_digest: second.listingsDigest,
     image_queue_digest: second.imageQueueDigest,

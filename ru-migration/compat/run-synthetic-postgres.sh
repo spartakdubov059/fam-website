@@ -33,3 +33,4 @@ FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-avatar-queue-po
 FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-idea-queue-postgres.mjs
 FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-school-accounts-postgres.mjs
 FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-coordinated-private-sources-postgres.mjs
+FAM_RU_SYNTHETIC_POSTGRES=1 node ru-migration/compat/integration-migration-catalog-postgres.mjs

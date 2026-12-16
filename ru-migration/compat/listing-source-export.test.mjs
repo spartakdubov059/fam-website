@@ -58,10 +58,8 @@ function source(rows, { mutateOnSecondRead = false, failOnRead = false, queueRow
             assert.equal(listingsReadInTransaction, true);
             queueRequests.push({ sql, params });
             if (failQueueRead) throw new Error('synthetic private queue read failure');
-            const [listingIds, after, limit] = params;
-            const ids = new Set(listingIds);
-            const data = inTransaction.queue.filter(item => ids.has(item.listing_id)
-              && (after === null || item.listing_id > after))
+            const [after, limit] = params;
+            const data = inTransaction.queue.filter(item => after === null || item.listing_id > after)
               .sort((a, b) => a.listing_id.localeCompare(b.listing_id)).slice(0, limit);
             return { rows: data };
           }
@@ -138,7 +136,7 @@ test('PostgreSQL snapshot reads public listings and private queue in one read-on
             snapshot = { listings, queue: [rowValue] }; return { rows: [] };
           }
           if (sql.includes('FROM public.listings')) return { rows: snapshot.listings.slice(0, params[1]) };
-          if (sql.includes('FROM private.listing_image_moderation_queue')) return { rows: snapshot.queue.slice(0, params[2]) };
+          if (sql.includes('FROM private.listing_image_moderation_queue')) return { rows: snapshot.queue.slice(0, params[1]) };
           return { rows: [] };
         },
         release() {},
@@ -153,7 +151,7 @@ test('PostgreSQL snapshot reads public listings and private queue in one read-on
   const queueQuery = calls.find(call => call.sql.includes('FROM private.listing_image_moderation_queue'));
   assert.match(queueQuery.sql, /^SELECT listing_id, user_id, image_path, status,/);
   assert.doesNotMatch(queueQuery.sql, /attempts|next_attempt_at|locked_until|last_reason/i);
-  assert.deepEqual(queueQuery.params, [[item], null, 25]);
+  assert.deepEqual(queueQuery.params, [null, 25]);
   assert.equal(calls.at(-1).sql, 'COMMIT');
 });
 
@@ -313,4 +311,13 @@ test('rejects invalid limits and missing owner profile evidence', async () => {
   const otherSource = source([another]);
   assert.equal((await exportPublicListings({ snapshotReader: otherSource.snapshotReader, profiles: profileRows })).code,
     'LISTING_OWNER_MISMATCH');
+});
+
+test('rejects orphan image queue rows even when no listings exist',async()=>{
+  const orphan={listing_id:'12345678-1234-4234-8234-123456789099',user_id:owner,
+    image_path:'synthetic.webp',status:'queued',created_at:'2026-12-01T10:00:00Z'};
+  const fixture=source([],{queueRows:[orphan]});
+  const result=await fixture.snapshotReader.readSnapshot();
+  assert.equal(result.code,'LISTING_IMAGE_QUEUE_SCOPE_INVALID');
+  assert.equal(result.ok,false);
 });
