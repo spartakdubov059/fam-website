@@ -294,8 +294,8 @@ jobs:
           node ru-migration/compat/integration-agent-event-archive-ydb.mjs
       - name: Rehearse coordinated PostgreSQL to YDB migration
         env:
-          FAM_RU_SYNTHETIC_LINKED_YDB: '1'
-        run: bash ru-migration/compat/run-synthetic-postgres.sh
+          CONTAINER_ENGINE: docker
+        run: bash ru-migration/compat/run-synthetic-isolated-linked.sh
       - name: Remove disposable database
         if: always()
         run: docker rm -f fam-ru-test-ydb || true
