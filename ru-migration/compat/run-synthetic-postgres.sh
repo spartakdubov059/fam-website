@@ -8,6 +8,10 @@ fi
 name="famru-synthetic-postgres-$$"
 # The pinned OCI index digest is kept without a tag.
 image='docker.io/library/postgres@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428'
+if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+  # Same immutable OCI digest, served through the public Docker Hub mirror.
+  image='mirror.gcr.io/library/postgres@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428'
+fi
 created=0
 cleanup() { if [[ "$created" == 1 ]]; then "${engine[@]}" rm -f "$name" >/dev/null 2>&1 || true; fi; }
 trap cleanup EXIT
