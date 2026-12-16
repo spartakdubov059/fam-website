@@ -14,6 +14,8 @@ import {createPostgresNotificationReadSnapshotReader,exportLegacyNotificationRea
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresEventRegistrationSnapshotReader,exportLegacyEventRegistrations} from './event-registration-source-export.mjs';
 import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles} from './legacy-profile-source-export.mjs';
+import {exportPublicSchoolCatalog} from './school-catalog-source-export.mjs';
+import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
@@ -29,7 +31,7 @@ const reader=new pg.Pool({...base,database,user:'synthetic_linked_reader',passwo
 const ydbEndpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT??'grpc://127.0.0.1:2136/local';
 if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(ydbEndpoint))
   throw Error('Disposable loopback YDB only');
-const driver=new Driver(ydbEndpoint);
+const driver=new Driver(ydbEndpoint, {"ydb.sdk.enable_discovery":false});
 const objects=new Map();
 const storage=createServer(async(req,res)=>{
   try{
@@ -92,6 +94,7 @@ try{
       closes_at timestamptz,created_at timestamptz);
     CREATE TABLE public.fam_school_poll_votes(poll_id uuid,voter_id uuid,choice_index integer,created_at timestamptz,
       PRIMARY KEY(poll_id,voter_id));
+    CREATE TABLE public.schools(id text PRIMARY KEY,name text,city text);
     CREATE TABLE public.ideas(id uuid PRIMARY KEY,user_id uuid,school_id text,text text,ai_status text,
       ai_summary text,ai_reason text,admin_status text,created_at timestamptz,image_paths text[]);
     CREATE ROLE synthetic_linked_reader LOGIN PASSWORD 'synthetic-linked-only';
@@ -123,6 +126,7 @@ try{
     [poll,visitor,1,'2026-11-29T13:15:15.123456Z']);
   await admin.query('INSERT INTO public.ideas VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
     [idea,visitor,school,'Синтетическая идея с фотографией','approved','','','new',stamp,[ideaImageKey]]);
+  await admin.query('INSERT INTO public.schools VALUES($1,$2,$3)',[school,'Синтетическая школа','Москва']);
   const jobs=[
     {tables:['public.listings','private.listing_image_moderation_queue'],async export(pool){
       const result=await exportPublicListings({snapshotReader:createPostgresListingSnapshotReader(pool),profiles,
@@ -151,7 +155,19 @@ try{
       profiles,mediaStore,readSourceObject:async({bucket,key,userId})=>{
         assert.equal(bucket,'idea-images');assert.equal(key,ideaImageKey);assert.equal(userId,visitor);
         return {bytes:image,contentType:'image/png'};
-      }})}
+      }})},
+    {tables:['public.schools'],export:pool=>exportPublicSchoolCatalog({readPage:async({after,limit})=>{
+      const client=await pool.connect();let completed=false;
+      try{
+        await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const result=await client.query('SELECT id,name,city FROM public.schools WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2',[after,limit]);
+        await client.query('COMMIT');completed=true;
+        return {data:result.rows,error:null};
+      }finally{
+        if(!completed)try{await client.query('ROLLBACK');}catch{}
+        client.release();
+      }
+    }})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -160,13 +176,20 @@ try{
   const client=query(driver);
   const sql=(strings,...values)=>{const s=client(strings,...values);s.on('error',()=>{});return s;};
   sql.begin=client.begin.bind(client);
+  const schoolImporter=createSchoolCatalogYdbImporter(sql);
+  const schoolImport=await schoolImporter.importBatch(batch.exports[8].mapping);
+  assert.equal(schoolImport.ok,true,JSON.stringify(schoolImport));
+  assert.equal(schoolImport.inserted,1);
+  assert.equal((await schoolImporter.importBatch(batch.exports[8].mapping)).unchanged,1);
+  assert.deepEqual((await sql`SELECT name,city FROM fam_schools WHERE id=${school};`)[0],
+    [{name:'Синтетическая школа',city:'Москва'}]);
   await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor]});
   const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas}],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
   assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-  const resumedDriver=new Driver(ydbEndpoint);
+  const resumedDriver=new Driver(ydbEndpoint, {"ydb.sdk.enable_discovery":false});
   try{
     await resumedDriver.ready();const resumedClient=query(resumedDriver);
     const resumed=(strings,...values)=>{const s=resumedClient(strings,...values);s.on('error',()=>{});return s;};
