@@ -193,7 +193,7 @@ test("workflow does not run database migrations or modify production Supabase", 
 
 test("Qwen benchmark mode remains opt-in and cannot bypass production approvals", () => {
   assert.match(runner, /FAM_NARROW_TIMEAGO_BENCHMARK === "1"/);
-  assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : patchSchema/);
+  assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : focusedRange \? focusedPatchSchema : patchSchema/);
   assert.match(runner, /const sourceByPath = \{ "index\.html": readFileSync\("index\.html", "utf8"\) \}/);
   assert.match(runner, /const evidence = verifyModelEvidence\(response\.evidence, sourceByPath\)/);
   assert.match(runner, /required: \["unified_diff", "root_cause", "evidence"\]/);
