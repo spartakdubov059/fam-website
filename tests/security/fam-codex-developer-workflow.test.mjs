@@ -167,7 +167,7 @@ test("workflow does not run database migrations or modify production Supabase", 
 
 test("Qwen benchmark mode remains opt-in and cannot bypass production approvals", () => {
   assert.match(runner, /FAM_NARROW_TIMEAGO_BENCHMARK === "1"/);
-  assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : patchSchema/);
+  assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : focusedRange \? focusedPatchSchema : patchSchema/);
   assert.match(runner, /requires_approval: true/);
   assert.match(workflow, /timeout-minutes: 180/);
   assert.match(workflow, /gh pr create --draft/);
@@ -219,15 +219,15 @@ test("PR126 general planner runtime test cannot write or alter production", () =
 });
 
 test("general Qwen planner stays model-authored with compact JSON and independent approval", () => {
-  assert.match(runner, /function planningSourceContext\(path, task\)/);
+  assert.match(runner, /function planningSourceContext\(path, task, focusedName = null\)/);
   assert.match(runner, /required: \["finding_status", "files", "plan"\]/);
-  assert.match(runner, /\], planSchema, 650\)/);
+  assert.match(runner, /\], planSchema, focusedFunction \? 300 : 650\)/);
   assert.match(runner, /required: \["unified_diff", "root_cause", "evidence"\]/);
   assert.match(runner, /evidence: \{ type: "array", items: \{ type: "string" \}, maxItems: 8 \}/);
   assert.match(runner, /Если предлагаешь непустой unified_diff, evidence обязательно содержит минимум одну проверяемую ссылку/);
   assert.match(runner, /verifyModelEvidence\(response\.evidence, sourceByPath\)/);
   assert.match(runner, /Model proposed a patch without verifiable source evidence; patch withheld/);
-  assert.match(runner, /if \(plan\.finding_status !== "issue_found"/);
+  assert.match(runner, /if \(\(!directFocus && plan\.finding_status !== "issue_found"\)/);
   assert.match(runner, /return isAllowedAgentPath\(path\)/);
   assert.match(runner, /Unverified model-generated candidate; independent QA and owner approval required/);
   assert.match(runner, /requires_approval: true/);
