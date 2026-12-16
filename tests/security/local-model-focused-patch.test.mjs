@@ -20,7 +20,7 @@ test("rejects ambiguous, escaped, unsupported and malformed replacements", () =>
   assert.equal(locateFocusedFunction(source + source, "value"), null);
   for (const value of [
     "", "function other() {}", "  function value(n) {\n  } ); evil(); (function x() {\n  }",
-    "  function value(n) {\n    return \`x\`;\n  }",
+    "  function value(n) {\n    return `x`;\n  }",
     "  function value(n) {\n    return '</script>';\n  }",
     "  function value(n) {\n    return (\n  }",
   ]) assert.equal(buildFocusedFunctionPatch("index.html", source, "value", value), "");
@@ -35,4 +35,9 @@ test("generated hunk applies to the actual tracked source without editing it", (
   assert.ok(patch);
   const check = spawnSync("git", ["apply", "--check", "-"], { input: patch, encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
+});
+
+test("unchanged replacements do not create a patch", () => {
+  const range = locateFocusedFunction(source, "value");
+  assert.equal(buildFocusedFunctionPatch("index.html", source, "value", range.body), "");
 });
