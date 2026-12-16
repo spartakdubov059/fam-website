@@ -1,0 +1,289 @@
+name: Qwen skill pilot (manual, paired)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/qwen-skill-pilot.yml"
+      - "docs/FAM_QWEN_SKILL_PILOT.*"
+      - "scripts/fam-qwen-skill-pilot.mjs"
+      - "tests/fixtures/qwen-skill-pilot/**"
+      - "tests/agent-benchmark/qwen-skill-pilot/**"
+      - "tests/security/fam-qwen-skill-pilot.test.mjs"
+  workflow_dispatch:
+    inputs:
+      case_id:
+        description: One synthetic case to compare before/after the technical-memory change
+        required: true
+        type: choice
+        options:
+          - time-ago
+          - visual-accessibility
+          - test-writing
+          - optimization
+          - server-retry
+          - security-path
+  push:
+    branches:
+      - codex/fam-qwen-skill-pilot-20261215
+    # Opt in one synthetic case with a commit subject: qwen-pilot:<case-id>.
+
+permissions:
+  contents: read
+
+jobs:
+  manifest-and-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout without credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
+        with:
+          node-version: "22"
+      - name: Validate manifest and scorer
+        run: |
+          node scripts/fam-qwen-skill-pilot.mjs
+          node --test tests/security/fam-qwen-skill-pilot.test.mjs
+          for file in tests/fixtures/qwen-skill-pilot/*.mjs tests/agent-benchmark/qwen-skill-pilot/*.mjs; do node --check "$file"; done
+
+  paired-pilot:
+    concurrency:
+      group: qwen-skill-pilot-inference
+      cancel-in-progress: false
+    needs: manifest-and-harness
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'qwen-pilot:'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      BASELINE_SHA: cb5d742f80487713920043d6238a2de1edf41671
+      CANDIDATE_SHA: 3f2c214699316d12db8e76a840f609ed65aaf4a1
+      MODEL_ID: Qwen3.8-27B-IQ2_XS
+      MODEL_SHA256: eaeb705c72e5b7a55268f9f9a84b855ec3c1dd1b1f8c414cfc2d9ea52ad9eb23
+      MODEL_URL: https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf
+      LLAMA_CPP_COMMIT: 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
+    steps:
+      - name: Select one explicitly requested synthetic case
+        id: pilot-case
+        env:
+          INPUT_CASE_ID: ${{ inputs.case_id }}
+        run: |
+          set -euo pipefail
+          case_id="$INPUT_CASE_ID"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            message="$(jq -r '.head_commit.message // ""' "$GITHUB_EVENT_PATH")"
+            case_id="${message#qwen-pilot:}"
+          fi
+          case "$case_id" in
+            time-ago|visual-accessibility|test-writing|optimization|server-retry|security-path) ;;
+            *) echo '::error::A single allowlisted pilot case must be selected.'; exit 1 ;;
+          esac
+          echo "case_id=$case_id" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the selected candidate revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate pilot definitions without model inference
+        run: |
+          node scripts/fam-qwen-skill-pilot.mjs
+          node --test tests/security/fam-qwen-skill-pilot.test.mjs
+          node --input-type=module - <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const manifest = JSON.parse(readFileSync('docs/FAM_QWEN_SKILL_PILOT.json', 'utf8'));
+          if (!manifest.cases.some((item) => item.id === process.env.CASE_ID)) throw new Error('Unknown pilot case');
+          if (manifest.baseline_revision !== process.env.BASELINE_SHA || manifest.candidate_revision !== process.env.CANDIDATE_SHA) throw new Error('Pilot revision pins do not match the manifest');
+          NODE
+        env:
+          CASE_ID: ${{ steps.pilot-case.outputs.case_id }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
+        with:
+          node-version: "22"
+
+      - name: Restore free Qwen model cache
+        id: model-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
+        with:
+          path: ${{ runner.temp }}/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf
+          key: fam-qwen38-27b-iq2xs-v1
+
+      - name: Download and verify pinned Qwen weights
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fam-model"
+          MODEL="$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf"
+          if [[ ! -s "$MODEL" ]]; then curl --fail --location --retry 3 --retry-delay 3 "$MODEL_URL" --output "$MODEL"; fi
+          actual_size="$(stat -c '%s' "$MODEL")"
+          actual_sha="$(sha256sum "$MODEL" | awk '{print $1}')"
+          if (( actual_size < 8500000000 )) || [[ "$actual_sha" != "$MODEL_SHA256" ]]; then
+            rm -f "$MODEL"
+            echo '::error::Pinned Qwen weight validation failed.'
+            exit 1
+          fi
+          echo "Verified pinned model bytes: $actual_size"
+
+      - name: Restore or build pinned llama.cpp
+        id: llama-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
+        with:
+          path: ${{ runner.temp }}/llama.cpp/build/bin/
+          key: fam-llama-cpu-${{ runner.os }}-${{ runner.arch }}-${{ env.LLAMA_CPP_COMMIT }}-v2
+
+      - name: Build llama.cpp when cache is unavailable
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" fetch --depth 1 origin "$LLAMA_CPP_COMMIT"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_CPP_COMMIT"
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DGGML_OPENMP=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j 4
+
+      - name: Start local model server without secrets
+        run: |
+          set -euo pipefail
+          SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+          if [[ ! -x "$SERVER" ]]; then echo '::error::llama-server cache is incomplete.'; exit 1; fi
+          env -i PATH="$PATH" "$SERVER" -m "$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf" --host 127.0.0.1 --port 8080 -c 16384 -t 4 -np 1 --reasoning off > "$RUNNER_TEMP/qwen-skill-pilot-llama.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/qwen-skill-pilot-llama.pid"
+          ready=false
+          for attempt in $(seq 1 180); do
+            if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then ready=true; break; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/qwen-skill-pilot-llama.pid")" 2>/dev/null; then tail -n 80 "$RUNNER_TEMP/qwen-skill-pilot-llama.log"; exit 1; fi
+            sleep 5
+          done
+          [[ "$ready" == true ]] || { tail -n 80 "$RUNNER_TEMP/qwen-skill-pilot-llama.log"; exit 1; }
+
+      - name: Prepare isolated baseline worktree and identical fixtures
+        run: |
+          set -euo pipefail
+          git fetch origin "$BASELINE_SHA"
+          git fetch origin "$CANDIDATE_SHA"
+          git worktree add "$RUNNER_TEMP/qwen-baseline" "$BASELINE_SHA"
+          git worktree add "$RUNNER_TEMP/qwen-candidate" "$CANDIDATE_SHA"
+          for root in "$RUNNER_TEMP/qwen-baseline" "$RUNNER_TEMP/qwen-candidate"; do
+            mkdir -p "$root/tests/fixtures/qwen-skill-pilot" "$root/tests/agent-benchmark/qwen-skill-pilot"
+            cp -R tests/fixtures/qwen-skill-pilot/. "$root/tests/fixtures/qwen-skill-pilot/"
+            cp -R tests/agent-benchmark/qwen-skill-pilot/. "$root/tests/agent-benchmark/qwen-skill-pilot/"
+            git -C "$root" add tests/fixtures/qwen-skill-pilot tests/agent-benchmark/qwen-skill-pilot
+          done
+
+      - name: Run the identical synthetic task before and after the memory change
+        id: compare
+        env:
+          CASE_ID: ${{ steps.pilot-case.outputs.case_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pilot-results"
+          node --input-type=module - "$CASE_ID" "$RUNNER_TEMP/qwen-baseline" "$RUNNER_TEMP/qwen-candidate" <<'NODE'
+          import { readFileSync, writeFileSync, openSync, closeSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
+          import { resolve } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const { assertExpectedPatchPaths, classifyRunnerError, classifyModelLogDiagnostic } = await import(pathToFileURL(resolve('scripts/fam-qwen-skill-pilot.mjs')));
+          const [caseId, baselineDir, candidateDir] = process.argv.slice(2);
+          const manifest = JSON.parse(readFileSync('docs/FAM_QWEN_SKILL_PILOT.json', 'utf8'));
+          const item = manifest.cases.find((entry) => entry.id === caseId);
+          if (!item) throw new Error('Unknown pilot case');
+          const taskB64 = Buffer.from(item.task, 'utf8').toString('base64');
+          const rows = [];
+          for (const [variant, root, revision] of [['baseline', baselineDir, process.env.BASELINE_SHA], ['candidate', candidateDir, process.env.CANDIDATE_SHA]]) {
+            // Reuse the measured baseline for this exact task instead of loading
+            // the unchanged baseline model again. The source run is recorded.
+            if (variant === 'baseline' && caseId === 'time-ago') {
+              const snapshot = JSON.parse(readFileSync('docs/FAM_QWEN_PILOT_BASELINE_TIME_AGO.json', 'utf8'));
+              const row = snapshot.row;
+              const taskHash = createHash('sha256').update(item.task).digest('hex');
+              if (snapshot.source_run !== 'https://github.com/spartakdubov059/fam-website/actions/runs/49880669919' ||
+                  snapshot.artifact_id !== 17040558843 || row.variant !== variant || row.case_id !== caseId ||
+                  row.revision !== revision || row.model !== process.env.MODEL_ID || row.task_sha256 !== taskHash ||
+                  row.outcome !== 'inference_failed' || row.inference_error_code !== 'timeout' ||
+                  row.patch_available !== false || row.qa_passed !== false || row.elapsed_seconds !== 900) {
+                throw new Error('Stored baseline does not match the pinned task and revision');
+              }
+              rows.push({ ...row, measurement_source: snapshot.source_run });
+              continue;
+            }
+            const output = `${process.env.RUNNER_TEMP}/pilot-results/${variant}`;
+            execFileSync('mkdir', ['-p', output]);
+            const started = Date.now();
+            const logFd = openSync(`${output}/inference.log`, 'w', 0o600);
+            let inferenceError = null;
+            let runnerDiagnostic = null;
+            try {
+              execFileSync('env', ['-i', `PATH=${process.env.PATH}`, `GITHUB_WORKSPACE=${root}`, `RUNNER_TEMP=${output}`, `FAM_MODEL_ID=${process.env.MODEL_ID}`, `FAM_TASK_B64=${taskB64}`, 'node', `${root}/scripts/run-local-coder.mjs`], { stdio: ['ignore', logFd, logFd], timeout: 15 * 60 * 1000 });
+            } catch (error) {
+              inferenceError = true;
+              runnerDiagnostic = classifyRunnerError(error);
+            }
+            finally { closeSync(logFd); }
+            const elapsed = Math.round((Date.now() - started) / 1000);
+            let report = null;
+            try { report = JSON.parse(readFileSync(`${output}/fam-agent/summary.json`, 'utf8')); } catch {}
+            const inferenceLog = readFileSync(`${output}/inference.log`, 'utf8');
+            const stageMarkers = [...inferenceLog.matchAll(/^FAM_QWEN_STAGE=(plan|patch):(start|passed|failed)(?::([a-z0-9_]+|[0-9]+s))?$/gm)];
+            const lastStage = stageMarkers.at(-1);
+            const stageDiagnostic = lastStage ? { stage: lastStage[1], state: lastStage[2] } : null;
+            const modelRetryAttempts = (inferenceLog.match(/retrying once in JSON mode|requesting one focused repair/gi) || []).length;
+            const patchPath = `${output}/fam-agent/fam-agent.patch`;
+            let patchAvailable = false;
+            try { patchAvailable = readFileSync(patchPath, 'utf8').trim().length > 0; } catch {}
+            let qaPassed = false;
+            let changedPaths = [];
+            if (patchAvailable && report) {
+              const patch = readFileSync(patchPath, 'utf8');
+              const diffPaths = [...patch.matchAll(/^diff --git a\/(.+?) b\/(.+?)\s*$/gm)].map((match) => [match[1], match[2]]);
+              changedPaths = diffPaths.map(([before]) => before);
+              if (diffPaths.length !== 1 || diffPaths[0][0] !== item.target_path || diffPaths[0][1] !== item.target_path) throw new Error(`${variant}: patch escaped the expected one-file target`);
+              execFileSync('git', ['-C', root, 'apply', '--check', patchPath], { stdio: 'inherit' });
+              execFileSync('git', ['-C', root, 'apply', patchPath], { stdio: 'inherit' });
+              const modified = execFileSync('git', ['-C', root, 'diff', '--name-only'], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
+              const untracked = execFileSync('git', ['-C', root, 'ls-files', '--others', '--exclude-standard'], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
+              assertExpectedPatchPaths([...modified, ...untracked], item.target_path);
+              const qaRoot = `${process.env.RUNNER_TEMP}/pilot-results/${variant}-qa`;
+              const fixtureRoot = `${qaRoot}/tests/fixtures/qwen-skill-pilot`;
+              const testsRoot = `${qaRoot}/tests/agent-benchmark/qwen-skill-pilot`;
+              execFileSync('mkdir', ['-p', fixtureRoot, testsRoot]);
+              execFileSync('cp', ['-R', `${root}/tests/fixtures/qwen-skill-pilot/.`, fixtureRoot]);
+              execFileSync('cp', ['-R', `${root}/tests/agent-benchmark/qwen-skill-pilot/.`, testsRoot]);              if (item.acceptance_test === "tests/agent-benchmark/time-ago.test.mjs") {
+                const acceptanceTarget = `${qaRoot}/${item.acceptance_test}`;
+                execFileSync("mkdir", ["-p", acceptanceTarget.slice(0, acceptanceTarget.lastIndexOf("/"))]);
+                execFileSync("cp", [resolve(root, item.acceptance_test), acceptanceTarget]);
+                execFileSync("cp", [resolve(root, item.target_path), `${qaRoot}/index.html`]);
+              }
+              try {
+                execFileSync('docker', ['run', '--rm', '--network', 'none', '--read-only', '--user', '65532:65532', '--pids-limit', '64', '--memory', '512m', '--cpus', '1', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m', '--mount', `type=bind,source=${qaRoot},target=/workspace,readonly`, '--workdir', '/workspace', 'node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498', 'node', '--test', item.acceptance_test], { stdio: 'inherit', timeout: 60_000 });
+                qaPassed = true;
+              } catch {}
+            }
+            rows.push({ variant, case_id: caseId, revision, model: report?.model ?? process.env.MODEL_ID, task_sha256: createHash('sha256').update(item.task).digest('hex'), patch_available: patchAvailable, qa_passed: qaPassed, elapsed_seconds: elapsed, model_retry_attempts: modelRetryAttempts, codex_interventions: 0, changed_paths: changedPaths, finding_status: report?.finding_status ?? 'inference_failed', outcome: report?.outcome ?? 'inference_failed', inference_error_code: inferenceError ? runnerDiagnostic.code : null, runner_exit_code: runnerDiagnostic?.exit_code ?? null, stage_diagnostic: stageDiagnostic, model_error_code: inferenceError ? classifyModelLogDiagnostic(inferenceLog) : null });
+          }
+          writeFileSync(`${process.env.RUNNER_TEMP}/pilot-results/paired-results.json`, JSON.stringify(rows, null, 2) + '\n');
+          writeFileSync(`${process.env.GITHUB_STEP_SUMMARY}`, `## Qwen pilot: ${caseId}\n\n| Поколение | Revision | Patch | Независимая QA | Время, сек | Повторы Qwen | Диагностика | Код завершения |\n|---|---|---:|---|---:|---:|---|---:|\n${rows.map((row) => `| ${row.variant} | ${row.revision.slice(0, 12)} | ${row.patch_available} | ${row.qa_passed ? 'passed' : 'failed / no patch'} | ${row.elapsed_seconds} | ${row.model_retry_attempts} | ${row.inference_error_code ?? 'none'} ${row.stage_diagnostic ? row.stage_diagnostic.stage + ':' + row.stage_diagnostic.state : ''} | ${row.runner_exit_code ?? '—'} |`).join('\n')}\n\nFor time-ago the baseline is reused from run 49880669919; the candidate is measured in this run. Retries count the runner's explicit JSON-format and patch-repair retries. Diagnostic fields contain fixed codes only, not prompt or model output. Codex interventions are zero because no Codex edit or retry occurs inside this workflow. Each patch is restricted to the declared file and tested in a separate disposable worktree. No PR is created or merged.\n`);
+          if (rows.some((row) => !row.qa_passed)) process.exitCode = 1;
+          NODE
+
+      - name: Stop local model server
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/qwen-skill-pilot-llama.pid" ]]; then kill "$(cat "$RUNNER_TEMP/qwen-skill-pilot-llama.pid")" 2>/dev/null || true; fi
+
+      - name: Save short-lived synthetic results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact v4
+        with:
+          name: qwen-skill-pilot-${{ steps.pilot-case.outputs.case_id }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/pilot-results/paired-results.json
+            ${{ runner.temp }}/pilot-results/baseline/fam-agent/summary.json
+            ${{ runner.temp }}/pilot-results/baseline/fam-agent/fam-agent.patch
+            ${{ runner.temp }}/pilot-results/candidate/fam-agent/summary.json
+            ${{ runner.temp }}/pilot-results/candidate/fam-agent/fam-agent.patch
+          if-no-files-found: warn
+          retention-days: 3
