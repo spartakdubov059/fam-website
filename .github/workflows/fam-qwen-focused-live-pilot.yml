@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   generate:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/fam-qwen-focused-live-pilot-20261216' && github.actor == 'spartakdubov059' && (github.event.action == 'opened' || github.event.before == '6a544fd6ecee4705824182c18c9f19e431068682')
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/fam-qwen-focused-live-pilot-20261216' && github.actor == 'spartakdubov059' && (github.event.action == 'opened' || github.event.before == 'a5a2ba12962031ed4537796d2c933c305671905d')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: c5e929eaf136adf9bc04786bbf3fe325bd0165fa
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
@@ -61,7 +62,20 @@ jobs:
             sleep 5
           done
           test "$ready" = true
-          env -i PATH="$PATH" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" RUNNER_TEMP="$RUNNER_TEMP" FAM_MODEL_ID="Qwen2.5-Coder-7B-Q4_K_M" FAM_TASK="Исправь только функцию timeAgo в index.html. Для null, undefined, пустой строки, NaN, Infinity и невалидных дат возвращай пустую строку. Числовой timestamp 0 является валидным. Сохрани русские подписи для валидных дат, включая ISO. Независимые проверки находятся в tests/agent-benchmark/time-ago.test.mjs; тесты не изменяй." timeout 900 node scripts/run-local-coder.mjs > "$RUNNER_TEMP/coder.log" 2>&1
+          set +e
+          timeout 900 env -i PATH="$PATH" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" RUNNER_TEMP="$RUNNER_TEMP" FAM_MODEL_ID="Qwen2.5-Coder-7B-Q4_K_M" FAM_TASK="Исправь только функцию timeAgo в index.html. Для null, undefined, пустой строки, NaN, Infinity и невалидных дат возвращай пустую строку. Числовой timestamp 0 является валидным. Сохрани русские подписи для валидных дат, включая ISO. Независимые проверки находятся в tests/agent-benchmark/time-ago.test.mjs; тесты не изменяй." node scripts/run-local-coder.mjs > "$RUNNER_TEMP/coder.log" 2>&1
+          status=$?
+          set -e
+          if (( status != 0 )); then
+            node --input-type=module - "$RUNNER_TEMP/coder.log" "$status" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const log = readFileSync(process.argv[2], 'utf8');
+          const markers = [...log.matchAll(/^FAM_QWEN_STAGE=(plan|patch):(start|passed|failed)(?::([a-z0-9_]+|[0-9]+s))?$/gm)]
+            .map((m) => [m[1], m[2], /^(timeout|http_429|http_4xx|http_5xx|invalid_schema|invalid_json|transport|response_too_large|request_failed|[0-9]+s)$/.test(m[3] || '') ? m[3] : '']);
+          console.log(JSON.stringify({ diagnostic: 'coder_failed', exit: Number(process.argv[3]), stages: markers }));
+          NODE
+            exit "$status"
+          fi
           if [[ ! -s "$RUNNER_TEMP/fam-agent/fam-agent.patch" ]]; then
             echo "::error::No verified patch produced by the model."
             exit 1
@@ -81,6 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: c5e929eaf136adf9bc04786bbf3fe325bd0165fa
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
