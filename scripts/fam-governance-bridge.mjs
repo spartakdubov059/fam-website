@@ -165,3 +165,40 @@ export async function reserveInspectorDispatch({ url, token, fetchImpl = fetch }
   if (body?.ok !== true || typeof body.reserved !== "boolean") throw new Error("Invalid INSPECTOR dispatch reservation");
   return body.reserved;
 }
+
+export function validateDevelopmentAdvisorResponse(body) {
+  if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.snapshots) || body.snapshots.length > 14) {
+    throw new Error("Invalid development advisor aggregate response");
+  }
+  return Object.freeze(body.snapshots.map((row) => {
+    if (!row || Object.keys(row).length !== 5 ||
+        typeof row.report_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.report_date) ||
+        typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
+        !["unknown", "suppressed", "5_9", "10_24", "25_plus"].includes(row.active_listings_band) ||
+        !["unknown", "suppressed", "5_9", "10_24", "25_plus"].includes(row.new_listings_24h_band) ||
+        !["unknown", "none", "suppressed", "5_9", "10_24", "25_plus"].includes(row.pending_council_ideas_band)) {
+      throw new Error("Invalid development advisor aggregate row");
+    }
+    return Object.freeze({
+      report_date: row.report_date,
+      generated_at: row.generated_at,
+      active_listings_band: row.active_listings_band,
+      new_listings_24h_band: row.new_listings_24h_band,
+      pending_council_ideas_band: row.pending_council_ideas_band,
+    });
+  }));
+}
+
+export async function fetchDevelopmentAdvisorSnapshots({ url, token, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {
+    throw new Error("FAM governance bridge credentials unavailable");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "development_advisor_metrics" }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("FAM development advisor aggregate request failed");
+  return validateDevelopmentAdvisorResponse(await response.json());
+}

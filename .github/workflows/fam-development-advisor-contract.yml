@@ -1,0 +1,49 @@
+name: FAM Development Advisor contract
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/fam-development-advisor-contract.yml"
+      - "supabase/migrations/*fam_development_advisor_safe_snapshots.sql"
+      - "tests/fixtures/fam-development-advisor/**"
+      - "scripts/fam-development-advisor.mjs"
+      - "scripts/fam-governance-bridge.mjs"
+      - "scripts/fam-agent-governance.mjs"
+      - "supabase/functions/fam-agent-coder-bridge/**"
+      - "tests/security/fam-development-advisor.test.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  sql-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Проверить агрегаты и права на синтетической базе
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f tests/fixtures/fam-development-advisor/setup.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261217110000_fam_development_advisor_safe_snapshots.sql
+          psql -v ON_ERROR_STOP=1 -f tests/fixtures/fam-development-advisor/assertions.sql

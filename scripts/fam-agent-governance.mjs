@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, reserveInspectorDispatch, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
@@ -80,7 +81,7 @@ const STAFF_ROLES = Object.freeze([
 export function summarizeStaffCoverage({
   warnings = [], disputes = [], proposals = [], pullGovernance = null,
   queueLink = "not_configured", qwenMetrics = null, limited = false,
-  deploymentAuditAvailable = false,
+  deploymentAuditAvailable = false, developmentAdvisor = null, developmentAdvisorLink = "not_configured",
 } = {}) {
   const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
   const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
@@ -107,6 +108,13 @@ export function summarizeStaffCoverage({
     : partialSources
     ? make("recruiter", "no_data", "нельзя подтвердить отсутствие потребности: источники неполны")
     : make("recruiter", "checked_no_signal", "подтверждённых оснований для новых ролей нет");
+  const advisor = developmentAdvisorLink !== "connected" || !developmentAdvisor ||
+    developmentAdvisor.state === "no_data"
+    ? make("development_advisor", "no_data", "свежие агрегаты продукта недоступны или недостаточны")
+    : developmentAdvisor.state === "partial_data"
+    ? make("development_advisor", "partial", "часть агрегатов скрыта или недоступна")
+    : make("development_advisor", developmentAdvisor.proposals.length ? "evidence_found" : "checked_no_signal",
+      `предложений по проверяемым гипотезам: ${developmentAdvisor.proposals.length}`);
   const arbiter = make("arbiter", "report_generated",
     `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; автоматическое распределение заданий не подключено`);
   return Object.freeze([
@@ -118,7 +126,7 @@ export function summarizeStaffCoverage({
     integrator,
     recruiter,
     make("moderator", "no_data", "обезличенные показатели модерации не подключены"),
-    make("development_advisor", "no_data", "агрегаты использования продукта и предложения не подключены"),
+    advisor,
   ]);
 }
 
@@ -367,7 +375,7 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -447,6 +455,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
+  lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
   lines.push("", "## RECRUITER — предложения по найму");
   if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
   for (const p of proposals) {
@@ -589,6 +598,18 @@ export async function main() {
       message: "Не полностью настроено подключение штаба к защищённой очереди Supabase",
     });
   }
+  let developmentAdvisor = null;
+  let developmentAdvisorLink = "not_configured";
+  if (bridgeUrl && bridgeToken) {
+    try {
+      developmentAdvisor = buildDevelopmentAdvisor(await fetchDevelopmentAdvisorSnapshots({ url: bridgeUrl, token: bridgeToken }));
+      developmentAdvisorLink = "connected";
+    } catch {
+      developmentAdvisorLink = "unavailable";
+      warnings.push({ code: "development_advisor_unavailable", severity: "medium", count: 1,
+        message: "Защищённые агрегаты Советника по развитию недоступны" });
+    }
+  }
   let inspectorOutcome = "Автоматическая постановка не запускалась: нет подтверждённого сигнала или защищённого моста.";
   const syntheticSignal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
     ? (process.env.FAM_INSPECTOR_SYNTHETIC_SIGNAL || "none") : "none";
@@ -642,11 +663,11 @@ export async function main() {
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-    deploymentAuditAvailable,
+    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink,
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, staffCoverage, count: selected.length,
+    qwenMetrics, developmentAdvisor, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
