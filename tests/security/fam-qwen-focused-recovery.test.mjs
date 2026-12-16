@@ -46,7 +46,7 @@ async function runScenario(t, proposals) {
   const env = {
     PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
     GITHUB_WORKSPACE: dir, RUNNER_TEMP: dir, FAM_TASK: "Исправь функцию value в index.html",
-    FAM_MODEL_ID: "synthetic-test",
+    FAM_MODEL_ID: "synthetic-test", FAM_TASK_KEY: "audit_accessibility",
   };
   const git = (...args) => execFileSync("git", args, { cwd: dir, env, stdio: "pipe" });
   git("init", "-q");
@@ -71,6 +71,11 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
   assert.equal(result.exit, 0);
   assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_edit"]);
   assert.equal(result.patch, true);
+  const guidance = JSON.parse(result.requests[0].messages[1].content).legal_guidance;
+  assert.equal(guidance.role, "LEGAL");
+  assert.equal(guidance.scope, "FAM_CURRENT");
+  assert.equal(guidance.source_verification, "not_performed");
+  assert.equal(guidance.release_authority, false);
   assert.match(result.output, /FAM_QWEN_EDIT=invalid/);
   assert.match(result.output, /FAM_QWEN_EDIT=ready/);
 });

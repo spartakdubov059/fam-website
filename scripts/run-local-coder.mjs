@@ -1,3 +1,4 @@
+import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
 import { execFileSync } from "node:child_process";
 import { postJson } from "./local-model-http.mjs";
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
@@ -209,6 +210,16 @@ if (encodedTask && Buffer.from(decodedTask, "utf8").toString("base64") !== encod
 const task = (decodedTask || process.env.FAM_TASK || "").trim() || DEFAULT_AUDIT_TASK;
 const privateOwnerTask = process.env.FAM_TASK_PRIVATE_OWNER_REQUEST === "true";
 const technicalMemory = selectQwenTechnicalMemory(task);
+// Local benchmark runs may omit a queue key. The production workflow requires it.
+const legalTaskKey = process.env.FAM_TASK_KEY || "";
+const legalGuidance = legalTaskKey
+  ? buildTaskLegalGuidance({ taskKey: legalTaskKey, revision: git(["rev-parse", "HEAD"]).trim() })
+  : null;
+if (legalGuidance) {
+  const advisoryDir = join(process.env.RUNNER_TEMP || "/tmp", "fam-agent");
+  mkdirSync(advisoryDir, { recursive: true });
+  writeFileSync(join(advisoryDir, "legal-advisory.json"), JSON.stringify(legalGuidance, null, 2) + "\n");
+}
 const publicTaskSummary = privateOwnerTask
   ? "Техническое поручение владельца по публичному интерфейсу; исходный текст не включён в отчёт."
   : task;
@@ -295,7 +306,7 @@ const plan = narrowTimeAgo ? {
   {
     role: "user",
     content: JSON.stringify({
-      task, technical_memory: technicalMemory,
+      task, technical_memory: technicalMemory, legal_guidance: legalGuidance,
       inventory: focusedFunction ? [focusedFunction.path] : [...inventory.filter((x) => task.includes(x.path)), ...inventory.filter((x) => !task.includes(x.path)).slice(0, 100)].map(({path}) => path),
       symbols: focusedFunction ? [focusedFunction.name] : symbols.slice(0, 65),
       task_referenced_source: taskReferencedSource,
@@ -415,6 +426,7 @@ const patchMessages = [
       task,
       plan: plan.plan,
       technical_memory: technicalMemory,
+      legal_guidance: legalGuidance,
       requested_files: selected,
       source_context: excerpts,
     }),
@@ -509,7 +521,7 @@ const focusedMessages = focusedRange ? [
     "Если исправление не подтверждено, верни пустые old_text и new_text. root_cause — одно короткое объяснение.",
   ].join("\n") },
   { role: "user", content: JSON.stringify({
-    task, plan: plan.plan, technical_memory: technicalMemory, path: focusedFunction.path,
+    task, plan: plan.plan, technical_memory: technicalMemory, legal_guidance: legalGuidance, path: focusedFunction.path,
     function_name: focusedFunction.name, first_line: focusedRange.start + 1, source: focusedRange.body,
   }) },
 ] : null;

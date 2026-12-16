@@ -243,6 +243,7 @@ jobs:
             GITHUB_OUTPUT="$GITHUB_OUTPUT" \
             FAM_MODEL_ID="Qwen3.8-27B-IQ2_XS" \
             FAM_TASK="${FAM_TASK:-}" \
+            FAM_TASK_KEY="${FAM_TASK_KEY:?Missing validated task key}" \
             node scripts/run-local-coder.mjs
           if [[ -n "$HEARTBEAT_PID" ]] && ! kill -0 "$HEARTBEAT_PID" 2>/dev/null; then
             echo "::error::Heartbeat process stopped before model work finished."

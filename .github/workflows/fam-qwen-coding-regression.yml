@@ -9,6 +9,10 @@ on:
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
       - "scripts/fam-private-output-safety.mjs"
+      - "scripts/fam-legal-*.mjs"
+      - "scripts/fam-agent-bridge.mjs"
+      - "tests/security/fam-legal-*.test.mjs"
+      - "tests/security/fam-agent-bridge.test.mjs"
       - "docs/FAM_QWEN_TECHNICAL_MEMORY.json"
       - "tests/security/local-model-*.test.mjs"
       - "tests/security/fam-codex-developer-workflow.test.mjs"
@@ -24,6 +28,10 @@ on:
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
       - "scripts/fam-private-output-safety.mjs"
+      - "scripts/fam-legal-*.mjs"
+      - "scripts/fam-agent-bridge.mjs"
+      - "tests/security/fam-legal-*.test.mjs"
+      - "tests/security/fam-agent-bridge.test.mjs"
       - "docs/FAM_QWEN_TECHNICAL_MEMORY.json"
       - "tests/security/local-model-*.test.mjs"
       - "tests/security/fam-codex-developer-workflow.test.mjs"
@@ -48,4 +56,4 @@ jobs:
       - name: Test coding contracts without inference
         run: |
           node --check scripts/run-local-coder.mjs
-          node --test tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs
+          node --test tests/security/fam-legal-*.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs
