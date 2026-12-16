@@ -40,7 +40,7 @@ const EVENT_CODES = new Set([
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure", "owner_request",
 ]);
 const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "other", "agent_infrastructure"]);
 const INSPECTOR_SIGNAL_CODES = new Set([
@@ -48,6 +48,12 @@ const INSPECTOR_SIGNAL_CODES = new Set([
   "qwen_repeated_failure", "qwen_stuck_run",
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const OWNER_TEMPLATES = Object.freeze({
+  winter_home: "Создай зимний вариант оформления главной страницы.",
+  feedback_button: "Добавь кнопку обратной связи на страницу проекта.",
+  announcements_display: "Исправь отображение блока объявлений на сайте.",
+});
 
 export function validateClaimResponse(data) {
   if (!data || typeof data !== "object" || data.ok !== true) {
@@ -58,11 +64,15 @@ export function validateClaimResponse(data) {
   if (
     !task || typeof task !== "object" ||
     !UUID_RE.test(task.id) ||
-    !Object.hasOwn(TASK_PROMPTS, task.task_key) ||
+    (!Object.hasOwn(TASK_PROMPTS, task.task_key) && task.task_key !== "owner_code_request") ||
     !EVENT_CODES.has(task.event_code) ||
     !PAGE_AREAS.has(task.page_area) ||
     (task.task_key === "audit_agent_infrastructure" && (task.page_area !== "agent_infrastructure" || !INSPECTOR_SIGNAL_CODES.has(task.event_code) || task.occurrences < 1)) ||
     (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure") ||
+    task.task_instruction != null ||
+    (task.task_key === "owner_code_request" && (task.event_code !== "owner_request" || task.page_area !== "other" || task.occurrences !== 0 || !Object.hasOwn(OWNER_TEMPLATES, task.owner_template))) ||
+    (task.task_key !== "owner_code_request" && task.owner_template !== undefined) ||
+    (task.event_code === "owner_request" && (task.occurrences !== 0 || task.page_area !== (task.task_key === "audit_client_resilience" ? "listings" : "other") || task.task_key === "audit_agent_infrastructure")) ||
     !Number.isSafeInteger(task.occurrences) ||
     task.occurrences < 0 || task.occurrences > 1000
   ) throw new Error("Bridge returned an invalid task.");
@@ -70,7 +80,9 @@ export function validateClaimResponse(data) {
     id: task.id,
     task_key: task.task_key,
     contract: TASK_CONTRACT,
-    prompt: TASK_PROMPTS[task.task_key] +
+    prompt: (task.task_key === "owner_code_request"
+      ? "Выполни заранее разрешённое предложение для публичного интерфейса. " + OWNER_TEMPLATES[task.owner_template] + " Scope: index.html, css/**, js/**, assets/**, tests/**, docs/**. Не меняй Auth, RLS, модерацию, SQL, серверные функции или данные. Подтверди изменение тестами. Нет секретов, публикации или merge; требуется решение владельца."
+      : TASK_PROMPTS[task.task_key]) +
       " Карточка задачи: " + JSON.stringify(TASK_CONTRACT) +
       ". Контекст: код события " + task.event_code +
       ", раздел " + task.page_area +
@@ -213,8 +225,15 @@ async function main() {
     if (!taskId) return;
     const body = { action: "advance", task_id: taskId, stage };
     if (!body.stage) throw new Error("A lifecycle stage is required.");
-    if (["pr_created", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
+    if (stage === "pr_created") {
       body.pr_number = Number(process.env.FAM_PR_NUMBER);
+      body.pr_url = process.env.FAM_PR_URL || "";
+      body.commit_sha = process.env.FAM_PR_COMMIT_SHA || "";
+      if (!Number.isSafeInteger(body.pr_number) || body.pr_number < 1 ||
+          body.pr_url !== "https://github.com/spartakdubov059/fam-website/pull/" + body.pr_number ||
+          !/^[0-9a-f]{40}$/.test(body.commit_sha)) throw new Error("Invalid PR evidence.");
+    } else if (!["model_generated", "qa_passed", "qa_failed"].includes(stage)) {
+      throw new Error("Unsupported lifecycle stage.");
     }
     const result = await request(body);
     if (result?.ok !== true || result?.advanced !== true) {

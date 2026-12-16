@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateClaimResponse } from "../../scripts/fam-agent-bridge.mjs";
+import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+
+const base = { id: "00000000-0000-4000-8000-000000000001", task_key: "owner_code_request",
+  event_code: "owner_request", page_area: "other", occurrences: 0 };
+test("only fixed owner templates reach the model", () => {
+  for (const owner_template of ["winter_home", "feedback_button", "announcements_display"]) {
+    const task = validateClaimResponse({ ok: true, task: { ...base, owner_template } });
+    assert.equal(task.task_key, "owner_code_request");
+    assert.ok(task.prompt.includes("требуется решение владельца"));
+  }
+  for (const extra of [{ owner_template: "arbitrary" }, { owner_template: "winter_home", task_instruction: "private text" },
+    { owner_template: "winter_home", occurrences: 1 }, { owner_template: "winter_home", event_code: "js_runtime" }]) {
+    assert.throws(() => validateClaimResponse({ ok: true, task: { ...base, ...extra } }));
+  }
+});
+test("audit requests cannot smuggle owner text or a template", () => {
+  const task = { ...base, task_key: "audit_accessibility" };
+  assert.ok(validateClaimResponse({ ok: true, task }));
+  for (const extra of [{ task_instruction: "private text" }, { owner_template: "winter_home" }, { page_area: "auth" }]) {
+    assert.throws(() => validateClaimResponse({ ok: true, task: { ...task, ...extra } }));
+  }
+});
+test("worker reports failed persistence without claiming dispatch", async () => {
+  const calls = [];
+  const result = await processOwnerTriage(async (name, body) => {
+    calls.push(name);
+    if (name.startsWith("claim")) return [{ request_id: base.id, lease_token: base.id,
+      scope: "FAM_CURRENT", request_text: "Провести аудит доступности интерфейса" }];
+    assert.equal(body.p_status, "task_queued");
+    return false;
+  });
+  assert.deepEqual(calls, ["claim_fam_owner_request_triage", "finish_fam_owner_request_triage"]);
+  assert.equal(result.dispatched, 0);
+  assert.equal(result.unsaved, 1);
+});

@@ -26,12 +26,18 @@ const EVENT_CODES = new Set([
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure", "owner_request",
 ]);
 const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "other", "agent_infrastructure"]);
 const INSPECTOR_SIGNALS = new Set([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
   "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+]);
+
+const OWNER_TEMPLATES = new Map([
+  ["создай зимний вариант оформления главной страницы", "winter_home"],
+  ["добавь кнопку обратной связи на страницу проекта", "feedback_button"],
+  ["исправь отображение блока объявлений на сайте", "announcements_display"],
 ]);
 
 function json(body: Record<string, unknown>, status = 200, diagnosticId = crypto.randomUUID()): Response {
@@ -151,6 +157,14 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "reserve_owner_dispatch" && Object.keys(body).length === 1) {
+      const reserved = await rpc("reserve_fam_owner_dispatch", {});
+      if (typeof reserved !== "boolean") {
+        return json({ ok: false, error_code: "invalid_owner_dispatch_reservation", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "development_advisor_metrics" && Object.keys(body).length === 1) {
       const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
       const listingBands = new Set(["unknown", "suppressed", "5_9", "10_24", "25_plus"]);
@@ -265,14 +279,20 @@ Deno.serve(async (req: Request) => {
       if (
         typeof task?.id !== "string" ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(task.id) ||
-        !["audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "audit_agent_infrastructure"].includes(task.task_key) ||
+        !["audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "audit_agent_infrastructure", "owner_code_request"].includes(task.task_key) ||
         !EVENT_CODES.has(task.event_code) ||
         !PAGE_AREAS.has(task.page_area) ||
         !Number.isInteger(task.occurrences) ||
         task.occurrences < 0 ||
         task.occurrences > 1000 ||
         (task.task_key === "audit_agent_infrastructure" && (task.page_area !== "agent_infrastructure" || !INSPECTOR_SIGNALS.has(task.event_code) || task.occurrences < 1)) ||
-        (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure")
+        (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure") ||
+        (task.event_code === "owner_request" && (task.occurrences !== 0 ||
+          task.page_area !== (task.task_key === "audit_client_resilience" ? "listings" : "other") ||
+          !["audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "owner_code_request"].includes(task.task_key))) ||
+        (task.task_key === "owner_code_request" && (task.event_code !== "owner_request" ||
+          typeof task.task_instruction !== "string" || !OWNER_TEMPLATES.has(task.task_instruction.toLowerCase()))) ||
+        (task.task_key !== "owner_code_request" && task.task_instruction != null)
       ) {
         return json({ ok: false, error: "invalid_task_shape" }, 502);
       }
@@ -285,6 +305,7 @@ Deno.serve(async (req: Request) => {
           event_code: task.event_code,
           page_area: task.page_area,
           occurrences: task.occurrences,
+          ...(task.task_key === "owner_code_request" ? { owner_template: OWNER_TEMPLATES.get(task.task_instruction.toLowerCase()) } : {}),
         },
       });
     }
@@ -319,18 +340,22 @@ Deno.serve(async (req: Request) => {
 
     if (
       body.action === "advance" &&
-      (Object.keys(body).length === 4 || Object.keys(body).length === 5) &&
+      (Object.keys(body).length === 4 || Object.keys(body).length === 7) &&
       typeof body.task_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       ["model_generated", "qa_passed", "pr_created", "qa_failed", "model_no_patch", "model_failed", "model_blocked"].includes(body.stage) &&
-      ((body.stage === "pr_created" && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000) ||
-       (body.stage !== "pr_created" && body.pr_number === undefined))
+      ((body.stage === "pr_created" && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000 &&
+        typeof body.pr_url === "string" && body.pr_url === "https://github.com/spartakdubov059/fam-website/pull/" + body.pr_number &&
+        typeof body.commit_sha === "string" && /^[0-9a-f]{40}$/.test(body.commit_sha)) ||
+       (body.stage !== "pr_created" && body.pr_number === undefined && body.pr_url === undefined && body.commit_sha === undefined))
     ) {
       const advanced = await rpc("advance_fam_agent_coder_task", {
         p_task_id: body.task_id,
         p_worker_id: workerId,
         p_stage: body.stage,
         p_pr_number: body.pr_number ?? null,
+        p_pr_url: body.pr_url ?? null,
+        p_commit_sha: body.commit_sha ?? null,
       });
       return json({ ok: true, advanced: advanced === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }

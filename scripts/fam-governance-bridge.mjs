@@ -255,3 +255,20 @@ export async function fetchModerationSummary({ url, token, fetchImpl = fetch }) 
   if (!response?.ok) throw new Error("FAM moderation aggregate request failed");
   return validateModerationSummaryResponse(await response.json());
 }
+
+/** Reserve one bounded owner-task wake-up without transmitting task content. */
+export async function reserveOwnerDispatch({ url, token, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {
+    throw new Error("Owner dispatch bridge unavailable");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "reserve_owner_dispatch" }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("Owner dispatch reservation failed");
+  const body = await response.json();
+  if (body?.ok !== true || typeof body.reserved !== "boolean") throw new Error("Invalid owner dispatch reservation");
+  return body.reserved;
+}

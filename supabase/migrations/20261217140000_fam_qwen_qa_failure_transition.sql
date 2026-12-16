@@ -11,6 +11,7 @@ declare
     or (p_stage = 'qa_failed' and t.result_summary = 'Модель подготовила предложение; независимая QA ещё не подтверждена.'))$new$;
   old_count integer;
   new_count integer;
+  recognized_six boolean := false;
 begin
   fn := pg_catalog.to_regprocedure('public.advance_fam_agent_coder_task(uuid,text,text,integer)');
   if fn is null then
@@ -19,9 +20,20 @@ begin
     fn := pg_catalog.to_regprocedure('public.advance_fam_agent_coder_task(uuid,text,text,integer,text,text)');
     if fn is null then raise exception 'Missing Qwen advance RPC'; end if;
     definition := pg_catalog.pg_get_functiondef(fn);
-    if pg_catalog.strpos(definition, $check$p_stage = 'qa_failed' and t.result_summary = 'Модель подготовила предложение; независимая QA ещё не подтверждена.'$check$) = 0 then
+    -- The owner-request RPC uses the model-generated state as the primary
+    -- expected value and accepts the QA-passed state as its alternative.
+    if pg_catalog.strpos(definition, $check$p_stage = 'qa_failed' and t.result_summary = 'Модель подготовила предложение; независимая QA ещё не подтверждена.'$check$) = 0
+       and not (
+         pg_catalog.strpos(definition, $check$when 'qa_failed' then
+      v_expected := 'Модель подготовила предложение; независимая QA ещё не подтверждена.';$check$) > 0
+         and pg_catalog.strpos(definition, $check$p_stage = 'qa_failed' and t.result_summary = 'Независимая QA прошла; PR ещё не создан.'$check$) > 0
+         and pg_catalog.strpos(definition, $check$t.status = 'in_progress'
+    and (
+      t.result_summary = v_expected$check$) > 0
+       ) then
       raise exception 'Unrecognized six-argument Qwen QA transition';
     end if;
+    recognized_six := true;
   else
     definition := pg_catalog.pg_get_functiondef(fn);
   end if;
@@ -35,9 +47,7 @@ begin
   new_count := (pg_catalog.length(definition) - pg_catalog.length(pg_catalog.replace(definition, new_predicate, ''))) / pg_catalog.length(new_predicate);
   if old_count = 1 and new_count = 0 then
     execute pg_catalog.replace(definition, old_predicate, new_predicate);
-  elsif new_count <> 1 and not (
-    old_count = 0 and pg_catalog.strpos(definition, $check$p_stage = 'qa_failed' and t.result_summary = 'Модель подготовила предложение; независимая QA ещё не подтверждена.'$check$) > 0
-  ) then
+  elsif new_count <> 1 and not (old_count = 0 and recognized_six) then
     raise exception 'Unexpected Qwen QA transition; review required';
   end if;
 end;

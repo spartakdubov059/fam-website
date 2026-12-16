@@ -1,0 +1,86 @@
+// Transport-neutral adapter. It is not a public MCP endpoint or an auth provider.
+// The server MUST inject an owner-session-bound RPC client, never a service-role client.
+// No token, user identity, arbitrary SQL, or free-text request is accepted as a tool argument.
+const commands = Object.freeze({
+  audit_accessibility: "Провести аудит доступности интерфейса",
+  audit_client_resilience: "Провести аудит устойчивости загрузки объявлений",
+  audit_frontend_runtime: "Провести аудит клиентских ошибок JavaScript",
+});
+const uuid = v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const v4 = v => uuid(v) && v[14] === "4";
+const exact = (v, keys) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k));
+const scopes = new Set(["FAM_CURRENT","FAM_RU"]);
+const triageStates = new Set(["triage_pending","queued","pending","claimed","plan_ready","needs_clarification","task_queued","failed","blocked","paused"]);
+const taskStates = new Set(["queued","claimed","in_progress","completed","failed","blocked","cancelled","expired"]);
+const results = new Set(["no_patch","patch_proposed","qa_passed","pr_created","failed","blocked"]);
+const roles = new Set(["technical","quality","safety","legal","growth","orchestrator"]);
+const steps = new Set(["queue_fixed_qwen_audit","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
+const deny = code => Object.freeze({ok:false,code});
+const pick = (set, value) => set.has(value) ? value : null;
+export function createOwnerChatAdapter({ ownerRpc } = {}) {
+  if(typeof ownerRpc !== "function") throw Error("owner_session_rpc_required");
+  return async function call(operation, args) {
+    // All operations share the existing owner queue; never make local fallback writes.
+    try {
+      if(operation === "submit_task") {
+        if(!exact(args,["command","scope","idempotency_key"]) || !Object.hasOwn(commands,args.command) ||
+          args.scope!=="FAM_CURRENT" || !v4(args.idempotency_key)) return deny("invalid_command");
+        const rows=await ownerRpc("submit_fam_owner_request",{p_idempotency_key:args.idempotency_key,p_scope:args.scope,p_request_text:commands[args.command]});
+        const row=Array.isArray(rows)&&rows.length===1 ? rows[0] : null;
+        if(!uuid(row?.request_id)||row.request_status!=="triage_pending"||typeof row.inserted!=="boolean") return deny("receipt_unverified");
+        return Object.freeze({ok:true,request_id:row.request_id,status:"triage_pending",duplicate:!row.inserted,execution_verified:false});
+      }
+      if(operation === "get_task" || operation === "get_boss_report") {
+        if(!exact(args,["request_id"]) || !uuid(args.request_id)) return deny("invalid_request_id");
+        const rows=await ownerRpc("get_fam_owner_request_triage",{p_request_id:args.request_id});
+        if(Array.isArray(rows)&&rows.length===0) return deny("not_found_or_not_yet_triaged");
+        const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+        if(!row||row.request_id!==args.request_id||!triageStates.has(row.triage_status))return deny("status_unverified");
+        if(row.task_id!=null&&!uuid(row.task_id))return deny("status_unverified");
+        if(row.task_status!=null&&!taskStates.has(row.task_status))return deny("status_unverified");
+        if(row.pr_number!=null&&(!Number.isSafeInteger(row.pr_number)||row.pr_number<1||row.pr_number>99999999))return deny("status_unverified");
+        const plan=row.plan && typeof row.plan==="object"?row.plan:{};
+        // Explicit projection; never pass arbitrary result summaries, raw request text, or backend errors to chat.
+        return Object.freeze({ok:true,request_id:row.request_id,triage_status:row.triage_status,
+          task_id:row.task_id??null,task_status:row.task_status??null,task_result:pick(results,row.task_result),
+          pr_number:row.task_result==="pr_created"?(row.pr_number??null):null,
+          pr_url:row.task_result==="pr_created"&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
+          lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
+          evidence:"owner_scoped_queue_status",release_authorized:false});
+      }
+      if(operation==="history"){
+        if(!exact(args,["limit"])||!Number.isInteger(args.limit)||args.limit<1||args.limit>20)return deny("invalid_history_limit");
+        const rows=await ownerRpc("list_fam_owner_chat_requests",{p_limit:args.limit});
+        if(!Array.isArray(rows)||rows.length>args.limit)return deny("history_unverified");
+        const seen=new Set(), items=[];
+        for(const row of rows){
+          if(!uuid(row?.request_id)||seen.has(row.request_id)||!scopes.has(row.scope)||!triageStates.has(row.triage_status)||
+            (row.task_id!=null&&!uuid(row.task_id))||(row.task_status!=null&&!taskStates.has(row.task_status))||
+            !["low","normal","high"].includes(row.priority)||!Number.isInteger(row.control_version)||row.control_version<0||row.control_version>1000)return deny("history_unverified");
+          seen.add(row.request_id);
+          items.push(Object.freeze({request_id:row.request_id,scope:row.scope,triage_status:row.triage_status,
+            task_id:row.task_id??null,task_status:row.task_status??null,priority:row.priority,control_version:row.control_version}));
+        }
+        return Object.freeze({ok:true,items:Object.freeze(items),limit:args.limit});
+      }
+      if(["pause_task","resume_task","change_priority"].includes(operation)){
+        const keys=operation==="change_priority"?["request_id","operation_id","expected_version","priority"]:["request_id","operation_id","expected_version"];
+        if(!exact(args,keys)||!uuid(args.request_id)||!v4(args.operation_id)||!Number.isInteger(args.expected_version)||args.expected_version<0||args.expected_version>999||
+          (operation==="change_priority"&&!["low","normal","high"].includes(args.priority)))return deny("invalid_control");
+        const op=operation==="pause_task"?"pause":operation==="resume_task"?"resume":"priority_"+args.priority;
+        const rows=await ownerRpc("control_fam_owner_chat_request",{p_request_id:args.request_id,p_operation_id:args.operation_id,p_expected_version:args.expected_version,p_operation:op});
+        if(Array.isArray(rows)&&rows.length===0)return deny("control_not_applied_refresh_history");
+        const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+        if(!row||row.request_id!==args.request_id||!triageStates.has(row.triage_status)||!["low","normal","high"].includes(row.priority)||
+          !Number.isInteger(row.control_version)||row.control_version<args.expected_version+1||row.control_version>1000||typeof row.duplicate!=="boolean")return deny("control_receipt_unverified");
+        if(!row.duplicate&&(row.control_version!==args.expected_version+1||
+          (operation==="pause_task"&&row.triage_status!=="paused")||
+          (operation==="resume_task"&&row.triage_status!=="queued")||
+          (operation==="change_priority"&&row.priority!==args.priority)))return deny("control_receipt_unverified");
+        return Object.freeze({ok:true,request_id:row.request_id,triage_status:row.triage_status,priority:row.priority,
+          control_version:row.control_version,duplicate:row.duplicate,release_authorized:false});
+      }
+      return deny("operation_not_enabled");
+    } catch { return deny("owner_rpc_unconfirmed"); }
+  };
+}

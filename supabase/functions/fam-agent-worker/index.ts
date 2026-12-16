@@ -1,4 +1,5 @@
 import { analyzeCronRunHealth } from "./cron-health.mjs";
+import { processOwnerTriage } from "./owner-triage.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -104,6 +105,13 @@ Deno.serve(async (req: Request) => {
 
     let completed = 0;
     let blocked = 0;
+    let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
+    try {
+      ownerTriage = await processOwnerTriage(rpc, WORKER_ID);
+    } catch {
+      ownerTriage.unsaved = 1;
+      console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
+    }
     for (const task of tasks) {
       const queueHealthTask = task?.agent_key === "quality" &&
         task?.task_type === "queue_health_check" &&
@@ -257,7 +265,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return json({ ok: true, claimed: tasks.length, completed, blocked });
+    return json({ ok: true, claimed: tasks.length, completed, blocked, owner_triage: ownerTriage });
   } catch {
     return json({ ok: false, error: "worker_execution_failed" }, 500);
   }

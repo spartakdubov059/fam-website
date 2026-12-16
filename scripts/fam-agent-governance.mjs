@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, reserveInspectorDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, reserveOwnerDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 // Prefer safety-critical queue recovery to repeated symptoms of the same failure.
 const INSPECTOR_PRIORITY = Object.freeze([
@@ -70,6 +70,22 @@ export async function coordinateInspector({
     outcomes.push("запуск Qwen не подтверждён; немедленный повтор запрещён");
   }
   return outcomes.join("; ");
+}
+
+// A reservation is consumed even if GitHub's response is uncertain.
+export async function coordinateOwnerDispatch({ bridgeUrl, bridgeToken, dispatch, reserve = reserveOwnerDispatch } = {}) {
+  if (!bridgeUrl || !bridgeToken) return "защищённый мост не настроен";
+  try {
+    if (await reserve({ url: bridgeUrl, token: bridgeToken }) !== true) return "запуск не зарезервирован";
+  } catch {
+    return "резервация не подтверждена; повтор запрещён";
+  }
+  try {
+    await dispatch();
+    return "Qwen запущен по ограниченной резервации";
+  } catch {
+    return "запуск не подтверждён; немедленный повтор запрещён";
+  }
 }
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
@@ -789,6 +805,13 @@ export async function main() {
     }),
   });
   inspectorOutcome += "; " + inspectorResult;
+  const ownerDispatchResult = process.env.GITHUB_EVENT_NAME === "schedule" || process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
+    ? await coordinateOwnerDispatch({
+      bridgeUrl, bridgeToken,
+      dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
+        method: "POST", body: JSON.stringify({ ref: "main" }),
+      }),
+    }) : "плановый запуск не выполнялся";
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes,
@@ -804,7 +827,7 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-  }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
+  }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");

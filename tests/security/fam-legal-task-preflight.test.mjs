@@ -16,7 +16,7 @@ test("legal preflight is scoped, advisory and never claims verified law", () => 
 });
 
 test("unknown task identifiers and invalid revisions fail closed", () => {
-  for (const taskKey of ["FAM_RU", "owner_code_request", "arbitrary text", "__proto__"]) {
+  for (const taskKey of ["FAM_RU", "arbitrary text", "__proto__"]) {
     assert.throws(() => buildTaskLegalGuidance({ taskKey, revision }));
   }
   assert.throws(() => buildTaskLegalGuidance({ taskKey: "audit_accessibility", revision: "main" }));
@@ -32,4 +32,10 @@ test("legal marker never implies legal approval or verified law", async () => {
     { ...pending, source_verification: "verified" }, { ...pending, status: "approved" }]) {
     assert.throws(() => legalEvidenceMarker(invalid));
   }
+});
+
+test("owner code requests remain advisory and revision-bound", () => {
+  const result = buildTaskLegalGuidance({ taskKey: "owner_code_request", revision });
+  assert.equal(result.release_authority, false);
+  assert.equal(result.human_review_required, true);
 });
