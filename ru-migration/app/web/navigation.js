@@ -5,6 +5,9 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
   if (!navigation || typeof navigation.querySelectorAll !== 'function') return;
   const buttons = [...navigation.querySelectorAll('button[data-ru-view]')];
   const activeIndex = buttons.findIndex(button => button.getAttribute('aria-pressed') === 'true');
+  const mainContent = document.getElementById('mainContent');
+  const initialView = buttons[activeIndex]?.getAttribute('data-ru-view');
+  mainContent?.setAttribute('data-ru-active-view', VIEWS.has(initialView) ? initialView : 'board');
   navigation.setAttribute('data-active-index', String(Math.max(0, activeIndex)));
   for (const button of buttons) {
     const view = button.getAttribute('data-ru-view');
@@ -13,6 +16,7 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
       buttons.forEach(item => item.classList?.toggle?.('active', item === button));
       navigation.setAttribute('data-active-index', String(buttons.indexOf(button)));
+      mainContent?.setAttribute('data-ru-active-view', view);
       let target = null;
       if (view === 'board') target = document.getElementById('publicListings');
       if (view === 'favorites') {

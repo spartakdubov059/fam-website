@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exportCoordinatedSources } from './coordinated-source-exports.mjs';
+
+const pool={async connect(){return {async query(sql){return {rows:[{snapshot_id:'00000003-0000001B-1'}]};},release(){}};}};
+const job=table=>({tables:[table],async export(){return {ok:true,source_table:table,snapshot_digest:'a'.repeat(64),live_import_authorized:false};}});
+test('requires complete non-overlapping declared source coverage before connecting',async()=>{
+  const badPool={connect(){throw Error('must not connect');}};
+  assert.equal((await exportCoordinatedSources({pool:badPool,requiredTables:['public.favorites','public.messages'],
+    jobs:[job('public.favorites')]})).code,'COORDINATED_EXPORT_SCOPE_MISMATCH');
+  assert.equal((await exportCoordinatedSources({pool:badPool,requiredTables:['public.favorites'],
+    jobs:[job('public.favorites'),job('public.favorites')]})).code,'COORDINATED_EXPORT_SCOPE_MISMATCH');
+});
+test('returns no partial data when a later exporter fails or has invalid evidence',async()=>{
+  const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites','public.messages'],
+    jobs:[job('public.favorites'),{tables:['public.messages'],async export(){return {ok:false};}}]});
+  assert.equal(result.ok,false); assert.equal(result.exports,undefined);
+  const mismatch=await exportCoordinatedSources({pool,requiredTables:['public.favorites'],
+    jobs:[{tables:['public.favorites'],async export(){return {ok:true,source_table:'public.other',live_import_authorized:false};}}]});
+  assert.equal(mismatch.code,'COORDINATED_SOURCE_EVIDENCE_MISMATCH');
+});
+test('returns deterministic evidence without granting import permission',async()=>{
+  const run=()=>exportCoordinatedSources({pool,requiredTables:['public.favorites'],jobs:[job('public.favorites')]});
+  const first=await run(),second=await run();
+  assert.equal(first.ok,true); assert.equal(first.live_import_authorized,false);
+  assert.equal(first.manifest_digest,second.manifest_digest);
+});

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { createDatabaseActorResolver } from '../app/backend/auth/database-actor.mjs';
 import { createYdbLegacyAccountLinkRepository } from './legacy-account-link-ydb.mjs';
-import { createSyntheticProfileStageRepository, prepareSyntheticProfileBatch } from './synthetic-profile-stage-ydb.mjs';
+import { createLegacyProfileStageRepository, createSyntheticProfileStageRepository, prepareSyntheticProfileBatch,
+ stageLegacyProfileExport } from './synthetic-profile-stage-ydb.mjs';
+import {exportLegacyProfiles} from './legacy-profile-source-export.mjs';
 async function main(){
  const driver=new Driver('grpc://127.0.0.1:2136/local');
  try{
@@ -13,16 +17,17 @@ async function main(){
   sql.begin=client.begin.bind(client);
   const repository=createYdbLegacyAccountLinkRepository(sql);
   const issuer='https://login.yandex.ru',versions=new Map();
-  const ids=['edededed-eded-4ded-8ded-ededededed01','edededed-eded-4ded-8ded-ededededed02','edededed-eded-4ded-8ded-ededededed03','edededed-eded-4ded-8ded-ededededed04'];
-  const subjects=['990000000001','990000000002','990000000003','990000000004','990000000005'];
-  const challenges=['1','2','3','4','5','6'].map(c=>c.repeat(64));
+  const syntheticId=()=>`edededed-eded-4ded-8ded-edededed${randomBytes(2).toString('hex')}`;
+  const ids=Array.from({length:4},syntheticId);
+  const subjects=Array.from({length:5},()=>String(randomBytes(6).readUIntBE(0,6)));
+  const challenges=Array.from({length:6},()=>randomBytes(32).toString('hex'));
   const seedProfile=async(id,ready=true,active=true)=>{
    const prepared=prepareSyntheticProfileBatch([{id,school_id:'lyceum_3',role:'student',active,first_name:'Synthetic',last_name:'Migration',class_name:'7А',city:null,avatar_url:null,person_type:'student',staff_position:null,staff_verification_status:'not_required'}]);
    assert.equal(prepared.ok,true);
    const version=prepared.profiles[0].profile_version;
    versions.set(id,version);
-   await sql`INSERT INTO fam_legacy_migration_profiles (user_id, profile_version, ready, school_id, role, active, first_name, last_name, class_name, person_type, staff_verification_status)
-    VALUES (${id}, ${version}, ${ready}, 'lyceum_3', 'student', ${active}, 'Synthetic', 'Migration', '7А', 'student', 'not_required');`;
+   await sql`INSERT INTO fam_legacy_migration_profiles (user_id, profile_version, ready, link_eligible, school_id, role, active, first_name, last_name, class_name, person_type, staff_verification_status)
+    VALUES (${id}, ${version}, ${ready}, ${active}, 'lyceum_3', 'student', ${active}, 'Synthetic', 'Migration', '7А', 'student', 'not_required');`;
   };
   const seedChallenge=async(challengeId,userId,subject,expired=false)=>{
    const version=versions.get(userId);assert.ok(version);
@@ -65,9 +70,9 @@ async function main(){
   assert.equal(afterStage[0][0].ready,true);assert.equal(afterChallenge[0][0].consumed,false);
   assert.deepEqual(await repository.linkVerifiedAccount(input(3,4,5)),success,'rolled-back request can be retried');
   // Two different legacy accounts competing for the same provider identity.
-  const extraIds=['edededed-eded-4ded-8ded-ededededed05','edededed-eded-4ded-8ded-ededededed06','edededed-eded-4ded-8ded-ededededed07','edededed-eded-4ded-8ded-ededededed08','edededed-eded-4ded-8ded-ededededed09','edededed-eded-4ded-8ded-ededededed0a','edededed-eded-4ded-8ded-ededededed0b'];
-  const extraSubjects=['990000000006','990000000007','990000000008','990000000009','990000000010','990000000011'];
-  const extraChallenges=['7','8','9','a','b','c','d'].map(c=>c.repeat(64));
+  const extraIds=Array.from({length:7},syntheticId);
+  const extraSubjects=Array.from({length:6},()=>String(randomBytes(6).readUIntBE(0,6)));
+  const extraChallenges=Array.from({length:7},()=>randomBytes(32).toString('hex'));
   const bind=(i,j,k)=>({challengeId:extraChallenges[k],legacyUserId:extraIds[i],profileVersion:versions.get(extraIds[i]),issuer,subject:extraSubjects[j]});
   await seedProfile(extraIds[0]);await seedProfile(extraIds[1]);
   await seedChallenge(extraChallenges[0],extraIds[0],extraSubjects[0]);
@@ -116,6 +121,7 @@ async function main(){
  }finally{await driver.close();}
 }
 async function stageIntegration(sql,repository,issuer,success,createDatabaseActorResolver){
+  const fail={ok:false,code:'LINK_UNAVAILABLE'};
   const stage=createSyntheticProfileStageRepository(sql);
   const fixture=(id,active=true)=>({id,school_id:'lyceum_3',role:'student',active,first_name:'Synthetic',last_name:'Migration',class_name:'7А',city:null,avatar_url:'',person_type:'student',staff_position:null,staff_verification_status:'not_required'});
   const a=fixture('edededed-eded-4ded-8ded-edededed0010');
@@ -162,5 +168,111 @@ async function stageIntegration(sql,repository,issuer,success,createDatabaseActo
   assert.equal(final[0][0].ready,false,'reimport must never reactivate a consumed staged profile');
   assert.equal((await createDatabaseActorResolver(sql)({issuer,subject})).id,a.id);
   console.log('YDB_SYNTHETIC_PROFILE_STAGE_PASS: retry, immutable roles, inactive state, batch rollback and linked profile replay');
+  // The actual linking primitive must accept normal legacy UUIDs as well as
+  // synthetic fixture IDs; the school catalog is explicit and the row remains
+  // staged until both independently verified proofs are supplied.
+  const legacyId='12345678-1234-4234-8234-123456789abc',legacySubject='990000000100',legacyChallenge='f'.repeat(64);
+  const legacyStage=createLegacyProfileStageRepository(sql,{schoolIds:['reviewed-school-id']});
+  const legacySourceProfile={id:legacyId,school_id:'reviewed-school-id',role:'student',first_name:'Synthetic',last_name:'Legacy',
+    class_name:'8А',city:null,avatar_url:null,person_type:'student',staff_position:null,staff_verification_status:'not_required'};
+  const authStatus=(checkedAt,{bannedUntil=null,deletedAt=null,isAnonymous=false}={})=>({deletedAt,bannedUntil,isAnonymous,checkedAt});
+  const checkedAt=Math.floor(Date.now()/1000);
+  const sourceRows=Array.from({length:26},(_,index)=>{
+    const id=index===0?legacyId:`9${String(1000000+index).padStart(7,'0')}-1234-4234-8234-123456789abc`;
+    return {id,school_id:'reviewed-school-id',role:'student',first_name:'Synthetic',last_name:'Legacy',class_name:'8А',city:null,
+      avatar_url:null,person_type:'student',staff_position:null,staff_verification_status:'not_required',auth_id:id,
+      deleted_at:null,banned_until:null,is_anonymous:false};
+  });
+  const sourceDigest=createHash('sha256').update(JSON.stringify(['fam-ru-legacy-profile-source-v1',sourceRows])).digest('hex');
+  const exportedProfiles=await exportLegacyProfiles({snapshotReader:{async readSnapshot(){
+    return {ok:true,rows:sourceRows,snapshotDigest:sourceDigest};
+  }},schoolIds:['reviewed-school-id'],nowSeconds:()=>checkedAt});
+  assert.equal(exportedProfiles.ok,true,JSON.stringify(exportedProfiles));
+  const manifest=exportedProfiles.stage_manifest_sha256;
+  let batchCalls=0,interruptOnce=true;
+  const interruptibleStage={async stageBatch(batch){
+    batchCalls++;
+    if(batchCalls===2&&interruptOnce){interruptOnce=false;return {ok:false,code:'SYNTHETIC_INTERRUPTION'};}
+    return legacyStage.stageBatch(batch);
+  }};
+  const interrupted=await stageLegacyProfileExport({exported:exportedProfiles,repository:interruptibleStage,
+    schoolIds:['reviewed-school-id']});
+  assert.equal(interrupted.ok,false);assert.equal(interrupted.code,'SYNTHETIC_INTERRUPTION');
+  assert.equal(interrupted.completed_chunks,1);assert.equal(interrupted.inserted,25);assert.equal(interrupted.resume_supported,true);
+  const staged=await stageLegacyProfileExport({exported:exportedProfiles,repository:interruptibleStage,
+    schoolIds:['reviewed-school-id']});
+  assert.deepEqual(staged,{ok:true,code:'LEGACY_PROFILE_STAGE_DONE',inserted:1,unchanged:25,completed_chunks:2,
+    stage_manifest_sha256:manifest,live_import_authorized:false});
+  const legacyProfile=(await sql`SELECT profile_version,ready FROM fam_legacy_migration_profiles WHERE user_id=${legacyId};`)[0]?.[0];
+  assert.equal(legacyProfile.ready,true);
+  await sql`INSERT INTO fam_legacy_migration_challenges (challenge_id,user_id,profile_version,issuer,subject,expires_at,consumed)
+    VALUES (${legacyChallenge},${legacyId},${legacyProfile.profile_version},${issuer},${legacySubject},
+      Unwrap(CurrentUtcTimestamp()+Interval('PT4M')),false);`;
+  const legacyResult=await repository.linkVerifiedAccount({challengeId:legacyChallenge,legacyUserId:legacyId,
+    profileVersion:legacyProfile.profile_version,issuer,subject:legacySubject});
+  assert.deepEqual(legacyResult,success);
+  assert.equal((await createDatabaseActorResolver(sql)({issuer,subject:legacySubject})).id,legacyId);
+  console.log('YDB_REVIEWED_PROFILE_STAGE_PASS: read-only export, bounded 26-row staging, interrupted chunk recovery, ordinary UUID and digest-bound atomic link');
+
+  // A fresh pair of proofs cannot turn a source role into target authority.
+  const adminId='12345678-1234-4234-8234-123456789abf',adminSubject='990000000102',adminChallenge='8'.repeat(64);
+  const adminProfile={...legacySourceProfile,id:adminId,role:'school_admin'};
+  assert.deepEqual(await legacyStage.stageBatch([{profile:adminProfile,authStatus:authStatus(Math.floor(Date.now()/1000))}]),
+    {ok:true,code:'LEGACY_PROFILE_BATCH_STAGED',inserted:1,unchanged:0});
+  const adminStage=(await sql`SELECT profile_version,ready,link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${adminId};`)[0]?.[0];
+  assert.equal(adminStage.ready,false);assert.equal(adminStage.link_eligible,false);
+  await sql`INSERT INTO fam_legacy_migration_challenges (challenge_id,user_id,profile_version,issuer,subject,expires_at,consumed)
+    VALUES (${adminChallenge},${adminId},${adminStage.profile_version},${issuer},${adminSubject},
+      Unwrap(CurrentUtcTimestamp()+Interval('PT4M')),false);`;
+  assert.deepEqual(await repository.linkVerifiedAccount({challengeId:adminChallenge,legacyUserId:adminId,
+    profileVersion:adminStage.profile_version,issuer,subject:adminSubject}),fail);
+  assert.equal((await sql`SELECT user_id FROM fam_user_profiles WHERE user_id=${adminId};`)[0].length,0);
+  assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_challenges WHERE challenge_id=${adminChallenge};`)[0][0].consumed,false);
+  const adminAfterLink=(await sql`SELECT ready,link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${adminId};`)[0]?.[0];
+  assert.equal(adminAfterLink.ready,false);assert.equal(adminAfterLink.link_eligible,false);
+  console.log('YDB_PROFILE_ROLE_AUTHORITY_GUARD_PASS: privileged role stays non-linkable pending separate review');
+
+  // A temporary source-auth ban retains the profile snapshot but blocks linking.
+  // When the ban clears, restaging changes the digest and invalidates the old proof.
+  const bannedId='12345678-1234-4234-8234-123456789abd',bannedSubject='990000000101';
+  const bannedChallenge='0'.repeat(64),freshChallenge='9'.repeat(64);
+  const now=Math.floor(Date.now()/1000);
+  const bannedAuth=authStatus(now,{bannedUntil:new Date((now+3600)*1000).toISOString()});
+  assert.deepEqual(await legacyStage.stageBatch([{profile:{...legacySourceProfile,id:bannedId},authStatus:bannedAuth}]),
+    {ok:true,code:'LEGACY_PROFILE_BATCH_STAGED',inserted:1,unchanged:0});
+  const conflictId='12345678-1234-4234-8234-123456789abe';
+  assert.equal((await legacyStage.stageBatch([{profile:{...legacySourceProfile,id:conflictId,first_name:'Conflict'},
+    authStatus:authStatus(now)}])).ok,true);
+  let bannedRow=(await sql`SELECT profile_version, ready, active, link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${bannedId};`)[0][0];
+  assert.equal(bannedRow.active,true);assert.equal(bannedRow.ready,false);assert.equal(bannedRow.link_eligible,false);
+  await sql`INSERT INTO fam_legacy_migration_challenges (challenge_id,user_id,profile_version,issuer,subject,expires_at,consumed)
+    VALUES (${bannedChallenge},${bannedId},${bannedRow.profile_version},${issuer},${bannedSubject},
+      Unwrap(CurrentUtcTimestamp()+Interval('PT4M')),false);`;
+  const bannedLink={challengeId:bannedChallenge,legacyUserId:bannedId,profileVersion:bannedRow.profile_version,issuer,subject:bannedSubject};
+  assert.deepEqual(await repository.linkVerifiedAccount(bannedLink),fail);
+  assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_challenges WHERE challenge_id=${bannedChallenge};`)[0][0].consumed,false);
+  await sql`UPDATE fam_legacy_migration_profiles SET link_eligible=true, ready=true WHERE user_id=${bannedId};`;
+  assert.deepEqual(await repository.linkVerifiedAccount(bannedLink),fail,'eligibility cannot be changed without changing the challenged digest');
+  await sql`UPDATE fam_legacy_migration_profiles SET link_eligible=false, ready=false WHERE user_id=${bannedId};`;
+
+  const refreshedAt=Math.floor(Date.now()/1000);
+  assert.deepEqual(await legacyStage.stageBatch([
+    {profile:{...legacySourceProfile,id:bannedId},authStatus:authStatus(refreshedAt)},
+    {profile:{...legacySourceProfile,id:conflictId,first_name:'Changed'},authStatus:authStatus(refreshedAt)},
+  ]),{ok:false,code:'STAGING_CONFLICT'});
+  bannedRow=(await sql`SELECT profile_version, ready, link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${bannedId};`)[0][0];
+  assert.equal(bannedRow.ready,false);assert.equal(bannedRow.link_eligible,false);
+  assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_challenges WHERE challenge_id=${bannedChallenge};`)[0][0].consumed,false);
+  assert.deepEqual(await legacyStage.stageBatch([{profile:{...legacySourceProfile,id:bannedId},authStatus:authStatus(refreshedAt)}]),
+    {ok:true,code:'LEGACY_PROFILE_BATCH_STAGED',inserted:0,unchanged:1});
+  bannedRow=(await sql`SELECT profile_version, ready, active, link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${bannedId};`)[0][0];
+  assert.equal(bannedRow.ready,true);assert.equal(bannedRow.link_eligible,true);
+  assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_challenges WHERE challenge_id=${bannedChallenge};`)[0][0].consumed,true);
+  assert.deepEqual(await repository.linkVerifiedAccount(bannedLink),fail,'old profile-version proof cannot survive refreshed auth status');
+  await sql`INSERT INTO fam_legacy_migration_challenges (challenge_id,user_id,profile_version,issuer,subject,expires_at,consumed)
+    VALUES (${freshChallenge},${bannedId},${bannedRow.profile_version},${issuer},${bannedSubject},
+      Unwrap(CurrentUtcTimestamp()+Interval('PT4M')),false);`;
+  assert.deepEqual(await repository.linkVerifiedAccount({...bannedLink,challengeId:freshChallenge,profileVersion:bannedRow.profile_version}),success);
+  console.log('YDB_AUTH_STATUS_LINK_GATE_PASS: temporary ban blocks link; refreshed status invalidates stale proof and requires a fresh challenge');
 }
 await main();

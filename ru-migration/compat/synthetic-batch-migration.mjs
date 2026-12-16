@@ -37,6 +37,7 @@ export const RU_MIGRATION_TABLES = Object.freeze([
   'fam_school_polls',
   'fam_school_role_request_audit',
   'fam_school_role_requests',
+  'fam_schools',
   'fam_site_error_counts',
   'fam_site_error_digest_tasks',
   'fam_step_up_email_challenges',

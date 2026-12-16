@@ -1,0 +1,29 @@
+{
+  "revision": "6a906fabd8cce5969cca1e420580ed0d45268e59",
+  "files": {
+    "winter-fairytale-wide-new.webp": {
+      "source": "holiday-preview/assets/fairytale-wide-new.webp",
+      "git_blob": "c28dad20a6417c1dc6da556269073afb8dfed172"
+    },
+    "winter-fairytale-tablet.webp": {
+      "source": "holiday-preview/assets/fairytale-tablet.webp",
+      "git_blob": "03c53720b4a7f6c3ef96a0c15e79ebcbab5e89b5"
+    },
+    "winter-fairytale-mobile.webp": {
+      "source": "holiday-preview/assets/fairytale-mobile.webp",
+      "git_blob": "ad0b9a3559b091223479c497b8884a0222103df2"
+    },
+    "winter-fairytale-day-wide.webp": {
+      "source": "holiday-preview/assets/time-of-day/fairytale-day-wide.webp",
+      "git_blob": "53d780883062b2fe9fd3e059b4dbeac882652b9e"
+    },
+    "winter-fairytale-day-tablet.webp": {
+      "source": "holiday-preview/assets/time-of-day/fairytale-day-tablet.webp",
+      "git_blob": "2f5e9e1f784598383dc924ac2c2907b824347d19"
+    },
+    "winter-fairytale-day-mobile.webp": {
+      "source": "holiday-preview/assets/time-of-day/fairytale-day-mobile.webp",
+      "git_blob": "a1bf7c788090912dbca3d536e7bf2ba219003eeb"
+    }
+  }
+}

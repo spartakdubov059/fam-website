@@ -20,12 +20,14 @@ import { createSystemHealthTaskHandler } from './services/system-health-task.mjs
 import { createBackgroundSystemHealthTask } from './services/background-system-health.mjs';
 import { createSafeAgentTaskWorker } from './services/safe-agent-task-worker.mjs';
 import { createCoderTaskBridge } from './services/coder-task-bridge.mjs';
+import { createRuPrCheckVerifier } from './services/ru-pr-check-evidence.mjs';
+import { createRuPrCheckWorker } from './services/ru-pr-check-worker.mjs';
+import { createYdbLegalDecisionArchive } from './services/fam-legal-decision-archive.mjs';
 import { createScheduledSafeAgentRunner, createScheduledCoderTaskProducer } from './services/scheduled-safe-agent-runner.mjs';
 import { checkSystemdTimerHealth } from './services/systemd-timer-health.mjs';
 import { createYdbSchemaHealthCheck } from './services/ydb-schema-health.mjs';
 import { createYandexPostboxSender } from './services/yandex-postbox.mjs';
 import { createStepUpCookie } from './auth/step-up-cookie.mjs';
-import { SCHOOL_CATALOG } from './policies/school-catalog.mjs';
 
 export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, mediaConfigured }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
@@ -124,8 +126,13 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const sendRoleVerificationEmail = createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL });
   const stepUpCookie = yandexAuth ? createStepUpCookie({ secret: env.FAM_RU_SESSION_SECRET,
     secure: new URL(env.FAM_RU_YANDEX_REDIRECT_URI).protocol === 'https:' }) : null;
+  // Explicit opt-in; the model and its package must be provisioned locally.
+  const moderationAdvisor = env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1' && !allowBackgroundJobsOnly
+    ? await (await import('../../moderation-lab/local-advisor.mjs')).createLocalModerationAdvisor() : null;
   const agentTaskQueue = createYdbAgentTaskQueue(sql);
-  const coderTaskBridge = createCoderTaskBridge({ queue: agentTaskQueue, token: env.FAM_RU_CODER_WORKER_TOKEN });
+  const legalDecisionArchive = createYdbLegalDecisionArchive(sql);
+  const coderTaskBridge = createCoderTaskBridge({ queue: agentTaskQueue, token: env.FAM_RU_CODER_WORKER_TOKEN,
+    legalDecisionArchive });
   const queueHealthCheck = async () => {
     const [health, safeAgentTasks] = await Promise.all([
       repository.getRuBackgroundQueueHealth(), agentTaskQueue.getSafeTaskQueueHealth(),
@@ -158,12 +165,21 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
       return `Сводка ошибок FAM за UTC слот ${result.slot}: обработано ${result.processed_count} задач. Хранятся только агрегированные категории, без текста запросов и личных данных.`;
     },
   } });
-  const runSafeAgentWorker = createScheduledSafeAgentRunner({ queue: agentTaskQueue, worker: processSafeAgentTasks });
+  const scheduledSafeAgentWorker = createScheduledSafeAgentRunner({ queue: agentTaskQueue, worker: processSafeAgentTasks });
+  const prCheckWorker = env.FAM_RU_PR_CHECKS_ENABLED === '1' ? createRuPrCheckWorker({
+    queue: agentTaskQueue, verify: createRuPrCheckVerifier({ token: env.FAM_RU_GITHUB_READ_TOKEN }),
+  }) : null;
+  const runSafeAgentWorker = async () => {
+    const result = await scheduledSafeAgentWorker();
+    if (!prCheckWorker) return result;
+    try { return { ...result, pr_checks: await prCheckWorker() }; }
+    catch { return { ...result, pr_checks: { unavailable: true, approval_changed: false } }; }
+  };
   const enqueueSafeCoderTask = createScheduledCoderTaskProducer({ repository: {
     enqueueSafeCoderTask: slot => agentTaskQueue.enqueueSafeCoderTask(slot),
   } });
   const guardSuspendedWrites = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
-  const listingsApi = guardSuspendedWrites(createListingsApi({ authenticate, resolveActor, repository, pendingImages, safetyKey,
+  const listingsApi = guardSuspendedWrites(createListingsApi({ authenticate, resolveActor, repository, pendingImages, safetyKey, moderationAdvisor,
     verificationKey: env.FAM_RU_SESSION_SECRET, sendRoleVerificationEmail, sendStepUpEmail: sendRoleVerificationEmail,
     stepUpCookie, authenticate: async req => {
       const identity = await authenticate(req);
@@ -185,7 +201,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     getRuSchemaHealth: schemaHealthCheck,
     cleanupPendingMedia: createPendingMediaCleanupOperation({ repository, pendingImages }),
     recoverAccountDeletions: createAccountDeletionRecoveryOperation({ repository, pendingImages }),
-    refreshSchoolAgentReports: createSchoolAgentReports({ repository, schools: SCHOOL_CATALOG }),
+    refreshSchoolAgentReports: createSchoolAgentReports({ repository, schools: () => repository.listSchools() }),
     refreshAgentDailyReport: createAgentDailyReport({ repository }),
     processOrchestratorDailyDigest: createOrchestratorDailyDigest({ repository }),
     processSiteErrorDigest: createSiteErrorDigest({ repository }),

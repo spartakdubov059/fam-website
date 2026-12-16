@@ -42,7 +42,7 @@ const plan = prepareCompleteSyntheticBatchPlan({
   tables: tableSnapshot,
 }, { batchSize: 2 });
 assert.equal(plan.ok, true);
-assert.equal(plan.table_count, 41);
+assert.equal(plan.table_count, 42);
 const driver = new Driver('grpc://127.0.0.1:2136/local');
 let sql;
 let connected = false;
@@ -94,7 +94,7 @@ try {
   assert.equal((await writer.initializePlan({ plan, expectedPlanDigest: plan.plan_digest })).code, 'SYNTHETIC_PLAN_REPLAY_VERIFIED');
   const boundTables = (await sql`SELECT table_name, row_count, batch_count, plan_digest
     FROM fam_migration_rehearsal_plan_tables WHERE snapshot_id = ${plan.snapshot_id} ORDER BY table_name;`)[0];
-  assert.equal(boundTables.length, 41, 'the manifest explicitly binds every classified target table');
+  assert.equal(boundTables.length, 42, 'the manifest explicitly binds every classified target table');
   assert.deepEqual(boundTables.map(row => [row.table_name, Number(row.row_count), Number(row.batch_count)]),
     [...RU_MIGRATION_TABLES].sort().map(table => [table,
       table === 'fam_notification_reads' ? fixtureRows.length : table === 'fam_submission_quotas' ? quotaFixtureRows.length : 0,
@@ -191,18 +191,24 @@ try {
     notificationKeys(chunks[0].rows), 'manifest refusal leaves target rows unchanged');
   assert.equal((await writer.initializePlan({ plan, expectedPlanDigest: plan.plan_digest })).code,
     'STORED_PLAN_TABLES_MISMATCH', 'resume refuses a missing manifest table instead of repairing it silently');
-  assert.equal((await writer.repairPlanManifest({ plan, expectedPlanDigest: '0'.repeat(64) })).code,
+  assert.equal((await writer.repairPlanManifest({ plan, expectedPlanDigest: '0'.repeat(64), verifyCommittedBatch })).code,
     'INVALID_BATCH_PLAN', 'repair requires the exact retained plan digest');
   await sql`UPDATE fam_migration_rehearsal_plan_tables SET row_count = Unwrap(CAST(1 AS Uint32))
     WHERE snapshot_id = ${plan.snapshot_id} AND table_name = 'fam_listings';`;
-  assert.equal((await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest })).code,
+  assert.equal((await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest, verifyCommittedBatch })).code,
     'STORED_PLAN_TABLES_MISMATCH', 'repair refuses to overwrite a contradictory manifest row');
   await sql`UPDATE fam_migration_rehearsal_plan_tables SET row_count = Unwrap(CAST(0 AS Uint32))
     WHERE snapshot_id = ${plan.snapshot_id} AND table_name = 'fam_listings';`;
-  assert.deepEqual(await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest }),
+  await sql`UPDATE fam_notification_reads SET read_at = ${new Date(priorReadAt.getTime()+1000)}
+    WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  assert.equal((await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest, verifyCommittedBatch })).code,
+    'COMMITTED_PREFIX_TARGET_MISMATCH', 'repair refuses to restore the manifest around a changed committed row');
+  await sql`UPDATE fam_notification_reads SET read_at = Unwrap(CAST(${prior.read_at} AS Timestamp))
+    WHERE user_id = ${prior.user_id} AND notification_key = ${prior.notification_key};`;
+  assert.deepEqual(await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest, verifyCommittedBatch }),
     { ok: true, code: 'SYNTHETIC_PLAN_MANIFEST_REPAIRED', repaired: 1, live_cutover_authorized: false },
     'explicit recovery reconstructs only the missing table manifest from the exact retained plan');
-  assert.deepEqual(await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest }),
+  assert.deepEqual(await writer.repairPlanManifest({ plan, expectedPlanDigest: plan.plan_digest, verifyCommittedBatch }),
     { ok: true, code: 'SYNTHETIC_PLAN_MANIFEST_ALREADY_COMPLETE', repaired: 0, live_cutover_authorized: false },
     'repeating explicit recovery is idempotent');
   await assert.rejects(

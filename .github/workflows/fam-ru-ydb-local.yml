@@ -4,12 +4,14 @@ on:
     branches: ["migration/yandex-cloud", "codex/fam-ru-offline-safety-review", "codex/fam-ru-port-next", "codex/fam-ru-photo-access-guard"]
     paths:
       - "ru-migration/app/backend/**"
+      - "ru-migration/app/web/**"
       - "ru-migration/compat/**"
       - ".github/workflows/fam-ru-ydb-local.yml"
   pull_request:
     branches: ["migration/yandex-cloud"]
     paths:
       - "ru-migration/app/backend/**"
+      - "ru-migration/app/web/**"
       - "ru-migration/compat/**"
       - ".github/workflows/fam-ru-ydb-local.yml"
   workflow_dispatch:
@@ -29,8 +31,48 @@ jobs:
           package-manager-cache: false
       - name: Enforce immutable FAM RU workflow actions
         run: node --test ru-migration/compat/github-actions-security.test.mjs
+      - name: Verify reviewed source export coverage
+        run: node --test ru-migration/compat/source-export-coverage.test.mjs
+      - name: Test coordinated read-only source snapshots
+        run: node --test ru-migration/compat/coordinated-source-snapshot.test.mjs ru-migration/compat/coordinated-source-exports.test.mjs
+      - name: Verify pinned Волна winter artwork
+        run: node --test ru-migration/compat/volna-winter-assets.test.mjs ru-migration/compat/volna-winter-campaign-assets.test.mjs
       - name: Test school pulse import validation and timestamp conversion
-        run: node --test ru-migration/compat/school-pulse-ydb-import.test.mjs ru-migration/compat/school-pulse-migration.test.mjs
+        run: node --test ru-migration/compat/school-pulse-source-export.test.mjs ru-migration/compat/school-pulse-ydb-import.test.mjs ru-migration/compat/school-pulse-migration.test.mjs
+      - name: Test minimized school administrator audit import
+        run: node --test ru-migration/compat/school-admin-audit-migration.test.mjs ru-migration/compat/school-admin-audit-source-export.test.mjs
+      - name: Test complete school role request and review history import
+        run: node --test ru-migration/compat/school-role-request-migration.test.mjs
+      - name: Test safe account deletion request migration
+        run: node --test ru-migration/compat/account-deletion-request-migration.test.mjs
+      - name: Test bounded legacy profile and auth status source export
+        run: node --test ru-migration/compat/legacy-profile-source-export.test.mjs ru-migration/compat/legacy-profile-stage.test.mjs ru-migration/compat/legacy-account-link-ydb.test.mjs
+      - name: Test minimized school-scoped safety incident import
+        run: node --test ru-migration/compat/safety-incident-migration.test.mjs ru-migration/compat/safety-incident-source-export.test.mjs ru-migration/compat/fam-table-migration-policy.test.mjs
+      - name: Test reviewed legacy agent idea migration
+        run: node --test ru-migration/compat/agent-idea-migration.test.mjs ru-migration/compat/agent-idea-source-export.test.mjs
+      - name: Test avatar queue source reader
+        run: node --test ru-migration/compat/avatar-queue-source-export.test.mjs
+      - name: Test idea queue reconciliation
+        run: node --test ru-migration/compat/idea-queue-source-export.test.mjs
+      - name: Test school account dispositions
+        run: node --test ru-migration/compat/school-accounts-disposition.test.mjs
+      - name: Test minimized school agent report source export
+        run: node --test ru-migration/compat/school-agent-report-source-export.test.mjs
+      - name: Test bounded favorite source export and relationship checks
+        run: node --test ru-migration/compat/favorite-source-export.test.mjs ru-migration/compat/favorite-migration.test.mjs ru-migration/compat/favorite-ydb-import.test.mjs
+      - name: Test bounded student idea source export and photo staging
+        run: node --test ru-migration/compat/idea-source-export.test.mjs ru-migration/compat/idea-migration.test.mjs ru-migration/compat/idea-image-migration.test.mjs
+      - name: Test bounded notification-read source export and timestamp preservation
+        run: node --test ru-migration/compat/notification-read-source-export.test.mjs ru-migration/compat/notification-read-migration.test.mjs ru-migration/compat/notification-read-ydb-import.test.mjs
+      - name: Test reviewed bounded message source export
+        run: node --test ru-migration/compat/message-source-export.test.mjs ru-migration/compat/message-migration.test.mjs ru-migration/compat/message-ydb-import.test.mjs
+      - name: Test reviewed bounded feedback source export
+        run: node --test ru-migration/compat/feedback-source-export.test.mjs ru-migration/compat/feedback-migration.test.mjs ru-migration/compat/feedback-ydb-import.test.mjs
+      - name: Test event registration source reconciliation and occupancy checks
+        run: node --test ru-migration/compat/event-registration-source-export.test.mjs ru-migration/compat/event-registration-migration.test.mjs ru-migration/compat/event-registration-ydb-import.test.mjs ru-migration/compat/event-occupancy-migration.test.mjs
+      - name: Test legacy event archive, row-bound decisions and listing import projection
+        run: node --test ru-migration/compat/legacy-event-backup-envelope.test.mjs ru-migration/compat/legacy-event-source-export.test.mjs ru-migration/compat/legacy-event-migration.test.mjs ru-migration/compat/listing-ydb-import.test.mjs
       - name: Verify checked-out backend source integrity and syntax
         shell: bash
         run: |
@@ -151,6 +193,14 @@ jobs:
           done
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/46_feedbacks.yql)"
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/47_suspension_source_parity.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/48_coder_task_pr_evidence.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/49_legal_decision_archive.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/50_school_role_audit_note.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/51_agent_idea_source_parity.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/52_schools.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/53_deletion_request_nullable_terminal_actors.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/54_message_nullable_deleted_participants.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/55_agent_idea_nullable_index_rebuild.yql)"
       - name: Confirm nullable source columns in disposable YDB schema
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
@@ -168,10 +218,14 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-school-pulse-import.mjs
       - name: Exercise schema and repository with synthetic data
         run: node ru-migration/compat/integration-ydb.mjs
+      - name: Rehearse append-only scoped LEGAL advice archive on synthetic records
+        run: node ru-migration/compat/integration-legal-decision-archive.mjs
       - name: Exercise the scheduled school agent report on synthetic data
         run: node ru-migration/compat/integration-school-agent-report.mjs
       - name: Rehearse aggregate-only global agent report import and rollback
         run: node ru-migration/compat/integration-synthetic-agent-daily-report-import.mjs
+      - name: Rehearse reviewed school-scoped aggregate report import and rollback
+        run: node ru-migration/compat/integration-synthetic-school-agent-report-import.mjs
       - name: Exercise one-time school admin bootstrap on synthetic data
         run: node ru-migration/compat/integration-initial-school-admin-bootstrap.mjs
       - name: Exercise the private S3 adapter over local HTTP with synthetic data
@@ -182,12 +236,24 @@ jobs:
           node ru-migration/compat/integration-legacy-account-link.mjs
       - name: Rehearse restoring synthetic archive into actual YDB tables
         run: node ru-migration/compat/integration-synthetic-archive-restore.mjs
+      - name: Rehearse minimized school administrator audit import in YDB
+        run: node ru-migration/compat/integration-synthetic-school-admin-audit.mjs
+      - name: Rehearse full synthetic school role request history import in YDB
+        run: node ru-migration/compat/integration-synthetic-school-role-request.mjs
+      - name: Rehearse safe synthetic account deletion request migration in YDB
+        run: node ru-migration/compat/integration-synthetic-account-deletion-request.mjs
       - name: Rehearse preserving exact notification-read timestamps in YDB
         run: node ru-migration/compat/integration-synthetic-notification-read-import.mjs
+      - name: Rehearse minimized school-scoped safety incident import in YDB
+        run: node ru-migration/compat/integration-synthetic-safety-incident-import.mjs
+      - name: Rehearse reviewed legacy agent idea import on synthetic data
+        run: node ru-migration/compat/integration-synthetic-agent-idea-import.mjs
       - name: Rehearse event registration mapping, occupancy reconciliation and rollback
         run: node ru-migration/compat/integration-synthetic-event-occupancy.mjs
       - name: Rehearse copying private listing images and pending moderation state
         run: node ru-migration/compat/integration-synthetic-listing-media-import.mjs
+      - name: Rehearse reviewed synthetic legacy event import, stable ID and archive recovery
+        run: node ru-migration/compat/integration-synthetic-legacy-event-import.mjs
       - name: Rehearse atomic idea text and image import, idempotent resume and rollback
         run: node ru-migration/compat/integration-synthetic-idea-image-import.mjs
       - name: Rehearse preserving synthetic event registrations and nullable timestamps
@@ -196,8 +262,12 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-message-import.mjs
       - name: Rehearse privacy-preserving feedback history import
         run: node ru-migration/compat/integration-synthetic-feedback-import.mjs
+      - name: Rehearse complete school catalog import and rollback in YDB
+        run: node ru-migration/compat/integration-synthetic-school-catalog-import.mjs
       - name: Rehearse generated WebP avatar migration and private access
         run: node ru-migration/compat/integration-synthetic-avatar-restore.mjs
+      - name: Rehearse private pending avatar review import and idempotent retry
+        run: node ru-migration/compat/integration-synthetic-avatar-review-import.mjs
       - name: Rehearse infrastructure inspector signal lifecycle
         run: node ru-migration/compat/integration-synthetic-inspector.mjs
       - name: Rehearse remaining operational table restoration
@@ -210,6 +280,22 @@ jobs:
           node ru-migration/compat/integration-synthetic-batch-import.mjs
       - name: Rehearse cross-table resume and competing checkpoint writers
         run: node ru-migration/compat/integration-synthetic-multitable-resume.mjs
+      - name: Rehearse linked listing, favorite and message replay
+        run: node ru-migration/compat/integration-synthetic-linked-replay.mjs
+      - name: Rehearse signed source account proof and atomic link
+        run: node ru-migration/compat/integration-synthetic-signed-account-link.mjs
+      - name: Rehearse read-only PR checks evidence and unchanged approval
+        run: node ru-migration/compat/integration-ru-pr-check-worker.mjs
+      - name: Rehearse minimized legacy agent event archive
+        run: |
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/legacy-agent-event-archive.yql)"
+          node ru-migration/compat/integration-agent-event-archive-ydb.mjs
       - name: Remove disposable database
         if: always()
         run: docker rm -f fam-ru-test-ydb || true
+      - name: Rehearse restricted legacy auth status reader on disposable PostgreSQL
+        run: bash ru-migration/compat/run-synthetic-postgres.sh
+      - name: Exercise local synthetic platform over HTTP
+        env:
+          CONTAINER_ENGINE: docker
+        run: bash ru-migration/compat/local-staging/run-smoke.sh

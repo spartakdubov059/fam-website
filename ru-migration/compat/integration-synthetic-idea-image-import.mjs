@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
-import {mapLegacyIdeas} from './idea-migration.mjs';
-import {mapLegacyIdeaImages} from './idea-image-migration.mjs';
+import {exportLegacyIdeas} from './idea-source-export.mjs';
 import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
 
 const user='edededed-eded-4ded-8ded-edededed0101';
@@ -12,6 +11,7 @@ const rollbackIdeaId='edededed-eded-4ded-8ded-edededed0103';
 const rejectedIdeaId='edededed-eded-4ded-8ded-edededed0104';
 const school='lyceum_3';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const sourceDigest=(label,rows)=>createHash('sha256').update(JSON.stringify([label,rows])).digest('hex');
 const firstSource=`${user}/idea_edededed-eded-4ded-8ded-edededed0201.jpg`;
 const secondSource=`${user}/idea_edededed-eded-4ded-8ded-edededed0202.png`;
 const rollbackSources=[`${user}/idea_edededed-eded-4ded-8ded-edededed0301.jpg`,
@@ -22,10 +22,6 @@ async function makePlan(targetIdea,sourcePaths,aiStatus='approved'){
     ai_status:aiStatus,ai_summary:'Synthetic summary',ai_reason:null,admin_status:'new',
     created_at:'2026-11-27T08:59:58.123456Z',image_paths:sourcePaths};
   const profiles=[{user_id:user,school_id:school}];
-  const content=mapLegacyIdeas([sourceIdea],{profiles});
-  assert.equal(content.ok,true,JSON.stringify(content));
-  const imageSource={id:sourceIdea.id,user_id:sourceIdea.user_id,school_id:sourceIdea.school_id,
-    created_at:sourceIdea.created_at,image_paths:sourceIdea.image_paths,ai_status:content.ideas[0].ai_status};
   const stored=new Map();
   const mediaStore={
     async put({userId,bytes,sourceSha256,idempotencyKey}){
@@ -36,11 +32,19 @@ async function makePlan(targetIdea,sourcePaths,aiStatus='approved'){
     },
     async get(key){return stored.get(key);},async delete(key){stored.delete(key);},
   };
-  const media=await mapLegacyIdeaImages([imageSource],{profiles,mediaStore,readSourceObject:async ({key,userId})=>({
-    bytes:Buffer.from(`synthetic-source:${userId}:${key}`),contentType:key.endsWith('.png')?'image/png':'image/jpeg',
-  })});
-  assert.equal(media.ok,true,JSON.stringify(media));
-  return {content,media};
+  const ideas=[sourceIdea];
+  const snapshot={ok:true,ideas,ideasDigest:sourceDigest('fam-ru-public-ideas-v1',ideas),
+    snapshotDigest:sourceDigest('fam-ru-ideas-snapshot-v1',ideas)};
+  const exported=await exportLegacyIdeas({snapshotReader:{async readSnapshot(){return structuredClone(snapshot);}},profiles,mediaStore,
+    readSourceObject:async ({key,userId})=>({bytes:Buffer.from(`synthetic-source:${userId}:${key}`),
+      contentType:key.endsWith('.png')?'image/png':'image/jpeg'})});
+  assert.equal(exported.ok,true,JSON.stringify(exported));
+  assert.equal(exported.source_table,'public.ideas');
+  assert.equal(exported.row_count,1);
+  assert.equal(exported.live_import_authorized,false);
+  assert.equal(exported.content.live_import_authorized,false);
+  assert.equal(exported.media.live_import_authorized,false);
+  return {content:exported.content,media:exported.media};
 }
 
 async function run(){

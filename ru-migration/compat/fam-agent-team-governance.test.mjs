@@ -55,6 +55,10 @@ test('legal consultation is revision and scope bound, advisory only, and cannot 
   assert.equal(result.ok, true);
   assert.equal(result.status, 'advisory_only');
   assert.equal(result.human_review, 'pending_human_review');
+  assert.equal(result.code, 'LEGAL_CONSULTATION_SHAPE_VALIDATED');
+  assert.equal(result.source_verification, 'not_verified_offline_shape_only');
+  assert.equal(result.legal_opinion, false);
+  assert.equal(result.release_authority, false);
   assert.equal(result.live_cutover_authorized, false);
   assert.equal(result.permission_escalation, false);
   assert.equal(evaluateLegalConsultation({ scope: 'FAM_RU', revision_sha256: revision,

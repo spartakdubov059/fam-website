@@ -19,7 +19,7 @@ const rows=[
   [
     "fam_account_suspension_audit",
     "retain_reviewed",
-    "Keep justified administrative history with original timestamps, minimization and restricted school/operator access."
+    "RU-only derived audit (source has no separate audit table): reconstruct only issue/lift events proven by source created_at/lifted_at and actor links; bind a per-row retain/exclude decision to the source-row SHA-256, exclude missing-actor rows explicitly, preserve source event times and school scope, and restrict access. This review gate is not legal approval."
   ],
   [
     "fam_account_suspension_open",
@@ -128,13 +128,13 @@ const rows=[
   ],
   [
     "fam_pending_messages",
-    "retain_reviewed",
-    "If chat is authorized, preserve necessary pending review rows privately without delivery or auto-approval; original timestamps."
+    "restart_controlled",
+    "The reviewed source catalog has no public.pending_messages table. Initialize this RU-only moderation queue empty; never infer or recreate pending rows from approved messages."
   ],
   [
     "fam_profile_requests",
-    "reconcile",
-    "Pending school membership review tied to independently verified identity; minimize expired/closed personal fields; preserve TTL; never auto-approve."
+    "restart_controlled",
+    "The reviewed source catalog has no RU profile-onboarding request table. Initialize this temporary RU queue empty; do not repurpose school_admin_requests as profile signup data."
   ],
   [
     "fam_role_email_verifications",
@@ -158,8 +158,8 @@ const rows=[
   ],
   [
     "fam_school_content_audit",
-    "retain_reviewed",
-    "Preserve justified moderation history; sanitize details and preserve scope/retention; do not expose to students."
+    "restart_controlled",
+    "The reviewed source catalog has no separate school content moderation audit table. Initialize the RU-only audit empty and record only new RU moderation actions; do not infer events from unrelated admin audits."
   ],
   [
     "fam_school_poll_votes",
@@ -180,6 +180,11 @@ const rows=[
     "fam_school_role_requests",
     "reconcile",
     "Map verified identity, preserve pending/terminal status and review history; revalidate privileges; no automatic grant."
+  ],
+  [
+    "fam_schools",
+    "retain_reviewed",
+    "Public catalogue fields only (source ID, name and nullable city); verify source schema and ID links, reject duplicate IDs and do not infer school membership or roles from catalogue presence."
   ],
   [
     "fam_site_error_counts",
@@ -209,6 +214,13 @@ const rows=[
 ];
 export const MIGRATION_DISPOSITIONS=Object.freeze(['retain_reviewed','derive','reauthorize','reconcile','restart_controlled']);
 export const RU_TABLE_MIGRATION_POLICY=Object.freeze(Object.fromEntries(rows.map(([table,disposition,required_review])=>[table,Object.freeze({disposition,required_review})])));
+// RU-owned operational schema; this table has no legacy source and starts empty.
+export const RU_SYSTEM_TABLE_POLICY=Object.freeze({
+ fam_legal_decision_archive:Object.freeze({
+  disposition:'restart_controlled',
+  required_review:'RU-owned tamper-evident LEGAL advisory journal; do not import historical task payloads or decisions. New records are generated only by the RU runtime and remain advisory until separate human review.',
+ }),
+});
 export function reviewRuTableInventory(tables){
  const fail=code=>({ok:false,code,live_cutover_authorized:false});
  if(!Array.isArray(tables)||tables.length!==RU_MIGRATION_TABLES.length||new Set(tables).size!==tables.length||tables.some(t=>typeof t!=='string'||!Object.hasOwn(RU_TABLE_MIGRATION_POLICY,t))||Object.keys(RU_TABLE_MIGRATION_POLICY).length!==RU_MIGRATION_TABLES.length||RU_MIGRATION_TABLES.some(t=>!Object.hasOwn(RU_TABLE_MIGRATION_POLICY,t)))return fail('TABLE_INVENTORY_UNCLASSIFIED');

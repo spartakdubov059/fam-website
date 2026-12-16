@@ -244,6 +244,8 @@ test('listing mapper, source queue and target schema remain wired into the YDB r
   assert.ok(ydbWorkflow.includes('39_listing_city_source_parity.yql'));
   assert.ok(ydbWorkflow.includes('integration-synthetic-listing-media-import.mjs'));
   assert.ok(mediaIntegration.includes("city:'Synthetic City'"));
+  assert.ok(mediaIntegration.includes("import {exportPublicListings} from './listing-source-export.mjs'"));
+  assert.ok(mediaIntegration.includes('await exportPublicListings('), 'the YDB rehearsal covers source export through target import');
   assert.ok(mediaIntegration.includes('listingImporter.importBatch(mapped)'));
   assert.match(ydbImporter,/city IS NULL AS city_is_null/);
   assert.match(mediaIntegration,/synthetic listing image transaction interruption/);

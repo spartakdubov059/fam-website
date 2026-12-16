@@ -86,3 +86,12 @@ test('school pulse mapper fields stay aligned with source and target DDL',()=>{
   assert.match(authorMigrations,/fam_school_announcements ALTER COLUMN author_id DROP NOT NULL/);
   assert.match(authorMigrations,/fam_school_polls ALTER COLUMN author_id DROP NOT NULL/);
 });
+
+test('synthetic YDB rehearsal connects the source pulse snapshot to the transactional importer',()=>{
+  const integration=readFileSync(new URL('./integration-synthetic-school-pulse-import.mjs',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+  assert.ok(integration.includes("import { exportLegacySchoolPulse } from './school-pulse-source-export.mjs'"));
+  assert.ok(integration.includes('return exportLegacySchoolPulse('));
+  assert.ok(integration.includes('importer.importBatch(mapped)'));
+  assert.ok(workflow.includes('integration-synthetic-school-pulse-import.mjs'));
+});

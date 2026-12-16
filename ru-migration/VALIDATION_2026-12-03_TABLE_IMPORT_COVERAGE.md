@@ -1,22 +1,22 @@
-# FAM RU — фактическое покрытие импортёрами таблиц, 3 декабря 2026
+# FAM RU — фактическое покрытие импортёрами таблиц, обновлено 4 декабря 2026
 
 ## Краткий вывод
 
-Утверждение «перенос всех таблиц готов» не подтверждается кодом. Число 41 относится к текущему каталогу целевых YDB-таблиц после добавления `fam_feedbacks`, а не к проверенному экспорту 32 исходных таблиц Supabase.
+Утверждение «перенос всех таблиц готов» не подтверждается кодом. В текущем каталоге 42 целевые YDB-таблицы; это число не означает, что выполнен экспорт всех 32 исходных таблиц Supabase.
 Свежая read-only сверка подключённой исходной базы уточнила схему: 32 таблицы public/private и 92 версии миграций. Локальная миграционная папка содержит 80 SQL-файлов и имеет точечные расхождения с журналом базы; см. [снимок каталога источника от 3 декабря](VALIDATION_2026-12-03_LIVE_SOURCE_CATALOG.md). Это обновляет историческую формулировку ниже о шести базовых таблицах: она относилась к более узкой предыдущей выборке.
 
-В `ru-migration/compat/` есть 12 доменных YDB import-модулей, которые вместе пишут в 16 целевых таблиц. Они принимают подготовленные строки, но не читают Supabase и не разрешают живой импорт. Одна таблица затрагивается только как staging или побочное состояние. Для остальных 24 нет отдельного writer-а миграции.
+В первоначальном срезе этой записки в `ru-migration/compat/` было 18 mapper-backed import-модулей: 22 прямые и 3 производные целевые таблицы. Это исторические числа. Актуальный генератор карты на 4 декабря показывает **24 прямые целевые таблицы в 21 модуле, 4 производные, 1 путь связывания профиля только после двух проверок личности и 13 таблиц без writer-а**. Import-модули принимают подготовленные строки; сами по себе они не подтверждают полноту исходного экспорта и не разрешают живой импорт. Поздние дополнения ниже описывают последовательные изменения; для текущего среза используйте генератор.
 
 ## Как проверено
 
-- Сверены `RU_MIGRATION_TABLES`, фактические `CREATE TABLE` в `app/backend/schema/` и политика 41 таблицы.
+- Сверены `RU_MIGRATION_TABLES`, фактические `CREATE TABLE` в `app/backend/schema/` и политика 42 таблиц.
 - Проверен список `compat/*ydb-import.mjs` и их `INSERT`, `UPDATE` и `UPSERT` назначения.
 - Получен read-only каталог проекта Supabase `FAM`: только сведения PostgreSQL о существовании семи базовых таблиц, колонках, ограничениях, индексах, RLS-политиках и триггерах. Запрос не читал строки пользователей и не менял схему или данные.
 - `node --test ru-migration/compat/fam-table-migration-policy.test.mjs`: **3/3 passed**. Это подтверждает точность целевого каталога и наличие юридического disposition для каждой целевой таблицы. Тест не проверяет миграцию строк.
 - Сфокусированные тесты мапперов профиля, объявлений/фото, идей/фото, переписки, избранного, регистраций, опросов, визуального паритета и политики таблиц: **90/90 passed** на Node `v24.22.3`. Полный backend suite и реальный YDB сценарий в этой итерации не запускались.
 - Добавление `public.feedbacks` → `fam_feedbacks`: полный offline compatibility suite **244/244 passed**. Disposable YDB интеграционный сценарий прошёл в [CI run 698](https://github.com/spartakdubov059/fam-website/actions/runs/47089213108), шаг 32: транзакция, идемпотентность, точные поля и откат при конфликте. Самостоятельно локально повторить YDB не удалось: Docker не установлен.
 - `public.ideas` → `fam_ideas`, `fam_idea_images` и `fam_pending_media`: офлайн mapper и единый YDB writer связывают текст, историю статусов и приватные изображения одной транзакцией. Синтетический прогон подтвердил exact retry, сохранение отклонённого статуса и откат при конфликте в [CI run](https://github.com/spartakdubov059/fam-website/actions/runs/47115974179) для коммита `19f50e5`. Это не проверяет экспорт реальных строк или bucket.
-- `public.account_suspensions` → `fam_account_suspensions` и производный `fam_account_suspension_open`: добавлены nullable `issued_by`, поле `lift_reason`, mapper и транзакционный importer. Шесть offline-тестов проходят; YDB CI должен проверить исходные статусы, удалённых авторов, историю до активного ограничения, восстановление active lock, конфликт и атомарный rollback. Журнал `fam_account_suspension_audit` не заполняется искусственными событиями: в исходной таблице хранится текущее состояние, а не журнал событий.
+- `public.account_suspensions` → `fam_account_suspensions` и производный `fam_account_suspension_open`: добавлены nullable `issued_by`, поле `lift_reason`, mapper и транзакционный importer. На момент первоначальной записи журнала `fam_account_suspension_audit` не заполнялся; решение уточнено в дополнении от 4 декабря ниже.
 - Позднее synthetic YDB интеграция регистраций подтвердила атомарную запись целевых регистраций и occupancy, exact retry и отказ при расхождении исходного счётчика; это снимает ранее записанное сомнение о покрытии `fam_event_occupancy`, но не доказывает полный source export.
 - Все writers остаются с `live_import_authorized:false`; источника реальных данных они не подключают.
 
@@ -24,42 +24,75 @@
 
 В проверенном каталоге существуют `profiles`, `listings`, `ideas`, `messages`, `favorites` и `event_registrations`; у всех включён RLS. Таблицы `public.pending_messages` нет. Это подтверждает, что `fam_pending_messages` — новая целевая очередь проверки, а не таблица, которую можно скопировать один-к-одному. Нельзя придумывать исторические pending-строки из `messages` без подтверждённого правила.
 
+Актуальное решение политики: `fam_pending_messages` создаётся пустой и управляется только новой RU-модерацией. Не нужно ожидать исторический writer или переносить туда одобренные строки `messages`.
+
 Каталог также подтвердил важные исходные типы и nullable-поля: у `profiles` есть `email`, `avatar_url` и `pending_avatar_request_id`; у `listings` `school_id` и `city` nullable, а фото задано ссылкой `image_url`; у `ideas` массив `image_paths`; у `messages` nullable участники, объявление и `created_at`; у `favorites` nullable владелец, объявление и дата; у регистраций `created_at` nullable и есть исходный UUID `id`. Writer-ы обязаны сохранять доступные значения, проверять ссылки и явно отказывать на неоднозначных/осиротевших строках.
+
+Для `public.profiles` теперь есть отдельный перечень соответствия всех 14 каталогизированных полей: [PROFILE_SOURCE_FIELD_CROSSWALK_2026-12-03.md](PROFILE_SOURCE_FIELD_CROSSWALK_2026-12-03.md). Он отмечает отсутствующее решение по `created_at`, отдельный источник `active` и повторную авторизацию email/старой заявки аватара. Mapper по-прежнему принимает только нормализованный снимок и не читает Supabase.
 
 Среди активных исходных триггеров каталога видны защита последнего школьного администратора, same-school проверка сообщения, блокировка записей для ограниченных аккаунтов и резервирование/освобождение мест мероприятия. Полные тела функций не читались. Сверка подтверждает текущую форму схемы, но не полный каталог всех исходных таблиц, storage-объектов, auth-идентичностей и историческое состояние строк.
 
 ## Статус по таблицам
 
-**Есть mapper-backed writer (16 целевых таблиц через 12 import-модулей):**
+**Актуальный срез по коду и инвентаризации тестов: 24 прямые целевые таблицы через 21 import-модуль:**
 
 | Целевая таблица | Writer |
 |---|---|
-| `fam_account_suspensions` | `suspension-ydb-import.mjs` (nullable actor, lift reason, source states) |
-| `fam_account_suspension_open` | `suspension-ydb-import.mjs` (derived only for active rows not expired at the bound snapshot time) |
+| `fam_agent_ideas` | `agent-idea-ydb-import.mjs` (per-row reviewed digest; legacy task states remain history) |
 | `fam_agent_daily_reports` | `agent-daily-report-ydb-import.mjs` |
+| `fam_agent_school_daily_reports` | `school-agent-report-ydb-import.mjs` (approved aggregate counts only; no source report text) |
 | `fam_event_registrations` | `event-registration-ydb-import.mjs` |
-| `fam_event_occupancy` | `event-registration-ydb-import.mjs` (derived count, source parity, atomic write) |
 | `fam_feedbacks` | `feedback-ydb-import.mjs` (preserves author linkage privately; no public read API) |
 | `fam_favorites` | `favorite-ydb-import.mjs` |
 | `fam_idea_images` | `idea-image-ydb-import.mjs` |
+| `fam_avatar_reviews` | `avatar-review-ydb-import.mjs` (fresh review for current legacy queue items) and `profile-avatar-ydb-import.mjs` (fresh review for already-approved profile avatars after verified student account link) |
+| `fam_pending_media` | `idea-image-ydb-import.mjs` (private idea media only; other object types remain unreconciled) |
 | `fam_ideas` | `idea-ydb-import.mjs` (content, preserved status, photos/media in one target transaction) |
 | `fam_listings` | `listing-ydb-import.mjs` |
 | `fam_messages` | `message-ydb-import.mjs` |
 | `fam_notification_reads` | `notification-read-ydb-import.mjs` |
+| `fam_account_deletion_requests` | `account-deletion-request-source-export.mjs` → `account-deletion-request-ydb-import.mjs`; source rows require digest-bound review and linked profiles; processing state fails closed; importer does not execute jobs |
+| `fam_account_suspensions` | `suspension-source-export.mjs` → reviewed `suspension-migration.mjs` → `suspension-ydb-import.mjs`; empty inventory is an explicit no-op |
+| `fam_safety_incidents` | `safety-incident-ydb-import.mjs` (minimized fields; legal review still required) |
+| `fam_school_admin_audit` | `school-admin-audit-ydb-import.mjs` |
 | `fam_school_announcements` | `school-pulse-ydb-import.mjs` |
 | `fam_school_poll_votes` | `school-pulse-ydb-import.mjs` |
 | `fam_school_polls` | `school-pulse-ydb-import.mjs` |
+| `fam_school_role_request_audit` | `school-role-request-ydb-import.mjs` |
+| `fam_school_role_requests` | `school-role-request-ydb-import.mjs` |
+| `fam_schools` | `school-catalog-ydb-import.mjs` (public directory only; sync is exact and conflict-only) |
 | `fam_submission_quotas` | `submission-quota-ydb-import.mjs` |
 
-**Есть только часть или служебный эффект (1):**
+**Производные таблицы (4):**
 
-- `fam_pending_media` — writer идеи использует эту таблицу только для приватных медиа-файлов идей; общая медиа-история других типов объектов не считается перенесённой.
+- `fam_account_deletion_open` — собирается writer-ом запросов на удаление; никаких задач удаления не запускает.
+- `fam_account_suspension_audit` — восстанавливаются только доказанные события выдачи/снятия ограничения; отдельная исходная audit-таблица отсутствует.
+- `fam_account_suspension_open` — собирается только из действующих ограничений.
+- `fam_event_occupancy` — пересчитывается writer-ом регистраций и сверяется с исходным счётчиком.
 
-**Нет отдельного writer-а переноса (24):**
+**Нет отдельного batch writer-а переноса (13):**
 
-`fam_account_deletion_jobs`, `fam_account_deletion_open`, `fam_account_deletion_requests`, `fam_account_suspension_audit`, `fam_agent_daily_digest_tasks`, `fam_agent_ideas`, `fam_agent_inspector_signals`, `fam_agent_school_daily_reports`, `fam_agent_task_events`, `fam_agent_tasks`, `fam_avatar_reviews`, `fam_initial_school_admin_bootstrap`, `fam_pending_messages`, `fam_profile_requests`, `fam_role_email_verifications`, `fam_safety_incidents`, `fam_school_admin_audit`, `fam_school_content_audit`, `fam_school_role_request_audit`, `fam_school_role_requests`, `fam_site_error_counts`, `fam_site_error_digest_tasks`, `fam_step_up_email_challenges`, `fam_user_profiles`.
+`fam_account_deletion_jobs`, `fam_agent_daily_digest_tasks`, `fam_agent_inspector_signals`, `fam_agent_task_events`, `fam_agent_tasks`, `fam_initial_school_admin_bootstrap`, `fam_pending_messages`, `fam_profile_requests`, `fam_role_email_verifications`, `fam_school_content_audit`, `fam_site_error_counts`, `fam_site_error_digest_tasks`, `fam_step_up_email_challenges`.
+
+Отдельно `fam_user_profiles` имеет не массовый writer, а proof-gated путь `legacy-account-link-ydb.mjs`: он создаёт RU-профиль только после двух независимых доказательств личности. Этот путь не входит ни в прямые batch writer-ы, ни в список таблиц без writer-а. Для остальных 13 целей отсутствие writer-а не всегда означает «нужно копировать строки»: часть данных требует контролируемого перезапуска, пустого начального состояния или новой авторизации.
+
+Чтобы список не смешивал разные виды незавершённой работы, расклад по действующей policy такой:
+
+| Disposition | Таблицы | Практический смысл |
+|---|---|---|
+| `reconcile` (2) | `fam_account_deletion_jobs`, `fam_initial_school_admin_bootstrap` | Для удаления и bootstrap соответствующий lifecycle/migration rehearsal ещё не подтверждён. |
+| `retain_reviewed` (1) | `fam_agent_task_events` | Сохранять допустимо только проверенные, очищенные финальные аудиты с исходным сроком хранения; отдельного import writer-а нет. |
+| `reauthorize` (2) | `fam_role_email_verifications`, `fam_step_up_email_challenges` | Старые коды и доказательства входа не переносятся; нужна новая проверка в RU-системе. |
+| `restart_controlled` — восстановить/создать заново (5) | `fam_agent_daily_digest_tasks`, `fam_agent_inspector_signals`, `fam_agent_tasks`, `fam_site_error_counts`, `fam_site_error_digest_tasks` | Нужны контролируемое восстановление очередей/счётчиков или безопасный перезапуск, без старых lease, claims и повторного запуска действий. |
+| `restart_controlled` — целевой старт пустым (3) | `fam_pending_messages`, `fam_profile_requests`, `fam_school_content_audit` | В просмотренном исходном каталоге нет соответствующих исходных очередей/аудита; эти RU-таблицы следует создать пустыми, а не заполнять догадками. |
+
+Итого, 13 таблиц без batch writer-а состоят из 2 `reconcile`, 1 `retain_reviewed`, 2 `reauthorize` и 8 `restart_controlled` (5 требуют контролируемого восстановления/перезапуска, 3 начинают работу пустыми). Ещё один профильный путь допускает только разовое связывание после двух проверок личности; это не массовый импорт. Эти категории описывают код и политику, а не доказывают полноту восстановления или миграции.
 
 Отдельные функции регистрации/удаления аккаунта и безопасная репетиция связывания профиля не являются writer-ами переноса этих таблиц. Секреты и старые подтверждения входа должны быть перевыпущены, а очереди, блокировки и юридически значимые журналы требуют отдельной сверки по текущей политике.
+
+### Отдельный архив событий штаба, 16 декабря
+
+`legacy-agent-event-archive.mjs` проверяет read-only снимок `private.fam_agent_task_events`, построчные решения и пишет разрешённые минимизированные события в отдельную схему `legacy-agent-event-archive.yql`. Это архив истории, без создания записей очереди. Он не заполняет `fam_agent_task_events`, поэтому классификация целевых таблиц выше не меняется. Нужны согласование состава и срока хранения, подтверждение полномочий проверяющего и отдельное разрешение источника. Проверены синтетические PostgreSQL и YDB.
 
 ## Что остаётся до реального импорта
 
@@ -69,4 +102,138 @@
 4. Реализовать и проверить недостающие mapper-backed writers и производные rebuild-процедуры, закрыть контроль внешних ключей и полное восстановление после остановки.
 5. Только затем выполнить end-to-end source export → target import → независимая сверка → restore rehearsal на разрешённых синтетических данных.
 
-Полнота, резервное восстановление и откат всех 41 целевой таблицы не подтверждены. В Supabase читались только метаданные схемы; строки, схема, основная ветка и облачные ресурсы не изменялись.
+Полнота, резервное восстановление и откат всех 42 целевых таблиц не подтверждены. В Supabase читались только метаданные схемы; строки, схема, основная ветка и облачные ресурсы не изменялись.
+
+## Дополнение — 4 декабря: read-only export объявлений
+
+Добавлен `compat/listing-source-export.mjs`: узкая проекция 18 полей `public.listings`, bounded keyset pagination по `id`, два чтения стабильного снимка и digest отдельно для строк объявлений и карты владелец→школа. Mapper проверяет связь владельца, модерационный статус, поля события и медиа; результат явно имеет `live_import_authorized:false`. Сам модуль не создаёт соединение, не имеет учетных данных и не пишет в YDB.
+
+Опционально экспортёр связывает готовый media mapper: после проверки адреса и владельца он копирует байты через явно переданный `mediaStore`, проверяет SHA-256 и read-back и оставляет фото скрытым со статусом `pending` для новой RU-модерации. Поэтому этот адаптер может записывать объекты в staging и его нельзя запускать с реальным хранилищем без отдельной проверки цены, полномочий и юридического допуска. Добавлен `createPostgresListingSnapshotReader`: за один параметризованный `REPEATABLE READ READ ONLY` transaction он читает `public.listings` и связанный allowlist пяти полей из `private.listing_image_moderation_queue`. Оба запроса ограничены страницами; очередь ограничена ID объявлений из того же снимка. Экспортёр повторяет весь транзакционный снимок и сравнивает общий digest. При сбое переноса mapper удаляет созданные в этой партии объекты; YDB importer запускается отдельно и не вызывается экспортёром.
+
+PostgreSQL адаптер пока проверен только на синтетическом pg-совместимом пуле; настоящая PostgreSQL репетиция не запускалась. Для будущего подключения нужны учётная запись только для чтения и подтверждение, что сервер поддерживает указанную изоляцию и права SELECT. Проверены синтетические сценарии exporter, media mapper и LEGAL preflight: **33/33 passed**. Реальный источник и облачное хранилище не подключались, юридическое решение не получено, импорт в YDB и restore этой партии не выполнялись.
+
+## Дополнение — 4 декабря 2026: безопасность событий и инцидентов
+
+После исходного среза добавлен offline mapper и транзакционный YDB writer для `fam_safety_incidents`. Он принимает только разрешённые поля, проверяет принадлежность автора, адресата и проверяющего той же школе, отказывает на неочищенных фрагментах и требует отсутствия текстового фрагмента для записей об изображениях. Writer проверяет точный повтор и останавливает транзакцию при конфликте. Модуль не подключается к Supabase, не меняет роли и не передаёт текст ИИ. События остаются чувствительными; живой перенос заблокирован до юридического решения и проверки хранения.
+
+Срез после этих изменений: **16 модулей**, **20 прямых таблиц** и **3 производные таблицы** из каталога 41. Для оставшихся **18 таблиц** отдельного writer-а нет. В `fam-table-migration-policy.test.mjs` обновлён явный перечень writer-ов.
+
+
+## Дополнение — 4 декабря 2026: история предложений штаба
+
+Добавлены mapper и транзакционный YDB writer для `fam_agent_ideas`. Импорт требует индивидуального решения по каждой строке, привязанного к SHA-256 всего исходного набора полей; неизвестная школа, проверяющий из другой школы, изменённый после проверки текст и неполное состояние решения отклоняются. Nullable поля и исходный `updated_at` сохраняются. Старые `queued`/`in_progress`/`completed` остаются только историей; старые задачи не импортируются и новые не создаются. Глобальные записи без школы остаются вне школьной ленты. Исключения фиксируются как причины, но строки исключённой записи не переносятся.
+
+Добавлены схема 51, явная инвентаризация writer-а и синтетическая репетиция на локальной YDB в GitHub Actions. Локально прошли **15/15** сфокусированных unit-тестов, проверки синтаксиса трёх модулей и `git diff --check`. На текущем компьютере нет Docker/YDB, поэтому настоящая YDB-репетиция и hosted CI для этих незапушенных изменений ещё не выполнены. Реальные записи не читались и не переносились.
+
+Текущая инвентаризация: **18 модулей**, **22 прямые таблицы** и **3 производные таблицы** из каталога 42. Для оставшихся **17 таблиц** отдельного writer-а нет. Общий source exporter, полный импорт, проверка полного восстановления, юридические решения и облачный staging по-прежнему отсутствуют.
+
+## Дополнение — 4 декабря: восстановление аудита ограничений
+
+В исходной схеме существует только `account_suspensions`; отдельной таблицы аудита нет. Добавлен производный YDB writer для `fam_account_suspension_audit`: он восстанавливает только события `issued`/`lifted`, подтверждённые исходными `created_at`/`issued_by` и `lifted_at`/`lifted_by`. Состояние `expired` само по себе не создаёт отдельное событие, поскольку исходный процесс истечения срока не фиксировал отдельного актора; выдумывать его нельзя. Решение `retain` или `exclude` привязано SHA-256 к каждой исходной строке и школьному администратору-рецензенту; writer проверяет активную роль в целевом профиле и атомарно записывает профильные события вместе с ограничениями. События без необходимого исходного актора требуют явного исключения; ограничение доступа к данным и юридическая оценка хранения остаются отдельными обязательными воротами.
+
+Счётчик покрытия обновлён: **22 прямых**, **4 производных** и **16 таблиц без отдельного writer-а** из каталога 42. Mapper/writer-планы и тесты инвентаризации проходят локально; disposable YDB интеграция обновлена, но ещё не запускалась, потому что в среде нет Docker/YDB CLI. Compat suite на текущем локальном HEAD: **342/342 passed**; SDK verifier — `SDK_COMPAT_PASS`. Реальные записи не читались, GitHub CI не запускался.
+
+## Дополнение — текущая очередь аватаров, 4 декабря 2026
+
+- Добавлены offline mapper и транзакционный YDB writer для `private.avatar_image_moderation_queue` → `fam_avatar_reviews` + `fam_pending_media`. В writer-инвентаризации стало **23 прямые**, **4 производные** и **15 таблиц без отдельного writer-а** из 42. `fam_pending_media` уже использовалась для переноса других видов медиа.
+- Source image path сверяется с точной owner-scoped схемой и bucket `avatars-pending`, указанными в исходной Supabase migration [`20261112140000_fam_media_resilience_and_student_identity.sql`](https://github.com/spartakdubov059/fam-website/blob/main/supabase/migrations/20261112140000_fam_media_resilience_and_student_identity.sql). В очередь попадает только запись, чей ID совпадает с `profiles.pending_avatar_request_id`; остальные строки требуют явного exclude.
+- Старые claims, попытки, reason text и автоматические статусы не копируются. Только `queued`/`retry`/`processing`/`manual_review` после per-row digest review, активной связи владельца и разрешения школьного рецензента создаются заново в статусе `pending`. Утверждение изображения намеренно невозможно в этом importer-е.
+- Синтетические unit-сценарии: **6/6 passed**; тест инвентаризации: **4/4 passed**; `node --check` новых модулей и интеграционной репетиции прошёл; `git diff --check` прошёл. В workflow добавлена disposable-YDB репетиция, но локально её запустить нельзя: Docker/YDB CLI и `yc` отсутствуют. Нового GitHub CI для незапушенной ветки нет.
+- Source API, реальные данные и байты, YC, production и публичный staging не подключались. Локально добавлены mapper и отдельный YDB importer уже связанных активных student-профилей; они сохраняют фото приватным и создают только новую ручную проверку. Синтетический интеграционный сценарий переподключён к этому пути, но не был запущен без локального YDB. Живой источник, облачное хранилище и юридическое разрешение остаются незакрытыми.
+- `fam_pending_messages` относится к RU-only очереди: в source catalog нет `public.pending_messages`, поэтому target остаётся пустым до появления новых проверок; импорт из `public.messages` запрещён без отдельного подтверждённого правила.
+- `fam_profile_requests` и `fam_school_content_audit` также являются RU-only: источник не содержит отдельной очереди первичной регистрации или школьного аудита модерации контента. Эти таблицы стартуют пустыми; `school_admin_requests` и общий admin audit не переинтерпретируются как такие данные.
+
+## Дополнение — школьные сводки агентов, 4 декабря 2026
+
+- Добавлены `compat/school-agent-report-migration.mjs` и `compat/school-agent-report-ydb-import.mjs` для `fam_agent_school_daily_reports`. Источник — `private.fam_agent_school_daily_reports`: читаются только `school_id`, дата, время и allowlist счётчиков. Текст исходной сводки не принимается; безопасный текст строится заново.
+- Каждая сохраняемая запись требует решения `retain`/`exclude`, SHA-256 исходных полей, явной проверки риска малых групп и действующего администратора той же школы в целевой YDB. Локальный числовой порог раскрытия не придумывается. Это технический фильтр, не юридическое разрешение на перенос.
+- Writer добавлен в инвентарь и локальный YDB workflow. Synthetic-интеграция проверяет точный повтор, конфликт и транзакционный откат; workflow пока не запущен на новом HEAD. В этой среде Docker отсутствует.
+- Добавлен source-export интерфейс, который дважды читает закрытую таблицу через предоставленный read-only SQL reader, запрашивает только 4 allowlisted поля, сверяет снимки и привязывает ручное решение к SHA-256. Схема Supabase для REST API не открывается; live reader не подключён и реальные строки не читались.
+- Локально `node --test *.test.mjs`: **360/360 passed**; `node verify.mjs`: `SDK_COMPAT_PASS`; синтаксис интеграционного сценария и `git diff --check` прошли. Проверки не доказывают работу приложения целиком или облака.
+- На дату этого исторического дополнения покрытие каталога 42 таблиц было: **24 прямых**, **4 производных**, **14 без обычного batch writer-а**. Позднее инвентаризация выделила отдельный proof-gated путь связывания профилей; актуальное разбиение — 24 direct, 4 derived, 1 link-gated и 13 no-writer (см. генератор карты выше). Полный source exporter, перенос профилей/auth, запуск YDB workflow, российский staging, юридические решения и перенос реальных данных не готовы.
+
+## Дополнение — экспорт исходных идей, 4 декабря 2026
+
+Добавлен `compat/idea-source-export.mjs`: bounded keyset чтение полей `public.ideas` в read-only repeatable-read PostgreSQL снимке, два снимка с digest для отказа при изменении источника, mapper текста/состояний и owner-scoped копирование вложений в закрытое хранилище с новой ручной проверкой. Синтетический YDB сценарий теперь вызывает этот exporter перед атомарным импортом текста и изображений; LEGAL preflight относит путь к внешней обработке и данным учеников.
+
+Локально прошли 27 профильных тестов и проверка синтаксиса; `git diff --check` чистый. Сам YDB сценарий здесь не запускался: Docker в рабочей среде отсутствует. Это не доказывает чтение реального PostgreSQL, доступ к реальным bucket, полную выгрузку исходных строк, правовое основание обработки либо готовность живого импорта; `live_import_authorized` остаётся `false`.
+
+## Дополнение — экспорт избранного, 4 декабря 2026
+
+Добавлен `compat/favorite-source-export.mjs`: bounded read-only repeatable-read снимок `public.favorites`, повторный снимок с digest, сохранение исходного UUID и точности/пустоты `created_at`, проверка связей с переданными каталогами профилей и объявлений. Nullable ссылки или неизвестные связи останавливают экспорт, а не теряются молча. Синтетическая YDB репетиция теперь использует новый экспортёр перед импортёром; LEGAL preflight отмечает этот маршрут как внешнюю обработку данных учеников.
+
+Профильный набор тестов и проверка синтаксиса прошли локально; интеграция на disposable YDB не запускалась в этой среде без Docker. Источник и реальные данные не подключались, а экспорт не разрешает живой импорт.
+
+## Дополнение — история прочтения уведомлений, 4 декабря 2026
+
+Добавлен `compat/notification-read-source-export.mjs`: чтение `public.notification_reads` по составному ключу `(user_id, notification_key)` в ограниченных read-only repeatable-read снимках. Сохраняются исходная точность времени до микросекунд и ключи уведомлений; дрейф снимка и ошибочные/повторные строки отклоняются. Synthetic YDB сценарий теперь получает маппинг через exporter перед записью. LEGAL preflight относит экспорт к внешней обработке данных учеников.
+
+Локальные профильные тесты проходят; disposable YDB прогон в этой среде не запускался из-за отсутствия Docker. Реальная база не подключалась, разрешение на перенос не выдавалось, live import выключен.
+
+## Дополнение — история переписок, 4 декабря 2026
+
+Добавлен `compat/message-source-export.mjs`: bounded read-only снимки `public.messages` с точностью timestamp до микросекунд, повторным digest-контролем и передачей каждого сообщения в существующий mapper. Импортёр не получает запись без отдельного review manifest, привязанного к digest точного текста и полей; изменение сообщения после проверки приводит к отказу. Синтетическая YDB репетиция теперь следует тому же export→reviewed mapper→writer маршруту. LEGAL preflight отмечает источник как внешнюю обработку данных учеников.
+
+Локальные профильные проверки и проверка синтаксиса прошли; реальный контент не читался. Reviewer authority не доказывается синтетическим manifest, юридическое разрешение не выдано, и disposable YDB запуск в этой среде невозможен без Docker. Живой импорт закрыт.
+
+## Дополнение — отзывы и оценки, 4 декабря 2026
+
+Добавлен `compat/feedback-source-export.mjs`: bounded read-only снимки `public.feedbacks`, повторная сверка digest и проверка отдельного решения по каждой записи. Решение привязывается к UUID, событию, автору, оценке, тексту и времени; изменённый текст требует новой проверки. Маршрут передаёт данные текущему mapper и закрытому YDB writer-у; LEGAL preflight относит экспорт к внешней обработке данных учеников.
+
+Локально прошли 21 профильная проверка и синтаксис. Это не юридическое разрешение на сохранение/перенос отзывов и не доказательство полномочий проверяющего. Реальная база не подключалась, YDB CI локально не запускался из-за отсутствия Docker, live import выключен.
+
+## Дополнение — регистрации на мероприятия и занятость мест, 4 декабря 2026
+
+Добавлен `compat/event-registration-source-export.mjs`: один read-only repeatable-read снимок включает bounded страницы регистраций и счётчиков, соответствующие мероприятия из `public.listings` и минимальные поля профилей `id/school_id`. Источник событий и реестр занятости проверяются вместе; маппер сохраняет исходные ID, статусы и nullable timestamps, затем сверяет производную занятость со счётчиками источника. Синтетическая репетиция теперь использует exporter перед транзакционным YDB importer-ом. LEGAL preflight отмечает этот маршрут как обработку данных учеников.
+
+Профильный набор прошёл **51/51** тест; проверены синтаксис и diff. Настоящие сервисы не подключались, полный disposable YDB прогон недоступен без Docker, live import выключен.
+
+## Дополнение — школьные объявления и опросы, 4 декабря 2026
+
+Добавлен bounded read-only экспорт `public.fam_school_announcements`, `public.fam_school_polls` и `public.fam_school_poll_votes` вместе с минимальными связями `profiles.id/school_id`. Источник читается в одной транзакции `REPEATABLE READ READ ONLY`; экспорт повторно сверяет digest, сохраняет микросекунды и передаёт данные существующему mapper-у. Синтетическая репетиция соединена с экспортёром и транзакционным YDB importer-ом. LEGAL preflight помечает путь как обработку данных учеников.
+
+Целевые тесты: **31/31 passed**, включая LEGAL preflight; `node --check` новых модулей и синтетической репетиции прошёл, `git diff --check` прошёл. Disposable YDB и hosted CI для этих незапушенных изменений ещё не запускались: локально нет Docker/YDB. Реальный источник не подключался, перенос не разрешён, live import выключен.
+
+## Дополнение — источник профилей и статуса входа, 4 декабря 2026
+
+Добавлен `compat/legacy-profile-source-export.mjs`: bounded read-only `REPEATABLE READ` чтение профилей из `public.profiles` вместе с `auth.users.deleted_at`, `banned_until` и `is_anonymous`. Запрос не выбирает email, пароли, токены, `identity_data` или metadata. Два снимка сравниваются по digest; итог содержит только вход для повторного profile staging, без целевой identity и без полномочия живого импорта. Неизвестная школа, профиль без auth-пользователя, удалённая учётная запись, действующий запрет входа или непустой avatar URL блокируют весь пакет.
+
+Целевые unit-тесты и legacy-stage тесты на момент первой реализации: **15/15 passed**; фактическое соединение с Supabase, disposable YDB, проверка владения аккаунтом и вход через Яндекс ID не выполнялись. У основной таблицы `fam_user_profiles` нет общего batch writer-а; одноразовая запись по двум proof-ам существует только в изолированном account-link rehearsal. Перенос ролей администратора, совета и сотрудников требует отдельной проверки полномочий.
+
+## Дополнение — безопасная подготовка профилей с ролями, 4 декабря 2026
+
+Экспортёр теперь не прекращает весь проход, если встречает school admin, участника совета или school staff: такие профили сохраняются только в ограниченном legacy-stage, с исходными UUID и полями роли/person type. `prepareLegacyProfileStageBatch` сам выводит необходимость отдельной проверки полномочий и ставит `link_eligible=false` (`ready=false` в YDB stage); отдельный account-link не может включить такой профиль, и никакие права не назначаются. Обычные ученические профили сохраняют прежнюю возможность перейти к отдельной двухсторонней проверке аккаунта. Экспортёр по-прежнему отказывает для непустых avatar URL и не пишет в `fam_user_profiles`.
+
+До изменений LEGAL preflight на точной ревизии `1a58c84599f243e21188b910875334d0379af3cd` отметил `access_control`, `database_change`, `external_processing`, `student_data_handling`. Он рекомендательный, источники права не проверял, не является юридическим заключением и не разрешает импорт/выпуск; действующие запреты на назначение ролей сохранены. Синтетическая проверка подтверждает только удержание privileged-профилей вне входа. Live Supabase, реальные персональные данные, облачный YDB, Yandex ID и полномочия школьных reviewers не подключались.
+
+После реализации профильный набор прошёл **11/11**, полный compat — **444/444**, backend — **844/844**; синтаксис трёх затронутых модулей и `git diff --check` прошли. YDB integration для account-link не запускался: в окружении нет Docker/локального YDB. Эти тесты доказывают локальные правила маппинга и запрета на linking, но не реальную запись/восстановление.
+
+## Дополнение — защита полномочий при связывании аккаунта, 4 декабря 2026
+
+Account-link repository теперь перед созданием целевой identity пропускает только student-профиль с `person_type=student` и штатным статусом проверки. Исходная роль `school_admin` или `council_member`, школьный сотрудник и любой staff-verification статус остаются staged и не создают новую RU-identity; никакая роль не сбрасывается, скрытно не повышается и не переносится без проверки полномочий. Сфокусированные backend, exporter/stage, LEGAL и workflow-security проверки: **75/75 passed**. В GitHub Actions добавлены unit-проверки; disposable YDB интеграционный сценарий также расширен, но для данного локального коммита ещё не запускался.
+
+## Дополнение — экспорт заявок на школьные роли, 4 декабря 2026
+
+До этого дополнения для `public.school_admin_requests` были mapper и YDB writer, но не был собран source snapshot. Добавлен `compat/school-role-request-source-export.mjs`: bounded keyset чтение заявок вместе с минимальными `profiles.id/school_id` в `REPEATABLE READ READ ONLY`, повторный снимок с SHA-256 сверкой и преобразование только распознанных названий ролей. SQL не читает свободные `review_note`, email, auth.users, credentials или metadata; произвольные applicant-тексты отклоняются. История состояний сохраняется, комментарии проверяющих в RU экспорт не включаются, а YDB importer повторно проверяет уже связанные target profiles и не меняет назначенные роли. Synthetic YDB сценарий теперь проходит через exporter перед существующим writer-ом.
+
+Перед написанием кода запущен FAM RU LEGAL preflight на точной ревизии `b4a7e7bb8a1dbec8d2be7338e53188d80639acad`: риск отмечен как `access_control`, `external_processing` и `student_data_handling`; решение advisory-only, `legal_opinion=false`, `release_authority=false`, источники не проверялись. Это не заключение юриста и не разрешение переносить заявки.
+
+На Node `v22.23.5` полный локальный compat-набор: **416/416 passed**; `node verify.mjs` дал `SDK_COMPAT_PASS`; syntax check synthetic YDB сценария/exporter и `git diff --check` прошли. Сам YDB сценарий не запускался: локальной YDB/Docker нет. Source exporter использовал только синтетический reader; Supabase, настоящие профили, Yandex ID и облако не подключались. Если хотя бы один applicant или reviewer ещё не связан с целевым UUID, export отказывает целиком. Поэтому реальная история ролей остаётся недоступной до отдельного безопасного связывания staff identities и человеческого юридического решения.
+
+## Дополнение — перенос активных лимитов публикаций и сообщений, 4 декабря 2026
+
+Добавлен `compat/submission-quota-source-export.mjs`: согласованный bounded `REPEATABLE READ READ ONLY` снимок читает только `private.content_rate_limits`, `public.message_limits` и минимальные `public.profiles.id/school_id`. Keyset использует составной ключ `(user_id, kind)`, чтобы не пропускать разные типы лимитов одного аккаунта. Два экспорта сверяются по digest; для каждой исходной identity обязательна явная целевая связь с той же школой. Существующий mapper объединяет счётчик сообщений из двух источников, сохраняет активное окно с микросекундами и не переносит истёкшие окна. YDB writer повторно проверяет наличие целевого профиля и отказывает при конфликте, не сбрасывая уже действующий лимит.
+
+До реализации выполнен LEGAL preflight на точной текущей ревизии `1b1df1ea8c029c9b8b49520a1d270d97fae9103f`: `external_processing` и `student_data_handling`, требуется человеческая проверка; это только рекомендация, не юридическое заключение, проверка источников или разрешение выпуска. На Node `v22.23.5` весь compat-набор прошёл **424/424**; профильные exporter/mapper/writer/LEGAL проверки — **32/32**; `git diff --check` прошёл. Реальная база, Яндекс ID и YDB не подключались; disposable YDB прогон отдельно не выполнялся. Поэтому это подготовленный синтетически проверенный путь, а не импорт реальных лимитов или подтверждение готовности миграции.
+
+## Дополнение — заявки на удаление аккаунтов, 4 декабря 2026
+
+Для `public.account_deletion_requests` добавлен `compat/account-deletion-request-source-export.mjs`. Выгрузка проходит в bounded `REPEATABLE READ READ ONLY` снимке, читает только поля заявки и минимальные `profiles.id/school_id` (не выбирает замаскированную почту или `auth.users`), повторно сверяет digest, требует отдельного решения по каждой строке с хешем точного содержимого и подтверждённые связи requester/target/reviewer с целевыми аккаунтами. Выгрузчик проверяет формат переданного crosswalk-а, но сам не доказывает владение аккаунтами; решение по строке — только контроль данных, не юридическое согласование. Источник передаётся существующему mapper-у и транзакционному YDB writer-у; состояние `processing` блокирует весь перенос, а importer не запускает удаление профилей или jobs. Синтетическая интеграция теперь проходит через exporter перед записью.
+
+LEGAL preflight выполнен до кода на ревизии `9d6a04a4`: отмечены `access_control`, `external_processing` и `student_data_handling`; решение только рекомендательное, проверка источников не выполнялась, выпуска и переноса не разрешает. Профильные проверки прошли **29/29** на Node `v22.23.5`, синтаксис интеграции и `git diff --check` прошли. Реальные заявки не читались; настоящие аккаунты, YDB и российское облако не подключались, а миграция pending-заявок остаётся закрытой до обязательного человеческого и юридического решения.
+
+## Дополнение — активные ограничения аккаунтов и история, 4 декабря 2026
+
+Добавлен `compat/suspension-source-export.mjs` для `public.account_suspensions`: bounded `REPEATABLE READ READ ONLY` выборка по UUID, минимальные ссылки `profiles.id/school_id`, сверка двух snapshot digest, отказ при любой несвязанной target/actor identity и передача mapper-у только с row-level аудит-решением. Массовое связывание аккаунтов не выполняется: действующая архитектура требует, чтобы отдельно подтверждённая целевая identity сохраняла исходный UUID. История назначения/снятия строится только по исходным timestamp/actor; непроверенное или потерянное событие не придумывается. Пустая таблица теперь даёт успешный no-op без открытия транзакции.
+
+До кода FAM RU LEGAL preflight на ревизии `dd14592b` отметил `access_control`, `external_processing`, `student_data_handling`; это advisory-only, без правового заключения, проверки источника или разрешения на перенос. Фокусные проверки прошли **26/26**. Реальные ограничения, личности и YDB не подключались. Перед импортом нужны подтверждённые связи аккаунтов и человеческое юридическое решение; запуск переносчика не активирован.

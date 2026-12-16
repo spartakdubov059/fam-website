@@ -18,7 +18,7 @@
 Команда:
 
 ```sh
-node ru-migration/deploy/package-yandex-function.mjs /tmp/fam-ru-yandex-function.zip
+node ru-migration/deploy/package-yandex-function.mjs /tmp/fam-ru-yandex-function.zip --storage
 ```
 
 Повторная проверка на commit `89cef58` (23 ноября 2026): собран ZIP размером `1,021,629` байт (141 файл; SHA-256 `bd76e7e90e7d7f8013beed84999c58761861fbe6891cc949d1e9aa7aa196b83e`), runtime `nodejs22`, entrypoints `index.handler` и `timer.handler`. В свежую распакованную копию установлены 87 закреплённых пакетов через `npm ci`. С пустым окружением HTTP-вход вернул `GET /` с HTTP 200 и интерфейсом FAM RU. Timer-вход принял синтетическое событие с точным форматом Yandex Timer и без DB-конфигурации отказал закрыто (`FAM_RU_TIMER_JOB_FAILED:runtime_health`). Сборщик проверил архив на исключённые тесты/секреты и лимит прямой загрузки 3.5 MB. Это не проверка фактического запуска Cloud Functions, YDB, OAuth или S3 в облаке.
@@ -53,4 +53,8 @@ Required: FAM_RU_DATABASE_URL and exactly one auth mode. Yandex ID web auth requ
 
 Photo uploads and reviews also require FAM_RU_S3_ENDPOINT, FAM_RU_S3_BUCKET, FAM_RU_S3_ACCESS_KEY_ID, and FAM_RU_S3_SECRET_ACCESS_KEY; FAM_RU_S3_REGION is optional and defaults to ru-central1. Leave media disabled until the bucket is private and its access scope is checked. FAM_RU_SAFETY_HMAC_KEY is optional; use a separate random value when setting it. FAM_RU_YDB_METADATA_URL is normally omitted in Yandex Cloud Functions. Leave FAM_RU_CODER_WORKER_TOKEN unset unless a separately audited trusted worker is configured.
 
+When a trusted RU worker is eventually configured, its `claim` request must include the exact checked-out `target_branch` and `target_revision`. The bridge returns FAM_RU-scoped technical LEGAL guidance in that claimed task before worker processing. A missing or invalid target is rejected before queue claim. The guidance is preliminary only; it does not fetch or verify current laws, grant release authority, or replace human/legal review. The current FAM Qwen client is not an RU worker and must not be pointed at this endpoint. No RU model runner is currently deployed.
+
 Do not configure FAM_RU_ALLOW_INITIAL_ADMIN_BOOTSTRAP in the public runtime. The one-time bootstrap is a separately gated operator command. The example file contains placeholders only; it is not a deployable environment file.
+
+Для архива с сезонными изображениями используйте `--storage` для локальной сборки. Предел ZIP через Object Storage — 128 МБ, прямой загрузки — 3,5 МБ. Флаг не загружает файлы и не создаёт ресурсов. [Лимиты Yandex Cloud](https://yandex.cloud/ru/docs/functions/concepts/limits). До размещения требуется отдельный допуск по бюджету.

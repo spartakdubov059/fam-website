@@ -106,14 +106,18 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
       return { status: 204, headers: { 'set-cookie': cookie(sessionCookieName, '', { path: '/', maxAge: 0, secure }), 'cache-control': 'no-store' }, body: null };
     }
     if (req.method === 'GET' && url.pathname === '/auth/yandex/start') {
+      const linkChallenge=url.searchParams.get('link_challenge');
+      if(linkChallenge!==null&&!/^[a-f0-9]{64}$/.test(linkChallenge))
+        return {status:400,headers:{'cache-control':'no-store'},body:{ok:false,error:'invalid_link_challenge'}};
       const state = randomBytes(32).toString('base64url');
       const verifier = randomBytes(32).toString('base64url');
       const challenge = createHash('sha256').update(verifier).digest('base64url');
       const nowValue = nowSeconds();
       // force_confirm requests OAuth consent; it does not prove fresh user authentication.
       // This consent-only step never writes an authentication timestamp to the session.
-      const consentRefresh = url.searchParams.get('reauth') === '1';
-      const stateToken = encodeSigned({ kind: 'oauth_state', state, verifier, exp: nowValue + STATE_SECONDS }, secret);
+      const consentRefresh = url.searchParams.get('reauth') === '1'||linkChallenge!==null;
+      const stateToken = encodeSigned({ kind: 'oauth_state', state, verifier, exp: nowValue + STATE_SECONDS,
+        ...(linkChallenge?{linkChallenge}: {}) }, secret);
       const authorize = new URL(AUTHORIZATION_ENDPOINT);
       authorize.search = new URLSearchParams({
         response_type: 'code', client_id: clientId, redirect_uri: callback.toString(),
@@ -154,6 +158,7 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
         const issued = nowSeconds();
         const email = encryptEmail(profile.default_email || profile.email, secret);
         const session = encodeSigned({ kind: 'session', iss: YANDEX_ISSUER, sub: profile.id,
+          ...(stateToken.linkChallenge?{linkChallenge:stateToken.linkChallenge}:{}),
           ...(email ? { email } : {}), iat: issued, exp: issued + SESSION_SECONDS }, secret);
         return { status: 303, headers: {
           location: '/',
@@ -174,8 +179,10 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
     if (!session || session.kind !== 'session' || session.iss !== YANDEX_ISSUER || typeof session.sub !== 'string'
         || !Number.isInteger(session.iat) || session.iat > nowSeconds()) return null;
     const email = decryptEmail(session.email, secret);
+    if(session.linkChallenge!==undefined&&typeof session.linkChallenge!=='string')return null;
+    if(session.linkChallenge!==undefined&&!/^[a-f0-9]{64}$/.test(session.linkChallenge))return null;
     return { issuer: YANDEX_ISSUER, subject: session.sub, ...(email ? { email } : {}),
-      authenticated_at: null, session_issued_at: session.iat };
+      ...(session.linkChallenge?{link_challenge:session.linkChallenge}:{}),authenticated_at: null, session_issued_at: session.iat };
   }
 
   return Object.freeze({ handle, authenticate });

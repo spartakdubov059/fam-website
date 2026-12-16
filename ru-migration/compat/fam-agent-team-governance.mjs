@@ -45,8 +45,9 @@ const exactKeys = (value, keys) => value !== null && typeof value === 'object' &
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
 /**
- * Offline process check only. It validates ordering and scope binding, not the
- * accuracy of legal advice, the authenticity of sources, or release authority.
+ * Offline process check only. A source_checks value is a claimed synthetic
+ * receipt: this function does not fetch or authenticate the source. It validates
+ * ordering and scope binding, not legal advice or release authority.
  */
 export function evaluateLegalConsultation(input, { now = Date.now() } = {}) {
   const fail = code => ({ ok: false, code, status: 'blocked', live_cutover_authorized: false, permission_escalation: false });
@@ -89,9 +90,10 @@ export function evaluateLegalConsultation(input, { now = Date.now() } = {}) {
       return fail('LEGAL_SOURCE_NOT_ALLOWLISTED');
     }
   }
-  return { ok: true, code: 'LEGAL_CONSULTATION_RECORDED', status: 'advisory_only',
+  return { ok: true, code: 'LEGAL_CONSULTATION_SHAPE_VALIDATED', status: 'advisory_only',
     scope: input.scope, revision_sha256: input.revision_sha256,
     decision_digest: guidance.decision_digest, human_review: 'pending_human_review',
+    source_verification: 'not_verified_offline_shape_only', legal_opinion: false, release_authority: false,
     live_cutover_authorized: false, permission_escalation: false };
 }
 

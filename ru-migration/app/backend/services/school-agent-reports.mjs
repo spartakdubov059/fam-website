@@ -11,10 +11,12 @@ const RULES = [
 ];
 
 export function createSchoolAgentReports({ repository, schools, now = () => new Date() }) {
-  if (!repository || !Array.isArray(schools)) throw new TypeError('repository and schools are required');
+  if (!repository || !(Array.isArray(schools) || typeof schools === 'function')) throw new TypeError('repository and schools are required');
   return async function refresh() {
     let refreshed = 0;
-    for (const school of schools) {
+    const catalogue = typeof schools === 'function' ? await schools() : schools;
+    if (!Array.isArray(catalogue) || catalogue.length > 10000) throw new TypeError('invalid school catalogue');
+    for (const school of catalogue) {
       if (!school?.id) continue;
       const metrics = await repository.getSchoolAgentMetrics(school.id);
       const date = now().toISOString().slice(0, 10);

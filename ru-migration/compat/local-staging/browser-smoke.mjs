@@ -1,0 +1,187 @@
+// Optional Chromium UI smoke against the local synthetic server only.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+const executable = process.env.FAM_RU_CHROMIUM;
+if (!executable) throw new Error('Set FAM_RU_CHROMIUM to a Chromium executable');
+const profile = await mkdtemp(join(tmpdir(), 'famru-chromium-'));
+const chrome = spawn(executable, ['--headless', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+let socket;
+try {
+  let port;
+  for (let i = 0; i < 100; i++) {
+    try { port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break; } catch { await delay(100); }
+  }
+  if (!port) throw new Error('Chromium debugging endpoint did not start');
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let id = 0;
+  const pending = new Map(), exceptions = [];
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails.text);
+    const request = pending.get(message.id);
+    if (request) { pending.delete(message.id); message.error ? request.reject(new Error(message.error.message)) : request.resolve(message.result); }
+  };
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const key = ++id; pending.set(key, { resolve, reject }); socket.send(JSON.stringify({ id: key, method, params }));
+  });
+  const evaluate = async expression => {
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    return result.result.value;
+  };
+  async function until(expression) {
+    for (let i = 0; i < 100; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
+    throw new Error(`Browser condition timed out: ${expression}`);
+  }
+  await send('Runtime.enable'); await send('Page.enable');
+  const origin = 'http://127.0.0.1:4178';
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send('Page.navigate', { url: origin });
+  await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
+  assert.equal(await evaluate('document.documentElement.clientWidth'), 390);
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
+  assert.equal(await evaluate("document.querySelector('.logo-title')?.textContent"), 'Волна');
+  await until("document.querySelector('#ruHeroTrack .hero-img img')?.complete && document.querySelector('#ruHeroTrack .hero-img img')?.naturalWidth === 1200");
+  assert.equal(await evaluate(`document.querySelectorAll('#ruHeroTrack img[src*="volna-banner-"]').length`), 11);
+  assert.equal(await evaluate("fetch('/assets/volna-permanent.webp').then(r => r.ok)"), true);
+  // The original seasonal layer must stay decorative and use the mobile artwork.
+  assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere[aria-hidden=true]')"), true);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).pointerEvents"), 'none');
+  assert.match(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).backgroundImage"), /winter-fairytale-mobile/);
+  await until("!!document.querySelector('.winter-campaign img')");
+  assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 11);
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=soviet]').click()");
+  await until("document.querySelector('.winter-campaign img')?.src.includes('soviet-banner')");
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=off]').click()");
+  assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 0);
+  assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere')"), false);
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=evening]').click()");
+  await until("document.querySelector('.winter-campaign img')?.src.includes('evening-banner')");
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=fairytale]').click()");
+  await evaluate("document.querySelector('.winter-countdown button').click()");
+  assert.equal(await evaluate("document.querySelector('.winter-countdown button').getAttribute('aria-expanded')"), 'true');
+  if (process.env.FAM_RU_SCREENSHOT_PATH) {
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(process.env.FAM_RU_SCREENSHOT_PATH, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+  }
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await until("document.querySelector('#ruHeroRotation')?.getAttribute('aria-pressed') === 'false'");
+  await evaluate("document.querySelector('#ruHeroNext').click()");
+  await until("document.querySelectorAll('#ruHeroDots button')[1]?.getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#ruHeroPrevious').click()");
+  await until("document.querySelectorAll('#ruHeroDots button')[0]?.getAttribute('aria-pressed') === 'true'");
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  await send('Page.navigate', { url: origin + '/auth/yandex/start' });
+  await until("!!document.querySelector('button[value=student]')");
+  await evaluate("document.querySelector('button[value=student]').click()");
+  await until("location.pathname === '/' && document.readyState === 'complete'");
+  const me = await evaluate("fetch('/api/v1/me').then(r => r.status)");
+  assert.equal(me, 200);
+  await until("!!document.querySelector('#ruLogout') && !document.querySelector('#ruLogout').hidden");
+  // Seed the same local-only API, then exercise the rendered controls as a student.
+  const seeded = await evaluate(`(async () => {
+    const login = async account => {
+      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
+      if (!r.ok) throw Error('login');
+    };
+    const post = async (path, body, method='POST') => {
+      const r = await fetch(path, {method, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+      if (!r.ok) throw Error(path + ':' + r.status);
+      return r.json();
+    };
+    await login('admin');
+    const listing = await post('/api/v1/listings', {title:'Учебный атлас', description:'Синтетический атлас для обмена', category:'Учёба'});
+    await post('/api/v1/listings/' + listing.id + '/moderation', {decision:'approve'}, 'PATCH');
+    const event = await post('/api/v1/listings', {title:'Встреча в библиотеке', description:'Синтетическое мероприятие',
+      category:'Мероприятия', event_type:'limited', max_seats:5, event_date:'2099-12-01', event_time:'15:00'});
+    await post('/api/v1/listings/' + event.id + '/moderation', {decision:'approve'}, 'PATCH');
+    const poll = await post('/api/v1/pulse/polls', {question:'Что читаем вместе?', options:['Сказки','Фантастика']});
+    await login('second');
+    const message = await post('/api/v1/messages', {receiver_id:'11111111-1111-4111-8111-111111111111', body:'Здравствуйте, атлас свободен?'});
+    if (message.status === 'pending') {
+      await login('admin');
+      await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
+    }
+    await login('student');
+    return {listing:listing.id, poll:poll.id};
+  })()`);
+  assert.ok(seeded.listing && seeded.poll);
+  await send('Page.navigate', { url: origin });
+  await until("!!document.querySelector('#ruBoardCategoryAfisha')");
+  await until("!!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
+  await evaluate(`(() => {
+    const search = document.querySelector('#publicListings input[type=search]');
+    search.value = 'Учебный атлас'; search.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  assert.equal(await evaluate("[...document.querySelectorAll('#publicListings .ru-listing-card')].filter(c => !c.hidden).length"), 1);
+  await evaluate("document.querySelector('#publicListings .ru-favorite-toggle').click()");
+  await until("document.querySelector('#publicListings .ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
+  await evaluate(`(() => {
+    const search = document.querySelector('#publicListings input[type=search]');
+    search.value = ''; search.dispatchEvent(new Event('input', {bubbles:true}));
+    document.querySelector('#ruTabbar button[data-ru-view=favorites]').click();
+  })()`);
+  await until("!!document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle[aria-pressed=true]')");
+  await evaluate("document.querySelector('#ruTabbar button[data-ru-view=board]').click(); document.querySelector('#publicListings button[data-view=all]').click()");
+  await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
+  await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
+  await until("!![...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c => c.textContent.includes('Встреча в библиотеке'))");
+  await until("!!document.querySelector('.ru-pulse-poll .ru-pulse-vote')");
+  await evaluate("[...document.querySelectorAll('.ru-pulse-vote')].find(b => b.textContent === 'Сказки').click()");
+  await until("document.querySelector('.ru-pulse-poll')?.textContent.includes('Спасибо!')");
+  assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-poll').length"), 1);
+  await evaluate("document.querySelector('#ruOpenMessages').click()");
+  await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+  await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
+  try { await until("!!document.querySelector('.ru-message-bubble') && !document.querySelector('#ruMessageForm').hidden"); }
+  catch (error) {
+    console.error(await evaluate("({status:document.querySelector('#ruMessagesStatus')?.textContent, list:document.querySelector('#ruMessageList')?.textContent, formHidden:document.querySelector('#ruMessageForm')?.hidden})"));
+    throw error;
+  }
+  assert.equal(await evaluate("document.querySelector('.ru-message-bubble').textContent"), 'Здравствуйте, атлас свободен?');
+  await evaluate("document.querySelector('#ruMessagesBack').click()");
+  await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+  await evaluate("document.querySelector('#ruOpenNotifications').click()");
+  await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotificationStatus').textContent");
+  await until("!!document.querySelector('#ruNotifications .ru-notification-actions button:last-child')");
+  const dismissedText = await evaluate("document.querySelector('#ruNotifications .ru-message-dialog p').textContent");
+  await evaluate("document.querySelector('#ruNotifications .ru-notification-actions button:last-child').click()");
+  await until(`![...document.querySelectorAll('#ruNotifications .ru-message-dialog p')].some(n => n.textContent === ${JSON.stringify(dismissedText)})`);
+  await evaluate("document.querySelector('#ruNotificationRefresh').click()");
+  await until("!!document.querySelector('#ruNotifications .ru-message-dialog p')");
+  assert.equal(await evaluate(`[...document.querySelectorAll('#ruNotifications .ru-message-dialog p')].some(n => n.textContent === ${JSON.stringify(dismissedText)})`), false);
+  await send('Page.navigate', { url: origin + '/local-link' });
+  await until("!!document.querySelector('#login') && document.readyState === 'complete'");
+  await evaluate("document.querySelector('#login').click()");
+  await until("!document.querySelector('#link').disabled");
+  await evaluate("document.querySelector('#link').click()");
+  await until("!document.querySelector('#code-form').hidden");
+  const mail = await evaluate("fetch('/local-mail').then(r => r.text())");
+  const code = /\d{6}/.exec(mail)?.[0]; assert.ok(code);
+  await evaluate(`document.querySelector('#code').value=${JSON.stringify(code)}; document.querySelector('#code-form').requestSubmit()`);
+  await until("!document.querySelector('#consent-form').hidden");
+  await evaluate("document.querySelector('#consent').checked=true; document.querySelector('#consent-form').requestSubmit()");
+  await until("!document.querySelector('#source-form').hidden");
+  await evaluate("document.querySelector('#password').value='synthetic-only'; document.querySelector('#source-form').requestSubmit()");
+  await until("document.querySelector('#status').textContent.includes('Тестовый аккаунт связан')");
+  const linkedId = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile.id)");
+  assert.equal(linkedId, 'edededed-eded-4ded-8ded-edededed4444');
+  await evaluate("fetch('/local-session', {method:'POST', body:new URLSearchParams({account:'admin'})}).then(r => r.ok)");
+  await send('Page.navigate', { url: origin });
+  await until("!!document.querySelector('#ruBoardCategoryAfisha') && !!document.querySelector('.ru-pulse-form')");
+  await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
+  await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
+  assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-form').length"), 2);
+  assert.deepEqual(exceptions, []);
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking and preserved UUID');
+} finally {
+  socket?.close();
+  if (chrome.exitCode === null) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
+  await rm(profile, { recursive: true, force: true });
+}

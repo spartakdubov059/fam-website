@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mapLegacyProfileForMigration } from '../services/legacy-profile-migration.mjs';
+import { legacyProfileStageDigest, mapLegacyProfileForMigration, mapLegacyProfileSnapshot, resolveLegacyAuthStatus } from '../services/legacy-profile-migration.mjs';
 const fixture = ()=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',school_id:'lyceum_3',role:'student',active:true,first_name:'Synthetic',last_name:'Pupil',class_name:'7А',city:null,avatar_url:null,person_type:'student',staff_position:null,staff_verification_status:'not_required'});
 const cases = [
   ["preserves original UUID and profile fields", ()=>{}, "PASS"],
@@ -44,6 +44,56 @@ test('profile migration fields stay aligned with source and YDB schemas without 
  }
  for(const field of ['id','school_id','role','first_name','last_name','class_name','city','avatar_url'])assert.match(sourceCore,new RegExp(`\\b${field}\\b`));
  assert.doesNotMatch(staged,/\\b(issuer|subject|email|password)\\b/i);
+ assert.match(staged,/link_eligible Bool NOT NULL/);
  assert.equal(Object.hasOwn(mapped.profile,'issuer'),false);
  assert.equal(Object.hasOwn(mapped.profile,'subject'),false);
+});
+
+test('legacy profile digest binds the current auth-link eligibility bit',()=>{
+ const {active,...sourceProfile}=fixture(),nowSeconds=1800000000;
+ const auth={deletedAt:null,bannedUntil:'2027-01-16T00:00:00Z',isAnonymous:false,checkedAt:nowSeconds};
+ const banned=mapLegacyProfileSnapshot(sourceProfile,auth,{nowSeconds,schoolIds:['lyceum_3']});
+ const allowed=mapLegacyProfileSnapshot(sourceProfile,{...auth,bannedUntil:null},{nowSeconds,schoolIds:['lyceum_3']});
+ assert.equal(banned.ok,true);assert.equal(allowed.ok,true);
+ assert.notEqual(legacyProfileStageDigest(banned.profile,{linkEligible:banned.link_eligible}),
+  legacyProfileStageDigest(allowed.profile,{linkEligible:allowed.link_eligible}));
+ assert.throws(()=>legacyProfileStageDigest(banned.profile,{linkEligible:'true'}),/invalid link eligibility/);
+});
+
+test('profile mapper accepts only explicitly reviewed school catalog IDs when supplied',()=>{
+ const input=fixture();input.school_id='school-catalog-entry-uuid';
+ assert.deepEqual(mapLegacyProfileForMigration(input),{ok:false,code:'INVALID_PROFILE_AUTHORITY'});
+ const result=mapLegacyProfileForMigration(input,{schoolIds:['school-catalog-entry-uuid']});
+ assert.equal(result.ok,true);assert.equal(result.profile.school_id,'school-catalog-entry-uuid');
+ assert.equal(Object.hasOwn(result.profile,'issuer'),false);
+ assert.deepEqual(mapLegacyProfileForMigration(input,{schoolIds:[]}),{ok:false,code:'INVALID_PROFILE_AUTHORITY'});
+});
+
+test('auth metadata distinguishes durable profile activity from a temporary link ban',()=>{
+ const nowSeconds=1800000000,auth={deletedAt:null,bannedUntil:'2027-01-16T00:00:00Z',isAnonymous:false,checkedAt:nowSeconds-30};
+ assert.deepEqual(resolveLegacyAuthStatus(auth,{nowSeconds}),{ok:true,profileActive:true,linkEligible:false,live_import_authorized:false});
+ auth.bannedUntil='2026-01-15T00:00:00Z';
+ assert.equal(resolveLegacyAuthStatus(auth,{nowSeconds}).linkEligible,true);
+ auth.deletedAt='2026-01-15T00:00:00Z';
+ assert.deepEqual(resolveLegacyAuthStatus(auth,{nowSeconds}),{ok:true,profileActive:false,linkEligible:false,live_import_authorized:false});
+ auth.deletedAt=null;auth.isAnonymous=true;
+ assert.equal(resolveLegacyAuthStatus(auth,{nowSeconds}).profileActive,false);
+});
+
+test('auth status projection rejects stale, future, malformed, or unclassified auth snapshots',()=>{
+ const nowSeconds=1800000000,auth={deletedAt:null,bannedUntil:null,isAnonymous:false,checkedAt:nowSeconds};
+ for(const change of [x=>x.checkedAt=nowSeconds-301,x=>x.checkedAt=nowSeconds+1,x=>x.bannedUntil='later',x=>x.email='pupil@example.invalid']){
+  const row={...auth};change(row);assert.equal(resolveLegacyAuthStatus(row,{nowSeconds}).ok,false);
+ }
+});
+
+test('normalized profile snapshot derives active only from fresh auth metadata',()=>{
+ const input=fixture(),{active,...sourceProfile}=input,nowSeconds=1800000000;
+ const auth={deletedAt:null,bannedUntil:'2027-01-16T00:00:00Z',isAnonymous:false,checkedAt:nowSeconds};
+ const staged=mapLegacyProfileSnapshot(sourceProfile,auth,{nowSeconds,schoolIds:['lyceum_3']});
+ assert.equal(staged.ok,true);assert.equal(staged.profile.active,true);assert.equal(staged.link_eligible,false);
+ auth.deletedAt='2026-01-15T00:00:00Z';
+ const deleted=mapLegacyProfileSnapshot(sourceProfile,auth,{nowSeconds,schoolIds:['lyceum_3']});
+ assert.equal(deleted.ok,true);assert.equal(deleted.profile.active,false);assert.equal(deleted.link_eligible,false);
+ assert.equal(mapLegacyProfileSnapshot(input,auth,{nowSeconds,schoolIds:['lyceum_3']}).code,'INVALID_PROFILE_SNAPSHOT');
 });

@@ -69,6 +69,31 @@ test('sensitive-action reauthentication requests explicit Yandex account confirm
   assert.equal(Object.hasOwn(identity, 'step_up_confirmed_at'), false);
 });
 
+test('Yandex OAuth link reauthentication binds the pending challenge into its signed session',async()=>{
+  const challenge='a'.repeat(64),auth=createYandexIdAuth({clientId:'client',redirectUri:'https://fam.example/auth/yandex/callback',
+    sessionSecret:'test-session-secret-with-32-bytes-minimum',now:()=>1_800_000_000_000,
+    fetchImpl:async url=>String(url)==='https://oauth.yandex.ru/token'
+      ?{ok:true,json:async()=>({token_type:'bearer',access_token:'temporary-token'})}
+      :{ok:true,json:async()=>({id:'123456789',client_id:'client'})}});
+  const start=await auth.handle({method:'GET',url:`/auth/yandex/start?link_challenge=${challenge}`,headers:{}});
+  const authorization=new URL(start.headers.location);
+  assert.equal(authorization.searchParams.get('force_confirm'),'yes');
+  const callback=await auth.handle(callbackRequest(authorization.searchParams.get('state'),cookiePair(start.headers['set-cookie'])));
+  const session=callback.headers['set-cookie'].find(value=>value.startsWith('__Host-fam_ru_session='));
+  const identity=await auth.authenticate({method:'GET',headers:{cookie:cookiePair(session)}});
+  assert.equal(identity.link_challenge,challenge);assert.equal(identity.subject,'123456789');
+  assert.equal(identity.authenticated_at,null,'challenge binding does not claim an IdP auth_time');
+  assert.equal(Object.hasOwn(await auth.authenticate({method:'GET',headers:{cookie:cookiePair(session)}}),'email'),false);
+});
+
+test('Yandex OAuth rejects malformed account-link challenges before redirecting',async()=>{
+  let requests=0;
+  const auth=createYandexIdAuth({clientId:'client',redirectUri:'https://fam.example/auth/yandex/callback',
+    sessionSecret:'test-session-secret-with-32-bytes-minimum',fetchImpl:async()=>{requests++;throw Error('not called');}});
+  const result=await auth.handle({method:'GET',url:'/auth/yandex/start?link_challenge=not-a-digest',headers:{}});
+  assert.equal(result.status,400);assert.equal(result.body.error,'invalid_link_challenge');assert.equal(requests,0);
+});
+
 test('Yandex logout rejects missing and cross-origin requests', async () => {
   const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback', sessionSecret: 'test-session-secret-with-32-bytes-minimum' });
   const missingOrigin = await auth.handle({ method: 'POST', url: '/auth/yandex/logout', headers: {} });

@@ -4,24 +4,25 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { RU_MIGRATION_TABLES, prepareCompleteSyntheticBatchPlan } from './synthetic-batch-migration.mjs';
 import { createSyntheticYdbBatchWriter } from './synthetic-ydb-batch-writer.mjs';
+import { toYdbTimestamp } from './notification-read-ydb-import.mjs';
 
 // Two real YDB target tables; no source DB, credentials, or live data.
 const user = 'synthetic-multitable-resume-user';
 const snapshot = 'synthetic-multitable-resume-v1';
-// Use the exact second-resolution timestamp contract already exercised by the legacy notification mapper.
-// Millisecond precision of source rows remains a separate mapping acceptance requirement.
-const stamp = new Date(Math.floor(Date.now()/1000)*1000);
+// Preserve PostgreSQL microseconds, including values within the same millisecond.
+const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '.123456Z');
+const driftStamp = stamp.replace('.123456Z', '.123457Z');
 const keys = ['fam_favorites', 'fam_notification_reads'];
 const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const rows = new Map(keys.map(table => [table, Array.from({length:3},(_,i) => {
-  const domain = {table,user,key:'synthetic-multitable-'+i,stamp:stamp.toISOString()};
+  const domain = {table,user,key:'synthetic-multitable-'+i,stamp};
   return {id:'synthetic-'+hash(domain).slice(0,32),domain};
 })]));
 const tableRows = table => rows.get(table).map(({id})=>({id}));
 const catalog = Object.fromEntries(RU_MIGRATION_TABLES.map(table=>[table,rows.has(table)?tableRows(table):[]]));
 const plan = prepareCompleteSyntheticBatchPlan({snapshot_id:snapshot,tables:catalog},{batchSize:2});
 assert.equal(plan.ok,true);
-assert.equal(plan.table_count,41);
+assert.equal(plan.table_count,42);
 assert.equal(plan.batch_count,4);
 const driver1 = new Driver('grpc://127.0.0.1:2136/local');
 const driver2 = new Driver('grpc://127.0.0.1:2136/local');
@@ -45,9 +46,9 @@ async function write(tx,table,items) {
   for (const {id} of items) {
     const d=resolve(table,id);
     if(table==='fam_favorites')await tx`INSERT INTO fam_favorites(user_id,listing_id,created_at)
-      VALUES (${d.user},${d.key},${new Date(d.stamp)});`;
+      VALUES (${d.user},${d.key},Unwrap(CAST(${toYdbTimestamp(d.stamp)} AS Timestamp)));`;
     else if(table==='fam_notification_reads')await tx`INSERT INTO fam_notification_reads(user_id,notification_key,read_at)
-      VALUES (${d.user},${d.key},${new Date(d.stamp)});`;
+      VALUES (${d.user},${d.key},Unwrap(CAST(${toYdbTimestamp(d.stamp)} AS Timestamp)));`;
     else throw new Error('unexpected fixture table');
   }
 }
@@ -55,18 +56,13 @@ async function verify(tx,table,items) {
   for(const {id} of items) {
     const d=resolve(table,id);
     const result=table==='fam_favorites'
-      ? await tx`SELECT created_at FROM fam_favorites WHERE user_id=${d.user} AND listing_id=${d.key};`
-      : await tx`SELECT read_at FROM fam_notification_reads WHERE user_id=${d.user} AND notification_key=${d.key};`;
+      ? await tx`SELECT created_at = CAST(${toYdbTimestamp(d.stamp)} AS Timestamp) AS exact_timestamp FROM fam_favorites WHERE user_id=${d.user} AND listing_id=${d.key};`
+      : await tx`SELECT read_at = CAST(${toYdbTimestamp(d.stamp)} AS Timestamp) AS exact_timestamp FROM fam_notification_reads WHERE user_id=${d.user} AND notification_key=${d.key};`;
     if(result[0].length!==1) {
       console.error("Synthetic target row count mismatch",table,result[0].length);
       return false;
     }
-    const value=result[0][0][table==='fam_favorites'?'created_at':'read_at'];
-    const actual=new Date(value).getTime(), expected=new Date(d.stamp).getTime();
-    if(!Number.isFinite(actual)||actual!==expected) {
-      console.error("Synthetic timestamp mismatch",table,typeof value,actual,expected);
-      return false;
-    }
+    if (result[0][0].exact_timestamp !== true) return false;
   }
   return true;
 }
@@ -95,10 +91,10 @@ try {
   const writer2=createSyntheticYdbBatchWriter({sql:sql2});
   assert.equal((await bind(writer2)).code,'SYNTHETIC_PLAN_REPLAY_VERIFIED');
   const first=resolve(keys[0],chunk(keys[0],0)[0].id);
-  await sql2`UPDATE fam_favorites SET created_at=${new Date(stamp.getTime()+1000)} WHERE user_id=${first.user} AND listing_id=${first.key};`;
+  await sql2`UPDATE fam_favorites SET created_at=CAST(${toYdbTimestamp(driftStamp)} AS Timestamp) WHERE user_id=${first.user} AND listing_id=${first.key};`;
   assert.equal((await commit(writer2,keys[1],0)).code,'COMMITTED_PREFIX_TARGET_MISMATCH');
   assert.equal((await sql2`SELECT notification_key FROM fam_notification_reads WHERE user_id=${user};`)[0].length,0);
-  await sql2`UPDATE fam_favorites SET created_at=${stamp} WHERE user_id=${first.user} AND listing_id=${first.key};`;
+  await sql2`UPDATE fam_favorites SET created_at=CAST(${toYdbTimestamp(stamp)} AS Timestamp) WHERE user_id=${first.user} AND listing_id=${first.key};`;
   // Two independent sessions attempt the same checkpoint. Reconcile from durable
   // evidence; an aborted competing transaction is never counted as a commit.
   const competing=await Promise.allSettled([commit(writer1,keys[1],0),commit(writer2,keys[1],0)]);

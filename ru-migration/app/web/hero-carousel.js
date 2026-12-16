@@ -44,7 +44,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     if (!slides.length) return;
     const next = (index + slides.length) % slides.length;
     const left = Number(slides[next].offsetLeft) || 0;
-    if (typeof track.scrollTo === 'function') track.scrollTo({ left, behavior: 'smooth' });
+    if (typeof track.scrollTo === 'function') track.scrollTo({ left, behavior: reducedMotion?.matches ? 'instant' : 'smooth' });
     else track.scrollLeft = left;
     update();
   };

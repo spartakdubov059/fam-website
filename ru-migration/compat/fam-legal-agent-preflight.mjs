@@ -1,4 +1,4 @@
-import { buildLegalConsultation } from '../../scripts/fam-legal-consultation.mjs';
+import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
 
 const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));

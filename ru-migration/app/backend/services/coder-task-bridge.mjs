@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { buildLegalConsultation } from './fam-legal-consultation.mjs';
 
 const WORKER_ID = 'fam-agent-qwen-coder-v1';
 const MAX_BODY_BYTES = 2048;
@@ -12,7 +13,7 @@ const INSPECTOR_SIGNALS = new Set(['ci_workflow_failure','worker_queue_failure',
 const INSPECTOR_SKIP_REASONS = new Set(['duplicate_event','signal_cooldown','coder_task_already_active']);
 const PAGE_AREAS = new Set(['auth', 'listings', 'notifications', 'database', 'other', 'agent_infrastructure']);
 const AGENT_KEYS = new Set(['orchestrator', 'technical', 'database', 'moderation', 'safety', 'quality', 'growth']);
-const TASK_STATUSES = new Set(['queued', 'claimed', 'in_progress', 'blocked', 'completed', 'failed', 'cancelled']);
+const TASK_STATUSES = new Set(['queued', 'claimed', 'in_progress', 'awaiting_approval', 'blocked', 'completed', 'failed', 'cancelled']);
 const MAX_METRIC_ROWS = AGENT_KEYS.size * TASK_STATUSES.size;
 const MAX_METRIC_COUNT = 10_000_000;
 const BRIDGE_ACTIONS = new Set(['health', 'metrics', 'claim', 'inspector_enqueue', 'start', 'heartbeat', 'advance', 'finish']);
@@ -35,8 +36,9 @@ async function readBody(req) {
   catch { return { error: 'invalid_json', status: 400 }; }
 }
 
-export function createCoderTaskBridge({ queue, token } = {}) {
+export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {}) {
   if (typeof queue?.claimSafeCoderTask !== 'function' || typeof queue?.finishSafeCoderTask !== 'function'
+      || typeof queue?.releaseSafeCoderTask !== 'function'
       || typeof queue?.getAgentTaskQueueHealth !== 'function'
       || typeof queue?.startSafeCoderTask !== 'function'
       || typeof queue?.heartbeatSafeCoderTask !== 'function'
@@ -70,7 +72,7 @@ export function createCoderTaskBridge({ queue, token } = {}) {
       if (body.action === 'health' && Object.keys(body).length === 1) {
         stage = 'queue_health';
         const queueHealth = await queue.getAgentTaskQueueHealth();
-        const fields = ['queued', 'claimed', 'in_progress', 'failed_last_24h', 'expired_leases', 'oldest_queued_minutes'];
+        const fields = ['queued', 'claimed', 'in_progress', 'awaiting_approval', 'failed_last_24h', 'expired_leases', 'oldest_queued_minutes'];
         if (!queueHealth || typeof queueHealth !== 'object' || Array.isArray(queueHealth)
             || fields.some(field => !Number.isSafeInteger(queueHealth[field]) || queueHealth[field] < 0 || queueHealth[field] > 10_000_000)) {
           return json(502, { ok: false, error: 'invalid_queue_health' });
@@ -89,7 +91,16 @@ export function createCoderTaskBridge({ queue, token } = {}) {
         )) return json(502, { ok: false, error: 'invalid_task_metrics' });
         return json(200, { ok: true, metrics: metrics.map(({ agent_key, status, count }) => ({ agent_key, status, count })) });
       }
-      if (body.action === 'claim' && Object.keys(body).length === 1) {
+      if (body.action === 'claim' && Object.keys(body).length === 3
+          && typeof body.target_branch === 'string' && typeof body.target_revision === 'string') {
+        // Validate the caller's exact target before consuming a queued task.
+        // The task-specific advisory is attached below before it is returned.
+        try {
+          buildLegalConsultation({ scope: 'FAM_RU', branch: body.target_branch,
+            revision: body.target_revision, changedFiles: [] });
+        } catch {
+          return json(400, { ok: false, error: 'legal_preflight_context_invalid' });
+        }
         stage = 'claim';
         const task = await queue.claimSafeCoderTask({ workerId: WORKER_ID, leaseSeconds: 7200 });
         if (!task) return json(200, { ok: true, task: null });
@@ -100,9 +111,34 @@ export function createCoderTaskBridge({ queue, token } = {}) {
             || !Number.isInteger(task.occurrences) || task.occurrences < 0 || task.occurrences > 1000) {
           return json(502, { ok: false, error: 'invalid_task_shape' });
         }
+        let legalConsultation;
+        try {
+          legalConsultation = buildLegalConsultation({ scope: 'FAM_RU', branch: body.target_branch,
+            revision: body.target_revision, changedFiles: [], taskKey: task.task_key,
+            taskEventCode: task.event_code });
+        } catch {
+          console.error('fam_ru_agent_bridge_failed', JSON.stringify({ diagnostic_id: diagnosticId,
+            stage: 'legal_preflight', error_code: 'legal_preflight_unavailable' }));
+          return json(503, { ok: false, error: 'legal_preflight_unavailable' });
+        }
+        stage = 'legal_archive';
+        if (typeof legalDecisionArchive?.append !== 'function') {
+          try { await queue.releaseSafeCoderTask({ id: task.id, workerId: WORKER_ID, claimToken: task.claim_token }); } catch {}
+          return json(503, { ok: false, error: 'legal_archive_unavailable' });
+        }
+        let archiveReceipt;
+        try { archiveReceipt = await legalDecisionArchive.append(legalConsultation); }
+        catch { archiveReceipt = null; }
+        if (!archiveReceipt?.ok || !/^[0-9a-f]{64}$/.test(archiveReceipt.entry_digest || '')) {
+          try { await queue.releaseSafeCoderTask({ id: task.id, workerId: WORKER_ID, claimToken: task.claim_token }); } catch {}
+          console.error('fam_ru_agent_bridge_failed', JSON.stringify({ diagnostic_id: diagnosticId,
+            stage, error_code: 'legal_archive_write_failed' }));
+          return json(503, { ok: false, error: 'legal_archive_write_failed' });
+        }
         return json(200, { ok: true, task: { id: task.id, task_key: task.task_key,
           event_code: task.event_code, page_area: task.page_area, occurrences: task.occurrences,
-          claim_token: task.claim_token } });
+          claim_token: task.claim_token, legal_consultation: legalConsultation,
+          legal_archive_entry_digest: archiveReceipt.entry_digest } });
       }
       if (body.action === 'inspector_enqueue' && Object.keys(body).length === 4
           && INSPECTOR_SIGNALS.has(body.signal_code)
@@ -142,14 +178,17 @@ export function createCoderTaskBridge({ queue, token } = {}) {
         return json(200, body.action === 'start' ? { ok: true, started: accepted === true }
           : { ok: true, renewed: accepted === true });
       }
-      if (body.action === 'advance' && [4, 5].includes(Object.keys(body).length)
+      if (body.action === 'advance' && [4, 7].includes(Object.keys(body).length)
           && UUID.test(body.task_id || '') && UUID.test(body.claim_token || '')
           && ['model_generated', 'qa_passed', 'pr_created', 'qa_failed', 'model_no_patch', 'model_failed', 'model_blocked'].includes(body.stage)
-          && ((body.stage === 'pr_created' && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000)
-            || (body.stage !== 'pr_created' && body.pr_number === undefined))) {
+          && ((body.stage === 'pr_created' && Object.keys(body).length === 7
+              && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000
+              && body.pr_url === `https://github.com/spartakdubov059/fam-website/pull/${body.pr_number}`
+              && typeof body.commit_sha === 'string' && /^[0-9a-f]{40}$/i.test(body.commit_sha))
+            || (body.stage !== 'pr_created' && Object.keys(body).length === 4))) {
         stage = 'advance';
         const advanced = await queue.advanceSafeCoderTask({ id: body.task_id, claimToken: body.claim_token,
-          workerId: WORKER_ID, stage: body.stage, prNumber: body.pr_number });
+          workerId: WORKER_ID, stage: body.stage, prNumber: body.pr_number, prUrl: body.pr_url, commitSha: body.commit_sha });
         return json(200, { ok: true, advanced: advanced === true });
       }
       if (body.action === 'finish' && Object.keys(body).length === 4 && UUID.test(body.task_id || '')

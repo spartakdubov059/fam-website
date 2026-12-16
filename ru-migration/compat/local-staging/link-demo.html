@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>Проверка связывания</title>
+<h1>Связывание тестового аккаунта</h1>
+<p>Только локальный стенд. Все аккаунты и пароли здесь синтетические.</p>
+<button id="login">Войти в тестовый новый аккаунт</button>
+<p>После входа откройте <a href="/local-mail" target="_blank" rel="noopener">тестовую почту</a>, когда запросите код.</p>
+<button id="link" disabled>Связать тестовый старый аккаунт</button>
+<form id="code-form" hidden><label>Код из тестовой почты <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label><button>Подтвердить код</button></form>
+<form id="consent-form" hidden><label><input id="consent" type="checkbox" required> Подтверждаю связывание тестового Яндекс ID</label><button>Продолжить</button></form>
+<form id="source-form" hidden><label>Тестовый пароль старого аккаунта <input id="password" type="password" autocomplete="off" required></label><button>Подтвердить старый аккаунт</button></form>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="/local-link-demo.js"></script>
+</html>

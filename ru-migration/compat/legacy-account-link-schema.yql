@@ -3,6 +3,7 @@ CREATE TABLE fam_legacy_migration_profiles (
   user_id Utf8 NOT NULL,
   profile_version Utf8 NOT NULL,
   ready Bool NOT NULL,
+  link_eligible Bool NOT NULL,
   school_id Utf8 NOT NULL,
   role Utf8 NOT NULL,
   active Bool NOT NULL,
@@ -22,6 +23,7 @@ CREATE TABLE fam_legacy_migration_challenges (
   profile_version Utf8 NOT NULL,
   issuer Utf8 NOT NULL,
   subject Utf8 NOT NULL,
+  issued_at Timestamp,
   expires_at Timestamp NOT NULL,
   consumed Bool NOT NULL,
   PRIMARY KEY (challenge_id)
@@ -34,4 +36,12 @@ CREATE TABLE fam_legacy_migration_links (
   profile_version Utf8 NOT NULL,
   created_at Timestamp NOT NULL,
   PRIMARY KEY (user_id)
+);
+-- One active challenge per verified target identity. Expired locks may be replaced.
+CREATE TABLE fam_legacy_migration_challenge_targets (
+  issuer Utf8 NOT NULL,
+  subject Utf8 NOT NULL,
+  challenge_id Utf8 NOT NULL,
+  expires_at Timestamp NOT NULL,
+  PRIMARY KEY (issuer, subject)
 );

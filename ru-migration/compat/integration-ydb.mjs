@@ -26,6 +26,7 @@ import { createStepUpCookie } from '../app/backend/auth/step-up-cookie.mjs';
 const driver = new Driver('grpc://127.0.0.1:2136/local');
 let syntheticPendingImages;
 let quotaPendingImages;
+let cleanupSyntheticSchool;
 try {
   await driver.ready();
   const client = query(driver);
@@ -46,7 +47,11 @@ try {
     }
   };
   const schemaHealth = await createYdbSchemaHealthCheck(sql, { identifier, fragment, join })();
-  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 40, content_read: false, write_permissions_checked: false });
+  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 43, content_read: false, write_permissions_checked: false });
+  const schoolSeedCollision = (await sql`SELECT id FROM fam_schools WHERE id = 'lyceum_3' LIMIT 1;`)[0];
+  assert.equal(schoolSeedCollision.length, 0, 'synthetic school catalogue fixture must not overwrite an existing row');
+  await sql`INSERT INTO fam_schools (id, name, city) VALUES ('lyceum_3', 'Синтетический лицей', 'Синтетический город');`;
+  cleanupSyntheticSchool = () => sql`DELETE FROM fam_schools WHERE id = 'lyceum_3';`;
   const stepClock = Math.floor(Date.now() / 1000) - 10;
   const stepVerifyClock = stepClock + 1;
   const stepIdentity = { issuer: 'https://issuer.synthetic', subject: 'step-up-subject', email: 'step-up@example.test' };
@@ -286,6 +291,9 @@ try {
   assert.ok(Number.isInteger(globalAgentMetrics.listings.active));
   assert.ok(Number.isInteger(globalAgentMetrics.safety.unreviewed));
   assert.ok(Number.isInteger(globalAgentMetrics.ideas.pending));
+  assert.ok(Number.isInteger(globalAgentMetrics.safety.high_unreviewed));
+  assert.ok(globalAgentMetrics.safety.high_unreviewed <= globalAgentMetrics.safety.unreviewed);
+  assert.deepEqual(Object.keys(globalAgentMetrics.tasks).sort(), ['blocked_24h', 'completed_24h', 'failed_24h', 'queued']);
   await repo.saveGlobalAgentDailyReport({ date: '2026-11-14',
     summary: 'Синтетическая внутренняя сводка', metrics: globalAgentMetrics });
   const savedGlobalAgentReport = await sql`SELECT report_date, summary, metrics_json FROM fam_agent_daily_reports WHERE report_date = '2026-11-14';`;
@@ -532,9 +540,10 @@ try {
     { status: 200, body: { ok: true, email_verified: true } });
   console.log('YDB_PROFILE_EMAIL_VERIFICATION_PASS: unverified identity is blocked, synthetic code verifies, and YDB stores only HMAC digests');
   const profileSubmission = await listingsApi(apiRequest('POST', '/api/v1/profile-requests', 'synthetic-new-student', {
-    school_id: 'lyceum_3', first_name: 'Тест', last_name: 'Профиль', class_name: '7Б', role: 'school_admin',
+    school_id: 'lyceum_3', first_name: 'Тест', last_name: 'Профиль', class_name: '7Б',
+    person_type: 'student', role: 'school_admin',
   }));
-  assert.equal(profileSubmission.status, 202);
+  assert.equal(profileSubmission.status, 202, JSON.stringify(profileSubmission));
   assert.equal(profileSubmission.body.status, 'pending');
   const privateProfileStatus = await listingsApi(apiRequest('GET', '/api/v1/profile-requests', 'synthetic-new-student'));
   assert.equal(privateProfileStatus.status, 200);
@@ -1318,7 +1327,7 @@ try {
   assert.equal(initialCoderQueueHealth.queued, 1);
   assert.equal(initialCoderQueueHealth.claimed, 0);
   assert.deepEqual(Object.keys(initialCoderQueueHealth).sort(),
-    ['claimed', 'expired_leases', 'failed_last_24h', 'in_progress', 'oldest_queued_minutes', 'queued']);
+    ['awaiting_approval', 'claimed', 'expired_leases', 'failed_last_24h', 'in_progress', 'oldest_queued_minutes', 'queued']);
   const initialAgentMetrics = await agentQueue.getAgentTaskMetrics();
   assert.ok(initialAgentMetrics.some(row => row.agent_key === 'technical' && row.status === 'queued' && row.count === 1));
   assert.ok(initialAgentMetrics.every(row => Object.keys(row).sort().join(',') === 'agent_key,count,status'),
@@ -1354,8 +1363,18 @@ try {
   assert.equal(claimedCoderQueueHealth.claimed, 1);
   const claimedAgentMetrics = await agentQueue.getAgentTaskMetrics();
   assert.ok(claimedAgentMetrics.some(row => row.agent_key === 'technical' && row.status === 'claimed' && row.count === 1));
+  assert.equal(await agentQueue.releaseSafeCoderTask({ id: coderClaim.id, workerId: 'fam-agent-qwen-coder-v1',
+    claimToken: coderClaim.claim_token }), true, 'archive failure can safely return an unstarted claim');
+  const releasedCoderRow = await sql`SELECT status, attempt_count, claim_token FROM fam_agent_tasks WHERE id = ${coderTask.id};`;
+  assert.equal(releasedCoderRow?.[0]?.[0]?.status, 'queued');
+  assert.equal(releasedCoderRow?.[0]?.[0]?.attempt_count, 0, 'archive failure does not consume an execution attempt');
+  assert.equal(releasedCoderRow?.[0]?.[0]?.claim_token, null);
+  const archiveRetryClaim = await agentQueue.claimSafeCoderTask({ workerId: 'fam-agent-qwen-coder-v1', leaseSeconds: 7200 });
+  assert.notEqual(archiveRetryClaim.claim_token, coderClaim.claim_token);
   assert.equal(await agentQueue.finishSafeCoderTask({ id: coderClaim.id, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: coderClaim.claim_token, resultCode: 'model_failed' }), true);
+    claimToken: coderClaim.claim_token, resultCode: 'model_failed' }), false, 'released claim token is stale');
+  assert.equal(await agentQueue.finishSafeCoderTask({ id: archiveRetryClaim.id, workerId: 'fam-agent-qwen-coder-v1',
+    claimToken: archiveRetryClaim.claim_token, resultCode: 'model_failed' }), true);
   assert.equal(await agentQueue.finishSafeCoderTask({ id: coderClaim.id, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: coderClaim.claim_token, resultCode: 'model_failed' }), false, 'finished coder leases cannot be replayed');
   const failedRetryClaim = await agentQueue.claimSafeCoderTask({ workerId: 'fam-agent-qwen-coder-v1', leaseSeconds: 7200 });
@@ -1462,15 +1481,22 @@ try {
     claimToken: lifecycleClaim.claim_token }), true);
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token, stage: 'qa_passed' }), true);
+  const lifecyclePrUrl = 'https://github.com/spartakdubov059/fam-website/pull/42';
+  const lifecycleCommitSha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: lifecycleClaim.claim_token, stage: 'pr_created', prNumber: 42 }), true);
-  const lifecycleResult = await sql`SELECT status, claimed_by, claim_token, lease_expires_at, result_summary
+    claimToken: lifecycleClaim.claim_token, stage: 'pr_created', prNumber: 42,
+    prUrl: lifecyclePrUrl, commitSha: lifecycleCommitSha }), true);
+  const lifecycleResult = await sql`SELECT status, claimed_by, claim_token, lease_expires_at, result_summary,
+      pr_url, pr_commit_sha
     FROM fam_agent_tasks WHERE id = ${lifecycleTaskId} LIMIT 1;`;
-  assert.equal(lifecycleResult?.[0]?.[0]?.status, 'in_progress');
+  assert.equal(lifecycleResult?.[0]?.[0]?.status, 'awaiting_approval');
   assert.equal(lifecycleResult?.[0]?.[0]?.claimed_by, null, 'PR handoff releases the worker');
   assert.equal(lifecycleResult?.[0]?.[0]?.claim_token, null);
   assert.equal(lifecycleResult?.[0]?.[0]?.lease_expires_at, null);
-  assert.match(lifecycleResult?.[0]?.[0]?.result_summary ?? '', /№42/);
+  assert.equal(lifecycleResult?.[0]?.[0]?.pr_url, lifecyclePrUrl);
+  assert.equal(lifecycleResult?.[0]?.[0]?.pr_commit_sha, lifecycleCommitSha);
+  assert.ok(lifecycleResult?.[0]?.[0]?.result_summary?.includes(`${lifecyclePrUrl} (${lifecycleCommitSha})`));
+  assert.match(lifecycleResult?.[0]?.[0]?.result_summary ?? '', /независимая проверка кода, CI и решение владельца ещё ожидаются/);
   assert.equal(await agentQueue.heartbeatSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token }), false, 'a released claim cannot heartbeat or replay');
   await sql`DELETE FROM fam_agent_task_events WHERE task_id = ${lifecycleTaskId};`;
@@ -1546,12 +1572,13 @@ try {
     AND task_type IN ('system_health_check', 'daily_report_digest', 'site_error_digest');`;
   assert.deepEqual(new Set((scheduledRows?.[0] ?? []).map(row => `${row.task_type}:${row.status}`)),
     new Set(['system_health_check:completed', 'daily_report_digest:completed', 'site_error_digest:completed']));
-  console.log('YDB_LOCAL_INTEGRATION_PASS: school profile/role/deletion requests, same-school account and listing deletion, school content/polls, own-profile identity, private media cleanup, manual school-scoped avatar review and approval, aggregate agent reports and school-bound idea review, allowlisted hourly error telemetry, idempotent concurrent enqueue and exclusive lease-based safe agent queue, 03:40/04:00/04:30 UTC schedule-to-worker flows with negative 04:15/04:45 checks, synthetic health checks and real digest handlers, persistent hourly listing/idea/image-upload quotas, four secondary lookup indexes, listings, favorites, ideas, messages, events, all on disposable synthetic local database');
+  console.log('YDB_LOCAL_INTEGRATION_PASS: school profile/role/deletion requests, same-school account and listing deletion, school content/polls, own-profile identity, private media cleanup, manual school-scoped avatar review and approval, aggregate agent reports and school-bound idea review, allowlisted hourly error telemetry, idempotent concurrent enqueue and exclusive lease-based safe agent queue, exact PR URL and commit evidence on owner-approval tasks, 03:40/04:00/04:30 UTC schedule-to-worker flows with negative 04:15/04:45 checks, synthetic health checks and real digest handlers, persistent hourly listing/idea/image-upload quotas, four secondary lookup indexes, listings, favorites, ideas, messages, events, all on disposable synthetic local database');
 } catch (error) {
   console.error(inspect(error, { depth: null }));
   process.exitCode = 1;
 } finally {
   syntheticPendingImages?.close();
   quotaPendingImages?.close();
+  try { await cleanupSyntheticSchool?.(); } catch { /* disposable fixture cleanup is best effort */ }
   await driver.close();
 }

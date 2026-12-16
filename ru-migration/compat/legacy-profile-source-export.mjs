@@ -1,0 +1,144 @@
+import { createHash } from 'node:crypto';
+import { mapLegacyProfileSnapshot } from '../app/backend/services/legacy-profile-migration.mjs';
+import { mapLegacyProfileAvatarBatch } from './legacy-profile-avatar-media.mjs';
+
+const PROFILE_FIELDS=Object.freeze(['id','school_id','role','first_name','last_name','class_name','city','avatar_url',
+  'person_type','staff_position','staff_verification_status']);
+const ROW_FIELDS=Object.freeze([...PROFILE_FIELDS,'auth_id','deleted_at','banned_until','is_anonymous']);
+const TIME=column=>`CASE WHEN ${column} IS NULL THEN NULL ELSE to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`;
+const SQL=`SELECT p.id,p.school_id,p.role,p.first_name,p.last_name,p.class_name,p.city,p.avatar_url,p.person_type,
+  p.staff_position,p.staff_verification_status,u.id AS auth_id,${TIME('u.deleted_at')} AS deleted_at,
+  ${TIME('u.banned_until')} AS banned_until,u.is_anonymous
+  FROM public.profiles p LEFT JOIN auth.users u ON u.id=p.id
+  WHERE ($1::uuid IS NULL OR p.id > $1::uuid) ORDER BY p.id ASC LIMIT $2`;
+const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
+const MAX_AVATAR_EXPORT_BYTES=64*1024*1024,AVATAR_EXPORT_CHUNK_SIZE=500;
+const exact=(row,fields)=>row!==null&&typeof row==='object'&&!Array.isArray(row)
+  &&Object.keys(row).length===fields.length&&fields.every(field=>Object.hasOwn(row,field));
+const digest=rows=>createHash('sha256').update(JSON.stringify(['fam-ru-legacy-profile-source-v1',rows])).digest('hex');
+const mediaDigest=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+const sourceError=code=>Object.assign(new Error(code),{sourceCode:code});
+
+async function readProfilePages(query,{pageSize,maxRows}){
+  const rows=[];let after=null;
+  for(;;){
+    let result;
+    try{result=await query(SQL,[after,pageSize]);}catch{throw sourceError('PROFILE_SOURCE_READ_FAILED');}
+    if(!result||!Array.isArray(result.rows)||result.rows.length>pageSize)throw sourceError('PROFILE_SOURCE_PAGE_INVALID');
+    if(rows.length+result.rows.length>maxRows)throw sourceError('PROFILE_SOURCE_TOO_LARGE');
+    if(!result.rows.length)break;
+    for(const row of result.rows){
+      if(!exact(row,ROW_FIELDS)||typeof row.id!=='string'||(after!==null&&row.id<=after)
+          ||(rows.length&&row.id<=rows.at(-1).id))throw sourceError('PROFILE_SOURCE_PAGINATION_INVALID');
+      if(row.auth_id!==row.id)throw sourceError('PROFILE_AUTH_USER_MISSING');
+      rows.push(row);
+    }
+    after=rows.at(-1).id;if(result.rows.length<pageSize)break;
+  }
+  return rows;
+}
+
+// Selects only allowlisted profile columns plus the three auth status fields
+// needed to decide whether an account is active and eligible for linking.
+// It never selects email, credentials, tokens, identity JSON, or user metadata.
+export function createPostgresLegacyProfileSnapshotReader(pool){
+  if(typeof pool?.connect!=='function')throw new TypeError('read-only PostgreSQL pool required');
+  return Object.freeze({async readSnapshot({pageSize=100,maxRows=10000}={}){
+    if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
+        ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_PROFILE_EXPORT_CONFIG');
+    let client,inTransaction=false;
+    try{
+      client=await pool.connect();
+      if(typeof client?.query!=='function'||typeof client?.release!=='function')return fail('PROFILE_SOURCE_READ_FAILED');
+      await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');inTransaction=true;
+      const rows=await readProfilePages(client.query.bind(client),{pageSize,maxRows});
+      await client.query('COMMIT');inTransaction=false;
+      return Object.freeze({ok:true,rows:Object.freeze(rows),snapshotDigest:digest(rows)});
+    }catch(error){
+      if(inTransaction)try{await client.query('ROLLBACK');}catch{/* release still runs */}
+      return fail(error?.sourceCode??'PROFILE_SOURCE_READ_FAILED');
+    }finally{try{client?.release?.();}catch{/* connection owner handles discard */}}
+  }});
+}
+
+function validSnapshot(snapshot){
+  return exact(snapshot,['ok','rows','snapshotDigest'])&&snapshot.ok===true&&Array.isArray(snapshot.rows)
+    &&snapshot.rows.length<=10000&&snapshot.rows.every(row=>exact(row,ROW_FIELDS))
+    &&typeof snapshot.snapshotDigest==='string'&&/^[a-f0-9]{64}$/.test(snapshot.snapshotDigest)
+    &&digest(snapshot.rows)===snapshot.snapshotDigest;
+}
+
+export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=()=>Math.floor(Date.now()/1000),
+  pageSize=100,maxRows=10000,avatarMedia}={}){
+  if(typeof snapshotReader?.readSnapshot!=='function'||!Array.isArray(schoolIds)||schoolIds.length===0
+      ||typeof nowSeconds!=='function'||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
+      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_PROFILE_EXPORT_CONFIG');
+  let first,second;
+  try{
+    first=await snapshotReader.readSnapshot({pageSize,maxRows});
+    if(!first?.ok)return fail(first?.code??'PROFILE_SOURCE_READ_FAILED');
+    second=await snapshotReader.readSnapshot({pageSize,maxRows});
+    if(!second?.ok)return fail(second?.code??'PROFILE_SOURCE_READ_FAILED');
+  }catch{return fail('PROFILE_SOURCE_READ_FAILED');}
+  if(!validSnapshot(first)||!validSnapshot(second))return fail('INVALID_PROFILE_SOURCE_SNAPSHOT');
+  if(first.snapshotDigest!==second.snapshotDigest)return fail('PROFILE_SOURCE_CHANGED_DURING_EXPORT');
+  const checkedAt=nowSeconds();
+  if(!Number.isSafeInteger(checkedAt)||checkedAt<0)return fail('INVALID_PROFILE_EXPORT_CONFIG');
+  const stageSnapshots=[],transferableAvatarProfiles=[];let authorityReviewRequiredCount=0,sourceAvatarCount=0,avatarCount=0;
+  for(let index=0;index<second.rows.length;index++){
+    const row=second.rows[index];
+    if(row.auth_id!==row.id)return {...fail('PROFILE_AUTH_USER_MISSING'),row_index:index};
+    const profile=Object.fromEntries(PROFILE_FIELDS.map(field=>[field,row[field]]));
+    const hasAvatar=profile.avatar_url!==null&&profile.avatar_url!=='';
+    if(hasAvatar)sourceAvatarCount++;
+    const authorityReviewRequired=profile.role!=='student'||profile.person_type!=='student'
+      ||profile.staff_verification_status!=='not_required'||(profile.staff_position!==null&&profile.staff_position!=='');
+    if(authorityReviewRequired)authorityReviewRequiredCount++;
+    const authStatus={deletedAt:row.deleted_at,bannedUntil:row.banned_until,isAnonymous:row.is_anonymous,checkedAt};
+    const mapped=mapLegacyProfileSnapshot(hasAvatar?{...profile,avatar_url:''}:profile,authStatus,{schoolIds,nowSeconds:checkedAt});
+    if(!mapped.ok)return Object.freeze({...fail(mapped.code),row_index:index});
+    const transferableAvatar=hasAvatar&&!authorityReviewRequired&&mapped.link_eligible;
+    if(transferableAvatar){avatarCount++;transferableAvatarProfiles.push(profile);}
+    const stagedProfile=hasAvatar?Object.freeze({...profile,avatar_url:''}):Object.freeze(profile);
+    stageSnapshots.push(Object.freeze({profile:stagedProfile,authStatus:Object.freeze(authStatus),authorityReviewRequired}));
+  }
+  let pendingAvatarMedia=[];
+  let avatarMediaManifestSha256=mediaDigest([]);
+  if(avatarCount){
+    if(!avatarMedia)return fail('AVATAR_RECONCILIATION_REQUIRED');
+    const totalLimit=Math.min(Number.isSafeInteger(avatarMedia.maxTotalBytes)?avatarMedia.maxTotalBytes:MAX_AVATAR_EXPORT_BYTES,
+      MAX_AVATAR_EXPORT_BYTES);
+    let copiedBytes=0;const createdKeys=[];
+    for(let offset=0;offset<transferableAvatarProfiles.length;offset+=AVATAR_EXPORT_CHUNK_SIZE){
+      const remaining=totalLimit-copiedBytes;
+      if(remaining<1){
+        const failures=[];
+        for(const key of createdKeys.reverse())try{await avatarMedia.mediaStore.delete(key);}catch{failures.push(key);}
+        return fail(failures.length?'PROFILE_AVATAR_CLEANUP_REQUIRED':'PROFILE_AVATAR_BATCH_LIMIT_EXCEEDED');
+      }
+      const chunk=transferableAvatarProfiles.slice(offset,offset+AVATAR_EXPORT_CHUNK_SIZE);
+      const media=await mapLegacyProfileAvatarBatch(chunk,{
+        ...avatarMedia,maxTotalBytes:Math.min(remaining,MAX_AVATAR_EXPORT_BYTES),
+        migrationAt:new Date(checkedAt*1000).toISOString(),
+      });
+      if(!media.ok){
+        const failures=[];
+        for(const key of createdKeys.reverse())try{await avatarMedia.mediaStore.delete(key);}catch{failures.push(key);}
+        return fail(failures.length?'PROFILE_AVATAR_CLEANUP_REQUIRED':media.code);
+      }
+      pendingAvatarMedia.push(...media.pending_avatar_media);
+      for(const item of media.pending_avatar_media){
+        copiedBytes+=item.byte_length;
+        if(item.created)createdKeys.push(item.image_key);
+      }
+    }
+    pendingAvatarMedia.sort((a,b)=>a.review_id.localeCompare(b.review_id));
+    avatarMediaManifestSha256=mediaDigest(pendingAvatarMedia);
+  }
+  return Object.freeze({ok:true,code:'LEGACY_PROFILES_EXPORTED',source_table:'public.profiles',auth_status_source:'auth.users',
+    row_count:stageSnapshots.length,authority_review_required_count:authorityReviewRequiredCount,avatar_count:avatarCount,
+    source_avatar_count:sourceAvatarCount,avatar_deferred_count:sourceAvatarCount-avatarCount,
+    source_digest:second.snapshotDigest,stage_manifest_sha256:mediaDigest(stageSnapshots),stage_snapshots:Object.freeze(stageSnapshots),
+    pending_avatar_media:Object.freeze([...pendingAvatarMedia]),avatar_media_manifest_sha256:avatarMediaManifestSha256,
+    live_import_authorized:false});
+}

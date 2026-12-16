@@ -58,9 +58,16 @@ function sendMediaResult(res, result) {
   return sendJson(res, result.status, result.body);
 }
 
-export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, getReadiness = defaultReadiness } = {}) {
+export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, getReadiness = defaultReadiness } = {}) {
   return async (req, res, functionContext = null) => {
   const url = new URL(req.url || '/', 'http://localhost');
+  if (['/api/v1/account-link/challenge', '/api/v1/account-link/confirm'].includes(url.pathname)) {
+    if (!legacyLinkApi) return sendJson(res, 503, { ok: false, error: 'link_unavailable' });
+    try {
+      const result = await legacyLinkApi(req);
+      return sendJson(res, result.status, result.body);
+    } catch { return sendJson(res, 503, { ok: false, error: 'link_unavailable' }); }
+  }
   if (['/auth/yandex/start', '/auth/yandex/callback', '/auth/yandex/logout'].includes(url.pathname)) {
     if (!authApi) return sendJson(res, 503, { ok: false, error: 'auth_not_configured' });
     try {
@@ -106,6 +113,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     }
   }
   if ((((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/v1/listings')
+      || (req.method === 'POST' && url.pathname === '/api/v1/moderation/advice')
       || (req.method === 'POST' && url.pathname === '/api/v1/ideas')
       || (req.method === 'DELETE' && /^\/api\/v1\/ideas\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/school/ideas')

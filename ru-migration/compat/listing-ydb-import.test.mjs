@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createListingYdbImporter,toYdbListingTimestamp} from './listing-ydb-import.mjs';
+import {legacyEventRowDigest,mapLegacyEvents,toLegacyEventListingImportPlan} from './legacy-event-migration.mjs';
 
 const user='edededed-eded-4ded-8ded-edededed0101';
 const school='synthetic-school';
@@ -104,6 +105,34 @@ test('imports media-free listings transactionally and exact retries are idempote
   assert.deepEqual(await importer.importBatch(plan()),{ok:true,code:'LISTING_BATCH_IMPORTED',inserted:0,unchanged:1,media_linked:0,live_import_authorized:false});
 });
 
+test('imports a reviewed synthetic legacy event through the existing transaction writer preserving ID and fields',async()=>{
+  const f=fixture(),importer=createListingYdbImporter(f.sql);
+  const event={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',school_id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    organizer_id:user,title:'Synthetic historical event',description:'Synthetic event description',image_url:null,
+    city:'Москва',participants_needed:12,status:'pending',event_date:'2026-12-10T12:15:00.123456+03:00',created_at:stamp};
+  const targetUser='dddddddd-dddd-4ddd-8ddd-dddddddddddd',targetSchool='synthetic-school-ru';
+  f.profiles.set(targetUser,{user_id:targetUser,school_id:targetSchool});
+  const review={source_digest:legacyEventRowDigest(event),target_school_id:targetSchool,target_user_id:targetUser,
+    event_type:'limited',max_seats:12,participants_needed_resolution:'confirmed_max_seats',
+    source_status_resolution:'pending_candidate_import_hidden',target_price_text:'',target_status:'hidden',event_date:'2026-12-10',event_time:'12:15',
+    image_disposition:'no_image_confirmed',duplicate_listing_id:null,reviewed_by:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'};
+  const mapped=mapLegacyEvents([event],[review],{existingListingIds:new Set()});
+  assert.equal(mapped.ok,true,JSON.stringify(mapped));
+  const plan=toLegacyEventListingImportPlan(mapped);
+  assert.equal(plan.ok,true,JSON.stringify(plan));
+  assert.deepEqual(await importer.importBatch(plan),{ok:true,code:'LISTING_BATCH_IMPORTED',inserted:1,unchanged:0,media_linked:0,live_import_authorized:false});
+  const restored=f.listings.get(event.id);
+  assert.equal(restored.id,event.id);
+  assert.equal(restored.user_id,targetUser);
+  assert.equal(restored.school_id,targetSchool);
+  assert.equal(restored.status,'hidden');
+  assert.equal(restored.is_event,true);
+  assert.equal(restored.city,event.city);
+  assert.equal(restored.max_seats,event.participants_needed);
+  assert.equal(restored.event_date,'2026-12-10');
+  assert.deepEqual(await importer.importBatch(plan),{ok:true,code:'LISTING_BATCH_IMPORTED',inserted:0,unchanged:1,media_linked:0,live_import_authorized:false});
+});
+
 test('links reconciled private photos in the same transaction and exact retry preserves moderation state',async()=>{
   const f=fixture(),importer=createListingYdbImporter(f.sql),mapped=mediaPlan();
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'LISTING_BATCH_IMPORTED',inserted:1,unchanged:0,
@@ -137,6 +166,7 @@ test('the isolated YDB workflow applies the nullable city migration before real-
   const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
   assert.ok(workflow.includes('39_listing_city_source_parity.yql'));
   assert.ok(workflow.includes('integration-synthetic-listing-media-import.mjs'));
+  assert.ok(workflow.includes('integration-synthetic-legacy-event-import.mjs'));
   const integration=readFileSync(new URL('./integration-synthetic-listing-media-import.mjs',import.meta.url),'utf8');
   assert.ok(integration.includes('createListingYdbImporter'));
   assert.ok(integration.includes('later conflict rolls back an earlier media-free listing insert'));

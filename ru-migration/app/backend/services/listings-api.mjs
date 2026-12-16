@@ -5,7 +5,6 @@ import { isSchoolClassName } from '../policies/school-catalog.mjs';
 import { requestSchoolProfile } from './request-school-profile.mjs';
 import { createSchoolPulseApi } from './school-pulse-api.mjs';
 import { createAccountDeletionApi } from './account-deletion-api.mjs';
-import { SCHOOL_CATALOG } from '../policies/school-catalog.mjs';
 import { createSiteErrorTelemetry } from './site-error-telemetry.mjs';
 import { hasFreshConfirmation } from '../auth/fresh-confirmation.mjs';
 import { createRoleEmailVerification } from './role-email-verification.mjs';
@@ -13,9 +12,9 @@ import { createStepUpEmailVerification } from './step-up-email-verification.mjs'
 
 const MAX_CONTENT_SUBMISSION_BYTES = 16 * 1024;
 
-export function createListingsApi({ authenticate, resolveActor, repository, review, safetyKey, schools = SCHOOL_CATALOG,
+export function createListingsApi({ authenticate, resolveActor, repository, review, safetyKey, schools = null,
   pendingImages = null, now = Date.now, verificationKey, sendRoleVerificationEmail, emailVerification = null,
-  stepUpCookie = null, sendStepUpEmail, stepUpEmailVerification = null }) {
+  stepUpCookie = null, sendStepUpEmail, stepUpEmailVerification = null, moderationAdvisor = null }) {
   const schoolPulseApi = createSchoolPulseApi({ authenticate, resolveActor, repository, now });
   const accountDeletionApi = createAccountDeletionApi({ authenticate, resolveActor, repository, pendingImages, now });
   const siteErrorTelemetry = createSiteErrorTelemetry({ repository, now: () => new Date(now()) });
@@ -52,6 +51,35 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
   };
   return async function handle(req, functionContext = null) {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    if (pathname === '/api/v1/moderation/advice' && req.method === 'POST') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id || !['school_admin', 'council_member'].includes(actor.role)) {
+        return { status: 403, body: { ok: false, error: 'forbidden' } };
+      }
+      const gate = await schoolRoleSuspensionGate(actor); if (gate) return gate;
+      let input;
+      try {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } }; chunks.push(chunk); }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      if (!input || Object.keys(input).length !== 2 || !['listing', 'message'].includes(input.kind)
+          || typeof input.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.id)) {
+        return { status: 400, body: { ok: false, error: 'invalid_advice_request' } };
+      }
+      if (input.kind === 'message' && actor.role !== 'school_admin') return { status: 403, body: { ok: false, error: 'forbidden' } };
+      if (typeof moderationAdvisor?.advise !== 'function' || typeof repository?.getPendingModerationText !== 'function') {
+        return { status: 503, body: { ok: false, error: 'advice_unavailable' } };
+      }
+      try {
+        const text = await repository.getPendingModerationText({ ...input, schoolId: actor.school_id });
+        if (typeof text !== 'string') return { status: 404, body: { ok: false, error: 'pending_item_unavailable' } };
+        const advice = await moderationAdvisor.advise(text);
+        return { status: 200, body: { ok: true, advice, advisory_only: true } };
+      } catch { return { status: 503, body: { ok: false, error: 'advice_unavailable' } }; }
+    }
     if (pathname === '/api/v1/me/step-up/email' && req.method === 'POST') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
@@ -287,7 +315,14 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/schools') {
-      return { status: 200, body: { ok: true, schools: schools.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string').map(({ id, name }) => ({ id, name })) } };
+      try {
+        const catalogue = typeof repository?.listSchools === 'function' ? await repository.listSchools() : schools;
+        if (!Array.isArray(catalogue) || catalogue.length > 10000
+            || catalogue.some(item => !item || typeof item.id !== 'string' || typeof item.name !== 'string')) {
+          return { status: 503, body: { ok: false, error: 'school_catalog_unavailable' } };
+        }
+        return { status: 200, body: { ok: true, schools: catalogue.map(({ id, name }) => ({ id, name })) } };
+      } catch { return { status: 503, body: { ok: false, error: 'school_catalog_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/profile-requests') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
@@ -723,7 +758,8 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listPendingListings !== 'function') return { status: 503, body: { ok: false, error: 'moderation_unavailable' } };
-      try { return { status: 200, body: { ok: true, listings: await repository.listPendingListings(actor.school_id) } }; }
+      try { return { status: 200, body: { ok: true, listings: await repository.listPendingListings(actor.school_id),
+        ...(moderationAdvisor ? { advice_available: true } : {}) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/school/ideas') {
@@ -974,7 +1010,8 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (suspensionBlock) return suspensionBlock;
       if (req.method === 'GET') {
         if (typeof repository?.listPendingMessages !== 'function') return { status: 503, body: { ok: false, error: 'message_review_unavailable' } };
-        try { return { status: 200, body: { ok: true, messages: await repository.listPendingMessages(actor.school_id) } }; }
+        try { return { status: 200, body: { ok: true, messages: await repository.listPendingMessages(actor.school_id),
+          ...(moderationAdvisor ? { advice_available: true } : {}) } }; }
         catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
       }
       let input;

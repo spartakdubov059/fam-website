@@ -61,6 +61,28 @@ test('Russian fallback offers Yandex sign-in for a guest who opens messages', as
   assert.equal(values.ruMessageList.children[0].textContent, 'Войти через Яндекс ID');
 });
 
+test('one-sided legacy messages stay in separate read-only archive cards',async()=>{
+  const {document,values}=fixture(),ownerId='11111111-1111-4111-8111-111111111111';
+  const first='33333333-3333-4333-8333-333333333331',second='33333333-3333-4333-8333-333333333332',calls=[];
+  await initializeMessages({document,fetchImpl:async(url,options={})=>{
+    calls.push({url,options});
+    if(url==='/api/v1/me')return{status:200,ok:true,json:async()=>({ok:true,profile:{id:ownerId}})};
+    if(url==='/api/v1/messages')return{status:200,ok:true,json:async()=>({ok:true,messages:[
+      {id:first,sender_id:null,receiver_id:ownerId,body:'Архивное сообщение один',is_read:false,created_at:'2026-01-01T00:00:00Z'},
+      {id:second,sender_id:null,receiver_id:ownerId,body:'Архивное сообщение два',is_read:true,created_at:'2026-01-02T00:00:00Z'},
+      {id:'33333333-3333-4333-8333-333333333333',sender_id:null,receiver_id:null,body:'Полностью осиротевшее',is_read:true},
+    ]})};
+    return{status:200,ok:true,json:async()=>({ok:true})};
+  }});
+  await values.ruOpenMessages.listeners.click();
+  assert.equal(values.ruMessageList.children.length,2,'each deleted sender is shown as its own archive card');
+  assert.match(values.ruMessageList.children[0].textContent,/Архив · аккаунт удалён/);
+  await values.ruMessageList.children[0].listeners.click();
+  assert.equal(values.ruMessageForm.hidden,true,'reply is disabled for an archived message');
+  assert.equal(values.ruMessageList.children[1].textContent,'Архивное сообщение один');
+  assert.equal(calls.some(call=>call.url===`/api/v1/messages/${first}/read`),true);
+});
+
 test('message awaiting school review is not presented as delivered to its recipient', async () => {
   const { document, values } = fixture();
   const ownerId = '11111111-1111-4111-8111-111111111111';

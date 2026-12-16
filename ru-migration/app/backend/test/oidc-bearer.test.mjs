@@ -36,6 +36,16 @@ test('requires a valid issued-at claim and rejects a token issued in the future'
     subject: 'synthetic-subject', issuer, authenticated_at: null,
   });
 });
+test('rejects malformed or future not-before claims', async () => {
+  const auth = createOidcBearerAuthenticator({ issuer, audience, jwksUri: `${issuer}/jwks`, fetchImpl: async () => Response.json({ keys: [jwk] }), clock: () => 2_000_000_000_000 });
+  const base = { iss: issuer, aud: audience, sub: 'synthetic-subject', exp: 2_000_000_1000, iat: 2_000_000_000 };
+  for (const nbf of [null, '2000000000', Number.NaN, Infinity, 2_000_000_006]) {
+    assert.equal(await auth(request(token({ ...base, nbf }))), null, `nbf=${String(nbf)} must be rejected`);
+  }
+  assert.deepEqual(await auth(request(token({ ...base, nbf: 2_000_000_000 }))), {
+    subject: 'synthetic-subject', issuer, authenticated_at: null,
+  });
+});
 test('rejects untrusted extra audiences and an azp for another client', async () => {
   const auth = createOidcBearerAuthenticator({ issuer, audience, jwksUri: `${issuer}/jwks`, fetchImpl: async () => Response.json({ keys: [jwk] }), clock: () => 2_000_000_000_000 });
   const base = { iss: issuer, sub: 'synthetic-subject', exp: 2_000_000_1000, iat: 2_000_000_000 };

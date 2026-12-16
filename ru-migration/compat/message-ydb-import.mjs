@@ -20,8 +20,10 @@ function prepare(mapped){
   const ids=new Set(),rows=[];
   for(const row of mapped.rows){
     if(!exact(row,fields)||typeof row.id!=='string'||!UUID.test(row.id)
-        ||typeof row.sender_id!=='string'||!UUID.test(row.sender_id)
-        ||typeof row.receiver_id!=='string'||!UUID.test(row.receiver_id)||row.sender_id===row.receiver_id
+        ||(row.sender_id!==null&&(typeof row.sender_id!=='string'||!UUID.test(row.sender_id)))
+        ||(row.receiver_id!==null&&(typeof row.receiver_id!=='string'||!UUID.test(row.receiver_id)))
+        ||(row.sender_id===null&&row.receiver_id===null)
+        ||(row.sender_id!==null&&row.sender_id===row.receiver_id)
         ||typeof row.school_id!=='string'||!row.school_id.trim()
         ||typeof row.listing_id!=='string'||(row.listing_id!==''&&!UUID.test(row.listing_id))
         ||typeof row.body!=='string'||row.body.trim().length<1||row.body.length>1000
@@ -47,10 +49,10 @@ export function createMessageYdbImporter(sql){
       return await sql.begin(async tx=>{
         let inserted=0,unchanged=0;
         for(const row of plan.rows){
-          const sender=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${row.sender_id} LIMIT 2;`);
-          const receiver=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${row.receiver_id} LIMIT 2;`);
-          if(sender.length!==1||receiver.length!==1||sender[0].school_id!==row.school_id||receiver[0].school_id!==row.school_id)
-            abort('MESSAGE_TARGET_PARTICIPANT_SCOPE_MISMATCH');
+          for(const participant of [row.sender_id,row.receiver_id])if(participant!==null){
+            const linked=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${participant} LIMIT 2;`);
+            if(linked.length!==1||linked[0].school_id!==row.school_id)abort('MESSAGE_TARGET_PARTICIPANT_SCOPE_MISMATCH');
+          }
           if(row.listing_id!==''){
             const listing=rows(await tx`SELECT user_id,school_id FROM fam_listings WHERE id = ${row.listing_id} LIMIT 2;`);
             if(listing.length!==1||listing[0].school_id!==row.school_id
@@ -60,8 +62,10 @@ export function createMessageYdbImporter(sql){
           const existing=rows(await tx`SELECT id FROM fam_messages WHERE id = ${row.id} LIMIT 2;`);
           if(existing.length>1)abort('MESSAGE_TARGET_DUPLICATE');
           if(existing.length===1){
-            const matches=rows(await tx`SELECT sender_id = ${row.sender_id} AS exact_sender,
-                receiver_id = ${row.receiver_id} AS exact_receiver, school_id = ${row.school_id} AS exact_school,
+          const matches=rows(await tx`SELECT ((sender_id IS NULL AND ${row.sender_id===null})
+                  OR sender_id = CAST(${row.sender_id??''} AS Utf8?)) AS exact_sender,
+                ((receiver_id IS NULL AND ${row.receiver_id===null})
+                  OR receiver_id = CAST(${row.receiver_id??''} AS Utf8?)) AS exact_receiver, school_id = ${row.school_id} AS exact_school,
                 listing_id = ${row.listing_id} AS exact_listing, body = ${row.body} AS exact_body,
                 is_read = ${row.is_read} AS exact_read,
                 created_at = CAST(${timestamp} AS Timestamp) AS exact_timestamp
@@ -71,10 +75,13 @@ export function createMessageYdbImporter(sql){
           }
           await tx`INSERT INTO fam_messages
             (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
-            VALUES (${row.id},${row.sender_id},${row.receiver_id},${row.school_id},${row.listing_id},${row.body},
+            VALUES (${row.id},IF(${row.sender_id===null},CAST(NULL AS Utf8?),CAST(${row.sender_id??''} AS Utf8?)),
+              IF(${row.receiver_id===null},CAST(NULL AS Utf8?),CAST(${row.receiver_id??''} AS Utf8?)),${row.school_id},${row.listing_id},${row.body},
               ${row.is_read},Unwrap(CAST(${timestamp} AS Timestamp)));`;
-          const stored=rows(await tx`SELECT sender_id = ${row.sender_id} AS exact_sender,
-              receiver_id = ${row.receiver_id} AS exact_receiver, school_id = ${row.school_id} AS exact_school,
+          const stored=rows(await tx`SELECT ((sender_id IS NULL AND ${row.sender_id===null})
+                OR sender_id = CAST(${row.sender_id??''} AS Utf8?)) AS exact_sender,
+              ((receiver_id IS NULL AND ${row.receiver_id===null})
+                OR receiver_id = CAST(${row.receiver_id??''} AS Utf8?)) AS exact_receiver, school_id = ${row.school_id} AS exact_school,
               listing_id = ${row.listing_id} AS exact_listing, body = ${row.body} AS exact_body,
               is_read = ${row.is_read} AS exact_read,
               created_at = CAST(${timestamp} AS Timestamp) AS exact_timestamp

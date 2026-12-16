@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {mkdtemp,writeFile,readFile,rm,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -14,12 +14,15 @@ import {createDatabaseActorResolver} from '../app/backend/auth/database-actor.mj
 import {createMediaApi} from '../app/backend/services/media-api.mjs';
 import {createYdbLegacyAccountLinkRepository} from './legacy-account-link-ydb.mjs';
 import {createSyntheticProfileStageRepository,prepareSyntheticProfileBatch} from './synthetic-profile-stage-ydb.mjs';
+import {mapLegacyProfileAvatarBatch} from './legacy-profile-avatar-media.mjs';
+import {createProfileAvatarYdbImporter} from './profile-avatar-ydb-import.mjs';
 // Fixed synthetic fixture: no real avatar URL or file.
 // Couples account linking with private image reconciliation and a fresh review.
 async function run(){
  const issuer='https://synthetic-avatar.invalid',linkedIssuer='https://login.yandex.ru',school='lyceum_3',other='gymnasium_4';
- const owner='edededed-eded-4ded-8ded-edededed0001',moderator='fefefefe-fefe-4efe-8efe-fefefefe0002',outsider='fefefefe-fefe-4efe-8efe-fefefefe0003';
- const ownerSubject='990000000101';
+ const owner=`edededed-eded-4ded-8ded-edededed${randomBytes(2).toString('hex')}`;
+ const moderator=randomUUID(),outsider=randomUUID();
+ const ownerSubject=String(randomBytes(6).readUIntBE(0,6));
  const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
  const driver=new Driver('grpc://127.0.0.1:2136/local');
  let dir,store;
@@ -35,23 +38,35 @@ async function run(){
    await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active,avatar_url)
       VALUES (${issuer},${id},${id},${scope},${role},true,'');`;
   }
-  const oldObjects=new Map(),targetObjects=new Map();
-  const sourceStore=createPendingImageStore({sharp,bucket:'synthetic-old-private',putObject:async input=>{
-   assert.equal(input.ServerSideEncryption,'AES256');assert.equal(input.ContentType,'image/webp');
-   oldObjects.set(input.Key,Buffer.from(input.Body));
-  }});
+  const targetObjects=new Map();
   const image=await sharp({create:{width:48,height:32,channels:3,background:'#336699'}}).jpeg().toBuffer();
-  const source=await sourceStore.put({userId:owner,bytes:image,contentType:'image/jpeg'});
-  const original=oldObjects.get(source.key),expectedHash=hash(original),expectedSize=original.length;
-  assert.equal((await sharp(original).metadata()).format,'webp');
+  const legacyKey=`${owner}/avatar_${owner}_synthetic.jpg`;
+  const legacyUrl=`https://legacy.invalid/storage/v1/object/public/avatars/${legacyKey}`;
   const legacyProfile={id:owner,school_id:school,role:'student',active:true,first_name:'Synthetic',last_name:'Migration',class_name:'7А',city:null,
-   avatar_url:'https://legacy.invalid/private/'+source.key,person_type:'student',staff_position:null,staff_verification_status:'not_required'};
+   avatar_url:legacyUrl,person_type:'student',staff_position:null,staff_verification_status:'not_required'};
   assert.equal(prepareSyntheticProfileBatch([legacyProfile]).code,'AVATAR_RECONCILIATION_REQUIRED',
    'an old avatar URL cannot be discarded before its private bytes are reconciled');
+  const targetWriter=createPendingImageStore({sharp,bucket:'synthetic-target-private',putObject:async input=>{
+   assert.equal(input.ServerSideEncryption,'AES256');assert.equal(input.ContentType,'image/webp');
+   targetObjects.set(input.Key,Buffer.from(input.Body));return {created:true};
+  }});
+  const reconciled=await mapLegacyProfileAvatarBatch([legacyProfile],{
+   sourceOrigin:'https://legacy.invalid',migrationAt:'2026-12-04T10:00:00Z',
+   readSourceObject:async ref=>{assert.deepEqual(ref,{bucket:'avatars',key:legacyKey,userId:owner});
+    return {bytes:Buffer.from(image),contentType:'image/jpeg'};},
+   mediaStore:{put:targetWriter.put,get:async key=>Buffer.from(targetObjects.get(key)??[]),
+    delete:async key=>targetObjects.delete(key)},
+  });
+  assert.equal(reconciled.ok,true,JSON.stringify(reconciled));
+  assert.equal(reconciled.profiles[0].avatar_url,'');
+  assert.equal(reconciled.pending_avatar_media.length,1);
+  const targetKey=reconciled.pending_avatar_media[0].image_key;
+  const original=targetObjects.get(targetKey),expectedHash=hash(original),expectedSize=original.length;
+  assert.equal((await sharp(original).metadata()).format,'webp');
+  assert.equal(targetObjects.delete(targetKey),true,'the restore rehearsal starts from an interrupted private copy');
   dir=await mkdtemp(join(tmpdir(),'fam-ru-avatar-rehearsal-'));
   const archivePath=join(dir,'synthetic-avatar.webp');
   await writeFile(archivePath,original,{flag:'wx',mode:0o600});
-  const targetKey='pending/'+owner+'/fefefefe-fefe-4efe-8efe-fefefefe0101.webp';
   store=createS3PendingImageStore({FAM_RU_S3_ENDPOINT:'http://127.0.0.1:9000',FAM_RU_S3_BUCKET:'synthetic-target-private',FAM_RU_S3_ACCESS_KEY_ID:'synthetic-access',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-secret'},{
    send:async()=>{throw Error('unexpected upload');},
    get:async input=>{
@@ -91,7 +106,7 @@ async function run(){
    'copied private bytes are not registered while the legacy account is unlinked');
   assert.equal(await resolveActor({issuer:linkedIssuer,subject:ownerSubject}),null,
    'the legacy UUID has no Yandex actor until account ownership is proven');
-  const migratedProfile={...legacyProfile,avatar_url:''};
+  const migratedProfile=reconciled.profiles[0];
   const prepared=prepareSyntheticProfileBatch([migratedProfile]);
   assert.equal(prepared.ok,true);
   const profileStage=createSyntheticProfileStageRepository(sql);
@@ -106,11 +121,23 @@ async function run(){
   }),{ok:true,code:'LINKED'});
   assert.equal((await resolveActor({issuer:linkedIssuer,subject:ownerSubject})).id,owner,
    'verified linking preserves the original UUID');
-  // A valid private copy becomes reviewable only after the original account is linked.
-  await repo.registerPendingImage(owner,targetKey);
-  assert.equal(await repo.createAvatarReview({userId:outsider,schoolId:other,imageKey:targetKey}),null);
-  const review=await repo.createAvatarReview({userId:owner,schoolId:school,imageKey:targetKey});
-  assert.equal(review.status,'pending');
+  // The profile-media importer is allowed only after the original UUID has been linked.
+  const avatarImporter=createProfileAvatarYdbImporter(sql,{mediaStore:{get:async key=>Buffer.from(targetObjects.get(key)??[]),
+   delete:async key=>targetObjects.delete(key)}});
+  const exportedProfile=Object.fromEntries(['id','school_id','role','first_name','last_name','class_name','city','avatar_url',
+   'person_type','staff_position','staff_verification_status'].map(key=>[key,migratedProfile[key]]));
+  const imported=await avatarImporter.importBatch({ok:true,code:'LEGACY_PROFILES_EXPORTED',row_count:1,avatar_count:1,
+   source_avatar_count:1,avatar_deferred_count:0,
+   source_digest:hash(Buffer.from('synthetic profile snapshot')),live_import_authorized:false,
+   stage_snapshots:[{profile:exportedProfile,authStatus:{deletedAt:null,bannedUntil:null,isAnonymous:false,checkedAt:1800000000},
+    authorityReviewRequired:false}],avatar_media_manifest_sha256:reconciled.media_manifest_sha256,
+   stage_manifest_sha256:hash(JSON.stringify([{profile:exportedProfile,
+    authStatus:{deletedAt:null,bannedUntil:null,isAnonymous:false,checkedAt:1800000000},authorityReviewRequired:false}])),
+   pending_avatar_media:reconciled.pending_avatar_media});
+  assert.equal(imported.code,'PROFILE_AVATAR_IMPORT_DONE',JSON.stringify(imported));assert.equal(imported.inserted,1);
+  const review=(await sql`SELECT id,user_id,school_id,image_key,status,created_at FROM fam_avatar_reviews
+    WHERE id = ${reconciled.pending_avatar_media[0].review_id};`)[0][0];
+  assert.equal(review.status,'pending');assert.equal(review.user_id,owner);assert.equal(review.image_key,targetKey);
   assert.equal(await repo.createAvatarReview({userId:owner,schoolId:school,imageKey:targetKey}),null);
   assert.equal((await resolveActor({issuer:linkedIssuer,subject:ownerSubject})).avatar_url,'');
   assert.equal(await repo.isCurrentAvatar(review.id),false);

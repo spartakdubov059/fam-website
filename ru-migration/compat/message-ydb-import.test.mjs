@@ -30,20 +30,19 @@ function memorySql(){
       if(statement.includes('SELECT id FROM fam_messages')){
         const found=messages.get(values[0]);return Promise.resolve([[...(found===undefined?[]:[{id:found.id}])]]);
       }
-      if(statement.includes('SELECT sender_id =')){
+      if(statement.includes('AS exact_sender')){
         const found=messages.get(values.at(-1));
         if(!found)return Promise.resolve([[]]);
-        const [expectedSender,expectedReceiver,expectedSchool,expectedListing,expectedBody,expectedRead,expectedTime]=values;
         return Promise.resolve([[{
-          exact_sender:found.sender_id===expectedSender,exact_receiver:found.receiver_id===expectedReceiver,
-          exact_school:found.school_id===expectedSchool,exact_listing:found.listing_id===expectedListing,
-          exact_body:found.body===expectedBody,exact_read:found.is_read===expectedRead,
-          exact_timestamp:found.created_at===expectedTime,
+          exact_sender:found.sender_id===null?values[0]===true:found.sender_id===values[1],
+          exact_receiver:found.receiver_id===null?values[2]===true:found.receiver_id===values[3],
+          exact_school:found.school_id===values[4],exact_listing:found.listing_id===values[5],
+          exact_body:found.body===values[6],exact_read:found.is_read===values[7],exact_timestamp:found.created_at===values[8],
         }]]);
       }
       if(statement.includes('INSERT INTO fam_messages')){
-        const [messageId,senderId,receiverId,schoolId,listingId,body,isRead,createdAt]=values;
-        messages.set(messageId,{id:messageId,sender_id:senderId,receiver_id:receiverId,school_id:schoolId,
+        const [messageId,senderNull,senderId,receiverNull,receiverId,schoolId,listingId,body,isRead,createdAt]=values;
+        messages.set(messageId,{id:messageId,sender_id:senderNull?null:senderId,receiver_id:receiverNull?null:receiverId,school_id:schoolId,
           listing_id:listingId,body,is_read:isRead,created_at:createdAt});
         return Promise.resolve([[]]);
       }
@@ -73,6 +72,14 @@ test('imports exact links, read state and microsecond timestamps; exact replay i
   const conflict=await importer.importBatch(plan([row({body:'Different synthetic text'})]));
   assert.equal(conflict.code,'MESSAGE_TARGET_CONFLICT');
   assert.equal(db.state().messages.get(id).body,'Synthetic reviewed message');
+});
+
+test('imports a reviewed one-sided message only after verifying the surviving participant',async()=>{
+  const db=memorySql(),importer=createMessageYdbImporter(db.sql),legacy=plan([row({sender_id:null,listing_id:''})]);
+  assert.deepEqual(await importer.importBatch(legacy),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:1,unchanged:0,live_import_authorized:false});
+  assert.deepEqual(await importer.importBatch(legacy),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:0,unchanged:1,live_import_authorized:false});
+  assert.equal(db.state().messages.get(id).sender_id,null);assert.equal(db.state().messages.get(id).receiver_id,receiver);
+  assert.equal(db.state().begins,2);
 });
 
 test('rolls back earlier rows in the batch when a later message conflicts',async()=>{

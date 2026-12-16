@@ -49,3 +49,12 @@ test('field mapper stays aligned with source and YDB notification read schemas',
  assert.match(target,/PRIMARY KEY\s*\(user_id,\s*notification_key\)/i);
  assert.match(target,/TTL\s*=\s*Interval\("P180D"\) ON read_at/i);
 });
+
+test('synthetic YDB rehearsal connects the source snapshot export to the target importer',()=>{
+ const integration=readFileSync(new URL('./integration-synthetic-notification-read-import.mjs',import.meta.url),'utf8');
+ const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+ assert.ok(integration.includes("import {exportLegacyNotificationReads} from './notification-read-source-export.mjs'"));
+ assert.ok(integration.includes('await exportLegacyNotificationReads('));
+ assert.ok(integration.includes('importer.importBatch(mapped)'));
+ assert.ok(workflow.includes('integration-synthetic-notification-read-import.mjs'));
+});

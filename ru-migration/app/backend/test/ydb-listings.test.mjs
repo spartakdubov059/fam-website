@@ -9,6 +9,21 @@ test('site error digest slot uses latest due hourly minute-30 slot and rejects i
   assert.throws(() => getSiteErrorDigestSlot(new Date('invalid')), /invalid site error digest time/);
 });
 
+test('school repository reads a bounded catalogue and binds school lookup IDs', async () => {
+  const calls = [];
+  const repository = createYdbListingsRepository((strings, ...values) => {
+    calls.push({ text: strings.join('?'), values });
+    return Promise.resolve([[{ id: 'school-from-ydb', name: 'Школа', city: null }]]);
+  });
+  assert.deepEqual(await repository.listSchools(), [{ id: 'school-from-ydb', name: 'Школа', city: null }]);
+  assert.match(calls[0].text, /FROM fam_schools ORDER BY name, id LIMIT 10001/);
+  assert.deepEqual(calls[0].values, []);
+  assert.deepEqual(await repository.getSchoolById('school-from-ydb'), { id: 'school-from-ydb', name: 'Школа', city: null });
+  assert.match(calls[1].text, /WHERE id = \? LIMIT 2/);
+  assert.deepEqual(calls[1].values, ['school-from-ydb']);
+  assert.equal(await repository.getSchoolById(''), null);
+});
+
 test('own listing summaries are scoped to owner and omit database ownership and storage keys', async () => {
   let query; let values;
   const repository = createYdbListingsRepository((strings, ...bound) => {

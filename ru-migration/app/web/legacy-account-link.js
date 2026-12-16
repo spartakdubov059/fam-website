@@ -1,0 +1,37 @@
+// Source reauthentication and target authorization must be supplied by a trusted
+// deployment adapter. Tokens stay in memory and never enter browser storage.
+async function post(fetchImpl, path, body) {
+  const response = await fetchImpl(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) });
+  let result; try { result = await response.json(); } catch { result = null; }
+  if (!response.ok || result?.ok !== true) throw new Error('link_unavailable');
+  return result;
+}
+
+export async function beginLegacyAccountLink({ legacyUserId, confirmTarget, authorizeTarget, fetchImpl = globalThis.fetch }) {
+  if (typeof legacyUserId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(legacyUserId)
+      || typeof confirmTarget !== 'function' || typeof authorizeTarget !== 'function') throw new Error('link_unavailable');
+  await confirmTarget();
+  const { challengeId } = await post(fetchImpl, '/api/v1/account-link/challenge', { legacyUserId });
+  if (!/^[a-f0-9]{64}$/.test(challengeId || '')) throw new Error('link_unavailable');
+  await authorizeTarget(challengeId);
+  return challengeId;
+}
+
+export async function finishLegacyAccountLink({ challengeId, obtainLegacyProof, fetchImpl = globalThis.fetch }) {
+  if (typeof challengeId !== 'string' || !/^[a-f0-9]{64}$/.test(challengeId) || typeof obtainLegacyProof !== 'function') {
+    throw new Error('link_unavailable');
+  }
+  const legacyProof = await obtainLegacyProof(challengeId);
+  if (typeof legacyProof !== 'string' || legacyProof.length < 20 || legacyProof.length > 8192) throw new Error('link_unavailable');
+  await post(fetchImpl, '/api/v1/account-link/confirm', { challengeId, legacyProof });
+}
+
+export async function confirmTargetByEmail({ fetchImpl = globalThis.fetch, readCode } = {}) {
+  if (typeof readCode !== 'function') throw new Error('link_unavailable');
+  const path = '/api/v1/me/step-up/email';
+  await post(fetchImpl, path, { action: 'send' });
+  const code = await readCode();
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw new Error('confirmation_cancelled');
+  await post(fetchImpl, path, { action: 'verify', code: code.trim() });
+}

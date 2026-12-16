@@ -78,3 +78,12 @@ test('feedback schema stores author linkage for server mediation and requires no
   assert.doesNotMatch(schema.split('\n').filter(line=>!line.trim().startsWith('--')).join('\n'),/GRANT|PUBLIC|ANONYMOUS/i);
   assert.match(workflow,/schema\/46_feedbacks\.yql/);assert.match(workflow,/integration-synthetic-feedback-import\.mjs/);
 });
+
+test('synthetic YDB rehearsal connects the source snapshot and row-review gate to the importer',()=>{
+  const integration=readFileSync(new URL('./integration-synthetic-feedback-import.mjs',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+  assert.ok(integration.includes("import {exportLegacyFeedback,legacyFeedbackReviewDigest} from './feedback-source-export.mjs'"));
+  assert.ok(integration.includes('await exportRows('));
+  assert.ok(integration.includes('importer.importBatch(mapped)'));
+  assert.ok(workflow.includes('integration-synthetic-feedback-import.mjs'));
+});

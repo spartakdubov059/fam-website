@@ -585,7 +585,8 @@ test('unprovisioned Yandex identities can request a participant profile but cann
   const handler = createListingsApi({ authenticate: async () => ({ issuer: 'https://login.yandex.ru', subject: 'verified-subject' }),
     resolveActor: async () => null,
     emailVerification: { available: true, isVerified: async () => true },
-    repository: { getActiveAccountSuspension: async () => null, createSchoolProfileRequest: async record => { saved = record; return { ok: true, status: 'pending', request_id: 'synthetic-request' }; } } });
+    repository: { getActiveAccountSuspension: async () => null, getSchoolById: async id => id === 'lyceum_3' ? { id, name: 'Лицей № 3' } : null,
+      createSchoolProfileRequest: async record => { saved = record; return { ok: true, status: 'pending', request_id: 'synthetic-request' }; } } });
   const request = req({ school_id: 'lyceum_3', first_name: 'Аня', last_name: 'Иванова', class_name: '8а', role: 'school_admin', user_id: 'forged' });
   request.url = '/api/v1/profile-requests';
   const response = await handler(request);
@@ -596,7 +597,8 @@ test('unprovisioned Yandex identities can request a participant profile but cann
   let writes = 0;
   const denied = createListingsApi({ authenticate: async () => ({ issuer: 'https://login.yandex.ru', subject: 'verified-subject' }),
     emailVerification: { available: true, isVerified: async () => true },
-    repository: { getActiveAccountSuspension: async () => null, createSchoolProfileRequest: async () => { writes++; return { ok: true, status: 'pending' }; } } });
+    repository: { getActiveAccountSuspension: async () => null, getSchoolById: async () => null,
+      createSchoolProfileRequest: async () => { writes++; return { ok: true, status: 'pending' }; } } });
   const invalid = req({ school_id: 'unlisted-school', first_name: 'Аня', last_name: 'Иванова', class_name: '8А' }); invalid.url = '/api/v1/profile-requests';
   assert.equal((await denied(invalid)).status, 400);
   assert.equal(writes, 0);
@@ -607,6 +609,7 @@ test('school profile creation requires verified email and unprovisioned identity
   let isVerified = false; let writes = 0; let sent; let verified;
   const repository = {
     getActiveAccountSuspension: async () => null,
+    getSchoolById: async id => id === 'lyceum_3' ? { id, name: 'Лицей № 3' } : null,
     startRoleEmailVerification: async values => { sent = values; return { ok: true }; },
     clearRoleEmailChallenge: async () => true,
     verifyRoleEmailVerification: async values => { verified = values; isVerified = true; return { ok: true, verified: true }; },
@@ -691,6 +694,18 @@ test('school catalog is a minimal public projection and needs no auth', async ()
   assert.deepEqual(await handler(request), { status: 200, body: { ok: true, schools: [
     { id: 'lyceum_3', name: 'Лицей № 3' }, { id: 'gymnasium_4', name: 'Гимназия № 4' },
   ] } });
+});
+
+test('school catalog uses the YDB directory and fails closed when it is unavailable', async () => {
+  const liveCatalogue = [{ id: 'source-school-203', name: 'Школа из YDB', city: 'Москва', internal: 'hidden' }];
+  const handler = createListingsApi({ authenticate: async () => null,
+    repository: { listSchools: async () => liveCatalogue } });
+  const request = req({}, 'GET'); request.url = '/api/v1/schools';
+  assert.deepEqual(await handler(request), { status: 200, body: { ok: true,
+    schools: [{ id: 'source-school-203', name: 'Школа из YDB' }] } });
+  const unavailable = createListingsApi({ authenticate: async () => null,
+    repository: { listSchools: async () => { throw new Error('database unavailable'); } } });
+  assert.deepEqual(await unavailable(request), { status: 503, body: { ok: false, error: 'school_catalog_unavailable' } });
 });
 
 test('profile endpoint authenticates and returns the database profile, never token roles', async () => {

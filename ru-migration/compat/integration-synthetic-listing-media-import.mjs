@@ -5,7 +5,8 @@ import sharp from 'sharp';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import {createS3PendingImageStore} from '../app/backend/media/s3-pending-store.mjs';
-import {mapLegacyListings,mapLegacyListingsWithMedia} from './listing-migration.mjs';
+import {exportPublicListings} from './listing-source-export.mjs';
+import {mapLegacyListings} from './listing-migration.mjs';
 import {createListingYdbImporter} from './listing-ydb-import.mjs';
 
 // Synthetic end-to-end rehearsal against disposable YDB and a loopback S3 API.
@@ -14,6 +15,7 @@ const runId=randomUUID(),userId=randomUUID(),listingId=randomUUID(),pendingListi
 const schoolId=`synthetic-listing-media-${runId}`,issuer=`https://synthetic-listing-media-${runId}.invalid`;
 const createdAt='2026-11-29T13:14:15.123456Z',sourceOrigin='https://source.synthetic.invalid';
 const objects=new Map();
+const sourceDigest=(label,rows)=>createHash('sha256').update(JSON.stringify([label,rows])).digest('hex');
 const server=createServer(async(request,response)=>{
   try{
     const url=new URL(request.url,'http://127.0.0.1');const [,bucket,...parts]=url.pathname.split('/');
@@ -62,15 +64,29 @@ try{
     status:'processing',created_at:createdAt};
   const pendingSourceRow={...sourceRow,id:pendingListingId,title:'Синтетическое объявление с ожидающей проверки фотографией',
     status:'hidden',image_url:null,photo_status:'pending'};
-  const migrate=()=>mapLegacyListingsWithMedia([sourceRow,pendingSourceRow],{profiles:[{user_id:userId,school_id:schoolId}],sourceOrigin,
-    imageReviewQueue:[pendingQueue],readSourceObject:async({bucket,key,userId:requestedOwner})=>{
+  const sourceListings=[sourceRow,pendingSourceRow],sourceQueue=[pendingQueue];
+  const snapshot={ok:true,listings:sourceListings,imageQueue:sourceQueue,
+    listingsDigest:sourceDigest('fam-ru-public-listings-v1',sourceListings),
+    imageQueueDigest:sourceDigest('fam-ru-private-listing-image-queue-v1',sourceQueue),
+    snapshotDigest:sourceDigest('fam-ru-listing-source-snapshot-v1',[sourceListings,sourceQueue])};
+  const migrate=async()=>{
+    const exported=await exportPublicListings({snapshotReader:{async readSnapshot(){return structuredClone(snapshot);}},
+      profiles:[{user_id:userId,school_id:schoolId}],sourceOrigin,mediaStore:store,
+      readSourceObject:async({bucket,key,userId:requestedOwner})=>{
       assert.equal(requestedOwner,userId);
       if(bucket==='listings-images'){
         assert.equal(key,`listing_${userId}_${objectId}.png`);return {bytes:image,contentType:'image/png'};
       }
       assert.equal(bucket,'listing-images-pending');assert.equal(key,pendingQueue.image_path);
       return {bytes:pendingImage,contentType:'image/jpeg'};
-    },mediaStore:store});
+      }});
+    assert.equal(exported.ok,true,JSON.stringify(exported));
+    assert.equal(exported.source_table,'public.listings');
+    assert.equal(exported.row_count,2);
+    assert.equal(exported.live_import_authorized,false);
+    assert.equal(exported.mapping.live_import_authorized,false);
+    return exported.mapping;
+  };
   await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
     VALUES (${issuer},${userId},${userId},${schoolId},'student',true);`;
   const listingImporter=createListingYdbImporter(sql);

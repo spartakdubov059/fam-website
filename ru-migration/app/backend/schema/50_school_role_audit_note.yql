@@ -1,0 +1,2 @@
+-- Preserve the bounded source review note with its authenticated historical decision event.
+ALTER TABLE fam_school_role_request_audit ADD COLUMN review_note Utf8?;

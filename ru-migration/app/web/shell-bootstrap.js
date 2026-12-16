@@ -30,7 +30,7 @@ window.onunhandledrejection = function() {
     document.body.innerHTML = `
       <div class="bg-decor" aria-hidden="true"><span class="ring2"></span><span class="slash"></span></div>
       <header class="header"><div class="header-inner">
-        <a href="#board" class="logo" data-ru-view="board"><span class="logo-mark">F.</span><span class="logo-text"><span class="logo-title">FAM RU.</span><span class="logo-slogan">Свои рядом</span></span></a>
+        <a href="#board" class="logo" data-ru-view="board" aria-label="Волна — на доску"><span class="logo-mark" aria-hidden="true"><span class="volna-symbol"></span></span><span class="logo-text"><span class="logo-title">Волна</span><span class="logo-slogan">Свои рядом</span></span></a>
         <div class="header-actions">
           <button id="ruOpenNotifications" class="icon-round" type="button" aria-label="Уведомления" aria-expanded="false" aria-controls="ruNotifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span id="ruNotificationBadge" class="mini-badge" hidden></span></button>
           <a class="button button-primary button-small" href="/auth/yandex/start">Войти через Яндекс ID</a>
@@ -98,13 +98,18 @@ window.onunhandledrejection = function() {
         <section id="boardSection" class="hero-wrap ru-hero" role="region" aria-roledescription="карусель" aria-label="Баннеры FAM">
           <button id="ruHeroRotation" class="button button-secondary button-small hero-rotation-control" type="button" aria-label="Остановить автопрокрутку" aria-pressed="true">Пауза</button>
           <div id="ruHeroTrack" class="hero" role="group" aria-roledescription="слайды" tabindex="0">
-            <div class="hero-slide hero-brand"><span class="hero-crown">👑</span><h1 class="hero-script">Найди <span>своих.</span></h1><p class="hero-sub">Объявления, идеи и помощь рядом</p><button id="ruHeroCta" class="hero-cta" type="button">Начать →</button><span class="hero-spark">✦</span><span class="hero-graffiti">FAM RU.</span><span class="ai-live"><i></i>Проверка перед публикацией</span></div>
-            <div class="hero-slide hero-img"><img src="/assets/banner-1.webp" width="1200" height="675" alt="Баннер FAM: ФАМ ближе, чем кажется; друзья вместе проводят время." fetchpriority="high"></div>
-            <div class="hero-slide hero-img"><img src="/assets/banner-2.webp" width="1200" height="675" alt="Баннер FAM о школьном медиацентре: снимаем, пишем и создаём." loading="lazy"></div>
-            <div class="hero-slide hero-img"><img src="/assets/banner-3.webp" width="1200" height="675" alt="Баннер FAM о походах, новых маршрутах и прогулках на природе." loading="lazy"></div>
-            <div class="hero-slide hero-img"><img src="/assets/banner-4.webp" width="1200" height="675" alt="Баннер FAM об учёбе, проектах и знаниях." loading="lazy"></div>
-            <div class="hero-slide hero-img"><img src="/assets/banner-5.webp" width="1200" height="675" alt="Баннер FAM о творчестве, идеях и вдохновляющих проектах." loading="lazy"></div>
-            <div class="hero-slide hero-img"><img src="/assets/banner-6.webp" width="1200" height="675" alt="Баннер FAM о концертах, квизах и встречах." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-01.jpg" width="1200" height="675" alt="Зимний знак сообщества рядом с лицеем. Волна — свои рядом." fetchpriority="high"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-02.jpg" width="1200" height="675" alt="Радиостудия лицея: микрофоны и пульт. Голос Лицея." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-03.jpg" width="1200" height="675" alt="Маршрут прогулки по Сочи и природе вокруг лицея." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-04.jpg" width="1200" height="675" alt="Ученический совет: идеи учеников становятся общими решениями." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-05.jpg" width="1200" height="675" alt="КиноДумка: смотрим фильмы и обсуждаем их вместе." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-06.jpg" width="1200" height="675" alt="Лицейский формат: сцена для встреч и школьных событий." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-07.jpg" width="1200" height="675" alt="Тихая встреча школьного сообщества после уроков." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-08.jpg" width="1200" height="675" alt="Лига внешкольных достижений." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-10.jpg" width="1200" height="675" alt="Открывай новое: призма света на фоне школьного двора." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-11.jpg" width="1200" height="675" alt="Лицей в объективе: кадры школьных историй." loading="lazy"></div>
+            <div class="hero-slide hero-img"><img src="/assets/volna-banner-12.jpg" width="1200" height="675" alt="Волонтёрский отряд Агрегатор счастья." loading="lazy"></div>
+            <div class="hero-slide hero-brand"><span class="hero-crown">👑</span><h1 class="hero-script">Найди <span>своих.</span></h1><p class="hero-sub">Объявления, идеи и помощь рядом</p><button id="ruHeroCta" class="hero-cta" type="button">Начать →</button><span class="hero-spark">✦</span><span class="hero-graffiti">Волна.</span><span class="ai-live"><i></i>Проверка перед публикацией</span></div>
             <div class="hero-slide ru-promo ru-promo-create"><span class="db-emoji">🎁</span><div class="db-title">Размести объявление</div><div class="db-sub">бесплатно!</div><button id="ruPromoCreate" class="hero-cta" type="button">Создать →</button></div>
             <div class="hero-slide ru-promo ru-promo-things"><span class="db-emoji">🛍️</span><div class="db-title">Вещи и услуги</div><div class="db-sub">всё рядом</div><button class="hero-cta" type="button" data-ru-promo-category="Вещи">Показать →</button></div>
             <div class="hero-slide ru-promo ru-promo-safety"><span class="db-emoji">🤖</span><div class="db-title">Проверка публикаций</div><div class="db-sub">Автофильтр спама и личных данных</div></div>
@@ -138,7 +143,7 @@ window.onunhandledrejection = function() {
           <button class="tab-btn" type="button" data-ru-view="profile" aria-pressed="false"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg></span><span class="tab-label">Профиль</span></button>
           <button class="tab-plus" id="ruCreateListing" type="button" aria-label="Создать объявление"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 5v14M5 12h14"/></svg></button>
         </nav>
-      </main><footer class="footer"><span class="footer-brand">FAM RU</span></footer>`;
+      </main><footer class="footer"><span class="footer-brand">Волна</span></footer>`;
 
     const listingRoot = document.getElementById('publicListings');
     const search = document.getElementById('ruSearchInput');

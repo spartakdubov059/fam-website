@@ -399,6 +399,8 @@ function addEventRegistrationControls({ card, listing, document, fetchImpl, sess
 }
 
 export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000 }) {
+  // Event cards may have been moved into the pulse by an earlier board load.
+  for (const card of document.querySelectorAll?.('#ruPulse > [data-ru-board-event]') || []) card.remove();
   if (!root || !document || typeof fetchImpl !== 'function') throw new TypeError('public board dependencies are required');
   if (document.getElementById && !document.getElementById('ruOpenMessages')) {
     const open = element(document, 'button', 'ru-button', 'Личные сообщения');
@@ -466,6 +468,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       if (!listing || typeof listing.id !== 'string' || typeof listing.title !== 'string'
           || typeof listing.description !== 'string' || typeof listing.category !== 'string') continue;
       const card = element(document, 'article', 'ru-listing-card');
+      if (listing.is_event === true) card.setAttribute('data-ru-board-event', 'true');
       card.append(element(document, 'p', 'ru-listing-category', listing.category));
       const imageWrap = element(document, 'div', 'l-imgwrap');
       if (listing.photo_url === `/api/v1/listings/${listing.id}/photo`) {
@@ -532,7 +535,8 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       const afishaActive = category === 'Афиша' && boardView !== 'favorites';
       const pulseRoot = document.getElementById?.('ruPulse');
       pulseRoot?.setAttribute?.('data-afisha-active', String(afishaActive));
-      const pulseHeading = pulseRoot?.children?.find?.(child => child?.tagName === 'H2');
+      const pulseChildren = Array.from(pulseRoot?.children || []);
+      const pulseHeading = pulseChildren.find(child => child?.tagName === 'H2');
       if (pulseHeading) pulseHeading.textContent = afishaActive ? 'Афиша' : 'Новости и опросы школы';
       const eventCards = cards.filter(({ listing }) => listing.is_event === true);
       const eventDate = listing => {
@@ -550,11 +554,11 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
         card.hidden = !afishaActive || Boolean(query && !searchable.includes(query));
         if (!card.hidden) visible++;
       }
-      const pulseFeed = pulseRoot?.children?.find?.(child => child?.className === 'ru-pulse-feed');
+      const pulseFeed = pulseChildren.find(child => child?.className === 'ru-pulse-feed');
       if (pulseRoot && pulseFeed && eventCards.length) {
-        const currentPulseCards = [...pulseFeed.children].filter(child => pulseCards.includes(child));
-        pulseFeed.replaceChildren(...currentPulseCards);
-        pulseRoot.replaceChildren(pulseHeading, pulseFeed, ...afishaOrder.map(item => item.card));
+        const orderedCards = new Set(afishaOrder.map(item => item.card));
+        const persistentChildren = pulseChildren.filter(child => !orderedCards.has(child));
+        pulseRoot.replaceChildren(...persistentChildren, ...afishaOrder.map(item => item.card));
         for (const card of pulseCards) {
           card.hidden = !afishaActive || Boolean(query && !String(card.getAttribute?.('data-search') || '').toLocaleLowerCase('ru').includes(query));
         }

@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import sharp from 'sharp';
 import { createS3PendingImageStore } from '../app/backend/media/s3-pending-store.mjs';
 import { importLegacyEventImageBatch } from './legacy-event-image-import.mjs';
+import { stageLegacyEventMedia } from './legacy-event-media-staging.mjs';
+import { legacyEventRowDigest, mapLegacyEvents, toLegacyEventListingImportPlan } from './legacy-event-migration.mjs';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const objects = new Map();
@@ -110,33 +112,63 @@ try {
   assert.ok(requests.every(item => item.authorization?.startsWith('AWS4-HMAC-SHA256 ')));
   assert.equal(requests.filter(item => item.method === 'PUT')[0].encryption, 'AES256');
 
+  const event = { id: '22222222-2222-4222-8222-222222222222', school_id: '33333333-3333-4333-8333-333333333333',
+    organizer_id: userId, title: 'Синтетическое мероприятие с фото', description: 'Тестовый текст',
+    image_url: `https://source.synthetic.invalid/storage/v1/object/public/event-images/${userId}/event/photo.jpg`,
+    city: 'Синтетический город', participants_needed: 12, status: 'pending',
+    event_date: '2026-12-10T12:15:00.123456Z', created_at: '2026-11-30T09:00:00.654321Z' };
+  const decision = { source_digest: legacyEventRowDigest(event), target_school_id: 'synthetic-school', target_user_id: userId,
+    event_type: 'limited', max_seats: 12, participants_needed_resolution: 'confirmed_max_seats',
+    source_status_resolution: 'pending_candidate_import_hidden', target_price_text: '', target_status: 'hidden',
+    event_date: '2026-12-10', event_time: '12:15', image_disposition: 'private_media_verified',
+    duplicate_listing_id: null, reviewed_by: userId };
+  const staged = await stageLegacyEventMedia(event, { reviewDecision: decision, targetUserId: userId,
+    sourceOrigin: 'https://source.synthetic.invalid', readSourceObject: async source => {
+      assert.deepEqual(source, { bucket: 'event-images', key: `${userId}/event/photo.jpg`, userId });
+      return { bytes: jpeg, contentType: 'image/jpeg' };
+    }, mediaStore: store });
+  assert.equal(staged.ok, true, JSON.stringify(staged));
+  const stagedObject = objects.get(staged.media.image_key);
+  assert.ok(stagedObject);
+  assert.equal(stagedObject.contentType, 'image/webp');
+  assert.equal((await sharp(stagedObject.body).metadata()).format, 'webp');
+  assert.equal(staged.media.source_review_status, 'manual_review');
+  const mappedEvent = mapLegacyEvents([event], [decision], { existingListingIds: new Set(), eventMedia: [staged.media] });
+  const listingPlan = toLegacyEventListingImportPlan(mappedEvent);
+  assert.equal(listingPlan.ok, true, JSON.stringify(listingPlan));
+  assert.equal(listingPlan.listings[0].status, 'hidden');
+  assert.equal(listingPlan.listings[0].photo_status, 'pending');
+  assert.deepEqual(listingPlan.listing_media.map(media => ({ listing_id: media.listing_id, user_id: media.user_id,
+    image_key: media.image_key, source_review_status: media.source_review_status })), [{ listing_id: event.id,
+    user_id: userId, image_key: staged.media.image_key, source_review_status: 'manual_review' }]);
+  assert.equal(requests.filter(item => item.method === 'PUT').length, 2);
+  assert.ok(requests.filter(item => item.method === 'PUT').every(item => item.encryption === 'AES256'));
+  assert.equal(await store.delete(staged.media.image_key), true);
+
   const archivedBytes = await sharp({ create: { width: 24, height: 16, channels: 3, background: '#557799' } }).png().toBuffer();
-  const sourceKey = `${userId}/event-1/photo.png`;
+  const archivedSourceKey = `${userId}/event-1/photo.png`;
   const archivedSha = createHash('sha256').update(archivedBytes).digest('hex');
-  const sourceKeyHash = createHash('sha256').update(sourceKey).digest('hex').slice(0, 20);
-  const targetKey = `legacy-event-images/${userId}/${sourceKeyHash}-${archivedSha}.png`;
-  const archivedInput = { source_key: sourceKey, owner_id: userId, target_key: targetKey,
+  const archivedTargetKey = `legacy-event-images/${userId}/${createHash('sha256').update(archivedSourceKey).digest('hex').slice(0, 20)}-${archivedSha}.png`;
+  const archivedInput = { source_key: archivedSourceKey, owner_id: userId, target_key: archivedTargetKey,
     content_type: 'image/png', size: archivedBytes.length, sha256: archivedSha, bytes: archivedBytes };
   const archivedFirst = await store.putArchivedEventImage(archivedInput);
-  assert.equal(archivedFirst.created, true);
-  assert.equal(archivedFirst.target_key, targetKey);
-  assert.deepEqual(objects.get(targetKey).body, archivedBytes);
+  assert.deepEqual(archivedFirst, { target_key: archivedTargetKey, owner_id: userId, sha256: archivedSha, created: true });
+  assert.deepEqual(objects.get(archivedTargetKey).body, archivedBytes);
   const archivedReplay = await store.putArchivedEventImage(archivedInput);
   assert.equal(archivedReplay.created, false, 'conditional retry must verify the stored object');
-  assert.deepEqual(objects.get(targetKey).body, archivedBytes);
-  assert.ok(requests.filter(item => item.key === targetKey && item.method === 'PUT')
+  assert.deepEqual(objects.get(archivedTargetKey).body, archivedBytes);
+  assert.ok(requests.filter(item => item.key === archivedTargetKey && item.method === 'PUT')
     .every(item => item.ifNoneMatch === '*'), 'archived writes must use If-None-Match: *');
 
-  const conflictSourceKey = `${userId}/event-2/photo.png`;
-  const conflictSha = createHash('sha256').update(archivedBytes).digest('hex');
-  const conflictPrefix = createHash('sha256').update(conflictSourceKey).digest('hex').slice(0, 20);
-  const conflictKey = `legacy-event-images/${userId}/${conflictPrefix}-${conflictSha}.png`;
+  const conflictingSourceKey = `${userId}/event-2/photo.png`;
+  const conflictingTargetKey = `legacy-event-images/${userId}/${createHash('sha256').update(conflictingSourceKey).digest('hex').slice(0, 20)}-${archivedSha}.png`;
   const conflictingStoredBytes = Buffer.from('different synthetic object');
-  objects.set(conflictKey, { body: conflictingStoredBytes, contentType: 'image/png' });
+  objects.set(conflictingTargetKey, { body: conflictingStoredBytes, contentType: 'image/png' });
   await assert.rejects(() => store.putArchivedEventImage({ ...archivedInput,
-    source_key: conflictSourceKey, target_key: conflictKey }), /different or invalid bytes/);
-  assert.deepEqual(objects.get(conflictKey).body, conflictingStoredBytes,
+    source_key: conflictingSourceKey, target_key: conflictingTargetKey }), /different or invalid bytes/);
+  assert.deepEqual(objects.get(conflictingTargetKey).body, conflictingStoredBytes,
     'a conflicting pre-existing object must never be overwritten');
+
   const batchRows = [
     { key: `${userId}/event-10/photo.png`, bytes: archivedBytes },
     { key: `${userId}/event-11/photo.png`, bytes: Buffer.from(archivedBytes) },
@@ -171,7 +203,7 @@ try {
   assert.equal(resumedBatch.imported[1].created, true);
   for (const item of resumedBatch.imported) {
     const actual = objects.get(item.target_key);
-    assert.ok(actual, 'archived object must exist in the S3 test server');
+    assert.ok(actual, 'archived event image must exist in the S3 fixture');
     assert.equal(actual.contentType, 'image/png');
     assert.equal(createHash('sha256').update(actual.body).digest('hex'), item.sha256);
   }
@@ -179,6 +211,7 @@ try {
   console.log('LEGACY_EVENT_IMAGE_BATCH_S3_INTERRUPTION_RESUME_PASS');
   console.log('ARCHIVED_EVENT_IMAGE_CONDITIONAL_REPLAY_PASS');
   console.log('S3_SYNTHETIC_HTTP_UPLOAD_READ_LIST_DELETE_PASS');
+  console.log('LEGACY_EVENT_IMAGE_TO_PRIVATE_WEBP_LISTING_PLAN_PASS');
 } finally {
   store.close();
   await new Promise(resolve => server.close(resolve));

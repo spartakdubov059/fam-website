@@ -3,6 +3,7 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { mapLegacyAgentDailyReports } from './agent-daily-report-migration.mjs';
 import { createAgentDailyReportYdbImporter } from './agent-daily-report-ydb-import.mjs';
+import { exportAgentDailyReports } from './agent-daily-report-source-export.mjs';
 
 const metrics=(delta=0)=>({
   listings:{active:12+delta,new_24h:2},
@@ -31,7 +32,10 @@ async function run(){
     }
     reserved=true;
     const importer=createAgentDailyReportYdbImporter(sql);
-    const mapped=mapLegacyAgentDailyReports(fixtures.slice(0,2));
+    const exported=await exportAgentDailyReports({pageSize:1,readPage:async ({after,limit}) =>
+      fixtures.slice(0,2).filter(row=>!after||row.report_date>after).slice(0,limit)});
+    assert.equal(exported.ok,true);
+    const mapped=exported.mapping;
     assert.equal(mapped.ok,true);
     assert.deepEqual(await importer.importBatch(mapped),{
       ok:true,code:'AGENT_DAILY_REPORT_BATCH_IMPORTED',inserted:2,unchanged:0,live_import_authorized:false,

@@ -84,6 +84,27 @@ const isHourlyHalfHourSlot = value => {
 export function createYdbListingsRepository(sql) {
   if (typeof sql !== 'function') throw new TypeError('YDB query client is required');
   return {
+    async listSchools() {
+      const statement = sql`SELECT id, name, city FROM fam_schools ORDER BY name, id LIMIT 10001;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 10000 || rows.some(row => typeof row?.id !== 'string' || typeof row?.name !== 'string'
+          || !(row.city === null || typeof row.city === 'string'))) throw new Error('invalid school catalogue result');
+      return rows.map(({ id, name, city }) => ({ id, name, city }));
+    },
+    async getSchoolById(schoolId) {
+      if (typeof schoolId !== 'string' || !schoolId || schoolId.length > 128) return null;
+      const statement = sql`SELECT id, name, city FROM fam_schools WHERE id = ${schoolId} LIMIT 2;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 1) throw new Error('invalid school catalogue lookup');
+      const row = rows[0];
+      if (!row) return null;
+      if (row.id !== schoolId || typeof row.name !== 'string' || !(row.city === null || typeof row.city === 'string')) {
+        throw new Error('invalid school catalogue row');
+      }
+      return { id: row.id, name: row.name, city: row.city };
+    },
     async bootstrapInitialSchoolAdmin({ issuer, subject, userId, schoolId, firstName, lastName }) {
       if (issuer !== 'https://login.yandex.ru' || typeof subject !== 'string' || !/^\d{1,32}$/.test(subject)
           || !UUID.test(userId) || !['lyceum_3', 'gymnasium_4'].includes(schoolId)
@@ -1633,6 +1654,18 @@ export function createYdbListingsRepository(sql) {
       });
     },
 
+    async getPendingModerationText({ kind, id, schoolId }) {
+      if (!['listing', 'message'].includes(kind) || !id || !schoolId) throw new TypeError('invalid moderation subject');
+      if (kind === 'listing') {
+        const found = (await sql`SELECT title, description, price_text FROM fam_listings
+          WHERE id = ${id} AND school_id = ${schoolId} AND status = 'pending' LIMIT 1;`)[0];
+        return found?.length === 1 ? [found[0].title, found[0].description, found[0].price_text || ''].join('\n') : null;
+      }
+      const found = (await sql`SELECT body FROM fam_pending_messages WHERE id = ${id} AND school_id = ${schoolId}
+        AND created_at >= CurrentUtcTimestamp() - Interval('P30D') LIMIT 1;`)[0];
+      return found?.length === 1 ? found[0].body : null;
+    },
+
     async listPendingMessages(schoolId) {
       if (!schoolId) throw new TypeError('invalid pending message school');
       const cleanup = sql`DELETE FROM fam_pending_messages WHERE school_id = ${schoolId}
@@ -2248,7 +2281,8 @@ export function createYdbListingsRepository(sql) {
     },
 
     async createSchoolAgentIdea({ id, schoolId, date, rule, count }) {
-      if (!id || !schoolId || !date || !rule || !Number.isInteger(count) || count <= 0) throw new TypeError('invalid school agent idea');
+      if (!id || !schoolId || !date || !rule || !Number.isInteger(count) || count < 0
+          || (count === 0 && rule.key !== 'board_empty')) throw new TypeError('invalid school agent idea');
       return sql.begin(async tx => {
         const prior = await tx`SELECT id FROM fam_agent_ideas WHERE school_id = ${schoolId} AND report_date = ${date} AND agent_rule_key = ${rule.key} LIMIT 1;`;
         if (prior?.[0]?.length) return false;
@@ -2261,22 +2295,28 @@ export function createYdbListingsRepository(sql) {
 
     async getGlobalAgentDailyMetrics() {
       const count = async statement => Number((await statement)?.[0]?.[0]?.count ?? 0);
-      const [activeListings, newListings, unreviewedSafety, deletionRequests, activeSuspensions,
-        pendingIdeas, approvedIdeas, rejectedIdeas] = await Promise.all([
+      const [activeListings, newListings, unreviewedSafety, highUnreviewedSafety, deletionRequests, activeSuspensions,
+        pendingIdeas, approvedIdeas, rejectedIdeas, queuedTasks, completedTasks, blockedTasks, failedTasks] = await Promise.all([
         count(sql`SELECT COUNT(*) AS count FROM fam_listings WHERE status = 'active';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_listings WHERE created_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
         count(sql`SELECT COUNT(*) AS count FROM fam_safety_incidents WHERE reviewed_at IS NULL;`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_safety_incidents WHERE reviewed_at IS NULL AND severity = 'high';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_account_deletion_requests WHERE status IN ('pending', 'processing');`),
         count(sql`SELECT COUNT(*) AS count FROM fam_account_suspensions WHERE status = 'active' AND expires_at > CurrentUtcTimestamp();`),
         count(sql`SELECT COUNT(*) AS count FROM fam_agent_ideas WHERE status = 'pending';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_agent_ideas WHERE status = 'approved';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_agent_ideas WHERE status = 'rejected';`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'queued';`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'completed' AND finished_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'blocked' AND updated_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'failed' AND updated_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
       ]);
       return {
         listings: { active: activeListings, new_24h: newListings },
-        safety: { unreviewed: unreviewedSafety },
+        safety: { unreviewed: unreviewedSafety, high_unreviewed: highUnreviewedSafety },
         account_requests: { deletion_pending: deletionRequests, active_suspensions: activeSuspensions },
         ideas: { pending: pendingIdeas, approved: approvedIdeas, rejected: rejectedIdeas },
+        tasks: { queued: queuedTasks, completed_24h: completedTasks, blocked_24h: blockedTasks, failed_24h: failedTasks },
       };
     },
 

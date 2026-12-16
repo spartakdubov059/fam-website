@@ -105,14 +105,20 @@ test('FAM RU preserves every top-level selector and rule from the original style
   }
 });
 
-test('FAM RU hero preserves the original brand slide and all six source banners',()=>{
+test('RU hero retains the action slide and the pinned Волна banner collection',()=>{
   assert.match(rootHtml,/class="hero-slide hero-brand"[\s\S]*?class="hero-crown"[\s\S]*?class="hero-script"/,
     'original FAM hero source includes the branded slide');
   assert.match(ruShell,/class="hero-slide hero-brand"[\s\S]*?class="hero-crown"[\s\S]*?class="hero-script"/,
     'FAM RU keeps the original branded slide structure');
-  const bannerNames=[...ruShell.matchAll(/src="\/assets\/(banner-\d+\.webp)"/g)].map(match=>match[1]);
-  assert.deepEqual(bannerNames,Array.from({length:6},(_,index)=>`banner-${index+1}.webp`),
-    'FAM RU shows the original banner set in source order');
+  const manifest=JSON.parse(readFileSync(new URL('./volna-banner-source-manifest.json',import.meta.url),'utf8'));
+  assert.match(manifest.revision,/^[0-9a-f]{40}$/);
+  const bannerNames=[...ruShell.matchAll(/src="\/assets\/(volna-banner-\d+\.jpg)"/g)].map(match=>match[1]);
+  assert.deepEqual(bannerNames,Object.keys(manifest.git_blobs),'RU uses the pinned collection in source order');
+  for(const name of bannerNames){
+    const bytes=readFileSync(new URL(`../app/web/assets/${name}`,import.meta.url));
+    const hash=createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    assert.equal(hash,manifest.git_blobs[name],`source blob mismatch: ${name}`);
+  }
 });
 
 test('FAM RU keeps the original phone and reduced-motion rules',()=>{

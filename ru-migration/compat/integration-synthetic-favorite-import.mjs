@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
+import {exportLegacyFavorites} from './favorite-source-export.mjs';
 import {mapLegacyFavorites} from './favorite-migration.mjs';
 import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
 
@@ -9,6 +11,7 @@ const users=['edededed-eded-4ded-8ded-edededed0101','edededed-eded-4ded-8ded-ede
 const listings=['edededed-eded-4ded-8ded-edededed0102','edededed-eded-4ded-8ded-edededed0104'];
 const sourceIds=['edededed-eded-4ded-8ded-edededed0105','edededed-eded-4ded-8ded-edededed0106'];
 const createdAt=['2026-11-30T12:34:56.123456Z',null];
+const digest=(label,rows)=>createHash('sha256').update(JSON.stringify([label,rows])).digest('hex');
 const driver=new Driver('grpc://127.0.0.1:2136/local');
 let sql,connected=false;
 try{
@@ -27,7 +30,14 @@ try{
     }
   });
   const sourceRows=users.map((user_id,index)=>({id:sourceIds[index],user_id,listing_id:listings[index],created_at:createdAt[index]}));
-  const mapped=mapLegacyFavorites(sourceRows,{profiles:users.map(user_id=>({user_id})),listings:listings.map(listing_id=>({listing_id}))});
+  const snapshot={ok:true,favorites:sourceRows,sourceDigest:digest('fam-ru-public-favorites-v1',sourceRows),
+    snapshotDigest:digest('fam-ru-favorites-snapshot-v1',sourceRows)};
+  const exported=await exportLegacyFavorites({snapshotReader:{async readSnapshot(){return structuredClone(snapshot);}},
+    profiles:users.map(user_id=>({user_id})),listings:listings.map(listing_id=>({listing_id}))});
+  assert.equal(exported.ok,true,JSON.stringify(exported));
+  assert.equal(exported.source_table,'public.favorites');
+  assert.equal(exported.live_import_authorized,false);
+  const mapped=exported.mapping;
   assert.equal(mapped.ok,true,JSON.stringify(mapped));
   assert.equal(mapped.live_import_authorized,false);
   const importer=createFavoriteYdbImporter(sql);

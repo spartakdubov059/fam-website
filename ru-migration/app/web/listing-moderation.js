@@ -10,6 +10,28 @@ function node(document, tag, className, text = '') {
   return result;
 }
 
+function appendLocalAdvice(document, card, fetchImpl, kind, id) {
+  const button = node(document, 'button', 'ru-button', 'Запросить локальную подсказку'); button.type = 'button';
+  const status = node(document, 'p', 'ru-note', 'Подсказка не принимает решение о публикации.');
+  status.setAttribute('role', 'status');
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true; status.textContent = 'Проверяем локальной моделью…';
+    try {
+      const response = await fetchImpl('/api/v1/moderation/advice', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, id }) });
+      const result = await json(response), scores = result?.advice?.scores;
+      const labels = [['non-toxic', 'нейтральный'], ['insult', 'оскорбление'], ['obscenity', 'грубая речь'],
+        ['threat', 'угроза'], ['dangerous', 'рискованный текст']];
+      if (!response.ok || result?.advisory_only !== true || !scores || labels.some(([key]) =>
+        !Number.isFinite(scores[key]) || scores[key] < 0 || scores[key] > 1)) throw new Error('unavailable');
+      status.textContent = `Оценки модели · ${labels.map(([key, title]) => `${title} ${scores[key].toFixed(3)}`).join(' · ')}. Решение принимает модератор.`;
+    } catch { status.textContent = 'Подсказка недоступна. Проведите ручную проверку.'; }
+    finally { button.disabled = false; }
+  });
+  card.append(button, status);
+}
+
 async function json(response) {
   try { return await response.json(); } catch { return null; }
 }
@@ -320,6 +342,7 @@ export async function initializeListingModeration({ document = globalThis.docume
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'p', '', `Отправитель · ${message.sender_id.slice(-6).toUpperCase()}`));
           card.append(node(document, 'p', '', message.body));
+          if (pendingMessagesResult.advice_available === true) appendLocalAdvice(document, card, fetchImpl, 'message', message.id);
           if (typeof message.created_at === 'string') card.append(node(document, 'p', '', `Получено: ${new Date(message.created_at).toLocaleString('ru-RU')}`));
           const actions = node(document, 'div', 'ru-moderation-actions');
           actions.append(actionButton(document, 'Одобрить и доставить', () => patch(`/api/v1/messages/moderation/${message.id}`, { decision: 'approve' })));
@@ -401,6 +424,7 @@ export async function initializeListingModeration({ document = globalThis.docume
         card.append(node(document, 'h3', '', listing.title));
         card.append(node(document, 'p', '', `${listing.category || ''} · ${listing.price_text || 'Бесплатно'}`));
         card.append(node(document, 'p', '', listing.description));
+        if (result.advice_available === true) appendLocalAdvice(document, card, fetchImpl, 'listing', listing.id);
         if (listing.photo_url === `/api/v1/listings/${listing.id}/photo` && ['pending', 'approved'].includes(listing.photo_status)) {
           const photo = document.createElement('img');
           photo.className = 'ru-listing-photo';

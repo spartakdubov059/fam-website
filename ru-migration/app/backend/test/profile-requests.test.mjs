@@ -5,7 +5,8 @@ import { requestSchoolProfile } from '../services/request-school-profile.mjs';
 
 test('school profile request accepts catalog schools and enforces participant-specific fields', async () => {
   let record;
-  const repository = { createSchoolProfileRequest: async value => { record = value; return { ok: true, status: 'pending', request_id: 'request-id' }; } };
+  const repository = { getSchoolById: async id => id === 'lyceum_3' ? { id, name: 'Лицей № 3' } : id === 'gymnasium_4' ? { id, name: 'Гимназия № 4' } : null,
+    createSchoolProfileRequest: async value => { record = value; return { ok: true, status: 'pending', request_id: 'request-id' }; } };
   const result = await requestSchoolProfile({ identity: { issuer: 'https://login.yandex.ru', subject: '123456' },
     input: { school_id: 'lyceum_3', first_name: ' Аня ', last_name: 'Иванова', class_name: '8 а', role: 'school_admin' }, repository });
   assert.deepEqual(result, { ok: true, status: 'pending', request_id: 'request-id' });
@@ -23,6 +24,27 @@ test('school profile request accepts catalog schools and enforces participant-sp
   assert.equal((await requestSchoolProfile({ identity: { issuer: 'i', subject: 'staff' }, input: { school_id: 'lyceum_3', first_name: 'Анна', last_name: 'Иванова', person_type: 'school_staff', staff_position: 'Учитель математики' }, repository })).ok, true);
   assert.equal((await requestSchoolProfile({ identity: { issuer: 'i', subject: 'bad-staff' }, input: { school_id: 'lyceum_3', first_name: 'Анна', last_name: 'Иванова', person_type: 'school_staff' }, repository })).code, 'invalid_profile_request');
   assert.equal((await requestSchoolProfile({ identity: { issuer: 'i', subject: 'bad-parent' }, input: { school_id: 'lyceum_3', first_name: 'Анна', last_name: 'Иванова', person_type: 'parent', class_name: '8А' }, repository })).code, 'invalid_profile_request');
+});
+
+test('school profile request fails closed when catalogue storage is unavailable', async () => {
+  const result = await requestSchoolProfile({ identity: { issuer: 'i', subject: 's' },
+    input: { school_id: 'lyceum_3', first_name: 'А', last_name: 'Б', class_name: '8А' },
+    repository: { createSchoolProfileRequest: async () => ({ ok: true }) } });
+  assert.equal(result.code, 'database_unavailable');
+});
+
+test('school profile request accepts a database-backed school outside the old two-school fixture', async () => {
+  let saved;
+  const repository = {
+    getSchoolById: async id => id === 'source-school-203' ? { id, name: 'Школа из каталога', city: 'Москва' } : null,
+    createSchoolProfileRequest: async value => { saved = value; return { ok: true, status: 'pending', request_id: 'synthetic-request' }; },
+  };
+  const result = await requestSchoolProfile({ identity: { issuer: 'i', subject: 's' },
+    input: { school_id: 'source-school-203', first_name: 'А', last_name: 'Б', class_name: '8А' }, repository });
+  assert.equal(result.ok, true);
+  assert.equal(saved.school_id, 'source-school-203');
+  assert.equal((await requestSchoolProfile({ identity: { issuer: 'i', subject: 's' },
+    input: { school_id: 'missing-school', first_name: 'А', last_name: 'Б', class_name: '8А' }, repository })).code, 'invalid_profile_request');
 });
 
 test('initial school admin bootstrap is one-time, school-scoped, and audited', async () => {

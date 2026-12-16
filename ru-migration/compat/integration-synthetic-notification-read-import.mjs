@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
-import {mapLegacyNotificationReads} from './notification-read-migration.mjs';
+import {exportLegacyNotificationReads} from './notification-read-source-export.mjs';
 import {createNotificationReadYdbImporter,toYdbTimestamp} from './notification-read-ydb-import.mjs';
 
 const user='edededed-eded-4ded-8ded-edededed0101';
@@ -15,6 +16,14 @@ const rollbackRows=[
 ];
 const keys=[...goodRows,...rollbackRows].map(row=>row.notification_key);
 const fixtureKeySet=new Set(keys);
+const digest=(label,rows)=>createHash('sha256').update(JSON.stringify([label,rows])).digest('hex');
+async function exportRows(rows){
+  const snapshot={ok:true,rows,sourceDigest:digest('fam-ru-public-notification-reads-v1',rows),
+    snapshotDigest:digest('fam-ru-notification-reads-snapshot-v1',rows)};
+  const result=await exportLegacyNotificationReads({snapshotReader:{async readSnapshot(){return structuredClone(snapshot);}}});
+  assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.source_table,'public.notification_reads');
+  assert.equal(result.live_import_authorized,false);return result.mapping;
+}
 
 async function run(){
   const driver=new Driver('grpc://127.0.0.1:2136/local');let ready=false,reserved=false;
@@ -29,7 +38,7 @@ async function run(){
     }
     reserved=true;
     const importer=createNotificationReadYdbImporter(sql);
-    const mapped=mapLegacyNotificationReads(goodRows);
+    const mapped=await exportRows(goodRows);
     assert.equal(mapped.ok,true);
     assert.deepEqual(await importer.importBatch(mapped),{
       ok:true,code:'NOTIFICATION_READ_BATCH_IMPORTED',inserted:2,unchanged:0,live_import_authorized:false,
@@ -50,7 +59,7 @@ async function run(){
       ok:true,code:'NOTIFICATION_READ_BATCH_IMPORTED',inserted:0,unchanged:2,live_import_authorized:false,
     });
 
-    const rollback=mapLegacyNotificationReads(rollbackRows);
+    const rollback=await exportRows(rollbackRows);
     assert.equal(rollback.ok,true);
     const conflict=rollbackRows[1];
     await sql`INSERT INTO fam_notification_reads (user_id,notification_key,read_at)

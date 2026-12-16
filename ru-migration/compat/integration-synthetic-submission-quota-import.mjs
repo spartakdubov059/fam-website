@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
+import {exportLegacySubmissionQuotas} from './submission-quota-source-export.mjs';
 import {mapLegacySubmissionQuotas} from './submission-quota-migration.mjs';
 import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 
@@ -27,10 +29,17 @@ try{
     {user_id:users[0],kind:'listing',window_started_at:windowStartedAt,submission_count:6},
     {user_id:users[0],kind:'message',window_started_at:windowStartedAt,submission_count:9},
   ];
-  const mapped=mapLegacySubmissionQuotas(sourceRows,{now:sourceNow,messageLimitRows:[
+  const profiles=users.slice(0,1).map(user_id=>({id:user_id,school_id:school}));
+  const linkedProfiles=users.slice(0,1).map(user_id=>({source_user_id:user_id,user_id,issuer,subject:user_id,school_id:school}));
+  const messageLimitRows=[
     {user_id:users[0],last_sent_at:lastMessageAt,count_last_minute:8},
-  ]});
-  assert.equal(mapped.ok,true,JSON.stringify(mapped));
+  ];
+  const snapshotData=[sourceRows,messageLimitRows,profiles];
+  const snapshot={ok:true,sourceRows,messageLimitRows,profiles,
+    snapshotDigest:createHash('sha256').update(JSON.stringify(['fam-ru-submission-quota-snapshot-v1',snapshotData])).digest('hex')};
+  const exported=await exportLegacySubmissionQuotas({snapshotReader:{readSnapshot:async()=>snapshot},linkedProfiles,now:sourceNow});
+  assert.equal(exported.ok,true,JSON.stringify(exported));
+  const mapped=exported.mapping;
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SUBMISSION_QUOTA_BATCH_IMPORTED',
     inserted:2,unchanged:0,expired_rows_omitted:0,live_import_authorized:false});
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SUBMISSION_QUOTA_BATCH_IMPORTED',

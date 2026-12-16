@@ -32,8 +32,10 @@ export function createSyntheticYdbBatchWriter({
   }
 
   return Object.freeze({
-    async repairPlanManifest({ plan, expectedPlanDigest } = {}) {
-      if (!validCompletePlan(plan, expectedPlanDigest)) return fail('INVALID_BATCH_PLAN');
+    async repairPlanManifest({ plan, expectedPlanDigest, verifyCommittedBatch } = {}) {
+      if (!validCompletePlan(plan, expectedPlanDigest) || typeof verifyCommittedBatch !== 'function') {
+        return fail('INVALID_BATCH_PLAN');
+      }
       plan=freezePlan(plan);
       return sql.begin(async tx => {
         const planRows = rows(await tx`SELECT plan_digest, table_count, batch_count
@@ -73,6 +75,14 @@ export function createSyntheticYdbBatchWriter({
         }));
         if (!verifySyntheticBatchRecovery(plan, receipts, receipts.length - 1, expectedPlanDigest).ok) {
           return fail('STORED_CHECKPOINT_MISMATCH');
+        }
+        // A valid receipt proves the checkpoint digest, not that its target rows
+        // still exist or retain their imported values. Never repair a manifest
+        // around a changed committed prefix.
+        for (const receipt of receipts) {
+          if (await verifyCommittedBatch(tx, Object.freeze({ ...receipt })) !== true) {
+            return fail('COMMITTED_PREFIX_TARGET_MISMATCH');
+          }
         }
 
         const missing = expectedTables.filter(item => !storedTables.has(item.table));

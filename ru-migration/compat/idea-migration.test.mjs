@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {mapLegacyIdeas} from './idea-migration.mjs';
 
 const user='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -41,4 +42,13 @@ test('fails closed on broken identity, school, status, image path, and duplicate
     {admin_status:'unknown'},
   ])assert.equal(mapLegacyIdeas([row(bad)],{profiles:profile}).ok,false);
   assert.equal(mapLegacyIdeas([row(),row()],{profiles:profile}).code,'INVALID_IDEA_ROW');
+});
+
+test('synthetic YDB rehearsal connects the source exporter to content and image import',()=>{
+  const integration=readFileSync(new URL('./integration-synthetic-idea-image-import.mjs',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+  assert.ok(integration.includes("import {exportLegacyIdeas} from './idea-source-export.mjs'"));
+  assert.ok(integration.includes('await exportLegacyIdeas('));
+  assert.ok(integration.includes('importer.importBatch(plan.content,plan.media)'));
+  assert.ok(workflow.includes('integration-synthetic-idea-image-import.mjs'));
 });

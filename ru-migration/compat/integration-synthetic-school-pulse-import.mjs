@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
-import { mapLegacySchoolPulse } from './school-pulse-migration.mjs';
+import { exportLegacySchoolPulse } from './school-pulse-source-export.mjs';
 import { createSchoolPulseYdbImporter } from './school-pulse-ydb-import.mjs';
 
 // Disposable-YDB rehearsal only. All identities and content are synthetic.
@@ -24,14 +24,22 @@ const goodInput={
     created_at:publishedAt,closes_at:closesAt}],
   votes:[{poll_id:pollId,voter_id:voterId,choice_index:1,created_at:voteAt}],
 };
-const mapped=mapLegacySchoolPulse(goodInput,{profiles:[authorId,voterId].map(user_id=>({user_id,school_id:schoolId}))});
-assert.equal(mapped.ok,true,JSON.stringify(mapped));
-assert.equal(mapped.live_import_authorized,false);
-const conflictMapped=mapLegacySchoolPulse({announcements:[{...goodInput.announcements[0],id:randomUUID()}],polls:[
+const digest=value=>createHash('sha256').update(JSON.stringify(['fam-ru-school-pulse-source-v1',value])).digest('hex');
+const exportPulse=async(input,profiles)=>{
+  const snapshotValue={...input,profiles};
+  const snapshot={ok:true,...snapshotValue,snapshotDigest:digest(snapshotValue)};
+  return exportLegacySchoolPulse({snapshotReader:{async readSnapshot(){return structuredClone(snapshot);}}});
+};
+const sourceProfiles=[authorId,voterId].map(id=>({id,school_id:schoolId}));
+const exported=await exportPulse(goodInput,sourceProfiles);
+assert.equal(exported.ok,true,JSON.stringify(exported));assert.equal(exported.live_import_authorized,false);
+const mapped=exported.mapping;
+const conflictExport=await exportPulse({announcements:[{...goodInput.announcements[0],id:randomUUID()}],polls:[
   {id:conflictPollId,school_id:schoolId,author_id:authorId,question:'Source poll question',options:['Synthetic yes','Synthetic no'],
     created_at:conflictPollCreated,closes_at:conflictPollCloses}],votes:[]},
-  {profiles:[{user_id:authorId,school_id:schoolId}]});
-assert.equal(conflictMapped.ok,true,JSON.stringify(conflictMapped));
+  [{id:authorId,school_id:schoolId}]);
+assert.equal(conflictExport.ok,true,JSON.stringify(conflictExport));
+const conflictMapped=conflictExport.mapping;
 
 const driver=new Driver('grpc://127.0.0.1:2136/local');
 let sql,connected=false,reserved=false;

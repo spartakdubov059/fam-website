@@ -76,6 +76,11 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   }
 
   async function load() {
+    // The board can move cards into the chronological event feed. Return them
+    // before refreshing so old cards cannot survive a vote or a reload.
+    for (const card of root.querySelectorAll?.('.ru-pulse-card') || []) {
+      if (card.parentNode === root) feed.append(card);
+    }
     status.textContent = 'Загружаем школьную ленту…'; feed.replaceChildren(); featuredCards = [];
     try {
       const me = await request('/api/v1/me');

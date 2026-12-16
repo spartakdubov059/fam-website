@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {readFileSync} from 'node:fs';
 import { legacyMessageReviewDigest, mapLegacyMessages } from './message-migration.mjs';
 
 const sender='11111111-1111-4111-8111-111111111111';
@@ -30,6 +31,17 @@ test('message mapper maps a null listing to the isolated backend empty-key repre
   assert.equal(result.rows[0].listing_id,'');
 });
 
+test('message mapper preserves a deleted participant only when the remaining participant is linked',()=>{
+  const rows=[row({sender_id:null,receiver_id:receiver,listing_id:null})];
+  const result=mapLegacyMessages(rows,{profiles,listings,...review(rows)});
+  assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.rows[0].sender_id,null);
+  assert.equal(result.rows[0].receiver_id,receiver);assert.equal(result.rows[0].school_id,'synthetic-school');
+  const orphan=[row({sender_id:null,receiver_id:null,listing_id:null})];
+  assert.equal(mapLegacyMessages(orphan,{profiles,listings,...review(orphan)}).code,'INVALID_MESSAGE_ROW');
+  const unlinked=[row({sender_id:null,receiver_id:'66666666-6666-4666-8666-666666666666',listing_id:null})];
+  assert.equal(mapLegacyMessages(unlinked,{profiles,listings,...review(unlinked)}).code,'MESSAGE_PARTICIPANT_SCOPE_MISMATCH');
+});
+
 test('message mapper rejects cross-school participants, wrong listing scope, and unknown listing',()=>{
   const crossSchool=[row({receiver_id:outsider})],unknownListing=[row({listing_id:'66666666-6666-4666-8666-666666666666'})];
   assert.equal(mapLegacyMessages(crossSchool,{profiles,listings,...review(crossSchool)}).code,'MESSAGE_PARTICIPANT_SCOPE_MISMATCH');
@@ -54,4 +66,14 @@ test('message mapper fails closed until every row has a separate review decision
     source_sha256:legacyMessageReviewDigest({...item,body:item.body+' изменено'}),decision:'approved'}))}).code,'MESSAGE_REVIEW_CONTENT_MISMATCH');
   assert.equal(mapLegacyMessages(messages,{profiles,listings,reviewManifest:messages.map(item=>({source_id:item.id,
     source_sha256:legacyMessageReviewDigest(item),decision:'rejected'}))}).code,'INVALID_MESSAGE_REVIEW_MANIFEST');
+});
+
+test('synthetic YDB rehearsal connects the source snapshot, reviewed mapper and target importer',()=>{
+  const integration=readFileSync(new URL('./integration-synthetic-message-import.mjs',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+  assert.ok(integration.includes("import { exportLegacyMessages } from './message-source-export.mjs'"));
+  assert.ok(integration.includes('await exportRows('));
+  assert.ok(integration.includes('importer.importBatch(mapped)'));
+  assert.ok(workflow.includes('integration-synthetic-message-import.mjs'));
+  assert.ok(workflow.includes('54_message_nullable_deleted_participants.yql'));
 });

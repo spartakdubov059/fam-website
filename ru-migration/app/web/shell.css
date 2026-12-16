@@ -924,3 +924,172 @@ body { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
     overflow-y: auto;
   }
 }
+
+/* Permanent Волна mark, copied from the approved main-branch brand assets. */
+.header .logo-mark {
+  display: grid;
+  place-items: center;
+  background: #152842;
+  color: #f3faff;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+}
+.header .volna-symbol {
+  display: block;
+  width: 94%;
+  aspect-ratio: 271 / 142;
+  background: url("./assets/volna-permanent.webp") center / contain no-repeat;
+  pointer-events: none;
+}
+.header .logo-title { letter-spacing: -.035em; font-weight: 900; }
+.header .logo-slogan { white-space: nowrap; }
+
+/* Original Волна winter artwork, composed behind the interactive shell. */
+.ru-winter-active {
+  --accent: #bef3ff;
+  --accent-hover: #ebfcff;
+  --violet: #4883b5;
+  --violet2: #bfefff;
+  --lime: #caf4ff;
+  --pink: #d5c6ff;
+  --gradient-violet: linear-gradient(135deg,#385687,#9ed9ef);
+  background: #08131d;
+}
+.ru-winter-atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #08131d url("./assets/winter-fairytale-wide-new.webp") center / cover no-repeat;
+}
+.ru-winter-atmosphere::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./assets/winter-fairytale-day-wide.webp") center / cover no-repeat;
+  opacity: 0;
+  transition: opacity 2.6s ease;
+}
+.ru-winter-atmosphere:is([data-time="morning"],[data-time="day"])::before { opacity: 1; }
+.ru-winter-snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ru-winter-active .bg-decor { display: none; }
+.ru-winter-active .header {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.ru-winter-active .footer { position: relative; z-index: 1; }
+@media (min-aspect-ratio: 2/3) and (max-aspect-ratio: 4/3) {
+  .ru-winter-atmosphere { background-image: url("./assets/winter-fairytale-tablet.webp"); }
+  .ru-winter-atmosphere::before { background-image: url("./assets/winter-fairytale-day-tablet.webp"); }
+}
+@media (max-aspect-ratio: 2/3) {
+  .ru-winter-atmosphere { background-image: url("./assets/winter-fairytale-mobile.webp"); }
+  .ru-winter-atmosphere::before { background-image: url("./assets/winter-fairytale-day-mobile.webp"); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ru-winter-atmosphere::before { transition: none; }
+  .ru-winter-snow { display: none; }
+}
+
+/* Seasonal artwork and campaign captions. The original photograph remains as a fallback. */
+body[data-winter-mode="soviet"] .ru-winter-atmosphere {
+  background-image: url("./assets/winter/soviet-wide-new.webp");
+}
+body[data-winter-mode="soviet"] .ru-winter-atmosphere::before {
+  background-image: url("./assets/winter/soviet-day-wide.webp");
+}
+body[data-winter-mode="evening"] .ru-winter-atmosphere {
+  background-image: url("./assets/winter/evening-wide-new.webp");
+}
+body[data-winter-mode="evening"] .ru-winter-atmosphere::before {
+  background-image: url("./assets/winter/evening-day-wide.webp");
+}
+@media (min-aspect-ratio: 2/3) and (max-aspect-ratio: 4/3) {
+  body[data-winter-mode="soviet"] .ru-winter-atmosphere { background-image: url("./assets/winter/soviet-tablet.webp"); }
+  body[data-winter-mode="soviet"] .ru-winter-atmosphere::before { background-image: url("./assets/winter/soviet-day-tablet.webp"); }
+  body[data-winter-mode="evening"] .ru-winter-atmosphere { background-image: url("./assets/winter/evening-tablet.webp"); }
+  body[data-winter-mode="evening"] .ru-winter-atmosphere::before { background-image: url("./assets/winter/evening-day-tablet.webp"); }
+}
+@media (max-aspect-ratio: 2/3) {
+  body[data-winter-mode="soviet"] .ru-winter-atmosphere { background-image: url("./assets/winter/soviet-mobile.webp"); }
+  body[data-winter-mode="soviet"] .ru-winter-atmosphere::before { background-image: url("./assets/winter/soviet-day-mobile.webp"); }
+  body[data-winter-mode="evening"] .ru-winter-atmosphere { background-image: url("./assets/winter/evening-mobile.webp"); }
+  body[data-winter-mode="evening"] .ru-winter-atmosphere::before { background-image: url("./assets/winter/evening-day-mobile.webp"); }
+}
+.winter-mode-panel {
+  position: absolute; z-index: 95; top: 65px; right: 12px;
+  max-width: calc(100vw - 24px); padding: 10px; border-radius: 16px;
+  background: #18212c; border: 1px solid #576779; box-shadow: 0 12px 32px #0008;
+}
+.winter-mode-panel:not([hidden]) { display: grid; gap: 6px; }
+.winter-mode-panel button[aria-pressed="true"] { border-color: #bef3ff; }
+.winter-countdown:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px;
+  padding: 14px 18px; border: 1px solid #526779; border-radius: 18px;
+  background: #152431e8; color: #e9f6ff;
+}
+.winter-countdown p { flex-basis: 100%; margin: 0; }
+#ruHeroTrack .has-winter-campaign > img { opacity: 0; }
+.winter-campaign { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.winter-campaign > img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.winter-campaign-copy {
+  position: absolute; top: 12%; bottom: 13%; left: 7%; width: 39%;
+  display: flex; flex-direction: column; justify-content: space-between;
+  color: #fff9ed; text-shadow: 0 2px 6px #102623, 0 1px 14px #102623;
+}
+.winter-copy-right .winter-campaign-copy { left: auto; right: 6%; }
+.winter-campaign-copy strong { font: 700 clamp(17px, 3.55vw, 47px)/1.07 Georgia, serif; letter-spacing: -.03em; text-wrap: balance; }
+.winter-campaign-copy span { font: 500 clamp(11px, 1.55vw, 19px)/1.3 system-ui, sans-serif; }
+body[data-winter-mode="evening"] .winter-campaign-copy strong { font-style: italic; font-weight: 600; }
+@media (max-width: 600px) {
+  .winter-campaign-copy { width: 42%; left: 6%; }
+  .winter-copy-right .winter-campaign-copy { right: 5%; left: auto; }
+  .winter-campaign-copy strong { font-size: clamp(16px, 5.3vw, 24px); }
+  .winter-campaign-copy span { font-size: clamp(10px, 2.8vw, 13px); }
+}
+#ruHeroTrack > .winter-selector {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+  padding: clamp(14px, 3vw, 26px); border: 1px solid #53667c; overflow: hidden;
+  background: linear-gradient(110deg, #101c2cfa, #192738e8), url("./assets/winter/fairytale-diorama.webp") center / cover;
+}
+.winter-selector p { margin: 0 0 4px; color: #d5e5f6; font-size: 11px; letter-spacing: .13em; }
+.winter-selector h3 { margin: 0; color: white; font: 600 clamp(21px, 2.8vw, 34px)/1.08 Georgia, serif; }
+.winter-selector-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(5px, 1.4vw, 12px); flex: 1; min-height: 0; }
+.winter-selector-card {
+  position: relative; isolation: isolate; display: flex; align-items: end; min-width: 0; min-height: 0;
+  overflow: hidden; padding: 8px; border: 1px solid #71869a; border-radius: 12px;
+  color: white; background: #142131; text-align: left; cursor: pointer;
+}
+.winter-selector-card img { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+.winter-selector-card::after { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(transparent 25%, #07101ddd 100%); }
+.winter-selector-card span { font-size: clamp(10px, 1.8vw, 19px); font-weight: 700; line-height: 1.15; }
+.winter-selector-card[aria-pressed="true"] { border-color: #bef3ff; box-shadow: inset 0 0 0 1px #bef3ff; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .winter-selector-card:hover img { transform: scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) { .winter-selector-card img { transition: none; } }
+
+.ru-winter-active {
+  --season-border: rgba(255,221,163,.38);
+  --season-glow: rgba(255,199,112,.16);
+}
+body.ru-winter-active[data-winter-mode="soviet"] {
+  --accent: #f4d296; --accent-hover: #ffe9b2; --violet: #93454b; --violet2: #d79b5a;
+  --lime: #f3ddb0; --pink: #dc8071;
+  --gradient-violet: linear-gradient(135deg,#823740 0%,#b86c4d 54%,#d3a35b 100%);
+  --season-border: rgba(244,205,137,.42); --season-glow: rgba(255,176,77,.18);
+}
+body.ru-winter-active[data-winter-mode="evening"] {
+  --accent: #d9e7f2; --accent-hover: #fff2cf; --violet: #516986; --violet2: #bd946f;
+  --lime: #e6d3ad; --pink: #d5b29b;
+  --gradient-violet: linear-gradient(135deg,#485d7a,#a9846b);
+  --season-border: rgba(197,218,241,.38); --season-glow: rgba(153,185,224,.18);
+}
+.ru-winter-active :is(.hero-slide,.cat-tile,.l-card,.tabbar,.notif-panel) { border-color: var(--season-border); }
+.ru-winter-active .tabbar { box-shadow: 0 18px 48px #0006, 0 0 26px var(--season-glow), inset 0 1px 0 #fff2; }
+.ru-winter-active .button-primary { box-shadow: inset 0 1px 0 #fff4, 0 4px 16px var(--season-glow); }

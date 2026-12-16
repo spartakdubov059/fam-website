@@ -6,6 +6,10 @@ export const SITE_ERROR_CODES = Object.freeze([
 export const SITE_ERROR_AREAS = Object.freeze(['auth', 'listings', 'notifications', 'database', 'other']);
 
 export function createSiteErrorTelemetry({ repository, now = () => new Date(), maxPerMinute = 60 }) {
+  if (!Number.isSafeInteger(maxPerMinute) || maxPerMinute < 1 || maxPerMinute > 1000) {
+    throw new TypeError('invalid site error telemetry rate limit');
+  }
+  if (typeof now !== 'function') throw new TypeError('invalid site error telemetry clock');
   let windowStart = 0;
   let acceptedInWindow = 0;
   return async function report(req) {

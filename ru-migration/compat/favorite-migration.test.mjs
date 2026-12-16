@@ -55,3 +55,12 @@ test('YDB CI tests the in-place nullable migration and preserves an existing fav
   assert.match(upgrade,/pre-upgrade RU-native favorite must exist/);
   assert.match(upgrade,/legacy favorite must retain source ID and unknown timestamp/);
 });
+
+test('synthetic YDB import rehearsal covers source export through the target writer',()=>{
+  const integration=readFileSync(new URL('./integration-synthetic-favorite-import.mjs',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+  assert.ok(integration.includes("import {exportLegacyFavorites} from './favorite-source-export.mjs'"));
+  assert.ok(integration.includes('await exportLegacyFavorites('));
+  assert.ok(integration.includes('importer.importBatch(mapped)'));
+  assert.ok(workflow.includes('integration-synthetic-favorite-import.mjs'));
+});

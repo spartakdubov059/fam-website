@@ -1,5 +1,5 @@
 // Prototype for the isolated rehearsal only; do not connect this to a live route.
-import { prepareSyntheticProfileBatch } from './synthetic-profile-stage-ydb.mjs';
+import { legacyProfileStageDigest, mapLegacyProfileForMigration } from '../app/backend/services/legacy-profile-migration.mjs';
 export function createYdbLegacyAccountLinkRepository(sql) {
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
   const fail=()=>({ok:false,code:'LINK_UNAVAILABLE'});
@@ -7,6 +7,60 @@ export function createYdbLegacyAccountLinkRepository(sql) {
   const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid query result');return result[0];};
   return Object.freeze({
+    async issueProofChallenge(input) {
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 4
+          || !['challengeId', 'legacyUserId', 'issuer', 'subject'].every(key => Object.hasOwn(input, key))) return fail();
+      const { challengeId, legacyUserId, issuer, subject } = input;
+      if (!hex64(challengeId) || !uuid(legacyUserId) || issuer !== 'https://login.yandex.ru'
+          || typeof subject !== 'string' || !/^\d{1,40}$/.test(subject)) return fail();
+      try {
+        return await sql.begin(async tx => {
+          const profileRows = rows(await tx`SELECT user_id, profile_version, school_id, role, active, first_name, last_name,
+            class_name, city, avatar_url, person_type, staff_position, staff_verification_status, link_eligible
+            FROM fam_legacy_migration_profiles WHERE user_id = ${legacyUserId} AND ready = true
+              AND active = true AND link_eligible = true LIMIT 2;`);
+          if (profileRows.length !== 1) return fail();
+          const p = profileRows[0];
+          const mapped = mapLegacyProfileForMigration({ id: p.user_id, school_id: p.school_id, role: p.role, active: p.active,
+            first_name: p.first_name ?? null, last_name: p.last_name ?? null, class_name: p.class_name ?? null,
+            city: p.city ?? null, avatar_url: p.avatar_url ?? null, person_type: p.person_type,
+            staff_position: p.staff_position ?? null, staff_verification_status: p.staff_verification_status }, { schoolIds: [p.school_id] });
+          if (!mapped.ok || p.role !== 'student' || p.person_type !== 'student'
+              || p.staff_verification_status !== 'not_required' || (p.staff_position !== null && p.staff_position !== '')
+              || legacyProfileStageDigest(mapped.profile, { linkEligible: true }) !== p.profile_version) return fail();
+          if (rows(await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`).length
+              || rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${legacyUserId} LIMIT 1;`).length
+              || rows(await tx`SELECT user_id FROM fam_legacy_migration_links WHERE user_id = ${legacyUserId} LIMIT 1;`).length
+              || rows(await tx`SELECT challenge_id FROM fam_legacy_migration_challenges WHERE challenge_id = ${challengeId} LIMIT 1;`).length) return fail();
+          const locks = rows(await tx`SELECT expires_at > CurrentUtcTimestamp() AS active FROM fam_legacy_migration_challenge_targets
+            WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 2;`);
+          if (locks.length > 1 || (locks.length && locks[0].active !== false)) return fail();
+          await tx`INSERT INTO fam_legacy_migration_challenges (challenge_id, user_id, profile_version, issuer, subject, issued_at, expires_at, consumed)
+            VALUES (${challengeId}, ${legacyUserId}, ${p.profile_version}, ${issuer}, ${subject}, CurrentUtcTimestamp(),
+              Unwrap(CurrentUtcTimestamp() + Interval('PT5M')), false);`;
+          await tx`UPSERT INTO fam_legacy_migration_challenge_targets (issuer, subject, challenge_id, expires_at)
+            VALUES (${issuer}, ${subject}, ${challengeId}, Unwrap(CurrentUtcTimestamp() + Interval('PT5M')));`;
+          return { ok: true, code: 'CHALLENGE_ISSUED' };
+        });
+      } catch { return fail(); }
+    },
+    // Only the trusted server may supply this projection to the proof verifier.
+    // Old challenges without an issuance time cannot authorize a fresh login.
+    async readProofChallenge(challengeId) {
+      if (!hex64(challengeId)) return null;
+      try {
+        const found = rows(await sql`SELECT user_id, profile_version, issued_at, expires_at, consumed
+          FROM fam_legacy_migration_challenges WHERE challenge_id = ${challengeId} LIMIT 2;`);
+        if (found.length !== 1) return null;
+        const row = found[0];
+        if (!row.issued_at || !row.expires_at) return null;
+        const issuedAtSeconds = Math.floor(new Date(row.issued_at).getTime() / 1000);
+        const expiresAtSeconds = Math.floor(new Date(row.expires_at).getTime() / 1000);
+        if (!Number.isSafeInteger(issuedAtSeconds) || !Number.isSafeInteger(expiresAtSeconds)) return null;
+        return { challengeId, userId: row.user_id, profileVersion: row.profile_version,
+          issuedAtSeconds, expiresAtSeconds, consumed: row.consumed };
+      } catch { return null; }
+    },
     async linkVerifiedAccount(input){
       if(!input||typeof input!=='object'||Array.isArray(input)||
          Object.keys(input).length!==5||!['challengeId','legacyUserId','profileVersion','issuer','subject'].every(k=>Object.hasOwn(input,k)))return fail();
@@ -19,16 +73,23 @@ export function createYdbLegacyAccountLinkRepository(sql) {
               AND issuer = ${issuer} AND subject = ${subject} AND consumed = false AND expires_at > CurrentUtcTimestamp();`);
           if(challenges.length!==1)return fail();
           const profiles=rows(await tx`SELECT user_id, school_id, role, active, first_name, last_name, class_name, city, avatar_url,
-            person_type, staff_position, staff_verification_status
-            FROM fam_legacy_migration_profiles WHERE user_id = ${legacyUserId} AND profile_version = ${profileVersion} AND ready = true AND active = true;`);
+            person_type, staff_position, staff_verification_status, link_eligible
+            FROM fam_legacy_migration_profiles WHERE user_id = ${legacyUserId} AND profile_version = ${profileVersion}
+              AND ready = true AND active = true AND link_eligible = true;`);
           if(profiles.length!==1)return fail();
           const p=profiles[0];
-          const prepared=prepareSyntheticProfileBatch([{id:p.user_id,school_id:p.school_id,role:p.role,active:p.active,
+          const prepared=mapLegacyProfileForMigration({id:p.user_id,school_id:p.school_id,role:p.role,active:p.active,
             first_name:p.first_name??null,last_name:p.last_name??null,class_name:p.class_name??null,city:p.city??null,
-            avatar_url:p.avatar_url??null,person_type:p.person_type,staff_position:p.staff_position??null,staff_verification_status:p.staff_verification_status}]);
+            avatar_url:p.avatar_url??null,person_type:p.person_type,staff_position:p.staff_position??null,staff_verification_status:p.staff_verification_status},{schoolIds:[p.school_id]});
           // The stored version is not evidence that the staged columns still match it.
-          // Recompute the canonical synthetic digest inside the same transaction.
-          if(!prepared.ok||prepared.profiles.length!==1||prepared.profiles[0].profile_version!==profileVersion||p.user_id!==legacyUserId||p.active!==true)return fail();
+          // Recompute the canonical digest inside the same transaction.
+          if(!prepared.ok||legacyProfileStageDigest(prepared.profile,{linkEligible:p.link_eligible})!==profileVersion||
+             p.user_id!==legacyUserId||p.active!==true||p.link_eligible!==true)return fail();
+          // Source role/person-type values alone are not proof of authority.
+          // Until a separate reviewer-backed authority receipt exists, this
+          // account-link path may activate ordinary student profiles only.
+          if(p.role!=='student'||p.person_type!=='student'||p.staff_verification_status!=='not_required'||
+             (p.staff_position!==null&&p.staff_position!==''))return fail();
           if(rows(await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`).length||
              rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${legacyUserId} LIMIT 1;`).length||
              rows(await tx`SELECT user_id FROM fam_legacy_migration_links WHERE user_id = ${legacyUserId} LIMIT 1;`).length||
@@ -42,7 +103,8 @@ export function createYdbLegacyAccountLinkRepository(sql) {
           await tx`INSERT INTO fam_user_profiles
             SELECT ${issuer} AS issuer, ${subject} AS subject, user_id, school_id, role, active,
               first_name, last_name, class_name, city, avatar_url, person_type, staff_position, staff_verification_status
-            FROM fam_legacy_migration_profiles WHERE user_id = ${legacyUserId} AND profile_version = ${profileVersion} AND ready = true AND active = true;`;
+            FROM fam_legacy_migration_profiles WHERE user_id = ${legacyUserId} AND profile_version = ${profileVersion}
+              AND ready = true AND active = true AND link_eligible = true;`;
           await tx`INSERT INTO fam_legacy_migration_links (user_id, challenge_id, issuer, subject, profile_version, created_at)
             VALUES (${legacyUserId}, ${challengeId}, ${issuer}, ${subject}, ${profileVersion}, CurrentUtcTimestamp());`;
           await tx`UPDATE fam_legacy_migration_profiles SET ready = false WHERE user_id = ${legacyUserId} AND profile_version = ${profileVersion};`;

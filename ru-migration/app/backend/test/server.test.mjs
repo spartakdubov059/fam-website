@@ -58,7 +58,13 @@ test('isolated server serves the local FAM RU shell and its price formatter with
     assert.match(bootstrapSource, /id="ruMessages"/);
     assert.doesNotMatch(bootstrapSource, /createElement\(['"]script['"]\)/);
     assert.match(bootstrapSource, /auth\/yandex\/start/);
-    assert.match(bootstrapSource, /FAM RU\./);
+    assert.match(bootstrapSource, /class="logo-title">Волна</);
+    for (const [asset, type] of [['volna-mark.svg', 'image/svg+xml'], ['volna-permanent.webp', 'image/webp'],
+      ['volna-banner-01.jpg', 'image/jpeg']]) {
+      const response = await fetch(new URL(`/assets/${asset}`, origin));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), type);
+    }
     assert.match(bootstrapSource, /id="ruPulse"/);
     assert.match(bootstrapSource, /fetch\("\/api\/v1\/site-errors"/);
     assert.match(bootstrapSource, /JSON\.stringify\(\{ event_code: eventCode, page_area: pageArea \}\)/);
@@ -157,7 +163,9 @@ test('server routes the internal coder bridge separately from public user APIs',
       headers: { 'x-fam-diagnostic-id': '123e4567-e89b-42d3-a456-426614174000' } };
   } }, async origin => {
     const response = await fetch(new URL('/api/v1/internal/coder-task', origin), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"claim"}',
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'claim', target_branch: 'codex/fam-ru-synthetic-test',
+        target_revision: 'a'.repeat(40) }),
     });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('x-fam-diagnostic-id'), '123e4567-e89b-42d3-a456-426614174000');

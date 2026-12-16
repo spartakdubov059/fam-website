@@ -50,8 +50,9 @@ export function mapLegacyMessages(sourceRows,{profiles,listings,reviewManifest}=
   for(let index=0;index<sourceRows.length;index++){
     const source=sourceRows[index];
     if(!exact(source,FIELDS)||typeof source.id!=='string'||!UUID.test(source.id)
-        ||typeof source.sender_id!=='string'||!UUID.test(source.sender_id)
-        ||typeof source.receiver_id!=='string'||!UUID.test(source.receiver_id)
+        ||(source.sender_id!==null&&(typeof source.sender_id!=='string'||!UUID.test(source.sender_id)))
+        ||(source.receiver_id!==null&&(typeof source.receiver_id!=='string'||!UUID.test(source.receiver_id)))
+        ||(source.sender_id===null&&source.receiver_id===null)
         ||(source.listing_id!==null&&(typeof source.listing_id!=='string'||!UUID.test(source.listing_id)))
         ||typeof source.body!=='string'||source.body.trim().length<1||source.body.length>1000
         ||typeof source.is_read!=='boolean'||!validTimestamp(source.created_at))return {...fail('INVALID_MESSAGE_ROW'),row_index:index};
@@ -59,9 +60,12 @@ export function mapLegacyMessages(sourceRows,{profiles,listings,reviewManifest}=
     if(!reviewedDigest)return {...fail('MESSAGE_REVIEW_REQUIRED'),row_index:index};
     if(reviewedDigest!==legacyMessageReviewDigest(source))return {...fail('MESSAGE_REVIEW_CONTENT_MISMATCH'),row_index:index};
     if(ids.has(source.id))return {...fail('DUPLICATE_MESSAGE_ID'),row_index:index};
-    if(source.sender_id===source.receiver_id)return {...fail('MESSAGE_SELF_LINK'),row_index:index};
-    const schoolId=schoolByUser.get(source.sender_id);
-    if(!schoolId||schoolByUser.get(source.receiver_id)!==schoolId)return {...fail('MESSAGE_PARTICIPANT_SCOPE_MISMATCH'),row_index:index};
+    if(source.sender_id!==null&&source.sender_id===source.receiver_id)return {...fail('MESSAGE_SELF_LINK'),row_index:index};
+    const senderSchool=source.sender_id===null?null:schoolByUser.get(source.sender_id);
+    const receiverSchool=source.receiver_id===null?null:schoolByUser.get(source.receiver_id);
+    const schoolId=senderSchool??receiverSchool;
+    if(!schoolId||(senderSchool!==null&&receiverSchool!==null&&senderSchool!==receiverSchool))
+      return {...fail('MESSAGE_PARTICIPANT_SCOPE_MISMATCH'),row_index:index};
     if(source.listing_id!==null){
       const listing=listingById.get(source.listing_id);
       if(!listing||listing.school_id!==schoolId||![source.sender_id,source.receiver_id].includes(listing.owner_id))

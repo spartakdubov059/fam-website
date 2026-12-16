@@ -55,7 +55,8 @@ test('Russian shell loads its user flows only from same-origin modules', () => {
     assert.ok(shell.includes(path), `missing local module ${path}`);
   }
   assert.match(shell, /Войти через Яндекс ID/);
-  assert.match(bootstrap, /FAM RU\./);
+  assert.match(bootstrap, /class="logo-title">Волна</);
+  assert.match(bootstrap, /class="volna-symbol"/);
   assert.match(bootstrap, /class="hero-slide hero-brand"/);
   assert.match(bootstrap, /class="cat-tiles"/);
   assert.match(html, /<script src="\/shell-bootstrap\.js"><\/script>/);
@@ -71,9 +72,14 @@ test('Russian shell loads its user flows only from same-origin modules', () => {
   assert.match(bootstrap, /data-ru-category="Мероприятия"/);
 });
 
-test('Russian shell uses the six original hero banners and retains the complete local banner set', async () => {
-  const bannerPaths = [...bootstrap.matchAll(/src="\/assets\/(banner-\d+\.webp)"/g)].map(match => match[1]);
-  assert.deepEqual(bannerPaths, Array.from({ length: 6 }, (_, index) => `banner-${index + 1}.webp`));
+test('Russian shell uses the Волна hero collection and retains the earlier local banner set', async () => {
+  const bannerPaths = [...bootstrap.matchAll(/src="\/assets\/(volna-banner-\d+\.jpg)"/g)].map(match => match[1]);
+  assert.deepEqual(bannerPaths, [1,2,3,4,5,6,7,8,10,11,12].map(n => `volna-banner-${String(n).padStart(2, '0')}.jpg`));
+  for (const banner of bannerPaths) {
+    const bytes = await readFile(new URL(`../../web/assets/${banner}`, import.meta.url));
+    assert.equal(bytes.subarray(0, 3).toString('hex'), 'ffd8ff');
+    assert.ok(bytes.length > 10_000 && bytes.length < 1_000_000);
+  }
   for (const banner of Array.from({ length: 12 }, (_, index) => `banner-${index + 1}.webp`)) {
     const bytes = await readFile(new URL(`../../web/assets/${banner}`, import.meta.url));
     assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', `${banner} must be a local RIFF image`);
@@ -95,8 +101,8 @@ test('Russian shell preserves every original animation keyframe exactly', () => 
     [...original.entries()].sort(([a], [b]) => a.localeCompare(b)));
 });
 
-test('social preview declares the actual WebP banner format', () => {
-  assert.match(html, /<meta property="og:image" content="\/assets\/banner-1\.webp">/);
-  assert.match(html, /<meta property="og:image:type" content="image\/webp">/);
-  assert.match(html, /<meta name="twitter:image" content="\/assets\/banner-1\.webp">/);
+test('social preview declares the Волна JPEG banner format', () => {
+  assert.match(html, /<meta property="og:image" content="\/assets\/volna-banner-01\.jpg">/);
+  assert.match(html, /<meta property="og:image:type" content="image\/jpeg">/);
+  assert.match(html, /<meta name="twitter:image" content="\/assets\/volna-banner-01\.jpg">/);
 });

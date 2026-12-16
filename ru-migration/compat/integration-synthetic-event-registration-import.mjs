@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
-import { mapLegacyEventRegistrations } from './event-registration-migration.mjs';
-import { deriveLegacyEventOccupancy } from './event-occupancy-migration.mjs';
+import { exportLegacyEventRegistrations } from './event-registration-source-export.mjs';
 import { createEventRegistrationYdbImporter } from './event-registration-ydb-import.mjs';
 
 // Disposable-YDB rehearsal only. All identities and event rows are generated here.
@@ -16,15 +15,16 @@ const sourceRows=[
   {id:secondSourceId,event_id:eventId,user_id:secondUserId,status:'pending',created_at:timestamp},
   {id:cancelledSourceId,event_id:eventId,user_id:cancelledUserId,status:'cancelled',created_at:timestamp},
 ];
-const mapped=mapLegacyEventRegistrations(sourceRows,{
-  events:[{event_id:eventId,owner_id:ownerId,school_id:schoolId,event_type:'request'}],
-  profiles:[ownerId,firstUserId,secondUserId,cancelledUserId].map(user_id=>({user_id,school_id:schoolId})),
-});
-assert.equal(mapped.ok,true,JSON.stringify(mapped));
-assert.equal(mapped.live_import_authorized,false);
-const occupancy=deriveLegacyEventOccupancy({events:[{event_id:eventId,event_type:'request',max_seats:0}],
-  registrations:mapped.rows,sourceRows:[{event_id:eventId,taken:2}]});
-assert.equal(occupancy.ok,true,JSON.stringify(occupancy));
+const sourceEvents=[{id:eventId,user_id:ownerId,school_id:schoolId,is_event:true,event_type:'request',max_seats:0}];
+const sourceProfiles=[ownerId,firstUserId,secondUserId,cancelledUserId].map(id=>({id,school_id:schoolId}));
+const sourceOccupancy=[{event_id:eventId,taken:2}];
+const snapshotValue=[sourceRows,sourceEvents,sourceProfiles,sourceOccupancy];
+const snapshot={ok:true,registrations:sourceRows,events:sourceEvents,profiles:sourceProfiles,occupancy:sourceOccupancy,
+  snapshotDigest:createHash('sha256').update(JSON.stringify(['fam-ru-event-registration-source-v1',snapshotValue])).digest('hex')};
+const exported=await exportLegacyEventRegistrations({snapshotReader:{async readSnapshot(){return structuredClone(snapshot);}}});
+assert.equal(exported.ok,true,JSON.stringify(exported));
+assert.equal(exported.live_import_authorized,false);
+const mapped=exported.mapping,occupancy=exported.occupancy;
 const driver=new Driver('grpc://127.0.0.1:2136/local');
 let sql,connected=false;
 try{

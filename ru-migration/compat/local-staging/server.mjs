@@ -1,0 +1,187 @@
+// Local synthetic rehearsal only. Never imported by the deployed application.
+import { createServer } from 'node:http';
+import { randomBytes, generateKeyPairSync, sign, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { Driver } from '@ydbjs/core';
+import { query } from '@ydbjs/query';
+import { createRequestHandler } from '../../app/backend/server.mjs';
+import { createDatabaseActorResolver } from '../../app/backend/auth/database-actor.mjs';
+import { createSuspensionWriteGuard } from '../../app/backend/auth/suspension-write-guard.mjs';
+import { createYdbListingsRepository } from '../../app/backend/repositories/ydb-listings.mjs';
+import { createListingsApi } from '../../app/backend/services/listings-api.mjs';
+import { createMediaApi } from '../../app/backend/services/media-api.mjs';
+import { createS3PendingImageStore } from '../../app/backend/media/s3-pending-store.mjs';
+import { createStepUpCookie } from '../../app/backend/auth/step-up-cookie.mjs';
+import { createYandexLinkProofVerifier } from '../../app/backend/auth/yandex-link-proof.mjs';
+import { createLegacySupabaseLinkProofVerifier } from '../../app/backend/auth/legacy-supabase-link-proof.mjs';
+import { createLegacyLinkChallengeIssuer } from '../../app/backend/services/legacy-link-challenge.mjs';
+import { createLegacyAccountLinkService } from '../../app/backend/services/legacy-account-link.mjs';
+import { createLegacyLinkHttp } from '../../app/backend/services/legacy-link-http.mjs';
+import { createYdbLegacyAccountLinkRepository } from '../legacy-account-link-ydb.mjs';
+import { mapLegacyProfileForMigration, legacyProfileStageDigest } from '../../app/backend/services/legacy-profile-migration.mjs';
+
+const port = 4178;
+const origin = `http://127.0.0.1:${port}`;
+const issuer = 'https://local-staging.invalid';
+const school = 'synthetic-staging-school';
+const legacyId = 'edededed-eded-4ded-8ded-edededed4444';
+const linkSubject = '987654321';
+const accounts = Object.freeze({
+  student: { id: '11111111-1111-4111-8111-111111111111', role: 'student', first: 'Тест', last: 'Ученик' },
+  second: { id: '22222222-2222-4222-8222-222222222222', role: 'student', first: 'Второй', last: 'Ученик' },
+  admin: { id: '33333333-3333-4333-8333-333333333333', role: 'school_admin', first: 'Тест', last: 'Администратор' },
+});
+// The runner creates a new disposable database and explicitly passes this marker.
+if (process.env.FAM_RU_LOCAL_SYNTHETIC !== '1') throw new Error('Use run.sh to start the disposable synthetic staging database');
+const driver = new Driver('grpc://127.0.0.1:2136/local');
+await driver.ready();
+const sql = query(driver);
+try {
+  const profiles = await sql`SELECT user_id FROM fam_user_profiles LIMIT 1;`;
+  if (profiles[0]?.length) throw new Error('Refusing to seed a nonempty profile database');
+  await sql`INSERT INTO fam_schools (id, name, city) VALUES (${school}, 'Тестовая школа', 'Казань');`;
+  for (const [subject, account] of Object.entries(accounts)) {
+    await sql`INSERT INTO fam_user_profiles (issuer, subject, user_id, school_id, role, active, first_name, last_name, class_name, city)
+      VALUES (${issuer}, ${subject}, ${account.id}, ${school}, ${account.role}, true, ${account.first}, ${account.last}, '8А', 'Казань');`;
+  }
+  const prepared = mapLegacyProfileForMigration({ id: legacyId, school_id: school, role: 'student', active: true,
+    first_name: 'Synthetic', last_name: 'Migration', class_name: '8А', city: null, avatar_url: null,
+    person_type: 'student', staff_position: null, staff_verification_status: 'not_required' }, { schoolIds: [school] });
+  if (!prepared.ok) throw new Error('Synthetic legacy profile preparation failed');
+  await sql`INSERT INTO fam_legacy_migration_profiles (user_id, profile_version, ready, link_eligible, school_id, role, active,
+    first_name, last_name, class_name, person_type, staff_verification_status)
+    VALUES (${legacyId}, ${legacyProfileStageDigest(prepared.profile, { linkEligible: true })}, true, true, ${school}, 'student', true,
+      'Synthetic', 'Migration', '8А', 'student', 'not_required');`;
+} catch (error) { await driver.close(); throw error; }
+const sessions = new Map();
+const mailbox = new Map();
+const objects = new Map();
+const media = createS3PendingImageStore({ FAM_RU_S3_ENDPOINT: 'http://127.0.0.1:9000', FAM_RU_S3_BUCKET: 'synthetic',
+  FAM_RU_S3_ACCESS_KEY_ID: 'synthetic', FAM_RU_S3_SECRET_ACCESS_KEY: 'synthetic' }, {
+  send: async input => {
+    if (input.IfNoneMatch === '*' && objects.has(input.Key)) throw Object.assign(new Error('exists'), { name: 'PreconditionFailed' });
+    if (objects.size >= 100 && !objects.has(input.Key)) throw new Error('local media capacity reached');
+    objects.set(input.Key, { bytes: Buffer.from(input.Body), type: input.ContentType });
+  },
+  get: async input => { const object = objects.get(input.Key); if (!object) throw new Error('object not found');
+    return { ContentType: object.type, ContentLength: object.bytes.length, Body: Readable.from([object.bytes]) }; },
+  remove: async input => { objects.delete(input.Key); },
+  list: async input => ({ IsTruncated: false, Contents: [...objects.keys()].filter(key => key.startsWith(input.Prefix)).map(Key => ({ Key })) }),
+});
+function authenticate(req) {
+  const token = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+  const session = sessions.get(token);
+  if (!session || session.expires < Date.now()) { if (token) sessions.delete(token); return null; }
+  if (session.subject === 'link') return { issuer: 'https://login.yandex.ru', subject: linkSubject,
+    email: 'link@example.test', authenticated_at: null, ...(session.challenge ? { link_challenge: session.challenge } : {}) };
+  return { issuer, subject: session.subject, email: `${session.subject}@example.test` };
+}
+const repository = createYdbListingsRepository(sql);
+const resolveActor = createDatabaseActorResolver(sql);
+const guard = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
+const stepUp = createStepUpCookie({ secret: randomBytes(32), secure: false });
+const moderationAdvisor = process.env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1'
+  ? await (await import('../../moderation-lab/local-advisor.mjs')).createLocalModerationAdvisor() : null;
+async function authenticateConfirmed(req) {
+  const identity = authenticate(req), confirmed = stepUp.read(req, identity);
+  return identity && confirmed ? { ...identity, step_up_confirmed_at: confirmed } : identity;
+}
+const listingsApi = guard(createListingsApi({ authenticate: authenticateConfirmed, resolveActor, repository, pendingImages: media, moderationAdvisor,
+  safetyKey: randomBytes(32).toString('hex'), verificationKey: randomBytes(32),
+  stepUpCookie: stepUp, sendStepUpEmail: async ({ to, code }) => { mailbox.set(to, code); },
+  sendRoleVerificationEmail: async ({ to, code }) => { mailbox.set(to, code); } }));
+const mediaApi = guard(createMediaApi({ authenticate, resolveActor, repository, pendingImages: media }));
+const linkRepository = createYdbLegacyAccountLinkRepository(sql);
+const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'ES256', use: 'sig' };
+const sourceIssuer = 'https://synthetic.example.test/auth/v1';
+const verifyLegacyProof = createLegacySupabaseLinkProofVerifier({ issuer: sourceIssuer,
+  resolveTrustedKey: async kid => kid === jwk.kid ? jwk : null, readChallenge: linkRepository.readProofChallenge,
+  readAuthStatus: async id => id === legacyId ? { deletedAt: null, bannedUntil: null, isAnonymous: false,
+    checkedAt: Math.floor(Date.now() / 1000) } : null });
+const linker = createLegacyAccountLinkService({ repository: linkRepository, verifyLegacyProof,
+  verifyYandexProof: createYandexLinkProofVerifier({ authenticate: authenticateConfirmed }) });
+const linkApi = createLegacyLinkHttp({ origin, issuer: createLegacyLinkChallengeIssuer({
+  authenticateTarget: authenticateConfirmed, repository: linkRepository }), linker });
+const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({ mode: 'local-synthetic', ready: false,
+  services: { database: true, auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
+const server = createServer(async (req, res) => {
+  try {
+    if (req.headers.host !== `127.0.0.1:${port}`) { res.writeHead(403); return res.end(); }
+    const url = new URL(req.url, origin);
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin !== origin) { res.writeHead(403); return res.end(); }
+    if (req.method === 'GET' && ['/local-link', '/local-link-demo.js'].includes(url.pathname)) {
+      const file = url.pathname === '/local-link' ? 'link-demo.html' : 'link-demo.js';
+      const content = await readFile(new URL(file, import.meta.url));
+      res.writeHead(200, { 'content-type': file.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
+        'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'" });
+      return res.end(content);
+    }
+    if (req.method === 'POST' && ['/local-link/authorize', '/local-link/source-proof'].includes(url.pathname)) {
+      const identity = await authenticateConfirmed(req);
+      const token = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+      const session = sessions.get(token);
+      if (!identity || identity.issuer !== 'https://login.yandex.ru' || !identity.step_up_confirmed_at || session?.subject !== 'link') {
+        res.writeHead(403); return res.end();
+      }
+      let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 1024) { res.writeHead(413); return res.end(); } }
+      let input; try { input = JSON.parse(raw); } catch { res.writeHead(400); return res.end(); }
+      if (!/^[a-f0-9]{64}$/.test(input?.challengeId || '')) { res.writeHead(400); return res.end(); }
+      const rows = (await sql`SELECT user_id FROM fam_legacy_migration_challenges WHERE challenge_id = ${input.challengeId}
+        AND issuer = 'https://login.yandex.ru' AND subject = ${linkSubject} AND consumed = false AND expires_at > CurrentUtcTimestamp();`)[0];
+      if (rows.length !== 1 || rows[0].user_id !== legacyId) { res.writeHead(403); return res.end(); }
+      if (url.pathname === '/local-link/authorize') {
+        session.challenge = input.challengeId;
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end('{"ok":true}');
+      }
+      // This credential and signer exist only in the loopback synthetic demo.
+      const supplied = Buffer.from(typeof input.password === 'string' ? input.password : '');
+      const expected = Buffer.from('synthetic-only');
+      if (session.challenge !== input.challengeId || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+        res.writeHead(403); return res.end();
+      }
+      // The local VM clock may lead the host. Never backdate the source login.
+      const challenge = await linkRepository.readProofChallenge(input.challengeId);
+      for (let i = 0; challenge && Math.floor(Date.now() / 1000) < challenge.issuedAtSeconds && i < 150; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!challenge || Math.floor(Date.now() / 1000) < challenge.issuedAtSeconds) { res.writeHead(503); return res.end(); }
+      const seconds = Math.floor(Date.now() / 1000), encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const payload = `${encode({ alg: 'ES256', kid: 'local', typ: 'JWT' })}.${encode({ iss: sourceIssuer, aud: 'authenticated',
+        role: 'authenticated', is_anonymous: false, sub: legacyId, session_id: '55555555-5555-4555-8555-555555555555',
+        iat: seconds, exp: seconds + 600, amr: [{ method: 'password', timestamp: seconds }] })}`;
+      const proof = `${payload}.${sign('sha256', Buffer.from(payload), { key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ ok: true, proof }));
+    }
+    if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="new">Новый пользователь</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
+    }
+    if (url.pathname === '/local-session' && req.method === 'POST') {
+      let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) { res.writeHead(413); return res.end(); } }
+      const subject = new URLSearchParams(body).get('account');
+      if (!Object.hasOwn(accounts, subject || '') && !['new', 'link'].includes(subject)) { res.writeHead(400); return res.end(); }
+      for (const [key, session] of sessions) if (session.expires < Date.now()) sessions.delete(key);
+      if (sessions.size >= 100) { res.writeHead(503); return res.end(); }
+      const token = randomBytes(32).toString('hex'); sessions.set(token, { subject, expires: Date.now() + 3600000 });
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store', 'set-cookie': `fam_local=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600` }); return res.end();
+    }
+    if (url.pathname === '/local-mail' && req.method === 'GET') {
+      const identity = authenticate(req);
+      const code = identity && mailbox.get(identity.email);
+      res.writeHead(code ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      return res.end(code ? `Тестовый код: ${code}` : 'Нет тестовых писем');
+    }
+    if (url.pathname === '/auth/yandex/logout' && req.method === 'POST') {
+      const token = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1]; sessions.delete(token);
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': 'fam_local=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }); return res.end('{"ok":true}');
+    }
+    await handler(req, res, { token: { access_token: 'local-synthetic-only-no-external-delivery' } });
+  } catch { if (!res.headersSent) res.writeHead(503); res.end(); }
+});
+server.listen(port, '127.0.0.1', () => console.log(`LOCAL_SYNTHETIC_STAGING http://127.0.0.1:${port}`));
+let stopping = false;
+async function stop() { if (stopping) return; stopping = true; server.close(); media.close(); await driver.close(); }
+process.once('SIGINT', stop); process.once('SIGTERM', stop);

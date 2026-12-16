@@ -63,6 +63,13 @@ test('site error telemetry caps database writes per process and minute', async (
   assert.equal(records.length, 3);
 });
 
+test('site error telemetry rejects invalid local rate limits and clocks', () => {
+  for (const maxPerMinute of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1001]) {
+    assert.throws(() => createSiteErrorTelemetry({ maxPerMinute }), /invalid site error telemetry rate limit/);
+  }
+  assert.throws(() => createSiteErrorTelemetry({ now: null }), /invalid site error telemetry clock/);
+});
+
 test('site error telemetry rejects cross-origin, malformed, oversized and unavailable requests', async () => {
   const report = createSiteErrorTelemetry({ repository: { recordSiteError: async () => {} } });
   assert.equal((await report(request({}, { origin: 'https://evil.example' }))).status, 403);

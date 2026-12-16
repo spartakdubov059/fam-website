@@ -75,9 +75,12 @@ test('registration mapper rejects duplicate source IDs before pair normalization
 
 test('YDB rehearsal routes registrations through the transactional importer and cleans its occupancy row',()=>{
   const integration=readFileSync(new URL('./integration-synthetic-event-registration-import.mjs',import.meta.url),'utf8');
+  const exporter=readFileSync(new URL('./event-registration-source-export.mjs',import.meta.url),'utf8');
   const workflow=readFileSync(new URL('../../.github/workflows/fam-ru-ydb-local.yml',import.meta.url),'utf8');
+  assert.ok(integration.includes("import { exportLegacyEventRegistrations } from './event-registration-source-export.mjs'"));
+  assert.ok(integration.includes('await exportLegacyEventRegistrations('));
   assert.ok(integration.includes('createEventRegistrationYdbImporter'));
-  assert.ok(integration.includes('deriveLegacyEventOccupancy'));
+  assert.ok(exporter.includes('deriveLegacyEventOccupancy'));
   assert.ok(integration.includes('exact retry and occupancy recovery'));
   assert.ok(workflow.includes('integration-synthetic-event-registration-import.mjs'));
 });

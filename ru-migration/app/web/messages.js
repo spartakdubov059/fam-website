@@ -22,6 +22,8 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let currentPeer = null;
   let messages = [];
   let busy = false;
+  const isLegacyOrphan = message => message && (message.sender_id === null || message.receiver_id === null)
+    && (message.sender_id === currentUser || message.receiver_id === currentUser);
   const json = async (url, init) => {
     const response = await fetchImpl(url, init);
     return { response, result: await response.json().catch(() => null) };
@@ -34,6 +36,11 @@ export async function initializeMessages({ document = globalThis.document, fetch
     list.replaceChildren();
     const peers = new Map();
     for (const message of messages) {
+      if (isLegacyOrphan(message)) {
+        const archiveKey = `legacy:${message.id}`;
+        if (!peers.has(archiveKey)) peers.set(archiveKey, message);
+        continue;
+      }
       const peer = message.sender_id === currentUser ? message.receiver_id : message.sender_id;
       if (!UUID.test(peer || '')) continue;
       if (!peers.has(peer)) peers.set(peer, message);
@@ -43,9 +50,12 @@ export async function initializeMessages({ document = globalThis.document, fetch
       return;
     }
     for (const [peer, latest] of peers) {
-      const button = node(document, 'button', 'ru-message-dialog', `Диалог · ${latest.body || 'Сообщение'}${latest.is_read === false && latest.receiver_id === currentUser ? ' · новое' : ''}`);
+      const archived = isLegacyOrphan(latest);
+      const label = archived ? `Архив · аккаунт удалён · ${latest.body || 'Сообщение'}`
+        : `Диалог · ${latest.body || 'Сообщение'}${latest.is_read === false && latest.receiver_id === currentUser ? ' · новое' : ''}`;
+      const button = node(document, 'button', 'ru-message-dialog', label);
       button.type = 'button';
-      button.addEventListener('click', () => showConversation(peer));
+      button.addEventListener('click', () => archived ? showArchivedMessage(latest.id) : showConversation(peer));
       list.append(button);
     }
   }
@@ -59,7 +69,10 @@ export async function initializeMessages({ document = globalThis.document, fetch
       const inbox = await json('/api/v1/messages', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
       if (!inbox.response.ok || !Array.isArray(inbox.result?.messages)) throw new Error('messages_unavailable');
       messages = inbox.result.messages.filter(item => item && UUID.test(item.id || '')
-        && UUID.test(item.sender_id || '') && UUID.test(item.receiver_id || '') && typeof item.body === 'string');
+        && (item.sender_id === null || UUID.test(item.sender_id || ''))
+        && (item.receiver_id === null || UUID.test(item.receiver_id || ''))
+        && !(item.sender_id === null && item.receiver_id === null)
+        && (item.sender_id === currentUser || item.receiver_id === currentUser) && typeof item.body === 'string');
       status.textContent = '';
       return true;
     } catch {
@@ -87,6 +100,23 @@ export async function initializeMessages({ document = globalThis.document, fetch
     }
     if (!conversation.length) list.append(node(document, 'p', 'ru-messages-status', 'История пуста. Напишите первое сообщение.'));
     status.textContent = 'Диалог защищён школьными ограничениями доступа; отправка проходит проверку безопасности.';
+  }
+
+  async function showArchivedMessage(messageId) {
+    const message = messages.find(item => item.id === messageId && isLegacyOrphan(item));
+    if (!message) return showThreads();
+    currentPeer = null;
+    back.hidden = false;
+    form.hidden = true;
+    list.replaceChildren();
+    list.append(node(document, 'p', 'ru-messages-status', 'Архив сообщения. Собеседник удалил аккаунт; отвечать в этой записи нельзя.'));
+    const bubble = node(document, 'div', 'ru-message-bubble', message.body);
+    bubble.dataset.own = String(message.sender_id === currentUser);
+    list.append(bubble);
+    if (message.receiver_id === currentUser && message.is_read !== true) {
+      void fetchImpl(`/api/v1/messages/${message.id}/read`, { method: 'PATCH', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } }).catch(() => {});
+    }
+    status.textContent = 'Старая переписка показана отдельно и не объединяется с другими удалёнными аккаунтами.';
   }
 
   open.addEventListener('click', async () => {
