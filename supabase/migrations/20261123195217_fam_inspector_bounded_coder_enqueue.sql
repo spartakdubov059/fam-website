@@ -39,6 +39,9 @@ begin
   end if;
 
   v_signature := p_signal_code;
+  -- Serialize the global active-coder check across different signal codes.
+  -- A per-signature lock alone allows two distinct signals to enqueue together.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('fam_inspector_coder_admission'));
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(v_signature));
   insert into private.fam_agent_inspector_signals(event_id,signal_code,signature,outcome)
   values (p_event_id,p_signal_code,v_signature,'active_task')
