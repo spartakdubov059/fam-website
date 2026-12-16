@@ -187,7 +187,7 @@ jobs:
           import { execFileSync } from 'node:child_process';
           import { resolve } from 'node:path';
           import { pathToFileURL } from 'node:url';
-          const { assertExpectedPatchPaths } = await import(pathToFileURL(resolve('scripts/fam-qwen-skill-pilot.mjs')));
+          const { assertExpectedPatchPaths, classifyRunnerError } = await import(pathToFileURL(resolve('scripts/fam-qwen-skill-pilot.mjs')));
           const [caseId, baselineDir, candidateDir] = process.argv.slice(2);
           const manifest = JSON.parse(readFileSync('docs/FAM_QWEN_SKILL_PILOT.json', 'utf8'));
           const item = manifest.cases.find((entry) => entry.id === caseId);
@@ -200,9 +200,13 @@ jobs:
             const started = Date.now();
             const logFd = openSync(`${output}/inference.log`, 'w', 0o600);
             let inferenceError = null;
+            let runnerDiagnostic = null;
             try {
               execFileSync('env', ['-i', `PATH=${process.env.PATH}`, `GITHUB_WORKSPACE=${root}`, `RUNNER_TEMP=${output}`, `FAM_MODEL_ID=${process.env.MODEL_ID}`, `FAM_TASK_B64=${taskB64}`, 'node', `${root}/scripts/run-local-coder.mjs`], { stdio: ['ignore', logFd, logFd], timeout: 50 * 60 * 1000 });
-            } catch (error) { inferenceError = error instanceof Error ? error.message : String(error); }
+            } catch (error) {
+              inferenceError = true;
+              runnerDiagnostic = classifyRunnerError(error);
+            }
             finally { closeSync(logFd); }
             const elapsed = Math.round((Date.now() - started) / 1000);
             let report = null;
@@ -240,10 +244,10 @@ jobs:
                 qaPassed = true;
               } catch {}
             }
-            rows.push({ variant, case_id: caseId, revision, model: report?.model ?? process.env.MODEL_ID, task_sha256: createHash('sha256').update(item.task).digest('hex'), patch_available: patchAvailable, qa_passed: qaPassed, elapsed_seconds: elapsed, model_retry_attempts: modelRetryAttempts, codex_interventions: 0, changed_paths: changedPaths, finding_status: report?.finding_status ?? 'inference_failed', outcome: report?.outcome ?? 'inference_failed', inference_error_code: inferenceError ? 'runner_error' : null });
+            rows.push({ variant, case_id: caseId, revision, model: report?.model ?? process.env.MODEL_ID, task_sha256: createHash('sha256').update(item.task).digest('hex'), patch_available: patchAvailable, qa_passed: qaPassed, elapsed_seconds: elapsed, model_retry_attempts: modelRetryAttempts, codex_interventions: 0, changed_paths: changedPaths, finding_status: report?.finding_status ?? 'inference_failed', outcome: report?.outcome ?? 'inference_failed', inference_error_code: inferenceError ? runnerDiagnostic.code : null, runner_exit_code: runnerDiagnostic?.exit_code ?? null });
           }
           writeFileSync(`${process.env.RUNNER_TEMP}/pilot-results/paired-results.json`, JSON.stringify(rows, null, 2) + '\n');
-          writeFileSync(`${process.env.GITHUB_STEP_SUMMARY}`, `## Qwen pilot: ${caseId}\n\n| Поколение | Revision | Patch | Независимая QA | Время, сек | Повторы Qwen | Вмешательства Codex |\n|---|---|---:|---|---:|---:|---:|\n${rows.map((row) => `| ${row.variant} | ${row.revision.slice(0, 12)} | ${row.patch_available} | ${row.qa_passed ? 'passed' : 'failed / no patch'} | ${row.elapsed_seconds} | ${row.model_retry_attempts} | ${row.codex_interventions} |`).join('\n')}\n\nRetries count the runner's explicit JSON-format and patch-repair retries. Codex interventions are zero because no Codex edit or retry occurs inside this workflow. Each patch is restricted to the declared synthetic file and tested in a separate disposable worktree. No PR is created or merged.\n`);
+          writeFileSync(`${process.env.GITHUB_STEP_SUMMARY}`, `## Qwen pilot: ${caseId}\n\n| Поколение | Revision | Patch | Независимая QA | Время, сек | Повторы Qwen | Диагностика | Код завершения |\n|---|---|---:|---|---:|---:|---|---:|\n${rows.map((row) => `| ${row.variant} | ${row.revision.slice(0, 12)} | ${row.patch_available} | ${row.qa_passed ? 'passed' : 'failed / no patch'} | ${row.elapsed_seconds} | ${row.model_retry_attempts} | ${row.inference_error_code ?? 'none'} | ${row.runner_exit_code ?? '—'} |`).join('\n')}\n\nRetries count the runner's explicit JSON-format and patch-repair retries. Diagnostic fields contain fixed codes only, not prompt or model output. Codex interventions are zero because no Codex edit or retry occurs inside this workflow. Each patch is restricted to the declared file and tested in a separate disposable worktree. No PR is created or merged.\n`);
           if (rows.some((row) => !row.qa_passed)) process.exitCode = 1;
           NODE
 

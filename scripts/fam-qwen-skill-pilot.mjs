@@ -49,6 +49,17 @@ export function assertExpectedPatchPaths(paths, expectedPath) {
   return actual;
 }
 
+export function classifyRunnerError(error) {
+  if (!error || typeof error !== "object") return { code: "runner_error", exit_code: null };
+  if (error.code === "ETIMEDOUT" || error.killed === true) {
+    return { code: "timeout", exit_code: Number.isInteger(error.status) ? error.status : null };
+  }
+  if (error.code === "ENOENT") return { code: "spawn_failed", exit_code: null };
+  if (Number.isInteger(error.status)) return { code: "runner_exit", exit_code: error.status };
+  if (typeof error.signal === "string") return { code: "runner_signal", exit_code: null };
+  return { code: "runner_error", exit_code: null };
+}
+
 export function summarizeComparison(rows) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error("At least one before/after pair is required.");
   const manifest = loadPilotManifest();

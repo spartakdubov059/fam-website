@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { assertExpectedPatchPaths, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
+import { assertExpectedPatchPaths, classifyRunnerError, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
 
 test("pilot manifest covers six engineering skills, including one real FAM source helper", () => {
   const manifest = loadPilotManifest();
@@ -25,6 +25,14 @@ test("patch allowlist rejects extra, missing and duplicate changed paths", () =>
   assert.deepEqual(assertExpectedPatchPaths(["tests/fixtures/example.mjs"], "tests/fixtures/example.mjs"), ["tests/fixtures/example.mjs"]);
   assert.throws(() => assertExpectedPatchPaths([], "tests/fixtures/example.mjs"), /one-file synthetic scope/);
   assert.throws(() => assertExpectedPatchPaths(["tests/fixtures/example.mjs", "index.html"], "tests/fixtures/example.mjs"), /one-file synthetic scope/);
+});
+
+test("pilot runner errors are reduced to fixed diagnostic codes without raw error text", () => {
+  assert.deepEqual(classifyRunnerError({ code: "ETIMEDOUT", status: null, message: "private prompt" }), { code: "timeout", exit_code: null });
+  assert.deepEqual(classifyRunnerError({ code: "ENOENT", message: "secret path" }), { code: "spawn_failed", exit_code: null });
+  assert.deepEqual(classifyRunnerError({ status: 1, stderr: "model output" }), { code: "runner_exit", exit_code: 1 });
+  assert.deepEqual(classifyRunnerError({ signal: "SIGTERM", message: "private output" }), { code: "runner_signal", exit_code: null });
+  assert.deepEqual(classifyRunnerError(new Error("untrusted raw output")), { code: "runner_error", exit_code: null });
 });
 
 test("generated tests run in a networkless, read-only container without repository secrets", () => {
