@@ -10,7 +10,7 @@ import { verifyModelEvidence } from "./local-model-evidence.mjs";
 import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 import { selectQwenTechnicalMemory } from "./fam-qwen-technical-memory.mjs";
 import { findFocusedFunction, modelFailureCategory } from "./local-model-context.mjs";
-import { locateFocusedFunction, buildFocusedEditPatch } from "./local-model-focused-patch.mjs";
+import { locateFocusedFunction, evaluateFocusedEdit } from "./local-model-focused-patch.mjs";
 
 const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
@@ -512,13 +512,14 @@ async function requestPatch(messages) {
     narrowTimeAgo ? 2800 : focusedRange ? 256 : 7000,
   );
   if (narrowTimeAgo) return normalizeNarrowPatchResult(response);
+  let focusedEditInvalid = false;
   if (focusedRange) {
-    const edit = buildFocusedEditPatch(
-      focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name,
-      response.old_text, response.new_text,
+    const evaluation = evaluateFocusedEdit(
+      focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name, response,
     );
-    response.unified_diff = edit?.patch || "";
-    response.evidence = edit ? [edit.evidence] : [];
+    focusedEditInvalid = evaluation.state === "invalid";
+    response.unified_diff = evaluation.edit?.patch || "";
+    response.evidence = evaluation.edit ? [evaluation.edit.evidence] : [];
   }
   const diff = String(response.unified_diff || "").trim();
   const sourceByPath = Object.fromEntries(selected.map((path) => [path, readFileSync(path, "utf8")]));
@@ -526,6 +527,7 @@ async function requestPatch(messages) {
   const acceptedDiff = diff && evidence.length ? diff : "";
   return {
     finding_status: acceptedDiff ? "issue_found" : (diff ? "needs_research" : "blocked"),
+    focused_edit_invalid: focusedEditInvalid,
     problem_summary: publicTaskSummary,
     root_cause: String(response.root_cause || ""),
     evidence,
@@ -541,18 +543,23 @@ async function requestPatch(messages) {
 }
 
 let result = await requestPatch(narrowTimeAgo ? narrowMessages : focusedMessages || patchMessages);
-if (result.finding_status === "issue_found" && !String(result.unified_diff || "").trim()) {
-  console.warn("Model confirmed a concrete issue but returned an empty diff; requesting one focused patch retry.");
+if (result.focused_edit_invalid === true ||
+    (result.finding_status === "issue_found" && !String(result.unified_diff || "").trim())) {
+  console.warn("Model returned an unusable edit; requesting one bounded patch repair.");
   result = await requestPatch([
     ...(narrowTimeAgo ? narrowMessages : focusedMessages || patchMessages),
     { role: "assistant", content: JSON.stringify(result) },
     {
       role: "user",
       content: [
-        "Предыдущий ответ не содержал пригодного изменения. Проверь выбранный исходник и верни корректный результат в запрошенном формате.",
-        "Не повторяй аудит и не отменяй найденную проблему. Подготовь минимальный применимый git unified diff для исправления.",
-        "Используй только уже выбранные файлы. Существующие регрессионные тесты уже переданы: используй их, но не изменяй и не дублируй.",
-        "Если исправление действительно невозможно, объясни конкретное техническое препятствие в summary и root_cause; не оставляй пустой diff без объяснения.",
+        ...(focusedRange ? [
+          "Предыдущая точная замена не прошла проверку. Скопируй old_text дословно из функции один раз, включая пробелы, и верни соответствующий new_text.",
+          "Если исправление невозможно, верни оба поля пустыми и объясни причину в root_cause.",
+        ] : [
+          "Предыдущий ответ не содержал пригодного изменения. Проверь выбранный исходник и верни корректный результат в запрошенном формате.",
+          "Подготовь минимальный применимый git unified diff только для выбранных файлов. Не изменяй тесты.",
+          "Если исправление невозможно, объясни причину в root_cause.",
+        ]),
       ].join("\\n"),
     },
   ]);
