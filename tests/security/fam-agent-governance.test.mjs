@@ -365,3 +365,16 @@ test("coder outcome exports only consistent fixed codes", async () => {
   assert.equal(classifyCoderOutcome({ finding_status: "private text" }), "invalid");
   assert.equal(classifyCoderOutcome(null), "invalid");
 });
+
+test("legal reporting requires one successful fixed advisory marker", () => {
+  const run = (steps) => ({ jobs: [{ name: "Локальная модель готовит исправление", steps }] });
+  const pending = { name: "Юрист / advisory_review_pending", conclusion: "success" };
+  const clean = { name: "Юрист / no_trigger_detected_not_legal_approval", conclusion: "success" };
+  const metrics = summarizeQwenRuns([run([pending]), run([clean]), run([pending, clean]),
+    run([{ ...pending, conclusion: "failure" }])]);
+  assert.equal(metrics.legal_pending, 1);
+  assert.equal(metrics.legal_no_trigger, 1);
+  const coverage = summarizeStaffCoverage({ qwenMetrics: metrics });
+  assert.equal(coverage.find(x => x.key === "legal").status, "evidence_found");
+  assert.match(coverage.find(x => x.key === "legal").detail, /источники права не проверены/);
+});

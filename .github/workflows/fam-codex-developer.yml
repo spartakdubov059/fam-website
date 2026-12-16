@@ -77,6 +77,13 @@ jobs:
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
+      - name: Подготовить предварительную консультацию Юриста
+        id: legal
+        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.coder-queue.outputs.claimed == 'true'
+        run: node scripts/fam-legal-task-preflight.mjs
+      - name: Юрист / ${{ steps.legal.outputs.status }}
+        if: steps.legal.outcome == 'success'
+        run: echo "Предварительная консультация подготовлена. Правовые источники не проверены."
       - name: Восстановить бесплатные веса модели из кэша
         if: steps.preflight.outputs.schedule_enabled == 'true'
         id: model-cache

@@ -96,11 +96,15 @@ export function summarizeQwenRuns(runs = []) {
     const reportedCode = outcomeSteps.length === 1 ? outcomeSteps[0].name.slice("Результат Qwen / ".length) : "";
     const outcome = modelOutcome === "success" && outcomeCodes.has(reportedCode) ? reportedCode : "unknown";
 
+    const legalMarkers = (job.steps || []).filter((step) => step.conclusion === "success" &&
+      ["Юрист / advisory_review_pending", "Юрист / no_trigger_detected_not_legal_approval"].includes(step.name));
+    const legalStatus = legalMarkers.length === 1 ? legalMarkers[0].name : null;
     const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
       no_task: noTask,
+      legal_status: legalStatus,
       model_outcome: modelOutcome || "not_run",
       generated: outcome === "patch_prepared",
       outcome,
@@ -120,6 +124,8 @@ export function summarizeQwenRuns(runs = []) {
     successful: count((row) => row.status === "success"),
     failed: count((row) => row.status === "failure"),
     no_task: count((row) => row.no_task),
+    legal_pending: count((row) => row.legal_status === "Юрист / advisory_review_pending"),
+    legal_no_trigger: count((row) => row.legal_status === "Юрист / no_trigger_detected_not_legal_approval"),
     model_generated: count((row) => row.generated),
     model_no_patch: count((row) => row.outcome === "no_issue"),
     model_blocked: count((row) => row.outcome === "blocked"),
@@ -194,7 +200,9 @@ export function summarizeStaffCoverage({
   return Object.freeze([
     arbiter,
     inspector,
-    make("legal", "no_data", "юридический мониторинг и заключения не подключены к этому отчёту"),
+    qwenMetrics && (qwenMetrics.legal_pending || qwenMetrics.legal_no_trigger)
+      ? make("legal", "evidence_found", `предварительных консультаций с рисками: ${qwenMetrics.legal_pending || 0}; без сигнала: ${qwenMetrics.legal_no_trigger || 0}; источники права не проверены`)
+      : make("legal", "no_data", "подтверждений предварительной консультации нет; юридический мониторинг не подключён"),
     developer,
     qa,
     integrator,
