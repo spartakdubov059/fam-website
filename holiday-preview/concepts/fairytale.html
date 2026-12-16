@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14202a">
+  <meta name="description" content="Сказочное зимнее оформление школьного сообщества FAM.">
+  <title>Сказочный Новый год — FAM</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../shared.css">
+  <script defer src="../season-policy.js"></script>
+  <script defer src="../shared.js"></script>
+</head>
+<body class="site-page concept-page" data-concept="fairytale">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+  <canvas class="snowfall seasonal" aria-hidden="true"></canvas>
+  <canvas class="spark-canvas" aria-hidden="true"></canvas>
+  <div class="site-shell">
+    <header class="site-topbar">
+      <a class="site-brand" href="../index.html" aria-label="FAM, зимние концепции"><span class="brand-mark" aria-hidden="true">F</span><span>FAM<small>СВОИ РЯДОМ</small></span></a>
+      <nav class="site-nav" aria-label="Основная навигация"><a href="#lobby">Зимнее лобби</a><a href="#events">Анонсы</a><a href="#feed">Лента</a></nav>
+      <div class="top-actions"><button class="icon-action seasonal-toggle" type="button" data-snow-toggle aria-label="Выключить снег" aria-pressed="false" title="Снегопад"><svg class="snowflake-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M12 2l-2 2m2-2 2 2m-2 18 2-2m-2 2-2-2M3.3 7l2.8.4m-2.8-.4.8 2.7m14.6-2.7-2.8.4m2.8-.4-.8 2.7M3.3 17l.8-2.7m-.8 2.7 2.8-.4m14.6.4-.8-2.7m.8 2.7-2.8-.4"/></svg></button><button class="quiet-action" type="button" data-demo-action="В демонстрации вход отключён">Войти</button></div>
+    </header>
+    <p class="concept-stamp">01 · СКАЗОЧНЫЙ НОВЫЙ ГОД</p>
+    <p class="season-ended" data-season-ended role="status">Сезонное оформление завершено. Обычный вид платформы сохранён.</p>
+    <main class="page-main" id="main">
+      <div class="story-layout">
+        <section class="story-hero seasonal" id="lobby" aria-labelledby="page-title">
+          <img class="hero-art" src="../assets/fairytale-winter.webp" alt="Заснеженные ели и школьный дом, освещённый тёплыми фонарями">
+          <div class="story-garland" role="group" aria-label="Интерактивная гирлянда">
+            <button class="garland-bulb" type="button" data-light aria-label="Лампочка 1" aria-pressed="true"></button><button class="garland-bulb" type="button" data-light aria-label="Лампочка 2" aria-pressed="true"></button><button class="garland-bulb" type="button" data-light aria-label="Лампочка 3" aria-pressed="true"></button><button class="garland-bulb" type="button" data-light aria-label="Лампочка 4" aria-pressed="true"></button><button class="garland-bulb" type="button" data-light aria-label="Лампочка 5" aria-pressed="true"></button><button class="garland-bulb" type="button" data-light aria-label="Лампочка 6" aria-pressed="true"></button><button class="garland-bulb" type="button" data-light aria-label="Лампочка 7" aria-pressed="true"></button>
+          </div>
+          <div class="story-copy">
+            <p class="eyebrow">Зимняя история FAM</p>
+            <h1 id="page-title">Праздник<br>начинается <em>рядом</em></h1>
+            <p>В школьном лесу уже горят окна. Загляни в зимнее лобби, оставь доброе пожелание и посмотри, что затеяли друзья.</p>
+            <p class="countdown" data-countdown></p>
+            <div class="button-row"><button class="primary-action" type="button" data-demo-action="Пожелание сохранено только в этой демонстрации">Оставить пожелание</button><a class="secondary-action" href="#events">Найти зимнюю встречу</a></div>
+          </div>
+          <canvas class="snow-bank seasonal" aria-hidden="true"></canvas>
+          <span class="scene-caption">Вымышленная школьная площадь · зимний выпуск</span>
+        </section>
+        <aside class="story-note seasonal" aria-labelledby="lobby-note-title">
+          <div><p class="eyebrow">Школьное лобби</p><h2 id="lobby-note-title">Оставь свет<br>для друзей</h2><p>Нажми на украшения, чтобы зажечь их. Снег здесь понемногу ложится на дорожки.</p></div>
+          <div class="ornament-rail" role="group" aria-label="Украшения лобби"><span>Зажги украшение</span>
+            <button class="ornament" type="button" data-ornament aria-label="Звёздная игрушка" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.4 6.1 6.6.4-5.1 4.2 1.7 6.4L12 16.4l-5.6 3.5 1.7-6.4L3 9.3l6.6-.4L12 2.8Z"/><path d="M10.7 2.8h2.6"/></svg></button>
+            <button class="ornament" type="button" data-ornament aria-label="Стеклянный шар" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.2h6M10 3h4v2.2h-4zM12 5.2c-4.1 0-7 3.1-7 7.3 0 4 2.9 7 7 7s7-3 7-7c0-4.2-2.9-7.3-7-7.3Z"/><path d="M8.2 10.1c.5-1.1 1.3-1.7 2.4-2"/></svg></button>
+            <button class="ornament" type="button" data-ornament aria-label="Снежный кристалл" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8M12 2.5l-2 2m2-2 2 2m-2 17 2-2m-2 2-2-2M3.8 7.2l2.7.3m-2.7-.3.8 2.6m15.6-2.6-2.7.3m2.7-.3-.8 2.6M3.8 16.8l.8-2.6m-.8 2.6 2.7-.3m13.7.3-.8-2.6m.8 2.6-2.7-.3"/></svg></button>
+          </div>
+          <button class="mini-action" type="button" data-surprise>Найти записку под ёлкой</button>
+          <p class="surprise-note" data-surprise-note>«Пусть рядом всегда найдётся тот, кто разделит мандарин и хорошую новость».</p>
+        </aside>
+      </div>
+      <section class="story-sections" id="events" aria-labelledby="events-title">
+        <div class="section-heading"><div><p class="eyebrow">Рядом происходит</p><h2 id="events-title">Приглашения из зимнего города</h2></div><div class="carousel-controls"><button type="button" data-carousel="events" data-direction="-1" aria-label="Предыдущие события">←</button><button type="button" data-carousel="events" data-direction="1" aria-label="Следующие события">→</button></div></div>
+        <div class="storybook-carousel" data-carousel-track="events" tabindex="0" aria-label="Зимние события">
+          <article class="event-card" style="--event-art:url('../assets/fairytale-winter.webp');--event-position:70% 70%"><p>Письма · 18 декабря</p><h3>Открытка для школьного города</h3><button type="button" data-demo-action="Открылась демонстрационная открытка">Посмотреть открытку</button></article>
+          <article class="event-card" style="--event-art:url('../assets/fairytale-winter.webp');--event-position:92% 44%"><p>Встреча · 22 декабря</p><h3>Вечер сказочных историй</h3><button type="button" data-demo-action="Это вымышленное событие демонстрации">Узнать о встрече</button></article>
+          <article class="event-card" style="--event-art:url('../assets/fairytale-winter.webp');--event-position:45% 88%"><p>Лобби · до каникул</p><h3>Соберём огни для площади</h3><button type="button" data-demo-action="Игрушка добавлена в демо-коллекцию">Добавить огонёк</button></article>
+        </div>
+      </section>
+      <section class="feed-section" id="feed" aria-labelledby="feed-title">
+        <div class="feed-intro"><p class="eyebrow">Лента FAM</p><h2 id="feed-title">Тёплые слова<br>не замерзают</h2><p>Небольшие вымышленные записи показывают, как праздничное оформление встраивается в привычную ленту.</p></div>
+        <article class="feed-card"><span class="post-seal" aria-hidden="true">✦</span><div><strong>Зимняя команда</strong><p>На площади уже можно оставить открытку. Все имена и сообщения в этом примере придуманы.</p><button class="mini-action" type="button" data-demo-action="Реакция показана только в демонстрации">Оставить добрую реакцию</button></div></article>
+      </section>
+    </main>
+  </div>
+  <div class="toast" role="status" aria-live="polite" data-toast hidden></div>
+</body>
+</html>

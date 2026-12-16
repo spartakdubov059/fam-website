@@ -7,9 +7,9 @@ const robots = readFileSync(new URL("../../robots.txt", import.meta.url), "utf8"
 const sitemap = readFileSync(new URL("../../sitemap.xml", import.meta.url), "utf8");
 
 test("the homepage has one semantic H1 and a continuous heading hierarchy", () => {
-  assert.equal((frontend.match(/<h1\b/gi) || []).length, 1);
+  assert.equal((frontend.match(/<h1\b/gi) || []).length, 1, "the homepage has one semantic H1");
   assert.doesNotMatch(frontend, /<h[56]\b/i);
-  assert.ok(frontend.includes('<h1 class="hero-script">Найди'));
+  assert.ok(frontend.includes('<h1 class="sr-only">Волна — свои рядом</h1>'));
 });
 
 test("interactive controls have a visible keyboard focus treatment and honor reduced motion", () => {
@@ -20,7 +20,9 @@ test("interactive controls have a visible keyboard focus treatment and honor red
 test("banner images accept English or Russian artwork labels and fail safely", () => {
   assert.doesNotMatch(frontend, /\sonerror\s*=/i);
   assert.ok(frontend.includes('querySelectorAll(".hero-img img")'));
-  assert.ok(frontend.includes('src="${src}.webp" width="1200" height="675"'));
+  assert.ok(frontend.includes('data-fam-campaign-original="${src}.jpg" width="1200" height="675"'));
+  assert.ok(frontend.includes("img.src = img.dataset.famCampaignOriginal;"));
+  assert.ok(frontend.includes("window.FAMHoliday.refreshBanners()"));
   assert.ok(frontend.includes('alt="${alt}"'), "alt text is present without requiring a specific language");
   assert.ok(frontend.includes('addEventListener("error"'));
 });
@@ -38,7 +40,7 @@ test("social previews and crawler metadata are complete for the public homepage"
   assert.ok(frontend.includes('property="og:image:type" content="image/jpeg"'));
   assert.ok(frontend.includes('property="og:image:width" content="1200"'));
   assert.ok(frontend.includes('property="og:image:height" content="675"'));
-  const activeOrigin = "https://spartakdubov059.github.io/fam-website/";
+  const activeOrigin = "https://famru.netlify.app/";
   assert.ok(frontend.includes(`${activeOrigin}banner-1.jpg`));
   assert.ok(frontend.includes(`rel="canonical" href="${activeOrigin}"`));
   assert.ok(frontend.includes(`property="og:url" content="${activeOrigin}"`));

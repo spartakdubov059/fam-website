@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 150" fill="none">
+  <defs>
+    <linearGradient id="wire" x1="40" y1="16" x2="1160" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#75513A"/><stop offset=".5" stop-color="#E7C47E"/><stop offset="1" stop-color="#896044"/></linearGradient>
+    <radialGradient id="red" cx="0" cy="0" r="1" gradientTransform="matrix(0 40 -27 0 0 0)" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF1CF"/><stop offset=".25" stop-color="#F3C46C"/><stop offset=".74" stop-color="#B83A34"/><stop offset="1" stop-color="#501D22"/></radialGradient>
+    <radialGradient id="green"><stop stop-color="#E5FFD9"/><stop offset=".27" stop-color="#A6D18A"/><stop offset=".75" stop-color="#3B7A58"/><stop offset="1" stop-color="#24463D"/></radialGradient>
+    <radialGradient id="blue"><stop stop-color="#E7FCFF"/><stop offset=".3" stop-color="#A8D9DC"/><stop offset=".78" stop-color="#557F91"/><stop offset="1" stop-color="#314B61"/></radialGradient>
+    <filter id="soft" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <g id="bulb"><path d="M0 0v12" stroke="#D8BE8A" stroke-width="2"/><path d="M-5 11h10v5l-2 2H-3l-2-2v-5Z" fill="#A68659"/><path d="M0 17c-9 0-13 6-13 15 0 13 13 28 13 28s13-15 13-28C13 23 9 17 0 17Z"/><path d="M-7 30c2-7 5-9 8-9" stroke="#FFF7D8" stroke-opacity=".7" stroke-width="2" stroke-linecap="round"/></g>
+  </defs>
+  <path d="M24 13c126 6 159 84 292 78 123-6 153-68 282-66 132 2 161 72 292 69 121-3 167-67 286-74" stroke="url(#wire)" stroke-width="3" stroke-linecap="round"/>
+  <g filter="url(#soft)" opacity=".45"><path d="M122 39c0-9 6-15 14-15s14 6 14 15v20c0 11-14 26-14 26s-14-15-14-26V39Zm211 37c0-9 6-15 14-15s14 6 14 15v20c0 11-14 26-14 26s-14-15-14-26V76Zm232-34c0-9 6-15 14-15s14 6 14 15v20c0 11-14 26-14 26s-14-15-14-26V42Zm234 18c0-9 6-15 14-15s14 6 14 15v20c0 11-14 26-14 26s-14-15-14-26V60Zm230 10c0-9 6-15 14-15s14 6 14 15v20c0 11-14 26-14 26s-14-15-14-26V70Z" fill="#F5BD70"/></g>
+  <g filter="url(#soft)">
+    <g transform="translate(136 39)" fill="url(#red)"><use href="#bulb"/></g>
+    <g transform="translate(336 75)" fill="url(#green)"><use href="#bulb"/></g>
+    <g transform="translate(557 40)" fill="url(#blue)"><use href="#bulb"/></g>
+    <g transform="translate(795 59)" fill="url(#red)"><use href="#bulb"/></g>
+    <g transform="translate(1025 70)" fill="url(#green)"><use href="#bulb"/></g>
+  </g>
+  <g fill="#CFB47D" stroke="#795C40" stroke-width="1.5"><path d="M240 67c-7-8-18-8-24 0-9 12 3 26 15 34 12-8 24-22 15-34-2-3-4-4-6-4l-3 8-3-8Zm427-7c-7-8-18-8-24 0-9 12 3 26 15 34 12-8 24-22 15-34-2-3-4-4-6-4l-3 8-3-8Zm419-17c-7-8-18-8-24 0-9 12 3 26 15 34 12-8 24-22 15-34-2-3-4-4-6-4l-3 8-3-8Z"/></g>
+</svg>

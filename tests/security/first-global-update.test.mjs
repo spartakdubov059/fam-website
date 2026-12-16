@@ -37,7 +37,7 @@ test("idea photos are limited, staged privately, checked before server-side publ
 
 test("profile shows the student's name with a neutral fallback and keeps email in account settings",()=>{
  assert.match(html,/const displayName = \[profile\?\.first_name, profile\?\.last_name\]/);
- assert.match(html,/displayName \|\| "Участник FAM"/);
+ assert.match(html,/displayName \|\| "Участник «Волны»"/);
  assert.match(html,/id="accountEmail"/);
  assert.match(html,/\$\("accountEmail"\)\.value = user\.email/);
  assert.doesNotMatch(html,/\$\("profEmail"\)\.textContent = user\.email/);
@@ -54,8 +54,9 @@ test("chat subjects identify listings and events while dialogs retain listing id
 test("announcements, open events, and polls lead the main hero carousel",()=>{
  assert.match(html,/id="bannerCarousel"/);
  assert.doesNotMatch(html,/id="pulseAnnouncementCarousel"/);
- assert.match(html,/data-pulse-scroll="-1"/);
- assert.match(html,/data-pulse-scroll="1"/);
+ assert.doesNotMatch(html,/hero-carousel-controls|data-pulse-scroll/);
+ assert.match(html,/function startHeroTimer/);
+ assert.match(html,/scroll-to-slide/);
  assert.match(html,/scroll-snap-type:\s*x mandatory/);
  assert.match(pulse,/hero-pulse-slide pulse-generated/);
  assert.match(pulse,/priorityNews\.map\(announcementCard\)\.concat\(polls\.map\(pollCard\),otherNews\.map\(announcementCard\)\)/);
