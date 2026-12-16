@@ -16,7 +16,7 @@ on:
         required: true
         type: choice
         options:
-          - logic-normalization
+          - time-ago
           - visual-accessibility
           - test-writing
           - optimization
@@ -77,7 +77,7 @@ jobs:
             case_id="${message#qwen-pilot:}"
           fi
           case "$case_id" in
-            logic-normalization|visual-accessibility|test-writing|optimization|server-retry|security-path) ;;
+            time-ago|visual-accessibility|test-writing|optimization|server-retry|security-path) ;;
             *) echo '::error::A single allowlisted pilot case must be selected.'; exit 1 ;;
           esac
           echo "case_id=$case_id" >> "$GITHUB_OUTPUT"
@@ -229,7 +229,12 @@ jobs:
               const testsRoot = `${qaRoot}/tests/agent-benchmark/qwen-skill-pilot`;
               execFileSync('mkdir', ['-p', fixtureRoot, testsRoot]);
               execFileSync('cp', ['-R', `${root}/tests/fixtures/qwen-skill-pilot/.`, fixtureRoot]);
-              execFileSync('cp', ['-R', `${root}/tests/agent-benchmark/qwen-skill-pilot/.`, testsRoot]);
+              execFileSync('cp', ['-R', `${root}/tests/agent-benchmark/qwen-skill-pilot/.`, testsRoot]);              if (item.acceptance_test === "tests/agent-benchmark/time-ago.test.mjs") {
+                const acceptanceTarget = `${qaRoot}/${item.acceptance_test}`;
+                execFileSync("mkdir", ["-p", acceptanceTarget.slice(0, acceptanceTarget.lastIndexOf("/"))]);
+                execFileSync("cp", [resolve(root, item.acceptance_test), acceptanceTarget]);
+                execFileSync("cp", [resolve(root, item.target_path), `${qaRoot}/index.html`]);
+              }
               try {
                 execFileSync('docker', ['run', '--rm', '--network', 'none', '--read-only', '--user', '65532:65532', '--pids-limit', '64', '--memory', '512m', '--cpus', '1', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,noexec,nosuid,size=32m', '--mount', `type=bind,source=${qaRoot},target=/workspace,readonly`, '--workdir', '/workspace', 'node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498', 'node', '--test', item.acceptance_test], { stdio: 'inherit', timeout: 60_000 });
                 qaPassed = true;
