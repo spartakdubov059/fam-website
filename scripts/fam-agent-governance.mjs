@@ -4,26 +4,54 @@ import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-develop
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, reserveInspectorDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
+// Prefer safety-critical queue recovery to repeated symptoms of the same failure.
+const INSPECTOR_PRIORITY = Object.freeze([
+  "worker_expired_lease", "worker_queue_failure", "qwen_stuck_run",
+  "qwen_repeated_failure", "ci_workflow_failure",
+]);
+
+export function selectInspectorSignals(warnings, runId) {
+  if (!Array.isArray(warnings) || !/^[1-9][0-9]{0,19}$/.test(String(runId || ""))) return [];
+  const byCode = new Map();
+  for (const warning of warnings) {
+    const signal = mapInspectorWarning(warning);
+    if (!signal || !INSPECTOR_PRIORITY.includes(signal.signal_code)) continue;
+    const previous = byCode.get(signal.signal_code);
+    if (!previous || signal.occurrences > previous.occurrences) byCode.set(signal.signal_code, signal);
+  }
+  return INSPECTOR_PRIORITY.filter((code) => byCode.has(code)).map((code) => ({
+    ...byCode.get(code), event_id: "github:" + runId + ":" + code,
+  }));
+}
+
 // Keep uncertain network outcomes visible without losing the daily report.
 // Reservations are consumed before dispatch and bounded atomically in SQL.
 export async function coordinateInspector({
-  signal = null, scheduled = false, bridgeUrl, bridgeToken, dispatch,
+  signal = null, signals = null, scheduled = false, bridgeUrl, bridgeToken, dispatch,
   enqueue = enqueueInspectorTask, reserve = reserveInspectorDispatch,
 } = {}) {
   if (!bridgeUrl || !bridgeToken) return "защищённый мост не настроен";
-  if (!signal && !scheduled) return "нет сигнала для запуска";
+  const candidates = Array.isArray(signals) ? signals.slice(0, INSPECTOR_PRIORITY.length) : signal ? [signal] : [];
+  if (!candidates.length && !scheduled) return "нет сигнала для запуска";
   const outcomes = [];
-  if (signal) {
+  for (const candidate of candidates) {
     try {
       const result = await enqueue({
-        url: bridgeUrl, token: bridgeToken, signalCode: signal.signal_code,
-        eventId: signal.event_id, occurrences: signal.occurrences,
+        url: bridgeUrl, token: bridgeToken, signalCode: candidate.signal_code,
+        eventId: candidate.event_id, occurrences: candidate.occurrences,
       });
       if (typeof result?.task_created !== "boolean" ||
           typeof result.reason !== "string" || !/^[a-z_]{1,48}$/.test(result.reason)) {
         return "результат постановки не подтверждён; повтор в этом запуске запрещён";
       }
-      outcomes.push(result.task_created ? "задание создано" : "новое задание не создано");
+      if (result.task_created) {
+        outcomes.push("задание создано");
+        break;
+      }
+      outcomes.push("новое задание не создано");
+      // A cooldown on one signal must not starve other confirmed signals.
+      // An active task blocks all candidates, and an unknown outcome is never retried.
+      if (!["duplicate_event", "signal_cooldown"].includes(result.reason)) break;
     } catch {
       return "результат постановки не подтверждён; повтор в этом запуске запрещён";
     }
@@ -734,25 +762,19 @@ export async function main() {
   if (!new Set(["none", "synthetic_ci_workflow_failure", "synthetic_qwen_runtime_smoke"]).has(syntheticSignal)) {
     throw new Error("Недопустимый код синтетического сигнала INSPECTOR.");
   }
-  let selectedSignal = null;
+  let selectedSignals = [];
   if (syntheticSignal === "synthetic_ci_workflow_failure" || syntheticSignal === "synthetic_qwen_runtime_smoke") {
-    selectedSignal = {
+    selectedSignals = [{
       signal_code: "synthetic_ci_workflow_failure",
       occurrences: 1,
       event_id: (syntheticSignal === "synthetic_qwen_runtime_smoke" ? "runtime_smoke:" : "synthetic:") + (process.env.GITHUB_RUN_ID || "missing"),
-    };
+    }];
     inspectorOutcome = "Синтетическое испытание INSPECTOR: CI-сигнал тестовый, ошибка сайта не создавалась.";
   } else if (bridgeUrl && bridgeToken) {
-    const candidate = warnings.map(mapInspectorWarning).find(Boolean);
-    if (candidate) {
-      selectedSignal = {
-        ...candidate,
-        event_id: "github:" + (process.env.GITHUB_RUN_ID || "missing") + ":" + candidate.signal_code,
-      };
-    }
+    selectedSignals = selectInspectorSignals(warnings, process.env.GITHUB_RUN_ID);
   }
   const inspectorResult = await coordinateInspector({
-    signal: selectedSignal, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
+    signals: selectedSignals, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
     bridgeUrl, bridgeToken,
     dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
       method: "POST", body: JSON.stringify({ ref: "main" }),
