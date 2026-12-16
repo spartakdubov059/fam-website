@@ -9,6 +9,7 @@ import { isAllowedAgentPath } from "./validate-local-agent-patch.mjs";
 import { verifyModelEvidence } from "./local-model-evidence.mjs";
 import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 import { selectQwenTechnicalMemory } from "./fam-qwen-technical-memory.mjs";
+import { findFocusedFunction, modelFailureCategory } from "./local-model-context.mjs";
 
 const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
@@ -39,6 +40,9 @@ function allowed(path) {
 
 async function askModel(messages, schema, maxTokens) {
   let lastError;
+  const stage = schema.name === "fam_file_plan" ? "plan" : "patch";
+  const started = Date.now();
+  console.log(`FAM_QWEN_STAGE=${stage}:start`);
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const requestMessages = attempt === 0
@@ -71,22 +75,23 @@ async function askModel(messages, schema, maxTokens) {
       const choice = result?.choices?.[0];
       const content = choice?.message?.content;
       const parsed = parseJson(content);
-      return assertRequiredFields(parsed, schema.schema, schema.name);
+      const validated = assertRequiredFields(parsed, schema.schema, schema.name);
+      console.log(`FAM_QWEN_STAGE=${stage}:passed:${Math.round((Date.now() - started) / 1000)}s`);
+      return validated;
     } catch (error) {
       lastError = error;
-      if (attempt === 0) {
-        console.warn(
-          "Model response did not match the required JSON format; retrying once in JSON mode:",
-          error instanceof Error ? error.message : String(error),
-        );
+      const category = modelFailureCategory(error);
+      if (attempt === 0 && ["invalid_json", "invalid_schema"].includes(category)) {
+        console.warn("Model response did not match the required JSON format; retrying once in JSON mode:", category);
+      } else {
+        break;
       }
     }
   }
 
-  throw new Error(
-    "Local model failed to return a schema-complete JSON object after one retry: " +
-    (lastError instanceof Error ? lastError.message : String(lastError)),
-  );
+  const category = modelFailureCategory(lastError);
+  console.error(`FAM_QWEN_STAGE=${stage}:failed:${category}`);
+  throw new Error("Local model failed to return a schema-complete JSON object after one retry: " + category);
 }
 
 function collectSymbols(html) {
@@ -173,11 +178,11 @@ function exactFunctionContext(path, functionName) {
     lines.slice(contextStart, contextEnd).join("\n");
 }
 
-function planningSourceContext(path, task) {
+function planningSourceContext(path, task, focusedName = null) {
   const lines = readFileSync(resolve(path), "utf8").split(/\r?\n/);
   // Focus on an explicitly named function without assuming a code change.
   // Function offsets remain tied to the original full file.
-  for (const token of new Set(taskTokens(task))) {
+  for (const token of focusedName ? [focusedName] : new Set(taskTokens(task))) {
     const pattern = new RegExp("\\bfunction\\s+" + escapeRegExp(token) + "\\s*\\(", "i");
     const index = lines.findIndex((line) => pattern.test(line));
     if (index < 0) continue;
@@ -224,9 +229,12 @@ const symbols = collectSymbols(indexHtml);
 const taskReferencedPaths = tracked
   .filter((path) => allowed(path) && task.includes(path))
   .slice(0, 4);
+const focusedFunction = findFocusedFunction(task, taskReferencedPaths.map((path) => ({
+  path, source: readFileSync(path, "utf8"),
+})));
 const taskReferencedSource = taskReferencedPaths.map((path) => ({
   path,
-  content: planningSourceContext(path, task),
+  content: planningSourceContext(path, task, focusedFunction?.path === path ? focusedFunction.name : null),
 }));
 
 const planSchema = {
@@ -276,9 +284,14 @@ const plan = narrowTimeAgo ? {
   },
   {
     role: "user",
-    content: JSON.stringify({ task, technical_memory: technicalMemory, inventory: [...inventory.filter((x) => task.includes(x.path)), ...inventory.filter((x) => !task.includes(x.path)).slice(0, 100)].map(({path}) => path), symbols: symbols.slice(0, 65), task_referenced_source: taskReferencedSource }),
+    content: JSON.stringify({
+      task, technical_memory: technicalMemory,
+      inventory: focusedFunction ? [focusedFunction.path] : [...inventory.filter((x) => task.includes(x.path)), ...inventory.filter((x) => !task.includes(x.path)).slice(0, 100)].map(({path}) => path),
+      symbols: focusedFunction ? [focusedFunction.name] : symbols.slice(0, 65),
+      task_referenced_source: taskReferencedSource,
+    }),
   },
-], planSchema, 650);
+], planSchema, focusedFunction ? 300 : 650);
 
 if (!narrowTimeAgo) {
   // These fields come from the user's task or stay empty. The model's plan and
@@ -338,6 +351,8 @@ const excerpts = selected.map((path) => {
     // Real general planner still chooses the file and plan. Only the excerpt
     // is focused on the named function, without inserting any replacement code.
     body = exactFunctionContext(path, "timeAgo");
+  } else if (focusedFunction?.path === path && selected.length === 1) {
+    body = planningSourceContext(path, task, focusedFunction.name);
   } else {
     body = sourceContext(path, plan.keywords || [], task);
   }
@@ -464,7 +479,7 @@ async function requestPatch(messages) {
   const response = await askModel(
     messages,
     narrowTimeAgo ? narrowPatchSchema : patchSchema,
-    narrowTimeAgo ? 2800 : 7000,
+    narrowTimeAgo ? 2800 : focusedFunction && selected.length === 1 ? 2400 : 7000,
   );
   if (narrowTimeAgo) return normalizeNarrowPatchResult(response);
   const diff = String(response.unified_diff || "").trim();
