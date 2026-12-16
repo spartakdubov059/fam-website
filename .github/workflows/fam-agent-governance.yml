@@ -27,6 +27,10 @@ on:
       - "supabase/migrations/*fam_qwen_retry_recovery.sql"
       - "supabase/migrations/*fam_qwen_finish_result_code_audit.sql"
       - "supabase/migrations/*fam_qwen_cross_run_lease_recovery.sql"
+      - "scripts/fam-qwen-technical-memory.mjs"
+      - "scripts/run-local-coder.mjs"
+      - "docs/FAM_QWEN_TECHNICAL_MEMORY.json"
+      - "tests/security/fam-qwen-technical-memory.test.mjs"
       - "scripts/fam-integration-coordinator.mjs"
       - "scripts/fam-agent-lifecycle.mjs"
       - "tests/security/fam-agent-governance.test.mjs"
@@ -115,7 +119,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-worker-schedule.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs tests/security/fam-agent-coder-retry-recovery.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-agent-staff-snapshot.test.mjs tests/security/fam-development-advisor.test.mjs tests/security/fam-agent-authority.test.mjs tests/security/fam-agent-orchestration.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-agent-lifecycle.test.mjs tests/security/fam-inspector-outcome.test.mjs tests/security/fam-integration-admission.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-boss-triage.test.mjs tests/security/fam-agent-worker-schedule.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs tests/security/fam-agent-coder-retry-recovery.test.mjs tests/security/fam-qwen-technical-memory.test.mjs
       - name: Проверить контракт поручений владельца, если он входит в ревизию
         if: hashFiles('tests/security/fam-owner-preview-policy.test.mjs') != ''
         run: node --test tests/security/fam-owner-preview-policy.test.mjs
