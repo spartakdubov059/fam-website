@@ -282,6 +282,8 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-multitable-resume.mjs
       - name: Rehearse linked listing, favorite and message replay
         run: node ru-migration/compat/integration-synthetic-linked-replay.mjs
+      - name: Verify linked data, notification reads and transactional conflict rollback
+        run: node ru-migration/compat/integration-synthetic-linked-migration.mjs
       - name: Rehearse signed source account proof and atomic link
         run: node ru-migration/compat/integration-synthetic-signed-account-link.mjs
       - name: Rehearse read-only PR checks evidence and unchanged approval
