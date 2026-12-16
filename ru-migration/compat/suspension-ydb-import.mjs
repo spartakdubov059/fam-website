@@ -119,11 +119,15 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
       const targetIds=new Set();
       for(const row of plan.rows){
         targetIds.add(row.target_id);
-        const target=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${row.target_id} LIMIT 2;`);
+        const target=rows(await tx`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id = ${row.target_id} LIMIT 2;`);
         if(target.length!==1||target[0].school_id!==row.school_id)abort('SUSPENSION_TARGET_PROFILE_MISSING_OR_CONFLICT');
+        if(plan.openByTarget.get(row.target_id)?.suspension_id===row.suspension_id&&(target[0].active!==true||target[0].role!==row.target_role
+            ||!row.issued_by||row.issued_by===row.target_id))abort('SUSPENSION_ACTIVE_AUTHORITY_REVIEW_REQUIRED');
         for(const actor of [row.issued_by,row.lifted_by])if(actor!==null){
-          const linked=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${actor} LIMIT 2;`);
+          const linked=rows(await tx`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id = ${actor} LIMIT 2;`);
           if(linked.length!==1||linked[0].school_id!==row.school_id)abort('SUSPENSION_ACTOR_PROFILE_MISSING_OR_CONFLICT');
+          if(plan.openByTarget.get(row.target_id)?.suspension_id===row.suspension_id&&actor===row.issued_by
+              &&(linked[0].active!==true||linked[0].role!=='school_admin'))abort('SUSPENSION_ACTIVE_AUTHORITY_REVIEW_REQUIRED');
         }
         // Only a new active source row conflicts with another live restriction.
         // Historical lifted/expired rows must remain importable alongside it.

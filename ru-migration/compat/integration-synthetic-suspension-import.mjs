@@ -32,7 +32,9 @@ const auditReviews=rows=>rows.map(row=>{
 });
 
 async function main(){
- const driver=new Driver('grpc://127.0.0.1:2136/local');let seeded=false;
+ const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT??'grpc://127.0.0.1:2136/local';
+ if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(endpoint))throw Error('Loopback YDB required');
+ const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});let seeded=false;
  try{
   await driver.ready();const client=query(driver);const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};sql.begin=client.begin.bind(client);
   const ids=[activeId,liftedId,expiredId,conflictingOpenId,activeHistoryId,unauthorizedReviewId];
@@ -77,6 +79,13 @@ async function main(){
   }});
   const expected={ok:true,code:'SUSPENSION_BATCH_IMPORTED',inserted:4,unchanged:0,open_inserted:1,open_unchanged:0,
     audit_inserted:3,audit_unchanged:0,audit_reviewed:4,audit_excluded:2,audit_complete:false,live_import_authorized:false};
+  // A stale or changed role must never restore an active restriction silently.
+  await sql`UPDATE fam_user_profiles SET role='student' WHERE user_id=${admin};`;
+  assert.equal((await importer.importBatch(mapped)).code,'SUSPENSION_ACTIVE_AUTHORITY_REVIEW_REQUIRED');
+  await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${admin};`;
+  await sql`UPDATE fam_user_profiles SET role='council_member' WHERE user_id=${targetActive};`;
+  assert.equal((await importer.importBatch(mapped)).code,'SUSPENSION_ACTIVE_AUTHORITY_REVIEW_REQUIRED');
+  await sql`UPDATE fam_user_profiles SET role='student' WHERE user_id=${targetActive};`;
   assert.deepEqual(await importer.importBatch(mapped),expected);
   assert.deepEqual(await importer.importBatch(mapped),{...expected,inserted:0,unchanged:4,open_inserted:0,open_unchanged:1,
     audit_inserted:0,audit_unchanged:3});
