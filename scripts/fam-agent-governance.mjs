@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, reserveInspectorDispatch, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
@@ -82,6 +82,7 @@ export function summarizeStaffCoverage({
   warnings = [], disputes = [], proposals = [], pullGovernance = null,
   queueLink = "not_configured", qwenMetrics = null, limited = false,
   deploymentAuditAvailable = false, developmentAdvisor = null, developmentAdvisorLink = "not_configured",
+  moderationSummary = null, moderationLink = "not_configured",
 } = {}) {
   const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
   const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
@@ -115,6 +116,11 @@ export function summarizeStaffCoverage({
     ? make("development_advisor", "partial", "часть агрегатов скрыта или недоступна")
     : make("development_advisor", developmentAdvisor.proposals.length ? "evidence_found" : "checked_no_signal",
       `предложений по проверяемым гипотезам: ${developmentAdvisor.proposals.length}`);
+  const moderator = moderationLink !== "connected" || !moderationSummary || moderationSummary.total_bucket === "suppressed"
+    ? make("moderator", "no_data", "агрегаты недоступны или скрыты порогом приватности")
+    : moderationSummary.total_bucket === "none"
+      ? make("moderator", "checked_no_signal", "в сохранённом семидневном агрегате сигналов нет; полнота источника не доказана")
+      : make("moderator", "evidence_found", "доступны обезличенные сигналы для синтетической проверки QA");
   const arbiter = make("arbiter", "report_generated",
     `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; автоматическое распределение заданий не подключено`);
   return Object.freeze([
@@ -125,7 +131,7 @@ export function summarizeStaffCoverage({
     qa,
     integrator,
     recruiter,
-    make("moderator", "no_data", "обезличенные показатели модерации не подключены"),
+    moderator,
     advisor,
   ]);
 }
@@ -375,7 +381,66 @@ export function proposeRecruitment({ disputes = [], warnings = [], activeRoles =
   return proposals;
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
+const MODERATOR_QA_GUIDANCE = Object.freeze({
+  targeted_harassment: "Проверить синтетические примеры адресной травли и отличать их от несогласия без личных нападок.",
+  hate_or_discrimination: "Проверить синтетические примеры дискриминационного нападения и нейтрального обсуждения темы.",
+  threat_or_intimidation: "Проверить синтетические примеры прямых угроз и отличать их от безобидного образного выражения.",
+  negative_personal_call: "Проверить границу между критикой действий и оскорблением человека на синтетических примерах.",
+  spam_or_repeated_abuse: "Проверить синтетические повторы и убедиться, что обычное повторное сообщение не трактуется как травля.",
+  unsafe_image: "Проверить синтетические изображения и безопасные тестовые заглушки для запрещённых визуальных материалов.",
+  personal_data_in_image: "Проверить синтетические изображения с тестовыми контактными данными и отсутствие их вывода в отчёт.",
+  unclear_safety_signal: "Проверить неоднозначные синтетические примеры и понятную передачу сложных случаев человеку.",
+});
+
+export function buildModeratorRecommendations(summary = null) {
+  if (!summary || !Array.isArray(summary.categories) ||
+      summary.total_bucket === "none" || summary.total_bucket === "suppressed") return [];
+  const seen = new Set();
+  const recommendations = [];
+  for (const item of summary.categories.slice(0, 16)) {
+    if (!item || !Object.hasOwn(MODERATOR_QA_GUIDANCE, item.category) ||
+        !["medium", "high"].includes(item.severity) ||
+        !["5_9", "10_24", "25_plus"].includes(item.count_bucket)) continue;
+    const key = item.category + ":" + item.severity;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    recommendations.push(MODERATOR_QA_GUIDANCE[item.category]);
+  }
+  return recommendations;
+}
+
+export function renderModerationStatus(summary = null, link = "not_configured") {
+  const heading = "## MODERATOR — обезличенные сигналы безопасности";
+  if (link !== "connected" || !summary) {
+    return [heading, link === "not_configured"
+      ? "Источник защищённых агрегатов не настроен; работа Надзирателя не подтверждена."
+      : "Источник защищённых агрегатов недоступен или ответ отклонён; результат неизвестен."].join("\n");
+  }
+  const bucketLabel = {
+    none: "школ с сигналами за последние 7 дней не обнаружено",
+    suppressed: "школ с сигналами меньше пяти; данные скрыты и детализация не оценивается",
+    "5_9": "школ с сигналами: 5–9",
+    "10_24": "школ с сигналами: 10–24",
+    "25_plus": "школ с сигналами: 25 и более",
+  }[summary.total_bucket];
+  const categories = summary.categories.map((item) =>
+    item.category + "/" + item.severity + ": " + item.count_bucket.replace("_", "–")
+  );
+  const recommendations = buildModeratorRecommendations(summary);
+  return [
+    heading,
+    "Период: 7 дней; только FAM_CURRENT; " + bucketLabel + ".",
+    categories.length ? "Категории, отмеченные не менее чем в пяти школах: " + categories.join(", ") + "." :
+      "Категории, встречающиеся менее чем в пяти школах, скрыты; выводы по ним не делаются.",
+    "Это автоматические сигналы для проверки, не подтверждённые нарушения. FAM_RU не оценён.",
+    recommendations.length
+      ? "Рекомендации для Испытателя (QA): " + recommendations.join(" ") + " Только синтетические проверки; без санкций, автоматических задач и изменений production."
+      : "Рекомендаций по агрегату нет; скрытые малые группы не интерпретируются.",
+  ].join("\n");
+}
+
+
+export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, moderationSummary = null, moderationLink = "not_configured", staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -456,6 +521,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
+  lines.push("", renderModerationStatus(moderationSummary, moderationLink));
   lines.push("", "## RECRUITER — предложения по найму");
   if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
   for (const p of proposals) {
@@ -598,6 +664,18 @@ export async function main() {
       message: "Не полностью настроено подключение штаба к защищённой очереди Supabase",
     });
   }
+  let moderationSummary = null;
+  let moderationLink = "not_configured";
+  if (bridgeUrl && bridgeToken) {
+    try {
+      moderationSummary = await fetchModerationSummary({ url: bridgeUrl, token: bridgeToken });
+      moderationLink = "connected";
+    } catch {
+      moderationLink = "unavailable";
+      warnings.push({ code: "moderation_summary_unavailable", severity: "medium", count: 1,
+        message: "Защищённые агрегаты Надзирателя недоступны" });
+    }
+  }
   let developmentAdvisor = null;
   let developmentAdvisorLink = "not_configured";
   if (bridgeUrl && bridgeToken) {
@@ -663,11 +741,11 @@ export async function main() {
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink,
+    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink,
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, staffCoverage, count: selected.length,
+    qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
