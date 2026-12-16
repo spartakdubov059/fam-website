@@ -7,10 +7,13 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { assertExpectedPatchPaths, loadPilotManifest, summarizeComparison } from "../../scripts/fam-qwen-skill-pilot.mjs";
 
-test("pilot manifest covers six isolated engineering skills and valid artifacts", () => {
+test("pilot manifest covers six engineering skills, including one real FAM source helper", () => {
   const manifest = loadPilotManifest();
   assert.equal(manifest.cases.length, 6);
   for (const item of manifest.cases) {
+    assert.ok(item.target_path === "index.html" || item.target_path.startsWith("tests/fixtures/qwen-skill-pilot/"));
+    assert.ok(item.source_path === "index.html" || item.source_path.startsWith("tests/fixtures/qwen-skill-pilot/"));
+    assert.ok(item.acceptance_test === "tests/agent-benchmark/time-ago.test.mjs" || item.acceptance_test.startsWith("tests/agent-benchmark/qwen-skill-pilot/"));
     assert.ok(item.task.includes(item.target_path));
     assert.ok(item.task.includes(item.source_path));
     assert.equal(item.expected_changed_paths.length, 1);
@@ -38,10 +41,11 @@ test("one-time push launch is restricted to the pilot branch and explicit allowl
   assert.match(workflow, /push:\s+branches:\s+- codex\/fam-qwen-skill-pilot-20261215/);
   assert.match(workflow, /startsWith\(github\.event\.head_commit\.message, 'qwen-pilot:'\)/);
   assert.match(workflow, /case_id="\$\{message#qwen-pilot:\}"/);
-  for (const id of ["logic-normalization", "visual-accessibility", "test-writing", "optimization", "server-retry", "security-path"]) {
+  for (const id of ["time-ago", "visual-accessibility", "test-writing", "optimization", "server-retry", "security-path"]) {
     assert.match(workflow, new RegExp(`\\b${id}\\b`));
   }
   assert.match(workflow, /A single allowlisted pilot case must be selected/);
+  assert.match(workflow, /item\.acceptance_test === "tests\/agent-benchmark\/time-ago\.test\.mjs"/);
 });
 
 test("comparison requires paired identical model and task measurements", () => {
