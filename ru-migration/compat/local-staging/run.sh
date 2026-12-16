@@ -12,6 +12,10 @@ else
 fi
 container="famru-staging-$(date +%s)-$$"
 image='ydbplatform/local-ydb@sha256:9e46fd45875551a75bcf34d0bb9ca0baa1d8763a4ccf2070af45f4467c4b7402'
+if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+  # Match the digest-pinned mirror used by the integration workflow.
+  image="mirror.gcr.io/$image"
+fi
 created=0
 server_pid=''
 tmp=$(mktemp -d)
