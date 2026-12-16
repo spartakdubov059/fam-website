@@ -13,6 +13,8 @@ import {createPostgresMessageSnapshotReader,exportLegacyMessages} from './messag
 import {createPostgresNotificationReadSnapshotReader,exportLegacyNotificationReads} from './notification-read-source-export.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresEventRegistrationSnapshotReader,exportLegacyEventRegistrations} from './event-registration-source-export.mjs';
+import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles} from './legacy-profile-source-export.mjs';
+import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1'||process.env.FAM_RU_SYNTHETIC_LINKED_YDB!=='1')
@@ -75,12 +77,15 @@ try{
     CREATE TABLE public.messages(id uuid PRIMARY KEY,sender_id uuid,receiver_id uuid,listing_id uuid,body text,
       is_read boolean,created_at timestamptz);
     CREATE TABLE public.notification_reads(user_id uuid,notification_key text,read_at timestamptz);
-    CREATE TABLE public.profiles(id uuid PRIMARY KEY,school_id text);
+    CREATE TABLE public.profiles(id uuid PRIMARY KEY,school_id text,role text,first_name text,last_name text,
+      class_name text,city text,avatar_url text,person_type text,staff_position text,staff_verification_status text);
+    CREATE SCHEMA auth;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean);
     CREATE TABLE public.event_registrations(id uuid PRIMARY KEY,event_id uuid,user_id uuid,status text,created_at timestamptz);
     CREATE TABLE public.event_occupancy(event_id uuid PRIMARY KEY,taken integer);
     CREATE ROLE synthetic_linked_reader LOGIN PASSWORD 'synthetic-linked-only';
-    GRANT USAGE ON SCHEMA public,private TO synthetic_linked_reader;
-    GRANT SELECT ON ALL TABLES IN SCHEMA public,private TO synthetic_linked_reader;`);
+    GRANT USAGE ON SCHEMA public,private,auth TO synthetic_linked_reader;
+    GRANT SELECT ON ALL TABLES IN SCHEMA public,private,auth TO synthetic_linked_reader;`);
   await admin.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,school_id,
     is_event,max_seats,moderation_status,photo_status,image_url) VALUES($1,$2,'Учебник','Учёба','Синтетическое описание','0',
     'active',$3,$4,false,0,'approved','approved',$5)`,[listing,owner,stamp,school,
@@ -92,7 +97,10 @@ try{
   await admin.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,school_id,
     is_event,max_seats,event_type,moderation_status,photo_status) VALUES($1,$2,'Встреча','Мероприятия',
     'Синтетическая встреча','0','active',$3,$4,true,0,'request','approved','none')`,[event,owner,stamp,school]);
-  await admin.query('INSERT INTO public.profiles VALUES($1,$2),($3,$2)',[owner,school,visitor]);
+  await admin.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
+    VALUES($1,$2,'student','Synthetic','Migration','7А','student','not_required'),
+      ($3,$2,'student','Synthetic','Migration','7А','student','not_required')`,[owner,school,visitor]);
+  await admin.query('INSERT INTO auth.users VALUES($1,NULL,NULL,false),($2,NULL,NULL,false)',[owner,visitor]);
   await admin.query('INSERT INTO public.event_registrations VALUES($1,$2,$3,$4,$5)',
     [registration,event,visitor,'pending',stamp]);
   await admin.query('INSERT INTO public.event_occupancy VALUES($1,1)',[event]);
@@ -115,7 +123,9 @@ try{
     {tables:['public.notification_reads'],export:pool=>exportLegacyNotificationReads({
       snapshotReader:createPostgresNotificationReadSnapshotReader(pool)})},
     {tables:['public.event_registrations','public.event_occupancy'],export:pool=>exportLegacyEventRegistrations({
-      snapshotReader:createPostgresEventRegistrationSnapshotReader(pool)})}
+      snapshotReader:createPostgresEventRegistrationSnapshotReader(pool)})},
+    {tables:['public.profiles'],export:pool=>exportLegacyProfiles({
+      snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school]})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -124,10 +134,8 @@ try{
   const client=query(driver);
   const sql=(strings,...values)=>{const s=client(strings,...values);s.on('error',()=>{});return s;};
   sql.begin=client.begin.bind(client);
-  // Synthetic linked profiles represent the separately verified account-link precondition.
-  for(const user of [owner,visitor])await sql`INSERT INTO fam_user_profiles(issuer,subject,user_id,school_id,role,active)
-    VALUES(${issuer},${user},${user},${school},'student',true);`;
-  const plans=batch.exports.map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),runId='synthetic-linked-'+randomUUID();
+  await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor]});
+  const plans=batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
