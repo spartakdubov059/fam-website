@@ -32,8 +32,12 @@ try{
   const config={snapshotReader,reviewManifest:[{queue_id:id,source_sha256:legacyAvatarQueueDigest(row),
     decision:'exclude',reason_code:'privacy_exclusion',reviewed_by:randomUUID(),reviewed_at:'2026-11-25T10:00:00Z'}],
     readSourceObject:async()=>{throw Error('must not read excluded media');},mediaStore:{put(){},get(){},delete(){}}};
-  // An all-excluded batch is deliberately not importable by the media mapper.
-  assert.equal((await exportLegacyAvatarQueue(config)).code,'EMPTY_AVATAR_REVIEW_IMPORT');
+  // A reviewed exclusion records the source decision without copying media.
+  const excluded=await exportLegacyAvatarQueue(config);
+  assert.equal(excluded.code,'AVATAR_QUEUE_SOURCE_EXPORTED',JSON.stringify(excluded));
+  assert.equal(excluded.mapping.reviews.length,0);
+  assert.deepEqual(excluded.mapping.excluded,[{source_id:id,reason_code:'privacy_exclusion'}]);
+  assert.equal(excluded.mapping.source_receipts[0].decision,'exclude');
   await admin.query('UPDATE private.avatar_image_moderation_queue SET attempts=3 WHERE id=$1',[id]);
   assert.equal((await exportLegacyAvatarQueue(config)).code,'AVATAR_REVIEW_MANIFEST_REQUIRED');
   console.log('POSTGRES_AVATAR_QUEUE_PASS: restricted projection, microseconds and changed-row refusal');
