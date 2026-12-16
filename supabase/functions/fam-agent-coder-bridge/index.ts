@@ -142,6 +142,15 @@ Deno.serve(async (req: Request) => {
       }, 200, diagnosticId);
     }
 
+    // A one-use, bounded dispatch reservation; no task content leaves the database.
+    if (body.action === "reserve_inspector_dispatch" && Object.keys(body).length === 1) {
+      const reserved = await rpc("reserve_fam_inspector_dispatch", {});
+      if (typeof reserved !== "boolean") {
+        return json({ ok: false, error_code: "invalid_dispatch_reservation", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     // Read-only control tower link: no task IDs, descriptions or user information.
     if (body.action === "health" && Object.keys(body).length === 1) {
       const stats = await rpc("get_fam_agent_queue_health", {});

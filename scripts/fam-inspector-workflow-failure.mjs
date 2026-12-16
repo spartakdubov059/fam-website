@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { enqueueInspectorTask } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch } from "./fam-governance-bridge.mjs";
 
 const WATCHED_WORKFLOWS = new Set([
   "FAM agent governance",
@@ -60,6 +60,9 @@ export async function processWorkflowRunFailure({
     return Object.freeze({ status: "not_queued", reason: enqueue.reason });
   }
 
+  if (!await reserveInspectorDispatch({ url: bridgeUrl, token: bridgeToken, fetchImpl })) {
+    return Object.freeze({ status: "queued_without_dispatch", reason: "reservation_unavailable" });
+  }
   const [owner, repo] = repository.split("/");
   const response = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/actions/workflows/fam-codex-developer.yml/dispatches`, {
     method: "POST",
@@ -91,7 +94,9 @@ async function main() {
   // Emit only a fixed outcome; never print event details, tokens or bridge responses.
   console.log(result.status === "queued_and_dispatched"
     ? "INSPECTOR queued one bounded technical task; Qwen was dispatched."
-    : result.status === "not_queued"
+    : result.status === "queued_without_dispatch"
+      ? "INSPECTOR queued a task; dispatch reservation unavailable."
+      : result.status === "not_queued"
       ? "INSPECTOR did not queue a task (duplicate, cooldown, or active-task limit)."
       : "Workflow event did not meet the confirmed-failure policy.");
 }

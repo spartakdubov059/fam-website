@@ -87,6 +87,8 @@ test("accepted failure sends only a fixed signal, then dispatches one Qwen workf
     fetchImpl: async (url, options) => {
       calls.push({ url, options });
       if (url.startsWith("https://example.invalid/")) {
+        if (JSON.parse(options.body).action === "reserve_inspector_dispatch")
+          return { ok: true, json: async () => ({ ok: true, reserved: true }) };
         return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
       }
       return { status: 204 };
@@ -94,16 +96,17 @@ test("accepted failure sends only a fixed signal, then dispatches one Qwen workf
   });
 
   assert.deepEqual(result, { status: "queued_and_dispatched" });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(calls[1].options.body), { action: "reserve_inspector_dispatch" });
   assert.deepEqual(JSON.parse(calls[0].options.body), {
     action: "inspector_enqueue",
     signal_code: "ci_workflow_failure",
     event_id: "ci:45186664053:2",
     occurrences: 1,
   });
-  assert.equal(calls[1].url, "https://api.github.com/repos/spartakdubov059/fam-website/actions/workflows/fam-codex-developer.yml/dispatches");
-  assert.deepEqual(JSON.parse(calls[1].options.body), { ref: "main" });
-  assert.equal(calls[1].options.headers.Authorization, "Bearer test-github-token");
+  assert.equal(calls[2].url, "https://api.github.com/repos/spartakdubov059/fam-website/actions/workflows/fam-codex-developer.yml/dispatches");
+  assert.deepEqual(JSON.parse(calls[2].options.body), { ref: "main" });
+  assert.equal(calls[2].options.headers.Authorization, "Bearer test-github-token");
   assert.doesNotMatch(calls[0].options.body, /student|secret|branch|sha|log/i);
 });
 
@@ -138,12 +141,31 @@ test("GitHub API errors fail closed without starting another action", async () =
     event: event(), repository,
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, options) => {
       calls += 1;
-      return url.startsWith("https://example.invalid/")
-        ? { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) }
-        : { status: 403 };
+      if (!url.startsWith("https://example.invalid/")) return { status: 403 };
+      if (JSON.parse(options.body).action === "reserve_inspector_dispatch")
+        return { ok: true, json: async () => ({ ok: true, reserved: true }) };
+      return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
     },
   }), /Qwen workflow dispatch failed/);
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
+});
+
+test("no dispatch without a reservation", async () => {
+  const calls = [];
+  const result = await processWorkflowRunFailure({
+    event: event(), repository, bridgeUrl: "https://example.invalid/bridge",
+    bridgeToken: "test-bridge-token", githubToken: "test-github-token",
+    fetchImpl: async (url, options) => {
+      calls.push(url);
+      const action = JSON.parse(options.body).action;
+      return { ok: true, json: async () => action === "inspector_enqueue"
+        ? { ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }
+        : { ok: true, reserved: false } };
+    },
+  });
+  assert.equal(result.status, "queued_without_dispatch");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((url) => url.startsWith("https://example.invalid/")));
 });

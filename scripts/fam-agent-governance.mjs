@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
@@ -621,12 +621,16 @@ export async function main() {
     });
     inspectorOutcome += "; результат очереди: " + result.reason +
       (result.task_created ? "; задание создано" : "; новое задание не создано");
-    if (result.task_created) {
+  }
+  // Recover a queued task even if the original dispatch failed. The database
+  // atomically limits reservations and applies a cooldown across workflows.
+  if (bridgeUrl && bridgeToken && (selectedSignal || process.env.GITHUB_EVENT_NAME === "schedule")) {
+    if (await reserveInspectorDispatch({ url: bridgeUrl, token: bridgeToken })) {
       await api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
         method: "POST",
         body: JSON.stringify({ ref: "main" }),
       });
-      inspectorOutcome += "; Qwen workflow запущен";
+      inspectorOutcome += "; Qwen workflow запущен по ограниченной резервации";
     }
   }
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });

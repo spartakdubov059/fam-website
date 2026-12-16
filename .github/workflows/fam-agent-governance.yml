@@ -10,6 +10,8 @@ on:
       - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-inspector-workflow-failure.mjs"
       - "scripts/fam-governance-bridge.mjs"
+      - "supabase/migrations/*fam_inspector_dispatch_recovery.sql"
+      - "tests/sql/fam-inspector-dispatch-*.sql"
       - "supabase/migrations/*fam_inspector_bounded_coder_enqueue.sql"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "supabase/migrations/*fam_agent_task_metrics.sql"
@@ -79,3 +81,36 @@ jobs:
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
           FAM_INSPECTOR_SYNTHETIC_SIGNAL: ${{ inputs.synthetic_signal || 'none' }}
         run: node scripts/fam-agent-governance.mjs
+
+  inspector-dispatch-db:
+    name: Изолированная проверка восстановления INSPECTOR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Проверить миграцию на синтетической базе
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-inspector-dispatch-bootstrap.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261217100000_fam_inspector_dispatch_recovery.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-inspector-dispatch-assert.sql
