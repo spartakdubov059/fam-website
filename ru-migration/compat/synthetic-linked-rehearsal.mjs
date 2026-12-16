@@ -3,6 +3,7 @@ import {createListingYdbImporter} from './listing-ydb-import.mjs';
 import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
 import {createMessageYdbImporter} from './message-ydb-import.mjs';
 import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
+import {createEventRegistrationYdbImporter} from './event-registration-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
 // Importers commit independently. A crash before the checkpoint is recovered by
@@ -12,6 +13,10 @@ const steps=[
   {name:'favorites',factory:createFavoriteYdbImporter,rows:'rows'},
   {name:'messages',factory:createMessageYdbImporter,rows:'rows'},
   {name:'notification_reads',factory:createNotificationReadYdbImporter,rows:'rows'},
+  {name:'event_registrations',factory(sql){
+    const importer=createEventRegistrationYdbImporter(sql);
+    return {importBatch({occupancy,...registration}){return importer.importBatch(registration,occupancy);}};
+  },rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -24,8 +29,10 @@ async function targetExists(sql,index,plan){
     else if(index===1)found=rows(await sql`SELECT user_id FROM fam_favorites
       WHERE user_id=${row.user_id} AND listing_id=${row.listing_id} LIMIT 2;`);
     else if(index===2)found=rows(await sql`SELECT id FROM fam_messages WHERE id=${row.id} LIMIT 2;`);
-    else found=rows(await sql`SELECT user_id FROM fam_notification_reads
+    else if(index===3)found=rows(await sql`SELECT user_id FROM fam_notification_reads
       WHERE user_id=${row.user_id} AND notification_key=${row.notification_key} LIMIT 2;`);
+    else found=rows(await sql`SELECT user_id FROM fam_event_registrations
+      WHERE event_id=${row.event_id} AND user_id=${row.user_id} LIMIT 2;`);
     if(found.length!==1)return false;
   }
   return true;
