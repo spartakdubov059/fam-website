@@ -38,6 +38,15 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: "22"
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.5.6"
+      - name: Проверить типы Edge Functions штаба
+        run: >-
+          deno check --no-lock
+          supabase/functions/fam-agent-coder-bridge/index.ts
+          supabase/functions/fam-agent-worker/index.ts
+          supabase/functions/fam-owner-task-intake/index.ts
       - name: Проверки безопасности и маршрутизации
         run: node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
       - name: Изолированное воспроизведение очереди
