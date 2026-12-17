@@ -10,6 +10,7 @@ import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresAvatarQueueReader} from './avatar-queue-source-export.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
+import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
@@ -69,6 +70,10 @@ try{
     tasks:{queued:7,completed_24h:8,blocked_24h:9,failed_24h:10}};
   await pool.query('INSERT INTO private.fam_agent_daily_reports(report_date,generated_at,metrics,summary) VALUES($1,$2,$3,$4)',
     ['2099-12-17',stamp,JSON.stringify(dailyMetrics),'Synthetic private source text']);
+  const task=randomUUID();
+  await pool.query('INSERT INTO private.fam_agent_tasks(id) VALUES($1)',[task]);
+  await pool.query('INSERT INTO private.fam_agent_task_events(id,task_id,event_type,actor,summary,metadata,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
+    ['7777777',task,'completed','system','Synthetic private event text',{},new Date(Date.now()-60000)]);
   await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false),($2,false)',[owner,visitor]);
   await pool.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
     VALUES($1,$2,'student','Synthetic','Owner','7А','student','not_required'),
@@ -132,7 +137,10 @@ try{
     issuer:'https://synthetic.example.test',subject:visitor,school_id:school}]});
   set('suspension',{linkedProfiles:[],auditReviewManifest:[],snapshotAt:'2026-12-17T00:00:00Z'});
   context['school-accounts-disposition.mjs']={decisions:[]};
-  context['legacy-agent-event-archive.mjs']={decisions:[]};
+  const archiveSnapshot=await createPostgresAgentEventArchiveReader(pool).readSnapshot();
+  assert.equal(archiveSnapshot.ok,true,JSON.stringify(archiveSnapshot));
+  context['legacy-agent-event-archive.mjs']={decisions:archiveSnapshot.rows.map(row=>({
+    source_id:row.source_id,source_digest:row.source_digest,decision:'retain_minimized'}))};
   const avatar=await createPostgresAvatarQueueReader(pool).readSnapshot();
   assert.equal(avatar.ok,true);
   set('avatar-queue',{reviewManifest:[],emptyDisposition:{source_digest:avatar.snapshotDigest,
@@ -163,9 +171,11 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,18);
+  assert.equal(linked.plans.length,19);
   assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');
   assert.equal(linked.plans[17].rows[0].id,school);
+  assert.equal(linked.plans[18].rows[0].source_id,'7777777');
+  assert.equal(JSON.stringify(linked.plans[18]).includes('Synthetic private event text'),false);
   const incompleteEvidence=result.evidence.filter(item=>!item.tables.includes('private.fam_agent_daily_reports'));
   const incompleteExports=result.exports.filter(item=>item.code!=='REPORT_SOURCE_EXPORTED');
   const incompleteDigest=createHash('sha256').update(JSON.stringify([
@@ -173,7 +183,7 @@ try{
   assert.equal(prepareLinkedExportPlan({...result,exports:incompleteExports,evidence:incompleteEvidence,
     manifest_digest:incompleteDigest}).code,'COMPLETE_EXPORT_COVERAGE_REQUIRED');
   assert.equal(linked.source_manifest_digest,result.manifest_digest);
-  assert.ok(linked.separate_exports.includes('AGENT_EVENT_ARCHIVE'));
+  assert.equal(linked.separate_exports.includes('AGENT_EVENT_ARCHIVE'),false);
   assert.ok(linked.separate_exports.includes('LISTING_SOURCE_EXPORTED')===false);
   assert.equal(linked.live_cutover_authorized,false);
   const schools=result.exports.find(item=>item.source_table==='public.schools');
@@ -266,6 +276,12 @@ try{
       const runId='synthetic-linked-'+randomUUID();
       const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
+      assert.deepEqual((await sql`SELECT actor_code,task_id FROM fam_legacy_agent_event_archive WHERE source_id='7777777';`)[0],
+        [{actor_code:'system',task_id:task}]);
+      assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${task};`)[0].length,0);
+      await sql`UPDATE fam_legacy_agent_event_archive SET actor_code='redacted' WHERE source_id='7777777';`;
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+      await sql`UPDATE fam_legacy_agent_event_archive SET actor_code='system' WHERE source_id='7777777';`;
       await sql`DELETE FROM fam_school_bootstrap_seals WHERE school_id=${school};`;
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
       assert.equal((await sql`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id=${school};`)[0].length,0);
@@ -320,6 +336,9 @@ try{
         const reportCleanup=cleanup`DELETE FROM fam_agent_daily_reports WHERE report_date='2099-12-17';`;
         reportCleanup.on('error',()=>{});
         await reportCleanup;
+        const archiveCleanup=cleanup`DELETE FROM fam_legacy_agent_event_archive WHERE source_id='7777777';`;
+        archiveCleanup.on('error',()=>{});
+        await archiveCleanup;
       }finally{await driver.close();}
     }
   }

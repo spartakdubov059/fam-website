@@ -16,6 +16,7 @@ import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs'
 import {createAccountDeletionRequestYdbImporter} from './account-deletion-request-ydb-import.mjs';
 import {createAgentDailyReportYdbImporter} from './agent-daily-report-ydb-import.mjs';
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
+import {createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
@@ -88,6 +89,7 @@ const steps=[
   {name:'submission_quotas',factory:createSubmissionQuotaYdbImporter,rows:'rows'},
   {name:'agent_daily_reports',factory:createAgentDailyReportYdbImporter,rows:'reports'},
   {name:'school_catalog',factory:createSchoolCatalogYdbImporter,rows:'rows'},
+  {name:'agent_event_archive',factory:createYdbAgentEventArchiveWriter,rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -119,6 +121,11 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===18){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT source_id FROM fam_legacy_agent_event_archive WHERE source_id=${row.source_id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
   if(index===17){
     const all=rows(await sql`SELECT id FROM fam_schools LIMIT 10001;`);
     const expected=new Set(plan.rows.map(row=>row.id));
@@ -222,7 +229,7 @@ async function targetExists(sql,index,plan){
 
 export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImport=async()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
-    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,steps.length].includes(plans.length)
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,steps.length].includes(plans.length)
     ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
       ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
@@ -252,7 +259,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
     const completed=numbers.length-1;
     // Catalogue and its bootstrap seals must be checked before linked rows.
     // Existing shorter synthetic plans retain their original checkpoint order.
-    const order=plans.length===steps.length?[17,...Array.from({length:17},(_,i)=>i)]
+    const order=plans.length>=18?[17,...Array.from({length:17},(_,i)=>i),...(plans.length===19?[18]:[])]
       :Array.from({length:plans.length},(_,i)=>i);
     for(let ordinal=0;ordinal<order.length;ordinal++){
       const i=order[ordinal];
@@ -304,7 +311,7 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
   try{
     const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     if(!value||Object.keys(value).length!==3||value.version!==1||!Array.isArray(value.plans)
-        ||![16,17,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
+        ||![16,17,18,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
     return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
   }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }
