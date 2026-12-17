@@ -1,0 +1,45 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+// Read the staged diff after git apply --index. This includes newly created
+// files, which an ordinary git diff would omit.
+export function inspectStagedChanges(raw, { timeAgoValidated = false } = {}) {
+  const parts = raw.split("\0");
+  if (parts.pop() !== "" || parts.length % 2 !== 0 || !parts.length) {
+    throw new Error("invalid_staged_diff");
+  }
+  const tests = [];
+  let behavior = false;
+  const paths = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const header = /^:(000000|100644) (100644) [0-9a-f]+ [0-9a-f]+ ([AM])$/.exec(parts[i]);
+    const path = parts[i + 1];
+    if (!header || !path || path.startsWith("/") || path.split("/").includes("..")) {
+      throw new Error("unsupported_staged_change");
+    }
+    paths.push(path);
+    if (path === "index.html" || path.startsWith("js/")) behavior = true;
+    if (/^tests\/[A-Za-z0-9_./-]+\.test\.mjs$/.test(path) &&
+        !/^tests\/(?:security|moderation|agent-benchmark)\//.test(path)) tests.push(path);
+  }
+  // The workflow separately validates the narrowly scoped timeAgo edit
+  // against its committed benchmark before setting this flag.
+  const validatedException = timeAgoValidated && paths.length === 1 && paths[0] === "index.html";
+  if (behavior && !tests.length && !validatedException) throw new Error("behavior_requires_executable_regression");
+  return [...new Set(tests)];
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const raw = execFileSync("git", ["diff", "--cached", "--raw", "--no-renames", "-z", "--no-abbrev"], { encoding: "utf8" });
+    const tests = inspectStagedChanges(raw, { timeAgoValidated: process.env.FAM_TIME_AGO_VALIDATED === "true" });
+    if (tests.length) {
+      const result = spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
+      if (result.error || result.status !== 0) throw new Error("proposed_regression_failed");
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

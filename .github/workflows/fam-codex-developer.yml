@@ -338,7 +338,7 @@ jobs:
           node scripts/validate-local-agent-patch.mjs \
             "$RUNNER_TEMP/fam-agent/fam-agent.patch" \
             "$RUNNER_TEMP/fam-agent/summary.json" > "$RUNNER_TEMP/fam-agent/safety.json"
-          git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          git apply --index "$RUNNER_TEMP/fam-agent/fam-agent.patch"
           mapfile -d '' changed_files < <(git diff --name-only -z HEAD)
           if (( ${#changed_files[@]} == 0 )); then
             echo "::error::Patch не содержит изменений."
@@ -368,6 +368,7 @@ jobs:
             if (( ${#changed_files[@]} == 1 )) && [[ "${changed_files[0]}" == "index.html" ]]; then
               node scripts/validate-local-agent-time-ago.mjs
               node --test tests/agent-benchmark/time-ago.test.mjs
+              echo "time_ago_validated=true" >> "$GITHUB_OUTPUT"
             else
               echo "::error::Изменение HTML/JavaScript не содержит регрессионного теста."
               exit 1
@@ -404,6 +405,13 @@ jobs:
           fs.writeFileSync("/tmp/fam-inline-scripts.js", scripts.join("\n;\n"));
           NODE
           node --check /tmp/fam-inline-scripts.js
+
+      # Run model-proposed tests last, without the Actions environment or
+      # bridge credentials. No privileged job consumes this working tree.
+      - name: Выполнить предложенные регрессионные тесты
+        env:
+          FAM_TIME_AGO_VALIDATED: ${{ steps.safety.outputs.time_ago_validated }}
+        run: env -i PATH="$PATH" HOME="$HOME" FAM_TIME_AGO_VALIDATED="${FAM_TIME_AGO_VALIDATED:-false}" node scripts/fam-verify-proposed-tests.mjs
 
   # Never expose bridge credentials on a runner that executed model-proposed
   # code. This job only checks out the trusted workflow revision.
