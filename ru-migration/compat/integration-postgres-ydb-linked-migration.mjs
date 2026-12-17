@@ -1,3 +1,4 @@
+import {createProfileAvatarYdbImporter} from './profile-avatar-ydb-import.mjs';
 import {createPostgresAccountDeletionRequestSnapshotReader,exportLegacyAccountDeletionRequests,legacyAccountDeletionRequestReviewDigest} from './account-deletion-request-source-export.mjs';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -73,6 +74,7 @@ const roleRequest=randomUUID(),subjects={[owner]:'900000001',[visitor]:'90000000
 const suspension=randomUUID();
 const microTime=ms=>new Date(ms).toISOString().replace(/\.(\d{3})Z$/,(_,fraction)=>'.'+fraction+'000Z');
 const suspensionTime=Date.now()-3600000;
+const avatarKey=`${visitor}/avatar_synthetic.png`;
 const ideaImageKey=`${visitor}/idea_${randomUUID()}.png`;
 const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+randomUUID()+'.invalid';
 const suspensionSource={id:suspension,school_id:school,target_id:visitor,issued_by:owner,target_role:'student',
@@ -172,6 +174,8 @@ try{
   await admin.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
     VALUES($1,$2,'student','Synthetic','Migration','7А','student','not_required'),
       ($3,$2,'student','Synthetic','Migration','7А','student','not_required')`,[owner,school,visitor]);
+  await admin.query('UPDATE public.profiles SET avatar_url=$1 WHERE id=$2',
+    [`${sourceOrigin}/storage/v1/object/public/avatars/${avatarKey}`,visitor]);
   await admin.query('INSERT INTO auth.users VALUES($1,NULL,NULL,false),($2,NULL,NULL,false)',[owner,visitor]);
   await admin.query('INSERT INTO public.event_registrations VALUES($1,$2,$3,$4,$5)',
     [registration,event,visitor,'pending',stamp]);
@@ -212,7 +216,11 @@ try{
     {tables:['public.event_registrations','public.event_occupancy'],export:pool=>exportLegacyEventRegistrations({
       snapshotReader:createPostgresEventRegistrationSnapshotReader(pool)})},
     {tables:['public.profiles'],export:pool=>exportLegacyProfiles({
-      snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school]})},
+      snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school],
+      avatarMedia:{sourceOrigin,mediaStore,readSourceObject:async ref=>{
+        assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:visitor});
+        return {bytes:image,contentType:'image/png'};
+      }}})},
     {tables:['public.fam_school_announcements','public.fam_school_polls','public.fam_school_poll_votes'],
       export:pool=>exportLegacySchoolPulse({snapshotReader:createPostgresSchoolPulseSnapshotReader(pool)})},
     {tables:['public.ideas'],export:pool=>exportLegacyIdeas({snapshotReader:createPostgresIdeaSnapshotReader(pool),
@@ -279,6 +287,21 @@ try{
   assert.deepEqual((await sql`SELECT name,city FROM fam_schools WHERE id=${school};`)[0],
     [{name:'Синтетическая школа',city:'Москва'}]);
   await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor],subjects});
+  // Only after verified linking may a copied avatar enter the private review queue.
+  const avatarExport=batch.exports[5],avatarImporter=createProfileAvatarYdbImporter(sql,{mediaStore});
+  assert.equal(avatarExport.avatar_count,1);
+  const avatarImport=await avatarImporter.importBatch(avatarExport);
+  assert.equal(avatarImport.ok,true,JSON.stringify(avatarImport));assert.equal(avatarImport.inserted,1);
+  assert.equal((await avatarImporter.importBatch(avatarExport)).unchanged,1);
+  const avatar=avatarExport.pending_avatar_media[0],avatarBytes=objects.get(avatar.image_key);
+  assert.ok(avatarBytes);
+  assert.deepEqual((await sql`SELECT user_id,status,image_key FROM fam_avatar_reviews WHERE id=${avatar.review_id};`)[0],
+    [{user_id:visitor,status:'pending',image_key:avatar.image_key}]);
+  assert.deepEqual((await sql`SELECT avatar_url FROM fam_user_profiles WHERE user_id=${visitor};`)[0],[{avatar_url:''}]);
+  // Corrupt only the in-memory synthetic object and ensure replay refuses it.
+  objects.set(avatar.image_key,Buffer.from('synthetic-corruption'));
+  assert.equal((await avatarImporter.importBatch(avatarExport)).ok,false);
+  objects.set(avatar.image_key,avatarBytes);
   // Explicit synthetic reauthorization in the target, independent of legacy role requests.
   assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'student'}]);
   await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${owner} AND school_id=${school};`;
