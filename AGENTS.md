@@ -1,5 +1,11 @@
 # Agent workflow
 
+- Before any external consultation, research request, or support message, follow
+  [the external confidentiality policy](docs/VOLNA_KNOWLEDGE_BASE.md). Use only
+  the minimum anonymous context, disclose material educational/minor-data facts
+  when relevant, and never send secrets or personal data. Do not misrepresent
+  facts or bypass service terms. This applies to every project scope.
+
 - Before design or website work, inspect the current repository, active branch, and relevant existing UI. Preserve existing project rules and keep work on a non-production branch.
 - Discover relevant available skills and plugins for each task. Use Website Design guidance for art direction and page composition; use ImageGen for original artwork when available; use Figma when available and useful; use Sites only for isolated previews or hosting requested by the user. Tool names are options, not prerequisites.
 - If a design tool is unavailable, state the concrete limitation and continue with an appropriate available alternative. Never claim a tool was used unless its result materially informed the artifact.
