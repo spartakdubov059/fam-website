@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Replay the exact draft candidate on this revision, without model or credentials.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+encoded="$root/tests/fixtures/fam-qwen-296-candidate.patch.b64"
+replay="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fam-qwen-current-XXXXXX")"
+git -C "$root" archive HEAD | tar -x -C "$replay"
+cd "$replay"
+git init -q
+git add -A
+git -c user.name='Synthetic QA' -c user.email=qa@example.invalid commit -qm 'Synthetic current baseline'
+patch="$replay/.qwen-candidate.patch"
+python3 -c 'import base64,pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(base64.b64decode(pathlib.Path(sys.argv[1]).read_text().strip(), validate=True))' "$encoded" "$patch"
+test "$(shasum -a 256 "$patch" | cut -d ' ' -f 1)" = 906a0bead2c4d3e1ca41d0f21b0798cb9c94c7eaf90f87c64fe44537cd40b950
+git apply --check --index "$patch"
+git apply --index "$patch"
+git diff --cached --check
+# The exact application and derived CSP files must match the reviewed draft.
+test "$(git hash-object index.html)" = 6063e9c35ac75a421a18852cfde732bf7d497b94
+test "$(git hash-object netlify.toml)" = ffbc44959310421dc1dcec1fa89866ad24b07e22
+node --input-type=module - "$patch" <<'JS'
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { validateAgentPatch } from './scripts/validate-local-agent-patch.mjs';
+const modelDiff = execFileSync('git', ['diff', '--cached', '--', 'index.html', 'tests/agent-generated/'], { encoding: 'utf8' });
+const result = validateAgentPatch(modelDiff, { risk: 'high' });
+assert.equal(result.requires_approval, true);
+assert.equal(result.paths.length, 3);
+JS
+# Never execute model-generated test harnesses. Run the separately reviewed
+# behavior contract and the trusted regression suite with a clean environment.
+mkdir -p "$replay/empty-home"
+env -i PATH="$PATH" HOME="$replay/empty-home" node --test tests/integration/listing-photo-status-contract.test.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
+echo FAM_QWEN_296_CURRENT_REPLAY_PASSED
