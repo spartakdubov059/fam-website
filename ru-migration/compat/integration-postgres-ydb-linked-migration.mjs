@@ -44,6 +44,7 @@ import {encodeAgentEventBackup,decodeAgentEventBackup} from './legacy-agent-even
 import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,decodeSyntheticLinkedBackup,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
+import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1'||process.env.FAM_RU_SYNTHETIC_LINKED_YDB!=='1')
   throw Error('Disposable PostgreSQL and YDB only');
@@ -405,7 +406,16 @@ try{
     [{user_id:visitor,status:'pending'}]);
   assert.equal(batch.exports[18].mapping.receipts[0].decision,'requeue');
   assert.equal(batch.exports[18].mapping.receipts[0].idea_id,idea);
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping,batch.exports[16].mapping,batch.exports[19].mapping,batch.exports[20].mapping],runId='synthetic-linked-'+randomUUID();
+  // Deliberately reorder exports to prove that source identity, not array
+  // position, determines the target step.
+  const prepared=prepareLinkedExportPlan({...batch,exports:[...batch.exports].reverse()});
+  assert.equal(prepared.ok,true,JSON.stringify(prepared));
+  const tampered=batch.exports.map(item=>item.code==='MESSAGE_SOURCE_EXPORTED'
+    ? {...item,mapping:{...item.mapping,rows:item.mapping.rows.map(row=>({...row,body:'Изменено после экспорта'}))}} : item);
+  assert.equal(prepareLinkedExportPlan({...batch,exports:tampered}).code,'LINKED_EXPORT_EVIDENCE_MISMATCH');
+  assert.equal(prepared.plans.length,16);
+  assert.ok(prepared.separate_exports.includes('LEGACY_PROFILES_EXPORTED'));
+  const plans=prepared.plans,runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});

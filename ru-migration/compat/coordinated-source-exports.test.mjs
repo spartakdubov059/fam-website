@@ -51,4 +51,5 @@ test('manifest binds the reviewed scope digest',async()=>{
   const first=await run('b'.repeat(64)),second=await run('c'.repeat(64));
   assert.equal(first.scope_digest,'b'.repeat(64));
   assert.notEqual(first.manifest_digest,second.manifest_digest);
+  assert.match(first.evidence[0].payload_digest,/^[a-f0-9]{64}$/);
 });

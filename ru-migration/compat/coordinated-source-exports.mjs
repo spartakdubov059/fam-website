@@ -3,6 +3,7 @@ import { withCoordinatedSourceSnapshot } from './coordinated-source-snapshot.mjs
 
 const tableName = /^(public|private)\.[a-z][a-z0-9_]*$/;
 const sha = /^[a-f0-9]{64}$/;
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = code => Object.freeze({ok:false, code, live_import_authorized:false});
 
 // The caller supplies the reviewed source-table scope and trusted exporter
@@ -45,11 +46,12 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
         const digest=result.snapshot_digest ?? result.source_digest;
         if (typeof digest!=='string' || !sha.test(digest)) return fail('COORDINATED_SOURCE_EVIDENCE_MISMATCH');
         exports.push(result);
-        evidence.push({tables:[...job.tables].sort(),digest});
+        // Bind the mapped payload as well as the source snapshot. A source
+        // digest alone cannot detect a changed mapping after export.
+        evidence.push({tables:[...job.tables].sort(),digest,payload_digest:hash(result)});
       }
       evidence.sort((a,b)=>a.tables[0].localeCompare(b.tables[0]));
-      const manifestInput=scopeDigest?['fam-ru-coordinated-export-v2',scopeDigest,evidence]:['fam-ru-coordinated-export-v1',evidence];
-      const manifestDigest=createHash('sha256').update(JSON.stringify(manifestInput)).digest('hex');
+      const manifestDigest=hash(['fam-ru-coordinated-export-v3',scopeDigest??null,evidence]);
       return Object.freeze({ok:true,code:'COORDINATED_SOURCES_EXPORTED',exports:Object.freeze(exports),
         evidence:Object.freeze(evidence),...(scopeDigest?{scope_digest:scopeDigest}:{}),
         manifest_digest:manifestDigest,live_import_authorized:false});

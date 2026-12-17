@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { prepareLinkedExportPlan } from './linked-export-plan.mjs';
+
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function batch(exports = [], evidence = []) {
+  return { ok: true, code: 'COORDINATED_SOURCES_EXPORTED', live_import_authorized: false,
+    exports, evidence, manifest_digest: hash(['fam-ru-coordinated-export-v3', null, evidence]) };
+}
+test('rejects missing scope, modified evidence and duplicate exports', () => {
+  assert.equal(prepareLinkedExportPlan(batch()).code, 'LINKED_EXPORT_MISSING');
+  const changed = batch([], [{ tables: ['public.listings'], digest: 'a'.repeat(64) }]);
+  changed.evidence[0].digest = 'b'.repeat(64);
+  assert.equal(prepareLinkedExportPlan(changed).code, 'COORDINATED_MANIFEST_MISMATCH');
+  const exportResult = { ok: true, live_import_authorized: false, code: 'LISTING_SOURCE_EXPORTED' };
+  assert.equal(prepareLinkedExportPlan(batch([exportResult, exportResult])).code, 'INVALID_OR_DUPLICATE_EXPORT');
+});
+test('requires evidence from the matching source and refuses live authorization', () => {
+  const result = { ok: true, live_import_authorized: false, code: 'LISTING_SOURCE_EXPORTED',
+    source_table: 'public.listings', source_digest: 'a'.repeat(64), mapping: { ok: true, live_import_authorized: false } };
+  assert.equal(prepareLinkedExportPlan(batch([result])).code, 'LINKED_EXPORT_EVIDENCE_MISMATCH');
+  assert.equal(prepareLinkedExportPlan({ ...batch(), live_import_authorized: true }).code, 'INVALID_COORDINATED_EXPORT');
+});

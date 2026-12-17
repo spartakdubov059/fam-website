@@ -1,0 +1,78 @@
+import { createHash } from 'node:crypto';
+
+// Order follows the dependencies in synthetic-linked-rehearsal. Account linking,
+// school catalog, archives and moderation queues have separate guarded handlers.
+const SCOPE = Object.freeze([
+  ['LISTING_SOURCE_EXPORTED', 'public.listings'],
+  ['FAVORITE_SOURCE_EXPORTED', 'public.favorites'],
+  ['MESSAGE_SOURCE_EXPORTED', 'public.messages'],
+  ['NOTIFICATION_READ_SOURCE_EXPORTED', 'public.notification_reads'],
+  ['EVENT_REGISTRATION_SOURCE_EXPORTED', 'public.event_registrations'],
+  ['SCHOOL_PULSE_SOURCE_EXPORTED', 'public.fam_school_announcements'],
+  ['IDEA_SOURCE_EXPORTED', 'public.ideas'],
+  ['FEEDBACK_SOURCE_EXPORTED', 'public.feedbacks'],
+  ['SCHOOL_ROLE_REQUEST_SOURCE_EXPORTED', 'public.school_admin_requests'],
+  ['SUSPENSION_SOURCE_EXPORTED', 'public.account_suspensions'],
+  ['SAFETY_SOURCE_EXPORTED', 'public.fam_safety_incidents'],
+  ['SCHOOL_ADMIN_AUDIT_SOURCE_EXPORTED', 'public.council_admin_audit'],
+  ['AGENT_IDEA_SOURCE_EXPORTED', 'private.fam_agent_ideas'],
+  ['SCHOOL_AGENT_REPORT_SOURCE_EXPORTED', 'private.fam_agent_school_daily_reports'],
+  ['DELETION_REQUEST_SOURCE_EXPORTED', 'public.account_deletion_requests'],
+  ['SUBMISSION_QUOTA_SOURCE_EXPORTED', 'private.content_rate_limits'],
+]);
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const fail = code => ({ ok: false, code, live_cutover_authorized: false });
+const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+// Assemble only the linked domain steps. This does not execute imports and is
+// deliberately not a certificate for the remaining catalog or for live data.
+export function prepareLinkedExportPlan(batch) {
+  try {
+    if (batch?.ok !== true || batch.code !== 'COORDINATED_SOURCES_EXPORTED'
+      || batch.live_import_authorized !== false || !Array.isArray(batch.exports)
+      || !Array.isArray(batch.evidence) || !hex(batch.manifest_digest)) return fail('INVALID_COORDINATED_EXPORT');
+    const manifest = ['fam-ru-coordinated-export-v3', batch.scope_digest ?? null, batch.evidence];
+    if ((batch.scope_digest !== undefined && !hex(batch.scope_digest)) || hash(manifest) !== batch.manifest_digest)
+      return fail('COORDINATED_MANIFEST_MISMATCH');
+    const byCode = new Map();
+    for (const result of batch.exports) {
+      // The minimized event archive returns a source digest without a code.
+      const code = result?.code ?? (result?.source_table === 'private.fam_agent_task_events'
+        && hex(result.source_digest) && Array.isArray(result.rows) ? 'AGENT_EVENT_ARCHIVE' : null);
+      if (result?.ok !== true || result.live_import_authorized !== false || typeof code !== 'string'
+        || byCode.has(code)) return fail('INVALID_OR_DUPLICATE_EXPORT');
+      byCode.set(code, result);
+    }
+    if (batch.evidence.length !== batch.exports.length
+      || [...byCode.values()].some(result => {
+        const payloadDigest = hash(result);
+        return batch.evidence.filter(item => item?.payload_digest === payloadDigest).length !== 1;
+      })) return fail('LINKED_EXPORT_EVIDENCE_MISMATCH');
+    const plans = [];
+    for (const [code, table] of SCOPE) {
+      const result = byCode.get(code);
+      if (!result) return fail('LINKED_EXPORT_MISSING');
+      const names = result.source_tables ?? [result.source_table];
+      const sourceDigest = result.snapshot_digest ?? result.source_digest;
+      const evidence = batch.evidence.filter(item => Array.isArray(item?.tables) && item.tables.includes(table));
+      if (!Array.isArray(names) || !names.includes(table) || !hex(sourceDigest)
+        || evidence.length !== 1 || evidence[0].digest !== sourceDigest || evidence[0].payload_digest !== hash(result)
+        || !Array.isArray(names) || names.some(name => typeof name !== 'string'))
+        return fail('LINKED_EXPORT_EVIDENCE_MISMATCH');
+      let plan = result.mapping;
+      if (code === 'IDEA_SOURCE_EXPORTED') {
+        if (!result.content?.ideas || !result.media) return fail('LINKED_MAPPING_MISSING');
+        plan = { ...result, ideas: result.content.ideas };
+      } else if (code === 'EVENT_REGISTRATION_SOURCE_EXPORTED') {
+        if (!result.occupancy?.ok) return fail('LINKED_MAPPING_MISSING');
+        plan = { ...plan, occupancy: result.occupancy };
+      }
+      if (plan?.ok !== true || plan.live_import_authorized !== false) return fail('LINKED_MAPPING_MISSING');
+      plans.push(structuredClone(plan));
+      byCode.delete(code);
+    }
+    return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,
+      source_manifest_digest: batch.manifest_digest, separate_exports: [...byCode.keys()].sort(),
+      live_cutover_authorized: false };
+  } catch { return fail('INVALID_COORDINATED_EXPORT'); }
+}
