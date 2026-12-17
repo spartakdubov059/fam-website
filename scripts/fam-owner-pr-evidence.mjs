@@ -9,7 +9,7 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, runs, pub
       !SHA.test(task.head_sha || "") || !owner || !repository || !pr ||
       pr.number !== task.pr_number || pr.head?.sha !== task.head_sha ||
       pr.base?.ref !== "main" || login(pr.base?.repo?.full_name) !== login(repository) ||
-      pr.draft !== false || !Array.isArray(reviews) || !Array.isArray(comments) ||
+      typeof pr.draft !== "boolean" || !Array.isArray(reviews) || !Array.isArray(comments) ||
       reviews.length >= 100 || comments.length >= 100) return [];
   const decisions = [];
   for (const review of reviews) {
@@ -40,6 +40,8 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, runs, pub
     if (!Number.isFinite(mergedAt) || latest.at > mergedAt) return [];
   }
   if (!latest.approved) return pr.merged === true ? [] : [{ stage: "owner_rejected", approval_kind: latest.kind }];
+  // Owners can reject a draft immediately. Approval still requires a ready PR.
+  if (pr.draft !== false) return [];
   const events = [{ stage: "owner_approved", approval_kind: latest.kind }];
   if (pr.merged !== true || !SHA.test(pr.merge_commit_sha || "")) return events;
   events.push({ stage: "merged", merge_sha: pr.merge_commit_sha });
