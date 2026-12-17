@@ -27,6 +27,7 @@ export function readConfirmedFailure(event, repository) {
     !safeRepository(repository) ||
     !WATCHED_WORKFLOWS.has(run.name) ||
     !Number.isSafeInteger(run.id) || run.id < 1 ||
+    !Number.isSafeInteger(run.workflow_id) || run.workflow_id < 1 ||
     !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 || run.run_attempt > 1000
   ) return null;
 
@@ -34,6 +35,34 @@ export function readConfirmedFailure(event, repository) {
     eventId: `ci:${run.id}:${run.run_attempt}`,
     signalCode: "ci_workflow_failure",
   });
+}
+
+// A replayed completion event is not evidence that the workflow is still
+// failing. Check the newest trusted main run before creating a task.
+export async function isCurrentWorkflowFailure({ run, repository, githubToken, fetchImpl = fetch }) {
+  if (!safeRepository(repository) || !Number.isSafeInteger(run?.workflow_id) || run.workflow_id < 1 ||
+      typeof githubToken !== "string" || !githubToken) throw new Error("invalid_workflow_evidence");
+  const response = await fetchImpl(
+    `https://api.github.com/repos/${repository}/actions/workflows/${run.workflow_id}/runs?branch=main&per_page=20`,
+    { headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${githubToken}`,
+      "X-GitHub-Api-Version": "2022-11-28" }, signal: AbortSignal.timeout(15_000) },
+  );
+  if (!response?.ok) throw new Error("workflow_evidence_unavailable");
+  const body = await response.json();
+  if (!Array.isArray(body?.workflow_runs) || body.workflow_runs.length > 20) throw new Error("invalid_workflow_evidence");
+  const runs = body.workflow_runs.filter(item => item?.workflow_id === run.workflow_id &&
+    item.head_branch === "main" && item.head_repository?.full_name === repository &&
+    ALLOWED_SOURCE_EVENTS.has(item.event) && Number.isSafeInteger(item.run_number) && item.run_number > 0 &&
+    Number.isSafeInteger(item.run_attempt) && item.run_attempt > 0 && item.run_attempt <= 1000 &&
+    Number.isSafeInteger(item.id) && item.id > 0);
+  runs.sort((a, b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt);
+  const latest = runs[0];
+  if (!latest) throw new Error("workflow_evidence_unavailable");
+  // An ambiguous duplicate cannot establish the latest failure.
+  if (runs.some(item => item !== latest && item.run_number === latest.run_number &&
+      item.run_attempt === latest.run_attempt && item.id !== latest.id)) throw new Error("invalid_workflow_evidence");
+  return latest.id === run.id && latest.run_attempt === run.run_attempt &&
+    latest.status === "completed" && ACTIONABLE_FAILURES.has(latest.conclusion);
 }
 
 export async function processWorkflowRunFailure({
@@ -48,6 +77,9 @@ export async function processWorkflowRunFailure({
   if (!signal) return Object.freeze({ status: "ignored" });
   if (!bridgeUrl || !bridgeToken || !githubToken) {
     throw new Error("INSPECTOR failure handler is not configured");
+  }
+  if (!await isCurrentWorkflowFailure({ run: event.workflow_run, repository, githubToken, fetchImpl })) {
+    return Object.freeze({ status: "superseded" });
   }
 
   const enqueue = await enqueueInspectorTask({
@@ -98,7 +130,9 @@ async function main() {
     ? "INSPECTOR queued one bounded technical task; Qwen was dispatched."
     : result.status === "queued_without_dispatch"
       ? "INSPECTOR queued a task; dispatch reservation unavailable."
-      : result.status === "not_queued"
+    : result.status === "superseded"
+      ? "A newer workflow run supersedes this failure; no task was queued."
+    : result.status === "not_queued"
       ? "INSPECTOR did not queue a task (duplicate, cooldown, or active-task limit)."
       : "Workflow event did not meet the confirmed-failure policy.");
 }
