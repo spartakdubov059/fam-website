@@ -23,7 +23,9 @@ on:
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
   schedule:
-    - cron: "15 3 * * *"
+    # Retry queue pickup every six hours. The claim/preflight step skips all
+    # model setup when no eligible task exists.
+    - cron: "15 */6 * * *"
 
 permissions:
   contents: read
