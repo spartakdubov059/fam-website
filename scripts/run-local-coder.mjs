@@ -1,3 +1,4 @@
+import { redactModelSource, assertSafeModelMessages } from "./local-model-input-safety.mjs";
 import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
 import { execFileSync } from "node:child_process";
 import { postJson } from "./local-model-http.mjs";
@@ -64,6 +65,7 @@ async function askModel(messages, schema, maxTokens) {
         }
       : { type: "json_object" };
 
+    assertSafeModelMessages(requestMessages);
     try {
       const result = await postJson(API_URL, {
         model: MODEL_ID,
@@ -125,7 +127,7 @@ function escapeRegExp(value) {
 }
 
 function sourceContext(path, keywords, task, maxChars = 26000) {
-  const source = readFileSync(resolve(path), "utf8");
+  const source = redactModelSource(readFileSync(resolve(path), "utf8"));
   if (source.length <= maxChars) return source;
 
   const lines = source.split(/\r?\n/);
@@ -164,7 +166,7 @@ function sourceContext(path, keywords, task, maxChars = 26000) {
 
 
 function exactFunctionContext(path, functionName) {
-  const lines = readFileSync(resolve(path), "utf8").split(/\r?\n/);
+  const lines = redactModelSource(readFileSync(resolve(path), "utf8")).split(/\r?\n/);
   const declaration = new RegExp("^\\s*function\\s+" + escapeRegExp(functionName) + "\\s*\\(");
   const matches = lines.map((line, i) => declaration.test(line) ? i : -1).filter((i) => i >= 0);
   if (matches.length !== 1) throw new Error("Expected exactly one declaration of " + functionName);
@@ -182,7 +184,7 @@ function exactFunctionContext(path, functionName) {
 }
 
 function planningSourceContext(path, task, focusedName = null) {
-  const lines = readFileSync(resolve(path), "utf8").split(/\r?\n/);
+  const lines = redactModelSource(readFileSync(resolve(path), "utf8")).split(/\r?\n/);
   // Focus on an explicitly named function without assuming a code change.
   // Function offsets remain tied to the original full file.
   for (const token of focusedName ? [focusedName] : new Set(taskTokens(task))) {
@@ -227,20 +229,20 @@ if (task.length > 8000) throw new Error("Задача превышает без�
 
 const tracked = git(["ls-files"]).split(/\r?\n/).filter(Boolean);
 const inventory = tracked
-  .filter(allowed)
+  .filter(path => allowed(path) && /\.(?:html|css|m?js|md|json)$/i.test(path))
   .map((path) => ({
     path,
     size: readFileSync(resolve(path)).length,
     type: path.split(".").pop(),
   }));
 
-const indexHtml = tracked.includes("index.html") ? readFileSync("index.html", "utf8") : "";
+const indexHtml = tracked.includes("index.html") ? redactModelSource(readFileSync("index.html", "utf8")) : "";
 const symbols = collectSymbols(indexHtml);
 
 // Pass source for exact file paths explicitly named in the task to the planning phase.
 // This prevents the planner from requesting files that are already present in the checkout.
 const taskReferencedPaths = tracked
-  .filter((path) => allowed(path) && task.includes(path))
+  .filter((path) => inventory.some(item => item.path === path) && task.includes(path))
   .slice(0, 4);
 const focusedFunction = findFocusedFunction(task, taskReferencedPaths.map((path) => ({
   path, source: readFileSync(path, "utf8"),
@@ -349,14 +351,14 @@ if ((!directFocus && plan.finding_status !== "issue_found") || !Array.isArray(pl
 }
 
 const selected = [...new Set(plan.files)];
-if (selected.length > 4 || selected.some((path) => !tracked.includes(path) || !allowed(path))) {
+if (selected.length > 4 || selected.some((path) => !tracked.includes(path) || !allowed(path) || !inventory.some(item => item.path === path))) {
   throw new Error("План модели выбрал путь вне allowlist или отсутствующий файл.");
 }
 
 const excerpts = selected.map((path) => {
   let body;
   if (narrowTimeAgo && path === "index.html") {
-    const lines = readFileSync(path, "utf8").split(/\r?\n/);
+    const lines = redactModelSource(readFileSync(path, "utf8")).split(/\r?\n/);
     const start = lines.findIndex((line) => /\bfunction\s+timeAgo\s*\(/.test(line));
     if (start < 0) throw new Error("timeAgo function not found; aborting narrow benchmark");
     const contextStart = Math.max(0, start - 5);
@@ -499,7 +501,7 @@ function normalizeNarrowPatchResult(response) {
 
 const focusedRange = !narrowTimeAgo && focusedFunction && selected.length === 1 &&
   selected[0] === focusedFunction.path
-  ? locateFocusedFunction(readFileSync(focusedFunction.path, "utf8"), focusedFunction.name)
+  ? locateFocusedFunction(redactModelSource(readFileSync(focusedFunction.path, "utf8")), focusedFunction.name)
   : null;
 const focusedPatchSchema = {
   name: "fam_focused_edit",
