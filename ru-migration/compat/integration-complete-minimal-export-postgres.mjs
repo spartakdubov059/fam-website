@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
-import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
+import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
@@ -255,6 +255,14 @@ try{
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
       const replay=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
       assert.equal(replay.ok,true,JSON.stringify(replay));
+      const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans});
+      assert.equal(backup.ok,true,backup.code);
+      const restore=await restoreSyntheticLinkedBackup({sql,runId:'synthetic-linked-'+randomUUID(),
+        bytes:backup.bytes,sha256:backup.sha256});
+      assert.equal(restore.ok,true,JSON.stringify(restore));
+      const damaged=await restoreSyntheticLinkedBackup({sql,runId:'synthetic-linked-'+randomUUID(),
+        bytes:backup.bytes,sha256:'0'.repeat(64)});
+      assert.equal(damaged.ok,false);
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
     }finally{
       // The next synthetic rehearsal requires its own exact school catalogue.
