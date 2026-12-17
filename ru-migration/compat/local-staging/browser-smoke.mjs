@@ -184,6 +184,12 @@ try {
     document.querySelector('#ruTabbar button[data-ru-view=favorites]').click();
   })()`);
   await until("!!document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle[aria-pressed=true]')");
+  await evaluate(`(() => {
+    const search = document.getElementById('ruSearchInput');
+    search.value = 'Встреча в библиотеке'; search.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await until("document.getElementById('publicListings').getAttribute('data-ru-board-view') === 'all' && window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('q') === 'Встреча в библиотеке' && !new URL(url, location.origin).searchParams.has('view'))");
+  await evaluate("document.getElementById('ruShowAllListings').click()");
   await evaluate("document.querySelector('#ruTabbar button[data-ru-view=board]').click()");
   await until("document.querySelector('#publicListings')?.getAttribute('data-ru-board-view') === 'all' && document.querySelector('#publicListings button[data-view=all]')?.getAttribute('aria-pressed') === 'true'");
   await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");

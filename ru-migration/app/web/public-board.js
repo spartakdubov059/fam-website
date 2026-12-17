@@ -672,6 +672,7 @@ if (globalThis.document) {
     document.addEventListener('famru:board-query', event => {
       const { search, category } = event.detail || {};
       if (typeof search !== 'string' || search.length > 120 || !BOARD_CATEGORIES.includes(category)) return;
+      root.setAttribute('data-ru-board-view', 'all');
       void loadPublicBoard({ root, board: { page: 0, search, category, view: 'all' } });
     });
     void loadPublicBoard({ root });
