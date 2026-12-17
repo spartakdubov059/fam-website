@@ -41,4 +41,34 @@ begin
   end if;
 end;
 $test$;
+-- A recoverable first lease is reclaimed once with a new token.
+insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+values ('a3000000-0000-4000-8000-000000000001','11111111-1111-4111-8111-111111111111',
+  pg_catalog.gen_random_uuid(),'FAM_CURRENT','Synthetic retry recovery request');
+update private.fam_owner_request_triage set status='claimed',claimed_by='fam-agent-worker-v1',
+  lease_token='a3000000-0000-4000-8000-000000000002',claimed_at=now()-interval '2 minutes',
+  lease_expires_at=now()-interval '1 minute',attempt_count=1
+where request_id='a3000000-0000-4000-8000-000000000001';
+select request_id,lease_token,attempt_count from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120) \gset
+do $test$
+begin
+  if not exists(select 1 from private.fam_owner_request_triage
+    where request_id='a3000000-0000-4000-8000-000000000001' and status='claimed' and attempt_count=2
+      and lease_token <> 'a3000000-0000-4000-8000-000000000002'::uuid) then
+    raise exception 'Retry did not obtain a new fenced lease';
+  end if;
+end;
+$test$;
+update private.fam_owner_request_triage set lease_expires_at=now()-interval '1 minute'
+where request_id='a3000000-0000-4000-8000-000000000001';
+select count(*) as after_retry from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120) \gset
+do $test$
+begin
+  if not exists(select 1 from private.fam_owner_request_triage
+    where request_id='a3000000-0000-4000-8000-000000000001' and status='failed'
+      and attempt_count=2 and lease_token is null and result_code='attempts_exhausted') then
+    raise exception 'A third lease was not prevented';
+  end if;
+end;
+$test$;
 rollback;
