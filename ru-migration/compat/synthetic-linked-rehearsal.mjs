@@ -8,6 +8,7 @@ import {createSchoolPulseYdbImporter} from './school-pulse-ydb-import.mjs';
 import {createEventRegistrationYdbImporter} from './event-registration-ydb-import.mjs';
 import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 import {createSchoolRoleRequestYdbImporter} from './school-role-request-ydb-import.mjs';
+import {createSuspensionYdbImporter} from './suspension-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
 // Importers commit independently. A crash before the checkpoint is recovered by
@@ -45,6 +46,15 @@ const steps=[
         unchanged:result.requests_unchanged+result.history_unchanged};
     }};
   },rows:'requests'},
+  {name:'suspensions',factory(sql){
+    const importer=createSuspensionYdbImporter(sql);
+    return {async importBatch(plan){
+      const result=await importer.importBatch(plan);
+      if(!result.ok)return result;
+      return {ok:true,inserted:result.inserted+result.open_inserted+result.audit_inserted,
+        unchanged:result.unchanged+result.open_unchanged+result.audit_unchanged};
+    }};
+  },rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -64,6 +74,15 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===9){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT suspension_id FROM fam_account_suspensions WHERE target_id=${row.target_id} AND suspension_id=${row.suspension_id} LIMIT 2;`).length!==1)return false;
+    for(const row of plan.open)
+      if(rows(await sql`SELECT target_id FROM fam_account_suspension_open WHERE target_id=${row.target_id} LIMIT 2;`).length!==1)return false;
+    for(const row of plan.audit_events)
+      if(rows(await sql`SELECT event_id FROM fam_account_suspension_audit WHERE event_id=${row.event_id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
   if(index===8){
     for(const row of plan.requests)
       if(rows(await sql`SELECT request_id FROM fam_school_role_requests WHERE issuer=${row.issuer} AND subject=${row.subject} LIMIT 2;`).length!==1)return false;
@@ -115,7 +134,8 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length<1||p.content.ideas.length>500
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
-      ||i===8&&(!Array.isArray(p.history)||p.history.length<1||p.history.length>1500)))
+      ||i===8&&(!Array.isArray(p.history)||p.history.length<1||p.history.length>1500)
+      ||i===9&&(!Array.isArray(p.open)||!Array.isArray(p.audit_events)||p.open.length>500||p.audit_events.length>1000)))
     return fail('INVALID_SYNTHETIC_LINKED_PLAN');
   const digest=hash(['fam-ru-linked-rehearsal-v1',steps.map(x=>x.name),plans]);
   const read=async()=>rows(await sql`SELECT step_number,manifest_digest FROM fam_linked_rehearsal_checkpoints
@@ -142,7 +162,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
         if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
         const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i]);
         const replay=await verifier.importBatch(plans[i]);
-        if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
+        if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===9?plans[i].rows.length+plans[i].open.length+plans[i].audit_events.length:i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
           return fail('LINKED_COMMITTED_TARGET_MISMATCH');
         continue;
       }
