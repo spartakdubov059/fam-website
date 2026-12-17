@@ -26,7 +26,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     dotButtons = slides.map((slide, index) => {
       const image = slide.querySelector?.('img');
       const heading = slide.querySelector?.('h3');
-      const button = node(document, image?.alt || heading?.textContent || 'Баннер FAM', index);
+      const button = node(document, image?.alt || heading?.textContent || 'Баннер Волны', index);
       button.addEventListener('click', () => goTo(index));
       return button;
     });

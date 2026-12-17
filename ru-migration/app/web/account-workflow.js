@@ -58,7 +58,7 @@ export async function initializeAccountWorkflow({ document = globalThis.document
       status.textContent = 'Браузер не поддерживает подтверждение удаления. Аккаунт не изменён.';
       return;
     }
-    if (!confirmAction('Удалить аккаунт FAM и перечисленные выше данные без возможности восстановления?')) return;
+    if (!confirmAction('Удалить аккаунт Волны и перечисленные выше данные без возможности восстановления?')) return;
     if (promptAction('Для продолжения введите точно: УДАЛИТЬ МОЙ АККАУНТ') !== CONFIRMATION) {
       status.textContent = 'Фраза не совпала. Аккаунт не изменён.';
       return;

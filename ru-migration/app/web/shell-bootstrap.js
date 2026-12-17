@@ -60,7 +60,7 @@ window.onunhandledrejection = function() {
             <div class="ru-description-helper-actions"><button id="ruDescriptionApply" class="ru-button" type="button">Применить текст</button><button id="ruDescriptionClose" class="ru-button ru-button-secondary" type="button">Закрыть</button></div>
           </section>
           <label>Категория<select name="category" required><option value="Вещи">Вещи</option><option value="Услуги">Услуги</option><option value="Творчество">Творчество</option><option value="Учёба">Учёба</option><option value="Мероприятия">Мероприятия</option></select></label>
-          <p id="ruCategoryHint" class="ru-category-hint" role="status" aria-live="polite">Начните вводить название и описание — FAM подскажет подходящую категорию.</p>
+          <p id="ruCategoryHint" class="ru-category-hint" role="status" aria-live="polite">Начните вводить название и описание — Волна подскажет подходящую категорию.</p>
           <label>Цена в рублях<input name="price_text" maxlength="50" placeholder="Бесплатно"></label>
           <label>Фото (необязательно)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
           <p class="ru-note">Не загружайте лица, документы, пропуска и контактные данные. Фото останется закрытым до проверки модератором школы.</p>
@@ -95,7 +95,7 @@ window.onunhandledrejection = function() {
             <div id="ruDeletionReviewQueue"></div>
           </section>
         </section>
-        <section id="boardSection" class="hero-wrap ru-hero" role="region" aria-roledescription="карусель" aria-label="Баннеры FAM">
+        <section id="boardSection" class="hero-wrap ru-hero" role="region" aria-roledescription="карусель" aria-label="Баннеры Волны">
           <button id="ruHeroRotation" class="button button-secondary button-small hero-rotation-control" type="button" aria-label="Остановить автопрокрутку" aria-pressed="true">Пауза</button>
           <div id="ruHeroTrack" class="hero" role="group" aria-roledescription="слайды" tabindex="0">
             <div class="hero-slide hero-img"><img src="/assets/volna-banner-01.jpg" width="1200" height="675" alt="Зимний знак сообщества рядом с лицеем. Волна — свои рядом." fetchpriority="high"></div>

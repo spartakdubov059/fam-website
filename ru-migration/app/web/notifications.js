@@ -1,7 +1,7 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RELEASES = Object.freeze([
-  { id: 'release:fam-ru-copy-2026-11', title: 'Российская версия FAM', text: 'Основные школьные сценарии перенесены в отдельную российскую копию.', time: Date.parse('2026-11-17T00:00:00Z') },
-  { id: 'release:fam-ru-private-media-2026-11', title: 'Российская версия FAM', text: 'Фото школьных идей, объявлений и профилей проходят ручную проверку сотрудниками своей школы.', time: Date.parse('2026-11-17T00:00:00Z') },
+  { id: 'release:fam-ru-copy-2026-11', title: 'Волна', text: 'Основные школьные сценарии перенесены в отдельную российскую копию.', time: Date.parse('2026-11-17T00:00:00Z') },
+  { id: 'release:fam-ru-private-media-2026-11', title: 'Волна', text: 'Фото школьных идей, объявлений и профилей проходят ручную проверку сотрудниками своей школы.', time: Date.parse('2026-11-17T00:00:00Z') },
 ]);
 
 function node(document, tag, className, text = '') {

@@ -75,7 +75,7 @@ export async function initializeListingSubmission({ document = globalThis.docume
       if (response.status === 403 && result?.error === 'profile_unavailable') {
         if (login) login.hidden = true;
         if (logout) logout.hidden = false;
-        status.textContent = 'Вход выполнен. Чтобы пользоваться FAM этой школы, отправьте заявку на профиль.';
+        status.textContent = 'Вход выполнен. Чтобы пользоваться Волной этой школы, отправьте заявку на профиль.';
         await createProfileRequestForm(document, status, fetchImpl, location);
         attachYandexLogout({ logout, fetchImpl, location, status });
       }
