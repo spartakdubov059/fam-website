@@ -1732,6 +1732,22 @@ export function createYdbListingsRepository(sql) {
       return sets?.[0] ?? [];
     },
 
+    async listMessagesPage(userId, schoolId, { page = 0, peerId = null } = {}) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId
+          || !Number.isSafeInteger(page) || page < 0 || page > 10000
+          || (peerId !== null && (typeof peerId !== 'string' || !UUID.test(peerId) || peerId === userId)))
+        throw new TypeError('invalid message page');
+      const peer = peerId ?? '', offset = page * 100;
+      const statement = sql`SELECT id, sender_id, receiver_id, listing_id, body, is_read, created_at FROM fam_messages
+        WHERE school_id = ${schoolId} AND (sender_id = ${userId} OR receiver_id = ${userId})
+          AND (${peer} = '' OR (sender_id = ${userId} AND receiver_id = ${peer})
+            OR (sender_id = ${peer} AND receiver_id = ${userId}))
+        ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0] ?? [];
+      return { messages: rows.slice(0, 100), has_more: rows.length > 100 };
+    },
+
     async markMessageRead(userId, schoolId, messageId) {
       if (!userId || !schoolId || !messageId) throw new TypeError('invalid message owner');
       const update = sql`UPDATE fam_messages SET is_read = true WHERE id = ${messageId}

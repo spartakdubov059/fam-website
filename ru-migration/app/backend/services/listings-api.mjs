@@ -998,6 +998,20 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
       if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const page = params.get('page') ?? '0', peer = params.get('peer');
+      if ([...params.keys()].some(key => !['page', 'peer'].includes(key))
+          || params.getAll('page').length > 1 || params.getAll('peer').length > 1
+          || !/^(0|[1-9]\d{0,4})$/.test(page) || Number(page) > 10000
+          || (peer !== null && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(peer) || peer === actor.id)))
+        return { status: 400, body: { ok: false, error: 'invalid_message_page' } };
+      if (typeof repository?.listMessagesPage === 'function') {
+        try {
+          const result = await repository.listMessagesPage(actor.id, actor.school_id, { page: Number(page), peerId: peer });
+          return { status: 200, body: { ok: true, ...result } };
+        } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      }
+      if (params.size) return { status: 503, body: { ok: false, error: 'message_pagination_unavailable' } };
       try { return { status: 200, body: { ok: true, messages: await repository.listMessages(actor.id, actor.school_id) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }

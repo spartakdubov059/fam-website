@@ -802,6 +802,29 @@ try {
   assert.deepEqual(await repo.listMessages('unrelated-user', 'synthetic-school'), []);
   assert.equal(await repo.markMessageRead('synthetic-user', 'synthetic-school', message.id), false, 'sender cannot mark the recipient inbox as read');
   assert.equal(await repo.markMessageRead('11111111-1111-4111-8111-111111111111', 'synthetic-school', message.id), true);
+  // A separate synthetic school exercises pages beyond the old 100-row cap.
+  const inboxOwner = 'abababab-abab-4aba-8aba-abababababab';
+  const inboxPeer = 'bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';
+  const otherPeer = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+  for (let start = 0; start < 106; start += 10) {
+    await Promise.all(Array.from({ length: Math.min(10, 106 - start) }, (_, index) => {
+      const n = start + index;
+      const id = 'dddddddd-dddd-4ddd-8ddd-' + String(n + 1).padStart(12, '0');
+      return sql`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
+        VALUES (${id},${inboxOwner},${n === 105 ? otherPeer : inboxPeer},'synthetic-history-school','',
+          ${'Synthetic history ' + n},true,Unwrap(CAST('2026-01-01T00:00:00.000000Z' AS Timestamp)));`;
+    }));
+  }
+  const inboxFirst = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school');
+  const inboxNext = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { page: 1 });
+  assert.equal(inboxFirst.messages.length, 100); assert.equal(inboxFirst.has_more, true);
+  assert.equal(inboxNext.messages.length, 6); assert.equal(inboxNext.has_more, false);
+  assert.equal(new Set([...inboxFirst.messages, ...inboxNext.messages].map(row => row.id)).size, 106);
+  const peerFirst = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { peerId: inboxPeer });
+  const peerNext = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { peerId: inboxPeer, page: 1 });
+  assert.equal(peerFirst.has_more, true); assert.equal(peerNext.messages.length, 5);
+  assert.ok([...peerFirst.messages, ...peerNext.messages].every(row => row.receiver_id === inboxPeer));
+  assert.deepEqual(await repo.listMessagesPage(inboxOwner, 'other-school'), { messages: [], has_more: false });
   const readRows = await sql`SELECT is_read FROM fam_messages WHERE id = ${message.id};`;
   assert.equal(readRows[0][0].is_read, true);
   assert.deepEqual(await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '22222222-2222-4222-8222-222222222222', school_id: 'synthetic-school', body: 'cross-school synthetic' }),

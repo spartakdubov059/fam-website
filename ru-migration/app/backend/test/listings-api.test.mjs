@@ -2,6 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { createListingsApi } from '../services/listings-api.mjs';
+
+test('message pages require an authenticated school scope and reject invalid parameters', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({ subject: 'synthetic' }),
+    resolveActor: async () => ({ id: owner, school_id: 'school-a' }),
+    repository: { listMessagesPage: async (...args) => { calls.push(args); return { messages: [], has_more: false }; } } });
+  const get = url => handler({ method: 'GET', url });
+  assert.equal((await get('/api/v1/messages?page=1&peer=' + peer)).status, 200);
+  assert.deepEqual(calls, [[owner, 'school-a', { page: 1, peerId: peer }]]);
+  for (const query of ['page=-1', 'page=01', 'page=10001', 'page=1&page=2', 'peer=' + owner, 'peer=invalid', 'other=1'])
+    assert.equal((await get('/api/v1/messages?' + query)).status, 400, query);
+  assert.equal(calls.length, 1);
+});
 import { createRoleEmailVerification } from '../services/role-email-verification.mjs';
 function req(body = {}, method = 'POST') {
   const request = Readable.from(method === 'GET' ? [] : [Buffer.from(JSON.stringify(body))]);
