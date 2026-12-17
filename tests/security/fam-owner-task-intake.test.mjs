@@ -180,7 +180,7 @@ test("owner page explains the pending boundary and never writes an automatic-com
   assert.match(page, /noopener noreferrer/);
   assert.match(page, /row\.pr_number/);
   assert.match(page, /Исходный текст поручения не передаётся модели/);
-  assert.match(page, /prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра"/);
+  assert.match(page, /prepare_safe_preview_options: "Проверка продуктовых гипотез по агрегатам"/);
   assert.match(page, /Риск: " \+ risk/);
   assert.match(page, /triageStatus\.textContent/);
   assert.doesNotMatch(page, /service_role|FAM_AGENT_BRIDGE_TOKEN|completed.*завершен/i);

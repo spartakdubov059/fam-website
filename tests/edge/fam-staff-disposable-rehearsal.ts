@@ -4,6 +4,7 @@ const RPC = {
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
+  finish_fam_owner_development_advisory: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_plan","jsonb"],["p_evidence","jsonb"]],
   record_fam_worker_execution: [["p_outcome","text"]],
   claim_fam_agent_coder_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   get_fam_qwen_qa_retry_hint: [["p_task_id","uuid"],["p_worker_id","text"]],
@@ -94,6 +95,15 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       const match = /^http:\/\/synthetic\.invalid\/rest\/v1\/rpc\/([a-z_]+)$/.exec(String(input));
       if (!match || new Headers(init?.headers).get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
       const body = JSON.parse(String(init?.body));
+      if (match[1] === "get_fam_development_advisor_snapshots" && body.p_days === 7) {
+        // Synthetic privacy-banded snapshots; no production product data.
+        return Response.json(Array.from({ length: 6 }, (_, index) => {
+          const date = new Date(Date.now() - index * 86400_000);
+          return { report_date: date.toISOString().slice(0,10), generated_at: date.toISOString(),
+            active_listings_band: index < 3 ? "5_9" : "10_24", new_listings_24h_band: index < 3 ? "suppressed" : "5_9",
+            pending_council_ideas_band: index < 3 ? "10_24" : "5_9" };
+        }));
+      }
       return Response.json(await db.rpc(match[1], body));
     };
     await import("../../supabase/functions/fam-agent-worker/index.ts?disposable");
@@ -178,6 +188,16 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     const checks = JSON.parse(await db.query(`select plan->'security_snapshot' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
     if (checks.state !== "observed" || checks.protected_rpc_permissions !== true ||
         checks.private_tables_rls_enabled !== true || checks.private_tables_no_client_grants !== true) throw new Error("security_snapshot_failed");
+
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555560','FAM_CURRENT',
+        'Предложи варианты улучшения интерфейса') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    const development = await invoke(0, {});
+    if (development.owner_triage?.plans !== 1 || development.owner_triage?.unsaved !== 0) throw new Error("development_handoff_failed");
+    const developmentAdvice = JSON.parse(await db.query(`select plan->'development_advisory' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
+    if (developmentAdvice.state !== "confirmed" || developmentAdvice.release_authority !== false ||
+        JSON.stringify(developmentAdvice.proposal_keys) !== JSON.stringify(["review_listing_discovery","review_idea_feedback_loop"])) throw new Error("development_advice_invalid");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", descriptor);

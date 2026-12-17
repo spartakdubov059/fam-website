@@ -38,6 +38,22 @@ test("worker reports failed persistence without claiming dispatch", async () => 
   assert.equal(result.unsaved, 1);
 });
 
+test("product handoff uses only aggregate snapshots and records unavailable sources honestly", async () => {
+  const calls = [];
+  const result = await processOwnerTriage(async (name, body) => {
+    calls.push({ name, body });
+    if (name === "claim_fam_owner_request_triage") return [{ request_id: base.id, lease_token: base.id,
+      scope: "FAM_CURRENT", request_text: "Предложи варианты улучшения интерфейса" }];
+    if (name === "get_fam_development_advisor_snapshots") { assert.deepEqual(body, { p_days: 7 }); throw Error("unavailable"); }
+    assert.equal(name, "finish_fam_owner_development_advisory");
+    assert.deepEqual(body.p_evidence, { state: "unavailable", latest_report_date: null, proposal_keys: [] });
+    assert.doesNotMatch(JSON.stringify(body), /Предложи варианты/);
+    return true;
+  });
+  assert.equal(result.plans, 1);
+  assert.equal(calls.length, 3);
+});
+
 test("ordinary fixed owner phrases route without accepting extra instructions", () => {
   for (const request_text of [
     "Добавить кнопку обратной связи на страницу проекта.",

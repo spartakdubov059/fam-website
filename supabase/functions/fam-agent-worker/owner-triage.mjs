@@ -1,5 +1,6 @@
 import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 import { canonicalOwnerCodeRequest } from "../fam-owner-task-intake/owner-code-templates.mjs";
+import { buildDevelopmentAdvisor } from "../_shared/fam-development-advisor.mjs";
 
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
 // Finite phrases only. The database independently maps these to canonical
@@ -169,13 +170,33 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
     }
     try {
       const result = triageOwnerRequest({ request_text: row.request_text, scope: row.scope });
-      const saved = await rpc("finish_fam_owner_request_triage", {
+      const finish = {
         p_request_id: row.request_id,
         p_worker_id: workerId,
         p_lease_token: row.lease_token,
         p_status: result.status,
         p_plan: result.plan,
-      });
+      };
+      let saved;
+      if (result.status === "plan_ready" && result.plan.next_step === "prepare_safe_preview_options") {
+        // The advisor receives only the privacy-banded snapshot, never the
+        // owner request. A missing source remains explicitly unavailable.
+        let evidence;
+        try {
+          const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
+          const advice = buildDevelopmentAdvisor(snapshots);
+          evidence = { state: advice.state, latest_report_date: advice.latest_report_date,
+            proposal_keys: advice.proposals.map(proposal => proposal.key) };
+        } catch {
+          evidence = { state: "unavailable", latest_report_date: null, proposal_keys: [] };
+        }
+        saved = await rpc("finish_fam_owner_development_advisory", {
+          p_request_id: finish.p_request_id, p_worker_id: finish.p_worker_id,
+          p_lease_token: finish.p_lease_token, p_plan: finish.p_plan, p_evidence: evidence,
+        });
+      } else {
+        saved = await rpc("finish_fam_owner_request_triage", finish);
+      }
       if (saved === true) {
         if (result.status === "plan_ready") plans++;
         else if (result.status === "task_queued") dispatched++;

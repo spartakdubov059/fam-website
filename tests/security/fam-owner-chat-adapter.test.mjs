@@ -39,6 +39,17 @@ test("security snapshots reject unverified fields and preserve failed checks",as
    assert.equal((await call(bad)("get_task",{request_id:id})).security_snapshot,null);
  }
 });
+test("development advice exposes fixed hypotheses without release authority",async()=>{
+ const advice={version:1,role:"growth",release_authority:false,state:"confirmed",latest_report_date:"2026-12-17",
+   proposal_keys:["review_listing_discovery"]};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"growth",next_step:"prepare_safe_preview_options",development_advisory:value}}]});
+ assert.deepEqual((await call(advice)("get_task",{request_id:id})).development_advisory.proposal_keys,["review_listing_discovery"]);
+ for(const bad of [{...advice,release_authority:true},{...advice,proposal_keys:["unknown"]},
+   {...advice,state:"no_data"},{...advice,raw:"private"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).development_advisory,null);
+ }
+});
 test("two chat adapters share the existing RPC contract and real Boss routing, with synthetic storage",async()=>{
   let stored=null, plan=null, calls=0;
   const ownerRpc=async(name,p)=>{

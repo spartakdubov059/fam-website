@@ -43,6 +43,18 @@ function securityProjection(value, plan, status) {
     !Number.isFinite(Date.parse(value.observed_at)) || checks.some(k=>typeof value[k]!=="boolean")) return null;
   return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(checks.map(k=>[k,value[k]]))});
 }
+function developmentProjection(value, plan, status) {
+  const states=new Set(["confirmed","checked_no_signal","partial_data","no_data","unavailable"]);
+  const keys=new Set(["review_listing_discovery","review_idea_feedback_loop"]);
+  if(status!=="plan_ready" || plan.lead_role!=="growth" || plan.next_step!=="prepare_safe_preview_options" ||
+    !exact(value,["version","role","release_authority","state","latest_report_date","proposal_keys"]) ||
+    value.version!==1 || value.role!=="growth" || value.release_authority!==false || !states.has(value.state) ||
+    (value.latest_report_date!==null && (typeof value.latest_report_date!=="string" || !/^\d{4}-\d\d-\d\d$/.test(value.latest_report_date))) ||
+    !Array.isArray(value.proposal_keys) || value.proposal_keys.length>2 || new Set(value.proposal_keys).size!==value.proposal_keys.length ||
+    value.proposal_keys.some(k=>!keys.has(k)) || (value.state==="confirmed")!==(value.proposal_keys.length>0) ||
+    (value.state==="confirmed" && value.latest_report_date===null)) return null;
+  return Object.freeze({state:value.state,latest_report_date:value.latest_report_date,proposal_keys:Object.freeze([...value.proposal_keys]),release_authorized:false});
+}
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
@@ -78,6 +90,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           operations_snapshot:operationsProjection(plan.operations_snapshot,plan,row.triage_status),
           security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
+          development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){

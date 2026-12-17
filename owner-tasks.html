@@ -235,7 +235,7 @@
             legal_advisory: "Предварительная правовая консультация требует проверки человеком",
             security_review: "Проверяющий подготовит технический обзор безопасности",
             confirm_technical_issue: "Проверяющий подтвердит техническую проблему по исходному коду",
-            prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра",
+            prepare_safe_preview_options: "Проверка продуктовых гипотез по агрегатам",
             inspect_aggregate_operations: "Проверка агрегированных показателей системы",
             ask_owner_to_clarify_or_split_request: "Нужно уточнить поручение или разделить его на части",
             queue_fixed_qwen_audit: "Передан только заранее утверждённый аудит по фиксированному шаблону",
@@ -315,13 +315,28 @@
                 .map((label, index) => label + ": " + (security[securityFields[index]] ? "проверено" : "требует проверки")).join("; ") +
               ". Полный аудит безопасности не проводился."
             : "";
+          const development = plan.development_advisory;
+          const proposalLabels = {
+            review_listing_discovery: "Проверить заметность и понятность раздела объявлений на мобильном и широком экране.",
+            review_idea_feedback_loop: "Проверить понятность статусов идей и обратной связи Совета на синтетических сценариях.",
+          };
+          const developmentResult = row.triage_status === "plan_ready" && plan.lead_role === "growth" &&
+            plan.next_step === "prepare_safe_preview_options" && development?.version === 1 && development.role === "growth" &&
+            development.release_authority === false && Array.isArray(development.proposal_keys) && development.proposal_keys.length <= 2 &&
+            development.proposal_keys.every(key => Object.hasOwn(proposalLabels, key))
+            ? development.state === "confirmed" && development.proposal_keys.length
+              ? " Гипотезы Советника по развитию (причины и польза требуют проверки): " +
+                development.proposal_keys.map(key => proposalLabels[key]).join(" ")
+              : development.state === "checked_no_signal" ? " Пороговых сигналов в проверенных агрегатах не найдено."
+              : " Данных недостаточно для подтверждения продуктовой гипотезы."
+            : "";
           triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
             (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification" || row.triage_status === "task_queued"
               ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
                 ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
-              : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult + securityResult;
+              : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult + securityResult + developmentResult;
           if (["pr_created", "owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
             const prLink = document.createElement("a");
             prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
