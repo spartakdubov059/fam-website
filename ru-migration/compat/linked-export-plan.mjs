@@ -60,7 +60,7 @@ export function prepareLinkedExportPlan(batch) {
       if (tables.length !== expected.size || new Set(tables).size !== expected.size
         || tables.some(table => !expected.has(table))
         || !byCode.has('REPORT_SOURCE_EXPORTED') || !byCode.has('SCHOOL_CATALOG_SOURCE_EXPORTED')
-        || !byCode.has('AGENT_EVENT_ARCHIVE'))
+        || !byCode.has('AGENT_EVENT_ARCHIVE') || !byCode.has('LEGACY_PROFILES_EXPORTED'))
         return fail('COMPLETE_EXPORT_COVERAGE_REQUIRED');
     }
     const plans = [];
@@ -73,6 +73,8 @@ export function prepareLinkedExportPlan(batch) {
     }
     if (scope.length === 18 && byCode.has('AGENT_EVENT_ARCHIVE'))
       scope.push(['AGENT_EVENT_ARCHIVE', 'private.fam_agent_task_events']);
+    if (scope.length === 19 && byCode.has('LEGACY_PROFILES_EXPORTED'))
+      scope.push(['LEGACY_PROFILES_EXPORTED', 'public.profiles']);
     for (const [code, table] of scope) {
       const result = byCode.get(code);
       if (!result) return fail('LINKED_EXPORT_MISSING');
@@ -87,6 +89,8 @@ export function prepareLinkedExportPlan(batch) {
       if (code === 'AGENT_EVENT_ARCHIVE') {
         const { source_table, ...archive } = result;
         plan = archive;
+      } else if (code === 'LEGACY_PROFILES_EXPORTED') {
+        plan = result;
       } else if (code === 'IDEA_SOURCE_EXPORTED') {
         if (!result.content?.ideas || !result.media) return fail('LINKED_MAPPING_MISSING');
         plan = { ...result, ideas: result.content.ideas };

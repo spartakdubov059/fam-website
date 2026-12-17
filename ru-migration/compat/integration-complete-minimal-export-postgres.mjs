@@ -171,7 +171,7 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,19);
+  assert.equal(linked.plans.length,20);
   assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');
   assert.equal(linked.plans[17].rows[0].id,school);
   assert.equal(linked.plans[18].rows[0].source_id,'7777777');
@@ -276,6 +276,11 @@ try{
       const runId='synthetic-linked-'+randomUUID();
       const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
+      const staged=(await sql`SELECT profile_version FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0];
+      assert.equal(staged.length,1);
+      await sql`UPDATE fam_legacy_migration_profiles SET profile_version=${'0'.repeat(64)} WHERE user_id=${visitor};`;
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+      await sql`UPDATE fam_legacy_migration_profiles SET profile_version=${staged[0].profile_version} WHERE user_id=${visitor};`;
       assert.deepEqual((await sql`SELECT actor_code,task_id FROM fam_legacy_agent_event_archive WHERE source_id='7777777';`)[0],
         [{actor_code:'system',task_id:task}]);
       assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${task};`)[0].length,0);
@@ -318,6 +323,13 @@ try{
           }});
         assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.deepEqual((await restoreSql`SELECT id FROM fam_schools WHERE id=${school};`)[0],[{id:school}]);
+        const stagedOnly=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,
+          bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
+            if(step==='legacy_profiles')throw Error('synthetic interruption after profile staging');
+          }});
+        assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+        assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
+        assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
         await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
         const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));

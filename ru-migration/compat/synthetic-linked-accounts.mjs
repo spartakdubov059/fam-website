@@ -13,7 +13,7 @@ import { createPostgresLegacyAuthStatusReader } from './legacy-auth-status-reade
 export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, school, users, subjects }) {
   const staged = await stageLegacyProfileExport({ exported, schoolIds: [school],
     repository: createLegacyProfileStageRepository(sql, { schoolIds: [school] }) });
-  if (!staged.ok || staged.inserted !== users.length) throw Error('synthetic profile staging failed');
+  if (!staged.ok || staged.inserted + staged.unchanged !== users.length) throw Error('synthetic profile staging failed');
   const repository = createYdbLegacyAccountLinkRepository(sql);
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const key = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'ES256', use: 'sig' };
