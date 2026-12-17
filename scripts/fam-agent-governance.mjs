@@ -137,9 +137,10 @@ export function summarizeQwenRuns(runs = []) {
     if (!job) continue;
     const duration = Math.max(0, dateMs(job.completed_at || run.updated_at) - dateMs(job.started_at || run.created_at));
     const modelOutcome = (job.steps || []).find((step) => step.name === "Запустить локальную модель и подготовить patch")?.conclusion;
-    const preflight = (job.steps || []).find((step) => step.name === "Проверить настройки затрат до сборки модели");
-    const modelDownload = (job.steps || []).find((step) => step.name === "Скачать бесплатную модель с лицензией Apache 2.0");
-    const noTask = preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped";
+    // A skipped download can also mean setup failed. Only the successful
+    // bridge claim marker proves that the queue was empty.
+    const emptyMarkers = (job.steps || []).filter(step => step.name === "Очередь Qwen / no_task" && step.conclusion === "success");
+    const noTask = emptyMarkers.length === 1 && (!modelOutcome || modelOutcome === "skipped");
     const outcomeCodes = new Set(["patch_prepared", "no_issue", "blocked", "needs_research", "invalid"]);
     const outcomeSteps = (job.steps || []).filter((step) =>
       step.conclusion === "success" && typeof step.name === "string" && step.name.startsWith("Результат Qwen / "));
@@ -155,7 +156,7 @@ export function summarizeQwenRuns(runs = []) {
       duration_ms: duration,
       no_task: noTask,
       legal_status: legalStatus,
-      model_outcome: modelOutcome || "not_run",
+      model_outcome: modelOutcome && modelOutcome !== "skipped" ? modelOutcome : "not_run",
       generated: outcome === "patch_prepared",
       outcome,
       qa_passed: verifyJob?.conclusion === "success",
@@ -176,7 +177,9 @@ export function summarizeQwenRuns(runs = []) {
   return Object.freeze({
     runs: rows.length,
     successful: count((row) => row.status === "success"),
-    failed: count((row) => row.status === "failure"),
+    failed: count((row) => ["failure", "timed_out", "startup_failure"].includes(row.status)),
+    cancelled: count((row) => row.status === "cancelled"),
+    model_not_run: count((row) => !row.no_task && row.model_outcome === "not_run"),
     no_task: count((row) => row.no_task),
     legal_pending: count((row) => row.legal_status === "Юрист / advisory_review_pending"),
     legal_no_trigger: count((row) => row.legal_status === "Юрист / no_trigger_detected_not_legal_approval"),
@@ -184,7 +187,8 @@ export function summarizeQwenRuns(runs = []) {
     model_no_patch: count((row) => row.outcome === "no_issue"),
     model_blocked: count((row) => row.outcome === "blocked"),
     model_needs_research: count((row) => row.outcome === "needs_research"),
-    model_unknown: count((row) => row.outcome === "unknown" || row.outcome === "invalid"),
+    model_unknown: count((row) => !row.no_task && row.model_outcome !== "not_run" &&
+      (row.outcome === "unknown" || row.outcome === "invalid")),
     qa_passed: count((row) => row.qa_passed),
     qa_job_failed: count((row) => row.qa_job_failed),
     pr_created: count((row) => row.pr_created),
@@ -660,7 +664,9 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   if (qwenMetrics) {
     lines.push("Другие результаты Qwen: заблокировано " + (qwenMetrics.model_blocked || 0) +
       ", требуется исследование " + (qwenMetrics.model_needs_research || 0) +
-      ", код не подтверждён " + (qwenMetrics.model_unknown || 0) + ".");
+      ", код не подтверждён " + (qwenMetrics.model_unknown || 0) +
+      ", модель не запущена при неизвестной причине " + (qwenMetrics.model_not_run || 0) +
+      ", отменено запусков " + (qwenMetrics.cancelled || 0) + ".");
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");

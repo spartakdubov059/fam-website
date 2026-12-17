@@ -61,6 +61,10 @@ jobs:
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
         run: node scripts/fam-agent-bridge.mjs claim
 
+      - name: Очередь Qwen / no_task
+        if: steps.coder-queue.outcome == 'success' && steps.coder-queue.outputs.claimed == 'false'
+        run: echo "Защищённый мост подтвердил отсутствие задания."
+
       - name: Проверить настройки затрат до сборки модели
         id: preflight
         run: |

@@ -424,3 +424,21 @@ test("legal reporting requires one successful fixed advisory marker", () => {
   assert.equal(coverage.find(x => x.key === "legal").status, "evidence_found");
   assert.match(coverage.find(x => x.key === "legal").detail, /источники права не проверены/);
 });
+
+test("skipped model setup is not evidence of an empty queue", () => {
+  const run = (steps, conclusion = "failure") => ({ jobs: [
+    { name: "Локальная модель готовит исправление", conclusion, steps }
+  ] });
+  const skipped = { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" };
+  const marker = { name: "Очередь Qwen / no_task", conclusion: "success" };
+  const metrics = summarizeQwenRuns([
+    run([{ name: "Проверить настройки затрат до сборки модели", conclusion: "success" }, skipped]),
+    run([marker, skipped], "success"),
+    run([{ ...marker, conclusion: "failure" }, skipped], "timed_out"),
+    run([marker, { name: "Запустить локальную модель и подготовить patch", conclusion: "success" }], "success"),
+  ]);
+  assert.equal(metrics.no_task, 1);
+  assert.equal(metrics.model_not_run, 2);
+  assert.equal(metrics.failed, 2);
+  assert.equal(metrics.model_unknown, 1);
+});
