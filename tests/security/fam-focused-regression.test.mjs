@@ -101,3 +101,24 @@ test("a TypeError on a supported input can demonstrate a baseline defect", () =>
   assert.equal(checkFocusedRegressionBaseline("function value(n) {\n  return missing(n);\n}\n", "value",
     [{args_json:"[null]",expected_json:"0"}]), "unsupported");
 });
+test("a throwing baseline fails by assertion and the fixed candidate passes", t => {
+  const root = mkdtempSync(join(tmpdir(), "fam-typeerror-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  git("init", "-q");
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  return n.length;\n}\n");
+  git("add", "index.html");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline");
+  const { path, diff } = buildFocusedRegression("index.html", "typeerror-candidate", "value",
+    [{ args_json: "[null]", expected_json: "0" }]);
+  execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
+  assert.doesNotThrow(() => verifyRegressionBaseline(path, root));
+  mkdirSync(join(root, "scripts"));
+  writeFileSync(join(root, "scripts/local-model-focused-patch.mjs"),
+    readFileSync(new URL("../../scripts/local-model-focused-patch.mjs", import.meta.url)));
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  return n == null ? 0 : n.length;\n}\n");
+  const result = spawnSync(process.execPath, ["--test", join(root, path)], {
+    cwd: root, env: { PATH: process.env.PATH, HOME: root }, encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
