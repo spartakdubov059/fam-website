@@ -25,6 +25,25 @@ function valid(row) {
   try { toYdbTimestamp(row.created_at); return true; } catch { return false; }
 }
 
+// Validate and snapshot a minimized archive without granting live import authority.
+export function validateAgentEventArchivePlan(plan, current = Date.now()) {
+  if (!exact(plan, ['ok','rows','excluded','source_digest','archive_digest','live_import_authorized'])
+      || plan.ok !== true || plan.live_import_authorized !== false || !Array.isArray(plan.rows)
+      || plan.rows.length > 10000 || !Number.isSafeInteger(plan.excluded) || plan.excluded < 0
+      || !hex(plan.source_digest) || !hex(plan.archive_digest) || hash(plan.rows) !== plan.archive_digest) return fail('INVALID_ARCHIVE_PLAN');
+  const records = plan.rows.map(row => Object.freeze({ ...row }));
+  let previous = 0n;
+  if (!Number.isSafeInteger(current)) return fail('INVALID_ARCHIVE_CLOCK');
+  for (const row of records) {
+    if (!valid(row) || BigInt(row.source_id) <= previous) return fail('INVALID_ARCHIVE_ROW');
+    previous = BigInt(row.source_id);
+    const age = current - Date.parse(row.created_at);
+    if (age < 0 || age >= 180 * 86400000) return fail('ARCHIVE_RETENTION_REVIEW_REQUIRED');
+  }
+  return { ok: true, rows: Object.freeze(records), excluded: plan.excluded, source_digest: plan.source_digest,
+    archive_digest: plan.archive_digest, live_import_authorized: false };
+}
+
 // Archive only. Historical task IDs are provenance, never executable queue entries.
 // The caller must separately establish authority for the reviewed plan.
 export function createYdbAgentEventArchiveWriter(sql, { now = Date.now } = {}) {
@@ -33,21 +52,9 @@ export function createYdbAgentEventArchiveWriter(sql, { now = Date.now } = {}) {
   }
   const rows = result => { if (!Array.isArray(result?.[0])) throw new Error('invalid query result'); return result[0]; };
   return Object.freeze({ async importBatch(plan) {
-    if (!exact(plan, ['ok','rows','excluded','source_digest','archive_digest','live_import_authorized'])
-        || plan.ok !== true || plan.live_import_authorized !== false || !Array.isArray(plan.rows)
-        || plan.rows.length > 10000 || !Number.isSafeInteger(plan.excluded) || plan.excluded < 0
-        || !hex(plan.source_digest) || !hex(plan.archive_digest) || hash(plan.rows) !== plan.archive_digest) return fail('INVALID_ARCHIVE_PLAN');
-    // Snapshot primitives before the first asynchronous transaction boundary.
-    const records = plan.rows.map(row => Object.freeze({ ...row }));
-    const excluded = plan.excluded;
-    const current = now(); let previous = 0n;
-    if (!Number.isSafeInteger(current)) return fail('INVALID_ARCHIVE_CLOCK');
-    for (const row of records) {
-      if (!valid(row) || BigInt(row.source_id) <= previous) return fail('INVALID_ARCHIVE_ROW');
-      previous = BigInt(row.source_id);
-      const age = current - Date.parse(row.created_at);
-      if (age < 0 || age >= 180 * 86400000) return fail('ARCHIVE_RETENTION_REVIEW_REQUIRED');
-    }
+    const checked = validateAgentEventArchivePlan(plan, now());
+    if (!checked.ok) return checked;
+    const records = checked.rows, excluded = checked.excluded;
     try { return await sql.begin(async tx => {
       let inserted = 0, unchanged = 0;
       for (const row of records) {

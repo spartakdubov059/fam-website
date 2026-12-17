@@ -18,6 +18,7 @@ import {exportLegacySchoolCatalog} from './school-catalog-source-export.mjs';
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
+import {encodeAgentEventBackup,decodeAgentEventBackup} from './legacy-agent-event-backup.mjs';
 import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
@@ -188,6 +189,14 @@ try{
   assert.equal(JSON.stringify(archivePlan).includes('synthetic private'),false);
   assert.equal((await archiveWriter.importBatch(archivePlan)).inserted,1);
   assert.equal((await archiveWriter.importBatch(archivePlan)).unchanged,1);
+  const backup=encodeAgentEventBackup(archivePlan);
+  assert.equal(backup.ok,true);
+  // Only this disposable synthetic record is removed to simulate storage loss.
+  await sql`DELETE FROM fam_legacy_agent_event_archive WHERE source_id='1';`;
+  const restoredArchive=decodeAgentEventBackup(backup.bytes,backup.sha256);
+  assert.equal(restoredArchive.ok,true);
+  assert.equal((await archiveWriter.importBatch(restoredArchive.plan)).inserted,1);
+  assert.equal((await archiveWriter.importBatch(restoredArchive.plan)).unchanged,1);
   assert.deepEqual((await sql`SELECT task_id,actor_code,source_digest FROM fam_legacy_agent_event_archive WHERE source_id='1';`)[0],
     [{task_id:historicalTask,actor_code:'system',source_digest:eventDecisions[0].source_digest}]);
   assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${historicalTask};`)[0].length,0);
@@ -258,7 +267,7 @@ try{
   assert.ok(ideaBytes);
   assert.equal(createHash('sha256').update(image).digest('hex'),ideaMedia.source_sha256);
   assert.equal(createHash('sha256').update(ideaBytes).digest('hex'),ideaMedia.target_sha256);
-  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, minimized agent history and replay');
+  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, minimized agent history, backup restore and replay');
 }finally{
   await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);
   if(storage.listening)await new Promise(resolve=>storage.close(resolve));
