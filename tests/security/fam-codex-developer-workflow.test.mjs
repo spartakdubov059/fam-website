@@ -62,7 +62,10 @@ test("preflight starts model preparation only after an explicit successful claim
   const block = /id: preflight[\s\S]*?run: \|\n([\s\S]*?)(?=\n      - name:)/.exec(workflow)?.[1];
   assert.ok(block);
   for (const [claimed, status, enabled] of [["true", 0, true], ["false", 0, false], ["", 1, null], ["unexpected", 1, null]]) {
-    const script = block.replaceAll("${{ steps.coder-queue.outputs.claimed }}", claimed);
+    // Capture the same output without reopening a pipe through /dev/stdout,
+    // which is unsupported on Linux GitHub runners.
+    const script = block.replaceAll("${{ steps.coder-queue.outputs.claimed }}", claimed)
+      .replaceAll('>> "$GITHUB_OUTPUT"', "");
     const result = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
       PATH: process.env.PATH, GITHUB_EVENT_NAME: "schedule", GITHUB_REF: "refs/heads/main",
       GITHUB_OUTPUT: "/dev/stdout", RUNNER_OS: "Linux", GITHUB_REPOSITORY: "example/project",
