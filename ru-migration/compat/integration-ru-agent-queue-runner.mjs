@@ -17,12 +17,12 @@ try {
   const sql = query(driver);
   const queue = createYdbAgentTaskQueue(sql);
   const archive = createYdbLegalDecisionArchive(sql);
-  const clock = (await sql`SELECT CurrentUtcTimestamp() AS now;`)[0][0].now;
-  const time = new Date(clock);
-  const slot = new Date(time); slot.setUTCMinutes(Math.floor(slot.getUTCMinutes() / 15) * 15, 0, 0);
+  // The slot identifies the synthetic task. Other integration tests may use
+  // the current quarter-hour in the same disposable database.
+  const slot = '2099-01-01T00:00';
   await sql`INSERT INTO fam_site_error_counts (hour_bucket, event_code, page_area, event_count, created_at, updated_at)
     VALUES (CurrentUtcTimestamp(), 'js_runtime', 'other', Unwrap(CAST(3 AS Uint32)), CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
-  const enqueued = await queue.enqueueSafeCoderTask(slot.toISOString().slice(0, 16));
+  const enqueued = await queue.enqueueSafeCoderTask(slot);
   assert.equal(enqueued.created, true);
   const token = randomBytes(32).toString('hex');
   const handler = createCoderTaskBridge({ queue, token, legalDecisionArchive: archive });
