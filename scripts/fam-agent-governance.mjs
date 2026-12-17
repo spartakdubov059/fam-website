@@ -786,31 +786,54 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
   return "Создана задача #" + created.number;
 }
 
+// A failed source must never be treated as an empty list or trigger dispatch.
+export async function collectRequiredEvidence(request, token) {
+  try {
+    const prs = await request("/pulls?state=open&per_page=100", token);
+    if (!Array.isArray(prs)) throw new Error("invalid_prs");
+    const selected = prs.slice(0, MAX_PRS);
+    const pulls = await Promise.all(selected.map(async (pr) => {
+      try {
+        const files = await request("/pulls/" + pr.number + "/files?per_page=100", token);
+        if (!Array.isArray(files) || files.length === 100) return { ...pr, files: null };
+        return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
+      } catch {
+        return { ...pr, files: null };
+      }
+    }));
+    const workflows = await request("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
+    if (!Array.isArray(workflows?.workflow_runs)) throw new Error("invalid_runs");
+    return { selected, pulls, workflows };
+  } catch {
+    return null;
+  }
+}
+
+export function incompleteReport(now = Date.now()) {
+  return [REPORT_MARKER, "# FAM — штаб контроля агентов", "",
+    "Отчёт на " + new Date(now).toISOString().slice(0, 16).replace("T", " ") + " UTC.",
+    "Недоступны обязательные данные GitHub о PR или запусках. Состояние команды не подтверждено.",
+    "Автоматическая постановка и запуск заданий в этом цикле остановлены. Следующий плановый запуск повторит проверку.",
+    "Отсутствие данных не означает отсутствие ошибок.", ""].join("\n");
+}
+
 export async function main() {
   const token = process.env.GH_TOKEN;
   if (!token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(process.env.GITHUB_REPOSITORY || "")) {
     throw new Error("Отсутствует токен GitHub Actions или корректное имя репозитория.");
   }
-  const prs = await api("/pulls?state=open&per_page=100", token);
-  if (!Array.isArray(prs)) throw new Error("Некорректный список PR.");
-  const selected = prs.slice(0, MAX_PRS);
-  const pulls = await Promise.all(selected.map(async (pr) => {
-    const files = await api("/pulls/" + pr.number + "/files?per_page=100", token);
-    if (!Array.isArray(files) || files.length === 100) {
-      return { ...pr, files: null };
+  const evidence = await collectRequiredEvidence(api, token);
+  if (!evidence) {
+    const report = incompleteReport();
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const { appendFile } = await import("node:fs/promises");
+      await appendFile(process.env.GITHUB_STEP_SUMMARY, report);
     }
-    return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
-  }));
-  const workflows = await api("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
-  if (!Array.isArray(workflows.workflow_runs)) throw new Error("Не удалось получить запуски кодера.");
-  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, 20).map(async (run) => {
-    try {
-      const jobs = await api("/actions/runs/" + run.id + "/jobs?per_page=100", token);
-      return { ...run, jobs: jobs.jobs || [] };
-    } catch {
-      return { ...run, jobs: [] };
-    }
-  }));
+    process.stdout.write(await publishIssue(report, token) + "\n");
+    process.exitCode = 1;
+    return;
+  }
+  const { selected, pulls, workflows } = evidence;
   const disputes = findDisputes(pulls);
   // Only trusted main has a token. Candidate objects are never checked out or executed.
   const rehearsals = process.env.GITHUB_REF === "refs/heads/main"

@@ -472,3 +472,27 @@ test("skipped model setup is not evidence of an empty queue", () => {
   assert.equal(metrics.failed, 2);
   assert.equal(metrics.model_unknown, 1);
 });
+
+test("missing required GitHub evidence yields an explicit incomplete report", async () => {
+  const { collectRequiredEvidence, incompleteReport } = await import("../../scripts/fam-agent-governance.mjs");
+  const unavailable = await collectRequiredEvidence(async () => { throw new Error("private diagnostic"); }, "test");
+  assert.equal(unavailable, null);
+  const report = incompleteReport(Date.parse("2026-12-17T04:00:00Z"));
+  assert.match(report, /не подтверждено/);
+  assert.match(report, /постановка и запуск заданий.*остановлены/);
+  assert.doesNotMatch(report, /private diagnostic/);
+  const malformed = await collectRequiredEvidence(async path => path.startsWith("/pulls") ? [] : {}, "test");
+  assert.equal(malformed, null);
+});
+
+test("one unavailable PR file list does not erase the remaining evidence", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const evidence = await collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return [{ number: 12 }, { number: 13 }];
+    if (path.includes("/12/files")) throw new Error("unavailable");
+    if (path.includes("/13/files")) return [{ filename: "docs/example.md" }];
+    return { workflow_runs: [] };
+  }, "test");
+  assert.equal(evidence.pulls[0].files, null);
+  assert.deepEqual(evidence.pulls[1].files, ["docs/example.md"]);
+});
