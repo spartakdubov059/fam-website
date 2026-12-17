@@ -167,7 +167,8 @@ test("workflow does not run database migrations or modify production Supabase", 
 
 test("Qwen benchmark mode remains opt-in and cannot bypass production approvals", () => {
   assert.match(runner, /FAM_NARROW_TIMEAGO_BENCHMARK === "1"/);
-  assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : focusedRange \? focusedPatchSchema : patchSchema/);
+  assert.match(runner, /narrowTimeAgo \? narrowPatchSchema : fullFunction \? focusedFunctionSchema : focusedRange \? focusedPatchSchema : patchSchema/);
+  assert.match(runner, /fullFunction \? evaluateFocusedFunction : evaluateFocusedEdit/);
   assert.match(runner, /requires_approval: true/);
   assert.match(workflow, /timeout-minutes: 180/);
   assert.match(workflow, /gh pr create --draft/);
