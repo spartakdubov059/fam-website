@@ -15,6 +15,12 @@ git -c user.name='Synthetic QA' -c user.email=qa@example.invalid commit -qm 'Syn
 patch="$replay/.qwen-candidate.patch"
 python3 -c 'import base64,pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(base64.b64decode(pathlib.Path(sys.argv[1]).read_text().strip(), validate=True))' "$encoded" "$patch"
 test "$(shasum -a 256 "$patch" | cut -d ' ' -f 1)" = 906a0bead2c4d3e1ca41d0f21b0798cb9c94c7eaf90f87c64fe44537cd40b950
+if [[ "$(git hash-object index.html)" == bd4671af20bbcf812038eedd66c4e59c04a9edcb &&
+      "$(git hash-object netlify.toml)" == e0334d44f1dfc78a69e0da5e1374e796e5c0f357 ]]; then
+  # Only the exact separately reviewed candidate qualifies as already present.
+  # The historical patch is checked separately by the pinned replay.
+  echo FAM_QWEN_296_FIX_ALREADY_PRESENT
+else
 git apply --check --index "$patch"
 git apply --index "$patch"
 git diff --cached --check
@@ -30,6 +36,7 @@ const result = validateAgentPatch(modelDiff, { risk: 'high' });
 assert.equal(result.requires_approval, true);
 assert.equal(result.paths.length, 3);
 JS
+fi
 # Never execute model-generated test harnesses. Run the separately reviewed
 # behavior contract and the trusted regression suite with a clean environment.
 mkdir -p "$replay/empty-home"

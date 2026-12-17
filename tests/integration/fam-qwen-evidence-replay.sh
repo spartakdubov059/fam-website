@@ -5,7 +5,9 @@ root="$(git rev-parse --show-toplevel)"
 encoded="$root/tests/fixtures/fam-qwen-photo-status-proof.patch.b64"
 expected_patch=38de1e72e69369dd09a474fec94e3dbd843ad788c8080f1b4db0bf4e3ce4188d
 baseline_blob=80208a9bf9867bec1f3fc3223528d9d15d8da691
+baseline_config_blob=d11186f1b03baccb22c9fcb0551c8f42369fa4eb
 git -C "$root" cat-file -e "$baseline_blob^{blob}"
+git -C "$root" cat-file -e "$baseline_config_blob^{blob}"
 replay="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fam-qwen-evidence-XXXXXX")"
 patch="$replay/.qwen-candidate.patch"
 python3 -c 'import base64,pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(base64.b64decode(pathlib.Path(sys.argv[1]).read_text().strip(), validate=True))' "$encoded" "$patch"
@@ -15,6 +17,7 @@ git -C "$root" archive HEAD | tar -x -C "$replay"
 chmod 755 "$replay"
 # Reconstruct the exact public source used for the historical candidate.
 git -C "$root" cat-file blob "$baseline_blob" > "$replay/index.html"
+git -C "$root" cat-file blob "$baseline_config_blob" > "$replay/netlify.toml"
 cd "$replay"
 git init -q
 git add -A ':!.qwen-candidate.patch'
