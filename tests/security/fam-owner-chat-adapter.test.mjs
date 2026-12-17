@@ -176,3 +176,16 @@ test("operations projection preserves the actual nine-role SQL snapshot and reje
    assert.equal((await call({...snapshot,staff:bad})("get_task",{request_id:id})).operations_snapshot,null);
  }
 });
+test("technical snapshots never claim the owner's specific issue is verified",async()=>{
+ const snapshot={version:1,role:"safety",state:"issue",consecutive_issues:1,reasons:["schedule"],
+   checked_at:"2026-12-17T10:00:00+00:00",request_issue_verified:false};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"safety",next_step:"confirm_technical_issue",technical_snapshot:value}}]});
+ const result=(await call(snapshot)("get_task",{request_id:id})).technical_snapshot;
+ assert.equal(result.state,"issue"); assert.equal(result.request_issue_verified,false);
+ for(const bad of [{...snapshot,request_issue_verified:true},{...snapshot,raw:"private"},
+   {...snapshot,reasons:["unknown"]},{...snapshot,consecutive_issues:0},
+   {...snapshot,state:"repeated_issue"},{...snapshot,checked_at:"unknown"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).technical_snapshot,null);
+ }
+});

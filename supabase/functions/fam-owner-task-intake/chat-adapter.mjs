@@ -58,6 +58,23 @@ function securityProjection(value, plan, status) {
     !Number.isFinite(Date.parse(value.observed_at)) || checks.some(k=>typeof value[k]!=="boolean")) return null;
   return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(checks.map(k=>[k,value[k]]))});
 }
+function technicalProjection(value, plan, status) {
+  const states=new Set(["unobserved","stale","healthy","issue","repeated_issue"]);
+  const reasons=new Set(["extensions","schedule","cron_execution","rpc_permissions"]);
+  if(status!=="plan_ready" || plan.lead_role!=="safety" || plan.next_step!=="confirm_technical_issue" ||
+    !exact(value,["version","role","state","consecutive_issues","reasons","checked_at","request_issue_verified"]) ||
+    value.version!==1 || value.role!=="safety" || !states.has(value.state) || value.request_issue_verified!==false ||
+    !Number.isSafeInteger(value.consecutive_issues) || value.consecutive_issues<0 || value.consecutive_issues>1000 ||
+    !Array.isArray(value.reasons) || value.reasons.length>4 || new Set(value.reasons).size!==value.reasons.length ||
+    value.reasons.some(r=>!reasons.has(r)) || typeof value.checked_at!=="string" ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value.checked_at) ||
+    !Number.isFinite(Date.parse(value.checked_at)) ||
+    (["healthy","unobserved"].includes(value.state) && (value.consecutive_issues!==0 || value.reasons.length!==0)) ||
+    (value.state==="issue" && (value.consecutive_issues!==1 || !value.reasons.length)) ||
+    (value.state==="repeated_issue" && (value.consecutive_issues<2 || !value.reasons.length))) return null;
+  return Object.freeze({state:value.state,consecutive_issues:value.consecutive_issues,reasons:Object.freeze([...value.reasons]),
+    checked_at:value.checked_at,request_issue_verified:false});
+}
 function developmentProjection(value, plan, status) {
   const states=new Set(["confirmed","checked_no_signal","partial_data","no_data","unavailable"]);
   const keys=new Set(["review_listing_discovery","review_idea_feedback_loop"]);
@@ -106,6 +123,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           operations_snapshot:operationsProjection(plan.operations_snapshot,plan,row.triage_status),
           security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
+          technical_snapshot:technicalProjection(plan.technical_snapshot,plan,row.triage_status),
           development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
