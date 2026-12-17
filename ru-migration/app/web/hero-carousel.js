@@ -7,6 +7,15 @@ function node(document, label, index) {
   return button;
 }
 
+export function heroDelayFor(slide, document) {
+  if (!document.body?.classList?.contains('ru-winter-active')) return 4200;
+  if (slide?.classList?.contains?.('hero-pulse-slide')) return 12000;
+  const quote = slide?.querySelector?.('.fam-campaign-copy strong');
+  if (!quote || document.body.dataset?.winterTime !== 'evening') return 7000;
+  const characters = (quote.textContent || '').trim().length;
+  return Math.max(12000, Math.min(20000, 10000 + Math.max(0, characters - 32) * 145));
+}
+
 export function initializeHeroCarousel({ document = globalThis.document, timerApi = globalThis } = {}) {
   const track = document?.getElementById?.('ruHeroTrack');
   const dots = document?.getElementById?.('ruHeroDots');
@@ -27,7 +36,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
       const image = slide.querySelector?.('img');
       const heading = slide.querySelector?.('h3');
       const button = node(document, image?.alt || heading?.textContent || 'Баннер Волны', index);
-      button.addEventListener('click', () => goTo(index));
+      button.addEventListener('click', () => { goTo(index); syncRotationTimer(); });
       return button;
     });
     dots.replaceChildren(...dotButtons);
@@ -51,7 +60,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     update();
   };
   const clearRotationTimer = () => {
-    if (rotationTimer !== null) timerApi.clearInterval?.(rotationTimer);
+    if (rotationTimer !== null) timerApi.clearTimeout?.(rotationTimer);
     rotationTimer = null;
   };
   const syncRotationControl = () => {
@@ -61,16 +70,19 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     rotation.setAttribute('aria-pressed', String(rotationEnabled));
   };
   const syncRotationTimer = () => {
+    clearRotationTimer();
+    const view = document.getElementById('mainContent')?.getAttribute('data-ru-active-view') || 'board';
     if (!rotationEnabled || slides.length < 2 || document.hidden || keyboardFocus || activePointer !== null || (reducedMotion?.matches && !rotationExplicitlyRequested)
-        || typeof timerApi.setInterval !== 'function') {
-      clearRotationTimer();
-      return;
-    }
-    if (rotationTimer === null) {
-      rotationTimer = timerApi.setInterval(() => {
-        if (!document.hidden && !keyboardFocus && activePointer === null && (!reducedMotion?.matches || rotationExplicitlyRequested)) goTo(active + 1);
-      }, 4200);
-    }
+        || view !== 'board' || typeof timerApi.setTimeout !== 'function') return;
+    rotationTimer = timerApi.setTimeout(() => {
+      rotationTimer = null;
+      const currentView = document.getElementById('mainContent')?.getAttribute('data-ru-active-view') || 'board';
+      if (document.hidden || keyboardFocus || activePointer !== null || currentView !== 'board'
+          || (reducedMotion?.matches && !rotationExplicitlyRequested)) return;
+      const focused = track.querySelector?.(':focus-visible, input:focus, textarea:focus, [contenteditable]:focus');
+      if (!focused) goTo(active + 1);
+      syncRotationTimer();
+    }, heroDelayFor(slides[active], document));
   };
   const stopRotationForInteraction = () => {
     rotationEnabled = false;
@@ -114,6 +126,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     });
   }
   document.addEventListener?.('visibilitychange', syncRotationTimer);
+  document.addEventListener?.('famru:view-changed', syncRotationTimer);
   reducedMotion?.addEventListener?.('change', event => {
     if (event.matches) stopRotationForInteraction();
     else syncRotationTimer();
@@ -129,9 +142,10 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     else dots.replaceChildren?.();
     syncRotationTimer();
   });
-  document.getElementById('ruHeroPrevious')?.addEventListener('click', () => goTo(active - 1));
-  document.getElementById('ruHeroNext')?.addEventListener('click', () => goTo(active + 1));
+  document.getElementById('ruHeroPrevious')?.addEventListener('click', () => { goTo(active - 1); syncRotationTimer(); });
+  document.getElementById('ruHeroNext')?.addEventListener('click', () => { goTo(active + 1); syncRotationTimer(); });
   track.addEventListener?.('scroll', update, { passive: true });
+  track.addEventListener?.('scrollend', syncRotationTimer, { passive: true });
   for (const slide of slides) {
     const image = slide.querySelector?.('img');
     image?.addEventListener?.('error', () => {

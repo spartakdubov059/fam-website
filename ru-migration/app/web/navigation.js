@@ -92,6 +92,10 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       navigation.setAttribute('data-active-index', String(buttons.indexOf(button)));
       positionIndicator(button);
       mainContent?.setAttribute('data-ru-active-view', view);
+      const EventConstructor = document.defaultView?.Event || globalThis.Event;
+      if (typeof EventConstructor === 'function') {
+        document.dispatchEvent?.(new EventConstructor('famru:view-changed'));
+      }
       let target = null;
       if (view === 'board') {
         target = document.getElementById('publicListings');

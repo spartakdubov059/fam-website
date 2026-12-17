@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeHeroCarousel } from '../../web/hero-carousel.js';
+import { heroDelayFor, initializeHeroCarousel } from '../../web/hero-carousel.js';
 
 class FakeNode {
   constructor({ offsetLeft = 0, alt = '' } = {}) {
@@ -23,22 +23,50 @@ function fixture() {
   });
   const dots = new FakeNode();
   const rotation = new FakeNode();
+  const mainContent = new FakeNode();
+  mainContent.setAttribute('data-ru-active-view', 'board');
   const previous = new FakeNode(); const next = new FakeNode();
   const callbacks = new Map(); let timerId = 0;
   const timerApi = {
-    setInterval(callback, delay) { const id = ++timerId; callbacks.set(id, { callback, delay }); return id; },
-    clearInterval(id) { callbacks.delete(id); },
-    tick() { for (const timer of callbacks.values()) timer.callback(); },
+    setTimeout(callback, delay) { const id = ++timerId; callbacks.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { callbacks.delete(id); },
+    tick() { for (const [id, timer] of [...callbacks]) { callbacks.delete(id); timer.callback(); } },
     get activeCount() { return callbacks.size; },
     get delays() { return [...callbacks.values()].map(timer => timer.delay); },
   };
   const eventListeners = {};
   const document = { createElement: () => new FakeNode(), getElementById: id => ({
-    ruHeroTrack: track, ruHeroDots: dots, ruHeroRotation: rotation, ruHeroPrevious: previous, ruHeroNext: next,
+    ruHeroTrack: track, ruHeroDots: dots, ruHeroRotation: rotation, ruHeroPrevious: previous, ruHeroNext: next, mainContent,
   })[id] || null, hidden: false, addEventListener: (name, fn) => { eventListeners[name] = fn; },
     defaultView: { matchMedia: () => ({ matches: false }) } };
-  return { document, track, dots, rotation, previous, next, timerApi, eventListeners };
+  return { document, track, dots, rotation, previous, next, mainContent, timerApi, eventListeners };
 }
+
+test('rotation pauses outside the board and starts a fresh delay on return', () => {
+  const f = fixture();
+  initializeHeroCarousel({ document: f.document, timerApi: f.timerApi });
+  f.mainContent.setAttribute('data-ru-active-view', 'messages');
+  f.eventListeners['famru:view-changed']();
+  assert.equal(f.timerApi.activeCount, 0);
+  f.timerApi.tick();
+  assert.equal(f.track.scrollLeft, 0);
+  f.mainContent.setAttribute('data-ru-active-view', 'board');
+  f.eventListeners['famru:view-changed']();
+  assert.deepEqual(f.timerApi.delays, [4200]);
+  f.timerApi.tick();
+  assert.equal(f.track.scrollLeft, 320);
+  assert.equal(f.timerApi.activeCount, 1);
+});
+
+test('winter slides allow time to read and ordinary slides retain their delay', () => {
+  const winter = { body: { classList: { contains: () => true }, dataset: { winterTime: 'evening' } } };
+  const pulse = { classList: { contains: name => name === 'hero-pulse-slide' } };
+  assert.equal(heroDelayFor(pulse, {}), 4200);
+  assert.equal(heroDelayFor(pulse, winter), 12000);
+  assert.equal(heroDelayFor({}, winter), 7000);
+  const quote = { querySelector: () => ({ textContent: 'а'.repeat(200) }) };
+  assert.equal(heroDelayFor(quote, winter), 20000);
+});
 
 test('banner carousel creates accessible dots and advances through local slides', () => {
   const f = fixture();
