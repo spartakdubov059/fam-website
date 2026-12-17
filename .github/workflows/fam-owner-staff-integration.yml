@@ -51,6 +51,10 @@ jobs:
         run: >-
           deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN
           tests/edge/fam-agent-coder-bridge.test.ts
+      - name: Проверить обработчик работника с синтетическим RPC
+        run: >-
+          deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN
+          tests/edge/fam-agent-worker.test.ts
       - name: Проверки безопасности и маршрутизации
         run: node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
       - name: Изолированное воспроизведение очереди
