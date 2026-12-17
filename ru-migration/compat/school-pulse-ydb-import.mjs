@@ -35,13 +35,15 @@ const boundedText=(value,min,max)=>typeof value==='string'&&value.trim().length>
   &&![...value].some(char=>char.charCodeAt(0)<32||char.charCodeAt(0)===127)
   &&[...value.trim()].length>=min&&[...value].length<=max;
 
-function prepare(mapped,schoolIds){
+function prepare(mapped,schoolIds,now){
   if(!(schoolIds instanceof Set)||schoolIds.size===0||[...schoolIds].some(id=>typeof id!=='string'||!id.trim())
       ||!exact(mapped,['ok','code','announcements','polls','votes','live_import_authorized'])
       ||mapped.ok!==true||mapped.code!=='SCHOOL_PULSE_MAPPING_READY'||mapped.live_import_authorized!==false
       ||!Array.isArray(mapped.announcements)||mapped.announcements.length>10000
       ||!Array.isArray(mapped.polls)||mapped.polls.length>10000
       ||!Array.isArray(mapped.votes)||mapped.votes.length>10000)return fail('INVALID_SCHOOL_PULSE_IMPORT_PLAN');
+  if(!Number.isSafeInteger(now)||now<0)return fail('INVALID_SCHOOL_PULSE_IMPORT_CLOCK');
+  const nowMicros=BigInt(now)*1000n,dayMicros=86400n*1000000n;
   const announcements=[],polls=[],votes=[],announcementIds=new Set(),pollById=new Map(),voteKeys=new Set();
   const timestamp=value=>{try{return toYdbSchoolPulseTimestamp(value);}catch{return null;}};
   for(const row of mapped.announcements){
@@ -58,6 +60,8 @@ function prepare(mapped,schoolIds){
           ||expires<=timestampMicros(row.event_starts_at))
         ||row.kind!=='open_event'&&row.event_starts_at!==null
         ||announcementIds.has(row.announcement_id))return fail('INVALID_SCHOOL_PULSE_IMPORT_ROW');
+    // YDB asynchronously deletes rows after expires_at + P1D. Never silently lose history.
+    if(expires+dayMicros<=nowMicros)return fail('SCHOOL_PULSE_RETENTION_REVIEW_REQUIRED');
     announcementIds.add(row.announcement_id);announcements.push(Object.freeze({...row}));
   }
   for(const row of mapped.polls){
@@ -81,6 +85,8 @@ function prepare(mapped,schoolIds){
     const poll=pollById.get(row.poll_id),created=timestampMicros(row.created_at);
     if(!poll||poll.row.school_id!==row.school_id||row.choice_index>=poll.options.length
         ||created<poll.created||created>=poll.closes)return fail('SCHOOL_PULSE_IMPORT_LINK_MISMATCH');
+    // Votes have a P180D TTL in the target schema.
+    if(created+180n*dayMicros<=nowMicros)return fail('SCHOOL_PULSE_RETENTION_REVIEW_REQUIRED');
     const key=JSON.stringify([row.poll_id,row.voter_id]);
     if(voteKeys.has(key))return fail('DUPLICATE_SCHOOL_PULSE_IMPORT_VOTE');
     voteKeys.add(key);votes.push(Object.freeze({...row}));
@@ -94,13 +100,13 @@ function prepare(mapped,schoolIds){
 
 // Transactional target writer for a reviewed offline mapper result only.
 // This module has no source connection and cannot authorize live import or cutover.
-export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
+export function createSchoolPulseYdbImporter(sql,{schoolIds,onError,now=Date.now}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
   const allowedSchools=schoolIds instanceof Set?new Set(schoolIds):null;
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid school pulse query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
   return Object.freeze({async importBatch(mapped){
-    const plan=prepare(mapped,allowedSchools);if(!plan.ok)return plan;
+    const plan=prepare(mapped,allowedSchools,typeof now==='function'?now():null);if(!plan.ok)return plan;
     try{
       return await sql.begin(async tx=>{
         let insertedAnnouncements=0,unchangedAnnouncements=0,insertedPolls=0,unchangedPolls=0,insertedVotes=0,unchangedVotes=0;

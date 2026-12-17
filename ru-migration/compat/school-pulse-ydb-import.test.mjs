@@ -33,7 +33,7 @@ test('pulse import rejects an unapproved school before opening a transaction',as
 test('pulse import fails closed on malformed, empty, or live-authorized plans',async()=>{
   let transactions=0;
   const sql=Object.assign(()=>{throw new Error('query must not run');},{begin:async callback=>{transactions++;return callback(sql);}});
-  const importer=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([school])});
+  const importer=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([school]),now:()=>Date.parse('2026-11-25T13:00:00Z')});
   assert.equal((await importer.importBatch({...valid,live_import_authorized:true})).code,'INVALID_SCHOOL_PULSE_IMPORT_PLAN');
   assert.equal((await importer.importBatch({...valid,announcements:[],polls:[],votes:[]})).code,'EMPTY_SCHOOL_PULSE_IMPORT');
   assert.equal((await importer.importBatch({...valid,announcements:[{...valid.announcements[0],created_at:'invalid'}]})).code,
@@ -50,5 +50,19 @@ test('pulse import fails closed on malformed, empty, or live-authorized plans',a
     'SCHOOL_PULSE_IMPORT_LINK_MISMATCH');
   assert.equal((await importer.importBatch({...valid,polls:[validPoll],votes:[{...validVote,created_at:'2026-12-01T12:00:00.654321Z'}]})).code,
     'SCHOOL_PULSE_IMPORT_LINK_MISMATCH');
+  assert.equal(transactions,0);
+});
+
+
+test('expired target TTL requires review before any write',async()=>{
+  let transactions=0;
+  const sql=Object.assign(()=>{throw Error('query must not run');},{begin:async()=>{transactions++;}});
+  const plan={...valid,announcements:[],polls:[validPoll],votes:[validVote]};
+  const make=now=>createSchoolPulseYdbImporter(sql,{schoolIds:new Set([school]),now:()=>now});
+  const announcementDeadline=Date.parse(valid.announcements[0].expires_at)+86400001;
+  assert.equal((await make(announcementDeadline).importBatch(valid)).code,'SCHOOL_PULSE_RETENTION_REVIEW_REQUIRED');
+  const voteDeadline=Date.parse(validVote.created_at)+180*86400000+1;
+  assert.equal((await make(voteDeadline).importBatch(plan)).code,'SCHOOL_PULSE_RETENTION_REVIEW_REQUIRED');
+  assert.equal((await make(NaN).importBatch(valid)).code,'INVALID_SCHOOL_PULSE_IMPORT_CLOCK');
   assert.equal(transactions,0);
 });

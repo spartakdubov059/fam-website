@@ -61,6 +61,11 @@ const event=randomUUID(),registration=randomUUID(),announcement=randomUUID(),pol
 const ideaImageKey=`${visitor}/idea_${randomUUID()}.png`;
 const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+randomUUID()+'.invalid';
 const stamp='2026-11-29T13:14:15.123456Z',key='synthetic-'+randomUUID();
+// Keep pulse rows within their actual YDB TTL during a rehearsal on any date.
+const pulseStamp=new Date(Date.now()+86400000).toISOString();
+const pulseExpires=new Date(Date.now()+8*86400000).toISOString();
+const pulseCloses=new Date(Date.now()+3*86400000).toISOString();
+const pulseVote=new Date(Date.now()+86400000+60000).toISOString();
 const objectId=randomUUID(),sourceOrigin='https://source.synthetic.invalid';
 const profiles=[owner,visitor].map(user_id=>({user_id,school_id:school}));
 const listingLinks=[{listing_id:listing,owner_id:owner,school_id:school}];
@@ -119,11 +124,11 @@ try{
     [registration,event,visitor,'pending',stamp]);
   await admin.query('INSERT INTO public.event_occupancy VALUES($1,1)',[event]);
   await admin.query('INSERT INTO public.fam_school_announcements VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-    [announcement,school,owner,'Школьная новость','Синтетическое объявление школы','news',null,stamp,'2026-12-03T13:14:15.123456Z',stamp]);
+    [announcement,school,owner,'Школьная новость','Синтетическое объявление школы','news',null,pulseStamp,pulseExpires,pulseStamp]);
   await admin.query('INSERT INTO public.fam_school_polls VALUES($1,$2,$3,$4,$5,$6,$7)',
-    [poll,school,owner,'Какой кружок выбрать?',JSON.stringify(['Музыка','Наука']),'2026-12-02T13:14:15.123456Z',stamp]);
+    [poll,school,owner,'Какой кружок выбрать?',JSON.stringify(['Музыка','Наука']),pulseCloses,pulseStamp]);
   await admin.query('INSERT INTO public.fam_school_poll_votes VALUES($1,$2,$3,$4)',
-    [poll,visitor,1,'2026-11-29T13:15:15.123456Z']);
+    [poll,visitor,1,pulseVote]);
   await admin.query('INSERT INTO public.ideas VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
     [idea,visitor,school,'Синтетическая идея с фотографией','approved','','','new',stamp,[ideaImageKey]]);
   await admin.query('INSERT INTO public.schools VALUES($1,$2,$3)',[school,'Синтетическая школа','Москва']);
