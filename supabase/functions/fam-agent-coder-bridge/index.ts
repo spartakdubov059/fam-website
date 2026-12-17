@@ -157,6 +157,19 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "staff_deadlines" && Object.keys(body).length === 1) {
+      const rows = await rpc("get_fam_staff_deadline_aggregates", {});
+      const agents = new Set(["orchestrator","technical","database","moderation","safety","quality","growth"]);
+      if (!Array.isArray(rows) || rows.length > agents.size || new Set(rows.map(r => r?.agent_key)).size !== rows.length ||
+          rows.some(r => !r || !agents.has(r.agent_key) ||
+            !Number.isSafeInteger(Number(r.overdue_queued)) || Number(r.overdue_queued) < 0 || Number(r.overdue_queued) > 10_000_000 ||
+            !Number.isSafeInteger(Number(r.expired_leases)) || Number(r.expired_leases) < 0 || Number(r.expired_leases) > 10_000_000)) {
+        return json({ ok: false, error_code: "invalid_staff_deadlines", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, rows: rows.map(r => ({ agent_key: r.agent_key,
+        overdue_queued: Number(r.overdue_queued), expired_leases: Number(r.expired_leases) })), diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "legal_publication_observation" && Object.keys(body).length === 3 &&
       typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) &&
       Array.isArray(body.ids) && body.ids.length >= 1 && body.ids.length <= 50 &&

@@ -1,3 +1,4 @@
+import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
@@ -759,6 +760,11 @@ export async function main() {
       ownerEvidence = "проверка подтверждений недоступна";
     }
   }
+  let staffDeadlineReport = formatStaffDeadlines(null);
+  if (bridgeUrl && bridgeToken) {
+    try { staffDeadlineReport = formatStaffDeadlines(await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken })); }
+    catch { /* Missing evidence remains explicitly unavailable. */ }
+  }
   let queueHealth = null;
   let queueLink = "not_configured";
   let agentMetrics = [];
@@ -858,7 +864,7 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-  }) + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+  }) + "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");
