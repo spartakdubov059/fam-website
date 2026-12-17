@@ -64,7 +64,7 @@ declare
 begin
   if p_task_id is null or p_pr_number is null or p_pr_number not between 1 and 99999999
      or p_head_sha is null or p_head_sha !~ '^[0-9a-f]{40}$'
-     or p_stage is null or p_stage not in ('owner_approved','owner_rejected','merged','postmerge_verified') then
+     or p_stage is null or p_stage not in ('owner_approved','owner_rejected','pr_closed','merged','postmerge_verified') then
     return false;
   end if;
   select t.* into task from private.fam_agent_tasks t
@@ -89,6 +89,13 @@ begin
       and e.actor='fam-governance-github-evidence-v1' and e.metadata->>'stage' in ('merged','postmerge_verified','owner_rejected')) then
       return false;
     end if;
+  elsif p_stage='pr_closed' then
+    if p_approval_kind is not null or p_merge_sha is not null or p_run_id is not null
+       or p_safety_run_id is not null or p_publication_run_id is not null
+       or exists (select 1 from private.fam_agent_task_events e where e.task_id=p_task_id
+         and e.actor='fam-governance-github-evidence-v1' and e.metadata->>'stage' in ('merged','postmerge_verified','owner_rejected')) then
+      return false;
+    end if;
   elsif p_stage='merged' then
     if p_approval_kind is not null or p_merge_sha is null or p_merge_sha !~ '^[0-9a-f]{40}$' or p_run_id is not null or p_safety_run_id is not null or p_publication_run_id is not null
        or not exists (select 1 from private.fam_agent_task_events e where e.task_id=p_task_id
@@ -111,17 +118,19 @@ begin
   ));
   insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
   values (p_task_id,case when p_stage='postmerge_verified' then 'completed'
-      when p_stage='owner_rejected' then 'blocked' else 'progress' end,
+      when p_stage in ('owner_rejected','pr_closed') then 'blocked' else 'progress' end,
     'fam-governance-github-evidence-v1',
     case p_stage when 'owner_approved' then 'Владелец подтвердил точную ревизию PR.'
       when 'owner_rejected' then 'Владелец отклонил точную ревизию PR.'
+      when 'pr_closed' then 'PR закрыт без объединения; решение владельца не подтверждено.'
       when 'merged' then 'GitHub подтвердил объединение одобренной ревизии.'
       else 'Проверки интеграции, безопасности и публикации прошли на точном коммите.' end, metadata);
   update private.fam_agent_tasks set updated_at=pg_catalog.now(),
-    status=case when p_stage='postmerge_verified' then 'completed' when p_stage='owner_rejected' then 'blocked' else status end,
-    finished_at=case when p_stage in ('postmerge_verified','owner_rejected') then pg_catalog.now() else finished_at end,
+    status=case when p_stage='postmerge_verified' then 'completed' when p_stage in ('owner_rejected','pr_closed') then 'blocked' else status end,
+    finished_at=case when p_stage in ('postmerge_verified','owner_rejected','pr_closed') then pg_catalog.now() else finished_at end,
     result_summary=case when p_stage='postmerge_verified' then 'Проверки интеграции, безопасности и публикации подтверждены.'
-      when p_stage='owner_rejected' then 'Владелец отклонил предложение.' else result_summary end
+      when p_stage='owner_rejected' then 'Владелец отклонил предложение.'
+      when p_stage='pr_closed' then 'PR закрыт без объединения; решение владельца не подтверждено.' else result_summary end
   where id=p_task_id;
   return true;
 end;
@@ -141,12 +150,12 @@ begin
   ) then raise exception 'owner task intake is not authorized' using errcode='42501'; end if;
   return query
   select t.request_id,case when t.paused then 'paused' else t.status end,t.plan,t.agent_task_id,a.status,
-    case when lifecycle.stage in ('owner_approved','owner_rejected','merged','postmerge_verified') then lifecycle.stage
+    case when lifecycle.stage in ('owner_approved','owner_rejected','pr_closed','merged','postmerge_verified') then lifecycle.stage
       when a.status='completed' then 'no_patch'
       when a.status='failed' then 'failed' when a.status='blocked' then 'blocked'
       when lifecycle.stage in ('pr_created','qa_passed') then lifecycle.stage
       when lifecycle.stage='model_generated' then 'patch_proposed' else null end,
-    case when lifecycle.stage in ('pr_created','owner_approved','owner_rejected','merged','postmerge_verified')
+    case when lifecycle.stage in ('pr_created','owner_approved','owner_rejected','pr_closed','merged','postmerge_verified')
       and lifecycle.pr_number ~ '^[1-9][0-9]{0,7}$' then lifecycle.pr_number::integer else null end,
     greatest(t.updated_at, a.updated_at)
   from private.fam_owner_request_triage t
@@ -158,7 +167,7 @@ begin
       ((e.event_type='progress' and e.actor ~ '^fam-agent-qwen-coder-v1(-[1-9][0-9]{0,19}-[1-9][0-9]{0,8})?$'
          and e.metadata->>'stage' in ('model_generated','qa_passed','pr_created'))
        or (e.actor='fam-governance-github-evidence-v1' and e.event_type in ('progress','completed','blocked')
-         and e.metadata->>'stage' in ('owner_approved','owner_rejected','merged','postmerge_verified')))
+         and e.metadata->>'stage' in ('owner_approved','owner_rejected','pr_closed','merged','postmerge_verified')))
     order by e.created_at desc,e.id desc limit 1
   ) lifecycle on true
   where t.request_id=p_request_id and r.owner_user_id=v_owner_id;

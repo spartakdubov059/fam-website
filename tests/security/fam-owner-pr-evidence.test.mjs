@@ -74,6 +74,24 @@ test("owner can reject a generated draft without making it ready", async () => {
   assert.deepEqual(result, { checked: 1, recorded: 1, unavailable: 0 });
   assert.equal(writes[0].stage, "owner_rejected");
 });
+
+test("closed unmerged PR is a terminal observation without invented owner approval", async () => {
+  const closed = { ...pr, state: "closed", draft: true, merged: false };
+  assert.deepEqual(evaluate({ pr: closed, reviews: [] }), [{ stage: "pr_closed" }]);
+  assert.deepEqual(evaluate({ pr: closed }), [{ stage: "pr_closed" }]);
+  assert.deepEqual(evaluate({ pr: { ...closed, head: { sha: "c".repeat(40) } }, reviews: [] }), []);
+  const writes = [];
+  const result = await syncOwnerPrEvidence({ owner, repository,
+    bridge: async body => {
+      if (body.action === "owner_pr_observations") return { ok: true, rows: [task] };
+      writes.push(body); return { ok: true, saved: true };
+    },
+    github: async path => path === "/pulls/42" ? closed : [],
+  });
+  assert.deepEqual(result, { checked: 1, recorded: 1, unavailable: 0 });
+  assert.equal(writes[0].stage, "pr_closed");
+  assert.equal(writes[0].approval_kind, null);
+});
 test("sync projects fixed evidence only and preserves earlier stages if CI lookup fails", async () => {
   const writes = [];
   const result = await syncOwnerPrEvidence({

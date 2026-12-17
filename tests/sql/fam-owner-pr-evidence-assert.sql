@@ -97,6 +97,34 @@ select not has_function_privilege('authenticated','public.record_fam_owner_pr_ob
 \endif
 -- Unresolved early PRs must not starve later owner requests.
 do $test$
+declare v_request_id uuid := pg_catalog.gen_random_uuid(); v_task_id uuid := pg_catalog.gen_random_uuid();
+begin
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  values(v_request_id,'11111111-1111-4111-8111-111111111111',pg_catalog.gen_random_uuid(),
+    'FAM_CURRENT','Synthetic closed PR test');
+  insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,source,status,
+    approval_required,pr_url,commit_sha)
+  values(v_task_id,'technical','coder_patch_request','Synthetic closure','Synthetic only',
+    'owner_request','awaiting_approval',false,
+    'https://github.com/spartakdubov059/fam-website/pull/4244',repeat('a',40));
+  update private.fam_owner_request_triage t set status='task_queued',agent_task_id=v_task_id,
+    finished_at=pg_catalog.now() where t.request_id=v_request_id;
+  if public.record_fam_owner_pr_observation(v_task_id,4244,repeat('c',40),'pr_closed') or
+     public.record_fam_owner_pr_observation(v_task_id,4244,repeat('a',40),'pr_closed','review') then
+    raise exception 'Invalid closure evidence accepted';
+  end if;
+  if not public.record_fam_owner_pr_observation(v_task_id,4244,repeat('a',40),'pr_closed') or
+     not public.record_fam_owner_pr_observation(v_task_id,4244,repeat('a',40),'pr_closed') then
+    raise exception 'Closure not idempotent';
+  end if;
+  if not exists (select 1 from private.fam_agent_tasks t where t.id=v_task_id and t.status='blocked') or
+     exists (select 1 from private.fam_agent_task_events e where e.task_id=v_task_id and e.metadata->>'stage'='owner_approved') or
+     public.record_fam_owner_pr_observation(v_task_id,4244,repeat('a',40),'owner_approved','review') then
+    raise exception 'Closed PR was treated as approved';
+  end if;
+end;
+$test$;
+do $test$
 declare i integer; v_request_id uuid; v_task_id uuid; first_batch uuid[]; second_batch uuid[];
 begin
   for i in 1..22 loop

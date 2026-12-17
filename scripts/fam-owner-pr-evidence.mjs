@@ -29,10 +29,15 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, runs, pub
       decisions.push({ at, kind: "owner_comment", approved: match[1].toUpperCase() === "APPROVED" });
     }
   }
-  if (!decisions.length) return [];
+  if (!decisions.length) {
+    return pr.state === "closed" && pr.merged === false ? [{ stage: "pr_closed" }] : [];
+  }
   decisions.sort((a, b) => a.at - b.at);
   // Ambiguous simultaneous decisions fail closed.
   const latest = decisions.at(-1);
+  if (pr.state === "closed" && pr.merged === false && latest.approved !== false) {
+    return [{ stage: "pr_closed" }];
+  }
   if (decisions.some(d => d.at === latest.at && d.approved !== latest.approved)) return [];
   if (latest.approved === null) return [];
   if (pr.merged === true) {
