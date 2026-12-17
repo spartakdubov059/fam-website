@@ -66,5 +66,32 @@ try {
   assert.equal((await sql`SELECT id FROM fam_messages WHERE id=${messageId};`)[0].length, 0);
   assert.equal((await sql`SELECT user_id FROM fam_favorites WHERE user_id=${reader} AND listing_id=${listingId};`)[0].length, 0);
   assert.equal((await sql`SELECT user_id FROM fam_notification_reads WHERE user_id=${reader} AND notification_key=${notice.notification_key};`)[0].length, 1);
+  // Two private objects are represented by registry metadata. One registry row
+  // existed before import; the other is created by the importer.
+  const secondId = randomUUID();
+  const keys = [0, 1].map(() => `pending/${owner}/${randomUUID()}.webp`);
+  const mediaListings = [listingId, secondId].map((id, i) => ({
+    ...listingPlan.listings[0], id, status: 'hidden', photo_status: 'pending', image_key: keys[i],
+  }));
+  const mediaPlan = { ok: true, code: 'LISTING_MEDIA_MAPPING_READY', listings: mediaListings,
+    listing_media: mediaListings.map(row => ({ listing_id: row.id, user_id: owner, image_key: row.image_key,
+      source_sha256: 'a'.repeat(64), target_sha256: 'b'.repeat(64), byte_length: 120,
+      source_review_status: 'approved', source_review_created_at: null })), live_import_authorized: false };
+  await sql`INSERT INTO fam_pending_media (object_key,user_id,created_at,status,claim_token,claim_until)
+    VALUES (${keys[0]},${owner},Unwrap(CAST(${stamp} AS Timestamp)),'pending','',Unwrap(CAST(${stamp} AS Timestamp)));`;
+  const mediaPlans = [mediaPlan, favoritePlan, messagePlan, noticePlan];
+  const mediaArgs = { sql, runId: 'synthetic-rollback-' + randomUUID(), plans: mediaPlans,
+    expectedDigest: syntheticRollbackPlanDigest(mediaPlans) };
+  assert.equal((await importSyntheticRollbackScope(mediaArgs)).code, 'SYNTHETIC_ROLLBACK_SCOPE_IMPORTED');
+  await sql`UPDATE fam_pending_media SET claim_token='changed' WHERE object_key=${keys[0]};`;
+  assert.equal((await rollbackSyntheticScope(mediaArgs)).code, 'ROLLBACK_MEDIA_CHANGED');
+  await sql`UPDATE fam_pending_media SET claim_token='' WHERE object_key=${keys[0]};`;
+  const mediaRollback = await rollbackSyntheticScope(mediaArgs);
+  assert.equal(mediaRollback.code, 'SYNTHETIC_SCOPE_ROLLED_BACK');
+  assert.deepEqual(mediaRollback.retained_unregistered_media_keys, [keys[1]]);
+  const restored = (await sql`SELECT status,claim_token,created_at=CAST(${stamp} AS Timestamp) AS exact_created,
+    claim_until=CAST(${stamp} AS Timestamp) AS exact_until FROM fam_pending_media WHERE object_key=${keys[0]};`)[0];
+  assert.deepEqual(restored, [{ status: 'pending', claim_token: '', exact_created: true, exact_until: true }]);
+  assert.equal((await sql`SELECT object_key FROM fam_pending_media WHERE object_key=${keys[1]};`)[0].length, 0);
   console.log('SYNTHETIC_LINKED_ROLLBACK_PASS');
 } finally { await driver.close(); }
