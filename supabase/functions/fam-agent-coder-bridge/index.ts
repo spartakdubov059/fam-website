@@ -460,7 +460,14 @@ Deno.serve(async (req: Request) => {
         p_pr_url: body.pr_url ?? null,
         p_commit_sha: body.commit_sha ?? null,
       });
-      return json({ ok: true, advanced: advanced === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
+      // A lost response after a successful write can be acknowledged on a
+      // rerun of the same Actions run, without repeating the transition.
+      const confirmed = advanced !== true && body.stage === "pr_created"
+        ? await rpc("confirm_fam_qwen_pr_record", {
+          p_task_id: body.task_id, p_worker_id: workerId, p_pr_number: body.pr_number,
+          p_pr_url: body.pr_url, p_commit_sha: body.commit_sha,
+        }) : false;
+      return json({ ok: true, advanced: advanced === true || confirmed === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (

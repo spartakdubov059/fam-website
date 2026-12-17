@@ -1,4 +1,4 @@
-import { qwenWorkerIdentity } from "./fam-qwen-worker-identity.mjs";
+import { qwenWorkerIdentity, qwenStageIdentity } from "./fam-qwen-worker-identity.mjs";
 import { validateVerifiedMemory } from "./fam-verified-agent-memory.mjs";
 import { classifyCoderOutcome } from "./fam-coder-outcome.mjs";
 import { appendFileSync } from "node:fs";
@@ -167,7 +167,7 @@ async function main() {
   const envFile = process.env.GITHUB_ENV;
   const url = process.env.FAM_AGENT_BRIDGE_URL || "";
   const token = process.env.FAM_AGENT_WORKER_TOKEN || "";
-  const workerId = qwenWorkerIdentity();
+  const workerId = ["advance", "retry-qa"].includes(mode) ? qwenStageIdentity() : qwenWorkerIdentity();
   const request = (body) => bridgeRequest({ url, token, body: { ...body, worker_id: workerId } });
   if (mode === "memory") {
     if (!url || !token || !envFile) throw new Error("Verified memory bridge is unavailable.");
@@ -188,7 +188,7 @@ async function main() {
     }
     if (envFile) appendFileSync(envFile,
       "FAM_TASK=" + task.prompt + "\nFAM_TASK_KEY=" + task.task_key + "\nFAM_CODER_TASK_ID=" + task.id + "\n");
-    if (output) appendFileSync(output, "claimed=true\ntask_id=" + task.id + "\ntask_key=" + task.task_key + "\n");
+    if (output) appendFileSync(output, "claimed=true\ntask_id=" + task.id + "\ntask_key=" + task.task_key + "\nlease_attempt=" + process.env.GITHUB_RUN_ATTEMPT + "\n");
     console.log("Claimed one allowlisted technical task; task contents are aggregate-only.");
     return;
   }

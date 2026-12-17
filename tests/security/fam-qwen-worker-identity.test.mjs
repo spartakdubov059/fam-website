@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { qwenWorkerIdentity } from "../../scripts/fam-qwen-worker-identity.mjs";
+import { qwenWorkerIdentity, qwenStageIdentity } from "../../scripts/fam-qwen-worker-identity.mjs";
 
 test("lease identity changes for every run attempt and rejects malformed inputs", () => {
   const identity = (run, attempt) => qwenWorkerIdentity({ GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt });
@@ -17,7 +17,7 @@ test("bridge requires a run-scoped identity for every lifecycle action", () => {
   const edge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
   const script = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
   assert.match(edge, /\["claim", "start", "heartbeat", "advance", "finish", "retry_qa"\].*!workerId/);
-  assert.equal((edge.match(/p_worker_id: workerId/g) || []).length, 7);
+  assert.equal((edge.match(/p_worker_id: workerId/g) || []).length, 8);
   assert.match(script, /worker_id: workerId/);
   assert.doesNotMatch(edge, /p_worker_id: WORKER_ID/);
 });
@@ -68,4 +68,12 @@ test("dispatched regression tests do not persist checkout credentials", () => {
   assert.match(workflow, /permissions:\n  contents: read/);
   assert.match(workflow, /uses: actions\/checkout@[^\n]+\n\s+with:\n\s+persist-credentials: false/);
   assert.doesNotMatch(workflow, /secrets\./);
+});
+
+test("rerun of a downstream stage retains the original claim fence only", () => {
+  const env = { GITHUB_RUN_ID: "1001", GITHUB_RUN_ATTEMPT: "3", FAM_CODER_LEASE_ATTEMPT: "1" };
+  assert.equal(qwenStageIdentity(env), "fam-agent-qwen-coder-v1-1001-1");
+  for (const attempt of ["0", "4", "01", "x", ""]) {
+    assert.throws(() => qwenStageIdentity({ ...env, FAM_CODER_LEASE_ATTEMPT: attempt }));
+  }
 });

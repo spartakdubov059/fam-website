@@ -1,6 +1,7 @@
 // CI-only integration rehearsal. Actual Edge handlers use a local PostgreSQL
 // transaction in place of PostgREST. No model, network or production credentials.
 const RPC = {
+  confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
   finish_fam_agent_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_status","text"],["p_summary","text"]],
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
@@ -177,6 +178,13 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (!(await invoke(1, { action: "advance", ...candidateTask, stage: "pr_created", pr_number: 4242,
       pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha })).advanced) {
       throw new Error("candidate_pr_record_failed");
+    }
+    const replay = { action: "advance", ...candidateTask, worker_id: "fam-agent-qwen-coder-v1-1001-2",
+      stage: "pr_created", pr_number: 4242, pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha };
+    if (!(await invoke(1, replay)).advanced) throw new Error("pr_record_replay_failed");
+    if ((await invoke(1, { ...replay, worker_id: "fam-agent-qwen-coder-v1-1002-2" })).advanced ||
+        (await invoke(1, { ...replay, commit_sha: "b".repeat(40) })).advanced) {
+      throw new Error("foreign_pr_record_replay_accepted");
     }
     const pending = JSON.parse(await db.query("reset role; select json_build_object('status',status,'sha',commit_sha) from private.fam_agent_tasks where id=" + literal(candidateTask.task_id,"uuid") + ";"));
     if (pending.status !== "awaiting_approval" || pending.sha !== sha) throw new Error("candidate_not_awaiting_owner");
