@@ -7,7 +7,7 @@ import { reserveOwnerDispatch } from "../../scripts/fam-governance-bridge.mjs";
 const config = { bridgeUrl: "https://example.invalid", bridgeToken: "synthetic-token" };
 test("queue pickup is periodic and model setup remains gated by a successful claim", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
-  assert.match(workflow, /cron: "15 \*\/6 \* \* \*"/);
+  assert.match(workflow, /cron: "15 \* \* \* \*"/);
   assert.ok(workflow.indexOf("fam-agent-bridge.mjs claim") < workflow.indexOf("Скачать бесплатную модель"));
   assert.match(workflow, /steps\.coder-queue\.outputs\.claimed == 'true'/);
 });

@@ -23,9 +23,9 @@ on:
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
   schedule:
-    # Retry queue pickup every six hours. The claim/preflight step skips all
-    # model setup when no eligible task exists.
-    - cron: "15 */6 * * *"
+    # Check the protected queue hourly. Claim/preflight skips model setup when
+    # no eligible task exists; SQL still enforces leases and attempt limits.
+    - cron: "15 * * * *"
 
 permissions:
   contents: read
@@ -78,6 +78,10 @@ jobs:
             echo "schedule_enabled=false" >> "$GITHUB_OUTPUT"
             echo "Разрешённой задачи нет; загрузка модели и сборка пропущены."
             exit 0
+          fi
+          if [[ "${{ steps.coder-queue.outputs.claimed }}" != "true" ]]; then
+            echo "::error::Захват задания не подтверждён; подготовка модели запрещена."
+            exit 1
           fi
           echo "schedule_enabled=true" >> "$GITHUB_OUTPUT"
 

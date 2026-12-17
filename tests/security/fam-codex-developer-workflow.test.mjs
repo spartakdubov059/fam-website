@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 
 const workflow = readFileSync(
   new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url),
@@ -51,10 +52,25 @@ test("local FAM coding agent permits the owner and trusted inspector dispatch", 
   assert.ok(workflow.includes("branches: [main]"));
   assert.match(workflow, /github\.event_name == 'push'/);
   assert.match(workflow, /schedule:/);
-  assert.match(workflow, /cron: ["']15 \*\/6 \* \* \*["']/);
+  assert.match(workflow, /cron: ["']15 \* \* \* \*["']/);
   assert.match(workflow, /github\.actor == 'spartakdubov059'/);
   assert.match(workflow, /github\.actor == 'github-actions\[bot\]'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+});
+
+test("preflight starts model preparation only after an explicit successful claim", () => {
+  const block = /id: preflight[\s\S]*?run: \|\n([\s\S]*?)(?=\n      - name:)/.exec(workflow)?.[1];
+  assert.ok(block);
+  for (const [claimed, status, enabled] of [["true", 0, true], ["false", 0, false], ["", 1, null], ["unexpected", 1, null]]) {
+    const script = block.replaceAll("${{ steps.coder-queue.outputs.claimed }}", claimed);
+    const result = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
+      PATH: process.env.PATH, GITHUB_EVENT_NAME: "schedule", GITHUB_REF: "refs/heads/main",
+      GITHUB_OUTPUT: "/dev/stdout", RUNNER_OS: "Linux", GITHUB_REPOSITORY: "example/project",
+    } });
+    assert.equal(result.status, status);
+    if (enabled === null) assert.doesNotMatch(result.stdout, /schedule_enabled=true/);
+    else assert.match(result.stdout, new RegExp("schedule_enabled=" + enabled));
+  }
 });
 
 test("agent uses local open weights and never needs a paid API key", () => {
