@@ -50,6 +50,16 @@ test("explicit rejection and conflicting decisions never count as approval", () 
   assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [{ ...comment, created_at: review.submitted_at }] }), []);
 });
 
+test("a dismissed review cannot be superseded by an ambiguously timed comment", () => {
+  const approval = { user: { login: owner }, body: "FAM-OWNER-APPROVED " + head,
+    created_at: "2026-12-17T11:30:00Z" };
+  const dismissed = { ...review, state: "DISMISSED", submitted_at: "2026-12-17T10:00:00Z" };
+  assert.deepEqual(evaluate({ reviews: [dismissed], comments: [approval] }), []);
+  assert.deepEqual(evaluate({ reviews: [{ ...dismissed, commit_id: null }], comments: [approval] }), []);
+  assert.deepEqual(evaluate({ reviews: [{ ...dismissed, commit_id: "c".repeat(40) }], comments: [approval] })
+    .map(event => event.stage), ["owner_approved", "merged", "postmerge_verified"]);
+});
+
 test("owner can reject a generated draft without making it ready", async () => {
   const draft = { ...pr, draft: true, merged: false };
   const rejection = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head,

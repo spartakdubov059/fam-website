@@ -12,6 +12,11 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, reviewsCo
       typeof pr.draft !== "boolean" || !Array.isArray(reviews) || !Array.isArray(comments) ||
       reviews.length > 300 || comments.length > 300 ||
       (reviews.length >= 100 && !reviewsComplete) || (comments.length >= 100 && !commentsComplete)) return [];
+  // The reviews API reports the original submission time after dismissal,
+  // not the dismissal time. A later-looking comment cannot establish that
+  // approval survived dismissal. Require a new head for unambiguous evidence.
+  if (reviews.some(review => login(review?.user?.login) === login(owner) &&
+      review.state === "DISMISSED" && (!SHA.test(review.commit_id || "") || review.commit_id === task.head_sha))) return [];
   const decisions = [];
   for (const review of reviews) {
     if (login(review?.user?.login) !== login(owner) ||
