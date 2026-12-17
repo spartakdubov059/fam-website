@@ -1,5 +1,5 @@
 /* Independent decorative world; never intercepts input or accesses user data. */
-(() => {
+if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
   'use strict';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const assets = '/assets/winter/ambient/';
