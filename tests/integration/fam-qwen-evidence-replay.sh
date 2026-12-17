@@ -28,6 +28,25 @@ JS
 git apply --check "$patch"
 git apply --index "$patch"
 git diff --cached --check
+# The historical artifact used a legacy VM test template. Preserve its exact
+# patch hash and application evidence, then regenerate only the test harness
+# from the reviewed vectors before executing it. Application code is unchanged.
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { buildFocusedRegression, reviewedFocusedCases } from './scripts/fam-focused-regression.mjs';
+const path = 'tests/agent-generated/fam-c2c60d6e2f4fb8a0231e.test.mjs';
+const old = readFileSync(path, 'utf8');
+const vectors = JSON.parse(/^const vectors = (.*);$/m.exec(old)?.[1] || 'null');
+const reviewed = reviewedFocusedCases('index.html', 'listingPhotoStatusText');
+assert.deepEqual(vectors, reviewed.map(v => ({ args: JSON.parse(v.args_json), expected: JSON.parse(v.expected_json) })));
+const diff = buildFocusedRegression('index.html', 'reviewed-harness', 'listingPhotoStatusText', reviewed)?.diff;
+assert.ok(diff);
+const lines = diff.split('\n');
+const hunk = lines.findIndex(line => line.startsWith('@@'));
+assert.ok(hunk >= 0);
+writeFileSync(path, lines.slice(hunk + 1).filter(line => line.startsWith('+')).map(line => line.slice(1)).join('\n') + '\n');
+JS
 node scripts/fam-refresh-inline-csp.mjs
 git add -A ':!.qwen-candidate.patch'
 candidate_tree="$(git write-tree)"
