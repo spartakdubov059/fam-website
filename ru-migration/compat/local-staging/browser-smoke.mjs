@@ -43,7 +43,7 @@ try {
   const pending = new Map(), exceptions = [];
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
-    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails.text);
+    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
     const request = pending.get(message.id);
     if (request) { pending.delete(message.id); message.error ? request.reject(new Error(message.error.message)) : request.resolve(message.result); }
   };
@@ -52,11 +52,12 @@ try {
   });
   const evaluate = async expression => {
     const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   };
   async function until(expression) {
     for (let i = 0; i < 100; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
+    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, ready:document.readyState})`), exceptions);
     throw new Error(`Browser condition timed out: ${expression}`);
   }
   await send('Runtime.enable'); await send('Page.enable');
@@ -255,6 +256,37 @@ try {
   await evaluate(`(() => { const image = document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]'); image.scrollIntoView(); image.loading = 'eager'; })()`);
   await until(`document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')?.naturalWidth > 0`);
 
+  // Submit a school idea with a private image through the actual form.
+  await switchAccount('student');
+  await until("!!document.querySelector('#ruIdeaForm') && !document.querySelector('#ruIdeaHistory').hidden");
+  await evaluate(`(async () => {
+    const form = document.querySelector('#ruIdeaForm');
+    form.elements.idea.value = 'Школьный обмен настольными играми';
+    const canvas = document.createElement('canvas'); canvas.width = 24; canvas.height = 24;
+    const context = canvas.getContext('2d'); context.fillStyle = '#438655'; context.fillRect(0, 0, 24, 24);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'idea.png', {type:'image/png'}));
+    form.elements.idea_images.files = transfer.files; form.requestSubmit();
+  })()`);
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-text')?.textContent === 'Школьный обмен настольными играми'");
+  const idea = await evaluate("fetch('/api/v1/me/ideas').then(r => r.json()).then(d => d.ideas.find(i => i.text === 'Школьный обмен настольными играми'))");
+  assert.ok(idea?.id); assert.equal(idea.image_status, 'pending');
+  await switchAccount('second');
+  assert.equal(await evaluate(`fetch('/api/v1/ideas/${idea.id}/images/0').then(r => r.status)`), 404);
+  await switchAccount('admin');
+  const ideaCard = `[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('Школьный обмен настольными играми'))`;
+  await until(`!!(${ideaCard})?.querySelector('img')`);
+  await evaluate(`(${ideaCard}).scrollIntoView(); (${ideaCard}).querySelector('img').loading = 'eager'`);
+  await until(`(${ideaCard})?.querySelector('img')?.naturalWidth > 0`);
+  await evaluate(`[...(${ideaCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить текст').click()`);
+  await until(`(${ideaCard})?.textContent.includes('Текст одобрен школой.')`);
+  await evaluate(`[...(${ideaCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить фото').click()`);
+  await until(`(${ideaCard})?.textContent.includes('Фото одобрены')`);
+  await switchAccount('student');
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-status')?.textContent === 'Отправлено школьной команде'");
+  await evaluate("[...document.querySelectorAll('#ruIdeaHistory button')].find(b => b.textContent === 'Обновить статус идей').click()");
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-text')?.textContent === 'Школьный обмен настольными играми'");
+
   // A new identity must complete email verification and school approval.
   await switchAccount('new');
   await until("!!document.querySelector('#ruProfileRequestForm')");
@@ -282,7 +314,7 @@ try {
   const registered = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile)");
   assert.equal(registered.role, 'student'); assert.equal(registered.class_name, '8А');
   assert.deepEqual(exceptions, []);
-  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval, private photo review and preserved UUID');
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval, private photo review, idea submission and review, and preserved UUID');
 } finally {
   socket?.close();
   if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }

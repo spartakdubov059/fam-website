@@ -132,6 +132,7 @@ export async function initializeListingSubmission({ document = globalThis.docume
         : result.status === 'pending'
           ? 'Предложение сохранено и ждёт проверки безопасности.'
           : 'Предложение отправлено школьной команде.';
+      document.dispatchEvent?.(new Event('ru:idea-submitted'));
     } catch (error) {
       ideaStatus.textContent = error?.message === 'rejected'
           ? 'Предложение не принято. Уберите личные данные и попробуйте снова.'

@@ -19,15 +19,20 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
   const list = node(document, 'div', 'ru-idea-history-list');
   const clearAll = node(document, 'button', 'ru-button', 'Удалить все мои идеи');
   clearAll.type = 'button'; clearAll.hidden = true;
-  root.replaceChildren(heading, status, clearAll, list);
+  const refresh = node(document, 'button', 'ru-button', 'Обновить статус идей');
+  refresh.type = 'button';
+  root.replaceChildren(heading, status, clearAll, list, refresh);
+  let generation = 0;
 
   const load = async () => {
+    const request = ++generation;
     status.textContent = 'Загружаем историю идей…'; list.replaceChildren();
     try {
       const response = await fetchImpl('/api/v1/me/ideas', {
         method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
       });
       const result = await readJson(response);
+      if (request !== generation) return;
       if (response.status === 401) { root.hidden = true; return; }
       if (!response.ok || !result?.ok || !Array.isArray(result.ideas) || result.ideas.length > 50) {
         root.hidden = false;
@@ -97,10 +102,13 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
         list.append(card);
       }
     } catch {
+      if (request !== generation) return;
       root.hidden = false;
       status.textContent = 'Нет связи с сервером. История идей не загружена.';
     }
   };
+  refresh.addEventListener('click', () => { void load(); });
+  document.addEventListener?.('ru:idea-submitted', () => { void load(); });
   const retry = node(document, 'button', 'ru-button', 'Повторить');
   retry.type = 'button'; retry.addEventListener('click', () => { void load(); });
   await load();

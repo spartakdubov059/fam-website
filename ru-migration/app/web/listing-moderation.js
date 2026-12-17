@@ -564,7 +564,7 @@ export async function initializeListingModeration({ document = globalThis.docume
       const needsFreshConfirmation = path.startsWith('/api/v1/suspensions/')
         || path.startsWith('/api/v1/role-management/');
       const request = needsFreshConfirmation ? requestWithEmailStepUp : async options => {
-        const response = await options.fetchImpl(options.url, options.init);
+        const response = await fetchImpl(options.url, options.init);
         return { response, result: await json(response), stepUpError: null };
       };
       const { response, result, stepUpError } = await request({ fetchImpl, promptImpl, url: path,

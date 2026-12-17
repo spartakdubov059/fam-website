@@ -60,3 +60,19 @@ test('a participant can confirm deletion of their idea and refresh the private h
   ]);
   assert.match(f.root.children[1].textContent, /ещё не отправляли/);
 });
+
+test('refresh reads the current private idea status again', async () => {
+  const f = fixture(); let reads = 0;
+  await initializeIdeaHistory({ ...f, fetchImpl: async () => {
+    reads++;
+    return { ok: true, json: async () => ({ ok: true, ideas: [{
+      id: '11111111-1111-4111-8111-111111111111', text: 'Тестовая идея',
+      admin_status: 'new', ai_status: reads === 1 ? 'pending' : 'approved',
+    }] }) };
+  } });
+  assert.equal(f.root.children[3].children[0].children[1].textContent, 'Ожидает проверки безопасности');
+  f.root.children[4].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.equal(f.root.children[3].children[0].children[1].textContent, 'Отправлено школьной команде');
+});
