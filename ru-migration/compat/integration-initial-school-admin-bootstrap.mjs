@@ -3,7 +3,9 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { createYdbListingsRepository } from '../app/backend/repositories/ydb-listings.mjs';
 
-const driver = new Driver('grpc://127.0.0.1:2136/local');
+const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT ?? 'grpc://127.0.0.1:2136/local';
+if (!['grpc://127.0.0.1:2136/local', 'grpc://127.0.0.1:2236/local'].includes(endpoint)) throw Error('Disposable loopback YDB required');
+const driver = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
 try {
   await driver.ready();
   const client = query(driver);
@@ -14,6 +16,14 @@ try {
   };
   sql.begin = client.begin.bind(client);
   const repository = createYdbListingsRepository(sql);
+  // A migrated school remains sealed even without any current administrator.
+  await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
+  const sealed = await repository.bootstrapInitialSchoolAdmin({ issuer: 'https://login.yandex.ru',
+    subject: '12345678901234567889', userId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    schoolId: 'lyceum_3', firstName: 'Тест', lastName: 'Проверка' });
+  assert.deepEqual(sealed, { ok: false, code: 'school_bootstrap_sealed' });
+  const forbidden = await sql`SELECT user_id FROM fam_user_profiles WHERE school_id = 'lyceum_3' AND role = 'school_admin';`;
+  assert.equal(forbidden[0].length, 0, 'a sealed school gains no administrator');
   const identities = [
     { issuer: 'https://login.yandex.ru', subject: '12345678901234567890',
       userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', schoolId: 'gymnasium_4', firstName: 'Синтетический', lastName: 'Администратор' },

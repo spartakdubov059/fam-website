@@ -9,13 +9,14 @@ import { createLegacyProfileStageRepository, createSyntheticProfileStageReposito
  stageLegacyProfileExport } from './synthetic-profile-stage-ydb.mjs';
 import {exportLegacyProfiles} from './legacy-profile-source-export.mjs';
 async function main(){
- const driver=new Driver('grpc://127.0.0.1:2136/local');
+ const driver=new Driver('grpc://127.0.0.1:2136/local',{'ydb.sdk.enable_discovery':false});
  try{
   await driver.ready();
   const client=query(driver);
   const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
   sql.begin=client.begin.bind(client);
   const repository=createYdbLegacyAccountLinkRepository(sql);
+  await sql`UPSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
   const issuer='https://login.yandex.ru',versions=new Map();
   const syntheticId=()=>`edededed-eded-4ded-8ded-edededed${randomBytes(2).toString('hex')}`;
   const ids=Array.from({length:4},syntheticId);

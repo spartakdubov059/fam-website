@@ -42,7 +42,9 @@ function createSyntheticSource(rows) {
 }
 
 async function run() {
-  const driver = new Driver('grpc://127.0.0.1:2136/local');
+  const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT ?? 'grpc://127.0.0.1:2136/local';
+  if (!['grpc://127.0.0.1:2136/local', 'grpc://127.0.0.1:2236/local'].includes(endpoint)) throw Error('Disposable loopback YDB required');
+  const driver = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
   try {
     await driver.ready();
     const client = query(driver);
@@ -69,6 +71,9 @@ async function run() {
     assert.deepEqual(await importer.importBatch(mapped), {
       ok: true, code: 'SCHOOL_CATALOG_BATCH_IMPORTED', inserted: 0, unchanged: 2, live_import_authorized: false,
     });
+    const seals = (await sql`SELECT school_id FROM fam_school_bootstrap_seals
+      WHERE school_id IN (${goodRows[0].id}, ${goodRows[1].id}) ORDER BY school_id;`)[0];
+    assert.deepEqual(seals.map(row => row.school_id), goodRows.map(row => row.id), 'every imported school is sealed once');
     const stored = (await sql`SELECT id, name, city FROM fam_schools
       WHERE id IN (${goodRows[0].id}, ${goodRows[1].id}) ORDER BY id;`)[0];
     assert.deepEqual(stored.map(row => ({ id: row.id, name: row.name, city: row.city ?? null })),
@@ -78,6 +83,8 @@ async function run() {
     assert.equal(rollback.code, 'SCHOOL_CATALOG_TARGET_CONFLICT');
     const afterRollback = (await sql`SELECT id FROM fam_schools WHERE id = ${rollbackRows[0].id};`)[0];
     assert.equal(afterRollback.length, 0, 'a row inserted before the conflict must roll back');
+    const rollbackSeal = (await sql`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${rollbackRows[0].id};`)[0];
+    assert.equal(rollbackSeal.length, 0, 'failed imports must not leave a seal');
     const original = (await sql`SELECT name FROM fam_schools WHERE id = ${goodRows[0].id};`)[0];
     assert.equal(original[0]?.name, goodRows[0].name, 'conflicting data must remain unchanged');
     console.log('SYNTHETIC_SCHOOL_CATALOG_YDB_IMPORT_PASS');

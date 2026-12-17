@@ -24,7 +24,7 @@ async function run(){
  const moderator=randomUUID(),outsider=randomUUID();
  const ownerSubject=String(randomBytes(6).readUIntBE(0,6));
  const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
- const driver=new Driver('grpc://127.0.0.1:2136/local');
+ const driver=new Driver('grpc://127.0.0.1:2136/local',{'ydb.sdk.enable_discovery':false});
  let dir,store;
  try{
   await driver.ready();
@@ -32,6 +32,7 @@ async function run(){
   const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
   sql.begin=client.begin.bind(client);
   const repo=createYdbListingsRepository(sql),resolveActor=createDatabaseActorResolver(sql);
+  await sql`UPSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES (${school}, CurrentUtcTimestamp());`;
   for(const [id,scope,role] of [[owner,school,'student'],[moderator,school,'school_admin'],[outsider,other,'school_admin']]){
    assert.equal((await sql`SELECT user_id FROM fam_user_profiles WHERE user_id = ${id};`)[0].length,0);
    if(id===owner)continue; // Created only by the verified legacy-account link below.

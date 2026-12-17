@@ -90,6 +90,10 @@ export function createYdbLegacyAccountLinkRepository(sql) {
           // account-link path may activate ordinary student profiles only.
           if(p.role!=='student'||p.person_type!=='student'||p.staff_verification_status!=='not_required'||
              (p.staff_position!==null&&p.staff_position!==''))return fail();
+          // The school catalog must be imported and sealed before any legacy
+          // account can become active in the target.
+          const seal=rows(await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${p.school_id} LIMIT 2;`);
+          if(seal.length!==1||seal[0].school_id!==p.school_id)return fail();
           if(rows(await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`).length||
              rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${legacyUserId} LIMIT 1;`).length||
              rows(await tx`SELECT user_id FROM fam_legacy_migration_links WHERE user_id = ${legacyUserId} LIMIT 1;`).length||

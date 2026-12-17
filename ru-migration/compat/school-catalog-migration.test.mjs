@@ -43,10 +43,14 @@ test('school catalog mapper rejects unsafe shape, invalid text, duplicate IDs an
   }
 });
 
-function fakeDatabase(seed = []) {
+function fakeDatabase(seed = [], bootstrapped = []) {
   let state = new Map(seed.map(row => [row.id, { ...row }]));
+  let seals = new Set();
   const makeSql = () => async (strings, ...values) => {
     const statement = strings.join('?');
+    if (statement.includes('FROM fam_initial_school_admin_bootstrap')) return [[...(bootstrapped.includes(values[0]) ? [{ school_id: values[0] }] : [])]];
+    if (statement.includes('FROM fam_school_bootstrap_seals')) return [[...(seals.has(values[0]) ? [{ school_id: values[0] }] : [])]];
+    if (statement.includes('INSERT INTO fam_school_bootstrap_seals')) { seals.add(values[0]); return [[]]; }
     if (statement.includes('SELECT name, city FROM fam_schools WHERE id = ?')) {
       const row = state.get(values[0]);
       return [[...(row ? [{ name: row.name, city: row.city }] : [])]];
@@ -65,10 +69,12 @@ function fakeDatabase(seed = []) {
   const sql = makeSql();
   sql.begin = async callback => {
     const before = state;
+    const previousSeals = seals;
+    seals = new Set(seals);
     state = new Map([...state].map(([key, row]) => [key, { ...row }]));
-    try { return await callback(makeSql()); } catch (error) { state = before; throw error; }
+    try { return await callback(makeSql()); } catch (error) { state = before; seals = previousSeals; throw error; }
   };
-  return { sql, read: () => [...state.values()] };
+  return { sql, read: () => [...state.values()], sealed: () => [...seals].sort() };
 }
 
 test('YDB importer adds a synthetic catalog, supports exact retry and rolls back conflicts', async () => {
@@ -79,11 +85,20 @@ test('YDB importer adds a synthetic catalog, supports exact retry and rolls back
     ok: true, code: 'SCHOOL_CATALOG_BATCH_IMPORTED', inserted: 2, unchanged: 0, live_import_authorized: false,
   });
   assert.equal((await importer.importBatch(mapped)).unchanged, 2);
+  assert.deepEqual(db.sealed(), ['school-a', 'school-z'], 'every imported school is sealed on first import and retry');
   const conflicting = mapLegacySchoolCatalog([{ id: 'school-a', name: 'Изменённое имя', city: 'Москва' }]);
   const result = await importer.importBatch(conflicting);
   assert.equal(result.code, 'SCHOOL_CATALOG_TARGET_CONFLICT');
   assert.equal(db.read().length, 2);
   assert.equal(db.read().find(row => row.id === 'school-a').name, 'Школа A');
+});
+
+test('a prior first-admin grant blocks catalog import without leaving schools or seals', async () => {
+  const db = fakeDatabase([], ['school-z']);
+  const result = await createSchoolCatalogYdbImporter(db.sql).importBatch(mapLegacySchoolCatalog(source()));
+  assert.equal(result.code, 'SCHOOL_CATALOG_BOOTSTRAP_CONFLICT');
+  assert.deepEqual(db.read(), []);
+  assert.deepEqual(db.sealed(), []);
 });
 
 test('YDB importer fails closed on empty, forged, and duplicate plans', async () => {

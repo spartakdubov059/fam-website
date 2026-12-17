@@ -47,7 +47,7 @@ try {
     }
   };
   const schemaHealth = await createYdbSchemaHealthCheck(sql, { identifier, fragment, join })();
-  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 43, content_read: false, write_permissions_checked: false });
+  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 44, content_read: false, write_permissions_checked: false });
   const schoolSeedCollision = (await sql`SELECT id FROM fam_schools WHERE id = 'lyceum_3' LIMIT 1;`)[0];
   assert.equal(schoolSeedCollision.length, 0, 'synthetic school catalogue fixture must not overwrite an existing row');
   await sql`INSERT INTO fam_schools (id, name, city) VALUES ('lyceum_3', 'Синтетический лицей', 'Синтетический город');`;

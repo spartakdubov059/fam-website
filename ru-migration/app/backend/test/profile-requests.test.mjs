@@ -70,6 +70,28 @@ test('initial school admin bootstrap is one-time, school-scoped, and audited', a
   await assert.rejects(repo.bootstrapInitialSchoolAdmin({ ...input, schoolId: 'unapproved_school' }), TypeError);
 });
 
+test('a sealed migrated school cannot provision a first administrator', async () => {
+  const calls = [];
+  const tx = async strings => {
+    const statement = strings.join('?');
+    calls.push(statement);
+    if (statement.includes('fam_school_bootstrap_seals')) return [[{ school_id: 'gymnasium_4' }]];
+    throw new Error('No further queries or writes should occur');
+  };
+  const repo = createYdbListingsRepository(Object.assign(async () => [[]], { begin: async work => work(tx) }));
+  const result = await repo.bootstrapInitialSchoolAdmin({ issuer: 'https://login.yandex.ru', subject: '123456789',
+    userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', schoolId: 'gymnasium_4', firstName: 'Тест', lastName: 'Проверка' });
+  assert.deepEqual(result, { ok: false, code: 'school_bootstrap_sealed' });
+  assert.equal(calls.length, 1);
+});
+
+test('bootstrap refuses an unreadable seal lookup', async () => {
+  const repo = createYdbListingsRepository(Object.assign(async () => [[]], { begin: async work => work(async () => undefined) }));
+  await assert.rejects(repo.bootstrapInitialSchoolAdmin({ issuer: 'https://login.yandex.ru', subject: '123456789',
+    userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', schoolId: 'gymnasium_4', firstName: 'Тест', lastName: 'Проверка' }),
+  /invalid school bootstrap seal query/);
+});
+
 test('profile request repository is idempotent and binds Yandex identity values', async () => {
   const calls = [];
   const tx = async (strings, ...values) => {

@@ -113,6 +113,9 @@ export function createYdbListingsRepository(sql) {
         throw new TypeError('invalid initial school admin bootstrap');
       }
       return sql.begin(async tx => {
+        const seals = await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${schoolId} LIMIT 1;`;
+        if (!Array.isArray(seals) || !Array.isArray(seals[0])) throw new Error('invalid school bootstrap seal query');
+        if (seals?.[0]?.length) return { ok: false, code: 'school_bootstrap_sealed' };
         const markerRows = await tx`SELECT school_id FROM fam_initial_school_admin_bootstrap WHERE school_id = ${schoolId} LIMIT 1;`;
         if (markerRows?.[0]?.length) return { ok: false, code: 'already_bootstrapped' };
         const identityRows = await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`;

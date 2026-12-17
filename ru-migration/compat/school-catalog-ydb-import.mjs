@@ -65,6 +65,19 @@ export function createSchoolCatalogYdbImporter(sql) {
           expected.delete(row.id);
         }
         if (expected.size) abort('SCHOOL_CATALOG_TARGET_SET_MISMATCH');
+        // A legacy school is never eligible for a new first-admin grant.
+        // Seal in the same transaction as the catalog, including exact retries.
+        for (const row of plan.rows) {
+          const bootstrap = rows(await tx`SELECT school_id FROM fam_initial_school_admin_bootstrap WHERE school_id = ${row.id} LIMIT 2;`);
+          if (bootstrap.length) abort('SCHOOL_CATALOG_BOOTSTRAP_CONFLICT');
+          const seals = rows(await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${row.id} LIMIT 2;`);
+          if (seals.length > 1) abort('SCHOOL_CATALOG_SEAL_CONFLICT');
+          if (!seals.length) {
+            await tx`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES (${row.id}, CurrentUtcTimestamp());`;
+          }
+          const confirmed = rows(await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${row.id} LIMIT 2;`);
+          if (confirmed.length !== 1 || confirmed[0].school_id !== row.id) abort('SCHOOL_CATALOG_SEAL_CONFLICT');
+        }
         return { ok: true, code: 'SCHOOL_CATALOG_BATCH_IMPORTED', inserted, unchanged, live_import_authorized: false };
       });
     } catch (error) { return fail(importCodeOf(error) ?? 'SCHOOL_CATALOG_IMPORT_ROLLED_BACK'); }

@@ -45,6 +45,7 @@ try {
   const profiles = await sql`SELECT user_id FROM fam_user_profiles LIMIT 1;`;
   if (profiles[0]?.length) throw new Error('Refusing to seed a nonempty profile database');
   await sql`INSERT INTO fam_schools (id, name, city) VALUES (${school}, 'Тестовая школа', 'Казань');`;
+  await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES (${school}, CurrentUtcTimestamp());`;
   for (const [subject, account] of Object.entries(accounts)) {
     await sql`INSERT INTO fam_user_profiles (issuer, subject, user_id, school_id, role, active, first_name, last_name, class_name, city)
       VALUES (${issuer}, ${subject}, ${account.id}, ${school}, ${account.role}, true, ${account.first}, ${account.last}, '8А', 'Казань');`;
