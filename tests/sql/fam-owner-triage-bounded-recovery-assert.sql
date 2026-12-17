@@ -59,6 +59,16 @@ begin
   end if;
 end;
 $test$;
+-- The previous worker cannot commit against the replacement lease.
+select public.finish_fam_owner_request_triage(
+  'a3000000-0000-4000-8000-000000000001','fam-agent-worker-v1',
+  'a3000000-0000-4000-8000-000000000002','needs_clarification',
+  '{"lead_role":"orchestrator","support_roles":[],"next_step":"ask_owner_to_clarify_or_split_request","executor_task_key":null,"risk":"medium","confidence":"low","reason_code":"no_allowlisted_route"}'::jsonb
+) as stale_finish \gset
+\if :stale_finish
+  \echo 'Stale lease completed a reclaimed request'
+  \quit 1
+\endif
 update private.fam_owner_request_triage set lease_expires_at=now()-interval '1 minute'
 where request_id='a3000000-0000-4000-8000-000000000001';
 select count(*) as after_retry from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120) \gset
