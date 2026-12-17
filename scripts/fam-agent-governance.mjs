@@ -810,7 +810,7 @@ export async function main() {
     if (recovery.state === "checked") {
       const details = recovery.results.map(observation => observation.state === "observed"
         ? observation.date + " — первая страница, документов " + observation.observed_count +
-          ", новых относительно предыдущего снимка " + (observation.new_count ?? "не оценено") +
+          ", впервые замечено за эту дату " + (observation.new_count ?? "нет исходного снимка") +
           " [Источник](" + publicationIndexUrl(observation.date) + ")"
         : observation.date + " — источник недоступен или не распознан");
       legalPublicationReport = "Официальные публикации за последние 7 дней. " +

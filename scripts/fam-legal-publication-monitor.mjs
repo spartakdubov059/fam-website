@@ -26,7 +26,13 @@ export async function recoverLegalObservations({ now = Date.now(), listRecorded,
         recorded.some(date => !dates.includes(date))) throw new Error("invalid_archive_dates");
     const missing = dates.filter(date => !recorded.includes(date));
     const results = [];
-    const selected = missing.length > 2 ? [missing[0], missing[missing.length - 1]] : missing;
+    const selected = missing.length > 2 ? [missing[0], missing[missing.length - 1]] : [...missing];
+    // Recheck the latest recorded day when the request budget permits. The
+    // official index can change after the first observation.
+    if (selected.length < 2) {
+      const latestRecorded = dates.find(date => recorded.includes(date));
+      if (latestRecorded) selected.push(latestRecorded);
+    }
     for (const date of selected) {
       const observation = await observe({ now: Date.parse(date + "T12:00:00Z") + 86400_000 });
       if (observation?.date !== date || !["observed", "unavailable"].includes(observation.state)) {
@@ -34,7 +40,8 @@ export async function recoverLegalObservations({ now = Date.now(), listRecorded,
       }
       results.push(observation);
     }
-    return { state: "checked", results, remaining: missing.length - results.filter(r => r.state === "observed").length };
+    return { state: "checked", results, remaining: missing.length -
+      results.filter(r => r.state === "observed" && missing.includes(r.date)).length };
   } catch {
     return { state: "unavailable", results: [], remaining: null };
   }

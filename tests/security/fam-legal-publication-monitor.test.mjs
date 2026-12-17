@@ -106,8 +106,22 @@ test("recovery covers only missing dates with a two-request budget and fails clo
       observe: async () => { throw Error("must not run"); } });
     assert.equal(failure.state, "unavailable");
   }
-  assert.deepEqual(await recoverLegalObservations({ now, listRecorded: async () => dates }),
-    { state: "checked", results: [], remaining: 0 });
+  const rechecked = [];
+  const complete = await recoverLegalObservations({ now, listRecorded: async () => dates,
+    observe: async ({ now: instant }) => {
+      const date = publicationDate(instant); rechecked.push(date);
+      return { date, state: "observed", observed_count: 2, new_count: 1 };
+    } });
+  assert.deepEqual(rechecked, [dates[0]]);
+  assert.equal(complete.remaining, 0);
+  assert.equal(complete.results[0].new_count, 1);
+  const oneMissing = [];
+  const partial = await recoverLegalObservations({ now, listRecorded: async () => dates.slice(1),
+    observe: async ({ now: instant }) => {
+      const date = publicationDate(instant); oneMissing.push(date); return { date, state: "observed" };
+    } });
+  assert.deepEqual(oneMissing, [dates[0], dates[1]]);
+  assert.equal(partial.remaining, 0);
 });
 
 test("archive date lookup is authenticated, bounded and rejects bad responses", async () => {
