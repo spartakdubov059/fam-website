@@ -12,6 +12,8 @@ import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresAvatarQueueReader} from './avatar-queue-source-export.mjs';
 import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
+import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
+import {legacyIdeaQueueDigest} from './idea-queue-reconciliation.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
 import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
@@ -66,7 +68,8 @@ try{
     CREATE POLICY synthetic_auth_policy ON auth.users FOR SELECT USING (true);
     GRANT SELECT ON public.schools TO PUBLIC; GRANT UPDATE(name) ON public.schools TO PUBLIC;`);
   await pool.query("INSERT INTO public.schools(id,name,city) VALUES ('synthetic-school','Синтетическая школа',NULL)");
-  const owner=randomUUID(),visitor=randomUUID(),reviewer=randomUUID(),listing=randomUUID(),message=randomUUID();
+  const owner=randomUUID(),visitor=randomUUID(),reviewer=randomUUID(),listing=randomUUID(),message=randomUUID(),idea=randomUUID();
+  const ideaImageKey=`${visitor}/idea_${randomUUID()}.png`;
   const avatarKey=owner+'/synthetic.png',sourceOrigin='https://source.synthetic.invalid';
   const image=await sharp({create:{width:24,height:16,channels:3,background:'#345678'}}).png().toBuffer();
   const objects=new Map();
@@ -109,7 +112,7 @@ try{
   await pool.query('INSERT INTO public.notification_reads(user_id,notification_key,read_at) VALUES($1,$2,$3)',
     [visitor,'synthetic-notification',stamp]);
   await pool.query(`INSERT INTO public.ideas(id,user_id,school_id,text,ai_status,ai_summary,ai_reason,admin_status,created_at,image_paths)
-    VALUES($1,$2,$3,'Синтетическая идея','approved','','','new',$4,ARRAY[]::text[])`,[randomUUID(),visitor,school,stamp]);
+    VALUES($1,$2,$3,'Синтетическая идея','approved','','','new',$4,$5)`,[idea,visitor,school,stamp,[ideaImageKey]]);
   const feedback={id:randomUUID(),event_id:listing,user_id:visitor,stars:5,text:'Синтетический отзыв',created_at:stamp};
   await pool.query('INSERT INTO public.feedbacks(id,event_id,user_id,stars,text,created_at) VALUES($1,$2,$3,$4,$5,$6)',
     [feedback.id,listing,visitor,feedback.stars,feedback.text,stamp]);
@@ -139,8 +142,24 @@ try{
   set('favorite',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{listing_id:listing}]});
   set('feedback',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{id:listing}],
     reviewManifest:[{source_id:feedback.id,source_sha256:legacyFeedbackReviewDigest(feedback),decision:'approved'}]});
-  set('idea',{profiles});
-  set('idea-queue',{ideas:[],mediaPlan:{ok:true,idea_images:[],image_integrity:[]},decisions:[]});
+  const readIdeaObject=async ref=>{
+    assert.deepEqual(ref,{bucket:'idea-images',key:ideaImageKey,userId:visitor});
+    return {bytes:image,contentType:'image/png'};
+  };
+  set('idea',{profiles,mediaStore,readSourceObject:readIdeaObject});
+  // The queue review refers to the same deterministic private copy as the
+  // coordinated idea export. This preliminary read is synthetic only.
+  const ideaExport=await exportLegacyIdeas({snapshotReader:createPostgresIdeaSnapshotReader(pool),
+    profiles,mediaStore,readSourceObject:readIdeaObject});
+  assert.equal(ideaExport.ok,true,JSON.stringify(ideaExport));
+  const ideaQueue={id:randomUUID(),idea_id:idea,user_id:visitor,school_id:school,image_path:ideaImageKey,
+    status:'processing',attempts:1,next_attempt_at:'2026-11-29T13:14:15.123456Z',locked_until:null,
+    last_reason_code:null,last_reason:null,created_at:'2026-11-29T13:14:15.123456Z',updated_at:'2026-11-29T13:14:15.123456Z'};
+  const queueFields=Object.keys(ideaQueue),ideaQueueValues=Object.values(ideaQueue);
+  await pool.query('INSERT INTO private.idea_image_moderation_queue('+queueFields.join(',')+') VALUES('+ideaQueueValues.map((_,i)=>'$'+(i+1)).join(',')+')',ideaQueueValues);
+  set('idea-queue',{ideas:[{id:idea,user_id:visitor,school_id:school,image_paths:[ideaImageKey]}],
+    mediaPlan:ideaExport.media,decisions:[{queue_id:ideaQueue.id,source_sha256:legacyIdeaQueueDigest(ideaQueue),
+      reviewed_by:reviewer,reviewed_at:'2026-11-29T14:00:00.000000Z',decision:'requeue'}]});
   set('legacy-event',{decisions:[],existingListingIds:new Set()});
   set('legacy-profile',{schoolIds:['synthetic-school'],avatarMedia:{sourceOrigin,mediaStore,async readSourceObject(ref){
     assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:owner});
@@ -200,7 +219,8 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,22);
+  assert.equal(linked.plans.length,23);
+  assert.equal(linked.plans[22].rows[0].source_id,ideaQueue.id);
   assert.equal(linked.plans[21].rows[0].id,queueId);
   assert.equal(linked.plans[20].rows.length,1);
   assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');

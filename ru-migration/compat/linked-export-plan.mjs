@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { MIGRATION_SOURCE_CATALOG } from './coordinated-migration-catalog.mjs';
 import { prepareAvatarReviewImportPlan } from './avatar-review-ydb-import.mjs';
+import { prepareLinkedIdeaQueue } from './linked-idea-queue.mjs';
 
 // Order follows the dependencies in synthetic-linked-rehearsal. Account linking,
 // school catalog, archives and moderation queues have separate guarded handlers.
@@ -62,7 +63,8 @@ export function prepareLinkedExportPlan(batch) {
         || tables.some(table => !expected.has(table))
         || !byCode.has('REPORT_SOURCE_EXPORTED') || !byCode.has('SCHOOL_CATALOG_SOURCE_EXPORTED')
         || !byCode.has('AGENT_EVENT_ARCHIVE') || !byCode.has('LEGACY_PROFILES_EXPORTED')
-        || Number(byCode.has('AVATAR_QUEUE_SOURCE_EXPORTED')) + Number(byCode.has('AVATAR_QUEUE_EMPTY_REVIEWED')) !== 1)
+        || Number(byCode.has('AVATAR_QUEUE_SOURCE_EXPORTED')) + Number(byCode.has('AVATAR_QUEUE_EMPTY_REVIEWED')) !== 1
+        || !byCode.has('IDEA_QUEUE_SOURCE_EXPORTED'))
         return fail('COMPLETE_EXPORT_COVERAGE_REQUIRED');
     }
     const plans = [];
@@ -123,6 +125,20 @@ export function prepareLinkedExportPlan(batch) {
         plans.push({ok:true,code:'AVATAR_QUEUE_LINKED_PLAN',rows:structuredClone(queue.mapping?.reviews ?? []),
           exported:structuredClone(queue),live_import_authorized:false});
         byCode.delete(queue.code);
+      }
+      const ideasQueue = byCode.get('IDEA_QUEUE_SOURCE_EXPORTED');
+      if (ideasQueue && queue) {
+        const evidence = batch.evidence.filter(item => item?.tables?.includes('private.idea_image_moderation_queue'));
+        if (ideasQueue.source_table !== 'private.idea_image_moderation_queue' || !hex(ideasQueue.source_digest)
+          || evidence.length !== 1 || evidence[0].digest !== ideasQueue.source_digest || evidence[0].payload_digest !== hash(ideasQueue)
+          || ideasQueue.mapping?.ok !== true || ideasQueue.mapping.code !== 'IDEA_QUEUE_RECONCILED'
+          || ideasQueue.mapping.live_import_authorized !== false || !Array.isArray(ideasQueue.mapping.receipts))
+          return fail('LINKED_EXPORT_EVIDENCE_MISMATCH');
+        const linkedQueue={ok:true,code:'IDEA_QUEUE_LINKED_PLAN',rows:structuredClone(ideasQueue.mapping.receipts),
+          source_digest:ideasQueue.source_digest,live_import_authorized:false};
+        if(!prepareLinkedIdeaQueue(linkedQueue,plans[6]).ok)return fail('LINKED_MAPPING_MISSING');
+        plans.push(linkedQueue);
+        byCode.delete(ideasQueue.code);
       }
     }
     return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,

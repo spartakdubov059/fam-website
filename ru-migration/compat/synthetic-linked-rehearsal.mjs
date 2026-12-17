@@ -20,6 +20,7 @@ import {createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs
 import {createLegacyProfileStageRepository,stageLegacyProfileExport} from './synthetic-profile-stage-ydb.mjs';
 import {createProfileAvatarYdbImporter,prepareProfileAvatarYdbImportPlan} from './profile-avatar-ydb-import.mjs';
 import {createAvatarReviewYdbImporter,prepareAvatarReviewImportPlan} from './avatar-review-ydb-import.mjs';
+import {createLinkedIdeaQueueVerifier} from './linked-idea-queue.mjs';
 import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
@@ -147,6 +148,9 @@ const steps=[
       return importer.importBatch(exported.mapping);
     }};
   }},
+  {name:'idea_review_queue',rows:'rows',factory(sql,plan,plans){
+    return createLinkedIdeaQueueVerifier(sql,plans[6]);
+  }},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -191,6 +195,9 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  // This step has no target queue table. Its verifier checks the linked
+  // idea/image records without replaying historical worker state.
+  if(index===22)return true;
   if(index===21){
     for(const row of plan.rows){
       if(rows(await sql`SELECT id FROM fam_avatar_reviews WHERE id=${row.id} LIMIT 2;`).length!==1
@@ -318,7 +325,7 @@ async function targetExists(sql,index,plan){
 
 export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaStore,afterImport=async()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
-    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,steps.length].includes(plans.length)
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,22,steps.length].includes(plans.length)
     ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
       ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
@@ -339,6 +346,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
       VALUES(${runId},Unwrap(CAST(${step} AS Uint32)),${digest},CurrentUtcTimestamp());`;
     return true;
   });
+  let currentStep='checkpoint';
   try{
     if(!await checkpoint(0))return fail('LINKED_MANIFEST_MISMATCH');
     const receipts=await read();
@@ -349,10 +357,12 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
     // Catalogue and its bootstrap seals must be checked before linked rows.
     // Existing shorter synthetic plans retain their original checkpoint order.
     const order=plans.length>=18?[17,...(plans.length>=20?[19]:[]),...Array.from({length:17},(_,i)=>i),
-      ...(plans.length>=19?[18]:[]),...(plans.length>=21?[20]:[]),...(plans.length>=22?[21]:[])]
+      ...(plans.length>=19?[18]:[]),...(plans.length>=21?[20]:[]),...(plans.length>=22?[21]:[]),
+      ...(plans.length>=23?[22]:[])]
       :Array.from({length:plans.length},(_,i)=>i);
     for(let ordinal=0;ordinal<order.length;ordinal++){
       const i=order[ordinal];
+      currentStep=steps[i].name;
       const importer=steps[i].factory(sql,plans[i],plans,{mediaStore});
       const input=i===6?plans[i].content:plans[i];
       if(ordinal<completed){
@@ -373,7 +383,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
     }
     return {ok:true,code:'SYNTHETIC_LINKED_REHEARSAL_COMPLETE',steps:plans.length,manifest_digest:digest,
       live_cutover_authorized:false};
-  }catch{return fail('LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');}
+  }catch{return {...fail('LINKED_REHEARSAL_INTERRUPTED_OR_FAILED'),step:currentStep};}
 }
 
 // Export the scoped records only after every checkpoint and target value has
@@ -402,7 +412,7 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
   try{
     const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     if(!value||Object.keys(value).length!==3||value.version!==1||!Array.isArray(value.plans)
-        ||![16,17,18,19,20,21,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
+        ||![16,17,18,19,20,21,22,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
     return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
   }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }

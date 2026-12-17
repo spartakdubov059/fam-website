@@ -65,7 +65,8 @@ export function reconcileLegacyIdeaQueue(rows,{ideas,mediaPlan,decisions}={}){
       if(images.length!==1||integrity.length!==1)return fail('IDEA_QUEUE_MEDIA_RECONCILIATION_REQUIRED');
     }
     receipts.push(Object.freeze({source_id:row.id,source_sha256:decision.source_sha256,
-      idea_id:row.idea_id,image_index:index,decision:decision.decision}));
+      idea_id:row.idea_id,image_index:index,decision:decision.decision,
+      reviewed_by:decision.reviewed_by,reviewed_at:decision.reviewed_at}));
   }
   return Object.freeze({ok:true,code:'IDEA_QUEUE_RECONCILED',receipts:Object.freeze(receipts.sort((a,b)=>a.source_id.localeCompare(b.source_id))),
     live_import_authorized:false});
