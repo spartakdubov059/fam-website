@@ -13,7 +13,7 @@ import { verifyModelEvidence } from "./local-model-evidence.mjs";
 import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 import { selectQwenTechnicalMemory } from "./fam-qwen-technical-memory.mjs";
 import { renderVerifiedMemory } from "./fam-verified-agent-memory.mjs";
-import { findFocusedFunction, modelFailureCategory } from "./local-model-context.mjs";
+import { findFocusedFunction, isPrivateOwnerTask, ownerEvidenceReferences, modelFailureCategory } from "./local-model-context.mjs";
 import { locateFocusedFunction, evaluateFocusedEdit, evaluateFocusedFunction } from "./local-model-focused-patch.mjs";
 
 const MODEL_URL =
@@ -212,7 +212,7 @@ if (encodedTask && Buffer.from(decodedTask, "utf8").toString("base64") !== encod
   throw new Error("Кодированный формат задачи некорректен.");
 }
 const task = (decodedTask || process.env.FAM_TASK || "").trim() || DEFAULT_AUDIT_TASK;
-const privateOwnerTask = process.env.FAM_TASK_PRIVATE_OWNER_REQUEST === "true";
+const privateOwnerTask = isPrivateOwnerTask(process.env.FAM_TASK_KEY, process.env.FAM_TASK_PRIVATE_OWNER_REQUEST);
 const technicalMemory = [
   selectQwenTechnicalMemory(task),
   renderVerifiedMemory(process.env.FAM_VERIFIED_MEMORY || "", process.env.FAM_TASK_KEY || ""),
@@ -345,8 +345,8 @@ if ((!directFocus && plan.finding_status !== "issue_found") || !Array.isArray(pl
     summary: privateOwnerTask ? "Предложение не подготовлено; требуется отдельный разбор." : plan.plan,
     problem_summary: publicTaskSummary,
     root_cause: privateOwnerTask ? "Подробности поручения не включаются в публичный отчёт." : plan.root_cause,
-    evidence: plan.evidence,
-    selected_files: plan.files,
+    evidence: privateOwnerTask ? [] : plan.evidence,
+    selected_files: privateOwnerTask ? [] : plan.files,
     proposed_change: privateOwnerTask ? "Изменения не предложены." : plan.plan,
     risk: plan.finding_status === "no_issue" ? "low" : "high",
     requires_approval: true,
@@ -766,7 +766,7 @@ const summary = buildAgentReport({
   finding_status: result.finding_status,
   problem_summary: publicTaskSummary,
   root_cause: privateOwnerTask ? "Подробности поручения не включаются в публичный отчёт." : result.root_cause,
-  evidence: result.evidence,
+  evidence: privateOwnerTask ? ownerEvidenceReferences(result.evidence, selected) : result.evidence,
   summary: privateOwnerTask
     ? (patch ? "Кандидат подготовлен; требуется независимая QA и решение владельца." : "Изменение не предложено; см. безопасный статус задания.")
     : result.summary,

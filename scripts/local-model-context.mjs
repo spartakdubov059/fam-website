@@ -1,3 +1,22 @@
+// The bridge supplies the allowlisted task key. Do not rely on an optional
+// environment flag that may be omitted by the isolated inference step.
+export function isPrivateOwnerTask(taskKey, legacyFlag) {
+  return taskKey === "owner_code_request" || legacyFlag === "true";
+}
+
+// Owner reports may identify a source location without copying source lines.
+export function ownerEvidenceReferences(entries, selectedPaths) {
+  if (!Array.isArray(entries) || !Array.isArray(selectedPaths)) return [];
+  const paths = new Set(selectedPaths.filter(path => typeof path === "string" &&
+    /^(?:index\.html|(?:js|css|docs|tests)\/[A-Za-z0-9_./-]+)$/.test(path) &&
+    !path.split("/").includes("..")));
+  return [...new Set(entries.flatMap(entry => {
+    if (typeof entry !== "string") return [];
+    const match = /^([^:]+):([1-9]\d{0,6}):\s*\S/.exec(entry);
+    return match && paths.has(match[1]) ? [match[1] + ":" + match[2]] : [];
+  }))].slice(0, 8);
+}
+
 // Focus only when the task names one allowed file and one function in it.
 // The model still decides whether an issue exists and which files to select.
 export function findFocusedFunction(task, sources) {

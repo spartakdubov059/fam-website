@@ -5,9 +5,22 @@ test("focused edit rejects an unknown function", async () => {
 });
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findFocusedFunction, modelFailureCategory } from "../../scripts/local-model-context.mjs";
+import { findFocusedFunction, isPrivateOwnerTask, ownerEvidenceReferences, modelFailureCategory } from "../../scripts/local-model-context.mjs";
 
 const source = { path: "index.html", source: "function timeAgo(date) { return date; }\nfunction renderFeed() {}\nfunction $special() {}" };
+
+test("owner task privacy follows the bridge key even without the optional flag", () => {
+  assert.equal(isPrivateOwnerTask("owner_code_request", undefined), true);
+  assert.equal(isPrivateOwnerTask("audit_accessibility", undefined), false);
+  assert.equal(isPrivateOwnerTask(undefined, "true"), true);
+});
+
+test("owner report evidence contains only selected source locations", () => {
+  assert.deepEqual(ownerEvidenceReferences([
+    "index.html:12: private source text", "index.html:12: repeated", "js/file.js:4: source",
+    "../secret:3: private", "other.js:2: private", "index.html:0: invalid",
+  ], ["index.html", "js/file.js", "../secret"]), ["index.html:12", "js/file.js:4"]);
+});
 
 test("focus requires exactly one explicitly named function in one file", () => {
   assert.deepEqual(findFocusedFunction("Fix timeAgo in index.html", [source]), { path: "index.html", name: "timeAgo" });
