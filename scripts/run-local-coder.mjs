@@ -217,6 +217,11 @@ const legalTaskKey = process.env.FAM_TASK_KEY || "";
 const legalGuidance = legalTaskKey
   ? buildTaskLegalGuidance({ taskKey: legalTaskKey, revision: git(["rev-parse", "HEAD"]).trim() })
   : null;
+// Revision evidence stays in the local report. Hex hashes can resemble
+// telephone numbers to the privacy scanner and are unnecessary for inference.
+const modelLegalGuidance = legalGuidance
+  ? Object.fromEntries(Object.entries(legalGuidance).filter(([key]) => key !== "revision"))
+  : null;
 if (legalGuidance) {
   const advisoryDir = join(process.env.RUNNER_TEMP || "/tmp", "fam-agent");
   mkdirSync(advisoryDir, { recursive: true });
@@ -308,7 +313,7 @@ const plan = narrowTimeAgo ? {
   {
     role: "user",
     content: JSON.stringify({
-      task, technical_memory: technicalMemory, legal_guidance: legalGuidance,
+      task, technical_memory: technicalMemory, legal_guidance: modelLegalGuidance,
       inventory: focusedFunction ? [focusedFunction.path] : [...inventory.filter((x) => task.includes(x.path)), ...inventory.filter((x) => !task.includes(x.path)).slice(0, 100)].map(({path}) => path),
       symbols: focusedFunction ? [focusedFunction.name] : symbols.slice(0, 65),
       task_referenced_source: taskReferencedSource,
@@ -428,7 +433,7 @@ const patchMessages = [
       task,
       plan: plan.plan,
       technical_memory: technicalMemory,
-      legal_guidance: legalGuidance,
+      legal_guidance: modelLegalGuidance,
       requested_files: selected,
       source_context: excerpts,
     }),
@@ -523,7 +528,7 @@ const focusedMessages = focusedRange ? [
     "Если исправление не подтверждено, верни пустые old_text и new_text. root_cause — одно короткое объяснение.",
   ].join("\n") },
   { role: "user", content: JSON.stringify({
-    task, plan: plan.plan, technical_memory: technicalMemory, legal_guidance: legalGuidance, path: focusedFunction.path,
+    task, plan: plan.plan, technical_memory: technicalMemory, legal_guidance: modelLegalGuidance, path: focusedFunction.path,
     function_name: focusedFunction.name, first_line: focusedRange.start + 1, source: focusedRange.body,
   }) },
 ] : null;

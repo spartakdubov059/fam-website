@@ -79,6 +79,7 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
   assert.equal(guidance.scope, "FAM_CURRENT");
   assert.equal(guidance.source_verification, "not_performed");
   assert.equal(guidance.release_authority, false);
+  assert.equal(Object.hasOwn(guidance, "revision"), false);
   assert.match(result.output, /FAM_QWEN_EDIT=invalid/);
   assert.match(result.output, /FAM_QWEN_EDIT=ready/);
 });
