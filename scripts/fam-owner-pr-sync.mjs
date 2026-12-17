@@ -33,7 +33,15 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
     counts.checked++;
     try {
       const pr = await github("/pulls/" + task.pr_number);
-      if (typeof pr?.draft !== "boolean") return;
+      // A changed head or an unexpected repository cannot confirm the tracked
+      // revision. Surface this to the Boss instead of silently reporting success.
+      if (typeof pr?.draft !== "boolean" || pr.number !== task.pr_number ||
+          pr.head?.sha !== task.head_sha || pr.base?.ref !== "main" ||
+          typeof pr.base?.repo?.full_name !== "string" ||
+          pr.base.repo.full_name.toLowerCase() !== String(repository || "").toLowerCase()) {
+        counts.unavailable++;
+        return;
+      }
       const [reviews, comments] = await Promise.all([
         completeDecisionList(github, "/pulls/" + task.pr_number + "/reviews"),
         completeDecisionList(github, "/issues/" + task.pr_number + "/comments"),
