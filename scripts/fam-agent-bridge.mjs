@@ -49,6 +49,13 @@ const INSPECTOR_SIGNAL_CODES = new Set([
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const QA_HINTS = Object.freeze({
+  patch_validation: "Предыдущая независимая проверка отклонила формат, область или применение patch. Проверь точность diff и разрешённые пути.",
+  proposed_tests: "Предложенный регрессионный тест не прошёл. Проверь его исполнимость и соответствие исправлению.",
+  regression_tests: "Общий набор безопасности или регрессий не прошёл. Проверь совместимость исправления с существующим поведением.",
+  syntax: "Проверка синтаксиса не прошла. Проверь синтаксис изменённого кода.",
+});
+
 const OWNER_TEMPLATES = Object.freeze({
   winter_home: "Создай зимний вариант оформления главной страницы.",
   feedback_button: "Добавь кнопку обратной связи на страницу проекта.",
@@ -70,6 +77,7 @@ export function validateClaimResponse(data) {
     (task.task_key === "audit_agent_infrastructure" && (task.page_area !== "agent_infrastructure" || !INSPECTOR_SIGNAL_CODES.has(task.event_code) || task.occurrences < 1)) ||
     (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure") ||
     task.task_instruction != null ||
+    (task.qa_retry_hint !== undefined && !Object.hasOwn(QA_HINTS, task.qa_retry_hint)) ||
     (task.task_key === "owner_code_request" && (task.event_code !== "owner_request" || task.page_area !== "other" || task.occurrences !== 0 || !Object.hasOwn(OWNER_TEMPLATES, task.owner_template))) ||
     (task.task_key !== "owner_code_request" && task.owner_template !== undefined) ||
     (task.event_code === "owner_request" && (task.occurrences !== 0 || task.page_area !== (task.task_key === "audit_client_resilience" ? "listings" : "other") || task.task_key === "audit_agent_infrastructure")) ||
@@ -83,6 +91,7 @@ export function validateClaimResponse(data) {
     prompt: (task.task_key === "owner_code_request"
       ? "Выполни заранее разрешённое предложение для публичного интерфейса. " + OWNER_TEMPLATES[task.owner_template] + " Scope: index.html, css/**, js/**, assets/**, tests/**, docs/**. Не меняй Auth, RLS, модерацию, SQL, серверные функции или данные. Подтверди изменение тестами. Нет секретов, публикации или merge; требуется решение владельца."
       : TASK_PROMPTS[task.task_key]) +
+      (task.qa_retry_hint ? " " + QA_HINTS[task.qa_retry_hint] : "") +
       " Карточка задачи: " + JSON.stringify(TASK_CONTRACT) +
       ". Контекст: код события " + task.event_code +
       ", раздел " + task.page_area +
@@ -216,6 +225,16 @@ async function main() {
       throw new Error("Bridge did not accept the task result.");
     }
     console.log("Coder task finished with allowlisted result code: " + code);
+    return;
+  }
+
+  if (mode === "retry-qa") {
+    const taskId = process.env.FAM_CODER_TASK_ID || "";
+    const reason = process.env.FAM_QA_FAILURE_CODE || "";
+    if (!UUID_RE.test(taskId) || !Object.hasOwn(QA_HINTS, reason)) throw new Error("Invalid QA retry.");
+    const result = await request({ action: "retry_qa", task_id: taskId, reason });
+    if (result?.ok !== true || typeof result.scheduled !== "boolean") throw new Error("QA retry unavailable.");
+    console.log(result.scheduled ? "One bounded QA retry scheduled." : "QA retry not eligible.");
     return;
   }
 

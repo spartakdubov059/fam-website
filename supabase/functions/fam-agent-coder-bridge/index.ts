@@ -318,8 +318,17 @@ Deno.serve(async (req: Request) => {
 
     const workerId = typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id)
       ? body.worker_id : null;
-    if (["claim", "start", "heartbeat", "advance", "finish"].includes(body.action) && !workerId) {
+    if (["claim", "start", "heartbeat", "advance", "finish", "retry_qa"].includes(body.action) && !workerId) {
       return json({ ok: false, error_code: "invalid_worker", stage: "action_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+    }
+    const qaReasons = new Set(["patch_validation", "proposed_tests", "regression_tests", "syntax"]);
+    if (body.action === "retry_qa" && Object.keys(body).length === 4 &&
+      typeof body.task_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
+      qaReasons.has(body.reason)) {
+      const scheduled = await rpc("schedule_fam_qwen_qa_retry", {
+        p_task_id: body.task_id, p_worker_id: workerId, p_reason: body.reason,
+      });
+      return json({ ok: true, scheduled: scheduled === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
     if (body.action === "claim" && Object.keys(body).length === 2) {
       const tasks = await rpc("claim_fam_agent_coder_tasks", {
@@ -352,6 +361,10 @@ Deno.serve(async (req: Request) => {
       ) {
         return json({ ok: false, error: "invalid_task_shape" }, 502);
       }
+      const qaHint = await rpc("get_fam_qwen_qa_retry_hint", { p_task_id: task.id, p_worker_id: workerId });
+      if (qaHint !== null && !qaReasons.has(qaHint)) {
+        return json({ ok: false, error: "invalid_qa_hint" }, 502);
+      }
       return json({
         ok: true,
         diagnostic_id: diagnosticId,
@@ -361,6 +374,7 @@ Deno.serve(async (req: Request) => {
           event_code: task.event_code,
           page_area: task.page_area,
           occurrences: task.occurrences,
+          ...(qaHint ? { qa_retry_hint: qaHint } : {}),
           ...(task.task_key === "owner_code_request" ? { owner_template: OWNER_TEMPLATES.get(task.task_instruction.toLowerCase()) } : {}),
         },
       });

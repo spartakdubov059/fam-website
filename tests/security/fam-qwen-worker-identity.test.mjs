@@ -16,8 +16,8 @@ test("lease identity changes for every run attempt and rejects malformed inputs"
 test("bridge requires a run-scoped identity for every lifecycle action", () => {
   const edge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
   const script = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
-  assert.match(edge, /\["claim", "start", "heartbeat", "advance", "finish"\].*!workerId/);
-  assert.equal((edge.match(/p_worker_id: workerId/g) || []).length, 5);
+  assert.match(edge, /\["claim", "start", "heartbeat", "advance", "finish", "retry_qa"\].*!workerId/);
+  assert.equal((edge.match(/p_worker_id: workerId/g) || []).length, 7);
   assert.match(script, /worker_id: workerId/);
   assert.doesNotMatch(edge, /p_worker_id: WORKER_ID/);
 });
