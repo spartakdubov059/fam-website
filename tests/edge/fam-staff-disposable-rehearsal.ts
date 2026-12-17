@@ -137,7 +137,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     // Both bridge completion routes must distinguish a requested change
     // from an audit that legitimately found no issue.
     await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
-      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555557','FAM_CURRENT',
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555561','FAM_CURRENT',
         'Добавь кнопку обратной связи на страницу проекта') \\gset
       reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
     if ((await invoke(0, {})).owner_triage?.dispatched !== 1) throw new Error("alternate_triage_failed");
