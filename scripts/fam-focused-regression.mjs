@@ -48,8 +48,16 @@ export function checkFocusedRegressionBaseline(source, name, cases) {
     const { body, vectors } = JSON.parse(readFileSync(0, 'utf8'));
     let distinguishes = false;
     for (const { args, expected } of vectors) {
-      const actual = runInNewContext('(' + body + ')(...JSON.parse(input))',
-        { input: JSON.stringify(args) }, { timeout: 500, contextCodeGeneration: { strings: false, wasm: false } });
+      let actual;
+      try {
+        actual = runInNewContext('(' + body + ')(...JSON.parse(input))',
+          { input: JSON.stringify(args) }, { timeout: 500, contextCodeGeneration: { strings: false, wasm: false } });
+      } catch (error) {
+        // A TypeError from a supported input can demonstrate the defect.
+        // Missing dependencies and timeouts remain unsupported.
+        if (error?.name === 'TypeError') { distinguishes = true; continue; }
+        throw error;
+      }
       // Expected values are JSON primitives. A function or object is therefore
       // a valid mismatch, including inherited Object.prototype properties.
       if (actual !== null && !['string','number','boolean','undefined'].includes(typeof actual)) {
@@ -95,7 +103,11 @@ function renderFocusedRegression(target, name, vectors) {
     'assert.ok(range, "unique function boundary missing");',
     'const fnSource = range.body;',
     'for (const [i, vector] of vectors.entries()) {',
-    '  test("focused case " + i, () => assert.strictEqual(runInNewContext("(" + fnSource + ")(...JSON.parse(input))", { input: JSON.stringify(vector.args) }, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }), vector.expected));',
+    '  test("focused case " + i, () => {',
+    '    let actual;',
+    '    assert.doesNotThrow(() => { actual = runInNewContext("(" + fnSource + ")(...JSON.parse(input))", { input: JSON.stringify(vector.args) }, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }); });',
+    '    assert.strictEqual(actual, vector.expected);',
+    '  });',
     '}',
     "",
   ].join("\n");

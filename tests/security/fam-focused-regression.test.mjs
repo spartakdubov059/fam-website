@@ -95,3 +95,9 @@ test("baseline must fail by assertion and candidate must pass", t => {
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixed");
   assert.throws(() => verifyRegressionBaseline(path, root), /does_not_demonstrate/);
 });
+test("a TypeError on a supported input can demonstrate a baseline defect", () => {
+  const source = "function value(n) {\n  return n.length;\n}\n";
+  assert.equal(checkFocusedRegressionBaseline(source, "value", [{args_json:"[null]",expected_json:"0"}]), "distinguishes");
+  assert.equal(checkFocusedRegressionBaseline("function value(n) {\n  return missing(n);\n}\n", "value",
+    [{args_json:"[null]",expected_json:"0"}]), "unsupported");
+});
