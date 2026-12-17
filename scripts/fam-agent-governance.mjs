@@ -1,7 +1,7 @@
 import { fetchStaffDeadlines, formatStaffDeadlines, fetchStaffHandoffs } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
 import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
-import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
+import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates, legalDiagnosticLabel } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
@@ -928,16 +928,21 @@ export async function main() {
     const recovery = await recoverLegalObservations({
       listRecorded: bridgeUrl && bridgeToken
         ? (from, to) => listLegalObservationDates({ url: bridgeUrl, token: bridgeToken, from, to }) : undefined,
-      observe: ({ now }) => observeLegalPublications({ now,
-        record: ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids }),
-      }),
+      observe: async ({ now }) => {
+        let diagnosticCode;
+        const observation = await observeLegalPublications({ now,
+          diagnostic: code => { diagnosticCode = code; },
+          record: ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids }),
+        });
+        return { ...observation, diagnosticCode };
+      },
     });
     if (recovery.state === "checked") {
       const details = recovery.results.map(observation => observation.state === "observed"
         ? observation.date + " — первая страница, документов " + observation.observed_count +
           ", впервые замечено за эту дату " + (observation.new_count ?? "нет исходного снимка") +
           " [Источник](" + publicationIndexUrl(observation.date) + ")"
-        : observation.date + " — источник недоступен или не распознан");
+        : observation.date + " — " + legalDiagnosticLabel(observation.diagnosticCode));
       legalPublicationReport = "Официальные публикации за последние 7 дней. " +
         (details.join("; ") || "Все доступные даты уже записаны") +
         ". Непроверенных дней: " + recovery.remaining + ". Применимость требует проверки Юристом.";
