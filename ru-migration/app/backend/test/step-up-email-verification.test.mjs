@@ -43,3 +43,39 @@ test('email step-up fails closed when sender or repository is unavailable', asyn
   assert.equal(service.available, false);
   assert.equal((await service.start(identity, 'synthetic-access-token-long-enough')).code, 'step_up_unavailable');
 });
+
+test('malformed, future and expired verification results cannot authorize step-up', async () => {
+  const seconds = 1_900_000_000;
+  for (const result of [
+    { ok: true },
+    { ok: true, issued_seconds: seconds, confirmed_at: seconds + 1 },
+    { ok: true, issued_seconds: seconds - 30, confirmed_at: seconds - 1 },
+    { ok: true, issued_seconds: seconds + 1, confirmed_at: seconds },
+    { ok: true, issued_seconds: seconds - 600, confirmed_at: seconds },
+    { ok: true, issued_seconds: -1, confirmed_at: seconds },
+    { ok: 'true', issued_seconds: seconds, confirmed_at: seconds },
+    null,
+  ]) {
+    const repository = {
+      startStepUpEmailChallenge() {}, clearStepUpEmailChallenge() {},
+      verifyStepUpEmailChallenge: async () => result,
+    };
+    const service = createStepUpEmailVerification({ repository, verificationKey: key,
+      sendEmail: async () => {}, now: () => seconds * 1000 });
+    assert.deepEqual(await service.verify(identity, '123456'), { ok: false, code: 'database_unavailable' });
+  }
+});
+
+test('step-up preserves explicit verification failures and accepts the last valid second', async () => {
+  const seconds = 1_900_000_000;
+  let result = { ok: false, code: 'verification_code_locked' };
+  const repository = {
+    startStepUpEmailChallenge() {}, clearStepUpEmailChallenge() {},
+    verifyStepUpEmailChallenge: async () => result,
+  };
+  const service = createStepUpEmailVerification({ repository, verificationKey: key,
+    sendEmail: async () => {}, now: () => seconds * 1000 });
+  assert.deepEqual(await service.verify(identity, '123456'), result);
+  result = { ok: true, issued_seconds: seconds - 599, confirmed_at: seconds };
+  assert.deepEqual(await service.verify(identity, '123456'), result);
+});
