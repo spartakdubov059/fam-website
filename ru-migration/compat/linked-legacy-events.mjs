@@ -16,7 +16,8 @@ export function prepareLinkedLegacyEvents(plan,existingListings){
     return fail('LINKED_LEGACY_EVENT_PLAN_MISMATCH');
   const ids=new Set(existingListings.map(row=>row.id));
   for(const event of plan.review_plan.events){
-    if(ids.has(event.id)||event.review_snapshot.reviewed_by===event.user_id)
+    if(ids.has(event.id)||event.review_snapshot.reviewed_by===event.user_id
+      ||event.source_snapshot.organizer_id!==event.user_id)
       return fail('LINKED_LEGACY_EVENT_CONFLICT');
     ids.add(event.id);
   }
@@ -37,9 +38,15 @@ export function createLinkedLegacyEventImporter(sql,existingListings,mediaStore)
         const [reviewers]=await sql`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id=${reviewer} LIMIT 2;`;
         if(reviewers.length!==1||reviewers[0].school_id!==event.school_id||reviewers[0].active!==true
           ||!['school_admin','council_member'].includes(reviewers[0].role))return fail('LINKED_LEGACY_EVENT_REVIEWER_UNAUTHORIZED');
-        const [owners]=await sql`SELECT school_id,active FROM fam_user_profiles WHERE user_id=${event.user_id} LIMIT 2;`;
+        const [owners]=await sql`SELECT school_id,active,issuer,subject FROM fam_user_profiles WHERE user_id=${event.user_id} LIMIT 2;`;
         if(owners.length!==1||owners[0].school_id!==event.school_id||owners[0].active!==true)
           return fail('LINKED_LEGACY_EVENT_OWNER_UNLINKED');
+        const [links]=await sql`SELECT issuer,subject FROM fam_legacy_migration_links
+          WHERE user_id=${event.source_snapshot.organizer_id} LIMIT 2;`;
+        if(links.length!==1||typeof links[0].issuer!=='string'||!links[0].issuer
+          ||typeof links[0].subject!=='string'||!links[0].subject
+          ||links[0].issuer!==owners[0].issuer||links[0].subject!==owners[0].subject)
+          return fail('LINKED_LEGACY_EVENT_OWNER_PROOF_MISSING');
         const [suspensions]=await sql`SELECT suspension_id FROM fam_account_suspensions WHERE target_id=${reviewer}
           AND school_id=${event.school_id} AND status='active' AND expires_at > CurrentUtcTimestamp() LIMIT 1;`;
         if(suspensions.length)return fail('LINKED_LEGACY_EVENT_REVIEWER_SUSPENDED');
