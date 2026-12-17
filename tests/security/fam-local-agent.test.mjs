@@ -41,8 +41,8 @@ test("local agent only accepts website, docs and safe test paths", () => {
   assert.equal(isAllowedAgentPath("css/style.css"), true);
   assert.equal(isAllowedAgentPath("js/app.js"), true);
   assert.equal(isAllowedAgentPath("tests/ui/example.test.mjs"), true);
-  assert.equal(isAllowedAgentPath("scripts/fam-agent-governance.mjs"), true);
-  assert.equal(isAllowedAgentPath(".github/workflows/fam-agent-governance.yml"), true);
+  assert.equal(isAllowedAgentPath("scripts/fam-agent-governance.mjs"), false);
+  assert.equal(isAllowedAgentPath(".github/workflows/fam-agent-governance.yml"), false);
   assert.equal(isAllowedAgentPath("tests/security/example.test.mjs"), false);
   assert.equal(isAllowedAgentPath("tests/moderation/example.test.mjs"), false);
   assert.equal(isAllowedAgentPath("tests/agent-benchmark/time-ago.test.mjs"), false);
@@ -57,6 +57,10 @@ test("local agent only accepts website, docs and safe test paths", () => {
     "supabase/functions/moderate/index.ts",
     "../outside.txt",
     "/etc/passwd",
+    "docs/../scripts/fam-agent-bridge.mjs",
+    "docs//help.md",
+    "docs/./help.md",
+    "docs\\help.md",
   ]) {
     assert.equal(isAllowedAgentPath(path), false, path);
   }
@@ -92,9 +96,19 @@ test("HTML, JavaScript and test-suite changes always require review", () => {
   assert.equal(requiresManualApproval(lowRisk, filePatch("tests/ui/test.mjs", "assert.ok(true);", "assert.ok(false);")), true);
 });
 
-test("agent governance scripts and workflows are allowlisted only with owner review", () => {
-  assert.equal(requiresManualApproval(lowRisk, filePatch("scripts/fam-agent-governance.mjs", "const x = 1;", "const x = 2;")), true);
-  assert.equal(requiresManualApproval(lowRisk, filePatch(".github/workflows/fam-agent-governance.yml", "timeout-minutes: 5", "timeout-minutes: 6")), true);
+test("agent governance scripts and workflows cannot be changed by the model", () => {
+  for (const path of ["scripts/fam-agent-governance.mjs", "scripts/fam-agent-bridge.mjs",
+    ".github/workflows/fam-agent-governance.yml", ".github/workflows/fam-codex-developer.yml"]) {
+    assert.throws(() => validateAgentPatch(filePatch(path, "old", "new"), lowRisk), /outside the FAM agent allowlist/);
+  }
+});
+
+test("allowed paths cannot be converted to links, executables or submodules", () => {
+  for (const mode of ["120000", "100755", "160000"]) {
+    const patch = validPatch.replace("index 1111111..2222222 100644", "new file mode " + mode);
+    assert.throws(() => validateAgentPatch(patch, lowRisk), /Non-regular file modes/);
+  }
+  assert.throws(() => validateAgentPatch(validPatch + "\nold mode 100644\nnew mode 100755", lowRisk), /Non-regular file modes/);
 });
 
 test("critical output or active HTML content requires manual approval", () => {
