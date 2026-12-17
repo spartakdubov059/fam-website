@@ -130,6 +130,26 @@ test("sync projects fixed evidence only and preserves earlier stages if CI looku
   assert.doesNotMatch(JSON.stringify(writes), /private irrelevant/);
 });
 
+test("sync reports a changed or unverifiable PR instead of silently treating it as checked", async () => {
+  for (const response of [null, { ...pr, number: 43 }, { ...pr, head: { sha: "c".repeat(40) } },
+    { ...pr, base: { ref: "other", repo: { full_name: repository } } },
+    { ...pr, base: { ref: "main", repo: { full_name: "other/project" } } }]) {
+    const calls = [];
+    const result = await syncOwnerPrEvidence({ owner, repository,
+      bridge: async body => {
+        calls.push(body);
+        return { ok: true, rows: [task] };
+      },
+      github: async path => {
+        assert.equal(path, "/pulls/42");
+        return response;
+      },
+    });
+    assert.deepEqual(result, { checked: 1, recorded: 0, unavailable: 1 });
+    assert.equal(calls.length, 1);
+  }
+});
+
 test("busy PRs require complete bounded decision history before recording approval", async () => {
   const other = { user: { login: "other" }, body: "irrelevant" };
   const rejection = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head,
