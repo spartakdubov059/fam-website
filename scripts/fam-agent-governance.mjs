@@ -126,10 +126,36 @@ export async function coordinateStaffDispatch({
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
+const MAX_CONFLICT_PRS = 200;
 const ISSUE_PAGE_SIZE = 100;
 const MAX_ISSUE_PAGES = 10;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_JOB = "Локальная модель готовит исправление";
+
+// Fetch only the job metadata needed for the latest bounded sample. A failed
+// request never turns into a successful or empty model run.
+export async function fetchQwenRunDetails(runs, token, request = api) {
+  if (!Array.isArray(runs)) throw new Error("invalid_qwen_runs");
+  const sample = runs.slice(0, 20);
+  const details = [];
+  let unavailable = 0;
+  for (let offset = 0; offset < sample.length; offset += 5) {
+    const batch = await Promise.all(sample.slice(offset, offset + 5).map(async run => {
+      if (!Number.isSafeInteger(run?.id) || run.id < 1) return null;
+      try {
+        const data = await request("/actions/runs/" + run.id + "/jobs?per_page=100", token);
+        if (!Array.isArray(data?.jobs) || !Number.isSafeInteger(data.total_count) ||
+            data.total_count !== data.jobs.length || data.jobs.length > 100) return null;
+        return { ...run, jobs: data.jobs };
+      } catch { return null; }
+    }));
+    for (const row of batch) {
+      if (row) details.push(row);
+      else unavailable++;
+    }
+  }
+  return { details, unavailable, sampled: sample.length };
+}
 
 export function summarizeQwenRuns(runs = []) {
   const rows = [];
@@ -810,21 +836,38 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
 // A failed source must never be treated as an empty list or trigger dispatch.
 export async function collectRequiredEvidence(request, token) {
   try {
-    const prs = await request("/pulls?state=open&per_page=100", token);
-    if (!Array.isArray(prs)) throw new Error("invalid_prs");
+    const prs = [];
+    let listTruncated = false;
+    for (let page = 1; page <= MAX_CONFLICT_PRS / 100; page++) {
+      const suffix = page === 1 ? "" : "&page=" + page;
+      const batch = await request("/pulls?state=open&per_page=100" + suffix, token);
+      if (!Array.isArray(batch) || batch.length > 100 ||
+          batch.some(pr => !Number.isSafeInteger(pr?.number) || pr.number < 1)) throw new Error("invalid_prs");
+      prs.push(...batch);
+      if (batch.length < 100) break;
+      if (page === MAX_CONFLICT_PRS / 100) listTruncated = true;
+    }
+    if (new Set(prs.map(pr => pr.number)).size !== prs.length) throw new Error("duplicate_prs");
     const selected = prs.slice(0, MAX_PRS);
-    const pulls = await Promise.all(selected.map(async (pr) => {
-      try {
-        const files = await request("/pulls/" + pr.number + "/files?per_page=100", token);
-        if (!Array.isArray(files) || files.length === 100) return { ...pr, files: null };
-        return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
-      } catch {
-        return { ...pr, files: null };
+    // Compare files across the wider set, while keeping expensive per-PR
+    // approval and check lookups bounded to the most recent 25.
+    const pulls = prs.map(pr => ({ ...pr, files: null }));
+    let next = 0;
+    const deadline = Date.now() + 60_000;
+    await Promise.all(Array.from({ length: Math.min(8, prs.length) }, async () => {
+      while (next < prs.length && Date.now() < deadline) {
+        const index = next++;
+        try {
+          const files = await request("/pulls/" + prs[index].number + "/files?per_page=100", token);
+          if (!Array.isArray(files) || files.length >= 100 ||
+              files.some(file => typeof file?.filename !== "string")) continue;
+          pulls[index].files = files.map(file => file.filename);
+        } catch { /* Missing file lists remain explicitly unknown. */ }
       }
     }));
     const workflows = await request("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
     if (!Array.isArray(workflows?.workflow_runs)) throw new Error("invalid_runs");
-    return { selected, pulls, workflows };
+    return { selected, pulls, workflows, limited: listTruncated || prs.length > selected.length || pulls.some(p => p.files === null) };
   } catch {
     return null;
   }
@@ -854,7 +897,7 @@ export async function main() {
     process.exitCode = 1;
     return;
   }
-  const { selected, pulls, workflows } = evidence;
+  const { selected, pulls, workflows, limited } = evidence;
   const disputes = findDisputes(pulls);
   // Only trusted main has a token. Candidate objects are never checked out or executed.
   const rehearsals = process.env.GITHUB_REF === "refs/heads/main"
@@ -1012,22 +1055,26 @@ export async function main() {
   });
   inspectorOutcome += "; " + dispatchResult.inspector;
   const ownerDispatchResult = dispatchResult.owner;
-  const qwenMetrics = summarizeQwenRuns(runDetails);
+  const qwenEvidence = await fetchQwenRunDetails(workflows.workflow_runs, token);
+  if (qwenEvidence.unavailable) warnings.push({ code: "qwen_job_evidence_unavailable", severity: "medium",
+    count: qwenEvidence.unavailable, message: "Часть данных о шагах Qwen недоступна; метрики неполны." });
+  const qwenMetrics = qwenEvidence.sampled && !qwenEvidence.details.length
+    ? null : summarizeQwenRuns(qwenEvidence.details);
   const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines,
     agentMetrics: metricsAvailable ? agentMetrics : null });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes, rehearsals,
-    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+    limited,
   });
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
-    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+    limited,
     deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink, staffHandoffs,
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
-    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+    qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
+    limited,
   }) + "\n## Фактический запуск работника\n" +
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
       "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
