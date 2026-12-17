@@ -229,8 +229,8 @@ export function summarizeStaffCoverage({
   const recruiter = proposals.length
     ? make("recruiter", "evidence_found", `подготовлено предложений: ${proposals.length}`)
     : partialSources
-    ? make("recruiter", "no_data", "нельзя подтвердить отсутствие потребности: источники неполны")
-    : make("recruiter", "checked_no_signal", "подтверждённых оснований для новых ролей нет");
+    ? make("recruiter", "no_data", "нельзя оценить потребность в улучшениях: источники неполны")
+    : make("recruiter", "checked_no_signal", "в доступной выборке нет сигналов для изменения работы команды");
   const advisor = developmentAdvisorLink !== "connected" || !developmentAdvisor ||
     developmentAdvisor.state === "no_data"
     ? make("development_advisor", "no_data", "свежие агрегаты продукта недоступны или недостаточны")
@@ -474,32 +474,48 @@ export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } =
   return warnings;
 }
 
-export function proposeRecruitment({ disputes = [], warnings = [], activeRoles = [] } = {}) {
+// The Advisor recommends improvements to existing roles first. A signal alone
+// cannot justify hiring, changing permissions or replacing a model.
+export function proposeRecruitment({ disputes = [], warnings = [], qwenMetrics = null, deadlines = null } = {}) {
   const proposals = [];
-  if (disputes.length >= 3 && !activeRoles.includes("integration_specialist")) {
+  const pairs = new Set(disputes.filter(d => Array.isArray(d?.prs) && d.prs.length === 2 &&
+    d.prs.every(n => Number.isSafeInteger(n) && n > 0) && d.prs[0] !== d.prs[1])
+    .map(d => [...d.prs].sort((a,b) => a-b).join(":")));
+  if (pairs.size >= 3) {
     proposals.push({
-      key: "integration_specialist",
-      role: "Координатор интеграции изменений",
-      reason: "Одновременно обнаружено не менее трёх пересечений файлов между открытыми PR",
-      permissions: "Только чтение diff и предложения порядка объединения; без merge",
+      key: "integration_workflow",
+      role: "Связной",
+      reason: "Обнаружено пересечений пар PR: " + pairs.size,
+      recommendation: "Сгруппировать связанные PR и предложить порядок проверки относительно актуальной базы.",
+      permissions: "Без изменения и объединения PR",
     });
   }
   const failed = warnings.find((w) => w.code === "repeated_failures");
-  if (failed) {
+  if (failed && Number.isSafeInteger(failed.count) && failed.count >= 3) {
     proposals.push({
-      key: "coder_diagnostician",
-      role: "Диагност локального кодирующего агента",
-      reason: "Повторяются сбои Qwen-кодера; нужна проверка причин по техническим кодам ошибок",
-      permissions: "Анализ статусов CI и предложений исправлений; без доступа к секретам",
+      key: "coder_qa_recovery",
+      role: "Разработчик и Испытатель",
+      reason: "Повторяются сбои запусков Разработчика",
+      recommendation: "Разделить сбои инфраструктуры, модели и QA; после исчерпания попыток подготовить альтернативу для владельца.",
+      permissions: "Без доступа к секретам и автоматической смены модели",
     });
   }
-  const stale = warnings.find((w) => w.code === "stale_prs");
-  if (stale && stale.count >= 4) {
+  if (Number.isSafeInteger(qwenMetrics?.qa_job_failed) && qwenMetrics.qa_job_failed >= 2) {
     proposals.push({
-      key: "pr_triage",
-      role: "Куратор очереди Pull Request",
-      reason: "Не менее четырёх PR долго ожидают движения",
-      permissions: "Классификация очереди и рекомендации; без закрытия, merge и удаления",
+      key: "qa_feedback",
+      role: "Испытатель",
+      reason: "Неуспешных независимых QA job: " + qwenMetrics.qa_job_failed,
+      recommendation: "Проверить причины отказов и добавить синтетические регрессии перед повтором.",
+      permissions: "Без одобрения исправлений",
+    });
+  }
+  if (Array.isArray(deadlines) && deadlines.some(row => row.expired_leases > 0)) {
+    proposals.push({
+      key: "lease_recovery_review",
+      role: "Босс и Проверяющий",
+      reason: "В защищённой очереди есть истёкшие аренды",
+      recommendation: "Проверить восстановление и лимиты попыток перед перераспределением.",
+      permissions: "Без выдачи новых прав и принудительного снятия аренды",
     });
   }
   return proposals;
@@ -646,17 +662,18 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
   lines.push("", renderModerationStatus(moderationSummary, moderationLink));
-  lines.push("", "## RECRUITER — предложения по найму");
-  if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
+  lines.push("", "## Советник — развитие команды");
+  if (!proposals.length) lines.push("Подтверждённых сигналов для изменения работы команды в доступной выборке нет.");
   for (const p of proposals) {
     lines.push("- **" + clean(p.role) + "**: " + clean(p.reason, 300) +
-      ". Права: " + clean(p.permissions, 250) + ".");
+      ". Рекомендация: " + clean(p.recommendation || "Требуется ручная оценка", 300) +
+      ". Ограничения: " + clean(p.permissions, 250) + ".");
   }
   lines.push("", "## Полномочия и ограничения",
     "- Сигналы основаны на метаданных GitHub, не на частных сообщениях пользователей.",
     "- Пересечение файлов — возможный конфликт, а не доказательство ошибки разработчика.",
     "- Отсутствие задач или ручное ожидание PR не равно бездействию агента.",
-    "- RECRUITER только рекомендует новый профиль агента: создавать, включать, отключать и оплачивать агентов без одобрения владельца запрещено.",
+    "- Советник предлагает изменения работы команды. Изменять роли, права, модели или расходы без решения владельца запрещено.",
     "- Этот процесс не имеет прав менять код, закрывать PR, выполнять merge или публиковать сайт.",
     "");
   return lines.join("\n");
@@ -789,8 +806,12 @@ export async function main() {
     }
   }
   let staffDeadlineReport = formatStaffDeadlines(null);
+  let staffDeadlines = null;
   if (bridgeUrl && bridgeToken) {
-    try { staffDeadlineReport = formatStaffDeadlines(await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken })); }
+    try {
+      staffDeadlines = await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken });
+      staffDeadlineReport = formatStaffDeadlines(staffDeadlines);
+    }
     catch { /* Missing evidence remains explicitly unavailable. */ }
   }
   let queueHealth = null;
@@ -872,12 +893,12 @@ export async function main() {
   });
   inspectorOutcome += "; " + dispatchResult.inspector;
   const ownerDispatchResult = dispatchResult.owner;
-  const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
+  const qwenMetrics = summarizeQwenRuns(runDetails);
+  const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
-  const qwenMetrics = summarizeQwenRuns(runDetails);
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),

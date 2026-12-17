@@ -113,19 +113,23 @@ test("INSPECTOR detects stuck runs and a missing schedule separately", () => {
   assert.ok(found.some((w) => w.code === "no_recent_run"));
 });
 
-test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
+test("Advisor proposes improvements to existing roles only for demonstrated gaps", () => {
   assert.deepEqual(proposeRecruitment(), []);
   assert.deepEqual(proposeRecruitment({ disputes: [{}, {}], warnings: [] }), []);
   const proposed = proposeRecruitment({
-    disputes: [{}, {}, {}],
+    disputes: [{ prs: [1, 2] }, { prs: [2, 3] }, { prs: [1, 3] }],
     warnings: [
       { code: "repeated_failures", count: 3 },
       { code: "stale_prs", count: 4 },
-    ],
+    ], qwenMetrics: { qa_job_failed: 2 }, deadlines: [{ expired_leases: 1 }],
   });
   assert.deepEqual(proposed.map((p) => p.key),
-    ["integration_specialist", "coder_diagnostician", "pr_triage"]);
-  assert.ok(proposed.every((p) => /без /.test(p.permissions)));
+    ["integration_workflow", "coder_qa_recovery", "qa_feedback", "lease_recovery_review"]);
+  assert.ok(proposed.every((p) => /без /i.test(p.permissions) && p.recommendation));
+  assert.deepEqual(proposeRecruitment({
+    disputes: [{ prs: [1, 2] }, { prs: [2, 1] }, { prs: [1, 2] }],
+    warnings: [{ code: "repeated_failures", count: 1 }], qwenMetrics: { qa_job_failed: 1 },
+  }), []);
 });
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {

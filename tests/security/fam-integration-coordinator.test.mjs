@@ -77,12 +77,12 @@ test("INTEGRATOR escapes untrusted file paths before writing GitHub issue", () =
   assert.match(report, /&lt;script&gt;/);
 });
 
-test("RECRUITER stops suggesting a specialist after it has been hired", () => {
+test("Advisor recommends integration improvements within the existing team", () => {
   const gaps = [{ prs: [1, 2] }, { prs: [2, 3] }, { prs: [1, 3] }];
-  assert.equal(proposeRecruitment({ disputes: gaps }).at(0).key, "integration_specialist");
-  assert.deepEqual(proposeRecruitment({
-    disputes: gaps, activeRoles: ["integration_specialist"],
-  }), []);
+  const [proposal] = proposeRecruitment({ disputes: gaps });
+  assert.equal(proposal.key, "integration_workflow");
+  assert.equal(proposal.role, "Связной");
+  assert.match(proposal.permissions, /Без изменения и объединения/);
 });
 
 test("INTEGRATOR appears in the existing single governance issue report", () => {
@@ -96,7 +96,7 @@ test("INTEGRATOR appears in the existing single governance issue report", () => 
     now: Date.parse("2026-11-13T19:00:00Z"),
   });
   assert.match(report, /## INTEGRATOR/);
-  assert.match(report, /## RECRUITER/);
+  assert.match(report, /## Советник — развитие команды/);
   assert.match(report, /## INSPECTOR/);
   assert.match(report, /защищённых файлов/);
 });
