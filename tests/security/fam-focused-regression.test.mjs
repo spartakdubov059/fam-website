@@ -4,9 +4,20 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildFocusedRegression, reviewedFocusedCases, verifyRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
+import { buildFocusedRegression, reviewedFocusedCases, verifyRegressionBaseline, checkFocusedRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
 
 const cases = [{ args_json: "[0]", expected_json: "0" }];
+
+test("preflight distinguishes a real baseline failure from passing or unsupported vectors", () => {
+  const source = "function value(n) {\n  return n || 1;\n}\n";
+  assert.equal(checkFocusedRegressionBaseline(source, "value", cases), "distinguishes");
+  assert.equal(checkFocusedRegressionBaseline(source, "value", [{ args_json: "[0]", expected_json: "1" }]), "no_difference");
+  assert.equal(checkFocusedRegressionBaseline(source, "value", [{ args_json: "[{}]", expected_json: "0" }]), "invalid_vectors");
+  assert.equal(checkFocusedRegressionBaseline("function value(n) {\n  return missing(n);\n}\n", "value", cases), "unsupported");
+  assert.equal(checkFocusedRegressionBaseline(source, "other", cases), "unsupported");
+  assert.equal(checkFocusedRegressionBaseline("function value(n) {\n  return ({})[n] || '';\n}\n", "value",
+    [{ args_json: '["toString"]', expected_json: '""' }]), "distinguishes");
+});
 
 test("reviewed photo status contract is scoped and contains prototype edge cases", () => {
   assert.equal(reviewedFocusedCases("index.html", "other"), null);
