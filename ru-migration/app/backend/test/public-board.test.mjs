@@ -55,6 +55,19 @@ test('a delayed empty board cannot replace a newer populated board', async () =>
   assert.ok(boardCard(root));
 });
 
+test('empty board stops waiting for an unresponsive session check', async () => {
+  const root = new FakeNode('section');
+  let signal;
+  await loadPublicBoard({ root, document: createFakeDocument(), personalDataTimeoutMs: 10,
+    fetchImpl: async (url, options) => {
+      if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
+      signal = options.signal;
+      return new Promise(() => {});
+    } });
+  assert.equal(signal.aborted, true);
+  assert.match(root.children[0].textContent, /Не удалось проверить доступ/);
+});
+
 test('school board request includes the same-origin session and writes listing data as text', async () => {
   const root = new FakeNode('section');
   let options;

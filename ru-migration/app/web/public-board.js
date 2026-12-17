@@ -444,12 +444,21 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     if (!result?.ok || !Array.isArray(result.listings) || result.listings.length > MAX_PUBLIC_LISTINGS) throw new Error('invalid_listing_response');
     const events = result.listings.some(listing => listing?.is_event === true);
     if (result.listings.length === 0 && !board.search && board.category === 'Все' && board.view === 'all' && board.page === 0) {
-      const favorites = await loadMyFavorites(fetchImpl);
+      const controller = new AbortController();
+      let timer;
+      const favorites = await Promise.race([
+        loadMyFavorites(fetchImpl, controller.signal),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), personalDataTimeoutMs); }),
+      ]);
+      clearTimeout(timer);
+      if (favorites === null) controller.abort();
       if (boardLoads.get(root) !== generation) return;
-      const status = element(document, 'p', 'ru-board-status', favorites.state === 'guest'
+      const status = element(document, 'p', 'ru-board-status', favorites?.state === 'guest'
         ? 'Войдите, чтобы смотреть объявления своей школы.'
+        : !favorites || favorites.state === 'unavailable'
+          ? 'Не удалось проверить доступ к доске. Попробуйте обновить страницу.'
         : 'Пока нет опубликованных объявлений. Новые объявления появятся после проверки администрацией школы.');
-      if (favorites.state === 'guest') {
+      if (favorites?.state === 'guest') {
         const login = element(document, 'a', 'ru-board-login', 'Войти через Яндекс ID');
         login.href = '/auth/yandex/start';
         root.replaceChildren(status, login);
