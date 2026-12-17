@@ -19,6 +19,7 @@ export async function initializeNotifications({ document = globalThis.document, 
   let badge = document?.getElementById('ruNotificationBadge');
   let refreshButton = document?.getElementById('ruNotificationRefresh');
   let clearButton = document?.getElementById('ruNotificationClear');
+  let markAllButton = document?.getElementById('ruNotificationMarkAll');
   if (!open || !panel || !status || !list || !badge || !refreshButton) {
     const messagesButton = document?.getElementById('ruOpenMessages');
     const shell = messagesButton?.parentElement;
@@ -31,7 +32,8 @@ export async function initializeNotifications({ document = globalThis.document, 
     const heading = node(document, 'div', 'ru-messages-heading'); heading.append(node(document, 'h2', '', 'Уведомления'));
     refreshButton = node(document, 'button', 'ru-button', 'Обновить'); refreshButton.id = 'ruNotificationRefresh'; refreshButton.type = 'button';
     clearButton = node(document, 'button', 'ru-button', 'Убрать все'); clearButton.id = 'ruNotificationClear'; clearButton.type = 'button';
-    heading.append(refreshButton, clearButton);
+    markAllButton = node(document, 'button', 'ru-button', 'Отметить всё прочитанным'); markAllButton.id = 'ruNotificationMarkAll'; markAllButton.type = 'button';
+    heading.append(refreshButton, markAllButton, clearButton);
     status = node(document, 'p', 'ru-note', ''); status.id = 'ruNotificationStatus'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     list = node(document, 'div', 'ru-message-list'); list.id = 'ruNotificationList'; list.setAttribute('aria-live', 'polite');
     panel.append(heading, status, list);
@@ -45,9 +47,12 @@ export async function initializeNotifications({ document = globalThis.document, 
   };
   let feed = [];
   let sequence = 0;
+  let bulkBusy = false;
 
   function render() {
     const unread = feed.filter(item => item.isRead !== true).length;
+    if (markAllButton) markAllButton.disabled = bulkBusy || unread === 0;
+    if (clearButton) clearButton.disabled = bulkBusy || feed.length === 0;
     badge.textContent = unread > 9 ? '9+' : String(unread);
     badge.hidden = unread === 0;
     list.replaceChildren();
@@ -118,7 +123,7 @@ export async function initializeNotifications({ document = globalThis.document, 
     } catch { return null; }
   };
 
-  async function refresh({ markOnOpen = false } = {}) {
+  async function refresh() {
     const refreshId = ++sequence;
     status.textContent = 'Загружаем уведомления…'; list.replaceChildren();
     try {
@@ -200,7 +205,6 @@ export async function initializeNotifications({ document = globalThis.document, 
       feed = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
         isRead: item.kind === 'message' && item.is_read === true || readKeys.has(item.id) }));
       render();
-      if (markOnOpen) await markRead(feed.filter(item => !item.isRead));
     } catch {
       if (refreshId !== sequence) return;
       badge.hidden = true;
@@ -211,12 +215,30 @@ export async function initializeNotifications({ document = globalThis.document, 
   open.addEventListener('click', async () => {
     panel.hidden = !panel.hidden;
     open.setAttribute('aria-expanded', String(!panel.hidden));
-    if (!panel.hidden) await refresh({ markOnOpen: true });
+    if (!panel.hidden) await refresh();
   });
   refreshButton.addEventListener('click', () => { void refresh(); });
+  markAllButton?.addEventListener('click', async () => {
+    if (bulkBusy || markAllButton.disabled) return;
+    bulkBusy = true; markAllButton.disabled = true; clearButton && (clearButton.disabled = true);
+    try { await markRead([...feed]); }
+    finally { bulkBusy = false; if (clearButton) clearButton.disabled = feed.length === 0;
+      markAllButton.disabled = !feed.some(item => !item.isRead); }
+  });
   clearButton?.addEventListener('click', async () => {
-    try { await saveKeys(feed.map(item => `dismissed:${item.id}`)); feed = []; render(); }
+    if (bulkBusy || clearButton.disabled) return;
+    bulkBusy = true; clearButton.disabled = true; if (markAllButton) markAllButton.disabled = true;
+    const selected = [...feed];
+    try {
+      // Dismissing a message must also persist its read state in the conversation.
+      if (!await markRead(selected.filter(item => item.kind === 'message'))) return;
+      await saveKeys(selected.map(item => `dismissed:${item.id}`));
+      const dismissed = new Set(selected.map(item => item.id));
+      feed = feed.filter(item => !dismissed.has(item.id)); render();
+    }
     catch { status.textContent = 'Не удалось убрать уведомления. Попробуйте ещё раз.'; }
+    finally { bulkBusy = false; clearButton.disabled = feed.length === 0;
+      if (markAllButton) markAllButton.disabled = !feed.some(item => !item.isRead); }
   });
   await refresh();
 }

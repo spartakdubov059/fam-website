@@ -207,6 +207,11 @@ try {
   await evaluate("document.querySelector('#ruNotificationRefresh').click()");
   await until("!!document.querySelector('#ruNotifications .ru-message-dialog p')");
   assert.equal(await evaluate(`[...document.querySelectorAll('#ruNotifications .ru-message-dialog p')].some(n => n.textContent === ${JSON.stringify(dismissedText)})`), false);
+  await until("!!document.querySelector('#ruNotificationMarkAll')");
+  if (await evaluate("!document.querySelector('#ruNotificationMarkAll').disabled")) {
+    await evaluate("document.querySelector('#ruNotificationMarkAll').click()");
+    await until("document.querySelector('#ruNotificationMarkAll').disabled && document.querySelector('#ruNotificationBadge').hidden");
+  }
   await send('Page.navigate', { url: origin + '/local-link' });
   await until("!!document.querySelector('#login') && document.readyState === 'complete'");
   await evaluate("document.querySelector('#login').click()");

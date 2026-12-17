@@ -39,7 +39,7 @@ window.onunhandledrejection = function() {
         </div>
       </div></header>
       <section id="ruNotifications" class="notif-panel" hidden aria-label="Уведомления">
-        <div class="notif-head"><b>Уведомления</b><div><button id="ruNotificationRefresh" class="button button-secondary button-small" type="button">Обновить</button><button id="ruNotificationClear" class="button button-secondary button-small" type="button">Убрать все</button></div></div>
+        <div class="notif-head"><b>Уведомления</b><div><button id="ruNotificationRefresh" class="button button-secondary button-small" type="button">Обновить</button><button id="ruNotificationMarkAll" class="button button-secondary button-small" type="button">Отметить всё прочитанным</button><button id="ruNotificationClear" class="button button-secondary button-small" type="button">Убрать все</button></div></div>
         <p id="ruNotificationStatus" class="ru-note" role="status" aria-live="polite"></p>
         <div id="ruNotificationList" class="ru-message-list" aria-live="polite"></div>
       </section>

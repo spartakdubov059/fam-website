@@ -11,7 +11,7 @@ class FakeNode {
 }
 
 function fixture() {
-  const values = Object.fromEntries(['ruOpenNotifications', 'ruNotifications', 'ruNotificationStatus', 'ruNotificationList', 'ruNotificationBadge', 'ruNotificationRefresh']
+  const values = Object.fromEntries(['ruOpenNotifications', 'ruNotifications', 'ruNotificationStatus', 'ruNotificationList', 'ruNotificationBadge', 'ruNotificationRefresh', 'ruNotificationMarkAll', 'ruNotificationClear']
     .map(id => [id, new FakeNode(id)]));
   values.ruNotifications.hidden = true;
   values.ruNotificationBadge.hidden = true;
@@ -63,6 +63,9 @@ test('Russian fallback notification center combines the signed-in inbox and rele
   const messageItem = values.ruNotificationList.children.find(item => item.children[1]?.textContent === '<unsafe>');
   assert.ok(messageItem);
   assert.equal(messageItem.children[1].tagName, 'p');
+  assert.equal(calls.some(call => call.url === '/api/v1/messages/read'), false, 'opening does not mark messages read');
+  assert.deepEqual(savedKeys, []);
+  await values.ruNotificationMarkAll.listeners.click();
   assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/v1/messages/read')?.options.body).message_ids, [messageId]);
   assert.ok(savedKeys.includes(`message:${messageId}`));
   const deletionResult = values.ruNotificationList.children.find(item => item.children[0]?.textContent === 'Запрос Совета отклонён');
@@ -73,6 +76,27 @@ test('Russian fallback notification center combines the signed-in inbox and rele
   assert.equal(values.ruNotificationList.children.some(item => item.children[1]?.textContent.includes('2025')), false,
     'stale request results are outside the notification window');
   assert.ok(savedKeys.some(key => key.startsWith('release:')));
+});
+
+test('clearing does not hide unread messages when marking them fails', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const id = '33333333-3333-4333-8333-333333333333';
+  const writes = [];
+  const fetchImpl = async (url, options = {}) => {
+    const response = body => ({ ok: true, status: 200, json: async () => body });
+    if (url === '/api/v1/me') return response({ ok: true, profile: { id: owner, role: 'student', school_id: 'school' } });
+    if (url === '/api/v1/messages') return response({ ok: true, messages: [{ id, sender_id: peer, receiver_id: owner, body: 'Тест', is_read: false }] });
+    if (options.method === 'POST') { writes.push(url); return { ok: false, status: 503, json: async () => ({}) }; }
+    if (url === '/api/v1/notification-reads') return response({ ok: true, notification_keys: [] });
+    return response({ ok: true });
+  };
+  await initializeNotifications({ document, fetchImpl });
+  await values.ruNotificationClear.listeners.click();
+  assert.deepEqual(writes, ['/api/v1/messages/read']);
+  assert.ok(values.ruNotificationList.children.some(item => item.children[1]?.textContent === 'Тест'));
+  assert.match(values.ruNotificationStatus.textContent, /Не удалось сохранить/);
 });
 
 test('Russian fallback notification center prompts guests to sign in', async () => {
