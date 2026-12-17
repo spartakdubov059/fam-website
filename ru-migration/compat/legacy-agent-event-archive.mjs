@@ -37,9 +37,12 @@ export function createYdbAgentEventArchiveWriter(sql, { now = Date.now } = {}) {
         || plan.ok !== true || plan.live_import_authorized !== false || !Array.isArray(plan.rows)
         || plan.rows.length > 10000 || !Number.isSafeInteger(plan.excluded) || plan.excluded < 0
         || !hex(plan.source_digest) || !hex(plan.archive_digest) || hash(plan.rows) !== plan.archive_digest) return fail('INVALID_ARCHIVE_PLAN');
+    // Snapshot primitives before the first asynchronous transaction boundary.
+    const records = plan.rows.map(row => Object.freeze({ ...row }));
+    const excluded = plan.excluded;
     const current = now(); let previous = 0n;
     if (!Number.isSafeInteger(current)) return fail('INVALID_ARCHIVE_CLOCK');
-    for (const row of plan.rows) {
+    for (const row of records) {
       if (!valid(row) || BigInt(row.source_id) <= previous) return fail('INVALID_ARCHIVE_ROW');
       previous = BigInt(row.source_id);
       const age = current - Date.parse(row.created_at);
@@ -47,20 +50,21 @@ export function createYdbAgentEventArchiveWriter(sql, { now = Date.now } = {}) {
     }
     try { return await sql.begin(async tx => {
       let inserted = 0, unchanged = 0;
-      for (const row of plan.rows) {
+      for (const row of records) {
         const time = toYdbTimestamp(row.created_at);
         const existing = rows(await tx`SELECT task_id = ${row.task_id} AS same_task, event_type = ${row.event_type} AS same_type,
           actor_code = ${row.actor_code} AS same_actor, source_digest = ${row.source_digest} AS same_digest,
           created_at = CAST(${time} AS Timestamp) AS same_time FROM fam_legacy_agent_event_archive WHERE source_id = ${row.source_id};`);
         if (existing.length) {
-          if (existing.length !== 1 || Object.values(existing[0]).some(value => value !== true)) throw new Error('archive conflict');
+          const checks = ['same_task','same_type','same_actor','same_digest','same_time'];
+          if (existing.length !== 1 || !exact(existing[0], checks) || checks.some(key => existing[0][key] !== true)) throw new Error('archive conflict');
           unchanged++; continue;
         }
         await tx`INSERT INTO fam_legacy_agent_event_archive (source_id, task_id, event_type, actor_code, source_digest, created_at)
           VALUES (${row.source_id}, ${row.task_id}, ${row.event_type}, ${row.actor_code}, ${row.source_digest}, Unwrap(CAST(${time} AS Timestamp)));`;
         inserted++;
       }
-      return { ok: true, code: 'AGENT_EVENT_ARCHIVE_IMPORTED', inserted, unchanged, excluded: plan.excluded, live_import_authorized: false };
+      return { ok: true, code: 'AGENT_EVENT_ARCHIVE_IMPORTED', inserted, unchanged, excluded, live_import_authorized: false };
     }); } catch { return fail('AGENT_EVENT_ARCHIVE_CONFLICT_OR_WRITE_FAILED'); }
   } });
 }

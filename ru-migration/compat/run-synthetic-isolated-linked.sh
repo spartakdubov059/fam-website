@@ -27,7 +27,8 @@ for ((i=1;i<=120;i++)); do
 done
 "${engine[@]}" exec "$name" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s 'DROP TABLE famru_linked_ready;' >/dev/null
 for schema in ru-migration/app/backend/schema/[0-9][0-9]_*.yql \
-  ru-migration/compat/synthetic-migration-checkpoint-schema.yql ru-migration/compat/legacy-account-link-schema.yql; do
+  ru-migration/compat/synthetic-migration-checkpoint-schema.yql ru-migration/compat/legacy-account-link-schema.yql \
+  ru-migration/compat/legacy-agent-event-archive.yql; do
   "${engine[@]}" exec "$name" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "$schema")" >/dev/null
 done
 FAM_RU_SYNTHETIC_LINKED_YDB=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \

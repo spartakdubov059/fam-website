@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { prepareAgentEventArchive, createPostgresAgentEventArchiveReader } from './legacy-agent-event-archive.mjs';
+import { prepareAgentEventArchive, createPostgresAgentEventArchiveReader, createYdbAgentEventArchiveWriter } from './legacy-agent-event-archive.mjs';
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const now = Date.parse('2026-12-16T12:00:00Z');
 const row = { source_id: '12', task_id: 'edededed-eded-4ded-8ded-edededed0001', event_type: 'completed',
@@ -31,4 +31,33 @@ test('source uses a bounded read-only transaction and rolls back on invalid page
   const broken = { connect: async () => ({ query: async sql => { calls.push(sql); return { rows: [null] }; }, release() {} }) };
   assert.equal((await createPostgresAgentEventArchiveReader(broken).readSnapshot()).ok, false);
   assert.ok(calls.includes('ROLLBACK'));
+});
+
+test('archive writer snapshots reviewed rows before awaiting the transaction', async () => {
+  const plan = structuredClone(await prepareAgentEventArchive({ reader: reader([row]), decisions, nowMs: now }));
+  let inserted;
+  const tx = async (strings, ...values) => {
+    if (strings.join('').includes('INSERT INTO')) { inserted = values; return [[]]; }
+    return [[]];
+  };
+  const sql = async () => [[]];
+  sql.begin = async callback => {
+    plan.rows[0].actor_code = 'developer';
+    plan.rows[0].source_digest = 'b'.repeat(64);
+    plan.excluded = 99;
+    return callback(tx);
+  };
+  const result = await createYdbAgentEventArchiveWriter(sql, { now: () => now }).importBatch(plan);
+  assert.equal(result.inserted, 1);
+  assert.equal(result.excluded, 0);
+  assert.equal(inserted[3], 'system');
+  assert.equal(inserted[4], 'a'.repeat(64));
+});
+
+test('archive replay rejects incomplete target comparison evidence', async () => {
+  const plan = await prepareAgentEventArchive({ reader: reader([row]), decisions, nowMs: now });
+  const sql = async () => [[]];
+  sql.begin = async callback => callback(async () => [[{}]]);
+  const result = await createYdbAgentEventArchiveWriter(sql, { now: () => now }).importBatch(plan);
+  assert.equal(result.code, 'AGENT_EVENT_ARCHIVE_CONFLICT_OR_WRITE_FAILED');
 });

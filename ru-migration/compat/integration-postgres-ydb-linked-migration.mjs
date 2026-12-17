@@ -18,6 +18,7 @@ import {exportLegacySchoolCatalog} from './school-catalog-source-export.mjs';
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
+import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 
@@ -102,6 +103,8 @@ try{
     CREATE TABLE public.schools(id text PRIMARY KEY,name text,city text);
     CREATE TABLE public.ideas(id uuid PRIMARY KEY,user_id uuid,school_id text,text text,ai_status text,
       ai_summary text,ai_reason text,admin_status text,created_at timestamptz,image_paths text[]);
+    CREATE TABLE private.fam_agent_task_events(id bigint PRIMARY KEY,task_id uuid,event_type text,actor text,
+      summary text,metadata jsonb,created_at timestamptz);
     CREATE ROLE synthetic_linked_reader LOGIN PASSWORD 'synthetic-linked-only';
     GRANT USAGE ON SCHEMA public,private,auth TO synthetic_linked_reader;
     GRANT SELECT ON ALL TABLES IN SCHEMA public,private,auth TO synthetic_linked_reader;`);
@@ -132,6 +135,12 @@ try{
   await admin.query('INSERT INTO public.ideas VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
     [idea,visitor,school,'Синтетическая идея с фотографией','approved','','','new',stamp,[ideaImageKey]]);
   await admin.query('INSERT INTO public.schools VALUES($1,$2,$3)',[school,'Синтетическая школа','Москва']);
+  const historicalTask=randomUUID(),eventTime=new Date(Date.now()-86400000).toISOString();
+  await admin.query('INSERT INTO private.fam_agent_task_events VALUES($1,$2,$3,$4,$5,$6,$7)',
+    ['1',historicalTask,'completed','system','synthetic private summary',JSON.stringify({secret:'synthetic private metadata'}),eventTime]);
+  const eventSnapshot=await createPostgresAgentEventArchiveReader(reader).readSnapshot();
+  assert.equal(eventSnapshot.ok,true);
+  const eventDecisions=eventSnapshot.rows.map(r=>({source_id:r.source_id,source_digest:r.source_digest,decision:'retain_minimized'}));
   const jobs=[
     {tables:['public.listings','private.listing_image_moderation_queue'],async export(pool){
       const result=await exportPublicListings({snapshotReader:createPostgresListingSnapshotReader(pool),profiles,
@@ -161,7 +170,11 @@ try{
         assert.equal(bucket,'idea-images');assert.equal(key,ideaImageKey);assert.equal(userId,visitor);
         return {bytes:image,contentType:'image/png'};
       }})},
-    {tables:['public.schools'],export:pool=>exportLegacySchoolCatalog({pool})}
+    {tables:['public.schools'],export:pool=>exportLegacySchoolCatalog({pool})},
+    {tables:['private.fam_agent_task_events'],async export(pool){
+      const result=await prepareAgentEventArchive({reader:createPostgresAgentEventArchiveReader(pool),decisions:eventDecisions});
+      return result.ok?{...result,source_table:'private.fam_agent_task_events'}:result;
+    }}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -170,6 +183,14 @@ try{
   const client=query(driver);
   const sql=(strings,...values)=>{const s=client(strings,...values);s.on('error',()=>{});return s;};
   sql.begin=client.begin.bind(client);
+  const {source_table:archiveSource,...archivePlan}=batch.exports[9],archiveWriter=createYdbAgentEventArchiveWriter(sql);
+  assert.equal(archiveSource,'private.fam_agent_task_events');
+  assert.equal(JSON.stringify(archivePlan).includes('synthetic private'),false);
+  assert.equal((await archiveWriter.importBatch(archivePlan)).inserted,1);
+  assert.equal((await archiveWriter.importBatch(archivePlan)).unchanged,1);
+  assert.deepEqual((await sql`SELECT task_id,actor_code,source_digest FROM fam_legacy_agent_event_archive WHERE source_id='1';`)[0],
+    [{task_id:historicalTask,actor_code:'system',source_digest:eventDecisions[0].source_digest}]);
+  assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${historicalTask};`)[0].length,0);
   const schoolImporter=createSchoolCatalogYdbImporter(sql);
   const schoolImport=await schoolImporter.importBatch(batch.exports[8].mapping);
   assert.equal(schoolImport.ok,true,JSON.stringify(schoolImport));
@@ -237,7 +258,7 @@ try{
   assert.ok(ideaBytes);
   assert.equal(createHash('sha256').update(image).digest('hex'),ideaMedia.source_sha256);
   assert.equal(createHash('sha256').update(ideaBytes).digest('hex'),ideaMedia.target_sha256);
-  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media and replay');
+  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, minimized agent history and replay');
 }finally{
   await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);
   if(storage.listening)await new Promise(resolve=>storage.close(resolve));
