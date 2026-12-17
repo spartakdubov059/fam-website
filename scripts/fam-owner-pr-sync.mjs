@@ -1,6 +1,7 @@
 import { evaluateOwnerPrEvidence } from "./fam-owner-pr-evidence.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const SHA = /^[0-9a-f]{40}$/;
 function validTask(row) {
   return row && Object.keys(row).length === 3 && UUID.test(row.task_id || "") &&
@@ -24,25 +25,32 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
         github("/pulls/" + task.pr_number + "/reviews?per_page=100"),
         github("/issues/" + task.pr_number + "/comments?per_page=100"),
       ]);
-      let runs = [];
+      let runs = [], publicationJobs = [];
       if (pr.merged === true && SHA.test(pr.merge_commit_sha || "")) {
         try {
           const results = await Promise.all([
-            "fam-owner-staff-integration.yml", "moderation-regression.yml",
+            "fam-owner-staff-integration.yml", "moderation-regression.yml", "fam-pages-production.yml",
           ].map(workflow => github("/actions/workflows/" + workflow + "/runs?event=push&head_sha=" +
             pr.merge_commit_sha + "&per_page=100")));
           runs = results.flatMap(result => Array.isArray(result?.workflow_runs) && result.workflow_runs.length < 100
             ? result.workflow_runs : []);
+          const publications = runs.filter(run => run.path === ".github/workflows/fam-pages-production.yml" &&
+            run.head_sha === pr.merge_commit_sha && run.head_branch === "main" && run.event === "push" &&
+            RUN_ID.test(String(run.id))).sort((a, b) => BigInt(a.id) > BigInt(b.id) ? -1 : 1);
+          if (publications.length) {
+            const jobs = await github("/actions/runs/" + publications[0].id + "/jobs?per_page=100");
+            if (Array.isArray(jobs?.jobs) && jobs.jobs.length < 100) publicationJobs = jobs.jobs;
+          }
         } catch {
           counts.unavailable++;
         }
       }
-      const events = evaluateOwnerPrEvidence({ task: { ...task, head_sha: task.head_sha }, pr, reviews, comments, runs, owner, repository });
+      const events = evaluateOwnerPrEvidence({ task: { ...task, head_sha: task.head_sha }, pr, reviews, comments, runs, publicationJobs, owner, repository });
       for (const event of events) {
         const result = await bridge({
           action: "record_owner_pr_observation", ...task, stage: event.stage,
           approval_kind: event.approval_kind ?? null, merge_sha: event.merge_sha ?? null, run_id: event.run_id ?? null,
-          safety_run_id: event.safety_run_id ?? null,
+          safety_run_id: event.safety_run_id ?? null, publication_run_id: event.publication_run_id ?? null,
         });
         if (result?.ok !== true || result.saved !== true) throw new Error("observation_not_saved");
         counts.recorded++;

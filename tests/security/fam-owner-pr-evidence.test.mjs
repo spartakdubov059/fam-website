@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { evaluateOwnerPrEvidence } from "../../scripts/fam-owner-pr-evidence.mjs";
 import { syncOwnerPrEvidence } from "../../scripts/fam-owner-pr-sync.mjs";
 
@@ -12,7 +13,10 @@ const review = { user: { login: owner }, state: "APPROVED", commit_id: head, sub
 const run = { id: 123, head_sha: merge, head_branch: "main", event: "push", status: "completed",
   conclusion: "success", path: ".github/workflows/fam-owner-staff-integration.yml" };
 const safety = { ...run, id: 456, path: ".github/workflows/moderation-regression.yml" };
-const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run, safety], owner, repository, ...extra });
+const publication = { ...run, id: 789, path: ".github/workflows/fam-pages-production.yml" };
+const publicationJob = { run_id: 789, head_sha: merge, name: "publish", status: "completed", conclusion: "success",
+  steps: [{ name: "Confirm deployed main revision on GitHub Pages", conclusion: "success" }] };
+const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run, safety, publication], publicationJobs: [publicationJob], owner, repository, ...extra });
 
 test("only owner approval of the exact head and CI on the exact merge commit advance", () => {
   assert.deepEqual(evaluate({}).map(e => e.stage), ["owner_approved", "merged", "postmerge_verified"]);
@@ -25,13 +29,18 @@ test("only owner approval of the exact head and CI on the exact merge commit adv
     { reviews: Array(100).fill(review) },
   ]) assert.deepEqual(evaluate(extra), []);
   for (const bad of [{ head_sha: head }, { conclusion: "failure" }, { head_branch: "other" }, { event: "pull_request" }, { path: "other" }]) {
-    assert.deepEqual(evaluate({ runs: [{ ...run, ...bad }, safety] }).map(e => e.stage), ["owner_approved", "merged"]);
+    assert.deepEqual(evaluate({ runs: [{ ...run, ...bad }, safety, publication] }).map(e => e.stage), ["owner_approved", "merged"]);
   }
   assert.deepEqual(evaluate({ runs: [run] }).map(e => e.stage), ["owner_approved", "merged"]);
   assert.deepEqual(evaluate({ runs: [safety] }).map(e => e.stage), ["owner_approved", "merged"]);
-  assert.deepEqual(evaluate({ runs: [run, safety, { ...safety, id: 457, conclusion: "failure" }] }).map(e => e.stage),
+  assert.deepEqual(evaluate({ runs: [run, safety, publication, { ...safety, id: 457, conclusion: "failure" }] }).map(e => e.stage),
     ["owner_approved", "merged"]);
-  assert.deepEqual(evaluate({}).at(-1), { stage: "postmerge_verified", merge_sha: merge, run_id: "123", safety_run_id: "456" });
+  for (const job of [{ ...publicationJob, name: "disabled-notice" }, { ...publicationJob, head_sha: head },
+    { ...publicationJob, steps: [] }, { ...publicationJob, conclusion: "failure" }]) {
+    assert.deepEqual(evaluate({ publicationJobs: [job] }).map(e => e.stage), ["owner_approved", "merged"]);
+  }
+  assert.deepEqual(evaluate({ runs: [run, safety] }).map(e => e.stage), ["owner_approved", "merged"]);
+  assert.deepEqual(evaluate({}).at(-1), { stage: "postmerge_verified", merge_sha: merge, run_id: "123", safety_run_id: "456", publication_run_id: "789" });
 
 });
 test("explicit rejection and conflicting decisions never count as approval", () => {
@@ -58,4 +67,10 @@ test("sync projects fixed evidence only and preserves earlier stages if CI looku
   assert.equal(result.unavailable, 1);
   assert.deepEqual(writes.map(x => x.stage), ["owner_approved", "merged"]);
   assert.doesNotMatch(JSON.stringify(writes), /private irrelevant/);
+});
+
+test("publication checkout is pinned to the run revision", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-pages-production.yml", import.meta.url), "utf8");
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
+  assert.doesNotMatch(workflow, /ref: main(?:\s|$)/);
 });

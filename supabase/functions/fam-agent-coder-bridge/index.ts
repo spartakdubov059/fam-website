@@ -204,7 +204,7 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, rows: rows.map(row => ({ task_id: row.task_id, pr_number: row.pr_number, head_sha: row.head_sha })), diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
-    if (body.action === "record_owner_pr_observation" && Object.keys(body).length === 9 &&
+    if (body.action === "record_owner_pr_observation" && Object.keys(body).length === 10 &&
       typeof body.task_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number <= 99999999 &&
       typeof body.head_sha === "string" && /^[0-9a-f]{40}$/.test(body.head_sha) &&
@@ -212,10 +212,11 @@ Deno.serve(async (req: Request) => {
       (body.approval_kind === null || ["review", "owner_comment"].includes(body.approval_kind)) &&
       (body.merge_sha === null || (typeof body.merge_sha === "string" && /^[0-9a-f]{40}$/.test(body.merge_sha))) &&
       (body.run_id === null || (typeof body.run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.run_id))) &&
-      (body.safety_run_id === null || (typeof body.safety_run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.safety_run_id)))) {
+      (body.safety_run_id === null || (typeof body.safety_run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.safety_run_id))) &&
+      (body.publication_run_id === null || (typeof body.publication_run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.publication_run_id)))) {
       const saved = await rpc("record_fam_owner_pr_observation", {
         p_task_id: body.task_id, p_pr_number: body.pr_number, p_head_sha: body.head_sha,
-        p_stage: body.stage, p_approval_kind: body.approval_kind, p_merge_sha: body.merge_sha, p_run_id: body.run_id, p_safety_run_id: body.safety_run_id,
+        p_stage: body.stage, p_approval_kind: body.approval_kind, p_merge_sha: body.merge_sha, p_run_id: body.run_id, p_safety_run_id: body.safety_run_id, p_publication_run_id: body.publication_run_id,
       });
       return json({ ok: true, saved: saved === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
