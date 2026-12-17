@@ -58,9 +58,9 @@ const QA_HINTS = Object.freeze({
 });
 
 const OWNER_TEMPLATES = Object.freeze({
-  winter_home: "Создай зимний вариант оформления главной страницы.",
-  feedback_button: "Добавь кнопку обратной связи на страницу проекта.",
-  announcements_display: "Исправь отображение блока объявлений на сайте.",
+  winter_home: "Создай зимний вариант оформления главной страницы. Основной публичный файл: index.html.",
+  feedback_button: "Добавь кнопку обратной связи на страницу проекта. Основной публичный файл: index.html.",
+  announcements_display: "Исправь отображение блока объявлений на сайте. Основной публичный файл: index.html.",
 });
 
 export function validateClaimResponse(data) {
