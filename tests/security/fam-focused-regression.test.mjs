@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildFocusedRegression, reviewedFocusedCases, verifyRegressionBaseline, checkFocusedRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
+import { buildFocusedRegression, reviewedFocusedCases, reviewedContractForGenerated, verifyRegressionBaseline, checkFocusedRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
 
 const cases = [{ args_json: "[0]", expected_json: "0" }];
 
@@ -36,6 +36,20 @@ test("reviewed photo status contract is scoped and contains prototype edge cases
   for (const key of ["toString", "constructor", "__proto__"]) {
     assert.ok(vectors.some(v => v.args_json === JSON.stringify([key]) && v.expected_json === '""'));
   }
+});
+
+test("independent reviewed cases cannot be replaced by model-selected vectors", () => {
+  const vectors = reviewedFocusedCases("index.html", "listingPhotoStatusText");
+  function body(cases) {
+    const diff = buildFocusedRegression("index.html", "patch", "listingPhotoStatusText", cases).diff;
+    return diff.split("\n").filter(line => line.startsWith("+") && !line.startsWith("+++"))
+      .map(line => line.slice(1)).join("\n") + "\n";
+  }
+  assert.deepEqual(reviewedContractForGenerated(body(vectors)),
+    ["tests/integration/listing-photo-status-contract.test.mjs"]);
+  assert.throws(() => reviewedContractForGenerated(body(vectors.slice(0, 1))), /reviewed_contract_mismatch/);
+  const altered = vectors.map((item, index) => index ? item : { ...item, expected_json: '"changed"' });
+  assert.throws(() => reviewedContractForGenerated(body(altered)), /reviewed_contract_mismatch/);
 });
 
 test("generated regression is scoped, bounded and accepts only JSON vectors", () => {

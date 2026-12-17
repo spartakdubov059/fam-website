@@ -136,6 +136,22 @@ function isCanonicalFocusedRegression(body) {
   } catch { return false; }
 }
 
+// Independent, reviewed behavior contracts are maintained outside model output.
+// A generated test for a covered function may not omit or rewrite its cases.
+export function reviewedContractForGenerated(body) {
+  if (!isCanonicalFocusedRegression(body)) throw new Error("untrusted_generated_test_template");
+  const target = JSON.parse(/^const target = (.+);$/m.exec(body)[1]);
+  const name = JSON.parse(/^const name = (.+);$/m.exec(body)[1]);
+  const vectors = JSON.parse(/^const vectors = (.+);$/m.exec(body)[1]);
+  const reviewed = reviewedFocusedCases(target, name);
+  if (!reviewed) return [];
+  const expected = reviewed.map(item => ({
+    args: JSON.parse(item.args_json), expected: JSON.parse(item.expected_json),
+  }));
+  if (JSON.stringify(vectors) !== JSON.stringify(expected)) throw new Error("reviewed_contract_mismatch");
+  return ["tests/integration/listing-photo-status-contract.test.mjs"];
+}
+
 // Run the new test against an isolated copy of the original target first.
 // An assertion failure is required. Startup errors do not establish coverage.
 export function verifyRegressionBaseline(testPath, root = process.cwd()) {
@@ -143,7 +159,7 @@ export function verifyRegressionBaseline(testPath, root = process.cwd()) {
     throw new Error("invalid_generated_test_path");
   }
   const body = readFileSync(resolve(root, testPath), "utf8");
-  if (!isCanonicalFocusedRegression(body)) throw new Error("untrusted_generated_test_template");
+  reviewedContractForGenerated(body);
   const target = /^\/\/ FAM_TARGET: (.+)$/m.exec(body)?.[1];
   if (!validTarget(target)) throw new Error("invalid_generated_test_target");
   const original = execFileSync("git", ["show", "HEAD:" + target], { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });

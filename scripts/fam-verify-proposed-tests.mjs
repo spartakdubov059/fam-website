@@ -1,6 +1,7 @@
-import { verifyRegressionBaseline } from "./fam-focused-regression.mjs";
+import { verifyRegressionBaseline, reviewedContractForGenerated } from "./fam-focused-regression.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // Read the staged diff after git apply --index. This includes newly created
@@ -64,8 +65,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const raw = execFileSync("git", ["diff", "--cached", "--raw", "--no-renames", "-z", "--no-abbrev"], { encoding: "utf8" });
     const tests = inspectStagedChanges(raw, { timeAgoValidated: process.env.FAM_TIME_AGO_VALIDATED === "true" });
     if (tests.length) {
+      const contracts = [];
       for (const path of tests.filter(path => path.startsWith("tests/agent-generated/"))) {
         verifyRegressionBaseline(path);
+        contracts.push(...reviewedContractForGenerated(readFileSync(path, "utf8")));
       }
       const isolated = process.argv.includes("--isolated");
       // The local replay path is limited to already validated canonical
@@ -74,7 +77,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         throw new Error("untrusted_tests_require_isolation");
       }
       if (isolated) {
-        if (!runIsolatedTests(tests)) throw new Error("proposed_regression_failed");
+        if (!runIsolatedTests([...new Set([...tests, ...contracts])])) throw new Error("proposed_regression_failed");
       } else {
         const result = spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
         if (result.error || result.status !== 0) throw new Error("proposed_regression_failed");
