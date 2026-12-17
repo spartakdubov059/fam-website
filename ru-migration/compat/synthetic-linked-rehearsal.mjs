@@ -38,6 +38,19 @@ const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const rows=result=>{if(!Array.isArray(result?.[0]))throw Error('invalid query result');return result[0];};
 
+// Completed checkpoints may only be verified. Importers normally repair missing
+// auxiliary rows, which would conceal target loss during recovery.
+function readOnlyReplayClient(sql) {
+  const guard = query => (strings, ...values) => {
+    if (!Array.isArray(strings) || !/^\s*SELECT\b/i.test(strings[0]))
+      throw Error('LINKED_REPLAY_WRITE_FORBIDDEN');
+    return query(strings, ...values);
+  };
+  const read = guard(sql);
+  read.begin = callback => sql.begin(tx => callback(guard(tx)));
+  return read;
+}
+
 async function targetExists(sql,index,plan){
   if(index===6){
     for(const row of plan.content.ideas)
@@ -102,7 +115,8 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
       const input=i===6?plans[i].content:plans[i];
       if(i<completed){
         if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
-        const replay=await importer.importBatch(plans[i]);
+        const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i]);
+        const replay=await verifier.importBatch(plans[i]);
         if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
           return fail('LINKED_COMMITTED_TARGET_MISMATCH');
         continue;

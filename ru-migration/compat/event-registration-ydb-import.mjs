@@ -133,7 +133,7 @@ export function createEventRegistrationYdbImporter(sql){
         const sourceCount=plan.sourceCounts.get(eventId)??0;
         if(finalCount!==sourceCount||(event.event_type==='limited'&&finalCount>event.max_seats))
           abort('EVENT_OCCUPANCY_SOURCE_MISMATCH');
-        baseline.set(eventId,{finalCount});
+        baseline.set(eventId,{finalCount,hasOccupancy:occupancyRows.length===1});
       }
       for(const row of plan.registrations){
         const existing=rows(await tx`SELECT legacy_source_id FROM fam_event_registrations
@@ -152,7 +152,7 @@ export function createEventRegistrationYdbImporter(sql){
         if(confirmed.length!==1||confirmed[0].legacy_source_id!==row.legacy_source_id)throw Error('registration import postcondition failed');
       }
       for(const [eventId,state] of baseline){
-        if(plan.sourceCounts.has(eventId)){
+        if(plan.sourceCounts.has(eventId)&&!state.hasOccupancy){
           await tx`UPSERT INTO fam_event_occupancy (event_id,taken)
             VALUES (${eventId},Unwrap(CAST(${state.finalCount} AS Uint32)));`;
           const confirmed=rows(await tx`SELECT taken FROM fam_event_occupancy WHERE event_id = ${eventId} LIMIT 2;`);

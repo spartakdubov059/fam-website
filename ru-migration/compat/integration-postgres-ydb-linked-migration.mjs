@@ -15,6 +15,7 @@ import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresEventRegistrationSnapshotReader,exportLegacyEventRegistrations} from './event-registration-source-export.mjs';
 import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles} from './legacy-profile-source-export.mjs';
 import {exportLegacySchoolCatalog} from './school-catalog-source-export.mjs';
+import {createListingYdbImporter} from './listing-ydb-import.mjs';
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
@@ -238,6 +239,13 @@ try{
     await resumed`UPDATE fam_event_occupancy SET taken=Unwrap(CAST(2 AS Uint32)) WHERE event_id=${event};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_event_occupancy SET taken=Unwrap(CAST(1 AS Uint32)) WHERE event_id=${event};`;
+    // A completed listing must not silently recreate missing linked media on replay.
+    const mediaKey=plans[0].listing_media[0].image_key;
+    await resumed`DELETE FROM fam_pending_media WHERE object_key=${mediaKey};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await resumed`SELECT object_key FROM fam_pending_media WHERE object_key=${mediaKey};`)[0].length,0);
+    // Explicit synthetic repair for the remaining independent corruption checks.
+    assert.equal((await createListingYdbImporter(resumed).importBatch(plans[0])).ok,true);
     // Delete only this run's synthetic favorite to model target corruption.
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
