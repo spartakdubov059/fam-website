@@ -1,4 +1,4 @@
-import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
+import { fetchStaffDeadlines, formatStaffDeadlines, fetchStaffHandoffs } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
 import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
@@ -215,7 +215,7 @@ export function summarizeStaffCoverage({
   warnings = [], disputes = [], proposals = [], pullGovernance = null,
   queueLink = "not_configured", qwenMetrics = null, limited = false,
   deploymentAuditAvailable = false, developmentAdvisor = null, developmentAdvisorLink = "not_configured",
-  moderationSummary = null, moderationLink = "not_configured",
+  moderationSummary = null, moderationLink = "not_configured", staffHandoffs = null,
 } = {}) {
   const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
   const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
@@ -259,7 +259,9 @@ export function summarizeStaffCoverage({
   return Object.freeze([
     arbiter,
     inspector,
-    qwenMetrics && (qwenMetrics.legal_pending || qwenMetrics.legal_no_trigger)
+    staffHandoffs?.legal === true
+      ? make("legal", "evidence_found", "предварительный разбор поручения сохранён; требуется решение человека, правовая проверка источников не подтверждена")
+      : qwenMetrics && (qwenMetrics.legal_pending || qwenMetrics.legal_no_trigger)
       ? make("legal", "evidence_found", `предварительных консультаций с рисками: ${qwenMetrics.legal_pending || 0}; без сигнала: ${qwenMetrics.legal_no_trigger || 0}; источники права не проверены`)
       : make("legal", "no_data", "подтверждений предварительной консультации нет; юридический мониторинг не подключён"),
     developer,
@@ -915,7 +917,10 @@ export async function main() {
   }
   let staffDeadlineReport = formatStaffDeadlines(null);
   let staffDeadlines = null;
+  let staffHandoffs = null;
   if (bridgeUrl && bridgeToken) {
+    try { staffHandoffs = await fetchStaffHandoffs({ url: bridgeUrl, token: bridgeToken }); }
+    catch { /* Missing handoff evidence remains unavailable. */ }
     try {
       staffDeadlines = await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken });
       staffDeadlineReport = formatStaffDeadlines(staffDeadlines);
@@ -1017,7 +1022,7 @@ export async function main() {
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink,
+    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink, staffHandoffs,
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
@@ -1027,7 +1032,10 @@ export async function main() {
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
       "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
       "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
-    "\n" + renderTechnicalObservation(technicalObservation) + "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+    "\n" + renderTechnicalObservation(technicalObservation) + "\n## Передача результатов Боссу за 7 дней\n" +
+    (staffHandoffs ? [["orchestrator","Босс"],["safety","Проверка безопасности"],["legal","Предварительный разбор Юриста"],["growth","Советник по развитию"]]
+      .map(([key, label]) => "- " + label + " — " + (staffHandoffs[key] ? "результаты сохранены" : "недостаточно данных для открытой сводки")).join("\n") : "Данные недоступны.") +
+    "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");
