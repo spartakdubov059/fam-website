@@ -1,0 +1,41 @@
+-- Synthetic owner requests only. No raw phrase is copied to the coder task.
+begin;
+do $test$
+begin
+  if private.fam_canonical_owner_code_request('Добавить кнопку обратной связи на страницу проекта.') is distinct from
+     'Добавь кнопку обратной связи на страницу проекта'
+     or private.fam_canonical_owner_code_request('Исправить отображение блока объявлений на сайте!') is distinct from
+     'Исправь отображение блока объявлений на сайте'
+     or private.fam_canonical_owner_code_request('Добавь кнопку обратной связи на страницу проекта. extra') is not null then
+    raise exception 'Canonical owner phrase fence failed';
+  end if;
+end;
+$test$;
+update private.fam_owner_authorizations set enabled=true
+where user_id='11111111-1111-4111-8111-111111111111';
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select request_id as test_request from public.submit_fam_owner_request(
+  '66666666-6666-4666-8666-666666666666','FAM_CURRENT','Добавить кнопку обратной связи на страницу проекта.'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role','service_role',true);
+set local role service_role;
+select request_id as claimed_request,lease_token as lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120) \gset
+select public.finish_fam_owner_request_triage(
+  :'claimed_request'::uuid,'fam-agent-worker-v1',:'lease'::uuid,'task_queued',
+  '{"lead_role":"technical","support_roles":["growth","quality","safety"],"next_step":"queue_owner_ui_change","executor_task_key":"owner_code_request","risk":"low","confidence":"high","reason_code":"product_improvement"}'::jsonb
+);
+reset role;
+select t.description='Добавь кнопку обратной связи на страницу проекта' as canonical
+from private.fam_agent_tasks t join private.fam_owner_request_triage r on r.agent_task_id=t.id
+where r.request_id=:'test_request'::uuid \gset
+\if :canonical
+\else
+  \echo 'Original owner text copied to task'
+  \quit 1
+\endif
+rollback;
+\echo FAM_OWNER_CANONICAL_PHRASES_PASSED
