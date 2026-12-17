@@ -97,8 +97,20 @@ test('Russian shell preserves every original animation keyframe exactly', () => 
   const original = keyframes(originalHtml);
   const russian = keyframes(`${shellCss}\n${boardCss}`);
   assert.ok(original.size > 0, 'original animation inventory must not be empty');
+  assert.equal(russian.get('volnaCatchlight'), '0%, 74% { background-position: 100% 0; } 100% { background-position: 0 0; }');
+  russian.delete('volnaCatchlight');
   assert.deepEqual([...russian.entries()].sort(([a], [b]) => a.localeCompare(b)),
     [...original.entries()].sort(([a], [b]) => a.localeCompare(b)));
+});
+
+test('seasonal brand materials are local, bounded WebP images', async () => {
+  for (const mode of ['fairytale', 'soviet', 'evening']) {
+    assert.match(shellCss, new RegExp(`volna-${mode}\\.webp`));
+    const bytes = await readFile(new URL(`../../web/assets/volna-${mode}.webp`, import.meta.url));
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+    assert.ok(bytes.length > 10_000 && bytes.length < 100_000);
+  }
 });
 
 test('social preview declares the Волна JPEG banner format', () => {

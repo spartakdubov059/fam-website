@@ -925,7 +925,11 @@ body { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
   }
 }
 
-/* Permanent Волна mark, copied from the approved main-branch brand assets. */
+/* Brand materials follow the active seasonal concept. */
+:root { --volna-material: url("./assets/volna-permanent.webp"); }
+body[data-winter-mode="fairytale"] { --volna-material: url("./assets/volna-fairytale.webp"); }
+body[data-winter-mode="soviet"] { --volna-material: url("./assets/volna-soviet.webp"); }
+body[data-winter-mode="evening"] { --volna-material: url("./assets/volna-evening.webp"); }
 .header .logo-mark {
   display: grid;
   place-items: center;
@@ -939,11 +943,27 @@ body { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
   display: block;
   width: 94%;
   aspect-ratio: 271 / 142;
-  background: url("./assets/volna-permanent.webp") center / contain no-repeat;
+  background: var(--volna-material) center / contain no-repeat;
   pointer-events: none;
 }
 .header .logo-title { letter-spacing: -.035em; font-weight: 900; }
 .header .logo-slogan { white-space: nowrap; }
+.ru-winter-active .header .logo-text { display: none; }
+.ru-winter-active .header .logo-mark {
+  flex: 0 0 64px; width: 64px; height: 44px; background: none;
+  border: 0; border-radius: 0; filter: drop-shadow(0 1px 2px #071a37ce);
+}
+.ru-winter-active .header .volna-symbol { width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ru-winter-active .header .volna-symbol::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(112deg,transparent 42%,#fff9 50%,transparent 58%) 100% 0 / 350% 100% no-repeat;
+    -webkit-mask: var(--volna-material) center / contain no-repeat;
+    mask: var(--volna-material) center / contain no-repeat;
+    animation: volnaCatchlight 9s ease-in-out infinite;
+  }
+  @keyframes volnaCatchlight { 0%, 74% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+}
 
 /* Original Волна winter artwork, composed behind the interactive shell. */
 .ru-winter-active {
