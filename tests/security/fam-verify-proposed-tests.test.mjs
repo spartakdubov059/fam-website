@@ -51,4 +51,9 @@ test("candidate QA workflows do not execute candidate functions on the host", as
   assert.match(developer, /fam-run-isolated-tests\.mjs tests\/moderation/);
   assert.match(integration, /fam-run-isolated-tests\.mjs tests\/security/);
   assert.equal((regression.match(/scripts\/fam-run-isolated-tests\.mjs"/g) || []).length, 2);
+  for (const file of ["fam-qwen-evidence-replay.sh", "fam-qwen-296-current-replay.sh"]) {
+    const replay = readFileSync(new URL("../../tests/integration/" + file, import.meta.url), "utf8");
+    assert.match(replay, /fam-run-isolated-tests\.mjs/);
+    assert.doesNotMatch(replay, /node --test tests\/(?:security|integration)/);
+  }
 });

@@ -50,8 +50,8 @@ JS
 node scripts/fam-refresh-inline-csp.mjs
 git add -A ':!.qwen-candidate.patch'
 candidate_tree="$(git write-tree)"
-env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs
-env -i PATH="$PATH" HOME="$HOME" node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
+env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs --isolated
+env -i PATH="$PATH" HOME="$HOME" node scripts/fam-run-isolated-tests.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
 # Bind the successful replay to a real, local synthetic commit. The patch file
 # itself is never part of the candidate tree. No remote or PR is created.
 test "$(git write-tree)" = "$candidate_tree"

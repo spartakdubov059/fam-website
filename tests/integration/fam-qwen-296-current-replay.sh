@@ -30,5 +30,5 @@ JS
 # Never execute model-generated test harnesses. Run the separately reviewed
 # behavior contract and the trusted regression suite with a clean environment.
 mkdir -p "$replay/empty-home"
-env -i PATH="$PATH" HOME="$replay/empty-home" node --test tests/integration/listing-photo-status-contract.test.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
+env -i PATH="$PATH" HOME="$replay/empty-home" node scripts/fam-run-isolated-tests.mjs tests/integration/listing-photo-status-contract.test.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
 echo FAM_QWEN_296_CURRENT_REPLAY_PASSED
