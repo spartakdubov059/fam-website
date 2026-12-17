@@ -5,13 +5,17 @@ import { mapInspectorWarning, INSPECTOR_SIGNAL_CODES } from "../../scripts/fam-g
 import { validateClaimResponse } from "../../scripts/fam-agent-bridge.mjs";
 
 test("only repeated confirmed technical observations trigger INSPECTOR", async () => {
-  const body = (state, consecutive_issues) => ({ ok: true, health: { state, consecutive_issues } });
+  const body = (state, consecutive_issues, reasons = ["issue","repeated_issue"].includes(state) ? ["schedule"] : []) =>
+    ({ ok: true, health: { state, consecutive_issues, reasons } });
   assert.equal(inspectTechnicalHealth(body("healthy", 0)), null);
   for (const [state, count] of [["unobserved", 0], ["stale", 2], ["issue", 1]]) {
     assert.equal(inspectTechnicalHealth(body(state, count)).severity, "medium");
   }
   const warning = inspectTechnicalHealth(body("repeated_issue", 2));
   assert.deepEqual(mapInspectorWarning(warning), { signal_code: "technical_health_failure", occurrences: 2 });
+  assert.match(warning.message, /настройки расписаний/);
+  assert.throws(() => inspectTechnicalHealth(body("issue", 1, ["unknown"])));
+  assert.throws(() => inspectTechnicalHealth(body("issue", 1, ["schedule", "schedule"])));
   assert.ok(INSPECTOR_SIGNAL_CODES.includes("technical_health_failure"));
   for (const bad of [body("healthy", 1), body("issue", 0), body("repeated_issue", 1), { ok: false }])
     assert.throws(() => inspectTechnicalHealth(bad));

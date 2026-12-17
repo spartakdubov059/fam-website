@@ -209,8 +209,16 @@ Deno.serve(async (req: Request) => {
         // The database RPC checks configuration; this second check verifies the latest real
         // pg_cron executions so an enabled but failing/stale schedule is never reported healthy.
         const overallOk = health.overall_ok === true && cronHealth.ok;
+        const reasons = [
+          ...(health.extensions_ok !== true ? ["extensions"] : []),
+          ...(health.schedules_ok !== true ? ["schedule"] : []),
+          ...(!cronHealth.ok ? ["cron_execution"] : []),
+          ...(health.rpc_permissions_ok !== true ? ["rpc_permissions"] : []),
+        ];
+        // Unknown failure modes must not be stored as a healthy observation.
+        if (!overallOk && reasons.length === 0) throw new Error("technical_health_reason_unavailable");
         const recorded = await rpc("record_fam_technical_health_observation", {
-          p_task_id: task.id, p_worker_id: executionId, p_healthy: overallOk,
+          p_task_id: task.id, p_worker_id: executionId, p_healthy: overallOk, p_reasons: reasons,
         });
         if (recorded !== true) throw new Error("technical_health_observation_not_saved");
 
