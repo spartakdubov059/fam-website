@@ -1,5 +1,6 @@
 import { analyzeCronRunHealth } from "./cron-health.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
+import { workerOutcome } from "./worker-outcome.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -105,11 +106,13 @@ Deno.serve(async (req: Request) => {
 
     let completed = 0;
     let blocked = 0;
+    let unsaved = 0;
+    let triageUnavailable = false;
     let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
     try {
       ownerTriage = await processOwnerTriage(rpc, WORKER_ID);
     } catch {
-      ownerTriage.unsaved = 1;
+      triageUnavailable = true;
       console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
     }
     for (const task of tasks) {
@@ -262,10 +265,12 @@ Deno.serve(async (req: Request) => {
       if (saved === true) {
         if (status === "completed") completed++;
         else blocked++;
-      }
+      } else unsaved++;
     }
 
-    return json({ ok: true, claimed: tasks.length, completed, blocked, owner_triage: ownerTriage });
+    const outcome = workerOutcome({ claimed: tasks.length, completed, blocked, unsaved, ownerTriage, triageUnavailable });
+    if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
+    return json(outcome.body, outcome.status);
   } catch {
     return json({ ok: false, error: "worker_execution_failed" }, 500);
   }
