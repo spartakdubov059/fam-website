@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { locateFocusedFunction } from "./local-model-focused-patch.mjs";
 
 function validTarget(path) {
   return typeof path === "string" && (path === "index.html" ||
@@ -13,6 +14,48 @@ function primitive(value) {
   return value === null || typeof value === "boolean" ||
     typeof value === "string" && value.length <= 500 ||
     typeof value === "number" && Number.isFinite(value);
+}
+
+// Run only the existing function and JSON vectors in a separate process with
+// no inherited credentials. The independent QA job still verifies the patch.
+export function checkFocusedRegressionBaseline(source, name, cases) {
+  const range = locateFocusedFunction(source, name);
+  if (!range || !Array.isArray(cases) || cases.length < 1 || cases.length > 12) return "unsupported";
+  let vectors;
+  try {
+    vectors = cases.map(item => {
+      if (typeof item?.args_json !== "string" || typeof item?.expected_json !== "string" ||
+          item.args_json.length > 1000 || item.expected_json.length > 1000) throw new Error();
+      const args = JSON.parse(item.args_json), expected = JSON.parse(item.expected_json);
+      if (!Array.isArray(args) || args.length > 8 || !args.every(primitive) || !primitive(expected)) throw new Error();
+      return { args, expected };
+    });
+  } catch { return "invalid_vectors"; }
+  const program = `
+    import { readFileSync } from 'node:fs';
+    import { runInNewContext } from 'node:vm';
+    import { isDeepStrictEqual } from 'node:util';
+    const { body, vectors } = JSON.parse(readFileSync(0, 'utf8'));
+    let distinguishes = false;
+    for (const { args, expected } of vectors) {
+      const actual = runInNewContext('(' + body + ')(...JSON.parse(input))',
+        { input: JSON.stringify(args) }, { timeout: 500, contextCodeGeneration: { strings: false, wasm: false } });
+      // Expected values are JSON primitives. A function or object is therefore
+      // a valid mismatch, including inherited Object.prototype properties.
+      if (actual !== null && !['string','number','boolean','undefined'].includes(typeof actual)) {
+        distinguishes = true;
+        continue;
+      }
+      if (!isDeepStrictEqual(actual, expected)) distinguishes = true;
+    }
+    process.exit(distinguishes ? 0 : 3);
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    input: JSON.stringify({ body: range.body, vectors }), env: { PATH: process.env.PATH || "" },
+    encoding: "utf8", timeout: 7000, maxBuffer: 64 * 1024,
+  });
+  if (result.error || result.signal || ![0, 3].includes(result.status)) return "unsupported";
+  return result.status === 0 ? "distinguishes" : "no_difference";
 }
 
 // Reviewed synthetic behavior contract. The model cannot change these expectations.

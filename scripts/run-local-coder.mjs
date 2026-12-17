@@ -1,4 +1,4 @@
-import { buildFocusedRegression, reviewedFocusedCases } from "./fam-focused-regression.mjs";
+import { buildFocusedRegression, reviewedFocusedCases, checkFocusedRegressionBaseline } from "./fam-focused-regression.mjs";
 import { redactModelSource, assertSafeModelMessages } from "./local-model-input-safety.mjs";
 import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
 import { execFileSync } from "node:child_process";
@@ -726,7 +726,7 @@ if (patch && focusedRange && !(focusedFunction.path === "index.html" && focusedF
       } } }, required: ["cases"] },
   };
   const reviewedCases = reviewedFocusedCases(focusedFunction.path, focusedFunction.name);
-  const proposal = reviewedCases ? { cases: reviewedCases } : await askModel([
+  const regressionMessages = [
     { role: "system", content: [
       "Предложи JSON-векторы для независимого тестирования исправленной чистой функции.",
       "Верни cases: args_json содержит JSON-массив аргументов, expected_json содержит JSON-примитив ожидаемого результата.",
@@ -735,8 +735,17 @@ if (patch && focusedRange && !(focusedFunction.path === "index.html" && focusedF
     ].join("\n") },
     { role: "user", content: JSON.stringify({ task, target: focusedFunction.path,
       function_name: focusedFunction.name, proposed_patch: patch }) },
-  ], testSchema, 1200);
-  const regression = buildFocusedRegression(focusedFunction.path, patch, focusedFunction.name, proposal.cases);
+  ];
+  let proposal = reviewedCases ? { cases: reviewedCases } : await askModel(regressionMessages, testSchema, 1200);
+  const source = readFileSync(focusedFunction.path, "utf8");
+  let baseline = checkFocusedRegressionBaseline(source, focusedFunction.name, proposal.cases);
+  if (!reviewedCases && (baseline === "no_difference" || baseline === "invalid_vectors")) {
+    proposal = await askModel([...regressionMessages, { role: "user", content:
+      "Предыдущие векторы не доказали различие на исходной функции или имели неверный формат. Верни новые синтетические векторы, включая ожидаемый результат после исправления." }], testSchema, 1200);
+    baseline = checkFocusedRegressionBaseline(source, focusedFunction.name, proposal.cases);
+  }
+  const regression = baseline === "distinguishes"
+    ? buildFocusedRegression(focusedFunction.path, patch, focusedFunction.name, proposal.cases) : null;
   if (!regression || containsPrivateTaskOutput(JSON.stringify(proposal.cases))) {
     patch = "";
     result = { ...result, finding_status: "blocked", summary: "Регрессионный тест не прошёл проверку формата." };
