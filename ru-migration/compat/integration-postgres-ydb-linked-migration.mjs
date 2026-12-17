@@ -416,7 +416,7 @@ try{
   assert.equal(prepared.plans.length,16);
   assert.ok(prepared.separate_exports.includes('LEGACY_PROFILES_EXPORTED'));
   const plans=prepared.plans,runId='synthetic-linked-'+randomUUID();
-  const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
+  const interrupted=await rehearseSyntheticLinkedMigration({mediaStore,sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
   assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
@@ -425,50 +425,59 @@ try{
     await resumedDriver.ready();const resumedClient=query(resumedDriver);
     const resumed=(strings,...values)=>{const s=resumedClient(strings,...values);s.on('error',()=>{});return s;};
     resumed.begin=resumedClient.begin.bind(resumedClient);
-    const interruptedAgain=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedAgain=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='event_registrations')throw Error('synthetic interruption after occupancy commit');
     }});
     assert.equal(interruptedAgain.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedPulse=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedPulse=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='school_pulse')throw Error('synthetic interruption after school pulse commit');
     }});
     assert.equal(interruptedPulse.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedIdeas=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedIdeas=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='ideas')throw Error('synthetic interruption after idea commit');
     }});
     assert.equal(interruptedIdeas.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedFeedback=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedFeedback=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='feedback')throw Error('synthetic interruption after feedback commit');
     }});
     assert.equal(interruptedFeedback.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedRoles=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedRoles=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='school_role_requests')throw Error('synthetic interruption after role history commit');
     }});
     assert.equal(interruptedRoles.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedRestrictions=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedRestrictions=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='suspensions')throw Error('synthetic interruption after restriction commit');
     }});
     assert.equal(interruptedRestrictions.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED',JSON.stringify(interruptedRestrictions));
-    const interruptedSafety=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedSafety=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='safety_incidents')throw Error('synthetic interruption after safety commit');
     }});
     assert.equal(interruptedSafety.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedAgent=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedAgent=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='school_agent_reports')throw Error('synthetic interruption after report commit');
     }});
     assert.equal(interruptedAgent.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedDeletion=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedDeletion=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='account_deletion_requests')throw Error('synthetic interruption after request commit');
     }});
     assert.equal(interruptedDeletion.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const interruptedQuotas=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+    const interruptedQuotas=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans,async afterImport(step){
       if(step==='submission_quotas')throw Error('synthetic interruption after quota commit');
     }});
     assert.equal(interruptedQuotas.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
+    const result=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
-    const backup=await backupSyntheticLinkedMigration({sql:resumed,runId,plans});
+    // Both database links may remain intact while the private bytes are lost.
+    for(const key of [plans[0].listing_media[0].image_key,plans[6].media.image_integrity[0].object_key]){
+      const original=await mediaStore.get(key);
+      assert.ok(original);
+      objects.set(key,Buffer.from('synthetic-corruption'));
+      assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,
+        'LINKED_COMMITTED_TARGET_MISMATCH');
+      objects.set(key,original);
+    }
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).ok,true);
+    const backup=await backupSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans});
     assert.equal(backup.ok,true,JSON.stringify(backup));
     assert.equal(decodeSyntheticLinkedBackup(backup.bytes,'0'.repeat(64)).code,'LINKED_BACKUP_DIGEST_MISMATCH');
     const restored=decodeSyntheticLinkedBackup(backup.bytes,backup.sha256);
@@ -511,26 +520,26 @@ try{
       console.log('SYNTHETIC_LINKED_MEDIA_RESTORE_PASS: listing, idea and both avatar objects; conflict and replay checked');
     }finally{s3.destroy();}
     const changed=structuredClone(plans);changed[2].rows[0].body='Изменённый текст';
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans:changed})).code,'LINKED_MANIFEST_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans:changed})).code,'LINKED_MANIFEST_MISMATCH');
     await resumed`UPDATE fam_event_occupancy SET taken=Unwrap(CAST(2 AS Uint32)) WHERE event_id=${event};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_event_occupancy SET taken=Unwrap(CAST(1 AS Uint32)) WHERE event_id=${event};`;
     // A completed listing must not silently recreate missing linked media on replay.
     const mediaKey=plans[0].listing_media[0].image_key;
     await resumed`DELETE FROM fam_pending_media WHERE object_key=${mediaKey};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     assert.equal((await resumed`SELECT object_key FROM fam_pending_media WHERE object_key=${mediaKey};`)[0].length,0);
     // Explicit synthetic repair for the remaining independent corruption checks.
     assert.equal((await createListingYdbImporter(resumed).importBatch(plans[0])).ok,true);
     await resumed`UPDATE fam_feedbacks SET stars=3 WHERE id=${feedback};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_feedbacks SET stars=4 WHERE id=${feedback};`;
     const roleEvent=plans[8].history[0];
     await resumed`UPDATE fam_school_role_request_audit SET action='rejected' WHERE event_id=${roleEvent.event_id};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_school_role_request_audit SET action=${roleEvent.action} WHERE event_id=${roleEvent.event_id};`;
     await resumed`DELETE FROM fam_account_suspension_open WHERE target_id=${visitor};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
     assert.equal((await resumed`SELECT target_id FROM fam_account_suspension_open WHERE target_id=${visitor};`)[0].length,0);
     // Explicit synthetic repair, after the fail-closed check.
     const {createSuspensionYdbImporter}=await import('./suspension-ydb-import.mjs');
@@ -538,43 +547,43 @@ try{
     await resumed`UPDATE fam_safety_incidents SET evidence_excerpt=CAST('' AS Utf8?)
       WHERE school_id=${school} AND pair_fingerprint=${incident.pair_fingerprint}
         AND source_kind=${incident.source_kind} AND category=${incident.category} AND incident_id=${incident.id};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_safety_incidents SET evidence_excerpt=CAST(NULL AS Utf8?)
       WHERE school_id=${school} AND pair_fingerprint=${incident.pair_fingerprint}
         AND source_kind=${incident.source_kind} AND category=${incident.category} AND incident_id=${incident.id};`;
     await resumed`UPDATE fam_school_admin_audit SET previous_role='student' WHERE event_id=${adminAudit};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_school_admin_audit SET previous_role='council_member' WHERE event_id=${adminAudit};`;
     await resumed`UPDATE fam_submission_quotas SET submission_count=Unwrap(CAST(1 AS Uint32))
       WHERE user_id=${visitor} AND action='message';`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_submission_quotas SET submission_count=Unwrap(CAST(8 AS Uint32))
       WHERE user_id=${visitor} AND action='message';`;
     await resumed`UPDATE fam_agent_school_daily_reports SET summary='synthetic corruption' WHERE school_id=${school} AND report_date=${agentReport.report_date};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_agent_school_daily_reports SET summary=${plans[13].reports[0].summary} WHERE school_id=${school} AND report_date=${agentReport.report_date};`;
     await resumed`DELETE FROM fam_account_deletion_open WHERE target_id=${visitor};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
     assert.equal((await resumed`SELECT target_id FROM fam_account_deletion_open WHERE target_id=${visitor};`)[0].length,0);
     // Explicit synthetic repair after verifying replay cannot recreate the lock.
     const {createAccountDeletionRequestYdbImporter}=await import('./account-deletion-request-ydb-import.mjs');
     assert.equal((await createAccountDeletionRequestYdbImporter(resumed).importBatch(plans[14])).ok,true);
     // Delete only this run's synthetic favorite to model target corruption.
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
-    assert.equal((await backupSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_BACKUP_TARGET_UNVERIFIED');
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+    assert.equal((await backupSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_BACKUP_TARGET_UNVERIFIED');
     // Restore only the missing synthetic record through the normal guarded import.
     const recoveryRun='synthetic-linked-'+randomUUID();
-    assert.equal((await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:'0'.repeat(64)})).code,
+    assert.equal((await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:'0'.repeat(64)})).code,
       'LINKED_BACKUP_DIGEST_MISMATCH');
     assert.equal((await resumed`SELECT user_id FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`)[0].length,0);
-    const interruptedRestore=await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256,
+    const interruptedRestore=await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256,
       async afterImport(step){if(step==='favorites')throw Error('synthetic restore interrupted');}});
     assert.equal(interruptedRestore.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const recovered=await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256});
+    const recovered=await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256});
     assert.equal(recovered.ok,true,JSON.stringify(recovered));
-    assert.equal((await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
-    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
+    assert.equal((await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).ok,true);
   }finally{await resumedDriver.close();}
   assert.deepEqual((await sql`SELECT action,submission_count FROM fam_submission_quotas WHERE user_id=${visitor} ORDER BY action;`)[0]
     .map(row=>({action:row.action,count:Number(row.submission_count)})),[{action:'listing',count:4},{action:'message',count:8}]);

@@ -26,7 +26,14 @@ import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import
 // Importers commit independently. A crash before the checkpoint is recovered by
 // their exact idempotent replay. Completed steps must still exist and match.
 const steps=[
-  {name:'listings',factory:createListingYdbImporter,rows:'listings'},
+  {name:'listings',rows:'listings',factory(sql,plan,plans,{mediaStore}){
+    const importer=createListingYdbImporter(sql);
+    return {async importBatch(batch){
+      if(!await verifyPrivateObjects(batch.listing_media??[],item=>item.image_key,mediaStore))
+        return {ok:false,code:'LINKED_LISTING_MEDIA_INTEGRITY_MISMATCH'};
+      return importer.importBatch(batch);
+    }};
+  }},
   {name:'favorites',factory:createFavoriteYdbImporter,rows:'rows'},
   {name:'messages',factory:createMessageYdbImporter,rows:'rows'},
   {name:'notification_reads',factory:createNotificationReadYdbImporter,rows:'rows'},
@@ -44,9 +51,13 @@ const steps=[
       return {ok:true,inserted:sum(result.inserted),unchanged:sum(result.unchanged)};
     }};
   },rows:'announcements'},
-  {name:'ideas',factory(sql){
+  {name:'ideas',factory(sql,plan,plans,{mediaStore}){
     const importer=createIdeaYdbImporter(sql);
-    return {importBatch(plan){return importer.importBatch(plan.content,plan.media);}};
+    return {async importBatch(plan){
+      if(!await verifyPrivateObjects(plan.media.image_integrity,item=>item.object_key,mediaStore))
+        return {ok:false,code:'LINKED_IDEA_MEDIA_INTEGRITY_MISMATCH'};
+      return importer.importBatch(plan.content,plan.media);
+    }};
   },rows:'ideas'},
   {name:'feedback',factory:createFeedbackYdbImporter,rows:'rows'},
   {name:'school_role_requests',factory(sql){
@@ -139,6 +150,19 @@ const steps=[
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Object copies are staged separately. Verify bytes on initial import and on
+// every checkpoint replay, so a valid database link cannot hide lost media.
+async function verifyPrivateObjects(items,keyOf,store){
+  try{
+    if(!Array.isArray(items))return false;
+    for(const item of items){
+      const bytes=await store?.get?.(keyOf(item));
+      if(!Buffer.isBuffer(bytes)||bytes.length!==item.byte_length
+        ||createHash('sha256').update(bytes).digest('hex')!==item.target_sha256)return false;
+    }
+    return true;
+  }catch{return false;}
+}
 // Empty source batches are accepted only when the domain importer validates
 // their shape and explicitly reports its own EMPTY result.
 const emptyCodes=['EMPTY_LISTING_IMPORT','EMPTY_FAVORITE_IMPORT','EMPTY_MESSAGE_IMPORT',
