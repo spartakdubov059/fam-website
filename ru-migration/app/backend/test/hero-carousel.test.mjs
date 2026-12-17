@@ -104,3 +104,29 @@ test('carousel pauses for keyboard focus and reduced-motion preference', () => {
   reduced.rotation.listeners.click();
   assert.equal(reduced.timerApi.delays[0], 4200, 'a user can explicitly enable rotation');
 });
+
+test('touch interaction resumes rotation after release without treating touch hover as a mouse', () => {
+  const f = fixture();
+  const windowListeners = {};
+  f.document.defaultView.addEventListener = (name, fn) => { windowListeners[name] = fn; };
+  initializeHeroCarousel({ document: f.document, timerApi: f.timerApi });
+  f.track.listeners.pointerenter({ pointerType: 'touch' });
+  f.track.listeners.pointerdown({ pointerId: 7, isPrimary: true });
+  f.track.listeners.focusin({ target: { matches: () => false } });
+  assert.equal(f.timerApi.activeCount, 0);
+  windowListeners.pointerup({ pointerId: 8 });
+  assert.equal(f.timerApi.activeCount, 0);
+  windowListeners.pointerup({ pointerId: 7 });
+  assert.equal(f.timerApi.activeCount, 1);
+  f.timerApi.tick();
+  assert.equal(f.track.scrollLeft, 320);
+});
+
+test('carousel scroll coordinates are relative to the first slide', () => {
+  const f = fixture();
+  for (const slide of f.track.children) slide.offsetLeft += 80;
+  initializeHeroCarousel({ document: f.document, timerApi: f.timerApi });
+  f.next.listeners.click();
+  assert.equal(f.track.scrollLeft, 320);
+  assert.equal(f.dots.children[1].getAttribute('aria-pressed'), 'true');
+});

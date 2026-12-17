@@ -19,6 +19,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
   let rotationEnabled = Boolean(rotation && slides.length > 1 && !reducedMotion?.matches);
   let rotationExplicitlyRequested = false;
   let pointerOverTrack = false;
+  let activePointer = null;
   let rotationTimer = null;
   let dotButtons = [];
   const rebuildDots = () => {
@@ -33,7 +34,8 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
   };
   const update = () => {
     if (!slides.length) return;
-    const measured = slides.map(slide => Math.abs((Number(slide.offsetLeft) || 0) - (Number(track.scrollLeft) || 0)));
+    const origin = Number(slides[0].offsetLeft) || 0;
+    const measured = slides.map(slide => Math.abs((Number(slide.offsetLeft) || 0) - origin - (Number(track.scrollLeft) || 0)));
     active = measured.indexOf(Math.min(...measured));
     dotButtons.forEach((button, index) => {
       button.classList?.toggle?.('active', index === active);
@@ -43,7 +45,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
   const goTo = index => {
     if (!slides.length) return;
     const next = (index + slides.length) % slides.length;
-    const left = Number(slides[next].offsetLeft) || 0;
+    const left = (Number(slides[next].offsetLeft) || 0) - (Number(slides[0].offsetLeft) || 0);
     if (typeof track.scrollTo === 'function') track.scrollTo({ left, behavior: reducedMotion?.matches ? 'instant' : 'smooth' });
     else track.scrollLeft = left;
     update();
@@ -59,14 +61,14 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     rotation.setAttribute('aria-pressed', String(rotationEnabled));
   };
   const syncRotationTimer = () => {
-    if (!rotationEnabled || slides.length < 2 || document.hidden || pointerOverTrack || (reducedMotion?.matches && !rotationExplicitlyRequested)
+    if (!rotationEnabled || slides.length < 2 || document.hidden || pointerOverTrack || activePointer !== null || (reducedMotion?.matches && !rotationExplicitlyRequested)
         || typeof timerApi.setInterval !== 'function') {
       clearRotationTimer();
       return;
     }
     if (rotationTimer === null) {
       rotationTimer = timerApi.setInterval(() => {
-        if (!document.hidden && !pointerOverTrack && (!reducedMotion?.matches || rotationExplicitlyRequested)) goTo(active + 1);
+        if (!document.hidden && !pointerOverTrack && activePointer === null && (!reducedMotion?.matches || rotationExplicitlyRequested)) goTo(active + 1);
       }, 4200);
     }
   };
@@ -82,10 +84,31 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     syncRotationControl();
     syncRotationTimer();
   });
-  track.addEventListener?.('pointerenter', () => { pointerOverTrack = true; syncRotationTimer(); });
+  track.addEventListener?.('pointerenter', event => {
+    if (event.pointerType === 'touch') return;
+    pointerOverTrack = true;
+    syncRotationTimer();
+  });
   track.addEventListener?.('pointerleave', () => { pointerOverTrack = false; syncRotationTimer(); });
+  track.addEventListener?.('pointerdown', event => {
+    if (event.isPrimary === false) return;
+    activePointer = event.pointerId ?? 0;
+    syncRotationTimer();
+  }, { passive: true });
+  const releasePointer = event => {
+    if (activePointer === null || (event.pointerId != null && event.pointerId !== activePointer)) return;
+    activePointer = null;
+    syncRotationTimer();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'blur']) {
+    document.defaultView?.addEventListener?.(type, releasePointer, { passive: true });
+  }
   for (const control of [track, dots, document.getElementById('ruHeroPrevious'), document.getElementById('ruHeroNext')]) {
-    control?.addEventListener?.('focusin', stopRotationForInteraction);
+    control?.addEventListener?.('focusin', event => {
+      // Touch browsers can retain focus after a tap. Keyboard focus still pauses rotation.
+      if (event?.target?.matches && !event.target.matches(':focus-visible')) return;
+      stopRotationForInteraction();
+    });
   }
   document.addEventListener?.('visibilitychange', syncRotationTimer);
   reducedMotion?.addEventListener?.('change', event => {

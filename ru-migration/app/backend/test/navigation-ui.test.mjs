@@ -72,3 +72,24 @@ test('profile tab opens the signed-in idea history before settings', () => {
   f.buttons[3].listeners.click();
   assert.deepEqual(history.scrolled, { behavior: 'smooth', block: 'start' });
 });
+
+test('tab indicator follows the selected icon using translation and updates on resize', () => {
+  const f = fixture();
+  const bar = f.nodes.get('ruTabbar');
+  bar.clientLeft = 1; bar.clientTop = 1;
+  bar.getBoundingClientRect = () => ({ left: 10, top: 20 });
+  const indicator = { style: {}, offsetWidth: 42, offsetHeight: 42 };
+  f.nodes.set('ruTabIndicator', indicator);
+  let resize;
+  f.document.defaultView = { addEventListener: (name, fn) => { if (name === 'resize') resize = fn; } };
+  f.buttons.forEach((button, index) => {
+    button.querySelector = () => ({ getBoundingClientRect: () => ({ left: 20 + index * 60, top: 25, width: 42, height: 42 }) });
+  });
+  f.buttons[0].setAttribute('aria-pressed', 'true');
+  initializeNavigation({ document: f.document });
+  assert.equal(indicator.style.translate, '9px 4px');
+  f.buttons[2].click();
+  assert.equal(indicator.style.translate, '129px 4px');
+  resize();
+  assert.equal(indicator.style.translate, '129px 4px');
+});
