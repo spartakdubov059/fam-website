@@ -41,6 +41,7 @@ let server;
 try {
   await driver.ready();
   const sql = query(driver), repository = createYdbLegacyAccountLinkRepository(sql);
+  await sql`UPSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
   await sql`INSERT INTO fam_legacy_migration_profiles (user_id, profile_version, ready, link_eligible, school_id, role, active,
     first_name, last_name, class_name, person_type, staff_verification_status)
     VALUES (${userId}, ${version}, true, true, 'lyceum_3', 'student', true, 'Synthetic', 'Migration', '7А', 'student', 'not_required');`;

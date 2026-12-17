@@ -46,9 +46,9 @@ export function createLegacySupabaseLinkProofVerifier({ issuer, resolveTrustedKe
       if (header.alg === 'ES256' && signature.length !== 64) return null;
       if (!verify('sha256', Buffer.from(`${parts[0]}.${parts[1]}`),
         header.alg === 'ES256' ? { key, dsaEncoding: 'ieee-p1363' } : key, signature)) return null;
-      const milliseconds = now();
+      let milliseconds = now();
       if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) return null;
-      const seconds = Math.floor(milliseconds / 1000);
+      let seconds = Math.floor(milliseconds / 1000);
       if (!claims || claims.iss !== issuer || claims.aud !== 'authenticated' || claims.role !== 'authenticated'
           || claims.is_anonymous !== false || typeof claims.sub !== 'string' || !UUID.test(claims.sub)
           || typeof claims.session_id !== 'string' || !UUID.test(claims.session_id)
@@ -70,6 +70,14 @@ export function createLegacySupabaseLinkProofVerifier({ issuer, resolveTrustedKe
           || !Number.isSafeInteger(challenge.expiresAtSeconds)
           || challenge.expiresAtSeconds <= seconds) return null;
       const authUser = await readAuthStatus(claims.sub);
+      // Trusted reads may cross a second boundary. Recheck all time-sensitive
+      // claims against the same final clock before accepting the proof.
+      milliseconds = now();
+      if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) return null;
+      seconds = Math.floor(milliseconds / 1000);
+      if (claims.exp <= seconds || claims.iat > seconds || (claims.nbf !== undefined && claims.nbf > seconds)
+          || challenge.issuedAtSeconds > seconds || challenge.expiresAtSeconds <= seconds
+          || !authTimes.some(time => time >= challenge.issuedAtSeconds && seconds - time <= 300)) return null;
       if (!exact(authUser, ['deletedAt', 'bannedUntil', 'isAnonymous', 'checkedAt'])
           || authUser.deletedAt !== null || authUser.isAnonymous !== false
           || !Number.isSafeInteger(authUser.checkedAt) || authUser.checkedAt < 0
@@ -79,7 +87,7 @@ export function createLegacySupabaseLinkProofVerifier({ issuer, resolveTrustedKe
             || Date.parse(authUser.bannedUntil) > milliseconds) return null;
       }
       return Object.freeze({ challengeId, userId: claims.sub, profileVersion: challenge.profileVersion,
-        verifiedAt: Math.max(...authTimes.filter(time => time >= challenge.issuedAtSeconds)), authUser: Object.freeze({ ...authUser }) });
+        verifiedAt: Math.max(...authTimes.filter(time => time >= challenge.issuedAtSeconds && seconds - time <= 300)), authUser: Object.freeze({ ...authUser }) });
     } catch { return null; }
   };
 }

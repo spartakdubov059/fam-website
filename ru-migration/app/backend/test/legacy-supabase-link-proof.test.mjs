@@ -57,3 +57,19 @@ test('rejects altered signature and mismatched challenge', async () => {
   assert.equal(await verify(`${parts[0]}.${parts[1]}.${sig.toString('base64url')}`, challengeId), null);
   assert.equal(await verify(token, 'c'.repeat(64)), null);
 });
+
+test('proof uses a final clock after asynchronous status reads', async () => {
+  const f = fixture();
+  let current = seconds * 1000;
+  f.options.now = () => current;
+  f.options.readAuthStatus = async () => {
+    current += 1000;
+    return { ...f.status, checkedAt: Math.floor(current / 1000) };
+  };
+  assert.ok(await createLegacySupabaseLinkProofVerifier(f.options)(f.token(), challengeId));
+  f.options.readAuthStatus = async () => {
+    current += 600000;
+    return { ...f.status, checkedAt: Math.floor(current / 1000) };
+  };
+  assert.equal(await createLegacySupabaseLinkProofVerifier(f.options)(f.token(), challengeId), null);
+});
