@@ -27,6 +27,8 @@ const INSPECTOR_SIGNAL_CODES = new Set([
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WORKER_ID = 'fam-ru-safe-worker-v1';
 const CODER_WORKER_ID = 'fam-agent-qwen-coder-v1';
+const PR_CHECK_PREFIX = 'Четыре обязательные проверки GitHub успешны для ';
+const PR_CHECK_SUFFIX = '. Проверка кода и разрешение владельца ожидаются.';
 const CODER_SUMMARY = Object.freeze({
   claimed: 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
   model_generated: 'Модель подготовила предложение; независимая QA ещё не подтверждена.',
@@ -70,10 +72,17 @@ export function createYdbAgentTaskQueue(sql) {
   if (typeof sql !== 'function') throw new TypeError('YDB query client is required');
   return Object.freeze({
     async listRuPrCheckCandidates() {
-      const rows = await sql`SELECT id, pr_url, pr_commit_sha FROM fam_agent_tasks
-        WHERE agent_key = 'technical' AND task_type = 'coder_patch_request'
-          AND status = 'awaiting_approval' AND source IN ('system', 'scheduled_audit')
-        ORDER BY updated_at ASC LIMIT 20;`;
+      // Exclude evidence for the current revision before applying LIMIT. Otherwise
+      // old verified tasks can permanently hide newer pending tasks.
+      const rows = await sql`SELECT t.id AS id, t.pr_url AS pr_url, t.pr_commit_sha AS pr_commit_sha
+        FROM (SELECT id, pr_url, pr_commit_sha, updated_at,
+          ${PR_CHECK_PREFIX} || pr_commit_sha || ${PR_CHECK_SUFFIX} AS check_summary
+          FROM fam_agent_tasks WHERE agent_key = 'technical' AND task_type = 'coder_patch_request'
+            AND status = 'awaiting_approval' AND source IN ('system', 'scheduled_audit')) AS t
+        LEFT ONLY JOIN (SELECT task_id, summary FROM fam_agent_task_events
+          WHERE actor = 'fam-ru-pr-checker-v1' AND event_type = 'progress') AS e
+          ON t.id = e.task_id AND t.check_summary = e.summary
+        ORDER BY t.updated_at ASC, t.id ASC LIMIT 20;`;
       const candidates = (rows?.[0] ?? []).flatMap(row => {
         const match = /^https:\/\/github\.com\/spartakdubov059\/fam-website\/pull\/(\d{1,8})$/.exec(row.pr_url || '');
         return UUID.test(row.id || '') && match && /^[0-9a-f]{40}$/.test(row.pr_commit_sha || '')
@@ -103,7 +112,7 @@ export function createYdbAgentTaskQueue(sql) {
         if (existing?.[0]?.[0]) return true;
         await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
           VALUES (${eventId}, ${id}, 'progress', 'fam-ru-pr-checker-v1',
-            ${`Четыре обязательные проверки GitHub успешны для ${sha}. Проверка кода и разрешение владельца ожидаются.`}, CurrentUtcTimestamp());`;
+            ${`${PR_CHECK_PREFIX}${sha}${PR_CHECK_SUFFIX}`}, CurrentUtcTimestamp());`;
         return true;
       });
     },

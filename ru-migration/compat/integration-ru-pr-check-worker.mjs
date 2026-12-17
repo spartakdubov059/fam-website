@@ -6,7 +6,9 @@ import { createYdbAgentTaskQueue } from '../app/backend/repositories/ydb-agent-t
 import { createRuPrCheckWorker } from '../app/backend/services/ru-pr-check-worker.mjs';
 
 // Disposable loopback YDB only.
-const driver = new Driver('grpc://127.0.0.1:2136/local');
+const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
+if (!/^grpc:\/\/127\.0\.0\.1:\d{4,5}\/local$/.test(endpoint)) throw new Error('loopback_ydb_required');
+const driver = new Driver(endpoint);
 const id = randomUUID();
 const sha = 'a'.repeat(40);
 try {
@@ -32,5 +34,29 @@ try {
   assert.equal(events[0].length, 1);
   assert.equal(events[0][0].actor, 'fam-ru-pr-checker-v1');
   assert.equal(await queue.recordRuPrChecks({ id, number: 167, sha: 'b'.repeat(40) }), false);
+  // Previously checked older tasks must not hide a new task behind the query limit.
+  for (let index = 0; index < 21; index++) {
+    const oldId = randomUUID();
+    await sql`INSERT INTO fam_agent_tasks (id, agent_key, task_type, title, description, priority, status,
+        source, approval_required, payload_json, attempt_count, max_attempts, available_at,
+        created_at, updated_at, pr_url, pr_commit_sha)
+      VALUES (${oldId}, 'technical', 'coder_patch_request', 'synthetic', 'synthetic', 'normal',
+        'awaiting_approval', 'system', false, '{}', Unwrap(CAST(0 AS Uint32)), Unwrap(CAST(1 AS Uint32)),
+        CurrentUtcTimestamp(), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() - Interval('P1D')),
+        'https://github.com/spartakdubov059/fam-website/pull/167', ${sha});`;
+    assert.equal(await queue.recordRuPrChecks({ id: oldId, number: 167, sha }), true);
+  }
+  const nextId = randomUUID();
+  await sql`INSERT INTO fam_agent_tasks (id, agent_key, task_type, title, description, priority, status,
+      source, approval_required, payload_json, attempt_count, max_attempts, available_at,
+      created_at, updated_at, pr_url, pr_commit_sha)
+    VALUES (${nextId}, 'technical', 'coder_patch_request', 'synthetic', 'synthetic', 'normal',
+      'awaiting_approval', 'system', false, '{}', Unwrap(CAST(0 AS Uint32)), Unwrap(CAST(1 AS Uint32)),
+      CurrentUtcTimestamp(), CurrentUtcTimestamp(), CurrentUtcTimestamp(),
+      'https://github.com/spartakdubov059/fam-website/pull/167', ${sha});`;
+  assert.deepEqual((await queue.listRuPrCheckCandidates()).map(item => item.id), [nextId]);
+  await sql`UPDATE fam_agent_tasks SET pr_commit_sha = ${'b'.repeat(40)} WHERE id = ${id};`;
+  const candidates = await queue.listRuPrCheckCandidates();
+  assert.ok(candidates.some(item => item.id === id && item.sha === 'b'.repeat(40)));
   console.log('YDB_RU_PR_CHECK_WORKER_PASS');
 } finally { await driver.close(); }
