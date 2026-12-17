@@ -101,5 +101,21 @@ select public.reserve_fam_inspector_dispatch() as inspector_recovered \gset
   \echo 'Inspector lease blocked dispatch'
   \quit 1
 \endif
+-- Old queued tasks cannot be dispatched, so retire them without a model run.
+update private.fam_agent_tasks set status='queued',created_at=now()-interval '8 days'
+where id in ('55555555-5555-4555-8555-555555555555',
+  (select agent_task_id from private.fam_owner_request_triage where request_id=:'test_request'::uuid));
+select public.recover_fam_expired_coder_dispatch()=2 as stale_retired \gset
+\if :stale_retired
+\else
+  \echo 'Stale queued tasks were not retired'
+  \quit 1
+\endif
+select public.recover_fam_expired_coder_dispatch()=0 as idempotent \gset
+\if :idempotent
+\else
+  \echo 'Recovery duplicated events'
+  \quit 1
+\endif
 rollback;
 \echo FAM_EXPIRED_CODER_DISPATCH_PASSED

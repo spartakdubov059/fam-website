@@ -43,6 +43,32 @@ begin
         else 'Истёкшая аренда возвращена в очередь.' end
     from changed c returning task_id
   ) select pg_catalog.count(*)::integer into recovered from events;
+  -- Dispatch deliberately excludes seven-day-old queued tasks. Close them
+  -- here as well, otherwise they can remain queued forever without a worker.
+  with stale as (
+    update private.fam_agent_tasks t
+    set status='failed',finished_at=pg_catalog.now(),updated_at=pg_catalog.now(),
+      result_summary='Задача закрыта: техническое задание устарело в очереди.'
+    where t.agent_key='technical' and t.task_type='coder_patch_request'
+      and not t.approval_required and t.status='queued'
+      and t.created_at < pg_catalog.now()-interval '7 days'
+      and (
+        (t.source='owner_request' and exists (
+          select 1 from private.fam_owner_request_triage r
+          where r.agent_task_id=t.id and r.request_scope='FAM_CURRENT' and r.status='task_queued'
+        )) or
+        (t.source='scheduled_audit' and exists (
+          select 1 from private.fam_agent_inspector_signals s
+          where s.task_id=t.id and s.outcome='queued'
+        ))
+      )
+    returning t.id
+  ), events as (
+    insert into private.fam_agent_task_events(task_id,event_type,actor,summary)
+    select s.id,'failed','fam-governance-recovery-v1',
+      'Задача закрыта без запуска модели: возраст очереди превысил семь дней.'
+    from stale s returning task_id
+  ) select recovered + pg_catalog.count(*)::integer into recovered from events;
   return recovered;
 end;
 $function$;
