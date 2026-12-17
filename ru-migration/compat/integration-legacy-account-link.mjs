@@ -209,6 +209,11 @@ async function stageIntegration(sql,repository,issuer,success,createDatabaseActo
   await sql`INSERT INTO fam_legacy_migration_challenges (challenge_id,user_id,profile_version,issuer,subject,expires_at,consumed)
     VALUES (${legacyChallenge},${legacyId},${legacyProfile.profile_version},${issuer},${legacySubject},
       Unwrap(CurrentUtcTimestamp()+Interval('PT4M')),false);`;
+  const legacyInput={challengeId:legacyChallenge,legacyUserId:legacyId,
+    profileVersion:legacyProfile.profile_version,issuer,subject:legacySubject};
+  assert.deepEqual(await repository.linkVerifiedAccount(legacyInput),{ok:false,code:'LINK_UNAVAILABLE'});
+  await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at)
+    VALUES ('reviewed-school-id', CurrentUtcTimestamp());`;
   const legacyResult=await repository.linkVerifiedAccount({challengeId:legacyChallenge,legacyUserId:legacyId,
     profileVersion:legacyProfile.profile_version,issuer,subject:legacySubject});
   assert.deepEqual(legacyResult,success);
