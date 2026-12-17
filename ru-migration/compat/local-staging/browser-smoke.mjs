@@ -222,7 +222,12 @@ try {
   const moderationCard = "#ruModerationQueue .ru-moderation-card";
   await until(`[...document.querySelectorAll(${JSON.stringify(moderationCard)})].some(c => c.querySelector('h3')?.textContent === 'Синтетическая карта')`);
   const card = `[...document.querySelectorAll(${JSON.stringify(moderationCard)})].find(c => c.querySelector('h3')?.textContent === 'Синтетическая карта')`;
-  await until(`(${card})?.querySelector('img')?.complete && (${card})?.querySelector('img')?.naturalWidth > 0`);
+  await evaluate(`(${card})?.scrollIntoView(); if ((${card})?.querySelector('img')) (${card}).querySelector('img').loading = 'eager'`);
+  try { await until(`(${card})?.querySelector('img')?.complete && (${card})?.querySelector('img')?.naturalWidth > 0`); }
+  catch (error) {
+    console.error('Review image diagnostic', await evaluate(`({card:!!(${card}), image:(${card})?.querySelector('img')?.getAttribute('src'), width:(${card})?.querySelector('img')?.naturalWidth})`));
+    throw error;
+  }
   await evaluate(`[...(${card}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить фото').click()`);
   await until(`[...(${card})?.querySelectorAll('button') || []].some(b => b.textContent === 'Опубликовать')`);
   await evaluate(`[...(${card}).querySelectorAll('button')].find(b => b.textContent === 'Опубликовать').click()`);
