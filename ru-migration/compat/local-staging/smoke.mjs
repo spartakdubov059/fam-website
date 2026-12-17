@@ -91,6 +91,30 @@ assert.equal((await request(registrationPath, { cookie: second, method: 'POST' }
 const registrations = await request('/api/v1/event-registrations', { cookie: student });
 assert.equal(registrations.status, 200);
 assert.ok(registrations.body.registrations.some(item => item.event_id === event.body.id));
+const applicants = await request(registrationPath, { cookie: admin });
+assert.equal(applicants.status, 200, JSON.stringify(applicants.body));
+assert.ok(applicants.body.applicants.some(item => item.user_id === '11111111-1111-4111-8111-111111111111'));
+const privateApplicants = await request(registrationPath, { cookie: second });
+assert.equal(privateApplicants.status, 200);
+assert.deepEqual(privateApplicants.body.applicants, []);
+assert.equal((await request(registrationPath + '/me', { cookie: student, method: 'DELETE' })).status, 200);
+assert.equal((await request(registrationPath, { cookie: second, method: 'POST' })).status, 201);
+const requestEvent = await request('/api/v1/listings', { cookie: admin, method: 'POST', body: {
+  title: 'Встреча по заявкам', description: 'Синтетическая встреча по заявкам', category: 'Мероприятия',
+  event_type: 'request', max_seats: 0, event_date: '2099-12-02', event_time: '15:00',
+} });
+assert.equal(requestEvent.status, 201, JSON.stringify(requestEvent.body));
+assert.equal((await request(`/api/v1/listings/${requestEvent.body.id}/moderation`, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+const requestPath = `/api/v1/listings/${requestEvent.body.id}/registrations`;
+const application = await request(requestPath, { cookie: student, method: 'POST' });
+assert.equal(application.status, 201, JSON.stringify(application.body));
+assert.equal(application.body.registration.status, 'pending');
+const reviewApplication = requestPath + '/11111111-1111-4111-8111-111111111111';
+assert.equal((await request(reviewApplication, { cookie: second, method: 'PATCH', body: { decision: 'approve' } })).status, 404);
+const approvedApplication = await request(reviewApplication, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } });
+assert.equal(approvedApplication.status, 200, JSON.stringify(approvedApplication.body));
+assert.equal(approvedApplication.body.status, 'confirmed');
+
 const notifications = await request('/api/v1/notifications/listings', { cookie: second });
 assert.equal(notifications.status, 200);
 assert.ok(notifications.body.listings.some(item => item.id === listing.body.id));

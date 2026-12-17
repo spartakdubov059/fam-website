@@ -558,6 +558,23 @@ test('isolated server routes the event registration API only to its configured b
   });
 });
 
+test('event registration routes reject malformed identifiers before invoking the backend', async () => {
+  let calls = 0;
+  await withServer({ listingsApi: async () => { calls++; return { status: 200, body: {} }; } }, async origin => {
+    const valid = '11111111-1111-4111-8111-111111111111';
+    for (const [method, pathname] of [
+      ['GET', '/api/v1/listings/not-a-uuid/registrations'],
+      ['GET', '/api/v1/listings/11111111-1111-4111-7111-111111111111/registrations'],
+      ['PATCH', `/api/v1/listings/${valid}/registrations/------------------------------------`],
+      ['PATCH', `/api/v1/listings/${valid}/registrations/22222222-2222-4222-7222-222222222222`],
+    ]) {
+      const response = await fetch(new URL(pathname, origin), { method });
+      assert.equal(response.status, 404, pathname);
+    }
+  });
+  assert.equal(calls, 0);
+});
+
 test('isolated server routes school catalog and access-request lifecycle to the configured backend', async () => {
   const routed = [];
   const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
