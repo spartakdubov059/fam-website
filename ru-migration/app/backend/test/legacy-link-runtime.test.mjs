@@ -26,3 +26,10 @@ test('enabled runtime requires TLS and opens no connection at construction',asyn
   assert.equal(options.ssl.rejectUnauthorized,true);assert.equal(options.max,2);
   assert.equal(typeof runtime.handle,'function');await runtime.close();assert.equal(closed,true);
 });
+test('secret keys cannot be published to the browser',()=>{
+  class Pool {on(){}async connect(){}async end(){}}
+  for(const key of ['sb_secret_'+ 'a'.repeat(30), 'x.'+Buffer.from(JSON.stringify({role:'service_role',ref:'synthetic'})).toString('base64url')+'.x'])
+    assert.throws(()=>createLegacyLinkRuntime({...dependencies,env:{...config,FAM_RU_LEGACY_LINK_PUBLIC_KEY:key},Pool}),/public source key required/);
+  const runtime=createLegacyLinkRuntime({...dependencies,env:{...config,FAM_RU_LEGACY_LINK_PUBLIC_KEY:'sb_publishable_'+ 'a'.repeat(30)},Pool});
+  assert.equal(runtime.publicConfig.publicKey,'sb_publishable_'+ 'a'.repeat(30));
+});

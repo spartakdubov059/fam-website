@@ -49,5 +49,16 @@ export function createLegacyLinkRuntime({ env = {}, sql, authenticate, stepUpCoo
     verifyYandexProof: createYandexLinkProofVerifier({ authenticate: confirmed, now }) });
   const handle = createLegacyLinkHttp({ origin: callback.origin, linker,
     issuer: createLegacyLinkChallengeIssuer({ authenticateTarget: confirmed, repository, now }) });
-  return Object.freeze({ handle, close: () => pool.end() });
+  const publicKey=env.FAM_RU_LEGACY_LINK_PUBLIC_KEY;
+  let publicConfig=null;
+  if(publicKey){
+    let legacyAnon=false;
+    try { const parts=publicKey.split('.');const claims=JSON.parse(Buffer.from(parts[1],'base64url').toString('utf8'));
+      legacyAnon=parts.length===3&&claims.role==='anon'&&claims.ref===issuer.hostname.split('.')[0]; } catch {}
+    if(!/^sb_publishable_[A-Za-z0-9_-]{20,200}$/.test(publicKey)&&!legacyAnon){
+      void pool.end();throw new TypeError('public source key required');
+    }
+    publicConfig=Object.freeze({issuer:issuerUrl,publicKey});
+  }
+  return Object.freeze({ handle, publicConfig, close: () => pool.end() });
 }

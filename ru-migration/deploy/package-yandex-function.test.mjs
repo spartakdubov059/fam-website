@@ -26,6 +26,8 @@ test('Yandex Function archive includes approved runtime files and excludes works
     await assert.rejects(packageFunction(output, {delivery:'storage'}), /already exists/);
 
     const { stdout } = await execFileAsync('unzip', ['-Z1', output]);
+    const entry = await execFileAsync('unzip', ['-p', output, 'index.cjs']);
+    assert.match(entry.stdout, /mod\.handler\(event, context\)/, 'invocation context must reach Postbox and other adapters');
     const names = new Set(stdout.split('\n').filter(Boolean));
     for (const required of [
       'index.cjs', 'timer.cjs', 'package.json', 'package-lock.json',
@@ -37,6 +39,7 @@ test('Yandex Function archive includes approved runtime files and excludes works
       'app/backend/services/fam-legal-consultation.mjs',
       'app/web/index.html', 'app/web/step-up-email.js', 'app/web/winter-season.js',
       'app/web/manifest.webmanifest', 'app/web/pwa.js', 'app/web/sw.js', 'app/web/offline.html',
+      'app/web/legacy-link-ui.js',
       'app/web/assets/volna-pwa-192.png', 'app/web/assets/volna-pwa-512.png',
       'app/web/assets/winter/fairytale-banner-original-1.webp',
       'app/backend/auth/legacy-supabase-link-proof.mjs', 'app/backend/services/ru-pr-check-worker.mjs',

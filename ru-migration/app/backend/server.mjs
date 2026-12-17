@@ -59,9 +59,13 @@ function sendMediaResult(res, result) {
   return sendJson(res, result.status, result.body);
 }
 
-export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, getReadiness = defaultReadiness } = {}) {
+export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, legacyLinkConfig = null, getReadiness = defaultReadiness } = {}) {
   return async (req, res, functionContext = null) => {
   const url = new URL(req.url || '/', 'http://localhost');
+  if (req.method === 'GET' && url.pathname === '/api/v1/account-link/config') {
+    return legacyLinkConfig ? sendJson(res, 200, { ok: true, ...legacyLinkConfig })
+      : sendJson(res, 404, { ok: false, error: 'link_unavailable' });
+  }
   if (['/api/v1/account-link/challenge', '/api/v1/account-link/confirm'].includes(url.pathname)) {
     if (!legacyLinkApi) return sendJson(res, 503, { ok: false, error: 'link_unavailable' });
     try {
@@ -216,7 +220,9 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       'cache-control': path.extname(target) === '.html' ? 'no-store'
         : relative === 'sw.js' || relative === 'manifest.webmanifest' ? 'no-cache' : 'public, max-age=3600',
       ...SECURITY_HEADERS,
-      'content-security-policy': CONTENT_SECURITY_POLICY,
+      'content-security-policy': legacyLinkConfig
+        ? CONTENT_SECURITY_POLICY.replace("connect-src 'self'", `connect-src 'self' ${new URL(legacyLinkConfig.issuer).origin}`)
+        : CONTENT_SECURITY_POLICY,
     });
     return res.end(req.method === 'HEAD' ? undefined : body);
   } catch {
@@ -232,7 +238,7 @@ export function createServer(options = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const runtime = await (await import('./runtime.mjs')).createRuntime();
   createServer({ listingsApi: runtime?.listingsApi, authApi: runtime?.authApi, mediaApi: runtime?.mediaApi,
-    coderTaskBridge: runtime?.coderTaskBridge, legacyLinkApi: runtime?.legacyLinkApi,
+    coderTaskBridge: runtime?.coderTaskBridge, legacyLinkApi: runtime?.legacyLinkApi, legacyLinkConfig: runtime?.legacyLinkConfig,
     getReadiness: runtime?.getReadiness }).listen(port, host, () => {
     console.log(`FAM RU isolated copy listening on http://${host}:${port}`);
   });

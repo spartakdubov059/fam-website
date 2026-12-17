@@ -13,6 +13,18 @@ async function withServer(handler, run) {
   finally { await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }
 
+test('legacy source config and CSP are exposed only for an explicitly configured link',async()=>{
+  await withServer({},async origin=>{
+    assert.equal((await fetch(origin+'/api/v1/account-link/config')).status,404);
+    assert.doesNotMatch((await fetch(origin)).headers.get('content-security-policy'),/supabase/);
+  });
+  const config={issuer:'https://synthetic.supabase.co/auth/v1',publicKey:'sb_publishable_synthetic'};
+  await withServer({legacyLinkConfig:config},async origin=>{
+    assert.deepEqual(await (await fetch(origin+'/api/v1/account-link/config')).json(),{ok:true,...config});
+    assert.match((await fetch(origin)).headers.get('content-security-policy'),/connect-src 'self' https:\/\/synthetic\.supabase\.co/);
+  });
+});
+
 test('isolated server serves the local FAM RU shell and its price formatter without remote SDKs', async () => {
   await withServer({}, async origin => {
     const page = await fetch(origin);

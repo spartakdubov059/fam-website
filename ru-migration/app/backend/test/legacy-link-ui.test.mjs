@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {signInLegacy,signOutLegacy,validLinkPending,initializeLegacyLinkUi} from '../../web/legacy-link-ui.js';
+
+const config={issuer:'https://synthetic.supabase.co/auth/v1',publicKey:'sb_publishable_synthetic'};
+test('source login sends credentials only to the configured source without browser storage',async()=>{
+  const calls=[];
+  const session=await signInLegacy(config,'synthetic@example.test','synthetic-password',async(url,init)=>{
+    calls.push({url,init});return Response.json({user:{id:'11111111-1111-4111-8111-111111111111'},
+      access_token:'synthetic-token-long-enough',token_type:'bearer'});
+  });
+  assert.equal(session.userId,'11111111-1111-4111-8111-111111111111');
+  assert.equal(calls[0].url,config.issuer+'/token?grant_type=password');
+  assert.equal(calls[0].init.credentials,'omit');assert.equal(calls[0].init.redirect,'error');
+  assert.equal(calls[0].init.referrerPolicy,'no-referrer');
+  assert.deepEqual(JSON.parse(calls[0].init.body),{email:'synthetic@example.test',password:'synthetic-password'});
+  await signOutLegacy(config,session.token,async(url,init)=>{calls.push({url,init});return new Response();});
+  assert.equal(calls[1].url,config.issuer+'/logout?scope=local');
+});
+test('invalid source responses and expired challenges are rejected',async()=>{
+  await assert.rejects(signInLegacy(config,'a','b',async()=>Response.json({error:'invalid'},{status:400})));
+  const now=1000000,challengeId='a'.repeat(64);
+  assert.equal(validLinkPending({challengeId,expires:now+1000},now),true);
+  for(const value of [{challengeId,expires:now},{challengeId,expires:now+300001},{challengeId,expires:now+1000,token:'secret'}])
+    assert.equal(validLinkPending(value,now),false);
+});
+
+test('consented flow binds the two sessions after redirect without storing credentials',async()=>{
+  class Element {
+    constructor(tag){this.tag=tag;this.children=[];this.value='';}
+    append(...items){this.children.push(...items);}prepend(...items){this.children.unshift(...items);}
+    setAttribute(){}addEventListener(type,fn){this[type]=fn;}
+    find(predicate){return predicate(this)?this:this.children.map(x=>x.find(predicate)).find(Boolean);}
+  }
+  const storage=new Map(),sessionStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  const calls=[],challengeId='a'.repeat(64);let redirect;
+  const fetchImpl=async(url,init={})=>{
+    calls.push({url,init});
+    if(url==='/api/v1/account-link/config')return Response.json({ok:true,...config});
+    if(url.includes('/token?'))return Response.json({user:{id:'11111111-1111-4111-8111-111111111111'},access_token:'synthetic-source-token-long',token_type:'bearer'});
+    if(url.includes('/logout?'))return Response.json({});
+    if(url.endsWith('/challenge'))return Response.json({ok:true,challengeId});
+    return Response.json({ok:true});
+  };
+  function page(){const main=new Element('main');return {main,document:{createElement:t=>new Element(t),getElementById:id=>id==='mainContent'?main:null}};}
+  async function submit(pageData){
+    const form=pageData.main.find(x=>x.tag==='form');assert.ok(form);
+    form.find(x=>x.type==='email').value='synthetic@example.test';
+    form.find(x=>x.type==='password').value='synthetic-password';form.find(x=>x.type==='checkbox').checked=true;
+    await form.submit({preventDefault(){}});
+    assert.equal(form.find(x=>x.type==='password').value,'');
+  }
+  const options={fetchImpl,storage:sessionStorage,location:{assign:url=>{redirect=url;}},promptImpl:()=> '123456'};
+  const first=page();await initializeLegacyLinkUi({...options,document:first.document});await submit(first);
+  assert.equal(redirect,'/auth/yandex/start?link_challenge='+challengeId);
+  assert.equal(storage.size,1);assert.deepEqual(Object.keys(JSON.parse([...storage.values()][0])).sort(),['challengeId','expires']);
+  const second=page();await initializeLegacyLinkUi({...options,document:second.document});await submit(second);
+  assert.equal(storage.size,0);
+  const confirm=calls.find(c=>c.url==='/api/v1/account-link/confirm');
+  assert.deepEqual(JSON.parse(confirm.init.body),{challengeId,legacyProof:'synthetic-source-token-long'});
+  assert.ok(calls.filter(c=>c.url.startsWith('/')).every(c=>!c.init.body?.includes('synthetic-password')));
+});

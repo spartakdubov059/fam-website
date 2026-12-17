@@ -200,6 +200,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     listingsApi,
     mediaApi,
     legacyLinkApi: legacyLink?.handle || null,
+    legacyLinkConfig: legacyLink?.publicConfig || null,
     getReadiness: async () => getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
       databaseReady: await probeYdbReadiness(), mediaConfigured }),
     getBackgroundReadiness: async () => ({ database: await probeYdbReadiness(), objectStorageConfigured: mediaConfigured }),

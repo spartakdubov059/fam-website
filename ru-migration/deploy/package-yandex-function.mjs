@@ -112,7 +112,7 @@ async function packageFunction(outputPath, { delivery = 'direct' } = {}) {
     lock.name = packageJson.name;
     lock.packages[''].name = packageJson.name;
     await writeFile(path.join(stage, 'package-lock.json'), JSON.stringify(lock, null, 2) + '\n', { flag: 'wx' });
-    await writeFile(path.join(stage, 'index.cjs'), "'use strict';\nexports.handler = async (event, context) => {\n  void context;\n  const mod = await import('./app/backend/yandex-function.mjs');\n  return mod.handler(event);\n};\n", { flag: 'wx' });
+    await writeFile(path.join(stage, 'index.cjs'), "'use strict';\nexports.handler = async (event, context) => {\n  const mod = await import('./app/backend/yandex-function.mjs');\n  return mod.handler(event, context);\n};\n", { flag: 'wx' });
     await writeFile(path.join(stage, 'timer.cjs'), "'use strict';\nexports.handler = async (event, context) => {\n  void context;\n  const mod = await import('./app/backend/yandex-function-timer.mjs');\n  return mod.handler(event);\n};\n", { flag: 'wx' });
 
     const archive = path.join(temp, 'function.zip');
