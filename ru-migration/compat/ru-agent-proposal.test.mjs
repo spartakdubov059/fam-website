@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { prepareRuAgentProposal, createLocalRuModel } from './ru-agent-proposal.mjs';
 import { RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 import { runRuAgentQueueTask } from './ru-agent-queue-runner.mjs';
+import { reviewRuAgentTask } from './ru-agent-independent-qa.mjs';
 import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
 import { createCoderTaskBridge } from '../app/backend/services/coder-task-bridge.mjs';
 import { createServer } from 'node:http';
@@ -117,4 +118,13 @@ test('runner uses the actual authenticated bridge over loopback', async t => {
   assert.equal(result.code, 'AGENT_PROPOSAL_AWAITING_INDEPENDENT_QA');
   assert.deepEqual(actions, ['start', 'save', 'model_generated']);
   assert.equal(result.task_id, id);
+});
+
+test('independent QA rejects a substituted patch before contacting the bridge', async () => {
+  let called = false;
+  const result = await reviewRuAgentTask({ taskId: '12345678-1234-4234-8234-123456789012',
+    claimToken: '22345678-1234-4234-8234-123456789012', patch: 'changed',
+    expectedPatchSha256: 'a'.repeat(64), bridge: async () => { called = true; } });
+  assert.equal(result.code, 'INVALID_QA_SUBJECT');
+  assert.equal(called, false);
 });
