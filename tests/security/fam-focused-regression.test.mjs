@@ -60,6 +60,12 @@ test("baseline must fail by assertion and candidate must pass", t => {
   const { path, diff } = buildFocusedRegression("index.html", "patch", "value", cases);
   execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
   assert.doesNotThrow(() => verifyRegressionBaseline(path, root));
+  const generated = readFileSync(join(root, path), "utf8");
+  writeFileSync(join(root, path), generated + '\nprocess.exit(0);\n');
+  assert.throws(() => verifyRegressionBaseline(path, root), /untrusted_generated_test_template/);
+  writeFileSync(join(root, path), generated.replace('test("focused case " + i', 'test.skip("focused case " + i'));
+  assert.throws(() => verifyRegressionBaseline(path, root), /untrusted_generated_test_template/);
+  writeFileSync(join(root, path), generated);
   mkdirSync(join(root, "scripts"));
   writeFileSync(join(root, "scripts/local-model-focused-patch.mjs"),
     readFileSync(new URL("../../scripts/local-model-focused-patch.mjs", import.meta.url)));
