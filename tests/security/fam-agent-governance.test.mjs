@@ -610,3 +610,99 @@ test("incomplete or inconsistent PR pages never establish full coverage", async 
   assert.equal(capped.pulls.length, 200);
   assert.equal(capped.limited, true);
 });
+
+test("scheduled Boss report survives an unavailable bridge without dispatching work", () => {
+  const moduleUrl = new URL("../../scripts/fam-agent-governance.mjs", import.meta.url).href;
+  const program = `
+    let report = "", dispatches = 0, bridgeCalls = 0;
+    globalThis.fetch = async (url, options = {}) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === "bridge.invalid") {
+        bridgeCalls++;
+        return Response.json({ error_code: "unavailable" }, { status: 503 });
+      }
+      if (parsed.hostname !== "api.github.com") throw new Error("unexpected external request");
+      const path = parsed.pathname.replace("/repos/example/project", "");
+      if (path.includes("/dispatches")) { dispatches++; throw new Error("unexpected dispatch"); }
+      if (path === "/pulls") return Response.json([]);
+      if (path.startsWith("/actions/workflows/")) return Response.json({ workflow_runs: [] });
+      if (path === "/issues" && options.method === "POST") {
+        report = JSON.parse(options.body).body;
+        return Response.json({ number: 1 });
+      }
+      if (path === "/issues") return Response.json([]);
+      throw new Error("unexpected GitHub path");
+    };
+    const { main } = await import(${JSON.stringify(moduleUrl)});
+    await main();
+    if (!bridgeCalls || dispatches || !report.includes("Архив наблюдений недоступен") ||
+        !report.includes("проверка очереди") && !report.includes("Связь Supabase → GitHub недоступна")) {
+      throw new Error("scheduled failure was not reported safely");
+    }
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
+      GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule", GITHUB_RUN_ID: "123",
+      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only" },
+    encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("scheduled Boss dispatches one reserved owner task and reports validated aggregates", () => {
+  const moduleUrl = new URL("../../scripts/fam-agent-governance.mjs", import.meta.url).href;
+  const program = `
+    let report = "", dispatches = 0;
+    const actions = [];
+    globalThis.fetch = async (url, options = {}) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === "bridge.invalid") {
+        const { action } = JSON.parse(options.body); actions.push(action);
+        const responses = {
+          owner_pr_observations: { rows: [] },
+          staff_handoff_evidence: { rows: ["orchestrator","safety","legal","growth"].map(role_key => ({ role_key, observed: null })) },
+          staff_deadlines: { rows: [] },
+          worker_execution_health: { health: { state: "healthy", consecutive_failures: 0, recent_failure: false } },
+          technical_health: { health: { state: "healthy", consecutive_issues: 0, reasons: [] } },
+          health: { queue: { queued: 0, claimed: 0, in_progress: 0, failed_last_24h: 0, expired_leases: 0, oldest_queued_minutes: 0 } },
+          metrics: { metrics: [] },
+          moderation_metrics: { summary: { generated_at: "2026-12-17T04:00:00Z", total_bucket: "none", categories: [] } },
+          development_advisor_metrics: { snapshots: [] },
+          legal_publication_dates: { dates: [] },
+          reserve_owner_dispatch: { reserved: true },
+          reserve_inspector_dispatch: { reserved: false },
+        };
+        if (!Object.hasOwn(responses, action)) throw new Error("unexpected bridge action");
+        return Response.json({ ok: true, ...responses[action] });
+      }
+      if (["publication.pravo.gov.ru","www.publication.pravo.gov.ru"].includes(parsed.hostname))
+        return Response.json({}, { status: 503 });
+      if (parsed.hostname !== "api.github.com") throw new Error("unexpected external request");
+      const path = parsed.pathname.replace("/repos/example/project", "");
+      if (path === "/pulls") return Response.json([]);
+      if (path === "/actions/workflows/fam-codex-developer.yml/dispatches") {
+        if (options.method !== "POST" || JSON.parse(options.body).ref !== "main") throw new Error("bad dispatch");
+        dispatches++; return new Response(null, { status: 204 });
+      }
+      if (path.startsWith("/actions/workflows/")) return Response.json({ workflow_runs: [] });
+      if (path === "/issues" && options.method === "POST") {
+        report = JSON.parse(options.body).body; return Response.json({ number: 1 });
+      }
+      if (path === "/issues") return Response.json([]);
+      throw new Error("unexpected GitHub path");
+    };
+    const { main } = await import(${JSON.stringify(moduleUrl)});
+    await main();
+    if (dispatches !== 1 || actions.filter(a => a === "reserve_owner_dispatch").length !== 1 ||
+        !report.includes("Qwen запущен по ограниченной резервации") ||
+        !report.includes("последняя проверка успешна") || !report.includes("Связь подтверждена"))
+      throw new Error("scheduled report or bounded dispatch missing");
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
+      GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule", GITHUB_RUN_ID: "123",
+      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only" },
+    encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
