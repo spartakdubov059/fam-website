@@ -1,7 +1,7 @@
 import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 import {createAgentIdeaYdbImporter} from './agent-idea-ydb-import.mjs';
 import {createSchoolAgentReportYdbImporter} from './school-agent-report-ydb-import.mjs';
-import {createHash} from 'node:crypto';
+import {createHash,timingSafeEqual} from 'node:crypto';
 import {createListingYdbImporter} from './listing-ydb-import.mjs';
 import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
 import {createMessageYdbImporter} from './message-ydb-import.mjs';
@@ -87,6 +87,7 @@ const steps=[
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const planDigest=plans=>hash(['fam-ru-linked-rehearsal-v1',steps.map(x=>x.name),plans]);
 const rows=result=>{if(!Array.isArray(result?.[0]))throw Error('invalid query result');return result[0];};
 
 // Completed checkpoints may only be verified. Importers normally repair missing
@@ -201,7 +202,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
       ||i===14&&(!Array.isArray(p.open)||p.open.length>500)
       ||i===9&&(!Array.isArray(p.open)||!Array.isArray(p.audit_events)||p.open.length>500||p.audit_events.length>1000)))
     return fail('INVALID_SYNTHETIC_LINKED_PLAN');
-  const digest=hash(['fam-ru-linked-rehearsal-v1',steps.map(x=>x.name),plans]);
+  const digest=planDigest(plans);
   const read=async()=>rows(await sql`SELECT step_number,manifest_digest FROM fam_linked_rehearsal_checkpoints
     WHERE run_id=${runId};`);
   const checkpoint=async step=>sql.begin(async tx=>{
@@ -238,4 +239,35 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
     return {ok:true,code:'SYNTHETIC_LINKED_REHEARSAL_COMPLETE',steps:steps.length,manifest_digest:digest,
       live_cutover_authorized:false};
   }catch{return fail('LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');}
+}
+
+// Export the scoped records only after every checkpoint and target value has
+// been verified. Media object bytes are stored separately and require their
+// own verified backup. The read-only client forbids repairs during export.
+export async function backupSyntheticLinkedMigration({sql,runId,plans}={}){
+  const failed=code=>({ok:false,code,live_cutover_authorized:false});
+  if(typeof sql!=='function'||typeof sql.begin!=='function')return failed('INVALID_LINKED_BACKUP_INPUT');
+  try{
+    const verified=await rehearseSyntheticLinkedMigration({sql:readOnlyReplayClient(sql),runId,plans});
+    if(!verified.ok||verified.steps!==steps.length)return failed('LINKED_BACKUP_TARGET_UNVERIFIED');
+    const bytes=Buffer.from(JSON.stringify({version:1,manifest_digest:verified.manifest_digest,plans}),'utf8');
+    if(bytes.length>8*1024*1024)return failed('LINKED_BACKUP_TOO_LARGE');
+    return {ok:true,bytes,sha256:createHash('sha256').update(bytes).digest('hex'),live_cutover_authorized:false};
+  }catch{return failed('LINKED_BACKUP_TARGET_UNVERIFIED');}
+}
+
+// The caller must keep the digest separately in trusted storage. This format
+// provides integrity, not encryption or permission to restore a live system.
+export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
+  const failed=code=>({ok:false,code,live_cutover_authorized:false});
+  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>8*1024*1024
+      ||typeof expectedSha256!=='string'||!/^[a-f0-9]{64}$/.test(expectedSha256))return failed('INVALID_LINKED_BACKUP_INPUT');
+  const actual=createHash('sha256').update(bytes).digest();
+  if(!timingSafeEqual(actual,Buffer.from(expectedSha256,'hex')))return failed('LINKED_BACKUP_DIGEST_MISMATCH');
+  try{
+    const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if(!value||Object.keys(value).length!==3||value.version!==1||!Array.isArray(value.plans)
+        ||value.plans.length!==steps.length||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
+    return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
+  }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }
