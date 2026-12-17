@@ -77,3 +77,16 @@ test("rerun of a downstream stage retains the original claim fence only", () => 
     assert.throws(() => qwenStageIdentity({ ...env, FAM_CODER_LEASE_ATTEMPT: attempt }));
   }
 });
+
+test("QA evidence includes every file changed by the trusted CSP refresh", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const verify = workflow.split("  verify:\n")[1]?.split("  record_qa:\n")[0];
+  const preparation = workflow.split("  prepare_review:\n")[1]?.split("  record_pr:\n")[0];
+  assert.ok(verify && preparation);
+  const csp = verify.indexOf("node scripts/fam-refresh-inline-csp.mjs");
+  const stage = verify.indexOf("git add -u -- index.html netlify.toml");
+  const evidence = verify.indexOf("node scripts/fam-legal-patch-review.mjs");
+  assert.ok(csp >= 0 && csp < stage && stage < evidence);
+  assert.match(preparation, /git add -A[\s\S]*git write-tree/);
+  assert.match(preparation, /ACTUAL_TREE.*QA_CANDIDATE_TREE/);
+});

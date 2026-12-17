@@ -414,7 +414,9 @@ jobs:
         env:
           FAM_TASK_KEY: ${{ needs.generate.outputs.fam_task_key }}
         run: |
-          git add -u -- index.html
+          # CSP refresh may change both the HTML and the Netlify header.
+          # Bind the complete derived tree to the same QA evidence as PR preparation.
+          git add -u -- index.html netlify.toml
           node scripts/fam-legal-patch-review.mjs
 
       - name: Выполнить полный набор регрессионных тестов
