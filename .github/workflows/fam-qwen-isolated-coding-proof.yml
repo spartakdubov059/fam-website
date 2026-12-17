@@ -97,7 +97,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/proof"
           env -i PATH="$PATH" HOME="$HOME" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             RUNNER_TEMP="$RUNNER_TEMP/proof" FAM_MODEL_ID=Qwen3.8-27B-IQ2_XS \
-            FAM_TASK="Исправь normalizeSearchInput в tests/fixtures/qwen-model-benchmark.mjs. Функция должна сворачивать последовательности Unicode whitespace в один обычный пробел, сохраняя trim, нижний регистр и обработку null. Измени только этот файл. Независимые тесты tests/fixtures/qwen-model-benchmark.test.mjs менять нельзя. Подготовь минимальный patch с точным доказательством." \
+            FAM_TASK="Исправь только функцию timeAgo в index.html. При null, undefined, пустой строке, NaN, Infinity и невалидной дате возвращай пустую строку. Числовой timestamp 0 является валидным. Сохрани русские подписи для валидных дат. Предложи минимальную точечную замену." \
             node scripts/run-local-coder.mjs
       - name: Upload candidate only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -131,10 +131,24 @@ jobs:
           SUMMARY="$RUNNER_TEMP/candidate/summary.json"
           test -s "$PATCH" && test -s "$SUMMARY"
           node scripts/validate-local-agent-patch.mjs "$PATCH" "$SUMMARY" >/dev/null
-          test "$(git apply --numstat "$PATCH" | awk '{print $3}')" = "tests/fixtures/qwen-model-benchmark.mjs"
+          test "$(git apply --numstat "$PATCH" | awk '{print $3}')" = "index.html"
           git apply --index "$PATCH"
-          test "$(git diff --cached --name-only)" = "tests/fixtures/qwen-model-benchmark.mjs"
+          test "$(git diff --cached --name-only)" = "index.html"
           git diff --cached --check
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { execFileSync } from "node:child_process";
+          import { locateFocusedFunction } from "./scripts/local-model-focused-patch.mjs";
+          const before = execFileSync("git", ["show", "HEAD:index.html"], { encoding: "utf8" });
+          const after = readFileSync("index.html", "utf8");
+          const original = locateFocusedFunction(before, "timeAgo");
+          const candidate = locateFocusedFunction(after, "timeAgo");
+          if (!original || !candidate) throw new Error("focused_function_missing");
+          const withoutFunction = range => [
+            ...range.lines.slice(0, range.start), "[FUNCTION]", ...range.lines.slice(range.end + 1)
+          ].join("\n");
+          if (withoutFunction(original) !== withoutFunction(candidate)) throw new Error("change_outside_function");
+          JS
           node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
-          env -i PATH="$PATH" HOME="$HOME" node --test tests/fixtures/qwen-model-benchmark.test.mjs
-          echo "Synthetic model patch passed independent tests. No deployment or PR created." >> "$GITHUB_STEP_SUMMARY"
+          env -i PATH="$PATH" HOME="$HOME" node --test tests/agent-benchmark/time-ago.test.mjs
+          echo "Site defect candidate passed independent tests. No deployment or merge performed." >> "$GITHUB_STEP_SUMMARY"
