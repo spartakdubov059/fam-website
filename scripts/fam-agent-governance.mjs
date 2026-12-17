@@ -159,7 +159,11 @@ export function summarizeQwenRuns(runs = []) {
       outcome,
       qa_passed: verifyJob?.conclusion === "success",
       qa_job_failed: verifyJob?.conclusion === "failure",
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
+      // Count the successful creation step, even if a later reporting step
+      // fails. A successful job alone is not evidence that a PR was created.
+      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
+        (item.steps || []).some((step) => step.name === "Создать PR; публикация всегда требует решения владельца" &&
+          step.conclusion === "success")),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);

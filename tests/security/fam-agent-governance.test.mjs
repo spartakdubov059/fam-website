@@ -354,6 +354,28 @@ test("Qwen outcome metrics require a single successful fixed-code marker", () =>
   assert.equal(metrics.model_unknown, 3);
 });
 
+test("PR metrics require the actual successful creation step, even if later reporting fails", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const workflow = await readFile(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const job = "Подготовить PR без публикации";
+  const step = "Создать PR; публикация всегда требует решения владельца";
+  assert.ok(workflow.includes("name: " + job));
+  assert.ok(workflow.includes("name: " + step));
+  const run = (name, conclusion, steps) => ({ jobs: [
+    { name: "Локальная модель готовит исправление", conclusion: "success", steps: [] },
+    { name, conclusion, steps },
+  ] });
+  const created = { name: step, conclusion: "success" };
+  const metrics = summarizeQwenRuns([
+    run(job, "success", [created]),
+    run(job, "failure", [created, { name: "Отчёт", conclusion: "failure" }]),
+    run(job, "success", []),
+    run(job, "failure", [{ ...created, conclusion: "failure" }]),
+    run("Подготовить PR и проверить исправление без публикации", "success", [created]),
+  ]);
+  assert.equal(metrics.pr_created, 2);
+});
+
 test("coder outcome exports only consistent fixed codes", async () => {
   const { classifyCoderOutcome } = await import("../../scripts/fam-coder-outcome.mjs");
   const { buildAgentReport } = await import("../../scripts/fam-agent-report.mjs");
