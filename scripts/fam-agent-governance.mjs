@@ -1,5 +1,6 @@
 import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
+import { fetchTechnicalHealth } from "./fam-technical-health.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
@@ -12,7 +13,7 @@ import { enqueueInspectorTask, reserveInspectorDispatch, reserveOwnerDispatch, f
 
 // Prefer safety-critical queue recovery to repeated symptoms of the same failure.
 const INSPECTOR_PRIORITY = Object.freeze([
-  "worker_expired_lease", "worker_queue_failure", "qwen_stuck_run",
+  "worker_expired_lease", "worker_queue_failure", "technical_health_failure", "qwen_stuck_run",
   "qwen_repeated_failure", "ci_workflow_failure",
 ]);
 
@@ -888,6 +889,13 @@ export async function main() {
     catch { /* Missing worker evidence is reported separately. */ }
     const workerWarning = inspectWorkerExecutionHealth(workerExecutionHealth);
     if (workerWarning) warnings.push(workerWarning);
+    try {
+      const technicalWarning = await fetchTechnicalHealth({ url: bridgeUrl, token: bridgeToken });
+      if (technicalWarning) warnings.push(technicalWarning);
+    } catch {
+      warnings.push({ code: "technical_health_unavailable", severity: "medium", count: 1,
+        message: "Подтверждение технической проверки недоступно." });
+    }
     try {
       queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
       const metrics = await fetchAgentMetrics({ url: bridgeUrl, token: bridgeToken });

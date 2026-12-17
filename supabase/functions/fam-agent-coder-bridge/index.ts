@@ -28,12 +28,12 @@ const EVENT_CODES = new Set([
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure", "owner_request",
+  "qwen_repeated_failure", "qwen_stuck_run", "technical_health_failure", "synthetic_ci_workflow_failure", "owner_request",
 ]);
 const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "other", "agent_infrastructure"]);
 const INSPECTOR_SIGNALS = new Set([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "technical_health_failure", "synthetic_ci_workflow_failure",
 ]);
 
 function json(body: Record<string, unknown>, status = 200, diagnosticId = crypto.randomUUID()): Response {
@@ -164,6 +164,16 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error_code: "invalid_verified_memory", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
       }
       return json({ ok: true, rows: rows.map(r => ({ task_key: r.task_key, outcome: r.outcome, task_count: r.task_count })), diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
+    if (body.action === "technical_health" && Object.keys(body).length === 1) {
+      const health = await rpc("get_fam_technical_health_observation", {});
+      if (!health || !["unobserved","stale","healthy","issue","repeated_issue"].includes(health.state) ||
+          !Number.isSafeInteger(health.consecutive_issues) || health.consecutive_issues < 0 || health.consecutive_issues > 1000) {
+        return json({ ok: false, error_code: "invalid_technical_health", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, health: { state: health.state, consecutive_issues: health.consecutive_issues },
+        diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (body.action === "worker_execution_health" && Object.keys(body).length === 1) {

@@ -63,7 +63,7 @@ test("a confirmed cooldown does not starve another signal; attempts stay bounded
     enqueue: async ({ eventId }) => { calls.push(eventId); return { task_created: false, reason: "signal_cooldown" }; },
     reserve: async () => false, dispatch: async () => assert.fail("unexpected dispatch"),
   });
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
 });
 
 test("an active task stops further enqueue attempts", async () => {

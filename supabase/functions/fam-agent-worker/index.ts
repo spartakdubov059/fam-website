@@ -209,6 +209,10 @@ Deno.serve(async (req: Request) => {
         // The database RPC checks configuration; this second check verifies the latest real
         // pg_cron executions so an enabled but failing/stale schedule is never reported healthy.
         const overallOk = health.overall_ok === true && cronHealth.ok;
+        const recorded = await rpc("record_fam_technical_health_observation", {
+          p_task_id: task.id, p_worker_id: executionId, p_healthy: overallOk,
+        });
+        if (recorded !== true) throw new Error("technical_health_observation_not_saved");
 
         const queued = count(queue.queued);
         const expiredLeases = count(queue.expired_leases);

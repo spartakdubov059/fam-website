@@ -7,7 +7,7 @@ const FIELDS = Object.freeze([
 
 export const INSPECTOR_SIGNAL_CODES = Object.freeze([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "technical_health_failure", "synthetic_ci_workflow_failure",
 ]);
 
 export function mapInspectorWarning(warning) {
@@ -16,6 +16,7 @@ export function mapInspectorWarning(warning) {
     supabase_queue_failures: "worker_queue_failure",
     supabase_expired_leases: "worker_expired_lease",
     worker_execution_failure: "worker_queue_failure",
+    technical_health_repeated: "technical_health_failure",
     repeated_failures: "qwen_repeated_failure",
     stuck_runs: "qwen_stuck_run",
   };
