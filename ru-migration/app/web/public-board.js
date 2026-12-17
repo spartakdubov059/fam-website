@@ -445,6 +445,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     const events = result.listings.some(listing => listing?.is_event === true);
     if (result.listings.length === 0 && !board.search && board.category === 'Все' && board.view === 'all' && board.page === 0) {
       const favorites = await loadMyFavorites(fetchImpl);
+      if (boardLoads.get(root) !== generation) return;
       const status = element(document, 'p', 'ru-board-status', favorites.state === 'guest'
         ? 'Войдите, чтобы смотреть объявления своей школы.'
         : 'Пока нет опубликованных объявлений. Новые объявления появятся после проверки администрацией школы.');

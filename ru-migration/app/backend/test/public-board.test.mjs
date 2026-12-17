@@ -35,6 +35,26 @@ function createFakeDocument() {
   };
 }
 
+test('a delayed empty board cannot replace a newer populated board', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  let release, waiting;
+  const started = new Promise(resolve => { waiting = resolve; });
+  const first = loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
+    waiting();
+    return new Promise(resolve => { release = () => resolve({ ok: false, status: 401 }); });
+  } });
+  await started;
+  await loadPublicBoard({ root, document, fetchImpl: async url => url === '/api/v1/listings'
+    ? { ok: true, json: async () => ({ ok: true, listings: [{ id: 'listing-new', title: 'Новое объявление',
+      description: 'Синтетическое описание', category: 'Учёба', price_text: 'Бесплатно', is_event: false }] }) }
+    : { ok: false, status: 401 } });
+  const current = root.children;
+  release(); await first;
+  assert.equal(root.children, current);
+  assert.ok(boardCard(root));
+});
+
 test('school board request includes the same-origin session and writes listing data as text', async () => {
   const root = new FakeNode('section');
   let options;
