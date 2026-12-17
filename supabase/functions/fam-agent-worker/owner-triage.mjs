@@ -138,6 +138,11 @@ export function triageOwnerRequest(request) {
   }
 
   const text = validation.request.request_text;
+  // Multiple explicit instructions need separate leases and independent results.
+  // Never dispatch just the first matching route for a compound request.
+  if (canonicalOwnerCodeRequest(text) === null && /(?:[;\n]|\s+(?:и|затем|потом|также)\s+)(?:\s*(?:проверь|проверить|исправь|исправить|добавь|добавить|оцени|оценить|покажи|показать|измени|изменить|проведи|провести)(?=\s|[,.!?;:]|$))/iu.test(text)) {
+    return clarification("no_allowlisted_route");
+  }
   for (const route of ROUTES) {
     if (!(typeof route.match === "function" ? route.match(text) : route.match.test(text))) continue;
     return Object.freeze({

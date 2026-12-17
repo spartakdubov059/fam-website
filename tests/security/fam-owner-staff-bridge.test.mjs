@@ -114,3 +114,15 @@ test("polite owner requests retain only reviewed intent", () => {
     assert.notEqual(triageOwnerRequest({ scope: "FAM_CURRENT", request_text: phrase }).status, "task_queued");
   }
 });
+test("compound owner instructions require clarification before dispatch", () => {
+  for (const request_text of [
+    "Проведи аудит доступности интерфейса и исправь ошибки",
+    "Проверь состояние штаба; добавь новую функцию",
+    "Проверь ошибки сайта затем оцени юридические риски",
+  ]) {
+    const result = triageOwnerRequest({scope:"FAM_CURRENT",request_text});
+    assert.equal(result.status,"needs_clarification");
+    assert.equal(result.plan.executor_task_key,null);
+  }
+  assert.equal(triageOwnerRequest({scope:"FAM_CURRENT",request_text:"Проведи аудит доступности интерфейса"}).status,"task_queued");
+});
