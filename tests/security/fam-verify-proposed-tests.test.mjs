@@ -44,7 +44,11 @@ test("candidate QA workflows do not execute candidate functions on the host", as
   const { readFileSync } = await import("node:fs");
   const proof = readFileSync(new URL("../../.github/workflows/fam-qwen-isolated-coding-proof.yml", import.meta.url), "utf8");
   const developer = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const integration = readFileSync(new URL("../../.github/workflows/fam-owner-staff-integration.yml", import.meta.url), "utf8");
+  const regression = readFileSync(new URL("../../.github/workflows/fam-qwen-coding-regression.yml", import.meta.url), "utf8");
   assert.doesNotMatch(proof, /runInNewContext|candidate\.body/);
   assert.match(proof, /fam-run-isolated-tests\.mjs/);
   assert.match(developer, /fam-run-isolated-tests\.mjs tests\/moderation/);
+  assert.match(integration, /fam-run-isolated-tests\.mjs tests\/security/);
+  assert.equal((regression.match(/scripts\/fam-run-isolated-tests\.mjs"/g) || []).length, 2);
 });
