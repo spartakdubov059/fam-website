@@ -96,6 +96,13 @@ try {
   const me = await evaluate("fetch('/api/v1/me').then(r => r.status)");
   assert.equal(me, 200);
   await until("!!document.querySelector('#ruLogout') && !document.querySelector('#ruLogout').hidden");
+  const switchAccount = async account => {
+    const ok = await evaluate(`fetch('/local-session', {method:'POST',
+      body:new URLSearchParams({account:${JSON.stringify(account)}})}).then(r => r.ok)`);
+    assert.equal(ok, true);
+    await send('Page.navigate', { url: origin });
+    await until("document.readyState === 'complete' && !!document.querySelector('#mainContent')");
+  };
   // Seed the same local-only API, then exercise the rendered controls as a student.
   const seeded = await evaluate(`(async () => {
     const login = async account => {
@@ -191,14 +198,40 @@ try {
   await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
   assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-form').length"), 2);
 
+  // Submit a real browser-generated image through the listing form. Review
+  // the image separately before publishing, and verify pending media stays private.
+  await switchAccount('student');
+  await until("!!document.querySelector('#ruListingForm') && !document.querySelector('#ruListingForm').hidden");
+  await evaluate(`(async () => {
+    const form = document.querySelector('#ruListingForm');
+    form.elements.title.value = 'Синтетическая карта';
+    form.elements.description.value = 'Учебная карта для обмена';
+    form.elements.category.value = 'Учёба';
+    const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+    const context = canvas.getContext('2d'); context.fillStyle = '#3278ad'; context.fillRect(0, 0, 32, 32);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'synthetic.png', {type:'image/png'}));
+    form.elements.photo.files = transfer.files; form.requestSubmit();
+  })()`);
+  await until("document.querySelector('#ruSubmitStatus')?.textContent.includes('отправлено')");
+  const photoListing = await evaluate("fetch('/api/v1/me/listings').then(r => r.json()).then(d => d.listings.find(l => l.title === 'Синтетическая карта'))");
+  assert.ok(photoListing?.id); assert.equal(photoListing.photo_status, 'pending');
+  await switchAccount('second');
+  assert.equal(await evaluate(`fetch('/api/v1/listings/${photoListing.id}/photo').then(r => r.status)`), 403);
+  await switchAccount('admin');
+  const moderationCard = "#ruModerationQueue .ru-moderation-card";
+  await until(`[...document.querySelectorAll(${JSON.stringify(moderationCard)})].some(c => c.querySelector('h3')?.textContent === 'Синтетическая карта')`);
+  const card = `[...document.querySelectorAll(${JSON.stringify(moderationCard)})].find(c => c.querySelector('h3')?.textContent === 'Синтетическая карта')`;
+  await until(`(${card})?.querySelector('img')?.complete && (${card})?.querySelector('img')?.naturalWidth > 0`);
+  await evaluate(`[...(${card}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить фото').click()`);
+  await until(`[...(${card})?.querySelectorAll('button') || []].some(b => b.textContent === 'Опубликовать')`);
+  await evaluate(`[...(${card}).querySelectorAll('button')].find(b => b.textContent === 'Опубликовать').click()`);
+  await until(`!(${card})`);
+  await switchAccount('second');
+  await until(`!!document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')`);
+  await until(`document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')?.naturalWidth > 0`);
+
   // A new identity must complete email verification and school approval.
-  const switchAccount = async account => {
-    const ok = await evaluate(`fetch('/local-session', {method:'POST',
-      body:new URLSearchParams({account:${JSON.stringify(account)}})}).then(r => r.ok)`);
-    assert.equal(ok, true);
-    await send('Page.navigate', { url: origin });
-    await until("document.readyState === 'complete' && !!document.querySelector('#mainContent')");
-  };
   await switchAccount('new');
   await until("!!document.querySelector('#ruProfileRequestForm')");
   assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.status)"), 403);
@@ -225,7 +258,7 @@ try {
   const registered = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile)");
   assert.equal(registered.role, 'student'); assert.equal(registered.class_name, '8А');
   assert.deepEqual(exceptions, []);
-  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval and preserved UUID');
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval, private photo review and preserved UUID');
 } finally {
   socket?.close();
   if (chrome.exitCode === null) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
