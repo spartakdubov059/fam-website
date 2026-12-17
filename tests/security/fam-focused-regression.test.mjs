@@ -122,3 +122,16 @@ test("a throwing baseline fails by assertion and the fixed candidate passes", t 
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
+test("a VM timeout is not evidence of a baseline assertion failure", t => {
+  const root = mkdtempSync(join(tmpdir(), "fam-timeout-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  git("init", "-q");
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  while (true) {}\n}\n");
+  git("add", "index.html");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline");
+  const { path, diff } = buildFocusedRegression("index.html", "timeout-candidate", "value",
+    [{ args_json: "[0]", expected_json: "0" }]);
+  execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
+  assert.throws(() => verifyRegressionBaseline(path, root), /does_not_demonstrate/);
+});
