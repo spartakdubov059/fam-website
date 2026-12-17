@@ -156,6 +156,7 @@ jobs:
           assert.equal(fn("failed"), "Фото нужно загрузить повторно");
           JS
           node scripts/fam-refresh-inline-csp.mjs
+          node --test tests/security/fam-focused-regression.test.mjs
           node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
           env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs
           echo "Site defect candidate passed independent tests. No deployment or merge performed." >> "$GITHUB_STEP_SUMMARY"

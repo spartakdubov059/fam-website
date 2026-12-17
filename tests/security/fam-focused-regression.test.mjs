@@ -4,9 +4,19 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildFocusedRegression, verifyRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
+import { buildFocusedRegression, reviewedFocusedCases, verifyRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
 
 const cases = [{ args_json: "[0]", expected_json: "0" }];
+
+test("reviewed photo status contract is scoped and contains prototype edge cases", () => {
+  assert.equal(reviewedFocusedCases("index.html", "other"), null);
+  assert.equal(reviewedFocusedCases("js/other.js", "listingPhotoStatusText"), null);
+  const vectors = reviewedFocusedCases("index.html", "listingPhotoStatusText");
+  assert.ok(buildFocusedRegression("index.html", "patch", "listingPhotoStatusText", vectors));
+  for (const key of ["toString", "constructor", "__proto__"]) {
+    assert.ok(vectors.some(v => v.args_json === JSON.stringify([key]) && v.expected_json === '""'));
+  }
+});
 
 test("generated regression is scoped, bounded and accepts only JSON vectors", () => {
   const built = buildFocusedRegression("index.html", "patch", "value", cases);
