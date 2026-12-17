@@ -497,8 +497,16 @@ try{
         'LINKED_MEDIA_RESTORE_CONFLICT');
       assert.equal(objects.has(first.key),false,'conflicts must be detected before any writes');
       for(const item of decodedMedia.objects)objects.delete(item.key);
+      let writes=0;
+      const interrupted=await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{
+        readObject,async putIfAbsent(key,bytes){
+          if(writes===1)throw Error('synthetic storage interruption');
+          const created=await putIfAbsent(key,bytes);if(created)writes++;return created;
+        }});
+      assert.equal(interrupted.code,'LINKED_MEDIA_RESTORE_FAILED');
+      assert.equal(interrupted.created,1);
       const restoredMedia=await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent});
-      assert.equal(restoredMedia.ok,true,JSON.stringify(restoredMedia));assert.equal(restoredMedia.created,4);
+      assert.equal(restoredMedia.ok,true,JSON.stringify(restoredMedia));assert.equal(restoredMedia.created,3);
       assert.equal((await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).created,0);
       console.log('SYNTHETIC_LINKED_MEDIA_RESTORE_PASS: listing, idea and both avatar objects; conflict and replay checked');
     }finally{s3.destroy();}
