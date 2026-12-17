@@ -374,8 +374,41 @@ try {
   assert.equal(await evaluate(`fetch(${JSON.stringify(avatarUrl)}).then(r => r.status)`), 200);
   await switchAccount('second');
   assert.notEqual(await evaluate(`fetch(${JSON.stringify(avatarUrl)}).then(r => r.status)`), 200);
+  // Exercise the administrator's real restriction form with the local mailbox.
+  const promptAdapter = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const original = window.fetch.bind(window); let code = '';
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (args[0] === '/api/v1/me/step-up/email' && JSON.parse(args[1]?.body || '{}').action === 'send' && response.ok) {
+        code = (await (await original('/local-mail')).text()).match(/\\d{6}/)?.[0] || '';
+      }
+      return response;
+    };
+    window.prompt = () => code;
+  })()` });
+  await switchAccount('admin');
+  await until("!!document.querySelector('.ru-suspension-form')");
+  await evaluate(`(() => {
+    const form = document.querySelector('.ru-suspension-form');
+    form.querySelector('select').value = '22222222-2222-4222-8222-222222222222';
+    form.querySelector('textarea').value = 'Синтетическая проверка ограничения';
+    [...form.querySelectorAll('button')].find(b => b.textContent === 'Установить ограничение').click();
+  })()`);
+  const suspensionCard = "[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('22222222-2222-4222-8222-222222222222'))";
+  await until(`!!(${suspensionCard})?.querySelector('button')`);
+  await switchAccount('second');
+  await until("document.body.textContent.includes('Для аккаунта действует временное ограничение')");
+  assert.equal(await evaluate(`fetch('/api/v1/me', {method:'PATCH', headers:{'content-type':'application/json'},
+    body:JSON.stringify({first_name:'Тест',last_name:'Ученик',person_type:'student',class_name:'8А',staff_position:''})}).then(r => r.status)`), 403);
+  await switchAccount('admin');
+  await until(`!!(${suspensionCard})?.querySelector('button')`);
+  await evaluate(`(${suspensionCard}).querySelector('button').click()`);
+  await until(`!(${suspensionCard})`);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: promptAdapter.identifier });
+  await switchAccount('second');
+  await until("fetch('/api/v1/me/suspension').then(r => r.json()).then(d => d.suspended === false)");
   assert.deepEqual(exceptions, []);
-  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role review, private avatars, photos and ideas');
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role review, private avatars, suspension and lifting, photos and ideas');
 } finally {
   socket?.close();
   if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
