@@ -192,7 +192,7 @@ export function verifyRegressionBaseline(testPath, root = process.cwd()) {
   });
   const output = (result.stdout || "") + (result.stderr || "");
   if (result.error || result.status !== 1 || !/ERR_ASSERTION/.test(output) ||
-      /ERR_MODULE_NOT_FOUND|SyntaxError|ERR_TEST_FAILURE.*hookFailed/.test(output)) {
+      /ERR_MODULE_NOT_FOUND|ERR_SCRIPT_EXECUTION_TIMEOUT|SyntaxError|ERR_TEST_FAILURE.*hookFailed/.test(output)) {
     throw new Error("generated_test_does_not_demonstrate_baseline_failure");
   }
 }

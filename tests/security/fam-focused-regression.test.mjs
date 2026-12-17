@@ -135,3 +135,16 @@ test("a VM timeout is not evidence of a baseline assertion failure", t => {
   execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
   assert.throws(() => verifyRegressionBaseline(path, root), /does_not_demonstrate/);
 });
+test("mixed assertion failures and timeouts cannot establish baseline evidence", t => {
+  const root = mkdtempSync(join(tmpdir(), "fam-mixed-timeout-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  git("init", "-q");
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  if (n === 1) { while (true) {} }\n  return 1;\n}\n");
+  git("add", "index.html");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline");
+  const { path, diff } = buildFocusedRegression("index.html", "mixed-timeout", "value",
+    [{args_json:"[0]",expected_json:"0"}, {args_json:"[1]",expected_json:"0"}]);
+  execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
+  assert.throws(() => verifyRegressionBaseline(path, root), /does_not_demonstrate/);
+});
