@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseMergeTree, rehearseIntegrationPairs } from "../../scripts/fam-integration-rehearsal.mjs";
 import { buildIntegrationPlan, formatIntegrationPlan } from "../../scripts/fam-integration-coordinator.mjs";
 
@@ -36,8 +39,16 @@ test("rehearsal fetches only validated SHAs and never checks out or executes can
 });
 
 test("real Git can rehearse existing commits without network or a worktree merge", () => {
-  const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const result = rehearseIntegrationPairs({ repository: "example/project", token: "synthetic-local-only",
-    pulls: [{ number: 1, head: { sha: head } }, { number: 2, head: { sha: head } }], disputes: [{ prs: [1,2] }] });
-  assert.deepEqual(result, [{ prs: [1,2], state: "clean", files: [] }]);
+  // merge-tree writes Git objects. Keep those writes outside the read-only checkout.
+  const cwd = mkdtempSync(join(tmpdir(), "fam-rehearsal-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd });
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+      "commit", "-q", "--allow-empty", "-m", "synthetic"], { cwd });
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+    const result = rehearseIntegrationPairs({ repository: "example/project", token: "synthetic-local-only",
+      run: (command, args, options) => spawnSync(command, args, { ...options, cwd }),
+      pulls: [{ number: 1, head: { sha: head } }, { number: 2, head: { sha: head } }], disputes: [{ prs: [1,2] }] });
+    assert.deepEqual(result, [{ prs: [1,2], state: "clean", files: [] }]);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
