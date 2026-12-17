@@ -49,6 +49,31 @@ test("explicit rejection and conflicting decisions never count as approval", () 
   assert.deepEqual(evaluate({ comments: [comment] }), []);
   assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [{ ...comment, created_at: review.submitted_at }] }), []);
 });
+
+test("owner can reject a generated draft without making it ready", async () => {
+  const draft = { ...pr, draft: true, merged: false };
+  const rejection = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head,
+    created_at: "2026-12-17T11:30:00Z" };
+  assert.deepEqual(evaluate({ pr: draft, comments: [rejection] }),
+    [{ stage: "owner_rejected", approval_kind: "owner_comment" }]);
+  assert.deepEqual(evaluate({ pr: draft, comments: [] }), []);
+  assert.deepEqual(evaluate({ pr: draft, comments: [{ ...rejection, user: { login: "other" } }] }), []);
+  const writes = [];
+  const result = await syncOwnerPrEvidence({ owner, repository,
+    bridge: async body => {
+      if (body.action === "owner_pr_observations") return { ok: true, rows: [task] };
+      writes.push(body); return { ok: true, saved: true };
+    },
+    github: async path => {
+      if (path === "/pulls/42") return draft;
+      if (path.includes("/reviews")) return [];
+      if (path.includes("/comments")) return [rejection];
+      throw Error("unexpected_request");
+    },
+  });
+  assert.deepEqual(result, { checked: 1, recorded: 1, unavailable: 0 });
+  assert.equal(writes[0].stage, "owner_rejected");
+});
 test("sync projects fixed evidence only and preserves earlier stages if CI lookup fails", async () => {
   const writes = [];
   const result = await syncOwnerPrEvidence({

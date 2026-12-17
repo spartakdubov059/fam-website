@@ -20,7 +20,7 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
     counts.checked++;
     try {
       const pr = await github("/pulls/" + task.pr_number);
-      if (pr?.draft !== false) return;
+      if (typeof pr?.draft !== "boolean") return;
       const [reviews, comments] = await Promise.all([
         github("/pulls/" + task.pr_number + "/reviews?per_page=100"),
         github("/issues/" + task.pr_number + "/comments?per_page=100"),
