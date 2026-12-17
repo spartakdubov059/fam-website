@@ -5,6 +5,9 @@ root="$(git rev-parse --show-toplevel)"
 encoded="$root/tests/fixtures/fam-qwen-296-candidate.patch.b64"
 replay="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fam-qwen-current-XXXXXX")"
 git -C "$root" archive HEAD | tar -x -C "$replay"
+# mktemp creates mode 0700. The unprivileged container must traverse this
+# synthetic checkout; the container mount itself remains read-only.
+chmod 755 "$replay"
 cd "$replay"
 git init -q
 git add -A

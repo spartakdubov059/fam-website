@@ -11,6 +11,8 @@ patch="$replay/.qwen-candidate.patch"
 python3 -c 'import base64,pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(base64.b64decode(pathlib.Path(sys.argv[1]).read_text().strip(), validate=True))' "$encoded" "$patch"
 test "$(shasum -a 256 "$patch" | cut -d ' ' -f 1)" = "$expected_patch"
 git -C "$root" archive HEAD | tar -x -C "$replay"
+# Allow the unprivileged QA container to traverse the synthetic checkout.
+chmod 755 "$replay"
 # Reconstruct the exact public source used for the historical candidate.
 git -C "$root" cat-file blob "$baseline_blob" > "$replay/index.html"
 cd "$replay"

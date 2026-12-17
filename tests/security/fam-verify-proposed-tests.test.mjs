@@ -54,6 +54,7 @@ test("candidate QA workflows do not execute candidate functions on the host", as
   for (const file of ["fam-qwen-evidence-replay.sh", "fam-qwen-296-current-replay.sh"]) {
     const replay = readFileSync(new URL("../../tests/integration/" + file, import.meta.url), "utf8");
     assert.match(replay, /fam-run-isolated-tests\.mjs/);
+    assert.match(replay, /chmod 755 "\$replay"/);
     assert.doesNotMatch(replay, /node --test tests\/(?:security|integration)/);
   }
 });
