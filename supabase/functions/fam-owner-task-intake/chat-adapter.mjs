@@ -26,14 +26,28 @@ function legalProjection(value, plan, status) {
       new Set(value.topics).size !== value.topics.length || value.topics.some(topic => !legalTopics.has(topic))) return null;
   return Object.freeze({status:"human_review_pending",source_verification:"not_performed",topics:Object.freeze([...value.topics]),release_authorized:false});
 }
+const staffRoles = new Set(["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]);
+const staffCounts = ["queue_active","queue_completed_7d","queue_failed_7d","plans_7d"];
+function staffProjection(rows) {
+  if (!Array.isArray(rows) || rows.length !== staffRoles.size ||
+      new Set(rows.map(row => row?.role)).size !== staffRoles.size ||
+      rows.some(row => !exact(row,["role",...staffCounts]) || !staffRoles.has(row.role) ||
+        staffCounts.some(key => !Number.isSafeInteger(row[key]) || row[key]<0 || row[key]>999999999))) return null;
+  return Object.freeze(rows.map(row => Object.freeze({role:row.role,
+    ...Object.fromEntries(staffCounts.map(key=>[key,row[key]]))})));
+}
 function operationsProjection(value, plan, status) {
   const counts=["queued","claimed","in_progress","failed_last_24h","expired_leases","oldest_queued_minutes"];
+  const hasStaff = value && Object.hasOwn(value,"staff");
   if(status!=="plan_ready" || plan.lead_role!=="orchestrator" || plan.next_step!=="inspect_aggregate_operations" ||
-    !exact(value,["version","role","state","observed_at",...counts]) || value.version!==1 ||
+    !exact(value,["version","role","state","observed_at",...counts,...(hasStaff?["staff"]:[])]) || value.version!==1 ||
     value.role!=="orchestrator" || value.state!=="observed" || typeof value.observed_at!=="string" ||
     !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value.observed_at) ||
     !Number.isFinite(Date.parse(value.observed_at)) || counts.some(k=>!Number.isSafeInteger(value[k])||value[k]<0||value[k]>999999999)) return null;
-  return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(counts.map(k=>[k,value[k]]))});
+  const staff = hasStaff ? staffProjection(value.staff) : null;
+  if (hasStaff && !staff) return null;
+  return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(counts.map(k=>[k,value[k]])),
+    ...(staff?{staff}:{})});
 }
 function securityProjection(value, plan, status) {
   const checks=["protected_rpc_permissions","private_tables_rls_enabled","private_tables_no_client_grants"];

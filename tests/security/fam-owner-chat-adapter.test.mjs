@@ -161,3 +161,18 @@ test("unverified completion remains distinct from no-patch and approval",async()
  assert.equal(result.release_authorized,false);
  assert.equal(result.pr_number,null);
 });
+
+test("operations projection preserves the actual nine-role SQL snapshot and rejects malformed staff",async()=>{
+ const roles=["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"];
+ const staff=roles.map(role=>({role,queue_active:1,queue_completed_7d:2,queue_failed_7d:0,plans_7d:3}));
+ const snapshot={version:1,role:"orchestrator",state:"observed",observed_at:"2026-12-17T10:00:00+00:00",
+   queued:2,claimed:1,in_progress:0,failed_last_24h:0,expired_leases:0,oldest_queued_minutes:4,staff};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"orchestrator",next_step:"inspect_aggregate_operations",operations_snapshot:value}}]});
+ const result=(await call(snapshot)("get_task",{request_id:id})).operations_snapshot;
+ assert.equal(result.queued,2); assert.deepEqual(result.staff,staff);
+ for(const bad of [staff.slice(1),[...staff.slice(1),staff[1]],staff.map((r,i)=>i? r:{...r,raw:"private"}),
+   staff.map((r,i)=>i? r:{...r,queue_active:-1})]) {
+   assert.equal((await call({...snapshot,staff:bad})("get_task",{request_id:id})).operations_snapshot,null);
+ }
+});
