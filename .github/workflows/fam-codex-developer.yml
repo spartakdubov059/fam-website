@@ -382,6 +382,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Обновить только существующий CSP-хеш изменённого скрипта
+        run: node scripts/fam-refresh-inline-csp.mjs
+
       - name: Выполнить полный набор регрессионных тестов
         id: regression
         run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
@@ -495,6 +498,8 @@ jobs:
           fi
           git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
           git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          # Reproduce the same trusted hash derivation used by independent QA.
+          node scripts/fam-refresh-inline-csp.mjs
           git diff --check HEAD
           BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
           git switch -c "$BRANCH"
