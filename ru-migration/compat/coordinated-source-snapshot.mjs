@@ -4,6 +4,16 @@ const SNAPSHOT_ID = /^[0-9A-F]{8}-[0-9A-F]{8}-[0-9]+$/i;
 const BEGIN = 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY';
 const failure = code => Object.assign(new Error(code), { code });
 
+// Bound both database operations and exporter callbacks. A callback may never
+// settle even when PostgreSQL has already expired its transaction.
+function beforeDeadline(operation, deadline) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(failure('SOURCE_SNAPSHOT_EXPIRED')), Math.max(0, deadline - Date.now()));
+  });
+  return Promise.race([operation, timeout]).finally(() => clearTimeout(timer));
+}
+
 // Pool acquisition may wait indefinitely when all connections are occupied.
 // Release a connection that arrives after the deadline instead of leaking it.
 function connectBefore(pool, deadline) {
@@ -29,11 +39,18 @@ export async function withCoordinatedSourceSnapshot(pool, run, { maxDurationMs =
   const deadline = started + maxDurationMs;
   const keeper = await connectBefore(pool, deadline);
   const active = new Set();
-  let open = false, begun = false;
+  let open = false, begun = false, keeperUsable = true;
+  async function keeperQuery(sql, params) {
+    try { return await beforeDeadline(keeper.query(sql, params), deadline); }
+    catch (error) {
+      if (error?.code === 'SOURCE_SNAPSHOT_EXPIRED') keeperUsable = false;
+      throw error;
+    }
+  }
   try {
-    await keeper.query(BEGIN); begun = true;
-    await keeper.query("SELECT set_config('idle_in_transaction_session_timeout', $1, true)", [String(maxDurationMs)]);
-    const result = await keeper.query('SELECT pg_export_snapshot() AS snapshot_id');
+    await keeperQuery(BEGIN); begun = true;
+    await keeperQuery("SELECT set_config('idle_in_transaction_session_timeout', $1, true)", [String(maxDurationMs)]);
+    const result = await keeperQuery('SELECT pg_export_snapshot() AS snapshot_id');
     const id = result?.rows?.[0]?.snapshot_id;
     if (typeof id !== 'string' || !SNAPSHOT_ID.test(id)) throw failure('INVALID_EXPORTED_SNAPSHOT_ID');
     open = true;
@@ -41,7 +58,7 @@ export async function withCoordinatedSourceSnapshot(pool, run, { maxDurationMs =
       if (!open || Date.now() - started >= maxDurationMs) throw failure('SOURCE_SNAPSHOT_CLOSED');
       const client = await connectBefore(pool, deadline);
       if (!open || Date.now() - started >= maxDurationMs) { client.release(true); throw failure('SOURCE_SNAPSHOT_CLOSED'); }
-      let state = 'new';
+      let state = 'new', released = false;
       const proxy = Object.freeze({
         async query(sql, params) {
           if (!open || typeof sql !== 'string' || Date.now() - started >= maxDurationMs)
@@ -72,25 +89,28 @@ export async function withCoordinatedSourceSnapshot(pool, run, { maxDurationMs =
           return client.query(sql, params);
         },
         release() {
-          if (state === 'released') return;
+          if (released) return;
           const discard = state !== 'ended';
-          state = 'released'; active.delete(proxy); client.release(discard);
+          released = true; state = 'released'; active.delete(proxy); client.release(discard);
         },
       });
       active.add(proxy);
       return proxy;
     }});
-    const value = await run(scopedPool);
+    const value = await beforeDeadline(Promise.resolve().then(() => run(scopedPool)), deadline);
     if (active.size) throw failure('SOURCE_SNAPSHOT_CLIENT_LEAK');
     if (Date.now() - started >= maxDurationMs) throw failure('SOURCE_SNAPSHOT_EXPIRED');
     // Detect a keeper terminated by PostgreSQL's idle transaction timeout.
-    await keeper.query('SELECT 1');
+    await keeperQuery('SELECT 1');
     return value;
   } finally {
     open = false;
     for (const client of [...active]) client.release();
-    let discard = false;
-    if (begun) { try { await keeper.query('ROLLBACK'); } catch { discard = true; } }
+    let discard = !keeperUsable;
+    if (begun && keeperUsable) {
+      try { await beforeDeadline(keeper.query('ROLLBACK'), Date.now() + 1000); }
+      catch { discard = true; }
+    }
     keeper.release(discard);
   }
 }

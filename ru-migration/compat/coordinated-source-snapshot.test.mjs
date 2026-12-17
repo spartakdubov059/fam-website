@@ -57,3 +57,30 @@ test('expires while waiting for a pooled connection and discards a late arrival'
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(discarded, true);
 });
+
+test('a stalled exporter expires, discards open readers and revokes escaped scope', async () => {
+  const f = fixture();
+  let scoped, reader;
+  await assert.rejects(withCoordinatedSourceSnapshot(f.pool, async pool => {
+    scoped = pool;
+    reader = await pool.connect();
+    await reader.query(begin);
+    await new Promise(() => {});
+  }, { maxDurationMs: 1000 }), /SOURCE_SNAPSHOT_EXPIRED/);
+  assert.deepEqual(f.releases, [true, false]);
+  await assert.rejects(scoped.connect(), /CLOSED/);
+  await assert.rejects(reader.query('SELECT 1'), /CLOSED/);
+  reader.release();
+  assert.deepEqual(f.releases, [true, false]);
+});
+
+test('a stalled keeper query discards its connection without waiting for rollback', async () => {
+  const releases = [];
+  const pool = { async connect() { return {
+    query() { return new Promise(() => {}); },
+    release(discard) { releases.push(discard); },
+  }; } };
+  await assert.rejects(withCoordinatedSourceSnapshot(pool, () => assert.fail('must not start'),
+    { maxDurationMs: 1000 }), /SOURCE_SNAPSHOT_EXPIRED/);
+  assert.deepEqual(releases, [true]);
+});
