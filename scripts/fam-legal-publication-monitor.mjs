@@ -1,6 +1,9 @@
 // Public, bounded observation of the official publication index. It does not
 // determine legal applicability or approve a release.
 const ORIGIN = "https://publication.pravo.gov.ru";
+// Both hostnames are used by the official publication portal. Try the
+// alternate only for transport failures or server errors, never access denial.
+const PUBLICATION_ORIGINS = Object.freeze([ORIGIN, "https://www.publication.pravo.gov.ru"]);
 const MAX_BYTES = 2_000_000;
 const MAX_IDS = 50;
 
@@ -66,7 +69,7 @@ export function parsePublicationIndex(html) {
   for (const match of html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)) {
     let url;
     try { url = new URL(match[1].replace(/&amp;/g, "&"), ORIGIN); } catch { continue; }
-    if (url.origin !== ORIGIN || url.username || url.password) continue;
+    if (!PUBLICATION_ORIGINS.includes(url.origin) || url.username || url.password) continue;
     const id = /^\/document\/([0-9]{16})\/?$/.exec(url.pathname)?.[1];
     if (id) ids.add(id);
     if (ids.size > MAX_IDS) return [];
@@ -95,6 +98,26 @@ async function boundedHtml(response) {
   } finally { reader.releaseLock(); }
 }
 
+async function fetchPublicationIndex(date, fetchImpl) {
+  const primary = publicationIndexUrl(date);
+  for (let index = 0; index < PUBLICATION_ORIGINS.length; index++) {
+    const url = new URL(primary);
+    url.host = new URL(PUBLICATION_ORIGINS[index]).host;
+    try {
+      const response = await fetchImpl(url.toString(), {
+        redirect: "manual", signal: AbortSignal.timeout(8000), headers: { Accept: "text/html" },
+      });
+      if (response?.status >= 500 && response.status <= 599 && index + 1 < PUBLICATION_ORIGINS.length) {
+        await response.body?.cancel();
+        continue;
+      }
+      return response;
+    } catch (error) {
+      if (index + 1 === PUBLICATION_ORIGINS.length) throw error;
+    }
+  }
+}
+
 export async function observeLegalPublications({ now = Date.now(), fetchImpl = fetch, record, diagnostic } = {}) {
   const date = publicationDate(now);
   // Diagnostics contain fixed codes only, never response bodies or exception messages.
@@ -106,10 +129,7 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
   let stage = "source_request";
   try {
     // No credentials, project identifiers, or user content go to the source.
-    const response = await fetchImpl(publicationIndexUrl(date), {
-      redirect: "error", signal: AbortSignal.timeout(10_000),
-      headers: { Accept: "text/html" },
-    });
+    const response = await fetchPublicationIndex(date, fetchImpl);
     if (!response?.ok) {
       report("source_http_error");
       return { state: "unavailable", date };

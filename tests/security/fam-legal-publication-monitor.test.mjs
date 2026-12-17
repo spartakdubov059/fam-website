@@ -20,7 +20,7 @@ test("observation is bounded, anonymous and fails closed on source or storage er
   let recorded;
   const result = await observeLegalPublications({ now, fetchImpl: async (url, options) => {
     assert.equal(new URL(url).origin, "https://publication.pravo.gov.ru");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.deepEqual(options.headers, { Accept: "text/html" });
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
   }, record: async row => { recorded = row; return { observed_count: 1, new_count: null }; } });
@@ -33,6 +33,28 @@ test("observation is bounded, anonymous and fails closed on source or storage er
   }
   assert.equal((await observeLegalPublications({ now, fetchImpl: async () =>
     new Response(html, { headers: { "content-type": "text/html" } }), record: async () => ({ observed_count: 2, new_count: 0 }) })).state, "unavailable");
+});
+
+test("official hostname fallback is bounded and never follows access denials or redirects", async () => {
+  const calls = [];
+  const result = await observeLegalPublications({ now, fetchImpl: async (url, options) => {
+    calls.push(new URL(url).origin);
+    assert.equal(options.redirect, "manual");
+    if (calls.length === 1) throw Error("offline");
+    return new Response(html, { headers: { "content-type": "text/html" } });
+  }, record: async () => ({ observed_count: 1, new_count: null }) });
+  assert.equal(result.state, "observed");
+  assert.deepEqual(calls, ["https://publication.pravo.gov.ru", "https://www.publication.pravo.gov.ru"]);
+  for (const status of [301, 403, 429]) {
+    let attempts = 0;
+    const denied = await observeLegalPublications({ now, fetchImpl: async () => {
+      attempts++;
+      return new Response(null, { status });
+    } });
+    assert.equal(denied.state, "unavailable");
+    assert.equal(attempts, 1);
+  }
+  assert.deepEqual(parsePublicationIndex('<a href="https://www.publication.pravo.gov.ru/document/' + id + '">doc</a>'), [id]);
 });
 
 test("bridge receives only fixed public IDs and rejects unbounded input", async () => {
