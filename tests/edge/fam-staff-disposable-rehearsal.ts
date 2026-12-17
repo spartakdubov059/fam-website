@@ -78,6 +78,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
   const originalFetch = globalThis.fetch;
   const descriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
   const handlers: ((request: Request) => Promise<Response>)[] = [];
+  const workerClaims: string[] = [];
   const db = new LocalTransaction();
   try {
     await db.query(`begin;
@@ -97,6 +98,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       const match = /^http:\/\/synthetic\.invalid\/rest\/v1\/rpc\/([a-z_]+)$/.exec(String(input));
       if (!match || new Headers(init?.headers).get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
       const body = JSON.parse(String(init?.body));
+      if (match[1] === "claim_fam_agent_tasks") workerClaims.push(body.p_worker_id);
       if (match[1] === "get_fam_development_advisor_snapshots" && body.p_days === 7) {
         // Synthetic privacy-banded snapshots; no production product data.
         return Response.json(Array.from({ length: 6 }, (_, index) => {
@@ -217,6 +219,10 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     const developmentAdvice = JSON.parse(await db.query(`select plan->'development_advisory' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
     if (developmentAdvice.state !== "confirmed" || developmentAdvice.release_authority !== false ||
         JSON.stringify(developmentAdvice.proposal_keys) !== JSON.stringify(["review_listing_discovery","review_idea_feedback_loop"])) throw new Error("development_advice_invalid");
+    if (workerClaims.length < 2 || new Set(workerClaims).size !== workerClaims.length ||
+        workerClaims.some(id => !/^fam-agent-worker-v1-[0-9a-f-]{36}$/.test(id))) {
+      throw new Error("worker_invocation_fence_missing");
+    }
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", descriptor);

@@ -96,8 +96,11 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    // Fence each invocation independently. A late response from an expired
+    // invocation must not finish a task reclaimed by a newer invocation.
+    const executionId = WORKER_ID + "-" + crypto.randomUUID();
     const tasks = await rpc("claim_fam_agent_tasks", {
-      p_worker_id: WORKER_ID,
+      p_worker_id: executionId,
       p_limit: limit,
       p_lease_seconds: 120,
     });
@@ -163,7 +166,7 @@ Deno.serve(async (req: Request) => {
         // operational-only digest. Safety and account-related metrics are intentionally excluded.
         const digest = await rpc("get_fam_agent_task_daily_digest", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!digest || typeof digest !== "object" || Array.isArray(digest)) {
           throw new Error("daily_report_digest_unavailable");
@@ -184,7 +187,7 @@ Deno.serve(async (req: Request) => {
         // It verifies that this exact task is leased to the current worker.
         const health = await rpc("get_fam_agent_task_system_health", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!health || typeof health !== "object" || Array.isArray(health)) {
           throw new Error("system_health_result_unavailable");
@@ -234,7 +237,7 @@ Deno.serve(async (req: Request) => {
         // Read only fixed, aggregated event counters; no text, identifiers, URLs, or stack traces are stored.
         const digest = await rpc("get_fam_agent_task_site_error_digest", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!digest || typeof digest !== "object" || Array.isArray(digest)) {
           throw new Error("site_error_digest_unavailable");
@@ -257,7 +260,7 @@ Deno.serve(async (req: Request) => {
       }
       const saved = await rpc("finish_fam_agent_task", {
         p_task_id: task.id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: executionId,
         p_status: status,
         p_summary: summary,
       });

@@ -26,5 +26,33 @@ begin
   end if;
 end;
 $test$;
+
+-- Reclaim an expired lease in a second invocation. The first invocation
+-- must not be able to finish the second invocation's work.
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,
+  approval_required,priority,available_at,created_at,attempt_count,max_attempts)
+values ('a1000000-0000-4000-8000-000000000004','quality','queue_health_check',
+  'Synthetic fenced task','Synthetic only','queued','system',false,'urgent',
+  '2000-01-01','2000-01-01',0,2);
+do $test$
+declare
+  task_id uuid := 'a1000000-0000-4000-8000-000000000004';
+  first_worker text := 'fam-agent-worker-v1-00000000-0000-4000-8000-000000000001';
+  next_worker text := 'fam-agent-worker-v1-00000000-0000-4000-8000-000000000002';
+begin
+  if not exists (select 1 from public.claim_fam_agent_tasks(first_worker,5,120) c where c.id=task_id) then
+    raise exception 'First synthetic claim failed';
+  end if;
+  update private.fam_agent_tasks set lease_expires_at=pg_catalog.now()-interval '1 second' where id=task_id;
+  if not exists (select 1 from public.claim_fam_agent_tasks(next_worker,5,120) c where c.id=task_id) then
+    raise exception 'Synthetic reclaim failed';
+  end if;
+  if public.finish_fam_agent_task(task_id,first_worker,'completed','Synthetic') or
+     not public.finish_fam_agent_task(task_id,next_worker,'completed','Synthetic') or
+     public.finish_fam_agent_task(task_id,next_worker,'completed','Synthetic') then
+    raise exception 'Expired or repeated invocation could change the task';
+  end if;
+end;
+$test$;
 rollback;
 \echo FAM_WORKER_CLAIM_SCOPE_PASSED
