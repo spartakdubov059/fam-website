@@ -19,6 +19,22 @@ import {
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
 
+test("advisor recommends investigation from validated queue categories without inventing staff performance", () => {
+  const rows = [
+    { agent: "technical", completed: 8, failed: 4 },
+    { agent: "quality", completed: 20, failed: 3 },
+    { agent: "moderation", completed: 0, failed: 2 },
+    { agent: "unknown", completed: 0, failed: 99 },
+    { agent: "database", completed: -1, failed: 10 },
+    { agent: "technical", completed: 0, failed: 100 },
+  ];
+  const proposals = proposeRecruitment({ agentMetrics: rows });
+  assert.deepEqual(proposals.map(p => p.key), ["queue_quality_technical"]);
+  assert.match(proposals[0].recommendation, /накопительные/);
+  assert.match(proposals[0].permissions, /без изменения прав/);
+  assert.deepEqual(proposeRecruitment({ agentMetrics: null }), []);
+});
+
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
   const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);

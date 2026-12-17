@@ -522,7 +522,7 @@ export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } =
 
 // The Advisor recommends improvements to existing roles first. A signal alone
 // cannot justify hiring, changing permissions or replacing a model.
-export function proposeRecruitment({ disputes = [], warnings = [], qwenMetrics = null, deadlines = null } = {}) {
+export function proposeRecruitment({ disputes = [], warnings = [], qwenMetrics = null, deadlines = null, agentMetrics = null } = {}) {
   const proposals = [];
   const pairs = new Set(disputes.filter(d => Array.isArray(d?.prs) && d.prs.length === 2 &&
     d.prs.every(n => Number.isSafeInteger(n) && n > 0) && d.prs[0] !== d.prs[1])
@@ -562,6 +562,25 @@ export function proposeRecruitment({ disputes = [], warnings = [], qwenMetrics =
       reason: "В защищённой очереди есть истёкшие аренды",
       recommendation: "Проверить восстановление и лимиты попыток перед перераспределением.",
       permissions: "Без выдачи новых прав и принудительного снятия аренды",
+    });
+  }
+  // Queue totals describe technical categories, not individual employees.
+  // A repeated failure signal warrants investigation, never a permission change.
+  const categories = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
+  const seen = new Set();
+  const candidates = (Array.isArray(agentMetrics) ? agentMetrics : []).filter(row => {
+    if (!row || !categories.has(row.agent) || seen.has(row.agent) ||
+        ![row.completed, row.failed].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10_000_000)) return false;
+    seen.add(row.agent);
+    return row.failed >= 3 && row.failed / (row.completed + row.failed) >= 0.25;
+  }).sort((a, b) => b.failed - a.failed || a.agent.localeCompare(b.agent)).slice(0, 3);
+  for (const row of candidates) {
+    proposals.push({
+      key: "queue_quality_" + row.agent,
+      role: "Советник",
+      reason: "Категория очереди " + row.agent + ": ошибок " + row.failed + ", завершено успешно " + row.completed,
+      recommendation: "Проверить причины ошибок и предложить изменение процесса или технологии. Счётчики накопительные и не доказывают вину сотрудника.",
+      permissions: "Только рекомендация, без изменения прав и автоматического переназначения",
     });
   }
   return proposals;
@@ -995,7 +1014,8 @@ export async function main() {
   inspectorOutcome += "; " + dispatchResult.inspector;
   const ownerDispatchResult = dispatchResult.owner;
   const qwenMetrics = summarizeQwenRuns(runDetails);
-  const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines });
+  const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines,
+    agentMetrics: queueLink === "connected" ? agentMetrics : null });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes, rehearsals,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
