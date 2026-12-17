@@ -6,6 +6,7 @@ import {createNotificationReadYdbImporter} from './notification-read-ydb-import.
 import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
 import {createSchoolPulseYdbImporter} from './school-pulse-ydb-import.mjs';
 import {createEventRegistrationYdbImporter} from './event-registration-ydb-import.mjs';
+import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
 // Importers commit independently. A crash before the checkpoint is recovered by
@@ -33,6 +34,7 @@ const steps=[
     const importer=createIdeaYdbImporter(sql);
     return {importBatch(plan){return importer.importBatch(plan.content,plan.media);}};
   },rows:'ideas'},
+  {name:'feedback',factory:createFeedbackYdbImporter,rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -52,6 +54,11 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===7){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT id FROM fam_feedbacks WHERE id=${row.id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
   if(index===6){
     for(const row of plan.content.ideas)
       if(rows(await sql`SELECT id FROM fam_ideas WHERE id=${row.id} LIMIT 2;`).length!==1)return false;
