@@ -35,18 +35,21 @@ do $before$
 begin
   if not has_function_privilege('service_role','public.claim_fam_owner_request_triage(text,integer,integer)','execute')
      or not has_function_privilege('service_role','public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb)','execute')
+     or not has_function_privilege('authenticated','public.submit_fam_owner_request(uuid,text,text)','execute')
      or (select events from fam_rollback_evidence) < 1 then
     raise exception 'Triage or synthetic audit fixture missing before rollback';
   end if;
 end;
 $before$;
 
+\ir ../../docs/sql/fam-owner-request-inbox-disable.sql
 \ir ../../docs/sql/fam-owner-request-boss-triage-disable.sql
 
 do $after$
 begin
   if has_function_privilege('service_role','public.claim_fam_owner_request_triage(text,integer,integer)','execute')
      or has_function_privilege('service_role','public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb)','execute')
+     or has_function_privilege('authenticated','public.submit_fam_owner_request(uuid,text,text)','execute')
      or (select count(*) from private.fam_owner_request_triage_events
          where request_id='c3000000-0000-4000-8000-000000000001') <> (select events from fam_rollback_evidence)
      or not exists (select 1 from private.fam_owner_requests
@@ -59,11 +62,13 @@ $after$;
 -- Restore only the original grants in this disposable test database.
 grant execute on function public.claim_fam_owner_request_triage(text,integer,integer) to service_role;
 grant execute on function public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb) to service_role;
+grant execute on function public.submit_fam_owner_request(uuid,text,text) to authenticated;
 do $restored$
 begin
   if not has_function_privilege('service_role','public.claim_fam_owner_request_triage(text,integer,integer)','execute')
      or not has_function_privilege('service_role','public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb)','execute')
-     or has_function_privilege('authenticated','public.submit_fam_owner_request(uuid,text,text)','execute') then
+     or not has_function_privilege('authenticated','public.submit_fam_owner_request(uuid,text,text)','execute')
+     or has_function_privilege('anon','public.submit_fam_owner_request(uuid,text,text)','execute') then
     raise exception 'Disposable restoration changed the inbox boundary';
   end if;
 end;
