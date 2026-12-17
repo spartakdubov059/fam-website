@@ -170,6 +170,16 @@ try {
   await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
   await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
   await until("!![...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c => c.textContent.includes('Встреча в библиотеке'))");
+  const eventCard = "[...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c => c.textContent.includes('Встреча в библиотеке'))";
+  await until(`!!(${eventCard})?.querySelector('.ru-event-register')`);
+  await evaluate(`(${eventCard}).querySelector('.ru-event-capacity-check').click()`);
+  await until(`(${eventCard})?.querySelector('.ru-listing-event-occupancy')?.textContent.includes('Свободно: 5 из 5')`).catch(async error => { console.error('Event capacity diagnostic', await evaluate(`(${eventCard})?.innerText`)); throw error; });
+  await evaluate(`(${eventCard}).querySelector('.ru-event-register').click()`);
+  await until(`(${eventCard})?.querySelector('.ru-event-register')?.textContent === 'Вы записаны'`);
+  await evaluate(`(${eventCard}).querySelector('.ru-event-cancel').click()`);
+  await until(`(${eventCard})?.querySelector('.ru-event-action-status')?.textContent === 'Запись отменена.'`);
+  assert.equal(await evaluate(`(${eventCard}).querySelector('.ru-event-register').textContent`), 'Записаться');
+
   await until("!!document.querySelector('.ru-pulse-poll .ru-pulse-vote')");
   await evaluate("[...document.querySelectorAll('.ru-pulse-vote')].find(b => b.textContent === 'Сказки').click()");
   await until("document.querySelector('.ru-pulse-poll')?.textContent.includes('Спасибо!')");

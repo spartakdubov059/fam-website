@@ -1478,14 +1478,16 @@ test('event occupancy query includes active status and authenticated school scop
   const sql = (strings, ...values) => {
     const text = strings.join('?');
     calls.push({ text, values });
-    return Promise.resolve(text.includes('INNER JOIN fam_listings')
+    return Promise.resolve(text.includes('LEFT JOIN fam_event_occupancy')
       ? [[{ taken: 2 }]] : [[]]);
   };
   const repo = createYdbListingsRepository(sql);
   assert.equal(await repo.getPublicEventOccupancy('active-event-id', 'school-a'), 2);
   assert.deepEqual(calls[0].values, ['active-event-id', 'school-a']);
-  assert.match(calls[0].text, /INNER JOIN fam_listings AS l ON l\.id = o\.event_id/);
+  assert.match(calls[0].text, /FROM fam_listings AS l\s+LEFT JOIN fam_event_occupancy AS o ON o\.event_id = l\.id/);
   assert.match(calls[0].text, /l\.school_id = \? AND l\.is_event = true AND l\.status = 'active'/);
+  const noRegistrations = () => Promise.resolve([[{ taken: null }]]);
+  assert.equal(await createYdbListingsRepository(noRegistrations).getPublicEventOccupancy('active-event-id', 'school-a'), 0);
   const hiddenSql = strings => Promise.resolve([[]]);
   assert.equal(await createYdbListingsRepository(hiddenSql).getPublicEventOccupancy('inactive-event-id', 'school-a'), null);
   await assert.rejects(repo.getPublicEventOccupancy('', 'school-a'), TypeError);
