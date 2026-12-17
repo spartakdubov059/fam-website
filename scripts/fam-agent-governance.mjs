@@ -715,11 +715,19 @@ async function listOpenIssues(token, fetchImpl) {
 
 export async function publishIssue(report, token, fetchImpl = fetch) {
   const existing = await listOpenIssues(token, fetchImpl);
-  const found = existing.find((issue) =>
-    !issue.pull_request && typeof issue.body === "string" &&
-    issue.body.includes(REPORT_MARKER)
-  );
   const title = "FAM: контроль конфликтов, работоспособности и найма агентов";
+  const owner = (process.env.GITHUB_REPOSITORY || "").split("/")[0].toLowerCase();
+  if (!owner) throw new Error("Не указан владелец репозитория отчёта.");
+  // An unrelated issue can copy the marker. Only update a report created by
+  // the repository owner or GitHub Actions, and never choose between duplicates.
+  const matches = existing.filter((issue) =>
+    !issue.pull_request && issue.title === title && typeof issue.body === "string" &&
+    issue.body.includes(REPORT_MARKER) &&
+    [owner, "github-actions[bot]"].includes(String(issue.user?.login || "").toLowerCase()) &&
+    Number.isSafeInteger(issue.number) && issue.number > 0
+  );
+  if (matches.length > 1) throw new Error("Найдено несколько доверенных отчётов; обновление остановлено.");
+  const found = matches[0];
   if (found) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",

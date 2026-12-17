@@ -207,7 +207,9 @@ test("daily report reuses its issue after paginating past 100 open repository it
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
   const calls = [];
   const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
-  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  const reportIssue = { number: 900, title: "FAM: контроль конфликтов, работоспособности и найма агентов",
+    user: { login: "spartakdubov059" }, body: REPORT_MARKER + "\\nold report" };
+  firstPage[0] = { ...reportIssue, number: 1, user: { login: "untrusted-user" } };
   const fakeFetch = async (url, options = {}) => {
     calls.push({ url, options });
     if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
@@ -229,6 +231,24 @@ test("daily report reuses its issue after paginating past 100 open repository it
     assert.equal(calls[1].url.endsWith("page=2"), true);
     assert.equal(calls[2].options.method, "PATCH");
     assert.deepEqual(JSON.parse(calls[2].options.body), { body: "new daily report" });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
+});
+
+test("daily report refuses ambiguous trusted issues without writing", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "example/repo";
+  let writes = 0;
+  const issue = { title: "FAM: контроль конфликтов, работоспособности и найма агентов",
+    body: REPORT_MARKER, user: { login: "github-actions[bot]" } };
+  try {
+    await assert.rejects(() => publishIssue("report", "test-token", async (_url, options) => {
+      if (options.method) writes++;
+      return { ok: true, status: 200, json: async () => [{ ...issue, number: 1 }, { ...issue, number: 2 }] };
+    }), /несколько доверенных отчётов/);
+    assert.equal(writes, 0);
   } finally {
     if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
     else process.env.GITHUB_REPOSITORY = previousRepository;
