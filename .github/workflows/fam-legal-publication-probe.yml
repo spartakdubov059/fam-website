@@ -24,6 +24,7 @@ jobs:
           // Public source probe only. No Supabase access or production writes.
           let diagnostic = "not_requested";
           const result = await observeLegalPublications({
+            diagnostic: code => console.log(JSON.stringify({ diagnostic_code: code })),
             fetchImpl: async (url, options) => {
               try {
                 const response = await fetch(url, options);

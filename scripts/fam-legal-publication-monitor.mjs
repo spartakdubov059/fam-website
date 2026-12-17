@@ -95,24 +95,49 @@ async function boundedHtml(response) {
   } finally { reader.releaseLock(); }
 }
 
-export async function observeLegalPublications({ now = Date.now(), fetchImpl = fetch, record } = {}) {
+export async function observeLegalPublications({ now = Date.now(), fetchImpl = fetch, record, diagnostic } = {}) {
   const date = publicationDate(now);
+  // Diagnostics contain fixed codes only, never response bodies or exception messages.
+  const report = code => {
+    if (typeof diagnostic === "function") {
+      try { diagnostic(code); } catch { /* diagnostics must not change observation */ }
+    }
+  };
+  let stage = "source_request";
   try {
     // No credentials, project identifiers, or user content go to the source.
     const response = await fetchImpl(publicationIndexUrl(date), {
       redirect: "error", signal: AbortSignal.timeout(10_000),
       headers: { Accept: "text/html" },
     });
+    if (!response?.ok) {
+      report("source_http_error");
+      return { state: "unavailable", date };
+    }
+    stage = "source_format";
     const html = await boundedHtml(response);
     const ids = html === null ? [] : parsePublicationIndex(html);
-    if (!ids.length || typeof record !== "function") return { state: "unavailable", date };
+    if (!ids.length) {
+      report("source_format_unrecognized");
+      return { state: "unavailable", date };
+    }
+    stage = "archive_record";
+    if (typeof record !== "function") {
+      report("archive_record_unavailable");
+      return { state: "unavailable", date };
+    }
     const result = await record({ date, ids });
     if (!result || !Number.isSafeInteger(result.observed_count) || result.observed_count !== ids.length ||
         (result.new_count !== null && (!Number.isSafeInteger(result.new_count) || result.new_count < 0 || result.new_count > ids.length))) {
+      report("archive_record_invalid");
       return { state: "unavailable", date };
     }
+    report("observed");
     return { state: "observed", date, observed_count: ids.length, new_count: result.new_count };
-  } catch {
+  } catch (error) {
+    report(stage === "source_request" && error?.name === "TimeoutError" ? "source_timeout" :
+      stage === "source_request" ? "source_network_error" :
+      stage === "source_format" ? "source_format_error" : "archive_record_error");
     return { state: "unavailable", date };
   }
 }

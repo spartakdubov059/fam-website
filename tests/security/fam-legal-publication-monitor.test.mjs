@@ -45,6 +45,27 @@ test("bridge receives only fixed public IDs and rejects unbounded input", async 
   await assert.rejects(recordLegalObservation({ ...request, ids: [id, id] }));
 });
 
+test("source diagnostics distinguish failures without exposing errors or response bodies", async () => {
+  const cases = [
+    [async () => { throw Object.assign(Error("private detail"), { name: "TimeoutError" }); }, undefined, "source_timeout"],
+    [async () => { throw Error("private detail"); }, undefined, "source_network_error"],
+    [async () => new Response("private detail", { status: 503 }), undefined, "source_http_error"],
+    [async () => new Response("private detail", { headers: { "content-type": "text/html" } }), undefined, "source_format_unrecognized"],
+    [async () => new Response(html, { headers: { "content-type": "text/html" } }),
+      async () => { throw Error("private detail"); }, "archive_record_error"],
+    [async () => new Response(html, { headers: { "content-type": "text/html" } }),
+      async () => ({ observed_count: 2, new_count: 0 }), "archive_record_invalid"],
+  ];
+  for (const [fetchImpl, record, expected] of cases) {
+    const codes = [];
+    assert.equal((await observeLegalPublications({ now, fetchImpl, record, diagnostic: code => codes.push(code) })).state, "unavailable");
+    assert.deepEqual(codes, [expected]);
+  }
+  assert.equal((await observeLegalPublications({ now, fetchImpl: async () =>
+    new Response(html, { headers: { "content-type": "text/html" } }),
+    record: async () => ({ observed_count: 1, new_count: null }), diagnostic: () => { throw Error(); } })).state, "observed");
+});
+
 test("recovery covers only missing dates with a two-request budget and fails closed", async () => {
   const dates = recentPublicationDates(now);
   assert.equal(dates.length, 7);
