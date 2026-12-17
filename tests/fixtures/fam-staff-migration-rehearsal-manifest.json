@@ -1,0 +1,166 @@
+[
+  {
+    "file": "20261202201152_fam_owner_request_inbox.sql",
+    "sha256": "30f8e467fe49f6ec40dbd7589b200fd7d7fc0cc550e9a6d0efcaa424845cb6be"
+  },
+  {
+    "file": "20261202202641_fam_qwen_qa_failure_stage.sql",
+    "sha256": "bafce8c54635b87aacaa2002a1afc1dd9bf6a2fb65c84830d3df2954013efd75"
+  },
+  {
+    "file": "20261202202908_fam_owner_request_boss_triage.sql",
+    "sha256": "8a17cfed2835dd20f9b6aa8f210610b1ef6dcab9506ff653b21ea256ea4a90ac"
+  },
+  {
+    "file": "20261202211356_fam_owner_request_executor_dispatch.sql",
+    "sha256": "1631d84b7fa29dadef03134bc77d29a6e4e413990ecf7608d724634e5bee8e45"
+  },
+  {
+    "file": "20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql",
+    "sha256": "594cb77d01eef9250fee08ba764d8f003ce15516b27d99338580943a21273f48"
+  },
+  {
+    "file": "20261203143000_fam_owner_request_task_text_retention.sql",
+    "sha256": "b45ffe2f7dec90cbdc897b2f5088589bcda9f5d24ed7ab996ee4b2e78622daa9"
+  },
+  {
+    "file": "20261203153000_fam_owner_worker_role_fallback.sql",
+    "sha256": "f90eee35e5f53c2844fe6af2c3dc1e3ddc91f79c18433e0afa0a93790a3ae0eb"
+  },
+  {
+    "file": "20261217100000_fam_inspector_dispatch_recovery.sql",
+    "sha256": "cf2b2e1b1c1bb442029c503a2f80c8111ee1691bc5fd95c541b5443b2f8b39e0"
+  },
+  {
+    "file": "20261217110000_fam_development_advisor_safe_snapshots.sql",
+    "sha256": "8c3d00f93a6ac604b7375fc5ac8f2c384779a8e0bffa572542825561ac79b0ef"
+  },
+  {
+    "file": "20261217120000_fam_moderator_safe_aggregate.sql",
+    "sha256": "adb5838598ec076f84caa0dbf29eced55fe66a7b13c5f43dcaa4de87ee598134"
+  },
+  {
+    "file": "20261217130000_fam_qwen_attempt_fencing.sql",
+    "sha256": "07a812abfac82eb7590de3da52fce49a8dfc915fcdc42f86c7d84a47a13bc289"
+  },
+  {
+    "file": "20261217140000_fam_qwen_qa_failure_transition.sql",
+    "sha256": "84728f30bf9891bc47ed704237108e63348df76d2048e5b2d925f50e4e91f32e"
+  },
+  {
+    "file": "20261217150000_fam_owner_dispatch_reservation.sql",
+    "sha256": "7d2b1c65b894dbde85093e22f99fdbc6e1876ec81b9b5feccf99da47caab86fd"
+  },
+  {
+    "file": "20261217160000_fam_owner_pr_evidence.sql",
+    "sha256": "3ebd35a6f7a43e808311e1713c60d4a82de73d576f5766cc32c5483d9ab7d524"
+  },
+  {
+    "file": "20261217170000_fam_expired_coder_dispatch_recovery.sql",
+    "sha256": "b53c7e7fff92d1e852d772b45cd492d2901a48ded4580f1a83adc2d729245953"
+  },
+  {
+    "file": "20261217180000_fam_owner_canonical_request_phrases.sql",
+    "sha256": "49c50167b7d535476d2b77c46cf626fcfccaba676c6a22c8f34f469985c2dce5"
+  },
+  {
+    "file": "20261217190000_fam_legal_publication_archive.sql",
+    "sha256": "a1a9c45404ccf8e3d29562b82d13aa86c7a664a9e88ea497aea8f9b46e129885"
+  },
+  {
+    "file": "20261217200000_fam_staff_deadline_aggregates.sql",
+    "sha256": "fa789dedb87a5f17fafff0858edba25cc169822c3ba582aec24d1bbe6cab1d5a"
+  },
+  {
+    "file": "20261217210000_fam_qwen_bounded_qa_retry.sql",
+    "sha256": "e84faa0b0b6d5e996b3ef26d3c5883573cba06f0eae90a9f1a32bf5bd93c63e0"
+  },
+  {
+    "file": "20261217220000_fam_verified_agent_memory.sql",
+    "sha256": "9ed165cbee3553774579af2d7ccd3b72c5a5ef0491163cb01338e1b2823bd04c"
+  },
+  {
+    "file": "20261217230000_fam_owner_phrase_variants.sql",
+    "sha256": "78cb2dc56cd2859d58bbb73abee99486ad83043ffa48174292d47f8a096ad0ec"
+  },
+  {
+    "file": "20261218000000_fam_worker_claim_scope.sql",
+    "sha256": "a0b6a3c0a5e54a320efdf8297c19885f4fb0bc8c111a3b84af243e72e6a74ed5"
+  },
+  {
+    "file": "20261218001000_fam_worker_execution_health.sql",
+    "sha256": "14e9ca23fb90f4a9e4c97daa94102a4dd0d9b44645c63d8b80719bbc70bb65b4"
+  },
+  {
+    "file": "20261218002000_fam_legal_observation_dates.sql",
+    "sha256": "a7c6f7841392fcfc75e850707cac4fa3dad31c568769aef219fa05dc34b2dcde"
+  },
+  {
+    "file": "20261218003000_fam_reserved_owner_claim_priority.sql",
+    "sha256": "59c7acfc0c4dbf78f37acec74f280c86b6a7562fcc1bbbee8ec45acf6264feec"
+  },
+  {
+    "file": "20261218004000_fam_owner_polite_request_forms.sql",
+    "sha256": "1091b85068dc645c33d25b8067208e01da6500cf982a3964591cae9323b5fefc"
+  },
+  {
+    "file": "20261218005000_fam_owner_legal_advisory.sql",
+    "sha256": "e5997cf81a9fe88a517e725d231ffd36114ca7c52033dde40ea3da08b216d4e7"
+  },
+  {
+    "file": "20261218006000_fam_owner_operations_snapshot.sql",
+    "sha256": "f72e7644c5befab044256439716fbf652a3e47dd3c2d1145cbc9d62dc81961ba"
+  },
+  {
+    "file": "20261218007000_fam_owner_security_snapshot.sql",
+    "sha256": "c31a7114005432fb56f970c09708875ca292ac9e146a6418d8ec603cfce8f849"
+  },
+  {
+    "file": "20261218008000_fam_owner_development_advisory.sql",
+    "sha256": "1b2866534c2b37a8e1d58bd5c9c25a46bc8287c6a112025dfebe569fff8efed6"
+  },
+  {
+    "file": "20261218009000_fam_owner_no_patch_requires_review.sql",
+    "sha256": "0b7441013c4529c5b37215c4aa17c9a123a0798c5eb7bec0444128589009ef6b"
+  },
+  {
+    "file": "20261218010000_fam_owner_completion_evidence.sql",
+    "sha256": "015d34cd57b2cac8e67f84b097490d62c636e81f22e8366f8931bd617917dc22"
+  },
+  {
+    "file": "20261218011000_fam_confirm_pr_record_replay.sql",
+    "sha256": "9182f7846a6e0f8aa408df279ecd4e2f8437ca3d24a2378b84967799bad432e9"
+  },
+  {
+    "file": "20261218012000_fam_legal_observation_delta.sql",
+    "sha256": "675c5af40b5027c4776d630fc99ca4cf0eccefb6c6c27edce91aa8b663e30d1d"
+  },
+  {
+    "file": "20261218013000_fam_owner_staff_snapshot.sql",
+    "sha256": "bc8743a5204c041c6496917afceeef72b700b129e95c0ba167027229eb24f96a"
+  },
+  {
+    "file": "20261218014000_fam_technical_health_handoff.sql",
+    "sha256": "68ab607921c054262e843f3d9a5603a3119d88c4da078c10b7a50f2626bbd87e"
+  },
+  {
+    "file": "20261218015000_fam_worker_audited_recovery.sql",
+    "sha256": "d0684989d1c7e6a1a29261b8b3d9635d2d0e9ae664c39f8e0ab39c60dbcebebc"
+  },
+  {
+    "file": "20261218016000_fam_owner_technical_snapshot.sql",
+    "sha256": "c957b31d1b82908933674277dbccd20ac89b28bc9012f4254744893921340e48"
+  },
+  {
+    "file": "20261218017000_fam_owner_triage_bounded_recovery.sql",
+    "sha256": "c4ba5651ea089409bce833ebf8fc0a98ccdaa80cc740bca38a3f69e32d0ff7a2"
+  },
+  {
+    "file": "20261218018000_fam_staff_handoff_evidence.sql",
+    "sha256": "98005d74adb9b4180d055099641fd5510104f9c90a019b54f34ffdb3bbe67d42"
+  },
+  {
+    "file": "20261218019000_fam_owner_revision_changed.sql",
+    "sha256": "ef8236efa8d01a4387ef75634e9529eab5ea94af7bc829e4849277e6925402a1"
+  }
+]

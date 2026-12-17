@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { isAbsolute } from 'node:path';
 
 async function main() {
-  if (process.argv.length !== 5) throw new Error('invalid_arguments');
+  if (![5, 7].includes(process.argv.length)) throw new Error('invalid_arguments');
   const readSnapshot = path => {
     if (statSync(path).size > 10_000_000) throw new Error('snapshot_too_large');
     const bytes = readFileSync(path);
@@ -124,10 +124,40 @@ for(const t of s.tables) {
   if(row?.rls!==t.rls||row?.force_rls!==t.force_rls)failures.push({kind:'rls_compare',name:fq(t),code:'mismatch'});else results.rls_verified=(results.rls_verified||0)+1;
 }
 const counts=(await db.query("select (select count(*)::int from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and p.proname like '%fam%') as functions, (select count(*)::int from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','private') and c.relname like '%fam%' and c.relkind='r') as tables")).rows[0];
+
+// Optional replay uses only an explicit, checksummed manifest and a trusted auth
+// dependency snapshot. SQL executes solely in this in-memory database.
+let replay;
+if (process.argv.length === 7) {
+  const auth = readSnapshot(process.argv[5]);
+  if (!Array.isArray(auth) || auth.length !== 1 || !/^CREATE OR REPLACE FUNCTION auth\.uid\(\)/i.test(auth[0].definition))
+    throw new Error('invalid_auth_dependency');
+  const manifest = JSON.parse(readFileSync(process.argv[6], 'utf8'));
+  if (!Array.isArray(manifest) || !manifest.length || manifest.length > 200) throw new Error('invalid_replay_manifest');
+  let previous = '';
+  const migrations = manifest.map(({file, sha256}) => {
+    if (!/^202612(?:02|03|17|18)\d{6}_[a-z0-9_]+\.sql$/.test(file) || file.slice(0,14) <= previous ||
+        !/^[a-f0-9]{64}$/.test(sha256)) throw new Error('invalid_replay_manifest');
+    previous = file.slice(0,14);
+    const sql = readFileSync(new URL('../supabase/migrations/' + file, import.meta.url));
+    if (createHash('sha256').update(sql).digest('hex') !== sha256) throw new Error('migration_checksum_mismatch');
+    return {file, sql:sql.toString('utf8')};
+  });
+  replay = {total:migrations.length, applied:0, failure:null};
+  if (!failures.length) {
+    await db.exec(auth[0].definition);
+    await db.exec('set check_function_bodies=on');
+    for (const migration of migrations) {
+      try { await db.exec(migration.sql); replay.applied++; }
+      catch (error) { replay.failure={file:migration.file, code:error.code || 'unknown'}; break; }
+    }
+  }
+  if (replay.applied !== replay.total) process.exitCode = 1;
+}
 const failureKinds = {};
 for (const failure of failures) failureKinds[failure.kind]=(failureKinds[failure.kind]||0)+1;
 const engine=(await db.query("select current_setting('server_version') as version")).rows[0].version;
-console.log(JSON.stringify({scope:'partial_schema_rehearsal',engine,results,counts,failureKinds},null,2));
+console.log(JSON.stringify({scope:'partial_schema_rehearsal',engine,results,counts,failureKinds,...(replay ? {replay} : {})},null,2));
 await db.close();
 if (failures.length) process.exitCode=1;
 }

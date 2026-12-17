@@ -15,3 +15,18 @@ test('schema rehearsal rejects inputs without matching checksums', () => {
   assert.equal(result.stdout, '');
   assert.equal(result.stderr.trim(), 'schema_rehearsal_failed');
 });
+
+test('staff migration rehearsal manifest binds ordered versions to exact SQL', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const manifest = JSON.parse(readFileSync(new URL('../fixtures/fam-staff-migration-rehearsal-manifest.json', import.meta.url)));
+  assert.equal(manifest.length, 41);
+  let previous = '';
+  for (const {file, sha256} of manifest) {
+    assert.match(file, /^202612(?:02|03|17|18)\d{6}_[a-z0-9_]+\.sql$/);
+    assert.ok(file.slice(0, 14) > previous);
+    previous = file.slice(0, 14);
+    const sql = readFileSync(new URL('../../supabase/migrations/' + file, import.meta.url));
+    assert.equal(createHash('sha256').update(sql).digest('hex'), sha256);
+  }
+});
