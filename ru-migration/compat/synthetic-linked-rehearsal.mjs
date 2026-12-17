@@ -1,3 +1,4 @@
+import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 import {createAgentIdeaYdbImporter} from './agent-idea-ydb-import.mjs';
 import {createSchoolAgentReportYdbImporter} from './school-agent-report-ydb-import.mjs';
 import {createHash} from 'node:crypto';
@@ -82,6 +83,7 @@ const steps=[
         unchanged:result.unchanged+result.open_unchanged};
     }};
   },rows:'rows'},
+  {name:'submission_quotas',factory:createSubmissionQuotaYdbImporter,rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -101,6 +103,11 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===15){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT user_id FROM fam_submission_quotas WHERE user_id=${row.user_id} AND action=${row.action} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
   if(index===14){
     for(const row of plan.rows)
       if(rows(await sql`SELECT request_id FROM fam_account_deletion_requests WHERE request_id=${row.request_id} LIMIT 2;`).length!==1)return false;

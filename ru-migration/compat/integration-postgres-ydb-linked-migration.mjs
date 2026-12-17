@@ -1,3 +1,4 @@
+import {createPostgresSubmissionQuotaSnapshotReader,exportLegacySubmissionQuotas} from './submission-quota-source-export.mjs';
 import {createPostgresAvatarQueueReader,exportLegacyAvatarQueue} from './avatar-queue-source-export.mjs';
 import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
 import {createAvatarReviewYdbImporter} from './avatar-review-ydb-import.mjs';
@@ -150,6 +151,9 @@ try{
     CREATE TABLE public.favorites(id uuid PRIMARY KEY,user_id uuid,listing_id uuid,created_at timestamptz);
     CREATE TABLE public.messages(id uuid PRIMARY KEY,sender_id uuid,receiver_id uuid,listing_id uuid,body text,
       is_read boolean,created_at timestamptz);
+    CREATE TABLE private.content_rate_limits(user_id uuid,kind text,window_started_at timestamptz,submission_count integer,
+      PRIMARY KEY(user_id,kind));
+    CREATE TABLE public.message_limits(user_id uuid PRIMARY KEY,last_sent_at timestamptz,count_last_minute integer);
     CREATE TABLE public.notification_reads(user_id uuid,notification_key text,read_at timestamptz);
     CREATE TABLE public.feedbacks(id uuid PRIMARY KEY,event_id uuid,user_id uuid,stars integer,text text,created_at timestamptz);
     CREATE TABLE public.fam_safety_incidents(id uuid PRIMARY KEY,school_id text,pair_fingerprint text,source_kind text,
@@ -202,6 +206,9 @@ try{
   await admin.query('INSERT INTO public.favorites VALUES($1,$2,$3,$4)',[favorite,visitor,listing,stamp]);
   await admin.query('INSERT INTO public.messages VALUES($1,$2,$3,$4,$5,$6,$7)',
     [message,visitor,owner,listing,sourceMessage.body,true,stamp]);
+  await admin.query('INSERT INTO private.content_rate_limits VALUES($1,$2,$3,$4),($1,$5,$3,$6)',
+    [visitor,'listing',microTime(syntheticDbNow-5000),4,'message',6]);
+  await admin.query('INSERT INTO public.message_limits VALUES($1,$2,$3)',[visitor,microTime(syntheticDbNow-1000),8]);
   await admin.query('INSERT INTO public.notification_reads VALUES($1,$2,$3)',[visitor,key,stamp]);
   await admin.query('INSERT INTO public.feedbacks VALUES($1,$2,$3,$4,$5,$6)',
     [feedback,listing,visitor,4,'Синтетический отзыв',stamp]);
@@ -332,7 +339,10 @@ try{
     {tables:['public.account_deletion_requests'],export:pool=>exportLegacyAccountDeletionRequests({
       snapshotReader:createPostgresAccountDeletionRequestSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
-      reviewManifest:[{source_id:deletionRequest.id,source_sha256:legacyAccountDeletionRequestReviewDigest(deletionRequest),decision:'approved'}]})}
+      reviewManifest:[{source_id:deletionRequest.id,source_sha256:legacyAccountDeletionRequestReviewDigest(deletionRequest),decision:'approved'}]})},
+    {tables:['private.content_rate_limits','public.message_limits'],export:pool=>exportLegacySubmissionQuotas({
+      snapshotReader:createPostgresSubmissionQuotaSnapshotReader(pool),now:syntheticDbNow,
+      linkedProfiles:[{source_user_id:visitor,user_id:visitor,issuer:'https://login.yandex.ru',subject:subjects[visitor],school_id:school}]})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -393,7 +403,7 @@ try{
     [{user_id:visitor,status:'pending'}]);
   assert.equal(batch.exports[18].mapping.receipts[0].decision,'requeue');
   assert.equal(batch.exports[18].mapping.receipts[0].idea_id,idea);
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping,batch.exports[16].mapping,batch.exports[19].mapping],runId='synthetic-linked-'+randomUUID();
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping,batch.exports[16].mapping,batch.exports[19].mapping,batch.exports[20].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -439,6 +449,10 @@ try{
       if(step==='account_deletion_requests')throw Error('synthetic interruption after request commit');
     }});
     assert.equal(interruptedDeletion.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const interruptedQuotas=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+      if(step==='submission_quotas')throw Error('synthetic interruption after quota commit');
+    }});
+    assert.equal(interruptedQuotas.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
@@ -477,6 +491,11 @@ try{
     await resumed`UPDATE fam_school_admin_audit SET previous_role='student' WHERE event_id=${adminAudit};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_school_admin_audit SET previous_role='council_member' WHERE event_id=${adminAudit};`;
+    await resumed`UPDATE fam_submission_quotas SET submission_count=Unwrap(CAST(1 AS Uint32))
+      WHERE user_id=${visitor} AND action='message';`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    await resumed`UPDATE fam_submission_quotas SET submission_count=Unwrap(CAST(8 AS Uint32))
+      WHERE user_id=${visitor} AND action='message';`;
     await resumed`UPDATE fam_agent_school_daily_reports SET summary='synthetic corruption' WHERE school_id=${school} AND report_date=${agentReport.report_date};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_agent_school_daily_reports SET summary=${plans[13].reports[0].summary} WHERE school_id=${school} AND report_date=${agentReport.report_date};`;
@@ -490,6 +509,8 @@ try{
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
   }finally{await resumedDriver.close();}
+  assert.deepEqual((await sql`SELECT action,submission_count FROM fam_submission_quotas WHERE user_id=${visitor} ORDER BY action;`)[0]
+    .map(row=>({action:row.action,count:Number(row.submission_count)})),[{action:'listing',count:4},{action:'message',count:8}]);
   assert.deepEqual((await sql`SELECT status,reviewed_by FROM fam_agent_ideas WHERE id=${agentIdea.id};`)[0],
     [{status:'approved',reviewed_by:owner}]);
   assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${agentIdea.id};`)[0].length,0);
