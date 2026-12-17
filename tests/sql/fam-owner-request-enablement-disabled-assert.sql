@@ -73,4 +73,8 @@ begin
   end if;
 end;
 $restored$;
+-- Keep this synthetic fixture out of subsequent queue-claim tests.
+update private.fam_owner_request_triage set status='failed',result_code='attempts_exhausted',
+  finished_at=pg_catalog.clock_timestamp(),updated_at=pg_catalog.clock_timestamp()
+where request_id='c3000000-0000-4000-8000-000000000001';
 \echo FAM_STAFF_STOP_ROLLBACK_PASSED
