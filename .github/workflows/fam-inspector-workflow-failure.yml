@@ -5,6 +5,8 @@ on:
     workflows:
       - FAM agent governance
       - FAM local AI developer
+      - FAM owner staff integration
+      - Moderation regression tests
     types: [completed]
 
 permissions:

@@ -52,11 +52,13 @@ test("only actionable failures from allowlisted main pushes or schedules are acc
   assert.equal(readConfirmedFailure(event(), "bad repo value"), null);
 });
 
-test("GitHub trigger watches only the two core agents and has no recursive run trigger", () => {
+test("GitHub trigger watches core agents and their verification without watching itself", () => {
   const watchedSection = workflow.match(/workflows:\s*([\s\S]*?)\s*types:/)?.[1] || "";
   assert.deepEqual(watchedSection.match(/^\s*- .+$/gm)?.map((line) => line.trim()), [
     "- FAM agent governance",
     "- FAM local AI developer",
+    "- FAM owner staff integration",
+    "- Moderation regression tests",
   ]);
   assert.match(workflow, /types: \[completed\]/);
   assert.match(workflow, /workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'schedule'/);
@@ -67,6 +69,17 @@ test("GitHub trigger watches only the two core agents and has no recursive run t
   assert.match(workflow, /actions:\s*write/);
   assert.doesNotMatch(workflow, /pull_request|schedule:/);
   assert.match(workflow, /persist-credentials: false/);
+});
+
+test("failed post-merge verification reaches the bounded inspector, but PR checks do not", () => {
+  for (const name of ["FAM owner staff integration", "Moderation regression tests"]) {
+    assert.deepEqual(readConfirmedFailure(event({ name }), repository), {
+      eventId: "ci:45186664053:1", signalCode: "ci_workflow_failure",
+    });
+    assert.equal(readConfirmedFailure(event({ name, event: "pull_request" }), repository), null);
+    assert.equal(readConfirmedFailure(event({ name, conclusion: "success" }), repository), null);
+  }
+  assert.equal(readConfirmedFailure(event({ name: "FAM Inspector confirmed agent workflow failures" }), repository), null);
 });
 
 test("INSPECTOR dispatch enters the normal Qwen workflow on main", () => {

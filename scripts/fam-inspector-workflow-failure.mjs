@@ -4,6 +4,8 @@ import { enqueueInspectorTask, reserveInspectorDispatch } from "./fam-governance
 const WATCHED_WORKFLOWS = new Set([
   "FAM agent governance",
   "FAM local AI developer",
+  "FAM owner staff integration",
+  "Moderation regression tests",
 ]);
 const ACTIONABLE_FAILURES = new Set(["failure", "timed_out", "startup_failure"]);
 const ALLOWED_SOURCE_EVENTS = new Set(["push", "schedule"]);
