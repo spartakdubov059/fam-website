@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 const sql = read("docs/sql/fam-staff-before-migration-check.sql");
 const lifecycle = read("supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql");
-const claim = read("supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql");
+const claim = read("supabase/migrations/20261123202252_fam_qwen_retry_scope_and_stale_queue.sql");
 
 test("preflight fingerprints match the recorded pre-staff migration sources", () => {
   const rows = [...sql.matchAll(/\('public\.([a-z_]+)\([^']*\)','([a-f0-9]{32})'\)/g)];

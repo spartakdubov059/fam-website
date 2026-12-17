@@ -1,0 +1,23 @@
+{
+  "20261112043343_enrich_fam_safety_incidents_with_actor_and_evidence.sql": "2ef67a2bb71b06eea74ad8797ce75ba85498f063",
+  "20261112113511_fam_media_resilience_and_student_identity.sql": "fc9ad7764facdaae49222f72d9cfc92d1133e48d",
+  "20261113205818_20261113090000_idea_image_attachments.sql": "a79f7818c7a25d300fad0f3d7e2c2916a6cbb417",
+  "20261113215610_20261114090000_fam_student_identity_chat_privacy.sql": "70a2c0a03f09cfcd784b2c997ba1f4b202002960",
+  "20261115192429_add_private_idea_photo_moderation_queue.sql": "aa1ae854423f1184ca3dd1b573660a0ceda6b309",
+  "20261115193221_support_multiple_private_idea_photo_review_jobs.sql": "90c326cd45de8f6ce18a8ebc611de5d702345ff0",
+  "20261115193309_preserve_pending_until_all_idea_photos_reviewed.sql": "096254f2739f9da4e4c3e468de8b477363c9d6c4",
+  "20261116215736_fam_person_types_and_school_applicant_privacy.sql": "09e52be90fb137f4636d8ba354ab9d787e1b968d",
+  "20261116215913_harden_profile_identity_trigger.sql": "7a6366ca4d1a84b8863c163a2ab2d88791fdaf0b",
+  "20261116222047_remove_orphan_idea_image_worker_cron.sql": "378807ed8bc4e159930932b1f2cf5c6d1bee0388",
+  "20261121191342_restrict_listings_to_authenticated_same_school.sql": "c93e6d66a36a36cfc6f87ea51855567ea80649c2",
+  "20261123000850_restrict_listing_image_reads_to_school_members.sql": "480b20cff4fd26c028745a5c91bcedc472191527",
+  "20261123031859_fam_qwen_retry_recovery.sql": "21d441622576eb15feca86cea99419f21afb4cdb",
+  "20261123031905_fam_agent_task_metrics.sql": "9f56490135f37c2d694a7d3dd8445ee32193ceae",
+  "20261123195217_fam_inspector_bounded_coder_enqueue.sql": "e08db5a7e125bcaf316824a2e0678864d0e4e13a",
+  "20261123201531_fam_qwen_bounded_failure_retry.sql": "6add570ba03d41dd29f37c01565176cf7411c162",
+  "20261123202252_fam_qwen_retry_scope_and_stale_queue.sql": "7a638b40fd7e560ad959ec030069438c0cbf3583",
+  "20261123204308_fam_qwen_runtime_smoke_dedupe.sql": "3b98d11df9f0f1b9b16b2da189e1e1a1651528ce",
+  "20261124193434_make_fam_avatars_private.sql": "438cb3fa9f279b135ae191303af4e9528d225eae",
+  "20261124193801_guard_same_school_message_recipients.sql": "18c51dea53dddd9b339888a032b9b93a67f6da63",
+  "20261124194006_make_fam_event_images_private.sql": "28f36ba31e40c8a8b73ae7f040303bfeea535ed0"
+}

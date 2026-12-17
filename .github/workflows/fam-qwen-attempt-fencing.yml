@@ -6,7 +6,7 @@ on:
       - "supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql"
       - "supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql"
       - "supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql"
-      - "supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql"
+      - "supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql"
       - "tests/fixtures/fam-qwen-attempt-fencing/**"
       - ".github/workflows/fam-qwen-attempt-fencing.yml"
 
@@ -41,7 +41,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f tests/fixtures/fam-qwen-attempt-fencing/setup.sql \
             -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
-            -f supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql \
+            -f supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql \
             -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
             -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
             -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
