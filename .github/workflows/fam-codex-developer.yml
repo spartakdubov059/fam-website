@@ -454,19 +454,17 @@ jobs:
         run: node scripts/fam-agent-bridge.mjs retry-qa
 
   prepare_review:
-    name: Подготовить PR и проверить исправление без публикации
+    name: Подготовить PR без публикации
     needs: [generate, verify, record_qa]
     if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success' && needs.record_qa.result == 'success'
     outputs:
       pr_url: ${{ steps.pr.outputs.pr_url }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
-      checks: read
-      actions: write
     steps:
       - name: Получить чистую основную ветку
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -526,34 +524,6 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Дождаться независимых проверок PR и оставить его на утверждение владельца
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ steps.pr.outputs.pr_url }}
-        run: |
-          set -euo pipefail
-          # Step-local shell variables do not survive into this step.
-          BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
-          BRANCH_SHA="$(git rev-parse HEAD)"
-          gh workflow run .github/workflows/moderation-regression.yml --ref "$BRANCH"
-          TEST_RUN_ID=""
-          for attempt in $(seq 1 60); do
-            TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,event --jq ".[] | select(.headSha == \"$BRANCH_SHA\" and .event == \"workflow_dispatch\") | .databaseId" | head -n 1)"
-            [[ -n "$TEST_RUN_ID" ]] && break
-            sleep 5
-          done
-          if [[ -z "$TEST_RUN_ID" ]]; then
-            echo "::error::Не найден отдельный запуск регрессионных тестов для ветки агента."
-            exit 1
-          fi
-          gh run watch "$TEST_RUN_ID" --exit-status --interval 10
-          TEST_CONCLUSION="$(gh run view "$TEST_RUN_ID" --json conclusion --jq '.conclusion')"
-          if [[ "$TEST_CONCLUSION" != "success" ]]; then
-            echo "::error::Независимый CI не прошёл: $TEST_CONCLUSION"
-            exit 1
-          fi
-          gh pr comment "$PR_URL" --body "Независимые регрессионные проверки прошли успешно. Production не изменён. PR оставлен открытым: для публикации требуется отдельное явное разрешение владельца и ручное объединение PR."
-        if: success()
       - name: Сохранить отчёт о PR
         if: always()
         run: |
@@ -600,3 +570,55 @@ jobs:
           export FAM_PR_URL="$PR_URL"
           export FAM_PR_COMMIT_SHA="$EXPECTED_HEAD"
           node scripts/fam-agent-bridge.mjs advance
+
+  # Record PR creation independently of the later branch checks. A failed or
+  # timed-out check must not orphan the already-created PR from its task.
+  review_checks:
+    name: Проверить ветку созданного PR
+    needs: prepare_review
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Дождаться независимых проверок PR и оставить его на утверждение владельца
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
+          EXPECTED_HEAD: ${{ needs.prepare_review.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
+          BRANCH_SHA="$EXPECTED_HEAD"
+          [[ "$BRANCH_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run .github/workflows/moderation-regression.yml --ref "$BRANCH"
+          TEST_RUN_ID=""
+          for attempt in $(seq 1 60); do
+            TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,event --jq ".[] | select(.headSha == \"$BRANCH_SHA\" and .event == \"workflow_dispatch\") | .databaseId" | head -n 1)"
+            [[ -n "$TEST_RUN_ID" ]] && break
+            sleep 5
+          done
+          if [[ -z "$TEST_RUN_ID" ]]; then
+            echo "::error::Не найден отдельный запуск регрессионных тестов для ветки агента."
+            exit 1
+          fi
+          gh run watch "$TEST_RUN_ID" --exit-status --interval 10
+          TEST_CONCLUSION="$(gh run view "$TEST_RUN_ID" --json conclusion --jq '.conclusion')"
+          if [[ "$TEST_CONCLUSION" != "success" ]]; then
+            echo "::error::Независимый CI не прошёл: $TEST_CONCLUSION"
+            exit 1
+          fi
+          gh pr comment "$PR_URL" --body "Независимые регрессионные проверки прошли успешно. Production не изменён. PR оставлен открытым: для публикации требуется отдельное явное разрешение владельца и ручное объединение PR."
+        if: success()
+      - name: Сообщить о неподтверждённой проверке PR
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
+        run: |
+          set -euo pipefail
+          gh pr comment "$PR_URL" --body "Проверка ветки не подтверждена. Исправление остаётся черновиком и требует решения владельца. Подробности доступны в запуске Actions: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
