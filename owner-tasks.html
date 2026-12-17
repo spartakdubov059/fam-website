@@ -305,6 +305,22 @@
               "; ошибки за сутки: " + ops.failed_last_24h + "; просроченные аренды: " + ops.expired_leases +
               "; возраст старейшей задачи, мин: " + ops.oldest_queued_minutes + "."
             : "";
+          const staffLabels = {
+            orchestrator: "Босс", safety: "Проверяющий", legal: "Юрист", technical: "Разработчик",
+            quality: "Испытатель", integrator: "Связной", recruiter: "Советник",
+            moderation: "Надзиратель", growth: "Советник по развитию",
+          };
+          const staffFields = ["queue_active", "queue_completed_7d", "queue_failed_7d", "plans_7d"];
+          const staffResult = operationsResult && Array.isArray(ops.staff) && ops.staff.length === 9 &&
+            new Set(ops.staff.map(item => item?.role)).size === 9 &&
+            ops.staff.every(item => item && Object.hasOwn(staffLabels, item.role) &&
+              staffFields.every(key => Number.isSafeInteger(item[key]) && item[key] >= 0 && item[key] <= 999999999))
+            ? " Учёт сотрудников по очереди и планам за 7 дней. " +
+              ops.staff.map(item => staffLabels[item.role] + " — в очереди/работе " + item.queue_active +
+                ", завершено " + item.queue_completed_7d + ", ошибок/блокировок " + item.queue_failed_7d +
+                ", планов " + item.plans_7d + ".").join(" ") +
+              " Эти числа не подтверждают текущий запуск каждого сотрудника."
+            : "";
           const security = plan.security_snapshot;
           const securityFields = ["protected_rpc_permissions", "private_tables_rls_enabled", "private_tables_no_client_grants"];
           const securityResult = row.triage_status === "plan_ready" && plan.lead_role === "safety" &&
@@ -337,7 +353,7 @@
                 ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
-              : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult + securityResult + developmentResult;
+              : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult + staffResult + securityResult + developmentResult;
           if (["pr_created", "owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
             const prLink = document.createElement("a");
             prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;

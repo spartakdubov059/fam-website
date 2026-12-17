@@ -6,6 +6,16 @@ import { canonicalOwnerCodeRequest } from "../../supabase/functions/fam-owner-ta
 
 const base = { id: "00000000-0000-4000-8000-000000000001", task_key: "owner_code_request",
   event_code: "owner_request", page_area: "other", occurrences: 0 };
+test("ordinary staff status requests use the aggregate Boss route", () => {
+  for (const request_text of ["Покажи состояние штаба", "Проверь состояние сотрудников штаба.",
+    "Пожалуйста, расскажи сводку по сотрудникам"]) {
+    const result = triageOwnerRequest({ scope: "FAM_CURRENT", request_text });
+    assert.equal(result.status, "plan_ready");
+    assert.equal(result.plan.next_step, "inspect_aggregate_operations");
+    assert.equal(result.plan.executor_task_key, null);
+  }
+  assert.notEqual(triageOwnerRequest({ scope: "FAM_RU", request_text: "Покажи состояние штаба" }).status, "task_queued");
+});
 test("only fixed owner templates reach the model", () => {
   for (const owner_template of ["winter_home", "feedback_button", "announcements_display"]) {
     const task = validateClaimResponse({ ok: true, task: { ...base, owner_template } });

@@ -118,6 +118,36 @@ select public.finish_fam_owner_request_triage(
   \quit 1
 \endif
 
+-- A staff-status request reports real aggregate queue and plan counts only.
+reset role;
+select set_config('request.jwt.claim.role', 'authenticated', false);
+set role authenticated;
+select request_id as staff_request_id from public.submit_fam_owner_request(
+  '55555555-5555-4555-8555-555555555555', 'FAM_CURRENT', 'Покажи состояние штаба'
+) \gset
+reset role;
+select set_config('request.jwt.claim.role', 'service_role', false);
+set role service_role;
+select request_id as staff_claim_id, lease_token as staff_lease
+from public.claim_fam_owner_request_triage('fam-agent-worker-v1', 3, 120) \gset
+select public.finish_fam_owner_request_triage(
+  :'staff_claim_id'::uuid, 'fam-agent-worker-v1', :'staff_lease'::uuid, 'plan_ready',
+  '{"lead_role":"orchestrator","support_roles":["safety","quality"],"next_step":"inspect_aggregate_operations","executor_task_key":null,"risk":"low","confidence":"high","reason_code":"operations_scope"}'::jsonb
+) as staff_finished \gset
+select t.request_id=:'staff_request_id'::uuid
+  and pg_catalog.jsonb_array_length(t.plan->'operations_snapshot'->'staff')=9
+  and exists (select 1 from pg_catalog.jsonb_array_elements(t.plan->'operations_snapshot'->'staff') s
+    where s->>'role'='technical' and (s->>'queue_active')::integer >= 1)
+  and exists (select 1 from pg_catalog.jsonb_array_elements(t.plan->'operations_snapshot'->'staff') s
+    where s->>'role'='orchestrator' and (s->>'plans_7d')::integer >= 1)
+  as staff_snapshot_ok
+from private.fam_owner_request_triage t where t.request_id=:'staff_request_id'::uuid \gset
+\if :staff_snapshot_ok
+\else
+  \echo 'staff snapshot did not reflect the synthetic queue and Boss plan'
+  \quit 1
+\endif
+
 select id as qwen_task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \gset
 select count(*) = 1 as qwen_owner_task_claimed
 from private.fam_agent_tasks where id=:'qwen_task_id'::uuid and status='claimed'
