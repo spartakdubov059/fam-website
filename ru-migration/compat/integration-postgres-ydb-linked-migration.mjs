@@ -23,6 +23,8 @@ import {createPostgresFeedbackSnapshotReader,exportLegacyFeedback,legacyFeedback
 import {createPostgresSchoolRoleRequestSnapshotReader,exportLegacySchoolRoleRequests} from './school-role-request-source-export.mjs';
 import {createPostgresSuspensionSnapshotReader,exportLegacySuspensions} from './suspension-source-export.mjs';
 import {legacySuspensionAuditDigest} from './suspension-migration.mjs';
+import {createPostgresSafetyIncidentReader,exportLegacySafetyIncidents,safetyIncidentReviewDigest} from './safety-incident-source-export.mjs';
+import {createPostgresSchoolAdminAuditReader,exportLegacySchoolAdminAudit} from './school-admin-audit-source-export.mjs';
 import {encodeAgentEventBackup,decodeAgentEventBackup} from './legacy-agent-event-backup.mjs';
 import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
@@ -75,6 +77,11 @@ const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+random
 const suspensionSource={id:suspension,school_id:school,target_id:visitor,issued_by:owner,target_role:'student',
   duration_hours:24,reason:'Синтетическое ограничение для проверки',status:'active',
   expires_at:microTime(suspensionTime+86400000),lifted_at:null,lifted_by:null,lift_reason:null,created_at:microTime(suspensionTime)};
+const safetyTime=microTime(Date.now()-60000);
+const incident={id:randomUUID(),school_id:school,pair_fingerprint:'a'.repeat(64),source_kind:'message',
+  category:'targeted_harassment',severity:'medium',created_at:safetyTime,reviewed_at:safetyTime,
+  reviewed_by:owner,actor_id:visitor,target_id:owner,source_origin:'synthetic.invalid',evidence_excerpt:null};
+const adminAudit=randomUUID();
 const stamp='2026-11-29T13:14:15.123456Z',key='synthetic-'+randomUUID();
 // Keep pulse rows within their actual YDB TTL during a rehearsal on any date.
 const pulseStamp=new Date(Date.now()+86400000).toISOString();
@@ -103,6 +110,11 @@ try{
       is_read boolean,created_at timestamptz);
     CREATE TABLE public.notification_reads(user_id uuid,notification_key text,read_at timestamptz);
     CREATE TABLE public.feedbacks(id uuid PRIMARY KEY,event_id uuid,user_id uuid,stars integer,text text,created_at timestamptz);
+    CREATE TABLE public.fam_safety_incidents(id uuid PRIMARY KEY,school_id text,pair_fingerprint text,source_kind text,
+      category text,severity text,created_at timestamptz,reviewed_at timestamptz,reviewed_by uuid,actor_id uuid,
+      target_id uuid,source_origin text,evidence_excerpt text);
+    CREATE TABLE public.council_admin_audit(id uuid PRIMARY KEY,school_id text,actor_id uuid,target_id uuid,
+      action text,details jsonb,created_at timestamptz);
     CREATE TABLE public.account_suspensions(id uuid PRIMARY KEY,school_id text,target_id uuid,issued_by uuid,
       target_role text,duration_hours integer,reason text,status text,expires_at timestamptz,lifted_at timestamptz,
       lifted_by uuid,lift_reason text,created_at timestamptz);
@@ -138,6 +150,10 @@ try{
   await admin.query('INSERT INTO public.notification_reads VALUES($1,$2,$3)',[visitor,key,stamp]);
   await admin.query('INSERT INTO public.feedbacks VALUES($1,$2,$3,$4,$5,$6)',
     [feedback,listing,visitor,4,'Синтетический отзыв',stamp]);
+  await admin.query('INSERT INTO public.fam_safety_incidents VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$8,$10,NULL)',
+    [incident.id,school,incident.pair_fingerprint,incident.source_kind,incident.category,incident.severity,safetyTime,owner,visitor,incident.source_origin]);
+  await admin.query('INSERT INTO public.council_admin_audit VALUES($1,$2,$3,$4,$5,$6,$7)',
+    [adminAudit,school,owner,visitor,'role_revoked',JSON.stringify({previous_role:'council_member'}),safetyTime]);
   await admin.query('INSERT INTO public.account_suspensions VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,$10)',
     [suspension,school,visitor,owner,'student',24,suspensionSource.reason,'active',suspensionSource.expires_at,suspensionSource.created_at]);
   await admin.query('INSERT INTO public.school_admin_requests VALUES($1,$2,$3,$4,$5,$6,NULL,NULL,NULL,NULL)',
@@ -213,7 +229,12 @@ try{
       snapshotReader:createPostgresSuspensionSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
       snapshotAt:microTime(Date.now()),auditReviewManifest:[{source_id:suspension,source_sha256:legacySuspensionAuditDigest(suspensionSource),
-        decision:'retain',reason_code:null,reviewed_by:owner,reviewed_at:microTime(Date.now())}]})}
+        decision:'retain',reason_code:null,reviewed_by:owner,reviewed_at:microTime(Date.now())}]})},
+    {tables:['public.fam_safety_incidents'],export:pool=>exportLegacySafetyIncidents({
+      snapshotReader:createPostgresSafetyIncidentReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school})),
+      nowMs:Date.now(),decisions:[{id:incident.id,sha256:safetyIncidentReviewDigest(incident),decision:'retain_minimized'}]})},
+    {tables:['public.council_admin_audit'],export:pool=>exportLegacySchoolAdminAudit({
+      snapshotReader:createPostgresSchoolAdminAuditReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school}))})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -249,7 +270,7 @@ try{
   // Explicit synthetic reauthorization in the target, independent of legacy role requests.
   assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'student'}]);
   await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${owner} AND school_id=${school};`;
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping],runId='synthetic-linked-'+randomUUID();
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -283,6 +304,10 @@ try{
       if(step==='suspensions')throw Error('synthetic interruption after restriction commit');
     }});
     assert.equal(interruptedRestrictions.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const interruptedSafety=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+      if(step==='safety_incidents')throw Error('synthetic interruption after safety commit');
+    }});
+    assert.equal(interruptedSafety.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
@@ -311,6 +336,16 @@ try{
     // Explicit synthetic repair, after the fail-closed check.
     const {createSuspensionYdbImporter}=await import('./suspension-ydb-import.mjs');
     assert.equal((await createSuspensionYdbImporter(resumed).importBatch(plans[9])).ok,true);
+    await resumed`UPDATE fam_safety_incidents SET evidence_excerpt=CAST('' AS Utf8?)
+      WHERE school_id=${school} AND pair_fingerprint=${incident.pair_fingerprint}
+        AND source_kind=${incident.source_kind} AND category=${incident.category} AND incident_id=${incident.id};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    await resumed`UPDATE fam_safety_incidents SET evidence_excerpt=CAST(NULL AS Utf8?)
+      WHERE school_id=${school} AND pair_fingerprint=${incident.pair_fingerprint}
+        AND source_kind=${incident.source_kind} AND category=${incident.category} AND incident_id=${incident.id};`;
+    await resumed`UPDATE fam_school_admin_audit SET previous_role='student' WHERE event_id=${adminAudit};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    await resumed`UPDATE fam_school_admin_audit SET previous_role='council_member' WHERE event_id=${adminAudit};`;
     // Delete only this run's synthetic favorite to model target corruption.
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
@@ -327,6 +362,10 @@ try{
     [{role:'student'}], 'importing a role request must not grant the requested role');
   assert.deepEqual((await sql`SELECT action,actor_id FROM fam_school_role_request_audit WHERE request_id=${roleRequest};`)[0],
     [{action:'submitted',actor_id:visitor}]);
+  assert.deepEqual((await sql`SELECT actor_id,target_id,evidence_excerpt FROM fam_safety_incidents
+    WHERE school_id=${school} AND incident_id=${incident.id};`)[0],[{actor_id:visitor,target_id:owner,evidence_excerpt:null}]);
+  assert.deepEqual((await sql`SELECT action,previous_role FROM fam_school_admin_audit WHERE event_id=${adminAudit};`)[0],
+    [{action:'role_revoked',previous_role:'council_member'}]);
   assert.deepEqual((await sql`SELECT suspension_id FROM fam_account_suspension_open WHERE target_id=${visitor};`)[0],[{suspension_id:suspension}]);
   assert.deepEqual((await sql`SELECT action,actor_id FROM fam_account_suspension_audit WHERE suspension_id=${suspension};`)[0],
     [{action:'issued',actor_id:owner}]);
@@ -353,7 +392,7 @@ try{
   assert.ok(ideaBytes);
   assert.equal(createHash('sha256').update(image).digest('hex'),ideaMedia.source_sha256);
   assert.equal(createHash('sha256').update(ideaBytes).digest('hex'),ideaMedia.target_sha256);
-  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, feedback, role request history without privilege grants, active restrictions and audit, minimized agent history, backup restore and replay');
+  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, feedback, role request history without privilege grants, active restrictions and audit, minimized safety incidents and school audit, minimized agent history, backup restore and replay');
 }finally{
   await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);
   if(storage.listening)await new Promise(resolve=>storage.close(resolve));

@@ -9,6 +9,8 @@ import {createEventRegistrationYdbImporter} from './event-registration-ydb-impor
 import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 import {createSchoolRoleRequestYdbImporter} from './school-role-request-ydb-import.mjs';
 import {createSuspensionYdbImporter} from './suspension-ydb-import.mjs';
+import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs';
+import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
 // Importers commit independently. A crash before the checkpoint is recovered by
@@ -55,6 +57,8 @@ const steps=[
         unchanged:result.unchanged+result.open_unchanged+result.audit_unchanged};
     }};
   },rows:'rows'},
+  {name:'safety_incidents',factory:createSafetyIncidentYdbImporter,rows:'rows'},
+  {name:'school_admin_audit',factory:createSchoolAdminAuditYdbImporter,rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -74,6 +78,18 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===10){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT incident_id FROM fam_safety_incidents WHERE school_id=${row.school_id}
+        AND pair_fingerprint=${row.pair_fingerprint} AND source_kind=${row.source_kind}
+        AND category=${row.category} AND incident_id=${row.incident_id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
+  if(index===11){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT event_id FROM fam_school_admin_audit WHERE event_id=${row.event_id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
   if(index===9){
     for(const row of plan.rows)
       if(rows(await sql`SELECT suspension_id FROM fam_account_suspensions WHERE target_id=${row.target_id} AND suspension_id=${row.suspension_id} LIMIT 2;`).length!==1)return false;
