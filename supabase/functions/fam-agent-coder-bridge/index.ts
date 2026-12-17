@@ -268,11 +268,11 @@ Deno.serve(async (req: Request) => {
       if (!row || Object.keys(row).length !== 3 ||
           typeof row.generated_at !== "string" || !Number.isFinite(Date.parse(row.generated_at)) ||
           !totalBuckets.has(row.total_bucket) || !Array.isArray(row.categories) || row.categories.length > 16 ||
-          row.categories.some((item) => !item || Object.keys(item).length !== 3 ||
+          row.categories.some((item: Record<string, string>) => !item || Object.keys(item).length !== 3 ||
             !categories.has(item.category) || !severities.has(item.severity) || !buckets.has(item.count_bucket))) {
         return json({ ok: false, error: "invalid_moderation_summary" }, 502);
       }
-      const seen = new Set(row.categories.map((item) => item.category + ":" + item.severity));
+      const seen = new Set(row.categories.map((item: Record<string, string>) => item.category + ":" + item.severity));
       if (seen.size !== row.categories.length ||
           (["none", "suppressed"].includes(row.total_bucket) && row.categories.length > 0)) {
         return json({ ok: false, error: "invalid_moderation_summary" }, 502);
@@ -282,7 +282,7 @@ Deno.serve(async (req: Request) => {
         summary: {
           generated_at: row.generated_at,
           total_bucket: row.total_bucket,
-          categories: row.categories.map((item) => ({
+          categories: row.categories.map((item: Record<string, string>) => ({
             category: item.category,
             severity: item.severity,
             count_bucket: item.count_bucket,

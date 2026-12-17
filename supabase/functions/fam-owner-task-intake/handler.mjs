@@ -58,6 +58,7 @@ async function readBoundedText(request, maxBytes) {
   }
 }
 
+/** @param {{env?: Record<string, string>, fetchImpl?: typeof fetch}} [options] */
 export function createOwnerTaskIntakeHandler({ env, fetchImpl = globalThis.fetch } = {}) {
   return async function handle(request) {
     const origin = request.headers.get("origin") || "";
