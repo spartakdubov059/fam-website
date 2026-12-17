@@ -191,6 +191,18 @@ Deno.serve(async (req: Request) => {
         overdue_queued: Number(r.overdue_queued), expired_leases: Number(r.expired_leases) })), diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "legal_publication_dates" && Object.keys(body).length === 3 &&
+      typeof body.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from) &&
+      typeof body.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.to)) {
+      const rows = await rpc("list_fam_legal_observation_dates", { p_from: body.from, p_to: body.to });
+      if (!Array.isArray(rows) || rows.length > 7 || new Set(rows.map(r => r?.publication_date)).size !== rows.length ||
+          rows.some(r => !r || typeof r.publication_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(r.publication_date) ||
+            r.publication_date < body.from || r.publication_date > body.to)) {
+        return json({ ok: false, error_code: "invalid_legal_dates", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, dates: rows.map(r => r.publication_date), diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "legal_publication_observation" && Object.keys(body).length === 3 &&
       typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) &&
       Array.isArray(body.ids) && body.ids.length >= 1 && body.ids.length <= 50 &&

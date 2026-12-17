@@ -10,6 +10,7 @@ on:
       - "scripts/fam-worker-execution-health.mjs"
       - "tests/security/fam-worker-execution-health.test.mjs"
       - "supabase/migrations/*fam_worker_execution_health.sql"
+      - "supabase/migrations/*fam_legal_observation_dates.sql"
       - "tests/security/fam-staff-deadlines.test.mjs"
       - "scripts/fam-legal-publication-monitor.mjs"
       - "tests/security/fam-legal-publication-monitor.test.mjs"
