@@ -6,21 +6,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildFocusedRegression, verifyRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
 
-const source = [
-  'import test from "node:test";',
-  'import assert from "node:assert/strict";',
-  'import { readFileSync } from "node:fs";',
-  'test("fixed", () => assert.equal(readFileSync(new URL("../../index.html", import.meta.url), "utf8"), "fixed"));',
-].join("\n");
+const cases = [{ args_json: "[0]", expected_json: "0" }];
 
-test("generated regression is scoped, bounded and rejects extra imports", () => {
-  const built = buildFocusedRegression("index.html", "patch", source);
+test("generated regression is scoped, bounded and accepts only JSON vectors", () => {
+  const built = buildFocusedRegression("index.html", "patch", "value", cases);
   assert.match(built.path, /^tests\/agent-generated\/fam-[a-f0-9]{20}\.test\.mjs$/);
   assert.match(built.diff, /new file mode 100644/);
-  assert.equal(buildFocusedRegression("../private", "patch", source), null);
-  assert.equal(buildFocusedRegression("index.html", "patch", source + '\nimport x from "node:child_process";'), null);
-  assert.equal(buildFocusedRegression("index.html", "patch", source + '\nfetch("https://example.invalid");'), null);
-  assert.equal(buildFocusedRegression("index.html", "patch", source + "x".repeat(8000)), null);
+  assert.equal(buildFocusedRegression("../private", "patch", "value", cases), null);
+  assert.equal(buildFocusedRegression("index.html", "patch", "bad();", cases), null);
+  assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:"evil()",expected_json:"0"}]), null);
+  assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:"[{}]",expected_json:"0"}]), null);
+  assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:"[0]",expected_json:"{}"}]), null);
 });
 
 test("baseline must fail by assertion and candidate must pass", t => {
@@ -28,16 +24,17 @@ test("baseline must fail by assertion and candidate must pass", t => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
   git("init", "-q");
-  writeFileSync(join(root, "index.html"), "original");
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  return n || 1;\n}\n");
   git("add", "index.html");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline");
-  const { path } = buildFocusedRegression("index.html", "patch", source);
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), "// FAM_TARGET: index.html\n" + source);
+  const { path, diff } = buildFocusedRegression("index.html", "patch", "value", cases);
+  execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
   assert.doesNotThrow(() => verifyRegressionBaseline(path, root));
-  writeFileSync(join(root, "index.html"), "fixed");
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  return n;\n}\n");
   const result = spawnSync(process.execPath, ["--test", join(root, path)], { cwd: root });
   assert.equal(result.status, 0);
-  writeFileSync(join(root, path), "// FAM_TARGET: index.html\n" + source.replace('"fixed"));', '"original"));'));
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  return n;\n}\n");
+  git("add", "index.html");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixed");
   assert.throws(() => verifyRegressionBaseline(path, root), /does_not_demonstrate/);
 });
