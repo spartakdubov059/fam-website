@@ -157,6 +157,19 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "verified_memory" && Object.keys(body).length === 1) {
+      const rows = await rpc("get_fam_verified_agent_memory", {});
+      const tasks = new Set(["audit_frontend_runtime","audit_client_resilience","audit_accessibility","audit_agent_infrastructure","owner_code_request"]);
+      const outcomes = new Set(["qa_passed","qa_failed","postmerge_verified"]);
+      if (!Array.isArray(rows) || rows.length > tasks.size * outcomes.size ||
+          rows.some(r => !r || !tasks.has(r.task_key) || !outcomes.has(r.outcome) ||
+            !Number.isSafeInteger(r.task_count) || r.task_count < 1 || r.task_count > 10000) ||
+          new Set(rows.map(r => r.task_key + ":" + r.outcome)).size !== rows.length) {
+        return json({ ok: false, error_code: "invalid_verified_memory", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, rows: rows.map(r => ({ task_key: r.task_key, outcome: r.outcome, task_count: r.task_count })), diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "staff_deadlines" && Object.keys(body).length === 1) {
       const rows = await rpc("get_fam_staff_deadline_aggregates", {});
       const agents = new Set(["orchestrator","technical","database","moderation","safety","quality","growth"]);

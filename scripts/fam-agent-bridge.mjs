@@ -1,4 +1,5 @@
 import { qwenWorkerIdentity } from "./fam-qwen-worker-identity.mjs";
+import { validateVerifiedMemory } from "./fam-verified-agent-memory.mjs";
 import { classifyCoderOutcome } from "./fam-coder-outcome.mjs";
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -168,6 +169,14 @@ async function main() {
   const token = process.env.FAM_AGENT_WORKER_TOKEN || "";
   const workerId = qwenWorkerIdentity();
   const request = (body) => bridgeRequest({ url, token, body: { ...body, worker_id: workerId } });
+  if (mode === "memory") {
+    if (!url || !token || !envFile) throw new Error("Verified memory bridge is unavailable.");
+    const data = await bridgeRequest({ url, token, body: { action: "verified_memory" } });
+    const rows = validateVerifiedMemory(data.rows);
+    appendFileSync(envFile, "FAM_VERIFIED_MEMORY=" + JSON.stringify(rows) + "\n");
+    console.log("Validated aggregate technical memory; no task content was read.");
+    return;
+  }
   if (mode === "claim") {
     if (!url || !token) throw new Error("Safe task bridge is unavailable; model execution is blocked.");
     const data = await request({ action: "claim" });

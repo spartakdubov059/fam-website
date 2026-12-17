@@ -12,6 +12,7 @@ import { isAllowedAgentPath } from "./validate-local-agent-patch.mjs";
 import { verifyModelEvidence } from "./local-model-evidence.mjs";
 import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 import { selectQwenTechnicalMemory } from "./fam-qwen-technical-memory.mjs";
+import { renderVerifiedMemory } from "./fam-verified-agent-memory.mjs";
 import { findFocusedFunction, modelFailureCategory } from "./local-model-context.mjs";
 import { locateFocusedFunction, evaluateFocusedEdit, evaluateFocusedFunction } from "./local-model-focused-patch.mjs";
 
@@ -212,7 +213,10 @@ if (encodedTask && Buffer.from(decodedTask, "utf8").toString("base64") !== encod
 }
 const task = (decodedTask || process.env.FAM_TASK || "").trim() || DEFAULT_AUDIT_TASK;
 const privateOwnerTask = process.env.FAM_TASK_PRIVATE_OWNER_REQUEST === "true";
-const technicalMemory = selectQwenTechnicalMemory(task);
+const technicalMemory = [
+  selectQwenTechnicalMemory(task),
+  renderVerifiedMemory(process.env.FAM_VERIFIED_MEMORY || "", process.env.FAM_TASK_KEY || ""),
+].filter(Boolean).join("\n\n");
 // Local benchmark runs may omit a queue key. The production workflow requires it.
 const legalTaskKey = process.env.FAM_TASK_KEY || "";
 const legalGuidance = legalTaskKey
