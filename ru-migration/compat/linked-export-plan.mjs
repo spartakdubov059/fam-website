@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MIGRATION_SOURCE_CATALOG } from './coordinated-migration-catalog.mjs';
+import { prepareAvatarReviewImportPlan } from './avatar-review-ydb-import.mjs';
 
 // Order follows the dependencies in synthetic-linked-rehearsal. Account linking,
 // school catalog, archives and moderation queues have separate guarded handlers.
@@ -60,7 +61,8 @@ export function prepareLinkedExportPlan(batch) {
       if (tables.length !== expected.size || new Set(tables).size !== expected.size
         || tables.some(table => !expected.has(table))
         || !byCode.has('REPORT_SOURCE_EXPORTED') || !byCode.has('SCHOOL_CATALOG_SOURCE_EXPORTED')
-        || !byCode.has('AGENT_EVENT_ARCHIVE') || !byCode.has('LEGACY_PROFILES_EXPORTED'))
+        || !byCode.has('AGENT_EVENT_ARCHIVE') || !byCode.has('LEGACY_PROFILES_EXPORTED')
+        || Number(byCode.has('AVATAR_QUEUE_SOURCE_EXPORTED')) + Number(byCode.has('AVATAR_QUEUE_EMPTY_REVIEWED')) !== 1)
         return fail('COMPLETE_EXPORT_COVERAGE_REQUIRED');
     }
     const plans = [];
@@ -109,6 +111,19 @@ export function prepareLinkedExportPlan(batch) {
       plans.push({ok:true,code:'PROFILE_AVATAR_LINKED_PLAN',rows:structuredClone(profiles.pending_avatar_media),
         profile_manifest_sha256:profiles.stage_manifest_sha256,
         media_manifest_sha256:profiles.avatar_media_manifest_sha256,live_import_authorized:false});
+      const queue = byCode.get('AVATAR_QUEUE_SOURCE_EXPORTED') ?? byCode.get('AVATAR_QUEUE_EMPTY_REVIEWED');
+      if (queue) {
+        const evidence = batch.evidence.filter(item => item?.tables?.includes('private.avatar_image_moderation_queue'));
+        if (!queue.source_tables?.includes('private.avatar_image_moderation_queue') || !hex(queue.source_digest)
+          || evidence.length !== 1 || evidence[0].digest !== queue.source_digest || evidence[0].payload_digest !== hash(queue))
+          return fail('LINKED_EXPORT_EVIDENCE_MISMATCH');
+        if (queue.code === 'AVATAR_QUEUE_SOURCE_EXPORTED' ? !prepareAvatarReviewImportPlan(queue.mapping).ok
+          : queue.disposition !== 'no_rows_verified' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(queue.reviewed_by))
+          return fail('LINKED_MAPPING_MISSING');
+        plans.push({ok:true,code:'AVATAR_QUEUE_LINKED_PLAN',rows:structuredClone(queue.mapping?.reviews ?? []),
+          exported:structuredClone(queue),live_import_authorized:false});
+        byCode.delete(queue.code);
+      }
     }
     return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,
       source_manifest_digest: batch.manifest_digest, separate_exports: [...byCode.keys()].sort(),

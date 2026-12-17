@@ -11,6 +11,7 @@ import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
 import {createPostgresAvatarQueueReader} from './avatar-queue-source-export.mjs';
+import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
 import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
@@ -65,7 +66,7 @@ try{
     CREATE POLICY synthetic_auth_policy ON auth.users FOR SELECT USING (true);
     GRANT SELECT ON public.schools TO PUBLIC; GRANT UPDATE(name) ON public.schools TO PUBLIC;`);
   await pool.query("INSERT INTO public.schools(id,name,city) VALUES ('synthetic-school','Синтетическая школа',NULL)");
-  const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),message=randomUUID();
+  const owner=randomUUID(),visitor=randomUUID(),reviewer=randomUUID(),listing=randomUUID(),message=randomUUID();
   const avatarKey=owner+'/synthetic.png',sourceOrigin='https://source.synthetic.invalid';
   const image=await sharp({create:{width:24,height:16,channels:3,background:'#345678'}}).png().toBuffer();
   const objects=new Map();
@@ -88,10 +89,11 @@ try{
   await pool.query('INSERT INTO private.fam_agent_tasks(id) VALUES($1)',[task]);
   await pool.query('INSERT INTO private.fam_agent_task_events(id,task_id,event_type,actor,summary,metadata,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
     ['7777777',task,'completed','system','Synthetic private event text',{},new Date(Date.now()-60000)]);
-  await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false),($2,false)',[owner,visitor]);
+  await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false),($2,false),($3,false)',[owner,visitor,reviewer]);
   await pool.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
     VALUES($1,$2,'student','Synthetic','Owner','7А','student','not_required'),
-          ($3,$2,'student','Synthetic','Visitor','7А','student','not_required')`,[owner,school,visitor]);
+          ($3,$2,'student','Synthetic','Visitor','7А','student','not_required'),
+          ($4,$2,'student','Synthetic','Reviewer','7А','student','not_required')`,[owner,school,visitor,reviewer]);
   await pool.query('UPDATE public.profiles SET avatar_url=$1 WHERE id=$2',
     [sourceOrigin+'/storage/v1/object/public/avatars/'+avatarKey,owner]);
   await pool.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,
@@ -129,7 +131,7 @@ try{
   const profiles=[owner,visitor].map(user_id=>({user_id,school_id:school}));
   // Empty tables still require explicit review for sources whose normal
   // nonempty path requires review. This fixture has no personal information.
-  const reviewer=randomUUID(),context={};
+  const context={};
   const set=(name,values)=>{context[name+'-source-export.mjs']=values;};
   set('account-deletion-request',{linkedProfiles:[],reviewManifest:[]});
   set('agent-idea',{linkedProfiles:[],reviewManifest:[]});
@@ -160,10 +162,18 @@ try{
   assert.equal(archiveSnapshot.ok,true,JSON.stringify(archiveSnapshot));
   context['legacy-agent-event-archive.mjs']={decisions:archiveSnapshot.rows.map(row=>({
     source_id:row.source_id,source_digest:row.source_digest,decision:'retain_minimized'}))};
-  const avatar=await createPostgresAvatarQueueReader(pool).readSnapshot();
-  assert.equal(avatar.ok,true);
-  set('avatar-queue',{reviewManifest:[],emptyDisposition:{source_digest:avatar.snapshotDigest,
-    reviewed_by:reviewer,disposition:'no_rows_verified'}});
+  const queueId=randomUUID(),queueTime='2026-11-29T13:14:15.123456Z';
+  const avatarQueue={id:queueId,user_id:visitor,image_path:`${visitor}/avatar_${visitor}_upload.webp`,
+    status:'processing',attempts:2,next_attempt_at:queueTime,locked_until:null,last_reason_code:null,last_reason:null,
+    created_at:queueTime,updated_at:queueTime};
+  await pool.query('UPDATE public.profiles SET pending_avatar_request_id=$1 WHERE id=$2',[queueId,visitor]);
+  const queueValues=Object.values(avatarQueue);
+  await pool.query('INSERT INTO private.avatar_image_moderation_queue('+Object.keys(avatarQueue).join(',')+') VALUES('+queueValues.map((_,i)=>'$'+(i+1)).join(',')+')',queueValues);
+  set('avatar-queue',{mediaStore,async readSourceObject(ref){
+    assert.deepEqual(ref,{bucket:'avatars-pending',key:avatarQueue.image_path,userId:visitor});
+    return {bytes:image,contentType:'image/png'};
+  },reviewManifest:[{queue_id:queueId,source_sha256:legacyAvatarQueueDigest(avatarQueue),
+    decision:'retain',reason_code:null,reviewed_by:reviewer,reviewed_at:'2026-11-29T14:00:00.000000Z'}]});
   const restart=createPostgresRestartSourceReader(pool);
   for(const table of ['private.fam_agent_tasks','private.fam_site_error_counts','private.fam_agent_inspector_signals']){
     const snapshot=await restart.inspect(table);assert.equal(snapshot.ok,true,JSON.stringify(snapshot));
@@ -190,7 +200,8 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,21);
+  assert.equal(linked.plans.length,22);
+  assert.equal(linked.plans[21].rows[0].id,queueId);
   assert.equal(linked.plans[20].rows.length,1);
   assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');
   assert.equal(linked.plans[17].rows[0].id,school);
@@ -210,7 +221,7 @@ try{
   assert.equal(schools.row_count,1);
   const exported=table=>result.exports.find(item=>item.source_table===table)
     ??result.exports.find(item=>item.source_tables?.includes(table));
-  assert.equal(exported('public.profiles').stage_snapshots.length,2);
+  assert.equal(exported('public.profiles').stage_snapshots.length,3);
   assert.equal(exported('public.listings').mapping.listings.length,1);
   assert.equal(exported('public.favorites').mapping.rows.length,1);
   assert.equal(exported('public.messages').mapping.rows[0].body,sourceMessage.body);
@@ -233,7 +244,10 @@ try{
       sql.begin=client.begin.bind(client);
       const schoolResult=await createSchoolCatalogYdbImporter(sql).importBatch(schools.mapping);
       assert.equal(schoolResult.ok,true,JSON.stringify(schoolResult));
-      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
+      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:[owner,visitor,reviewer]});
+      // The fixture grants this synthetic reviewer authority explicitly. Source
+      // profile roles never grant target permissions during account linking.
+      await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${reviewer};`;
       const batches=[
         [createListingYdbImporter(sql),exported('public.listings').mapping],
         [createFavoriteYdbImporter(sql),exported('public.favorites').mapping],
@@ -327,6 +341,13 @@ try{
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
         'LINKED_COMMITTED_TARGET_MISMATCH');
       objects.set(avatar.image_key,avatarBytes);
+      const queued=linked.plans[21].rows[0],queuedBytes=await mediaStore.get(queued.image_key);
+      assert.deepEqual((await sql`SELECT user_id,status FROM fam_avatar_reviews WHERE id=${queued.id};`)[0],
+        [{user_id:visitor,status:'pending'}]);
+      objects.set(queued.image_key,Buffer.from('synthetic-corruption'));
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
+        'LINKED_COMMITTED_TARGET_MISMATCH');
+      objects.set(queued.image_key,queuedBytes);
       const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(backup.ok,true,backup.code);
       const restore=await restoreSyntheticLinkedBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
@@ -358,7 +379,8 @@ try{
         assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
         assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
-        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
+        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor,reviewer]});
+        await restoreSql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${reviewer};`;
         const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
