@@ -57,7 +57,7 @@ try {
   };
   async function until(expression) {
     for (let i = 0; i < 100; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
-    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, ready:document.readyState})`), exceptions);
+    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, ready:document.readyState})`), exceptions);
     throw new Error(`Browser condition timed out: ${expression}`);
   }
   await send('Runtime.enable'); await send('Page.enable');
@@ -323,8 +323,34 @@ try {
   await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.first_name === 'Тестовый')");
   const registered = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile)");
   assert.equal(registered.role, 'student'); assert.equal(registered.class_name, '8А');
+  // Verify the complete school-role request through the rendered forms and
+  // independent administrator review, without changing any real identity.
+  const roleSection = "document.querySelector('[aria-label=\"Заявка на роль школьного Совета\"]')";
+  await until(`!!(${roleSection})?.querySelector('button')`).catch(async error => { console.error('Role section missing'); throw error; });
+  const roleState = await evaluate("fetch('/api/v1/role-requests').then(r => r.json())");
+  if (!roleState.email_verified) {
+    await until(`(${roleSection})?.textContent.includes('подтвердите почту Яндекс ID') && ![...(${roleSection}).querySelectorAll('button')].find(b => b.textContent === 'Отправить код на почту Яндекс ID').disabled`);
+    await evaluate(`[...(${roleSection}).querySelectorAll('button')].find(b => b.textContent === 'Отправить код на почту Яндекс ID').click()`);
+    await until(`!(${roleSection}).querySelector('input[name=email_verification_code]').form.hidden`);
+    const roleMail = await evaluate("fetch('/local-mail').then(r => r.text())");
+    const roleCode = /\d{6}/.exec(roleMail)?.[0]; assert.ok(roleCode);
+    await evaluate(`(() => { const input = (${roleSection}).querySelector('input[name=email_verification_code]'); input.value = ${JSON.stringify(roleCode)}; input.form.requestSubmit(); })()`);
+  }
+  await until(`!(${roleSection}).querySelector('select').form.hidden`);
+  await evaluate(`(${roleSection}).querySelector('select').form.requestSubmit()`);
+  await until(`(${roleSection}).textContent.includes('ожидает решения')`);
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile.role)"), 'student');
+  await switchAccount('admin');
+  const roleCard = "[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('Запрос: Участник Ученического совета'))";
+  await until(`!!(${roleCard})?.querySelector('button')`);
+  await evaluate(`[...(${roleCard}).querySelectorAll('button')].find(b => b.textContent === 'Начать рассмотрение').click()`);
+  await until(`[...(${roleCard})?.querySelectorAll('button') || []].some(b => b.textContent === 'Одобрить роль')`);
+  await evaluate(`[...(${roleCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить роль').click()`);
+  await until(`!(${roleCard})`);
+  await switchAccount('new');
+  await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.role === 'council_member')");
   assert.deepEqual(exceptions, []);
-  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval, private photo review, idea submission and review, and preserved UUID');
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role verification and review, private photos and ideas');
 } finally {
   socket?.close();
   if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }

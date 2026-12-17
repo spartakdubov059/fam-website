@@ -41,6 +41,13 @@ if (!runId || !/^[a-f0-9]{32}$/.test(runId)) throw new Error('Unique staging run
 const driver = new Driver(`grpc://127.0.0.1:${ydbPort}/local`, { 'ydb.sdk.enable_discovery': false });
 await driver.ready();
 const sql = query(driver);
+// The disposable YDB VM can lag the host after sleep. Use one clock for
+// synthetic link proofs and their database-issued challenges.
+const clockRows = await sql`SELECT CurrentUtcTimestamp() AS server_time;`;
+const databaseTime = new Date(clockRows[0]?.[0]?.server_time).getTime();
+if (!Number.isFinite(databaseTime)) throw new Error('Cannot read synthetic database clock');
+const clockOffset = databaseTime - Date.now();
+const syntheticNow = () => Date.now() + clockOffset;
 try {
   const profiles = await sql`SELECT user_id FROM fam_user_profiles LIMIT 1;`;
   if (profiles[0]?.length) throw new Error('Refusing to seed a nonempty profile database');
@@ -85,7 +92,7 @@ function authenticate(req) {
 const repository = createYdbListingsRepository(sql);
 const resolveActor = createDatabaseActorResolver(sql);
 const guard = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
-const stepUp = createStepUpCookie({ secret: randomBytes(32), secure: false });
+const stepUp = createStepUpCookie({ secret: randomBytes(32), secure: false, now: syntheticNow });
 const moderationAdvisor = process.env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1'
   ? await (await import('../../moderation-lab/local-advisor.mjs')).createLocalModerationAdvisor() : null;
 async function authenticateConfirmed(req) {
@@ -101,14 +108,15 @@ const linkRepository = createYdbLegacyAccountLinkRepository(sql);
 const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'ES256', use: 'sig' };
 const sourceIssuer = 'https://synthetic.example.test/auth/v1';
-const verifyLegacyProof = createLegacySupabaseLinkProofVerifier({ issuer: sourceIssuer,
+const verifyLegacyProof = createLegacySupabaseLinkProofVerifier({ issuer: sourceIssuer, now: syntheticNow,
   resolveTrustedKey: async kid => kid === jwk.kid ? jwk : null, readChallenge: linkRepository.readProofChallenge,
   readAuthStatus: async id => id === legacyId ? { deletedAt: null, bannedUntil: null, isAnonymous: false,
-    checkedAt: Math.floor(Date.now() / 1000) } : null });
+  checkedAt: Math.floor(syntheticNow() / 1000) } : null });
+const verifyTargetProof = createYandexLinkProofVerifier({ authenticate: authenticateConfirmed, now: syntheticNow });
 const linker = createLegacyAccountLinkService({ repository: linkRepository, verifyLegacyProof,
-  verifyYandexProof: createYandexLinkProofVerifier({ authenticate: authenticateConfirmed }) });
+  verifyYandexProof: verifyTargetProof, now: syntheticNow });
 const linkApi = createLegacyLinkHttp({ origin, issuer: createLegacyLinkChallengeIssuer({
-  authenticateTarget: authenticateConfirmed, repository: linkRepository }), linker });
+  authenticateTarget: authenticateConfirmed, repository: linkRepository, now: syntheticNow }), linker });
 const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({ mode: 'local-synthetic', ready: false,
   services: { database: true, auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
 const server = createServer(async (req, res) => {
@@ -152,11 +160,11 @@ const server = createServer(async (req, res) => {
       }
       // The local VM clock may lead the host. Never backdate the source login.
       const challenge = await linkRepository.readProofChallenge(input.challengeId);
-      for (let i = 0; challenge && Math.floor(Date.now() / 1000) < challenge.issuedAtSeconds && i < 150; i++) {
+      for (let i = 0; challenge && Math.floor(syntheticNow() / 1000) < challenge.issuedAtSeconds && i < 150; i++) {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
-      if (!challenge || Math.floor(Date.now() / 1000) < challenge.issuedAtSeconds) { res.writeHead(503); return res.end(); }
-      const seconds = Math.floor(Date.now() / 1000), encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+      if (!challenge || Math.floor(syntheticNow() / 1000) < challenge.issuedAtSeconds) { res.writeHead(503); return res.end(); }
+      const seconds = Math.floor(syntheticNow() / 1000), encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
       const payload = `${encode({ alg: 'ES256', kid: 'local', typ: 'JWT' })}.${encode({ iss: sourceIssuer, aud: 'authenticated',
         role: 'authenticated', is_anonymous: false, sub: legacyId, session_id: '55555555-5555-4555-8555-555555555555',
         iat: seconds, exp: seconds + 600, amr: [{ method: 'password', timestamp: seconds }] })}`;

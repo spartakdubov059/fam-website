@@ -27,6 +27,7 @@ login.addEventListener('click', async () => {
 });
 link.addEventListener('click', async () => {
   link.disabled = true;
+  let stage = 'подтверждение почты';
   try {
     const challengeId = await beginLegacyAccountLink({ legacyUserId: 'edededed-eded-4ded-8ded-edededed4444',
       confirmTarget: () => confirmTargetByEmail({ readCode: () => {
@@ -34,15 +35,19 @@ link.addEventListener('click', async () => {
         return waitForForm('code-form', () => document.getElementById('code').value);
       } }),
       authorizeTarget: async challengeId => {
+        stage = 'согласие на связывание';
         await waitForForm('consent-form', () => true);
         await local('/local-link/authorize', { challengeId });
       } });
     await finishLegacyAccountLink({ challengeId, obtainLegacyProof: async challengeId => {
+      stage = 'подтверждение старого аккаунта';
       status.textContent = 'Для стенда используйте пароль synthetic-only.';
       const password = await waitForForm('source-form', () => document.getElementById('password').value);
-      return (await local('/local-link/source-proof', { challengeId, password })).proof;
+      const proof = (await local('/local-link/source-proof', { challengeId, password })).proof;
+      stage = 'проверка доказательств';
+      return proof;
     } });
     status.textContent = 'Тестовый аккаунт связан. Исходный ID сохранён.';
-  } catch { status.textContent = 'Связывание не подтверждено. Проверьте код и повторите позже.'; }
+  } catch { status.textContent = `Связывание не подтверждено. Этап — ${stage}. Повторите позже.`; }
   finally { link.disabled = false; }
 });

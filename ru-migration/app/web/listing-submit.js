@@ -86,7 +86,9 @@ export async function initializeListingSubmission({ document = globalThis.docume
     status.textContent = 'Объявление и фото будут отправлены на проверку вашей школы.';
     initializeEventFields(document, form, result.profile.role);
     createProfileIdentityForm(document, form, result.profile, fetchImpl);
-    if (result.profile.role === 'student') await createSchoolRoleRequestForm(document, form, fetchImpl);
+    // Role status loads independently. Do not delay listing handlers while
+    // that request is in flight after revealing the listing form.
+    if (result.profile.role === 'student') void createSchoolRoleRequestForm(document, form, fetchImpl);
     ideaForm = createIdeaForm(document, form);
     if (login) login.hidden = true;
     if (logout) logout.hidden = false;
