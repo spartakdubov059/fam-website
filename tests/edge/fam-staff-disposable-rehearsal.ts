@@ -9,6 +9,7 @@ const RPC = {
   get_fam_qwen_qa_retry_hint: [["p_task_id","uuid"],["p_worker_id","text"]],
   start_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_lease_seconds","integer"]],
   heartbeat_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_lease_seconds","integer"]],
+  advance_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_stage","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   finish_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_result_code","text"]],
 } as const;
 
@@ -65,7 +66,10 @@ class LocalTransaction {
 Deno.test("actual Edge worker and bridge complete a synthetic owner task against disposable SQL", async () => {
   if (Deno.env.get("GITHUB_ACTIONS") !== "true" || Deno.env.get("FAM_DISPOSABLE_DB_TEST") !== "1" ||
       Deno.env.get("PGHOST") !== "localhost" || Deno.env.get("PGDATABASE") !== "postgres" ||
-      Deno.env.get("PGUSER") !== "postgres") throw new Error("disposable_ci_database_required");
+      Deno.env.get("PGUSER") !== "postgres" ||
+      Deno.env.get("FAM_REPLAY_QA_SHA") !== "38de1e72e69369dd09a474fec94e3dbd843ad788c8080f1b4db0bf4e3ce4188d") {
+    throw new Error("disposable_ci_database_and_qa_required");
+  }
   const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN"];
   const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
   const originalFetch = globalThis.fetch;
@@ -115,6 +119,29 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     const state = await db.query("reset role; select json_build_object('status',status,'attempts',attempt_count) from private.fam_agent_tasks where id=" + literal(task.task_id,"uuid") + ";");
     const result = JSON.parse(state);
     if (result.status !== "completed" || result.attempts !== 1) throw new Error("unexpected_terminal_state");
+
+    // Replay the independently checked historical candidate as a synthetic
+    // handoff. No GitHub PR or owner approval is created by this test.
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555556','FAM_CURRENT',
+        'Исправь отображение блока объявлений на сайте') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    if ((await invoke(0, {})).owner_triage?.dispatched !== 1) throw new Error("candidate_triage_failed");
+    const candidate = await invoke(1, { action: "claim", worker_id: workerId });
+    if (candidate.task?.owner_template !== "announcements_display") throw new Error("candidate_claim_failed");
+    const candidateTask = { worker_id: workerId, task_id: candidate.task.id };
+    if (!(await invoke(1, { action: "start", ...candidateTask })).started) throw new Error("candidate_start_failed");
+    if ((await invoke(1, { action: "advance", ...candidateTask, stage: "qa_passed" })).advanced) throw new Error("premature_qa_accepted");
+    for (const stage of ["model_generated", "qa_passed"]) {
+      if (!(await invoke(1, { action: "advance", ...candidateTask, stage })).advanced) throw new Error("candidate_stage_failed");
+    }
+    const sha = "a".repeat(40);
+    if (!(await invoke(1, { action: "advance", ...candidateTask, stage: "pr_created", pr_number: 4242,
+      pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha })).advanced) {
+      throw new Error("candidate_pr_record_failed");
+    }
+    const pending = JSON.parse(await db.query("reset role; select json_build_object('status',status,'sha',commit_sha) from private.fam_agent_tasks where id=" + literal(candidateTask.task_id,"uuid") + ";"));
+    if (pending.status !== "awaiting_approval" || pending.sha !== sha) throw new Error("candidate_not_awaiting_owner");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", descriptor);

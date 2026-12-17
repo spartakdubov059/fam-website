@@ -32,3 +32,4 @@ node scripts/fam-refresh-inline-csp.mjs
 env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs
 env -i PATH="$PATH" HOME="$HOME" node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
 echo FAM_QWEN_EVIDENCE_REPLAY_PASSED
+echo "FAM_QWEN_EVIDENCE_SHA=$expected_patch"
