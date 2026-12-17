@@ -234,6 +234,7 @@ try {
   await until(`!(${card})`);
   await switchAccount('second');
   await until(`!!document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')`);
+  await evaluate(`(() => { const image = document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]'); image.scrollIntoView(); image.loading = 'eager'; })()`);
   await until(`document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')?.naturalWidth > 0`);
 
   // A new identity must complete email verification and school approval.
