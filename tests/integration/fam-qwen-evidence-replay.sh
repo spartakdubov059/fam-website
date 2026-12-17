@@ -29,7 +29,16 @@ git apply --check "$patch"
 git apply --index "$patch"
 git diff --cached --check
 node scripts/fam-refresh-inline-csp.mjs
+git add -A ':!.qwen-candidate.patch'
+candidate_tree="$(git write-tree)"
 env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs
 env -i PATH="$PATH" HOME="$HOME" node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
+# Bind the successful replay to a real, local synthetic commit. The patch file
+# itself is never part of the candidate tree. No remote or PR is created.
+test "$(git write-tree)" = "$candidate_tree"
+git diff --quiet
+GIT_AUTHOR_DATE='2026-12-01T00:00:00Z' GIT_COMMITTER_DATE='2026-12-01T00:00:00Z' \
+  git -c user.name='Synthetic QA' -c user.email=qa@example.invalid commit -qm 'Synthetic verified candidate'
 echo FAM_QWEN_EVIDENCE_REPLAY_PASSED
 echo "FAM_QWEN_EVIDENCE_SHA=$expected_patch"
+echo "FAM_QWEN_EVIDENCE_COMMIT=$(git rev-parse HEAD)"

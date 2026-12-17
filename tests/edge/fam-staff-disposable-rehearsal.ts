@@ -65,10 +65,12 @@ class LocalTransaction {
 }
 
 Deno.test("actual Edge worker and bridge complete a synthetic owner task against disposable SQL", async () => {
+  const candidateCommit = Deno.env.get("FAM_REPLAY_QA_COMMIT") || "";
   if (Deno.env.get("GITHUB_ACTIONS") !== "true" || Deno.env.get("FAM_DISPOSABLE_DB_TEST") !== "1" ||
       Deno.env.get("PGHOST") !== "localhost" || Deno.env.get("PGDATABASE") !== "postgres" ||
       Deno.env.get("PGUSER") !== "postgres" ||
-      Deno.env.get("FAM_REPLAY_QA_SHA") !== "38de1e72e69369dd09a474fec94e3dbd843ad788c8080f1b4db0bf4e3ce4188d") {
+      Deno.env.get("FAM_REPLAY_QA_SHA") !== "38de1e72e69369dd09a474fec94e3dbd843ad788c8080f1b4db0bf4e3ce4188d" ||
+      !/^[0-9a-f]{40}$/.test(candidateCommit)) {
     throw new Error("disposable_ci_database_and_qa_required");
   }
   const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN"];
@@ -145,7 +147,8 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     for (const stage of ["model_generated", "qa_passed"]) {
       if (!(await invoke(1, { action: "advance", ...candidateTask, stage })).advanced) throw new Error("candidate_stage_failed");
     }
-    const sha = "a".repeat(40);
+    // This is the locally replayed candidate commit, not a published PR.
+    const sha = candidateCommit;
     if (!(await invoke(1, { action: "advance", ...candidateTask, stage: "pr_created", pr_number: 4242,
       pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha })).advanced) {
       throw new Error("candidate_pr_record_failed");
