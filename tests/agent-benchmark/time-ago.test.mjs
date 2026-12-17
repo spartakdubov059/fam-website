@@ -21,6 +21,7 @@ test("timeAgo returns an empty label for invalid or non-finite timestamps", () =
   assert.equal(timeAgo("not-a-date"), "");
   assert.equal(timeAgo(Number.NaN), "");
   assert.equal(timeAgo(Number.POSITIVE_INFINITY), "");
+  assert.equal(timeAgo(1e99), "");
   assert.equal(timeAgo(null), "");
   assert.equal(timeAgo(undefined), "");
   assert.equal(timeAgo(""), "");

@@ -31,7 +31,7 @@ test("generated hunk applies to the actual tracked source without editing it", (
   const html = readFileSync("index.html", "utf8");
   const range = locateFocusedFunction(html, "timeAgo");
   assert.ok(range);
-  const patch = buildFocusedFunctionPatch("index.html", html, "timeAgo", range.body.replace("if (!isoOrMs)", "if (isoOrMs == null || isoOrMs === '')"));
+  const patch = buildFocusedFunctionPatch("index.html", html, "timeAgo", range.body.replace("return 'только что'", "return 'сейчас'"));
   assert.ok(patch);
   const check = spawnSync("git", ["apply", "--check", "-"], { input: patch, encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
