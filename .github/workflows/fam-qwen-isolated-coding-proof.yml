@@ -97,7 +97,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/proof"
           env -i PATH="$PATH" HOME="$HOME" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             RUNNER_TEMP="$RUNNER_TEMP/proof" FAM_MODEL_ID=Qwen3.8-27B-IQ2_XS \
-            FAM_TASK="Исправь только функцию timeAgo в index.html. При null, undefined, пустой строке, NaN, Infinity и невалидной дате возвращай пустую строку. Числовой timestamp 0 является валидным. Сохрани русские подписи для валидных дат. Предложи минимальную точечную замену." \
+            FAM_TASK="Исправь только функцию listingPhotoStatusText в index.html. Для неизвестных статусов, включая имена свойств Object.prototype, результат должен быть пустой строкой. Для известных статусов сохрани текущие подписи. Подготовь точечное исправление и регрессионный тест." \
             node scripts/run-local-coder.mjs
       - name: Upload candidate only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -134,24 +134,28 @@ jobs:
             exit 1
           fi
           node scripts/validate-local-agent-patch.mjs "$PATCH" "$SUMMARY" >/dev/null
-          test "$(git apply --numstat "$PATCH" | awk '{print $3}')" = "index.html"
           git apply --index "$PATCH"
-          test "$(git diff --cached --name-only)" = "index.html"
           git diff --cached --check
-          node --input-type=module <<'JS'
+          git diff --cached --name-only | python3 -c 'import re,sys; p=sys.stdin.read().splitlines(); assert len(p)==2 and "index.html" in p and any(re.fullmatch(r"tests/agent-generated/fam-[a-f0-9]{20}\.test\.mjs", x) for x in p)'
+          env -i PATH="$PATH" HOME="$HOME" node --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
           import { execFileSync } from "node:child_process";
           import { locateFocusedFunction } from "./scripts/local-model-focused-patch.mjs";
+          import { runInNewContext } from "node:vm";
+          import assert from "node:assert/strict";
           const before = execFileSync("git", ["show", "HEAD:index.html"], { encoding: "utf8" });
           const after = readFileSync("index.html", "utf8");
-          const original = locateFocusedFunction(before, "timeAgo");
-          const candidate = locateFocusedFunction(after, "timeAgo");
+          const original = locateFocusedFunction(before, "listingPhotoStatusText");
+          const candidate = locateFocusedFunction(after, "listingPhotoStatusText");
           if (!original || !candidate) throw new Error("focused_function_missing");
-          const withoutFunction = range => [
-            ...range.lines.slice(0, range.start), "[FUNCTION]", ...range.lines.slice(range.end + 1)
-          ].join("\n");
-          if (withoutFunction(original) !== withoutFunction(candidate)) throw new Error("change_outside_function");
+          const outside = r => [...r.lines.slice(0,r.start), "[FUNCTION]", ...r.lines.slice(r.end+1)].join("\n");
+          if (outside(original) !== outside(candidate)) throw new Error("change_outside_function");
+          const fn = runInNewContext("(" + candidate.body + ")");
+          for (const key of ["toString", "constructor", "__proto__", "unknown", null]) assert.equal(fn(key), "");
+          assert.equal(fn("pending"), "Фото скрыто до завершения проверки");
+          assert.equal(fn("failed"), "Фото нужно загрузить повторно");
           JS
+          node scripts/fam-refresh-inline-csp.mjs
           node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
-          env -i PATH="$PATH" HOME="$HOME" node --test tests/agent-benchmark/time-ago.test.mjs
+          env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs
           echo "Site defect candidate passed independent tests. No deployment or merge performed." >> "$GITHUB_STEP_SUMMARY"

@@ -25,12 +25,7 @@ async function runScenario(t, proposals) {
       const answer = schema === "fam_file_plan"
         ? { finding_status: "issue_found", files: ["index.html"], plan: "Fix value" }
         : schema === "fam_focused_regression"
-          ? { test_source: [
-            'import test from "node:test";',
-            'import assert from "node:assert/strict";',
-            'import { readFileSync } from "node:fs";',
-            'test("zero", () => assert.ok(readFileSync(new URL("../../index.html", import.meta.url), "utf8").includes("n === 0")));',
-          ].join("\n") }
+          ? { cases: [{ args_json: "[0]", expected_json: "1" }] }
           : proposals.shift();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
@@ -86,7 +81,7 @@ async function runScenario(t, proposals) {
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
   const result = await runScenario(t, [
     { old_text: "not in source", new_text: "return 0;", root_cause: "test" },
-    { replacement_function: "function value(n) {\n  return n === 0 ? 0 : n/60;\n}", root_cause: "test" },
+    { replacement_function: "function value(n) {\n  return n === 0 ? 1 : n/60;\n}", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
   assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_function", "fam_focused_regression"]);
@@ -123,7 +118,7 @@ test("an intentional decline does not trigger a repair", async (t) => {
 test("JSON fallback repeats the exact required focused schema", async (t) => {
   const result = await runScenario(t, [
     { summary: "wrong shape" },
-    { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
+    { old_text: "return n/60;", new_text: "return n === 0 ? 1 : n/60;", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
   assert.equal(result.patch, true);

@@ -715,21 +715,24 @@ if (patch && focusedRange && !(focusedFunction.path === "index.html" && focusedF
   const testSchema = {
     name: "fam_focused_regression",
     schema: { type: "object", additionalProperties: false,
-      properties: { test_source: { type: "string" } }, required: ["test_source"] },
+      properties: { cases: { type: "array", minItems: 1, maxItems: 12, items: {
+        type: "object", additionalProperties: false,
+        properties: { args_json: { type: "string" }, expected_json: { type: "string" } },
+        required: ["args_json", "expected_json"],
+      } } }, required: ["cases"] },
   };
   const proposal = await askModel([
     { role: "system", content: [
-      "Напиши автономный регрессионный тест Node.js для предложенного исправления.",
-      "Верни только JSON с test_source. Используй node:test, node:assert/strict, node:fs и при необходимости node:vm.",
-      "Тест читает целевой файл через new URL('../../TARGET', import.meta.url), где TARGET заменён точным путём из задания.",
-      "Для index.html извлеки проверяемую функцию из текста и выполни её через node:vm. Не используй сеть, процессы или другие файлы.",
-      "Тест должен падать на исходном коде и проходить на исправленном. Не меняй исходные файлы.",
+      "Предложи JSON-векторы для независимого тестирования исправленной чистой функции.",
+      "Верни cases: args_json содержит JSON-массив аргументов, expected_json содержит JSON-примитив ожидаемого результата.",
+      "Включи случай, который падает на исходном коде, и примеры сохранения прежнего поведения.",
+      "Используй только синтетические значения. Не генерируй код, пути или команды.",
     ].join("\n") },
     { role: "user", content: JSON.stringify({ task, target: focusedFunction.path,
       function_name: focusedFunction.name, proposed_patch: patch }) },
-  ], testSchema, 2400);
-  const regression = buildFocusedRegression(focusedFunction.path, patch, proposal.test_source);
-  if (!regression || containsPrivateTaskOutput(proposal.test_source)) {
+  ], testSchema, 1200);
+  const regression = buildFocusedRegression(focusedFunction.path, patch, focusedFunction.name, proposal.cases);
+  if (!regression || containsPrivateTaskOutput(JSON.stringify(proposal.cases))) {
     patch = "";
     result = { ...result, finding_status: "blocked", summary: "Регрессионный тест не прошёл проверку формата." };
   } else {
