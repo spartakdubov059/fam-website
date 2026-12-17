@@ -1,3 +1,8 @@
+import {createPostgresAgentIdeaReader,exportLegacyAgentIdeas} from './agent-idea-source-export.mjs';
+import {legacyAgentIdeaReviewDigest} from './agent-idea-migration.mjs';
+import {createPostgresSchoolAgentReportReader} from './postgres-catalog-report-readers.mjs';
+import {exportPrivateSchoolAgentReports} from './school-agent-report-source-export.mjs';
+import {legacySchoolAgentReportDigest} from './school-agent-report-migration.mjs';
 import {createProfileAvatarYdbImporter} from './profile-avatar-ydb-import.mjs';
 import {createPostgresAccountDeletionRequestSnapshotReader,exportLegacyAccountDeletionRequests,legacyAccountDeletionRequestReviewDigest} from './account-deletion-request-source-export.mjs';
 import assert from 'node:assert/strict';
@@ -85,6 +90,14 @@ const incident={id:randomUUID(),school_id:school,pair_fingerprint:'a'.repeat(64)
   category:'targeted_harassment',severity:'medium',created_at:safetyTime,reviewed_at:safetyTime,
   reviewed_by:owner,actor_id:visitor,target_id:owner,source_origin:'synthetic.invalid',evidence_excerpt:null};
 const adminAudit=randomUUID();
+const agentIdea={id:randomUUID(),title:'Синтетическое предложение',summary:'Синтетическое описание предложения.',
+  benefit:null,complexity:'small',risk:'low',evidence_kind:'hypothesis',evidence_summary:null,status:'approved',
+  proposed_by:'fam_growth_agent',reviewed_by:owner,reviewed_at:'2026-11-29T14:00:00.654321Z',
+  decision_note:'Синтетическое решение',created_at:'2026-11-29T13:14:15.123456Z',
+  updated_at:'2026-11-29T14:00:00.654321Z',school_id:school,report_date:'2026-11-29',agent_rule_key:'synthetic_rule'};
+const agentReport={school_id:school,report_date:'2026-11-29',generated_at:'2026-11-29T14:00:00.654321Z',
+  metrics:{listings:{active:12,new_24h:6},safety:{unreviewed:8,high_unreviewed:6},
+    account_requests:{deletion_pending:7,active_suspensions:6},ideas:{awaiting_council:5},agent_proposals:{pending:6}}};
 const deletionRequest={id:randomUUID(),school_id:school,requester_id:owner,target_id:visitor,target_role:'student',
   reason_code:'other',reason:'Синтетический запрос для проверки переноса',status:'pending',
   reviewer_id:null,reviewed_at:null,review_note:null,created_at:'2026-11-29T13:14:15.123456Z'};
@@ -143,6 +156,11 @@ try{
     CREATE TABLE public.schools(id text PRIMARY KEY,name text,city text);
     CREATE TABLE public.ideas(id uuid PRIMARY KEY,user_id uuid,school_id text,text text,ai_status text,
       ai_summary text,ai_reason text,admin_status text,created_at timestamptz,image_paths text[]);
+    CREATE TABLE private.fam_agent_ideas(id uuid PRIMARY KEY,title text,summary text,benefit text,complexity text,risk text,
+      evidence_kind text,evidence_summary text,status text,proposed_by text,reviewed_by uuid,reviewed_at timestamptz,
+      decision_note text,created_at timestamptz,updated_at timestamptz,school_id text,report_date date,agent_rule_key text);
+    CREATE TABLE private.fam_agent_school_daily_reports(school_id text,report_date date,generated_at timestamptz,
+      metrics jsonb,PRIMARY KEY(school_id,report_date));
     CREATE TABLE private.fam_agent_task_events(id bigint PRIMARY KEY,task_id uuid,event_type text,actor text,
       summary text,metadata jsonb,created_at timestamptz);
     CREATE ROLE synthetic_linked_reader LOGIN PASSWORD 'synthetic-linked-only';
@@ -162,6 +180,10 @@ try{
     [incident.id,school,incident.pair_fingerprint,incident.source_kind,incident.category,incident.severity,safetyTime,owner,visitor,incident.source_origin]);
   await admin.query('INSERT INTO public.council_admin_audit VALUES($1,$2,$3,$4,$5,$6,$7)',
     [adminAudit,school,owner,visitor,'role_revoked',JSON.stringify({previous_role:'council_member'}),safetyTime]);
+  const ideaValues=Object.values(agentIdea);
+  await admin.query('INSERT INTO private.fam_agent_ideas(id,title,summary,benefit,complexity,risk,evidence_kind,evidence_summary,status,proposed_by,reviewed_by,reviewed_at,decision_note,created_at,updated_at,school_id,report_date,agent_rule_key) VALUES('+ideaValues.map((_,i)=>'$'+(i+1)).join(',')+')',ideaValues);
+  await admin.query('INSERT INTO private.fam_agent_school_daily_reports VALUES($1,$2,$3,$4)',
+    [school,agentReport.report_date,agentReport.generated_at,JSON.stringify(agentReport.metrics)]);
   await admin.query('INSERT INTO public.account_deletion_requests VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,NULL,NULL,$9)',
     [deletionRequest.id,school,owner,visitor,'student','other',deletionRequest.reason,'pending',deletionRequest.created_at]);
   await admin.query('INSERT INTO public.account_suspensions VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,$10)',
@@ -251,6 +273,12 @@ try{
       nowMs:Date.now(),decisions:[{id:incident.id,sha256:safetyIncidentReviewDigest(incident),decision:'retain_minimized'}]})},
     {tables:['public.council_admin_audit'],export:pool=>exportLegacySchoolAdminAudit({
       snapshotReader:createPostgresSchoolAdminAuditReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school}))})},
+    {tables:['private.fam_agent_ideas'],export:pool=>exportLegacyAgentIdeas({
+      snapshotReader:createPostgresAgentIdeaReader(pool),linkedProfiles:[{user_id:owner,school_id:school}],
+      reviewManifest:[{source_id:agentIdea.id,source_sha256:legacyAgentIdeaReviewDigest(agentIdea),decision:'retain',reason_code:null}]})},
+    {tables:['private.fam_agent_school_daily_reports'],export:pool=>exportPrivateSchoolAgentReports({
+      reader:createPostgresSchoolAgentReportReader(pool),reviewManifest:[{school_id:school,report_date:agentReport.report_date,
+        source_digest:legacySchoolAgentReportDigest(agentReport),decision:'retain',reviewed_by:owner,small_group_reviewed:true}]})},
     {tables:['public.account_deletion_requests'],export:pool=>exportLegacyAccountDeletionRequests({
       snapshotReader:createPostgresAccountDeletionRequestSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
@@ -305,7 +333,7 @@ try{
   // Explicit synthetic reauthorization in the target, independent of legacy role requests.
   assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'student'}]);
   await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${owner} AND school_id=${school};`;
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping],runId='synthetic-linked-'+randomUUID();
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping,batch.exports[16].mapping,batch.exports[17].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -343,6 +371,10 @@ try{
       if(step==='safety_incidents')throw Error('synthetic interruption after safety commit');
     }});
     assert.equal(interruptedSafety.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const interruptedAgent=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+      if(step==='school_agent_reports')throw Error('synthetic interruption after report commit');
+    }});
+    assert.equal(interruptedAgent.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const interruptedDeletion=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
       if(step==='account_deletion_requests')throw Error('synthetic interruption after request commit');
     }});
@@ -385,16 +417,24 @@ try{
     await resumed`UPDATE fam_school_admin_audit SET previous_role='student' WHERE event_id=${adminAudit};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_school_admin_audit SET previous_role='council_member' WHERE event_id=${adminAudit};`;
+    await resumed`UPDATE fam_agent_school_daily_reports SET summary='synthetic corruption' WHERE school_id=${school} AND report_date=${agentReport.report_date};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    await resumed`UPDATE fam_agent_school_daily_reports SET summary=${plans[13].reports[0].summary} WHERE school_id=${school} AND report_date=${agentReport.report_date};`;
     await resumed`DELETE FROM fam_account_deletion_open WHERE target_id=${visitor};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
     assert.equal((await resumed`SELECT target_id FROM fam_account_deletion_open WHERE target_id=${visitor};`)[0].length,0);
     // Explicit synthetic repair after verifying replay cannot recreate the lock.
     const {createAccountDeletionRequestYdbImporter}=await import('./account-deletion-request-ydb-import.mjs');
-    assert.equal((await createAccountDeletionRequestYdbImporter(resumed).importBatch(plans[12])).ok,true);
+    assert.equal((await createAccountDeletionRequestYdbImporter(resumed).importBatch(plans[14])).ok,true);
     // Delete only this run's synthetic favorite to model target corruption.
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
   }finally{await resumedDriver.close();}
+  assert.deepEqual((await sql`SELECT status,reviewed_by FROM fam_agent_ideas WHERE id=${agentIdea.id};`)[0],
+    [{status:'approved',reviewed_by:owner}]);
+  assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${agentIdea.id};`)[0].length,0);
+  assert.deepEqual((await sql`SELECT summary FROM fam_agent_school_daily_reports WHERE school_id=${school} AND report_date=${agentReport.report_date};`)[0],
+    [{summary:plans[13].reports[0].summary}]);
   assert.deepEqual((await sql`SELECT requester_id,target_id,status FROM fam_account_deletion_requests WHERE request_id=${deletionRequest.id};`)[0],
     [{requester_id:owner,target_id:visitor,status:'pending'}]);
   assert.deepEqual((await sql`SELECT request_id FROM fam_account_deletion_open WHERE target_id=${visitor};`)[0],[{request_id:deletionRequest.id}]);

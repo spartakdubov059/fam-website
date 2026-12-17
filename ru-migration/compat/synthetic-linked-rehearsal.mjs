@@ -1,3 +1,5 @@
+import {createAgentIdeaYdbImporter} from './agent-idea-ydb-import.mjs';
+import {createSchoolAgentReportYdbImporter} from './school-agent-report-ydb-import.mjs';
 import {createHash} from 'node:crypto';
 import {createListingYdbImporter} from './listing-ydb-import.mjs';
 import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
@@ -60,6 +62,17 @@ const steps=[
   },rows:'rows'},
   {name:'safety_incidents',factory:createSafetyIncidentYdbImporter,rows:'rows'},
   {name:'school_admin_audit',factory:createSchoolAdminAuditYdbImporter,rows:'rows'},
+  {name:'agent_ideas',factory(sql){
+    const importer=createAgentIdeaYdbImporter(sql);
+    return {importBatch:plan=>importer.importBatch(plan)};
+  },rows:'rows'},
+  {name:'school_agent_reports',factory(sql){
+    const importer=createSchoolAgentReportYdbImporter(sql);
+    return {async importBatch(plan){
+      const result=await importer.importBatch(plan);
+      return result;
+    }};
+  },rows:'reports'},
   {name:'account_deletion_requests',factory(sql){
     const importer=createAccountDeletionRequestYdbImporter(sql);
     return {async importBatch(plan){
@@ -88,11 +101,21 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
-  if(index===12){
+  if(index===14){
     for(const row of plan.rows)
       if(rows(await sql`SELECT request_id FROM fam_account_deletion_requests WHERE request_id=${row.request_id} LIMIT 2;`).length!==1)return false;
     for(const row of plan.open)
       if(rows(await sql`SELECT target_id FROM fam_account_deletion_open WHERE target_id=${row.target_id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
+  if(index===12){
+    for(const row of plan.rows)
+      if(rows(await sql`SELECT id FROM fam_agent_ideas WHERE id=${row.id} LIMIT 2;`).length!==1)return false;
+    return true;
+  }
+  if(index===13){
+    for(const row of plan.reports)
+      if(rows(await sql`SELECT report_date FROM fam_agent_school_daily_reports WHERE school_id=${row.school_id} AND report_date=${row.report_date} LIMIT 2;`).length!==1)return false;
     return true;
   }
   if(index===10){
@@ -168,7 +191,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
       ||i===8&&(!Array.isArray(p.history)||p.history.length<1||p.history.length>1500)
-      ||i===12&&(!Array.isArray(p.open)||p.open.length>500)
+      ||i===14&&(!Array.isArray(p.open)||p.open.length>500)
       ||i===9&&(!Array.isArray(p.open)||!Array.isArray(p.audit_events)||p.open.length>500||p.audit_events.length>1000)))
     return fail('INVALID_SYNTHETIC_LINKED_PLAN');
   const digest=hash(['fam-ru-linked-rehearsal-v1',steps.map(x=>x.name),plans]);
@@ -196,7 +219,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
         if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
         const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i]);
         const replay=await verifier.importBatch(plans[i]);
-        if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===12?plans[i].rows.length+plans[i].open.length:i===9?plans[i].rows.length+plans[i].open.length+plans[i].audit_events.length:i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
+        if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===14?plans[i].rows.length+plans[i].open.length:i===9?plans[i].rows.length+plans[i].open.length+plans[i].audit_events.length:i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
           return fail('LINKED_COMMITTED_TARGET_MISMATCH');
         continue;
       }
