@@ -169,7 +169,8 @@ try {
     document.querySelector('#ruTabbar button[data-ru-view=favorites]').click();
   })()`);
   await until("!!document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle[aria-pressed=true]')");
-  await evaluate("document.querySelector('#ruTabbar button[data-ru-view=board]').click(); document.querySelector('#publicListings button[data-view=all]').click()");
+  await evaluate("document.querySelector('#ruTabbar button[data-ru-view=board]').click()");
+  await until("document.querySelector('#publicListings')?.getAttribute('data-ru-board-view') === 'all' && document.querySelector('#publicListings button[data-view=all]')?.getAttribute('aria-pressed') === 'true'");
   await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
   await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
   await until("!![...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c => c.textContent.includes('Встреча в библиотеке'))");
