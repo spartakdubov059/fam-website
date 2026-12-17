@@ -271,3 +271,12 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
     return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
   }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }
+
+// Restore into a disposable synthetic target using the same guarded importers.
+// A new run ID keeps the original checkpoint evidence intact. Dependencies
+// such as school and linked accounts must already have been reconciled.
+export async function restoreSyntheticLinkedBackup({sql,runId,bytes,sha256,afterImport}={}){
+  const decoded=decodeSyntheticLinkedBackup(bytes,sha256);
+  if(!decoded.ok)return decoded;
+  return rehearseSyntheticLinkedMigration({sql,runId,plans:decoded.plans,afterImport});
+}

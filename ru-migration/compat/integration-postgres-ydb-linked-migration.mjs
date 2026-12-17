@@ -43,7 +43,7 @@ import {createPostgresSchoolAdminAuditReader,exportLegacySchoolAdminAudit} from 
 import {encodeAgentEventBackup,decodeAgentEventBackup} from './legacy-agent-event-backup.mjs';
 import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
-import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,decodeSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
+import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,decodeSyntheticLinkedBackup,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1'||process.env.FAM_RU_SYNTHETIC_LINKED_YDB!=='1')
   throw Error('Disposable PostgreSQL and YDB only');
@@ -546,8 +546,16 @@ try{
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
     assert.equal((await backupSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_BACKUP_TARGET_UNVERIFIED');
     // Restore only the missing synthetic record through the normal guarded import.
-    const recovered=await rehearseSyntheticLinkedMigration({sql:resumed,runId:'synthetic-linked-'+randomUUID(),plans:restored.plans});
+    const recoveryRun='synthetic-linked-'+randomUUID();
+    assert.equal((await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:'0'.repeat(64)})).code,
+      'LINKED_BACKUP_DIGEST_MISMATCH');
+    assert.equal((await resumed`SELECT user_id FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`)[0].length,0);
+    const interruptedRestore=await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256,
+      async afterImport(step){if(step==='favorites')throw Error('synthetic restore interrupted');}});
+    assert.equal(interruptedRestore.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const recovered=await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256});
     assert.equal(recovered.ok,true,JSON.stringify(recovered));
+    assert.equal((await restoreSyntheticLinkedBackup({sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
   }finally{await resumedDriver.close();}
   assert.deepEqual((await sql`SELECT action,submission_count FROM fam_submission_quotas WHERE user_id=${visitor} ORDER BY action;`)[0]
