@@ -169,7 +169,9 @@ if (process.env.FAM_REPLAY_TESTS === '1') {
   checks = [];
   const tests = ['fam-staff-handoff-evidence-assert.sql','fam-staff-deadlines-assert.sql',
     'fam-verified-agent-memory-assert.sql','fam-legal-publication-archive-assert.sql',
-    'fam-worker-claim-scope-assert.sql','fam-owner-qa-failure-assert.sql'];
+    'fam-worker-claim-scope-assert.sql','fam-owner-qa-failure-assert.sql',
+    'fam-inspector-dispatch-assert.sql','fam-qwen-qa-retry-assert.sql',
+    'fam-technical-health-handoff-assert.sql','fam-worker-execution-health-assert.sql'];
   for (const name of tests) {
     const sql = readFileSync(new URL('../tests/sql/' + name, import.meta.url), 'utf8').replace(/^\\echo.*$/gm, '');
     try {
