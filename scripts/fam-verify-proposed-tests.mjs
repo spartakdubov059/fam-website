@@ -45,7 +45,9 @@ export function isolatedTestCommand(tests, root = process.cwd()) {
     "--env", "HOME=/tmp", "--env", "GIT_CONFIG_COUNT=1", "--env", "GIT_CONFIG_KEY_0=safe.directory",
     "--env", "GIT_CONFIG_VALUE_0=/workspace",
     "--mount", "type=bind,source=" + resolve(root) + ",target=/workspace,readonly",
-    "--workdir", "/workspace", "node:22", "node", "--test", ...tests];
+    "--workdir", "/workspace", "node:22",
+    // Bound the container's own lifetime even if the Docker client disconnects.
+    "timeout", "--signal=TERM", "--kill-after=5s", "120s", "node", "--test", ...tests];
 }
 
 // Candidate code can print arbitrary data or workflow commands. Never forward

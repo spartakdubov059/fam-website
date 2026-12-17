@@ -31,7 +31,8 @@ test("proposed tests run without network, host credentials or writable checkout"
   assert.ok(!args.includes("--privileged"));
   assert.deepEqual(args.filter((_, i) => args[i - 1] === "--env"),
     ["HOME=/tmp", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=/workspace"]);
-  assert.deepEqual(args.slice(-4), ["node:22", "node", "--test", "tests/ui/example.test.mjs"]);
+  assert.deepEqual(args.slice(-7), ["timeout", "--signal=TERM", "--kill-after=5s", "120s", "node", "--test", "tests/ui/example.test.mjs"]);
+  assert.ok(args.indexOf("node:22") < args.indexOf("timeout"));
   assert.throws(() => isolatedTestCommand(["tests/../private.test.mjs"]));
 });
 test("the privileged workflow requires isolation for proposed tests", async () => {
