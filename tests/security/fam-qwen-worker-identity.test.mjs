@@ -47,6 +47,22 @@ test("PR preparation never receives bridge credentials or records its own result
   assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
 
+test("a failed branch check cannot prevent recording an already-created PR", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const preparation = workflow.split("  prepare_review:\n")[1]?.split("  record_pr:\n")[0];
+  const record = workflow.split("  record_pr:\n")[1]?.split("  review_checks:\n")[0];
+  const checks = workflow.split("  review_checks:\n")[1];
+  assert.ok(preparation && record && checks);
+  assert.match(preparation, /gh pr create --draft/);
+  assert.doesNotMatch(preparation, /gh run watch|gh workflow run/);
+  assert.match(record, /needs: \[generate, prepare_review\]/);
+  assert.doesNotMatch(record, /review_checks/);
+  assert.match(checks, /needs: prepare_review/);
+  assert.match(checks, /gh run watch "\$TEST_RUN_ID" --exit-status/);
+  assert.match(checks, /if: failure\(\)/);
+  assert.doesNotMatch(checks, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL/);
+});
+
 test("dispatched regression tests do not persist checkout credentials", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/moderation-regression.yml", import.meta.url), "utf8");
   assert.match(workflow, /permissions:\n  contents: read/);
