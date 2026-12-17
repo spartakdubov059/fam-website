@@ -52,6 +52,28 @@ begin
      public.finish_fam_agent_task(task_id,next_worker,'completed','Synthetic') then
     raise exception 'Expired or repeated invocation could change the task';
   end if;
+  if (select count(*) from private.fam_agent_task_events e where e.task_id='a1000000-0000-4000-8000-000000000004'
+      and event_type='retry_scheduled') <> 1 then
+    raise exception 'Expired lease recovery was not recorded exactly once';
+  end if;
+end;
+$test$;
+
+-- A second expired attempt must terminate without a third claim or retry.
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,
+  approval_required,claimed_by,lease_expires_at,attempt_count,max_attempts)
+values ('a1000000-0000-4000-8000-000000000005','technical','system_health_check',
+  'Synthetic exhausted','Synthetic only','in_progress','system',false,
+  'fam-agent-worker-v1-00000000-0000-4000-8000-000000000003',now()-interval '1 second',2,2);
+select * from public.claim_fam_agent_tasks('fam-agent-worker-v1-00000000-0000-4000-8000-000000000004',5,120);
+do $test$
+begin
+  if not exists (select 1 from private.fam_agent_tasks
+      where id='a1000000-0000-4000-8000-000000000005' and status='failed' and attempt_count=2)
+    or exists (select 1 from private.fam_agent_task_events
+      where task_id='a1000000-0000-4000-8000-000000000005' and event_type='retry_scheduled') then
+    raise exception 'Exhausted task was retried';
+  end if;
 end;
 $test$;
 rollback;
