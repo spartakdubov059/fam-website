@@ -151,6 +151,25 @@ export async function fetchAgentMetrics({ url, token, fetchImpl = fetch }) {
   return validateAgentMetricsResponse(await response.json());
 }
 
+// A statistics outage must not suppress a confirmed queue failure.
+export async function collectQueueEvidence(config, {
+  health = fetchQueueHealth, metrics = fetchAgentMetrics,
+} = {}) {
+  const [healthResult, metricsResult] = await Promise.allSettled([health(config), metrics(config)]);
+  const queue = healthResult.status === "fulfilled" ? healthResult.value : null;
+  const rows = metricsResult.status === "fulfilled" ? metricsResult.value : null;
+  return {
+    queue, rows, queueLink: queue ? "connected" : "unavailable",
+    warnings: [
+      ...inspectQueueHealth(queue),
+      ...(!queue ? [{ code: "supabase_bridge_unavailable", severity: "medium", count: 1,
+        message: "Проверка состояния очереди недоступна." }] : []),
+      ...(rows === null ? [{ code: "supabase_metrics_unavailable", severity: "medium", count: 1,
+        message: "Статистика сотрудников недоступна." }] : []),
+    ],
+  };
+}
+
 /** Reserve before dispatch. A timeout is ambiguous, so never retry the POST here. */
 export async function reserveInspectorDispatch({ url, token, fetchImpl = fetch }) {
   if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {

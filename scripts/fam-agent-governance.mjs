@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
 import { buildIntegrationPlan, formatIntegrationPlan, isProtectedPath } from "./fam-integration-coordinator.mjs";
 import { rehearseIntegrationPairs } from "./fam-integration-rehearsal.mjs";
-import { enqueueInspectorTask, reserveInspectorDispatch, reserveOwnerDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, reserveOwnerDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, collectQueueEvidence, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 // Prefer safety-critical queue recovery to repeated symptoms of the same failure.
 const INSPECTOR_PRIORITY = Object.freeze([
@@ -926,6 +926,7 @@ export async function main() {
   let workerExecutionHealth = null;
   let queueLink = "not_configured";
   let agentMetrics = [];
+  let metricsAvailable = false;
   if (bridgeUrl && bridgeToken) {
     try { workerExecutionHealth = await fetchWorkerExecutionHealth({ url: bridgeUrl, token: bridgeToken }); }
     catch { /* Missing worker evidence is reported separately. */ }
@@ -938,21 +939,12 @@ export async function main() {
       warnings.push({ code: "technical_health_unavailable", severity: "medium", count: 1,
         message: "Подтверждение технической проверки недоступно." });
     }
-    try {
-      queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
-      const metrics = await fetchAgentMetrics({ url: bridgeUrl, token: bridgeToken });
-      agentMetrics = summarizeAgentQueue(metrics);
-      warnings.push(...inspectQueueHealth(queueHealth));
-      queueLink = "connected";
-    } catch {
-      queueLink = "unavailable";
-      warnings.push({
-        code: "supabase_bridge_unavailable",
-        severity: "medium",
-        count: 1,
-        message: "Не удалось получить защищённые агрегаты очереди Supabase",
-      });
-    }
+    const evidence = await collectQueueEvidence({ url: bridgeUrl, token: bridgeToken });
+    queueHealth = evidence.queue;
+    queueLink = evidence.queueLink;
+    metricsAvailable = Array.isArray(evidence.rows);
+    agentMetrics = summarizeAgentQueue(evidence.rows || []);
+    warnings.push(...evidence.warnings);
   } else if (bridgeUrl || bridgeToken) {
     queueLink = "incomplete_configuration";
     warnings.push({
@@ -1015,7 +1007,7 @@ export async function main() {
   const ownerDispatchResult = dispatchResult.owner;
   const qwenMetrics = summarizeQwenRuns(runDetails);
   const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines,
-    agentMetrics: queueLink === "connected" ? agentMetrics : null });
+    agentMetrics: metricsAvailable ? agentMetrics : null });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes, rehearsals,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
