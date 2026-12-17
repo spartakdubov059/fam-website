@@ -1096,9 +1096,14 @@ try {
   const submittedIdea = ideaQueue.body.ideas.find(idea => idea.id === ideaSubmission.body.id);
   assert.equal(submittedIdea.image_status, 'pending');  assert.deepEqual(submittedIdea.image_keys, [attachedIdeaImageKey]);
   assert.equal(Object.hasOwn(submittedIdea, 'user_id'), false, 'school review queue omits the submitter identity');
-  assert.equal(submittedIdea.ai_status, 'approved', 'unflagged text follows the free local fallback review path');
+  assert.equal(submittedIdea.ai_status, 'pending', 'no provider means human review');
+  assert.equal((await listingsApi(apiRequest('GET', '/api/v1/school/ideas', 'synthetic-council'))).body.ideas
+    .some(item => item.id === ideaSubmission.body.id), false, 'pending text is not visible to council');
+  assert.equal((await listingsApi(apiRequest('PATCH', `/api/v1/school/ideas/${ideaSubmission.body.id}/images`, 'synthetic-council', { decision: 'approve' }))).status, 404);
+  assert.deepEqual(await listingsApi(apiRequest('PATCH', `/api/v1/school/ideas/${ideaSubmission.body.id}/moderation`, 'synthetic-admin', { decision: 'approve' })),
+    { status: 200, body: { ok: true, ai_status: 'approved' } });
   assert.ok((await listingsApi(apiRequest('GET', '/api/v1/school/ideas', 'synthetic-council'))).body.ideas
-    .some(item => item.id === ideaSubmission.body.id), 'council can review photos after the text passes the local safety gate');
+    .some(item => item.id === ideaSubmission.body.id), 'council can review photos after school approval');
   assert.deepEqual((await listingsApi(apiRequest('GET', '/api/v1/school/ideas', 'synthetic-lyceum-admin'))).body.ideas, [],
     'school idea queue is isolated by school');
   assert.deepEqual(await listingsApi(apiRequest('PATCH', `/api/v1/school/ideas/${ideaSubmission.body.id}/images`, 'synthetic-council', { decision: 'approve' })),
