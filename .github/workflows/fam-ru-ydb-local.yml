@@ -304,3 +304,12 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: bash ru-migration/compat/local-staging/run-smoke.sh
+      - name: Exercise mobile registration and approval in a browser
+        env:
+          CONTAINER_ENGINE: docker
+          FAM_RU_STAGING_SMOKE_MODE: browser
+        run: |
+          FAM_RU_CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          test -x "$FAM_RU_CHROMIUM"
+          export FAM_RU_CHROMIUM
+          bash ru-migration/compat/local-staging/run-smoke.sh

@@ -190,8 +190,42 @@ try {
   await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
   await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
   assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-form').length"), 2);
+
+  // A new identity must complete email verification and school approval.
+  const switchAccount = async account => {
+    const ok = await evaluate(`fetch('/local-session', {method:'POST',
+      body:new URLSearchParams({account:${JSON.stringify(account)}})}).then(r => r.ok)`);
+    assert.equal(ok, true);
+    await send('Page.navigate', { url: origin });
+    await until("document.readyState === 'complete' && !!document.querySelector('#mainContent')");
+  };
+  await switchAccount('new');
+  await until("!!document.querySelector('#ruProfileRequestForm')");
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.status)"), 403);
+  await evaluate(`(() => {
+    const form = document.querySelector('#ruProfileRequestForm');
+    form.elements.first_name.value = 'Тестовый'; form.elements.last_name.value = 'Участник';
+    form.elements.class_name.value = '8А'; form.requestSubmit();
+  })()`);
+  await until("!document.querySelector('#ruProfileRequestForm [name=email_verification_code]').parentElement.hidden");
+  const registrationMail = await evaluate("fetch('/local-mail').then(r => r.text())");
+  const registrationCode = /\d{6}/.exec(registrationMail)?.[0]; assert.ok(registrationCode);
+  await evaluate("document.querySelector('#ruProfileRequestForm [name=email_verification_code]').value='000000'; document.querySelector('#ruProfileRequestForm').requestSubmit()");
+  await until("document.querySelector('#ruProfileRequestForm [role=status]')?.textContent.includes('Код не подошёл')");
+  await evaluate(`document.querySelector('#ruProfileRequestForm [name=email_verification_code]').value=${JSON.stringify(registrationCode)};
+    document.querySelector('#ruProfileRequestForm').requestSubmit()`);
+  await until("!document.querySelector('#ruProfileRequestForm') && !![...document.querySelectorAll('h2')].find(h => h.textContent === 'Заявка на проверке')");
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.status)"), 403, 'pending request cannot access a profile');
+  await switchAccount('admin');
+  await until("[...document.querySelectorAll('#ruModerationQueue button')].some(b => b.textContent === 'Одобрить профиль')");
+  await evaluate("[...document.querySelectorAll('#ruModerationQueue button')].find(b => b.textContent === 'Одобрить профиль').click()");
+  await until("fetch('/api/v1/profile-requests/review').then(r => r.json()).then(d => d.requests.length === 0)");
+  await switchAccount('new');
+  await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.first_name === 'Тестовый')");
+  const registered = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile)");
+  assert.equal(registered.role, 'student'); assert.equal(registered.class_name, '8А');
   assert.deepEqual(exceptions, []);
-  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking and preserved UUID');
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval and preserved UUID');
 } finally {
   socket?.close();
   if (chrome.exitCode === null) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }

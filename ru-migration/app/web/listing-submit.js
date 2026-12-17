@@ -462,7 +462,10 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
           section.remove();
           await createProfileRequestForm(document, status, fetchImpl, location);
         } else if (previousRequest.status === 'approved') {
-          note.textContent = 'Заявка одобрена. Профиль появится после обновления страницы.';
+          const profileResponse = await fetchImpl('/api/v1/me', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+          const profile = await readJson(profileResponse);
+          if (profileResponse.ok && profile?.profile?.id) { location?.reload?.(); return; }
+          note.textContent = 'Заявка одобрена, но профиль пока недоступен. Проверьте статус позже.';
         } else {
           note.textContent = 'Заявка всё ещё ожидает решения школы.';
         }
@@ -567,8 +570,9 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
       });
       const reply = await readJson(response);
       if (!response.ok || !reply?.ok) throw new Error(reply?.error || 'request_failed');
-      form.hidden = true;
-      status.textContent = 'Заявка отправлена администратору школы. Доступ откроется после одобрения; затем обновите страницу.';
+      section.remove();
+      status.textContent = 'Заявка отправлена администратору школы. Доступ откроется после одобрения.';
+      await createProfileRequestForm(document, status, fetchImpl, location);
     } catch (error) {
       result.textContent = error?.message === 'email_verification_unavailable'
         ? 'Не удалось отправить код. Подтверждение почты временно недоступно.'
