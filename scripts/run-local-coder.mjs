@@ -1,4 +1,4 @@
-import { buildFocusedRegression } from "./fam-focused-regression.mjs";
+import { buildFocusedRegression, reviewedFocusedCases } from "./fam-focused-regression.mjs";
 import { redactModelSource, assertSafeModelMessages } from "./local-model-input-safety.mjs";
 import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
 import { execFileSync } from "node:child_process";
@@ -721,7 +721,8 @@ if (patch && focusedRange && !(focusedFunction.path === "index.html" && focusedF
         required: ["args_json", "expected_json"],
       } } }, required: ["cases"] },
   };
-  const proposal = await askModel([
+  const reviewedCases = reviewedFocusedCases(focusedFunction.path, focusedFunction.name);
+  const proposal = reviewedCases ? { cases: reviewedCases } : await askModel([
     { role: "system", content: [
       "Предложи JSON-векторы для независимого тестирования исправленной чистой функции.",
       "Верни cases: args_json содержит JSON-массив аргументов, expected_json содержит JSON-примитив ожидаемого результата.",
