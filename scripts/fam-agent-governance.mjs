@@ -1,4 +1,5 @@
 import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
+import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
@@ -815,9 +816,14 @@ export async function main() {
     catch { /* Missing evidence remains explicitly unavailable. */ }
   }
   let queueHealth = null;
+  let workerExecutionHealth = null;
   let queueLink = "not_configured";
   let agentMetrics = [];
   if (bridgeUrl && bridgeToken) {
+    try { workerExecutionHealth = await fetchWorkerExecutionHealth({ url: bridgeUrl, token: bridgeToken }); }
+    catch { /* Missing worker evidence is reported separately. */ }
+    const workerWarning = inspectWorkerExecutionHealth(workerExecutionHealth);
+    if (workerWarning) warnings.push(workerWarning);
     try {
       queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
       const metrics = await fetchAgentMetrics({ url: bridgeUrl, token: bridgeToken });
@@ -908,7 +914,11 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-  }) + "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+  }) + "\n## Фактический запуск работника\n" +
+    (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
+      "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
+      "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
+    "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");

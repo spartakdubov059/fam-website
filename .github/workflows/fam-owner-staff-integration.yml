@@ -86,13 +86,16 @@ jobs:
             -f supabase/migrations/20261217210000_fam_qwen_bounded_qa_retry.sql \
             -f supabase/migrations/20261217220000_fam_verified_agent_memory.sql \
             -f supabase/migrations/20261217230000_fam_owner_phrase_variants.sql \
-            -f supabase/migrations/20261218000000_fam_worker_claim_scope.sql
+            -f supabase/migrations/20261218000000_fam_worker_claim_scope.sql \
+            -f supabase/migrations/20261218001000_fam_worker_execution_health.sql
           psql -v ON_ERROR_STOP=1 -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')"
           sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' docs/sql/fam-owner-request-inbox-enable.sql > /tmp/fam-owner-request-inbox-enable.sql
           psql -v ON_ERROR_STOP=1 -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-assert.sql -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-disabled-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-qwen-qa-retry-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-worker-claim-scope-assert.sql | tee /tmp/fam-worker-claim-scope.log
           grep -q FAM_WORKER_CLAIM_SCOPE_PASSED /tmp/fam-worker-claim-scope.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-worker-execution-health-assert.sql | tee /tmp/fam-worker-health.log
+          grep -q FAM_WORKER_EXECUTION_HEALTH_PASSED /tmp/fam-worker-health.log
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-verified-agent-memory-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-deadlines-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-legal-publication-archive-assert.sql
