@@ -275,3 +275,8 @@ test("PR preparation must reproduce the exact tree checked by independent QA", (
   assert.match(workflow, /"\$ACTUAL_TREE" != "\$QA_CANDIDATE_TREE"/);
   assert.ok(workflow.indexOf('ACTUAL_TREE="$(git write-tree)"') < workflow.indexOf('BRANCH="codex/fam-run-'));
 });
+
+test("independent legal review receives the validated original task key", () => {
+  assert.match(workflow, /fam_task_key: \$\{\{ steps\.coder-queue\.outputs\.task_key \}\}/);
+  assert.match(workflow, /FAM_TASK_KEY: \$\{\{ needs\.generate\.outputs\.fam_task_key \}\}/);
+});

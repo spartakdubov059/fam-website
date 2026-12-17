@@ -45,6 +45,7 @@ jobs:
     outputs:
       has_patch: ${{ steps.agent.outputs.has_patch }}
       fam_task_id: ${{ steps.coder-queue.outputs.task_id }}
+      fam_task_key: ${{ steps.coder-queue.outputs.task_key }}
     steps:
       - name: Получить исходники FAM без GitHub credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -399,6 +400,8 @@ jobs:
 
       - name: Юрист / предварительная проверка фактического кандидата
         id: legal_review
+        env:
+          FAM_TASK_KEY: ${{ needs.generate.outputs.fam_task_key }}
         run: |
           git add -u -- index.html
           node scripts/fam-legal-patch-review.mjs

@@ -188,7 +188,7 @@ async function main() {
     }
     if (envFile) appendFileSync(envFile,
       "FAM_TASK=" + task.prompt + "\nFAM_TASK_KEY=" + task.task_key + "\nFAM_CODER_TASK_ID=" + task.id + "\n");
-    if (output) appendFileSync(output, "claimed=true\ntask_id=" + task.id + "\n");
+    if (output) appendFileSync(output, "claimed=true\ntask_id=" + task.id + "\ntask_key=" + task.task_key + "\n");
     console.log("Claimed one allowlisted technical task; task contents are aggregate-only.");
     return;
   }

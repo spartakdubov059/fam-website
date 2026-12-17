@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { reviewLegalPatch } from "../../scripts/fam-legal-patch-review.mjs";
 
-const evidence = { revision: "a".repeat(40), tree: "b".repeat(40) };
+const evidence = { revision: "a".repeat(40), tree: "b".repeat(40), taskKey: "audit_accessibility" };
 
 test("actual candidate paths trigger advisory risks without legal approval", () => {
   const result = reviewLegalPatch({ ...evidence, paths: [
@@ -28,4 +28,14 @@ test("no path signal is not legal approval and invalid evidence fails closed", (
     { ...evidence, paths: ["bad\nname"] },
     { ...evidence, revision: "main", paths: ["index.html"] },
   ]) assert.throws(() => reviewLegalPatch(input));
+});
+
+test("candidate review retains the original task risks even for a neutral path", () => {
+  const result = reviewLegalPatch({ ...evidence, taskKey: "owner_code_request", paths: ["css/layout.css"] });
+  assert.equal(result.human_review_required, true);
+  assert.equal(result.release_authority, false);
+  assert.ok(result.risk_categories.includes("student_data_handling"));
+  for (const taskKey of [undefined, "unknown", ""]) {
+    assert.throws(() => reviewLegalPatch({ ...evidence, taskKey, paths: ["css/layout.css"] }));
+  }
 });
