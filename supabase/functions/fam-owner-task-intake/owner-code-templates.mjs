@@ -36,3 +36,12 @@ export function canonicalOwnerCodeRequest(value) {
   }
   return null;
 }
+
+// The bridge accepts canonical database output only, never a free-text request.
+export function ownerTemplateForCanonical(value) {
+  if (typeof value !== "string") return null;
+  for (const [key, canonical] of Object.entries(CANONICAL)) {
+    if (canonical.toLowerCase() === value.toLowerCase()) return key;
+  }
+  return null;
+}
