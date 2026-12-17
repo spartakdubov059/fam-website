@@ -1,3 +1,4 @@
+import { verifyRegressionBaseline } from "./fam-focused-regression.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -35,6 +36,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const raw = execFileSync("git", ["diff", "--cached", "--raw", "--no-renames", "-z", "--no-abbrev"], { encoding: "utf8" });
     const tests = inspectStagedChanges(raw, { timeAgoValidated: process.env.FAM_TIME_AGO_VALIDATED === "true" });
     if (tests.length) {
+      for (const path of tests.filter(path => path.startsWith("tests/agent-generated/"))) {
+        verifyRegressionBaseline(path);
+      }
       const result = spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
       if (result.error || result.status !== 0) throw new Error("proposed_regression_failed");
     }

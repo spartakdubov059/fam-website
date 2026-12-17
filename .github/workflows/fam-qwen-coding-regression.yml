@@ -6,6 +6,9 @@ on:
       - ".github/workflows/fam-qwen-coding-regression.yml"
       - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-refresh-inline-csp.mjs"
+      - "scripts/fam-focused-regression.mjs"
+      - "tests/security/fam-focused-regression.test.mjs"
+      - "scripts/fam-verify-proposed-tests.mjs"
       - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
       - "scripts/fam-verify-proposed-tests.mjs"
@@ -31,6 +34,9 @@ on:
       - ".github/workflows/fam-qwen-coding-regression.yml"
       - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-refresh-inline-csp.mjs"
+      - "scripts/fam-focused-regression.mjs"
+      - "tests/security/fam-focused-regression.test.mjs"
+      - "scripts/fam-verify-proposed-tests.mjs"
       - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
       - "scripts/fam-verify-proposed-tests.mjs"
@@ -68,5 +74,5 @@ jobs:
       - name: Test coding contracts without inference
         run: |
           node --check scripts/run-local-coder.mjs
-          node --test tests/security/fam-refresh-inline-csp.test.mjs
+          node --test tests/security/fam-refresh-inline-csp.test.mjs tests/security/fam-focused-regression.test.mjs
           node --test tests/security/fam-qwen-worker-identity.test.mjs tests/security/fam-legal-*.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs

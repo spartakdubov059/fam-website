@@ -1,3 +1,4 @@
+import { buildFocusedRegression } from "./fam-focused-regression.mjs";
 import { redactModelSource, assertSafeModelMessages } from "./local-model-input-safety.mjs";
 import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
 import { execFileSync } from "node:child_process";
@@ -706,6 +707,43 @@ if (patch && patchCheckError) {
   patch = "";
 }
 
+let generatedRegressionPath = null;
+// Focused edits cannot include a test in their patch. Request a separate
+// standalone regression after the code is accepted, except for the existing
+// timeAgo benchmark which has its own independent scope and behavior gate.
+if (patch && focusedRange && !(focusedFunction.path === "index.html" && focusedFunction.name === "timeAgo")) {
+  const testSchema = {
+    name: "fam_focused_regression",
+    schema: { type: "object", additionalProperties: false,
+      properties: { test_source: { type: "string" } }, required: ["test_source"] },
+  };
+  const proposal = await askModel([
+    { role: "system", content: [
+      "Напиши автономный регрессионный тест Node.js для предложенного исправления.",
+      "Верни только JSON с test_source. Используй node:test, node:assert/strict, node:fs и при необходимости node:vm.",
+      "Тест читает целевой файл через new URL('../../TARGET', import.meta.url), где TARGET заменён точным путём из задания.",
+      "Для index.html извлеки проверяемую функцию из текста и выполни её через node:vm. Не используй сеть, процессы или другие файлы.",
+      "Тест должен падать на исходном коде и проходить на исправленном. Не меняй исходные файлы.",
+    ].join("\n") },
+    { role: "user", content: JSON.stringify({ task, target: focusedFunction.path,
+      function_name: focusedFunction.name, proposed_patch: patch }) },
+  ], testSchema, 2400);
+  const regression = buildFocusedRegression(focusedFunction.path, patch, proposal.test_source);
+  if (!regression || containsPrivateTaskOutput(proposal.test_source)) {
+    patch = "";
+    result = { ...result, finding_status: "blocked", summary: "Регрессионный тест не прошёл проверку формата." };
+  } else {
+    patch = patch.trimEnd() + "\n" + regression.diff;
+    try {
+      execFileSync("git", ["apply", "--check", "-"], { input: patch, stdio: ["pipe", "pipe", "pipe"] });
+      generatedRegressionPath = regression.path;
+    } catch {
+      patch = "";
+      result = { ...result, finding_status: "blocked", summary: "Патч с регрессионным тестом отклонён." };
+    }
+  }
+}
+
 const summary = buildAgentReport({
   model: MODEL_ID,
   finding_status: result.finding_status,
@@ -722,7 +760,7 @@ const summary = buildAgentReport({
   unified_diff: patch,
   risk: patch ? result.risk : "high",
   requires_approval: patch ? result.requires_approval : true,
-  tests: result.tests,
+  tests: generatedRegressionPath && patch ? [...(result.tests || []), generatedRegressionPath] : result.tests,
 });
 if (!patch) rmSync(join(outDir, "fam-agent.patch"), { force: true });
 writeFileSync(join(outDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
