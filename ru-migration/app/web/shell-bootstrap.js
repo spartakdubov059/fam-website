@@ -122,7 +122,7 @@ window.onunhandledrejection = function() {
           </div>
         </section>
         <section class="ru-discovery" aria-label="Поиск объявлений">
-          <label class="search-pill"><span aria-hidden="true">⌕</span><input id="ruSearchInput" type="search" placeholder="Поиск по названию или описанию…" aria-label="Поиск по объявлениям"></label>
+          <label class="search-pill"><span aria-hidden="true">⌕</span><input id="ruSearchInput" type="search" maxlength="120" placeholder="Поиск по названию или описанию…" aria-label="Поиск по объявлениям"></label>
           <div class="cat-tiles">
             <button class="cat-tile t-things" type="button" data-ru-category="Вещи"><span class="tile-emoji">🛍️</span>Вещи</button>
             <button class="cat-tile t-services" type="button" data-ru-category="Услуги"><span class="tile-emoji">⚡</span>Услуги</button>
@@ -145,30 +145,38 @@ window.onunhandledrejection = function() {
         </nav>
       </main><footer class="footer"><span class="footer-brand">Волна</span></footer>`;
 
-    const listingRoot = document.getElementById('publicListings');
     const search = document.getElementById('ruSearchInput');
-    const applyFilters = () => {
-      const query = search.value.trim().toLocaleLowerCase('ru');
-      for (const card of listingRoot.querySelectorAll('.ru-listing-card')) {
-        const category = card.querySelector('.ru-listing-category')?.textContent || '';
-        const text = card.textContent.toLocaleLowerCase('ru');
-        const selected = document.querySelector('.cat-tile.active')?.dataset.ruCategory;
-        const categoryMatches = !selected || category.includes(selected)
-          || selected === 'Мероприятия' && (category.includes('Афиша') || card.querySelector('.ru-listing-event'));
-        card.hidden = Boolean(!categoryMatches || query && !text.includes(query));
-      }
+    let searchTimer;
+    const searchBoard = () => {
+      clearTimeout(searchTimer);
+      const selected = document.querySelector('.cat-tile.active')?.dataset.ruCategory;
+      document.dispatchEvent(new CustomEvent('famru:board-query', { detail: {
+        search: search.value.trim(), category: selected === 'Мероприятия' ? 'Афиша' : selected || 'Все',
+      } }));
     };
-    search.addEventListener('input', applyFilters);
+    search.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(searchBoard, 250);
+    });
+    search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); searchBoard(); } });
+    document.addEventListener('famru:board-state', event => {
+      clearTimeout(searchTimer);
+      search.value = event.detail.search;
+      const selected = event.detail.category === 'Афиша' ? 'Мероприятия' : event.detail.category;
+      document.querySelectorAll('.cat-tile[data-ru-category]').forEach(tile => {
+        tile.classList.toggle('active', tile.dataset.ruCategory === selected);
+      });
+    });
     document.querySelectorAll('.cat-tile[data-ru-category]').forEach(tile => tile.addEventListener('click', () => {
       const wasActive = tile.classList.contains('active');
       document.querySelectorAll('.cat-tile').forEach(item => item.classList.remove('active'));
       if (!wasActive) tile.classList.add('active');
-      applyFilters();
+      searchBoard();
     }));
     document.getElementById('ruShowAllListings').addEventListener('click', () => {
       search.value = '';
       document.querySelectorAll('.cat-tile').forEach(item => item.classList.remove('active'));
-      applyFilters();
+      searchBoard();
     });
     document.getElementById('ruCreateListing').addEventListener('click', () => {
       const form = document.getElementById('ruListingForm');
@@ -182,6 +190,5 @@ window.onunhandledrejection = function() {
       document.querySelector('.ru-discovery')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
     document.getElementById('ruHeroCta').addEventListener('click', () => document.querySelector('.ru-discovery')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    new MutationObserver(applyFilters).observe(listingRoot, { childList: true });
     return;
 })();

@@ -156,13 +156,28 @@ try {
   await send('Page.navigate', { url: origin });
   await until("!!document.querySelector('#ruBoardCategoryAfisha')");
   await until("!!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
+  // The discovery search and tiles must query the server, including pages
+  // absent from the current browser view.
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.__boardRequests = [];
+    window.fetch = (...args) => { window.__boardRequests.push(String(args[0])); return original(...args); };
+    const search = document.getElementById('ruSearchInput');
+    search.value = 'Учебный атлас'; search.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await until("window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('q') === 'Учебный атлас')");
+  await evaluate("document.querySelector('.cat-tile[data-ru-category=Учёба]').click()");
+  await until("window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('category') === 'Учёба')");
+  await evaluate("window.__previousBoardControls = document.querySelector('#publicListings .ru-board-controls'); document.getElementById('ruShowAllListings').click()");
+  await until("document.getElementById('ruSearchInput').value === '' && !document.querySelector('.cat-tile.active')");
+  await until("window.__boardRequests.includes('/api/v1/listings') && document.querySelector('#publicListings .ru-board-controls') !== window.__previousBoardControls && !!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
   await evaluate(`(() => {
     const search = document.querySelector('#publicListings input[type=search]');
     search.value = 'Учебный атлас'; search.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
   assert.equal(await evaluate("[...document.querySelectorAll('#publicListings .ru-listing-card')].filter(c => !c.hidden).length"), 1);
-  await evaluate("document.querySelector('#publicListings .ru-favorite-toggle').click()");
-  await until("document.querySelector('#publicListings .ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle').click()");
+  await until("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
   await evaluate(`(() => {
     const search = document.querySelector('#publicListings input[type=search]');
     search.value = ''; search.dispatchEvent(new Event('input', {bubbles:true}));

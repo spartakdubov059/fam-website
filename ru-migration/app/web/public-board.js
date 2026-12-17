@@ -429,8 +429,13 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
   const generation = (boardLoads.get(root) ?? 0) + 1;
   boardLoads.set(root, generation);
   if (!root.firstChild) root.replaceChildren(element(document, 'p', 'ru-board-status', 'Загружаем объявления…'));
-  const reload = changes => void loadPublicBoard({ root, document, fetchImpl, location, confirmImpl,
-    personalDataTimeoutMs, board: { ...board, ...changes } });
+  const reload = changes => {
+    const next = { ...board, ...changes };
+    if (typeof globalThis.CustomEvent === 'function')
+      document.dispatchEvent?.(new CustomEvent('famru:board-state', { detail: next }));
+    void loadPublicBoard({ root, document, fetchImpl, location, confirmImpl,
+      personalDataTimeoutMs, board: next });
+  };
   try {
     const params = new URLSearchParams();
     if (board.page) params.set('page', String(board.page));
@@ -661,5 +666,14 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
 
 if (globalThis.document) {
   const root = globalThis.document.getElementById('publicListings');
-  if (root) void loadPublicBoard({ root });
+  if (root) {
+    // The discovery controls query the whole school board, including pages
+    // that have not yet been loaded into the browser.
+    document.addEventListener('famru:board-query', event => {
+      const { search, category } = event.detail || {};
+      if (typeof search !== 'string' || search.length > 120 || !BOARD_CATEGORIES.includes(category)) return;
+      void loadPublicBoard({ root, board: { page: 0, search, category, view: 'all' } });
+    });
+    void loadPublicBoard({ root });
+  }
 }
