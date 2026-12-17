@@ -110,7 +110,10 @@ export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {
             || !PAGE_AREAS.has(task.page_area)
             || !Number.isInteger(task.occurrences) || task.occurrences < 0 || task.occurrences > 1000) {
           if (UUID.test(task.id || '') && UUID.test(task.claim_token || '')) {
-            try { await queue.releaseSafeCoderTask({ id: task.id, workerId: WORKER_ID, claimToken: task.claim_token }); } catch {}
+            // A malformed task must not be requeued indefinitely and starve
+            // valid work. Block only the lease owned by this worker.
+            try { await queue.finishSafeCoderTask({ id: task.id, workerId: WORKER_ID,
+              claimToken: task.claim_token, resultCode: 'model_blocked' }); } catch {}
           }
           return json(502, { ok: false, error: 'invalid_task_shape' });
         }

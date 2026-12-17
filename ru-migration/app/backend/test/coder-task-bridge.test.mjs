@@ -96,20 +96,20 @@ test('coder bridge returns a claimed task to the queue when its legal advice can
   assert.equal(releases.length, 2);
 });
 
-test('invalid claimed task is released when its lease can be identified', async () => {
-  const releases = [];
+test('invalid claimed task is blocked when its lease can be identified', async () => {
+  const finishes = [];
   const queue = { ...lifecycleStub,
     claimSafeCoderTask: async () => ({ id: '11111111-1111-4111-8111-111111111111',
       claim_token: '22222222-2222-4222-8222-222222222222', task_key: 'unknown',
       event_code: 'js_runtime', page_area: 'other', occurrences: 1 }),
-    finishSafeCoderTask: async () => false,
+    finishSafeCoderTask: async input => { finishes.push(input); return true; },
     getAgentTaskQueueHealth: async () => ({}),
-    releaseSafeCoderTask: async input => { releases.push(input); return true; },
+    releaseSafeCoderTask: async () => assert.fail('invalid tasks must not be requeued'),
   };
   const result = await createCoderTaskBridge({ queue, token, legalDecisionArchive: archiveStub })(claimRequest());
   assert.equal(result.status, 502);
-  assert.deepEqual(releases, [{ id: '11111111-1111-4111-8111-111111111111',
-    workerId: 'fam-agent-qwen-coder-v1', claimToken: '22222222-2222-4222-8222-222222222222' }]);
+  assert.deepEqual(finishes, [{ id: '11111111-1111-4111-8111-111111111111',
+    workerId: 'fam-agent-qwen-coder-v1', claimToken: '22222222-2222-4222-8222-222222222222', resultCode: 'model_blocked' }]);
 });
 
 test('coder bridge exposes only bounded aggregate queue health to the authenticated control tower', async () => {
