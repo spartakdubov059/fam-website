@@ -304,6 +304,11 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: bash ru-migration/compat/local-staging/run-smoke.sh
+      - name: Verify repeatable interactive demo data
+        env:
+          CONTAINER_ENGINE: docker
+          FAM_RU_STAGING_SMOKE_MODE: demo
+        run: bash ru-migration/compat/local-staging/run-smoke.sh
       - name: Exercise mobile registration and approval in a browser
         env:
           CONTAINER_ENGINE: docker

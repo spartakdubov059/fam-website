@@ -41,4 +41,38 @@ for(const [title,category,description,color,kind] of examples){
   const reviewed=await request('/api/v1/listings/'+created.data.id+'/moderation',{cookie:admin,method:'PATCH',body:{decision:'approve'}});
   assert.equal(reviewed.status,200,JSON.stringify(reviewed.data));
 }
+// Populate the other interactive screens through the same authenticated APIs.
+// Check each resource before creating it so a second run is safe.
+async function get(path,cookie){const r=await request(path,{cookie});assert.equal(r.status,200,JSON.stringify(r.data));return r.data;}
+async function post(path,cookie,body){const r=await request(path,{cookie,method:'POST',body});assert.equal(r.status,201,JSON.stringify(r.data));return r.data;}
+const second=await login('second');
+const pulse=await get('/api/v1/pulse',student);
+if(!pulse.announcements.some(x=>x.title==='Неделя чтения'))
+  await post('/api/v1/pulse/announcements',admin,{title:'Неделя чтения',body:'В библиотеке открылась выставка книг.',kind:'news'});
+if(!pulse.polls.some(x=>x.question==='Какую выставку устроим?'))
+  await post('/api/v1/pulse/polls',admin,{question:'Какую выставку устроим?',options:['Книги','Рисунки','Фотографии']});
+const ownIdeas=await get('/api/v1/me/ideas',student);
+if(!ownIdeas.ideas.some(x=>x.text==='Поставить полку для обмена книгами'))
+  await post('/api/v1/ideas',student,{text:'Поставить полку для обмена книгами',image_keys:[]});
+const messages=await get('/api/v1/messages',student);
+const pending=await get('/api/v1/messages/moderation',admin);
+const messageText='Привет! Встретимся в библиотеке?';
+if(!messages.messages.some(x=>x.body===messageText)&&!pending.messages.some(x=>x.body===messageText)){
+  const message=await post('/api/v1/messages',student,{receiver_id:'22222222-2222-4222-8222-222222222222',body:messageText});
+  if(message.status==='pending'){
+    const review=await request('/api/v1/messages/moderation/'+message.id,{cookie:admin,method:'PATCH',body:{decision:'approve'}});
+    assert.equal(review.status,200,JSON.stringify(review.data));
+  }
+}
+if(!pulse.announcements.some(x=>x.kind==='open_event'&&x.title==='Книжный клуб в библиотеке')){
+  const event=await post('/api/v1/listings',admin,{title:'Книжный клуб в библиотеке',description:'Обсудим любимые книги.',category:'Мероприятия',event_type:'open',max_seats:0,event_date:'2099-12-01',event_time:'15:00'});
+  const review=await request('/api/v1/listings/'+event.id+'/moderation',{cookie:admin,method:'PATCH',body:{decision:'approve'}});
+  assert.equal(review.status,200,JSON.stringify(review.data));
+}
+const secondFeed=await get('/api/v1/listings',second);
+const book=secondFeed.listings.find(x=>x.title===examples[0][0]);
+if(book){
+  const favorite=await request('/api/v1/listings/'+book.id+'/favorite',{cookie:second,method:'PUT'});
+  assert.equal(favorite.status,200,JSON.stringify(favorite.data));
+}
 console.log('SYNTHETIC_DEMO_SEEDED');
