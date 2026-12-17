@@ -244,7 +244,7 @@ export function summarizeStaffCoverage({
       ? make("moderator", "checked_no_signal", "в сохранённом семидневном агрегате сигналов нет; полнота источника не доказана")
       : make("moderator", "evidence_found", "доступны обезличенные сигналы для синтетической проверки QA");
   const arbiter = make("arbiter", "report_generated",
-    `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; автоматическое распределение заданий не подключено`);
+    `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; разрешённые задания передаются через ограниченную очередь, конфликты требуют решения владельца`);
   return Object.freeze([
     arbiter,
     inspector,
