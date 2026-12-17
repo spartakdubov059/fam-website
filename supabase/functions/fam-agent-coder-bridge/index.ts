@@ -1,3 +1,5 @@
+import { ownerTemplateForCanonical } from "../fam-owner-task-intake/owner-code-templates.mjs";
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
 
@@ -32,12 +34,6 @@ const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "ot
 const INSPECTOR_SIGNALS = new Set([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
   "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
-]);
-
-const OWNER_TEMPLATES = new Map([
-  ["создай зимний вариант оформления главной страницы", "winter_home"],
-  ["добавь кнопку обратной связи на страницу проекта", "feedback_button"],
-  ["исправь отображение блока объявлений на сайте", "announcements_display"],
 ]);
 
 function json(body: Record<string, unknown>, status = 200, diagnosticId = crypto.randomUUID()): Response {
@@ -369,7 +365,7 @@ Deno.serve(async (req: Request) => {
           task.page_area !== (task.task_key === "audit_client_resilience" ? "listings" : "other") ||
           !["audit_frontend_runtime", "audit_client_resilience", "audit_accessibility", "owner_code_request"].includes(task.task_key))) ||
         (task.task_key === "owner_code_request" && (task.event_code !== "owner_request" ||
-          typeof task.task_instruction !== "string" || !OWNER_TEMPLATES.has(task.task_instruction.toLowerCase()))) ||
+          !ownerTemplateForCanonical(task.task_instruction))) ||
         (task.task_key !== "owner_code_request" && task.task_instruction != null)
       ) {
         return json({ ok: false, error: "invalid_task_shape" }, 502);
@@ -388,7 +384,7 @@ Deno.serve(async (req: Request) => {
           page_area: task.page_area,
           occurrences: task.occurrences,
           ...(qaHint ? { qa_retry_hint: qaHint } : {}),
-          ...(task.task_key === "owner_code_request" ? { owner_template: OWNER_TEMPLATES.get(task.task_instruction.toLowerCase()) } : {}),
+          ...(task.task_key === "owner_code_request" ? { owner_template: ownerTemplateForCanonical(task.task_instruction) } : {}),
         },
       });
     }
