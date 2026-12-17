@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
+import sharp from 'sharp';
+import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
 import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
@@ -64,6 +66,18 @@ try{
     GRANT SELECT ON public.schools TO PUBLIC; GRANT UPDATE(name) ON public.schools TO PUBLIC;`);
   await pool.query("INSERT INTO public.schools(id,name,city) VALUES ('synthetic-school','Синтетическая школа',NULL)");
   const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),message=randomUUID();
+  const avatarKey=owner+'/synthetic.png',sourceOrigin='https://source.synthetic.invalid';
+  const image=await sharp({create:{width:24,height:16,channels:3,background:'#345678'}}).png().toBuffer();
+  const objects=new Map();
+  const imageWriter=createPendingImageStore({sharp,bucket:'synthetic-private',async putObject({Key,Body}){
+    if(objects.has(Key)){
+      assert.deepEqual(objects.get(Key),Body);
+      return {created:false};
+    }
+    objects.set(Key,Buffer.from(Body));return {created:true};
+  }});
+  const mediaStore={...imageWriter,async get(key){return objects.has(key)?Buffer.from(objects.get(key)):null;},
+    async delete(key){objects.delete(key);}};
   const stamp='2026-11-29T13:14:15.123456Z',school='synthetic-school';
   const dailyMetrics={listings:{active:12,new_24h:2},safety:{unreviewed:3,high_unreviewed:1},
     account_requests:{deletion_pending:1,active_suspensions:2},ideas:{pending:4,approved:5,rejected:6},
@@ -78,6 +92,8 @@ try{
   await pool.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
     VALUES($1,$2,'student','Synthetic','Owner','7А','student','not_required'),
           ($3,$2,'student','Synthetic','Visitor','7А','student','not_required')`,[owner,school,visitor]);
+  await pool.query('UPDATE public.profiles SET avatar_url=$1 WHERE id=$2',
+    [sourceOrigin+'/storage/v1/object/public/avatars/'+avatarKey,owner]);
   await pool.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,
     school_id,is_event,max_seats,moderation_status,photo_status)
     VALUES($1,$2,'Учебник','Учёба','Синтетическое описание','0','active',$3,$4,false,0,'approved','none')`,
@@ -124,7 +140,10 @@ try{
   set('idea',{profiles});
   set('idea-queue',{ideas:[],mediaPlan:{ok:true,idea_images:[],image_integrity:[]},decisions:[]});
   set('legacy-event',{decisions:[],existingListingIds:new Set()});
-  set('legacy-profile',{schoolIds:['synthetic-school']});
+  set('legacy-profile',{schoolIds:['synthetic-school'],avatarMedia:{sourceOrigin,mediaStore,async readSourceObject(ref){
+    assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:owner});
+    return {bytes:image,contentType:'image/png'};
+  }}});
   set('listing',{profiles});
   set('message',{profiles,listings:[{listing_id:listing,owner_id:owner,school_id:school}],
     reviewManifest:[{source_id:message,source_sha256:legacyMessageReviewDigest(sourceMessage),decision:'approved'}]});
@@ -171,7 +190,8 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,20);
+  assert.equal(linked.plans.length,21);
+  assert.equal(linked.plans[20].rows.length,1);
   assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');
   assert.equal(linked.plans[17].rows[0].id,school);
   assert.equal(linked.plans[18].rows[0].source_id,'7777777');
@@ -274,37 +294,45 @@ try{
       // Exercise the assembled full-catalog plan, including reviewed empty
       // domains, through checkpoint creation and read-only replay.
       const runId='synthetic-linked-'+randomUUID();
-      const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
+      const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
       const staged=(await sql`SELECT profile_version FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0];
       assert.equal(staged.length,1);
       await sql`UPDATE fam_legacy_migration_profiles SET profile_version=${'0'.repeat(64)} WHERE user_id=${visitor};`;
-      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
       await sql`UPDATE fam_legacy_migration_profiles SET profile_version=${staged[0].profile_version} WHERE user_id=${visitor};`;
       assert.deepEqual((await sql`SELECT actor_code,task_id FROM fam_legacy_agent_event_archive WHERE source_id='7777777';`)[0],
         [{actor_code:'system',task_id:task}]);
       assert.equal((await sql`SELECT id FROM fam_agent_tasks WHERE id=${task};`)[0].length,0);
       await sql`UPDATE fam_legacy_agent_event_archive SET actor_code='redacted' WHERE source_id='7777777';`;
-      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
       await sql`UPDATE fam_legacy_agent_event_archive SET actor_code='system' WHERE source_id='7777777';`;
       await sql`DELETE FROM fam_school_bootstrap_seals WHERE school_id=${school};`;
-      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,'LINKED_COMMITTED_TARGET_MISSING');
       assert.equal((await sql`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id=${school};`)[0].length,0);
       // Explicit repair of this synthetic seal after verifying fail-closed replay.
       assert.equal((await createSchoolCatalogYdbImporter(sql).importBatch(linked.plans[17])).ok,true);
       assert.deepEqual((await sql`SELECT summary FROM fam_agent_daily_reports WHERE report_date='2099-12-17';`)[0],
         [{summary:linked.plans[16].reports[0].summary}]);
       await sql`UPDATE fam_agent_daily_reports SET summary='synthetic corruption' WHERE report_date='2099-12-17';`;
-      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
       await sql`UPDATE fam_agent_daily_reports SET summary=${linked.plans[16].reports[0].summary} WHERE report_date='2099-12-17';`;
-      const replay=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
+      const replay=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(replay.ok,true,JSON.stringify(replay));
-      const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans});
+      const avatar=linked.plans[20].rows[0],avatarBytes=await mediaStore.get(avatar.image_key);
+      assert.ok(avatarBytes);
+      assert.deepEqual((await sql`SELECT user_id,status FROM fam_avatar_reviews WHERE id=${avatar.review_id};`)[0],
+        [{user_id:owner,status:'pending'}]);
+      objects.set(avatar.image_key,Buffer.from('synthetic-corruption'));
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
+        'LINKED_COMMITTED_TARGET_MISMATCH');
+      objects.set(avatar.image_key,avatarBytes);
+      const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(backup.ok,true,backup.code);
-      const restore=await restoreSyntheticLinkedBackup({sql,runId:'synthetic-linked-'+randomUUID(),
+      const restore=await restoreSyntheticLinkedBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:backup.sha256});
       assert.equal(restore.ok,true,JSON.stringify(restore));
-      const damaged=await restoreSyntheticLinkedBackup({sql,runId:'synthetic-linked-'+randomUUID(),
+      const damaged=await restoreSyntheticLinkedBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:'0'.repeat(64)});
       assert.equal(damaged.ok,false);
       const restoreEndpoint=process.env.FAM_RU_SYNTHETIC_RESTORE_ENDPOINT;
@@ -317,13 +345,13 @@ try{
         restoreSql.begin=target.begin.bind(target);
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoreRun='synthetic-linked-'+randomUUID();
-        const interrupted=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,
+        const interrupted=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,
           bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
             if(step==='school_catalog')throw Error('synthetic interruption after catalog');
           }});
         assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.deepEqual((await restoreSql`SELECT id FROM fam_schools WHERE id=${school};`)[0],[{id:school}]);
-        const stagedOnly=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,
+        const stagedOnly=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,
           bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
             if(step==='legacy_profiles')throw Error('synthetic interruption after profile staging');
           }});
@@ -331,9 +359,9 @@ try{
         assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
         assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
         await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
-        const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
+        const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
-        assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
+        assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
         assert.deepEqual((await restoreSql`SELECT body FROM fam_messages WHERE id=${message};`)[0],[{body:sourceMessage.body}]);
       }finally{await restoreDriver.close();}
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');

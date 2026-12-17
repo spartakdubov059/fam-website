@@ -102,6 +102,14 @@ export function prepareLinkedExportPlan(batch) {
       plans.push(structuredClone(plan));
       byCode.delete(code);
     }
+    if (plans.length === 20) {
+      const profiles = plans[19];
+      if (!Array.isArray(profiles.pending_avatar_media) || !hex(profiles.avatar_media_manifest_sha256))
+        return fail('LINKED_MAPPING_MISSING');
+      plans.push({ok:true,code:'PROFILE_AVATAR_LINKED_PLAN',rows:structuredClone(profiles.pending_avatar_media),
+        profile_manifest_sha256:profiles.stage_manifest_sha256,
+        media_manifest_sha256:profiles.avatar_media_manifest_sha256,live_import_authorized:false});
+    }
     return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,
       source_manifest_digest: batch.manifest_digest, separate_exports: [...byCode.keys()].sort(),
       live_cutover_authorized: false };

@@ -18,6 +18,7 @@ import {createAgentDailyReportYdbImporter} from './agent-daily-report-ydb-import
 import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {createLegacyProfileStageRepository,stageLegacyProfileExport} from './synthetic-profile-stage-ydb.mjs';
+import {createProfileAvatarYdbImporter,prepareProfileAvatarYdbImportPlan} from './profile-avatar-ydb-import.mjs';
 import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
@@ -96,6 +97,21 @@ const steps=[
     const repository=createLegacyProfileStageRepository(sql,{schoolIds});
     return {importBatch:exported=>stageLegacyProfileExport({exported,repository,schoolIds})};
   }},
+  {name:'profile_avatars',rows:'rows',factory(sql,plan,plans,{mediaStore}){
+    const profile=plans[19];
+    const prepared=prepareProfileAvatarYdbImportPlan(profile);
+    if(plan.code!=='PROFILE_AVATAR_LINKED_PLAN'||plan.profile_manifest_sha256!==profile.stage_manifest_sha256
+      ||!prepared.ok||plan.media_manifest_sha256!==profile.avatar_media_manifest_sha256||hash(plan.rows)!==plan.media_manifest_sha256)
+      throw Error('profile avatar manifest mismatch');
+    // The exported objects already exist. A failed record import must preserve
+    // them for recovery, including when restoring into another database.
+    const store={async get(key){
+      if(typeof mediaStore?.get!=='function')throw Error('private media required');
+      return mediaStore.get(key);
+    },async delete(){throw Error('linked rehearsal cannot delete staged media');}};
+    const importer=createProfileAvatarYdbImporter(sql,{mediaStore:store});
+    return {importBatch:()=>importer.importBatch(profile)};
+  }},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -127,6 +143,13 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===20){
+    for(const row of plan.rows){
+      if(rows(await sql`SELECT id FROM fam_avatar_reviews WHERE id=${row.review_id} LIMIT 2;`).length!==1
+        ||rows(await sql`SELECT object_key FROM fam_pending_media WHERE object_key=${row.image_key} LIMIT 2;`).length!==1)return false;
+    }
+    return true;
+  }
   if(index===19){
     for(const entry of plan.stage_snapshots)
       if(rows(await sql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${entry.profile.id} LIMIT 2;`).length!==1)return false;
@@ -238,9 +261,9 @@ async function targetExists(sql,index,plan){
   return true;
 }
 
-export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImport=async()=>{}}={}){
+export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaStore,afterImport=async()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
-    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,steps.length].includes(plans.length)
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,steps.length].includes(plans.length)
     ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
       ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
@@ -270,15 +293,17 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
     const completed=numbers.length-1;
     // Catalogue and its bootstrap seals must be checked before linked rows.
     // Existing shorter synthetic plans retain their original checkpoint order.
-    const order=plans.length>=18?[17,...(plans.length===20?[19]:[]),...Array.from({length:17},(_,i)=>i),...(plans.length>=19?[18]:[])]
+    const order=plans.length>=18?[17,...(plans.length>=20?[19]:[]),...Array.from({length:17},(_,i)=>i),
+      ...(plans.length>=19?[18]:[]),...(plans.length>=21?[20]:[])]
       :Array.from({length:plans.length},(_,i)=>i);
     for(let ordinal=0;ordinal<order.length;ordinal++){
       const i=order[ordinal];
-      const importer=steps[i].factory(sql,plans[i],plans);
+      const importer=steps[i].factory(sql,plans[i],plans,{mediaStore});
       const input=i===6?plans[i].content:plans[i];
       if(ordinal<completed){
         if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
-        const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i],plans);
+        const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i],plans,{mediaStore:mediaStore
+          ? {get:key=>mediaStore.get(key),async delete(){throw Error('read-only media verification');}} : undefined});
         const replay=await verifier.importBatch(plans[i]);
         if(isValidatedEmpty(i,replay,plans[i]))continue;
         if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===14?plans[i].rows.length+plans[i].open.length:i===9?plans[i].rows.length+plans[i].open.length+plans[i].audit_events.length:i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
@@ -299,11 +324,11 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
 // Export the scoped records only after every checkpoint and target value has
 // been verified. Media object bytes are stored separately and require their
 // own verified backup. The read-only client forbids repairs during export.
-export async function backupSyntheticLinkedMigration({sql,runId,plans}={}){
+export async function backupSyntheticLinkedMigration({sql,runId,plans,mediaStore}={}){
   const failed=code=>({ok:false,code,live_cutover_authorized:false});
   if(typeof sql!=='function'||typeof sql.begin!=='function')return failed('INVALID_LINKED_BACKUP_INPUT');
   try{
-    const verified=await rehearseSyntheticLinkedMigration({sql:readOnlyReplayClient(sql),runId,plans});
+    const verified=await rehearseSyntheticLinkedMigration({sql:readOnlyReplayClient(sql),runId,plans,mediaStore});
     if(!verified.ok||verified.steps!==plans.length)return failed('LINKED_BACKUP_TARGET_UNVERIFIED');
     const bytes=Buffer.from(JSON.stringify({version:1,manifest_digest:verified.manifest_digest,plans}),'utf8');
     if(bytes.length>8*1024*1024)return failed('LINKED_BACKUP_TOO_LARGE');
@@ -322,7 +347,7 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
   try{
     const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     if(!value||Object.keys(value).length!==3||value.version!==1||!Array.isArray(value.plans)
-        ||![16,17,18,19,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
+        ||![16,17,18,19,20,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
     return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
   }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }
@@ -330,8 +355,8 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
 // Restore into a disposable synthetic target using the same guarded importers.
 // A new run ID keeps the original checkpoint evidence intact. Dependencies
 // such as school and linked accounts must already have been reconciled.
-export async function restoreSyntheticLinkedBackup({sql,runId,bytes,sha256,afterImport}={}){
+export async function restoreSyntheticLinkedBackup({sql,runId,bytes,sha256,mediaStore,afterImport}={}){
   const decoded=decodeSyntheticLinkedBackup(bytes,sha256);
   if(!decoded.ok)return decoded;
-  return rehearseSyntheticLinkedMigration({sql,runId,plans:decoded.plans,afterImport});
+  return rehearseSyntheticLinkedMigration({sql,runId,plans:decoded.plans,mediaStore,afterImport});
 }
