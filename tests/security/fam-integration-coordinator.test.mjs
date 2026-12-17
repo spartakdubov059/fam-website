@@ -43,7 +43,7 @@ test("INTEGRATOR never assigns an automatic winner or a merge order", () => {
   assert.match(report, /очередь проверки/i);
   assert.match(report, /#2 → #1/);
   assert.match(report, /черновики: #1/);
-  assert.match(report, /Выбрать основной PR вручную/);
+  assert.match(report, /Назначить ответственный PR вручную/);
   assert.doesNotMatch(report, /автоматического merge разрешено/);
 });
 

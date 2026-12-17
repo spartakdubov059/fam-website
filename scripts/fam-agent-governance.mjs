@@ -6,7 +6,8 @@ import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
-import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
+import { buildIntegrationPlan, formatIntegrationPlan, isProtectedPath } from "./fam-integration-coordinator.mjs";
+import { rehearseIntegrationPairs } from "./fam-integration-rehearsal.mjs";
 import { enqueueInspectorTask, reserveInspectorDispatch, reserveOwnerDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 // Prefer safety-critical queue recovery to repeated symptoms of the same failure.
@@ -421,9 +422,7 @@ export function findDisputes(pulls = []) {
       result.push({
         prs: sortedNumbers([a.number, b.number]),
         files: overlap.slice(0, 8),
-        highRisk: overlap.some((p) =>
-          p.startsWith("supabase/") || p.startsWith(".github/") || p.startsWith("scripts/")
-        ),
+        highRisk: overlap.some(isProtectedPath),
       });
     }
   }
@@ -761,6 +760,9 @@ export async function main() {
     }
   }));
   const disputes = findDisputes(pulls);
+  // Only trusted main has a token. Candidate objects are never checked out or executed.
+  const rehearsals = process.env.GITHUB_REF === "refs/heads/main"
+    ? rehearseIntegrationPairs({ pulls, disputes, repository: process.env.GITHUB_REPOSITORY, token }) : [];
   const warnings = inspectAgents({ pulls, coderRuns: workflows.workflow_runs });
   let pullGovernance = null;
   try { pullGovernance = await fetchPullRequestGovernance(selected, token); }
@@ -913,7 +915,7 @@ export async function main() {
   const qwenMetrics = summarizeQwenRuns(runDetails);
   const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines });
   const integrationPlan = buildIntegrationPlan({
-    pulls, disputes,
+    pulls, disputes, rehearsals,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
   const staffCoverage = summarizeStaffCoverage({
