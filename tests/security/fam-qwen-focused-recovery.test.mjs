@@ -24,7 +24,14 @@ async function runScenario(t, proposals) {
       requests.push(request);
       const answer = schema === "fam_file_plan"
         ? { finding_status: "issue_found", files: ["index.html"], plan: "Fix value" }
-        : proposals.shift();
+        : schema === "fam_focused_regression"
+          ? { test_source: [
+            'import test from "node:test";',
+            'import assert from "node:assert/strict";',
+            'import { readFileSync } from "node:fs";',
+            'test("zero", () => assert.ok(readFileSync(new URL("../../index.html", import.meta.url), "utf8").includes("n === 0")));',
+          ].join("\n") }
+          : proposals.shift();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
     });
@@ -63,7 +70,17 @@ async function runScenario(t, proposals) {
     child.once("close", (code) => { clearTimeout(timer); ok(code); });
   });
   assert.equal(exit, 0, "Synthetic runner failed: " + diagnostic.slice(0, 3000));
-  return { calls, requests, output, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
+  const patchPath = join(dir, "fam-agent/fam-agent.patch");
+  const patch = existsSync(patchPath);
+  let qaPassed = false;
+  if (patch) {
+    git("apply", "--index", patchPath);
+    execFileSync(process.execPath, ["scripts/fam-verify-proposed-tests.mjs"], {
+      cwd: dir, env, stdio: "pipe", timeout: 20000,
+    });
+    qaPassed = true;
+  }
+  return { calls, requests, output, exit, patch, qaPassed };
 }
 
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
@@ -72,8 +89,9 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
     { replacement_function: "function value(n) {\n  return n === 0 ? 0 : n/60;\n}", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
-  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_function"]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_function", "fam_focused_regression"]);
   assert.equal(result.patch, true);
+  assert.equal(result.qaPassed, true);
   const guidance = JSON.parse(result.requests[0].messages[1].content).legal_guidance;
   assert.equal(guidance.role, "LEGAL");
   assert.equal(guidance.scope, "FAM_CURRENT");
