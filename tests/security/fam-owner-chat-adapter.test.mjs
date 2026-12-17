@@ -28,6 +28,17 @@ test("operations snapshots expose only bounded aggregate evidence",async()=>{
    assert.equal((await call(bad)("get_task",{request_id:id})).operations_snapshot,null);
  }
 });
+test("security snapshots reject unverified fields and preserve failed checks",async()=>{
+ const snapshot={version:1,role:"safety",state:"observed",observed_at:"2026-12-17T10:00:00+00:00",
+   protected_rpc_permissions:true,private_tables_rls_enabled:false,private_tables_no_client_grants:true};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"safety",next_step:"security_review",security_snapshot:value}}]});
+ assert.equal((await call(snapshot)("get_task",{request_id:id})).security_snapshot.private_tables_rls_enabled,false);
+ for(const bad of [{...snapshot,protected_rpc_permissions:"true"},{...snapshot,raw:"private"},
+   {...snapshot,observed_at:"unknown"},{...snapshot,state:"approved"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).security_snapshot,null);
+ }
+});
 test("two chat adapters share the existing RPC contract and real Boss routing, with synthetic storage",async()=>{
   let stored=null, plan=null, calls=0;
   const ownerRpc=async(name,p)=>{

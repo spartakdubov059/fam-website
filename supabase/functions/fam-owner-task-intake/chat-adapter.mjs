@@ -34,6 +34,15 @@ function operationsProjection(value, plan, status) {
     !Number.isFinite(Date.parse(value.observed_at)) || counts.some(k=>!Number.isSafeInteger(value[k])||value[k]<0||value[k]>999999999)) return null;
   return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(counts.map(k=>[k,value[k]]))});
 }
+function securityProjection(value, plan, status) {
+  const checks=["protected_rpc_permissions","private_tables_rls_enabled","private_tables_no_client_grants"];
+  if(status!=="plan_ready" || plan.lead_role!=="safety" || plan.next_step!=="security_review" ||
+    !exact(value,["version","role","state","observed_at",...checks]) || value.version!==1 ||
+    value.role!=="safety" || value.state!=="observed" || typeof value.observed_at!=="string" ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value.observed_at) ||
+    !Number.isFinite(Date.parse(value.observed_at)) || checks.some(k=>typeof value[k]!=="boolean")) return null;
+  return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(checks.map(k=>[k,value[k]]))});
+}
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
@@ -68,6 +77,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           operations_snapshot:operationsProjection(plan.operations_snapshot,plan,row.triage_status),
+          security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){

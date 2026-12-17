@@ -168,6 +168,16 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       'health',public.get_fam_agent_queue_health()) from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
     if (evidence.snapshot?.state !== "observed" || evidence.snapshot.role !== "orchestrator" ||
         Object.entries(evidence.health).some(([key,value]) => evidence.snapshot[key] !== value)) throw new Error("operations_snapshot_mismatch");
+
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555559','FAM_CURRENT',
+        'Проверь безопасность служебных функций') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    const security = await invoke(0, {});
+    if (security.owner_triage?.plans !== 1 || security.owner_triage?.unsaved !== 0) throw new Error("security_handoff_failed");
+    const checks = JSON.parse(await db.query(`select plan->'security_snapshot' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
+    if (checks.state !== "observed" || checks.protected_rpc_permissions !== true ||
+        checks.private_tables_rls_enabled !== true || checks.private_tables_no_client_grants !== true) throw new Error("security_snapshot_failed");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", descriptor);

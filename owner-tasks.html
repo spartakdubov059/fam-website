@@ -304,13 +304,24 @@
               "; ошибки за сутки: " + ops.failed_last_24h + "; просроченные аренды: " + ops.expired_leases +
               "; возраст старейшей задачи, мин: " + ops.oldest_queued_minutes + "."
             : "";
+          const security = plan.security_snapshot;
+          const securityFields = ["protected_rpc_permissions", "private_tables_rls_enabled", "private_tables_no_client_grants"];
+          const securityResult = row.triage_status === "plan_ready" && plan.lead_role === "safety" &&
+            plan.next_step === "security_review" && security?.version === 1 && security.role === "safety" &&
+            security.state === "observed" && typeof security.observed_at === "string" && Number.isFinite(Date.parse(security.observed_at)) &&
+            securityFields.every(key => typeof security[key] === "boolean")
+            ? " Ограниченная проверка каталога на " + new Date(security.observed_at).toLocaleString("ru-RU") + ". " +
+              ["Права служебных функций", "RLS закрытых таблиц", "Отсутствие прямых прав клиентов"]
+                .map((label, index) => label + ": " + (security[securityFields[index]] ? "проверено" : "требует проверки")).join("; ") +
+              ". Полный аудит безопасности не проводился."
+            : "";
           triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
             (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification" || row.triage_status === "task_queued"
               ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
                 ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
-              : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult;
+              : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult + securityResult;
           if (["pr_created", "owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
             const prLink = document.createElement("a");
             prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
