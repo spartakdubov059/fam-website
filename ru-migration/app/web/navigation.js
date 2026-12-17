@@ -93,7 +93,13 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       positionIndicator(button);
       mainContent?.setAttribute('data-ru-active-view', view);
       let target = null;
-      if (view === 'board') target = document.getElementById('publicListings');
+      if (view === 'board') {
+        target = document.getElementById('publicListings');
+        if (target?.getAttribute('data-ru-board-view') === 'favorites') {
+          target.setAttribute('data-ru-board-view', 'all');
+          document.querySelector?.('#publicListings .ru-board-views button[data-view="all"]')?.click?.();
+        }
+      }
       if (view === 'favorites') {
         const listings = document.getElementById('publicListings');
         listings?.setAttribute?.('data-ru-board-view', 'favorites');

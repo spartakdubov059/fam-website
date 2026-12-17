@@ -63,6 +63,18 @@ test('mobile favorites navigation selects the saved-only board view', () => {
   assert.equal(f.buttons[1].getAttribute('aria-pressed'), 'true');
 });
 
+test('returning from favorites restores the all-listings view', () => {
+  const f = fixture();
+  let allClicked = 0;
+  f.document.querySelector = selector => selector.includes('data-view="all"')
+    ? { click() { allClicked++; } } : null;
+  initializeNavigation({ document: f.document });
+  f.nodes.get('publicListings').setAttribute('data-ru-board-view', 'favorites');
+  f.buttons[0].listeners.click();
+  assert.equal(f.nodes.get('publicListings').getAttribute('data-ru-board-view'), 'all');
+  assert.equal(allClicked, 1);
+});
+
 
 test('profile tab opens the signed-in idea history before settings', () => {
   const f = fixture();
