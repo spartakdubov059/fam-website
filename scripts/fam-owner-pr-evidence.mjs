@@ -4,13 +4,14 @@ const SHA = /^[0-9a-f]{40}$/;
 const RUN = /^[1-9][0-9]{0,19}$/;
 const login = value => String(value || "").toLowerCase();
 
-export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, runs, publicationJobs = [], owner, repository }) {
+export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, reviewsComplete = false, commentsComplete = false, runs, publicationJobs = [], owner, repository }) {
   if (!task || !Number.isSafeInteger(task.pr_number) || task.pr_number < 1 || task.pr_number > 99999999 ||
       !SHA.test(task.head_sha || "") || !owner || !repository || !pr ||
       pr.number !== task.pr_number || pr.head?.sha !== task.head_sha ||
       pr.base?.ref !== "main" || login(pr.base?.repo?.full_name) !== login(repository) ||
       typeof pr.draft !== "boolean" || !Array.isArray(reviews) || !Array.isArray(comments) ||
-      reviews.length >= 100 || comments.length >= 100) return [];
+      reviews.length > 300 || comments.length > 300 ||
+      (reviews.length >= 100 && !reviewsComplete) || (comments.length >= 100 && !commentsComplete)) return [];
   const decisions = [];
   for (const review of reviews) {
     if (login(review?.user?.login) !== login(owner) ||

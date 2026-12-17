@@ -112,6 +112,39 @@ test("sync projects fixed evidence only and preserves earlier stages if CI looku
   assert.doesNotMatch(JSON.stringify(writes), /private irrelevant/);
 });
 
+test("busy PRs require complete bounded decision history before recording approval", async () => {
+  const other = { user: { login: "other" }, body: "irrelevant" };
+  const rejection = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head,
+    created_at: "2026-12-17T11:30:00Z" };
+  async function runSync(pages) {
+    const writes = [], requested = [];
+    const result = await syncOwnerPrEvidence({ owner, repository,
+      bridge: async body => {
+        if (body.action === "owner_pr_observations") return { ok: true, rows: [task] };
+        writes.push(body); return { ok: true, saved: true };
+      },
+      github: async path => {
+        if (path === "/pulls/42") return { ...pr, merged: false, draft: true };
+        if (path.includes("/reviews?")) return [];
+        if (path.includes("/comments?")) {
+          const page = Number(new URL("https://example.test" + path).searchParams.get("page"));
+          requested.push(page); return pages[page - 1];
+        }
+        throw Error("unexpected_request");
+      },
+    });
+    return { result, writes, requested };
+  }
+  const complete = await runSync([Array(100).fill(other), [rejection]]);
+  assert.deepEqual(complete.requested, [1, 2]);
+  assert.deepEqual(complete.writes.map(row => row.stage), ["owner_rejected"]);
+  const truncated = await runSync(Array(3).fill(Array(100).fill(other)));
+  assert.deepEqual(truncated.requested, [1, 2, 3]);
+  assert.equal(truncated.result.unavailable, 1);
+  assert.deepEqual(truncated.writes, []);
+  assert.deepEqual(evaluate({ comments: Array(100).fill(other) }), []);
+});
+
 test("publication checkout is pinned to the run revision", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-pages-production.yml", import.meta.url), "utf8");
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);

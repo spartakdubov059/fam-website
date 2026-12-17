@@ -9,6 +9,19 @@ function validTask(row) {
     SHA.test(row.head_sha || "");
 }
 
+// GitHub returns at most 100 records per page. Never infer an owner's latest
+// decision from a partial list. Bound requests even for unusually busy PRs.
+async function completeDecisionList(github, path) {
+  const rows = [];
+  for (let page = 1; page <= 3; page++) {
+    const batch = await github(path + "?per_page=100&page=" + page);
+    if (!Array.isArray(batch) || batch.length > 100) throw new Error("invalid_decision_page");
+    rows.push(...batch);
+    if (batch.length < 100) return rows;
+  }
+  throw new Error("incomplete_decision_list");
+}
+
 /** Only fixed codes cross the bridge. GitHub text and task descriptions never do. */
 export async function syncOwnerPrEvidence({ bridge, github, owner, repository }) {
   const counts = { checked: 0, recorded: 0, unavailable: 0 };
@@ -22,8 +35,8 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
       const pr = await github("/pulls/" + task.pr_number);
       if (typeof pr?.draft !== "boolean") return;
       const [reviews, comments] = await Promise.all([
-        github("/pulls/" + task.pr_number + "/reviews?per_page=100"),
-        github("/issues/" + task.pr_number + "/comments?per_page=100"),
+        completeDecisionList(github, "/pulls/" + task.pr_number + "/reviews"),
+        completeDecisionList(github, "/issues/" + task.pr_number + "/comments"),
       ]);
       let runs = [], publicationJobs = [];
       if (pr.merged === true && SHA.test(pr.merge_commit_sha || "")) {
@@ -45,7 +58,8 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
           counts.unavailable++;
         }
       }
-      const events = evaluateOwnerPrEvidence({ task: { ...task, head_sha: task.head_sha }, pr, reviews, comments, runs, publicationJobs, owner, repository });
+      const events = evaluateOwnerPrEvidence({ task: { ...task, head_sha: task.head_sha }, pr, reviews, comments,
+        reviewsComplete: true, commentsComplete: true, runs, publicationJobs, owner, repository });
       for (const event of events) {
         const result = await bridge({
           action: "record_owner_pr_observation", ...task, stage: event.stage,
