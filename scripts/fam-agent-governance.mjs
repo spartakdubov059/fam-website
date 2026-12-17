@@ -92,6 +92,34 @@ export async function coordinateOwnerDispatch({ bridgeUrl, bridgeToken, dispatch
   }
 }
 
+// Owner assignments take priority on ordinary cycles. A reservation with an
+// uncertain outcome must also suppress a second dispatch in the same cycle.
+// Explicit synthetic tests remain isolated from owner dispatch.
+export async function coordinateStaffDispatch({
+  bridgeUrl, bridgeToken, signals = [], scheduled = false, ownerEnabled = false,
+  synthetic = false, dispatch, reserveOwner = reserveOwnerDispatch,
+  reserveInspector = reserveInspectorDispatch, enqueue = enqueueInspectorTask,
+} = {}) {
+  let ownerReservation = "unavailable";
+  let owner = "плановый запуск не выполнялся";
+  if (ownerEnabled && !synthetic) {
+    owner = await coordinateOwnerDispatch({
+      bridgeUrl, bridgeToken, dispatch,
+      reserve: async (config) => {
+        ownerReservation = "uncertain";
+        const reserved = await reserveOwner(config);
+        ownerReservation = reserved === true ? "reserved" : reserved === false ? "unavailable" : "uncertain";
+        return reserved === true;
+      },
+    });
+  }
+  const inspector = await coordinateInspector({
+    bridgeUrl, bridgeToken, signals, scheduled, dispatch, enqueue,
+    reserve: async (config) => ownerReservation === "unavailable" ? reserveInspector(config) : false,
+  });
+  return { owner, inspector };
+}
+
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
@@ -834,21 +862,16 @@ export async function main() {
   } else if (bridgeUrl && bridgeToken) {
     selectedSignals = selectInspectorSignals(warnings, process.env.GITHUB_RUN_ID);
   }
-  const inspectorResult = await coordinateInspector({
+  const dispatchResult = await coordinateStaffDispatch({
     signals: selectedSignals, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
-    bridgeUrl, bridgeToken,
+    ownerEnabled: ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME),
+    synthetic: syntheticSignal !== "none", bridgeUrl, bridgeToken,
     dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
       method: "POST", body: JSON.stringify({ ref: "main" }),
     }),
   });
-  inspectorOutcome += "; " + inspectorResult;
-  const ownerDispatchResult = process.env.GITHUB_EVENT_NAME === "schedule" || process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
-    ? await coordinateOwnerDispatch({
-      bridgeUrl, bridgeToken,
-      dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
-        method: "POST", body: JSON.stringify({ ref: "main" }),
-      }),
-    }) : "плановый запуск не выполнялся";
+  inspectorOutcome += "; " + dispatchResult.inspector;
+  const ownerDispatchResult = dispatchResult.owner;
   const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes,
