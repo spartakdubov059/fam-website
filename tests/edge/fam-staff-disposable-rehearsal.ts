@@ -1,0 +1,126 @@
+// CI-only integration rehearsal. Actual Edge handlers use a local PostgreSQL
+// transaction in place of PostgREST. No model, network or production credentials.
+const RPC = {
+  claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
+  claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
+  finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
+  record_fam_worker_execution: [["p_outcome","text"]],
+  claim_fam_agent_coder_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
+  get_fam_qwen_qa_retry_hint: [["p_task_id","uuid"],["p_worker_id","text"]],
+  start_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_lease_seconds","integer"]],
+  heartbeat_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_lease_seconds","integer"]],
+  finish_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_result_code","text"]],
+} as const;
+
+function literal(value: unknown, type: string): string {
+  if (value === null) return "null::" + type;
+  if (type === "integer" && Number.isSafeInteger(value)) return String(value) + "::integer";
+  if (type === "jsonb" && typeof value === "object") value = JSON.stringify(value);
+  if (typeof value !== "string" || value.length > 2000) throw new Error("invalid_synthetic_rpc_argument");
+  return "'" + value.replaceAll("'", "''") + "'::" + type;
+}
+
+class LocalTransaction {
+  private child = new Deno.Command("psql", { args: ["-X", "-qAt", "-v", "ON_ERROR_STOP=1"],
+    stdin: "piped", stdout: "piped", stderr: "inherit" }).spawn();
+  private writer = this.child.stdin.getWriter();
+  private reader = this.child.stdout.pipeThrough(new TextDecoderStream()).getReader();
+  private pending = "";
+  private sequence = 0;
+  async query(sql: string): Promise<string> {
+    const marker = "FAM_SQL_END_" + (++this.sequence);
+    await this.writer.write(new TextEncoder().encode(sql + "\n\\echo " + marker + "\n"));
+    while (true) {
+      const end = this.pending.indexOf(marker + "\n");
+      if (end >= 0) {
+        const output = this.pending.slice(0, end).trim();
+        this.pending = this.pending.slice(end + marker.length + 1);
+        return output;
+      }
+      const chunk = await this.reader.read();
+      if (chunk.done) throw new Error("synthetic_postgres_session_failed");
+      this.pending += chunk.value;
+    }
+  }
+  async close() {
+    try { await this.writer.write(new TextEncoder().encode("rollback;\n\\q\n")); } catch { /* exited */ }
+    try { await this.writer.close(); } catch { /* exited */ }
+    await this.child.status;
+    try { await this.reader.cancel(); } catch { /* exited */ }
+  }
+  async rpc(name: string, body: Record<string, unknown>) {
+    if (!Object.hasOwn(RPC, name)) throw new Error("unexpected_synthetic_rpc");
+    const spec: readonly (readonly [string, string] | true)[] = RPC[name as keyof typeof RPC];
+    const fields = spec.filter((item): item is readonly [string, string] => Array.isArray(item));
+    if (Object.keys(body).length !== fields.length) throw new Error("invalid_synthetic_rpc_fields");
+    const args = fields.map(([key, type]) => key + " => " + literal(body[key], type)).join(",");
+    const call = "public." + name + "(" + args + ")";
+    const sql = spec.some(item => item === true)
+      ? "select coalesce(json_agg(t),'[]'::json) from " + call + " t;"
+      : "select coalesce(to_json(" + call + ")::text,'null');";
+    return JSON.parse(await this.query(sql));
+  }
+}
+
+Deno.test("actual Edge worker and bridge complete a synthetic owner task against disposable SQL", async () => {
+  if (Deno.env.get("GITHUB_ACTIONS") !== "true" || Deno.env.get("FAM_DISPOSABLE_DB_TEST") !== "1" ||
+      Deno.env.get("PGHOST") !== "localhost" || Deno.env.get("PGDATABASE") !== "postgres" ||
+      Deno.env.get("PGUSER") !== "postgres") throw new Error("disposable_ci_database_required");
+  const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN"];
+  const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
+  const originalFetch = globalThis.fetch;
+  const descriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
+  const handlers: ((request: Request) => Promise<Response>)[] = [];
+  const db = new LocalTransaction();
+  try {
+    await db.query(`begin;
+      insert into private.fam_owner_authorizations(user_id,enabled) values ('11111111-1111-4111-8111-111111111111',true)
+      on conflict (user_id) do update set enabled=true;
+      set local "request.jwt.claim.sub"='11111111-1111-4111-8111-111111111111';
+      set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555555','FAM_CURRENT',
+        'Можешь добавить на страницу проекта кнопку обратной связи?') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    Deno.env.set("SUPABASE_URL", "http://synthetic.invalid");
+    Deno.env.set("SUPABASE_SECRET_KEYS", "synthetic-only-key");
+    Deno.env.set("FAM_AGENT_WORKER_TOKEN", "synthetic-only-worker-token");
+    Object.defineProperty(Deno, "serve", { configurable: true, writable: true,
+      value: (handler: (request: Request) => Promise<Response>) => handlers.push(handler) });
+    globalThis.fetch = async (input, init) => {
+      const match = /^http:\/\/synthetic\.invalid\/rest\/v1\/rpc\/([a-z_]+)$/.exec(String(input));
+      if (!match || new Headers(init?.headers).get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
+      const body = JSON.parse(String(init?.body));
+      return Response.json(await db.rpc(match[1], body));
+    };
+    await import("../../supabase/functions/fam-agent-worker/index.ts?disposable");
+    await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?disposable");
+    if (handlers.length !== 2) throw new Error("edge_handlers_missing");
+    async function invoke(index: number, body: object) {
+      const response = await handlers[index](new Request("http://synthetic.invalid", { method: "POST",
+        headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" }, body: JSON.stringify(body) }));
+      if (!response.ok) throw new Error("synthetic_edge_failed_" + response.status);
+      return await response.json();
+    }
+    const worker = await invoke(0, {});
+    if (worker.ok !== true || worker.owner_triage?.dispatched !== 1) throw new Error("owner_triage_not_dispatched");
+    const workerId = "fam-agent-qwen-coder-v1-1001-1";
+    const claim = await invoke(1, { action: "claim", worker_id: workerId });
+    if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task) throw new Error("unsafe_claim");
+    const task = { worker_id: workerId, task_id: claim.task.id };
+    if (!(await invoke(1, { action: "start", ...task })).started) throw new Error("start_failed");
+    if (!(await invoke(1, { action: "heartbeat", ...task })).renewed) throw new Error("heartbeat_failed");
+    const other = await invoke(1, { action: "heartbeat", ...task, worker_id: "fam-agent-qwen-coder-v1-1002-1" });
+    if (other.renewed) throw new Error("foreign_lease_accepted");
+    if (!(await invoke(1, { action: "finish", ...task, result_code: "model_no_patch" })).saved) throw new Error("finish_failed");
+    const state = await db.query("reset role; select json_build_object('status',status,'attempts',attempt_count) from private.fam_agent_tasks where id=" + literal(task.task_id,"uuid") + ";");
+    const result = JSON.parse(state);
+    if (result.status !== "completed" || result.attempts !== 1) throw new Error("unexpected_terminal_state");
+  } finally {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(Deno, "serve", descriptor);
+    for (const [key, value] of previous) {
+      if (value === undefined) Deno.env.delete(key); else Deno.env.set(key, value);
+    }
+    await db.close();
+  }
+});
