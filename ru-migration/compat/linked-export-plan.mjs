@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { MIGRATION_SOURCE_CATALOG } from './coordinated-migration-catalog.mjs';
 import { prepareAvatarReviewImportPlan } from './avatar-review-ydb-import.mjs';
 import { prepareLinkedIdeaQueue } from './linked-idea-queue.mjs';
+import { prepareLinkedLegacyEvents } from './linked-legacy-events.mjs';
+import { toLegacyEventListingImportPlan } from './legacy-event-migration.mjs';
 
 // Order follows the dependencies in synthetic-linked-rehearsal. Account linking,
 // school catalog, archives and moderation queues have separate guarded handlers.
@@ -64,7 +66,7 @@ export function prepareLinkedExportPlan(batch) {
         || !byCode.has('REPORT_SOURCE_EXPORTED') || !byCode.has('SCHOOL_CATALOG_SOURCE_EXPORTED')
         || !byCode.has('AGENT_EVENT_ARCHIVE') || !byCode.has('LEGACY_PROFILES_EXPORTED')
         || Number(byCode.has('AVATAR_QUEUE_SOURCE_EXPORTED')) + Number(byCode.has('AVATAR_QUEUE_EMPTY_REVIEWED')) !== 1
-        || !byCode.has('IDEA_QUEUE_SOURCE_EXPORTED'))
+        || !byCode.has('IDEA_QUEUE_SOURCE_EXPORTED') || !byCode.has('LEGACY_EVENT_SOURCE_EXPORTED'))
         return fail('COMPLETE_EXPORT_COVERAGE_REQUIRED');
     }
     const plans = [];
@@ -139,6 +141,21 @@ export function prepareLinkedExportPlan(batch) {
         if(!prepareLinkedIdeaQueue(linkedQueue,plans[6]).ok)return fail('LINKED_MAPPING_MISSING');
         plans.push(linkedQueue);
         byCode.delete(ideasQueue.code);
+      }
+      const events=byCode.get('LEGACY_EVENT_SOURCE_EXPORTED');
+      if(events&&plans.length===23){
+        const evidence=batch.evidence.filter(item=>item?.tables?.includes('public.events'));
+        if(events.source_table!=='public.events'||!hex(events.source_digest)||!hex(events.snapshot_digest)
+          ||evidence.length!==1||evidence[0].digest!==events.snapshot_digest||evidence[0].payload_digest!==hash(events))
+          return fail('LINKED_EXPORT_EVIDENCE_MISMATCH');
+        const listings=toLegacyEventListingImportPlan(events.mapping);
+        if(!listings.ok)return fail('LINKED_MAPPING_MISSING');
+        const plan={ok:true,code:'LEGACY_EVENTS_LINKED_PLAN',rows:structuredClone(listings.listings),
+          review_plan:structuredClone(events.mapping),source_digest:events.source_digest,
+          snapshot_digest:events.snapshot_digest,live_import_authorized:false};
+        if(!prepareLinkedLegacyEvents(plan,plans[0].listings).ok)return fail('LINKED_MAPPING_MISSING');
+        plans.push(plan);
+        byCode.delete(events.code);
       }
     }
     return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,

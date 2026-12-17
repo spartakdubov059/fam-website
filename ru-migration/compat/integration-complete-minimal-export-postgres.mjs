@@ -14,6 +14,8 @@ import {createPostgresAvatarQueueReader} from './avatar-queue-source-export.mjs'
 import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {legacyIdeaQueueDigest} from './idea-queue-reconciliation.mjs';
+import {legacyEventRowDigest} from './legacy-event-migration.mjs';
+import {stageLegacyEventMedia} from './legacy-event-media-staging.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
 import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
@@ -160,7 +162,25 @@ try{
   set('idea-queue',{ideas:[{id:idea,user_id:visitor,school_id:school,image_paths:[ideaImageKey]}],
     mediaPlan:ideaExport.media,decisions:[{queue_id:ideaQueue.id,source_sha256:legacyIdeaQueueDigest(ideaQueue),
       reviewed_by:reviewer,reviewed_at:'2026-11-29T14:00:00.000000Z',decision:'requeue'}]});
-  set('legacy-event',{decisions:[],existingListingIds:new Set()});
+  const legacyEvent={id:randomUUID(),school_id:randomUUID(),organizer_id:owner,title:'Синтетическое событие',
+    description:'Описание события',image_url:sourceOrigin+'/storage/v1/object/public/event-images/'+owner+'/event.png',
+    city:null,participants_needed:12,status:'pending',
+    event_date:null,created_at:stamp};
+  const eventValues=Object.values(legacyEvent);
+  await pool.query('INSERT INTO public.events('+Object.keys(legacyEvent).join(',')+') VALUES('+eventValues.map((_,i)=>'$'+(i+1)).join(',')+')',eventValues);
+  const eventDecision={
+    source_digest:legacyEventRowDigest(legacyEvent),target_school_id:school,target_user_id:owner,
+    event_type:'limited',max_seats:12,participants_needed_resolution:'confirmed_max_seats',
+    source_status_resolution:'pending_candidate_import_hidden',target_price_text:'',target_status:'hidden',
+    event_date:null,event_time:null,image_disposition:'private_media_verified',duplicate_listing_id:null,reviewed_by:reviewer
+  };
+  const eventMedia=await stageLegacyEventMedia(legacyEvent,{reviewDecision:eventDecision,targetUserId:owner,
+    sourceOrigin,mediaStore,async readSourceObject(ref){
+      assert.deepEqual(ref,{bucket:'event-images',key:owner+'/event.png',userId:owner});
+      return {bytes:image,contentType:'image/png'};
+    }});
+  assert.equal(eventMedia.ok,true,JSON.stringify(eventMedia));
+  set('legacy-event',{existingListingIds:new Set([listing]),decisions:[eventDecision],eventMedia:[eventMedia.media]});
   set('legacy-profile',{schoolIds:['synthetic-school'],avatarMedia:{sourceOrigin,mediaStore,async readSourceObject(ref){
     assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:owner});
     return {bytes:image,contentType:'image/png'};
@@ -219,7 +239,8 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,23);
+  assert.equal(linked.plans.length,24);
+  assert.equal(linked.plans[23].rows[0].id,legacyEvent.id);
   assert.equal(linked.plans[22].rows[0].source_id,ideaQueue.id);
   assert.equal(linked.plans[21].rows[0].id,queueId);
   assert.equal(linked.plans[20].rows.length,1);
@@ -353,6 +374,13 @@ try{
       await sql`UPDATE fam_agent_daily_reports SET summary=${linked.plans[16].reports[0].summary} WHERE report_date='2099-12-17';`;
       const replay=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(replay.ok,true,JSON.stringify(replay));
+      assert.deepEqual((await sql`SELECT status,is_event FROM fam_listings WHERE id=${legacyEvent.id};`)[0],
+        [{status:'hidden',is_event:true}]);
+      const eventBytes=await mediaStore.get(eventMedia.media.image_key);
+      objects.set(eventMedia.media.image_key,Buffer.from('synthetic-corruption'));
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
+        'LINKED_COMMITTED_TARGET_MISMATCH');
+      objects.set(eventMedia.media.image_key,eventBytes);
       const avatar=linked.plans[20].rows[0],avatarBytes=await mediaStore.get(avatar.image_key);
       assert.ok(avatarBytes);
       assert.deepEqual((await sql`SELECT user_id,status FROM fam_avatar_reviews WHERE id=${avatar.review_id};`)[0],
