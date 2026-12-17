@@ -93,3 +93,31 @@ test('tab indicator follows the selected icon using translation and updates on r
   resize();
   assert.equal(indicator.style.translate, '129px 4px');
 });
+
+test('dragging tabs selects the nearest view and cancellation preserves the current view', () => {
+  const f = fixture();
+  const bar = f.nodes.get('ruTabbar');
+  bar.clientLeft = 1; bar.clientTop = 1;
+  bar.getBoundingClientRect = () => ({ left: 0, top: 0, height: 60 });
+  bar.classList = { add() {}, remove() {} };
+  const indicator = { style: {}, offsetWidth: 42, offsetHeight: 42, classList: { add() {}, remove() {} } };
+  f.nodes.set('ruTabIndicator', indicator);
+  f.buttons.forEach((button, index) => {
+    button.querySelector = () => ({ getBoundingClientRect: () => ({ left: 10 + index * 60, top: 2, width: 42, height: 42 }) });
+    button.setPointerCapture = () => {};
+    button.classList = { toggle() {}, add() {}, remove() {} };
+  });
+  f.buttons[0].setAttribute('aria-pressed', 'true');
+  initializeNavigation({ document: f.document });
+  const source = f.buttons[0];
+  source.listeners.pointerdown({ isPrimary: true, button: 0, pointerId: 1, clientX: 31, clientY: 20 });
+  source.listeners.pointermove({ pointerId: 1, clientX: 151 });
+  source.listeners.pointerup({ type: 'pointerup', pointerId: 1, clientX: 151, clientY: 20 });
+  assert.equal(f.buttons[2].getAttribute('aria-pressed'), 'true');
+  source.listeners.click({ detail: 1 });
+  assert.equal(f.buttons[2].getAttribute('aria-pressed'), 'true', 'the synthetic click after a drag is suppressed');
+  source.listeners.pointerdown({ isPrimary: true, button: 0, pointerId: 2, clientX: 31, clientY: 20 });
+  source.listeners.pointermove({ pointerId: 2, clientX: 211 });
+  source.listeners.pointercancel({ type: 'pointercancel', pointerId: 2 });
+  assert.equal(f.buttons[2].getAttribute('aria-pressed'), 'true');
+});

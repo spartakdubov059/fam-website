@@ -1116,3 +1116,15 @@ body.ru-winter-active[data-winter-mode="evening"] {
 
 /* The isolated navigation moves its indicator without resizing it. */
 #ruTabbar .tabbar-indicator { transition: translate 0.34s var(--spring), scale 0.4s var(--spring), opacity 0.3s ease; will-change: translate; }
+#ruTabbar .tab-btn { touch-action: pan-y; -webkit-tap-highlight-color: transparent; user-select: none; }
+#ruTabbar .tab-ico { pointer-events: none; }
+#ruTabbar .tabbar-indicator.dragging { transition: scale .12s ease; }
+#ruTabbar .tabbar-indicator.dragging::after {
+  content: ""; position: absolute; inset: 1px; border-radius: inherit;
+  background: linear-gradient(135deg,#fff5,transparent 50%); pointer-events: none;
+}
+#ruTabbar.tracking .tab-btn .tab-ico { transform: none; transition: none; color: inherit; }
+#ruTabbar.tracking .tab-btn.drag-target .tab-ico { color: #121e2c; }
+@media (prefers-reduced-motion: reduce) {
+  #ruTabbar .tabbar-indicator.dragging { transition: none; }
+}

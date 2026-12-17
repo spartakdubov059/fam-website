@@ -8,6 +8,8 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
   const mainContent = document.getElementById('mainContent');
   const indicator = document.getElementById('ruTabIndicator');
   const motion = document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let drag = null;
+  let suppressedClick = null;
   const positionIndicator = button => {
     const icon = button?.querySelector?.('.tab-ico');
     if (!indicator?.style || !icon?.getBoundingClientRect || !navigation.getBoundingClientRect) return;
@@ -22,15 +24,69 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
   };
   positionIndicator(buttons[activeIndex]);
   document.defaultView?.addEventListener?.('resize', () => {
+    finishDrag();
     positionIndicator(buttons.find(button => button.getAttribute('aria-pressed') === 'true'));
   });
+  function followDrag(x) {
+    if (!drag) return;
+    const center = Math.max(drag.centers[0], Math.min(drag.centers.at(-1), x));
+    indicator.style.translate = `${center - drag.origin}px ${drag.y}px`;
+    const nearest = drag.centers.reduce((best, value, index) =>
+      Math.abs(value - center) < Math.abs(drag.centers[best] - center) ? index : best, 0);
+    if (drag.target !== buttons[nearest]) {
+      drag.target.classList?.remove('drag-target');
+      drag.target = buttons[nearest];
+      drag.target.classList?.add('drag-target');
+    }
+  }
+  function finishDrag(event) {
+    if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
+    const state = drag;
+    const commit = event?.type === 'pointerup' && Math.abs(event.clientY - state.startY) < state.height;
+    if (commit && state.moved) followDrag(event.clientX);
+    drag = null;
+    if (!state.moved) return;
+    state.target.classList?.remove('drag-target');
+    indicator.classList?.remove('dragging');
+    navigation.classList?.remove('tracking');
+    suppressedClick = state.source;
+    if (commit) state.target.click();
+    else positionIndicator(buttons.find(button => button.getAttribute('aria-pressed') === 'true'));
+  }
+  document.defaultView?.addEventListener?.('blur', finishDrag);
   const initialView = buttons[activeIndex]?.getAttribute('data-ru-view');
   mainContent?.setAttribute('data-ru-active-view', VIEWS.has(initialView) ? initialView : 'board');
   navigation.setAttribute('data-active-index', String(Math.max(0, activeIndex)));
   for (const button of buttons) {
     const view = button.getAttribute('data-ru-view');
     if (!VIEWS.has(view)) continue;
-    button.addEventListener('click', () => {
+    button.addEventListener('pointerdown', event => {
+      if (!indicator?.style || !event.isPrimary || event.button !== 0 || drag || !button.setPointerCapture) return;
+      const icons = buttons.map(item => item.querySelector?.('.tab-ico')?.getBoundingClientRect?.());
+      const bar = navigation.getBoundingClientRect?.();
+      if (!bar || icons.some(icon => !icon)) return;
+      suppressedClick = null;
+      drag = { id: event.pointerId, source: button, target: button, moved: false,
+        startX: event.clientX, startY: event.clientY, height: bar.height,
+        centers: icons.map(icon => icon.left + icon.width / 2),
+        origin: bar.left + navigation.clientLeft + indicator.offsetWidth / 2,
+        y: icons[0].top + icons[0].height / 2 - bar.top - navigation.clientTop - indicator.offsetHeight / 2 };
+      button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener('pointermove', event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      if (!drag.moved) {
+        if (Math.abs(event.clientX - drag.startX) < 4) return;
+        drag.moved = true;
+        indicator.classList?.add('dragging');
+        navigation.classList?.add('tracking');
+        drag.target.classList?.add('drag-target');
+      }
+      followDrag(event.clientX);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, finishDrag);
+    button.addEventListener('click', event => {
+      if (suppressedClick === button && event?.detail > 0) { suppressedClick = null; return; }
       for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
       buttons.forEach(item => item.classList?.toggle?.('active', item === button));
       navigation.setAttribute('data-active-index', String(buttons.indexOf(button)));

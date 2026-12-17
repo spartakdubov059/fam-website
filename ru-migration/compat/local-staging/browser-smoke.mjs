@@ -78,6 +78,17 @@ try {
   await evaluate("document.querySelector('#ruHeroPrevious').click()");
   await until("document.querySelectorAll('#ruHeroDots button')[0]?.getAttribute('aria-pressed') === 'true'");
   await send('Emulation.setEmulatedMedia', { features: [] });
+  const tabs = await evaluate(`['board','favorites'].map(view => {
+    const r = document.querySelector('#ruTabbar [data-ru-view=' + view + ']').getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  })`);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...tabs[0], id: 1 }] });
+  await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...tabs[1], id: 1 }] });
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until("document.querySelector('#ruTabbar [data-ru-view=favorites]').getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await send('Page.navigate', { url: origin + '/auth/yandex/start' });
   await until("!!document.querySelector('button[value=student]')");
   await evaluate("document.querySelector('button[value=student]').click()");
