@@ -84,16 +84,20 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
     throw new TypeError('complete Yandex ID auth configuration is required');
   }
   const callback = new URL(redirectUri);
-  if (callback.pathname !== '/auth/yandex/callback' || callback.search || callback.hash) {
+  if (callback.pathname !== '/auth/yandex/callback' || callback.search || callback.hash || callback.username || callback.password) {
     throw new TypeError('Yandex ID redirect URI must use the /auth/yandex/callback path');
   }
-  if (callback.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(callback.hostname)) {
+  if (callback.protocol !== 'https:' && !(callback.protocol === 'http:'
+      && ['localhost', '127.0.0.1', '[::1]'].includes(callback.hostname))) {
     throw new TypeError('Yandex ID redirect URI must use HTTPS outside localhost');
   }
   const secure = callback.protocol === 'https:';
   // __Host- cookies reject Domain attributes, preventing sibling subdomains
   // from planting a higher-precedence cookie with the same session name.
   const sessionCookieName = secure ? '__Host-fam_ru_session' : SESSION_COOKIE;
+  // A sibling subdomain must not be able to plant an OAuth state cookie.
+  const stateCookieName = secure ? '__Host-fam_ru_oauth_state' : STATE_COOKIE;
+  const stateCookiePath = secure ? '/' : callback.pathname;
   const secret = Buffer.from(sessionSecret);
   const nowSeconds = () => Math.floor(now() / 1000);
 
@@ -126,22 +130,23 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
       }).toString();
       return { status: 302, headers: {
         location: authorize.toString(),
-        'set-cookie': cookie(STATE_COOKIE, stateToken, { path: callback.pathname, maxAge: STATE_SECONDS, secure }),
+        'set-cookie': cookie(stateCookieName, stateToken, { path: stateCookiePath, maxAge: STATE_SECONDS, secure }),
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
       }, body: null };
     }
     if (req.method === 'GET' && url.pathname === callback.pathname) {
-      const stateToken = decodeSigned(getCookie(req, STATE_COOKIE), secret, nowSeconds());
+      const stateToken = decodeSigned(getCookie(req, stateCookieName), secret, nowSeconds());
       const returnedState = url.searchParams.get('state');
       const code = url.searchParams.get('code');
-      const clearState = cookie(STATE_COOKIE, '', { path: callback.pathname, maxAge: 0, secure });
-      if (!stateToken || stateToken.kind !== 'oauth_state' || !returnedState || !code || returnedState !== stateToken.state) {
+      const clearState = cookie(stateCookieName, '', { path: stateCookiePath, maxAge: 0, secure });
+      if (!stateToken || stateToken.kind !== 'oauth_state' || !returnedState || !code || code.length > 2048
+          || returnedState !== stateToken.state) {
         return { status: 303, headers: { location: '/?auth_error=authorization_failed', 'set-cookie': clearState, 'cache-control': 'no-store' }, body: null };
       }
       try {
         const tokenResponse = await fetchImpl(TOKEN_ENDPOINT, {
-          method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+          method: 'POST', redirect: 'error', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: callback.toString(), code_verifier: stateToken.verifier }),
           signal: AbortSignal.timeout(5000),
         });
@@ -149,7 +154,7 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
         const tokens = await tokenResponse.json();
         if (typeof tokens?.access_token !== 'string' || !tokens.access_token || tokens.token_type?.toLowerCase() !== 'bearer') throw new Error('invalid_token_response');
         const profileResponse = await fetchImpl(USERINFO_ENDPOINT, {
-          headers: { accept: 'application/json', authorization: `OAuth ${tokens.access_token}` },
+          redirect: 'error', headers: { accept: 'application/json', authorization: `OAuth ${tokens.access_token}` },
           signal: AbortSignal.timeout(5000),
         });
         if (!profileResponse.ok) throw new Error('userinfo_failed');

@@ -27,11 +27,19 @@ test('Yandex ID login uses server-side PKCE, checks client identity, and issues 
   assert.equal(authorization.searchParams.get('scope'), 'login:info login:email');
   assert.equal(authorization.searchParams.has('force_confirm'), false);
   const stateCookie = cookiePair(start.headers['set-cookie']);
+  assert.match(start.headers['set-cookie'], /^__Host-fam_ru_oauth_state=/);
+  assert.match(start.headers['set-cookie'], /; Path=\/(?:;|$)/);
+  assert.match(start.headers['set-cookie'], /; Secure(?:;|$)/);
+  assert.doesNotMatch(start.headers['set-cookie'], /Domain=/i);
   const state = authorization.searchParams.get('state');
+  const planted = await auth.handle(callbackRequest(state, stateCookie.replace('__Host-fam_ru_oauth_state=', 'fam_ru_oauth_state=')));
+  assert.equal(planted.headers.location, '/?auth_error=authorization_failed');
+  assert.equal(fetchCalls.length, 0, 'unprefixed state cookies cannot authorize a production callback');
   const callback = await auth.handle(callbackRequest(state, stateCookie));
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.location, '/');
   assert.equal(fetchCalls.length, 2);
+  assert.ok(fetchCalls.every(call => call.options.redirect === 'error'), 'credentials must not follow redirects');
   assert.match(fetchCalls[0].options.body.toString(), /code_verifier=/);
   assert.equal(new URL(fetchCalls[1].url).search, '?format=json', 'the OAuth token never appears in a URL');
   assert.equal(fetchCalls[1].options.headers.authorization, 'OAuth temporary-yandex-access-token');
@@ -138,6 +146,8 @@ test('localhost development keeps a non-Secure session cookie while HTTPS produc
       ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'token' }) }
       : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
   const start = await local.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  assert.match(start.headers['set-cookie'], /^fam_ru_oauth_state=/);
+  assert.match(start.headers['set-cookie'], /Path=\/auth\/yandex\/callback/);
   const state = new URL(start.headers.location).searchParams.get('state');
   const callback = await local.handle(callbackRequest(state, cookiePair(start.headers['set-cookie'])));
   const session = callback.headers['set-cookie'].find(value => value.startsWith('fam_ru_session='));
@@ -150,4 +160,8 @@ test('localhost development keeps a non-Secure session cookie while HTTPS produc
 test('Yandex auth requires HTTPS off localhost and a strong session secret', () => {
   assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri: 'http://fam.example/auth/yandex/callback', sessionSecret: 'test-session-secret-with-32-bytes-minimum' }), /HTTPS/);
   assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback', sessionSecret: 'short' }), /configuration/);
+  for (const redirectUri of ['ftp://localhost/auth/yandex/callback', 'https://user:pass@fam.example/auth/yandex/callback']) {
+    assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri,
+      sessionSecret: 'test-session-secret-with-32-bytes-minimum' }));
+  }
 });
