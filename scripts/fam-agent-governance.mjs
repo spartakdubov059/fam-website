@@ -1,3 +1,4 @@
+import { observeLegalPublications, recordLegalObservation, publicationIndexUrl } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
@@ -730,6 +731,19 @@ export async function main() {
   // Raw Supabase task payloads and student content never enter GitHub.
   const bridgeUrl = process.env.FAM_AGENT_BRIDGE_URL || "";
   const bridgeToken = process.env.FAM_AGENT_WORKER_TOKEN || "";
+  let legalPublicationReport = "Мониторинг официальных публикаций в этом запуске не выполнялся.";
+  if (process.env.GITHUB_EVENT_NAME === "schedule") {
+    const observation = await observeLegalPublications({
+      record: bridgeUrl && bridgeToken
+        ? ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids })
+        : undefined,
+    });
+    legalPublicationReport = observation.state === "observed"
+      ? "Первая страница официального индекса за " + observation.date + ": наблюдалось документов " + observation.observed_count +
+        "; новых относительно предыдущего снимка " + (observation.new_count ?? "не оценено") +
+        ". Применимость и изменения законодательства требуют проверки Юристом. [Источник](" + publicationIndexUrl(observation.date) + ")."
+      : "Официальный индекс недоступен или не распознан. Изменения законодательства не оценены.";
+  }
   let ownerEvidence = "защищённый мост недоступен";
   if (bridgeUrl && bridgeToken) {
     try {
@@ -844,7 +858,7 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-  }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+  }) + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");

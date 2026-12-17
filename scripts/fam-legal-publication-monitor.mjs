@@ -1,0 +1,94 @@
+// Public, bounded observation of the official publication index. It does not
+// determine legal applicability or approve a release.
+const ORIGIN = "https://publication.pravo.gov.ru";
+const MAX_BYTES = 2_000_000;
+const MAX_IDS = 50;
+
+export function publicationDate(now = Date.now()) {
+  // Previous completed Moscow calendar day.
+  return new Date(now + 3 * 3600_000 - 86400_000).toISOString().slice(0, 10);
+}
+
+export function publicationIndexUrl(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(Date.parse(date + "T00:00:00Z")) ||
+      new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date) {
+    throw new Error("invalid_publication_date");
+  }
+  return ORIGIN + "/documents?date=" + date.split("-").reverse().join(".") + "&periodType=day&pageSize=50&index=1";
+}
+
+export function parsePublicationIndex(html) {
+  if (typeof html !== "string" || html.length > MAX_BYTES) return [];
+  const ids = new Set();
+  for (const match of html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)) {
+    let url;
+    try { url = new URL(match[1].replace(/&amp;/g, "&"), ORIGIN); } catch { continue; }
+    if (url.origin !== ORIGIN || url.username || url.password) continue;
+    const id = /^\/document\/([0-9]{16})\/?$/.exec(url.pathname)?.[1];
+    if (id) ids.add(id);
+    if (ids.size > MAX_IDS) return [];
+  }
+  return [...ids].sort();
+}
+
+async function boundedHtml(response) {
+  if (!response?.ok || !response.body?.getReader ||
+      !/^text\/html(?:;|$)/i.test(response.headers.get("content-type") || "")) return null;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BYTES) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } finally { reader.releaseLock(); }
+}
+
+export async function observeLegalPublications({ now = Date.now(), fetchImpl = fetch, record } = {}) {
+  const date = publicationDate(now);
+  try {
+    // No credentials, project identifiers, or user content go to the source.
+    const response = await fetchImpl(publicationIndexUrl(date), {
+      redirect: "error", signal: AbortSignal.timeout(10_000),
+      headers: { Accept: "text/html" },
+    });
+    const html = await boundedHtml(response);
+    const ids = html === null ? [] : parsePublicationIndex(html);
+    if (!ids.length || typeof record !== "function") return { state: "unavailable", date };
+    const result = await record({ date, ids });
+    if (!result || !Number.isSafeInteger(result.observed_count) || result.observed_count !== ids.length ||
+        (result.new_count !== null && (!Number.isSafeInteger(result.new_count) || result.new_count < 0 || result.new_count > ids.length))) {
+      return { state: "unavailable", date };
+    }
+    return { state: "observed", date, observed_count: ids.length, new_count: result.new_count };
+  } catch {
+    return { state: "unavailable", date };
+  }
+}
+
+export async function recordLegalObservation({ url, token, date, ids, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
+      !Array.isArray(ids) || ids.length < 1 || ids.length > MAX_IDS ||
+      ids.some(id => typeof id !== "string" || !/^[0-9]{16}$/.test(id)) || new Set(ids).size !== ids.length) {
+    throw new Error("invalid_legal_observation");
+  }
+  publicationIndexUrl(date);
+  const response = await fetchImpl(url, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_publication_observation", date, ids }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("legal_observation_unavailable");
+  const body = await response.json();
+  if (body?.ok !== true) throw new Error("legal_observation_unavailable");
+  return { observed_count: body.observed_count, new_count: body.new_count };
+}

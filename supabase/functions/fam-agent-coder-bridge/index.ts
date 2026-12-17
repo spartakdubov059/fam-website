@@ -157,6 +157,20 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, reserved, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "legal_publication_observation" && Object.keys(body).length === 3 &&
+      typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) &&
+      Array.isArray(body.ids) && body.ids.length >= 1 && body.ids.length <= 50 &&
+      body.ids.every((id: unknown) => typeof id === "string" && /^[0-9]{16}$/.test(id)) &&
+      new Set(body.ids).size === body.ids.length) {
+      const rows = await rpc("record_fam_legal_publication_observation", { p_date: body.date, p_ids: body.ids });
+      const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+      if (!row || !Number.isSafeInteger(row.observed_count) || row.observed_count !== body.ids.length ||
+          (row.new_count !== null && (!Number.isSafeInteger(row.new_count) || row.new_count < 0 || row.new_count > row.observed_count))) {
+        return json({ ok: false, error_code: "invalid_legal_observation", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, observed_count: row.observed_count, new_count: row.new_count, diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "reserve_owner_dispatch" && Object.keys(body).length === 1) {
       const reserved = await rpc("reserve_fam_owner_dispatch", {});
       if (typeof reserved !== "boolean") {

@@ -1,0 +1,30 @@
+name: FAM legal publication source probe
+on:
+  pull_request:
+    paths:
+      - "scripts/fam-legal-publication-monitor.mjs"
+      - ".github/workflows/fam-legal-publication-probe.yml"
+permissions:
+  contents: read
+jobs:
+  public-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Проверить доступность первой страницы официального индекса
+        run: |
+          node --input-type=module <<'JS'
+          import { observeLegalPublications } from "./scripts/fam-legal-publication-monitor.mjs";
+          // Public source probe only. No Supabase access or production writes.
+          const result = await observeLegalPublications({
+            record: async ({ ids }) => ({ observed_count: ids.length, new_count: null }),
+          });
+          console.log(JSON.stringify(result));
+          if (result.state !== "observed") process.exitCode = 1;
+          JS
