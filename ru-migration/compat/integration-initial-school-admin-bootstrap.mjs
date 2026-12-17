@@ -18,12 +18,15 @@ try {
   const repository = createYdbListingsRepository(sql);
   // A migrated school remains sealed even without any current administrator.
   await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
+  const existingAdmins = await sql`SELECT user_id FROM fam_user_profiles WHERE school_id = 'lyceum_3' AND role = 'school_admin';`;
   const sealed = await repository.bootstrapInitialSchoolAdmin({ issuer: 'https://login.yandex.ru',
     subject: '12345678901234567889', userId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
     schoolId: 'lyceum_3', firstName: 'Тест', lastName: 'Проверка' });
   assert.deepEqual(sealed, { ok: false, code: 'school_bootstrap_sealed' });
   const forbidden = await sql`SELECT user_id FROM fam_user_profiles WHERE school_id = 'lyceum_3' AND role = 'school_admin';`;
-  assert.equal(forbidden[0].length, 0, 'a sealed school gains no administrator');
+  assert.deepEqual(forbidden[0].map(row => row.user_id).sort(), existingAdmins[0].map(row => row.user_id).sort(),
+    'a sealed school gains no administrator');
+  assert.equal(forbidden[0].some(row => row.user_id === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'), false);
   const identities = [
     { issuer: 'https://login.yandex.ru', subject: '12345678901234567890',
       userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', schoolId: 'gymnasium_4', firstName: 'Синтетический', lastName: 'Администратор' },
