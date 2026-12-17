@@ -419,7 +419,7 @@ jobs:
 
       - name: Выполнить полный набор регрессионных тестов
         id: regression
-        run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
+        run: node scripts/fam-run-isolated-tests.mjs tests/moderation/*.test.mjs tests/security/*.test.mjs
 
       - name: Проверить синтаксис скриптов локального агента
         id: syntax

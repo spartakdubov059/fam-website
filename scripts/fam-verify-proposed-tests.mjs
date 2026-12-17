@@ -41,7 +41,9 @@ export function isolatedTestCommand(tests, root = process.cwd()) {
   }
   return ["run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "512m",
-    "--cpus", "1", "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+    "--cpus", "1", "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+    "--env", "HOME=/tmp", "--env", "GIT_CONFIG_COUNT=1", "--env", "GIT_CONFIG_KEY_0=safe.directory",
+    "--env", "GIT_CONFIG_VALUE_0=/workspace",
     "--mount", "type=bind,source=" + resolve(root) + ",target=/workspace,readonly",
     "--workdir", "/workspace", "node:22", "node", "--test", ...tests];
 }

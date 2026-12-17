@@ -1,6 +1,7 @@
 name: FAM Qwen isolated coding proof
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - ".github/workflows/fam-qwen-isolated-coding-proof.yml"
 permissions:
@@ -11,7 +12,7 @@ concurrency:
 
 jobs:
   gate:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner && contains(github.event.pull_request.labels.*.name, 'qwen-live-proof')
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.changed.outputs.run }}
@@ -141,8 +142,6 @@ jobs:
           import { readFileSync } from "node:fs";
           import { execFileSync } from "node:child_process";
           import { locateFocusedFunction } from "./scripts/local-model-focused-patch.mjs";
-          import { runInNewContext } from "node:vm";
-          import assert from "node:assert/strict";
           const before = execFileSync("git", ["show", "HEAD:index.html"], { encoding: "utf8" });
           const after = readFileSync("index.html", "utf8");
           const original = locateFocusedFunction(before, "listingPhotoStatusText");
@@ -150,13 +149,8 @@ jobs:
           if (!original || !candidate) throw new Error("focused_function_missing");
           const outside = r => [...r.lines.slice(0,r.start), "[FUNCTION]", ...r.lines.slice(r.end+1)].join("\n");
           if (outside(original) !== outside(candidate)) throw new Error("change_outside_function");
-          const fn = runInNewContext("(" + candidate.body + ")");
-          for (const key of ["toString", "constructor", "__proto__", "unknown", null]) assert.equal(fn(key), "");
-          assert.equal(fn("pending"), "Фото скрыто до завершения проверки");
-          assert.equal(fn("failed"), "Фото нужно загрузить повторно");
           JS
           node scripts/fam-refresh-inline-csp.mjs
-          node --test tests/security/fam-focused-regression.test.mjs
-          node --test tests/security/*.test.mjs tests/moderation/*.test.mjs
-          env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs
+          node scripts/fam-run-isolated-tests.mjs tests/integration/listing-photo-status-contract.test.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
+          env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs --isolated
           echo "Site defect candidate passed independent tests. No deployment or merge performed." >> "$GITHUB_STEP_SUMMARY"

@@ -28,7 +28,9 @@ test("proposed tests run without network, host credentials or writable checkout"
   assert.ok(args.includes("--read-only"));
   assert.ok(args.includes("no-new-privileges"));
   assert.ok(args.includes("type=bind,source=/synthetic/workspace,target=/workspace,readonly"));
-  assert.ok(!args.includes("--env") && !args.includes("--privileged"));
+  assert.ok(!args.includes("--privileged"));
+  assert.deepEqual(args.filter((_, i) => args[i - 1] === "--env"),
+    ["HOME=/tmp", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=/workspace"]);
   assert.deepEqual(args.slice(-4), ["node:22", "node", "--test", "tests/ui/example.test.mjs"]);
   assert.throws(() => isolatedTestCommand(["tests/../private.test.mjs"]));
 });
@@ -36,4 +38,13 @@ test("the privileged workflow requires isolation for proposed tests", async () =
   const { readFileSync } = await import("node:fs");
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   assert.match(workflow, /node scripts\/fam-verify-proposed-tests\.mjs --isolated/);
+});
+
+test("candidate QA workflows do not execute candidate functions on the host", async () => {
+  const { readFileSync } = await import("node:fs");
+  const proof = readFileSync(new URL("../../.github/workflows/fam-qwen-isolated-coding-proof.yml", import.meta.url), "utf8");
+  const developer = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  assert.doesNotMatch(proof, /runInNewContext|candidate\.body/);
+  assert.match(proof, /fam-run-isolated-tests\.mjs/);
+  assert.match(developer, /fam-run-isolated-tests\.mjs tests\/moderation/);
 });

@@ -149,7 +149,7 @@ test("coder records findings and exposes no-patch outcomes in the workflow summa
 
 test("independent verification runs without model or write credentials", () => {
   assert.match(workflow, /verify:\n[\s\S]*?permissions:\n\s+contents: read/);
-  assert.match(workflow, /node --test tests\/moderation\/\*\.test\.mjs tests\/security\/\*\.test\.mjs/);
+  assert.match(workflow, /node scripts\/fam-run-isolated-tests\.mjs tests\/moderation\/\*\.test\.mjs tests\/security\/\*\.test\.mjs/);
   assert.match(workflow, /node --check \/tmp\/fam-inline-scripts\.js/);
   assert.match(workflow, /git diff --check HEAD/);
   assert.match(workflow, /has_behavior_code=false/);

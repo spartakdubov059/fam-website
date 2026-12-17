@@ -104,3 +104,5 @@ jobs:
           execFileSync("docker", isolatedTestCommand(["tests/fixtures/fam-qa-isolation.test.mjs"]),
             { stdio: "inherit", timeout: 180000 });
           JS
+      - name: Verify the full regression suite in the candidate sandbox
+        run: node scripts/fam-run-isolated-tests.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
