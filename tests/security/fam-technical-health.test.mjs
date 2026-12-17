@@ -52,3 +52,11 @@ test("daily technical report distinguishes healthy, stale, unavailable and untru
   await assert.rejects(() => fetchTechnicalObservation({ url: "https://example.invalid", token: "test-token-only",
     fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, health: { ...healthy, reasons: ["unknown"] } }) }) }));
 });
+test("an unobserved state cannot carry fabricated failures", () => {
+  for (const health of [
+    {state:"unobserved",consecutive_issues:1,reasons:[]},
+    {state:"unobserved",consecutive_issues:0,reasons:["schedule"]},
+  ]) assert.throws(() => validateTechnicalHealth(health));
+  assert.deepEqual(validateTechnicalHealth({state:"unobserved",consecutive_issues:0,reasons:[]}),
+    {state:"unobserved",consecutive_issues:0,reasons:[]});
+});

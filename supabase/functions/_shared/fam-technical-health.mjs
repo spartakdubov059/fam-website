@@ -9,7 +9,7 @@ export function validateTechnicalHealth(h) {
       (h.state === "healthy" && h.reasons.length !== 0) ||
       (["issue","repeated_issue"].includes(h.state) && h.reasons.length === 0) ||
       !Number.isSafeInteger(h.consecutive_issues) || h.consecutive_issues < 0 || h.consecutive_issues > 1000 ||
-      (h.state === "healthy" && h.consecutive_issues !== 0) ||
+      (["healthy","unobserved"].includes(h.state) && (h.consecutive_issues !== 0 || h.reasons.length !== 0)) ||
       (h.state === "issue" && h.consecutive_issues !== 1) ||
       (h.state === "repeated_issue" && h.consecutive_issues < 2)) {
     throw new Error("invalid_technical_health");
