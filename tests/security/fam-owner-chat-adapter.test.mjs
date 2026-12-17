@@ -189,3 +189,12 @@ test("technical snapshots never claim the owner's specific issue is verified",as
    assert.equal((await call(bad)("get_task",{request_id:id})).technical_snapshot,null);
  }
 });
+
+test("changed PR revision remains visible without granting release authority", async () => {
+  const call = createOwnerChatAdapter({ ownerRpc: async () => [{ request_id: id, triage_status: "task_queued",
+    task_id: task, task_status: "blocked", task_result: "revision_changed", pr_number: 42, plan: {} }] });
+  const result = await call("get_task", { request_id: id });
+  assert.equal(result.task_result, "revision_changed");
+  assert.equal(result.pr_number, 42);
+  assert.equal(result.release_authorized, false);
+});
