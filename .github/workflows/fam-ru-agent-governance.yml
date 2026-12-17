@@ -11,6 +11,8 @@ on:
       - "ru-migration/compat/fam-agent-team-governance.test.mjs"
       - "ru-migration/compat/fam-agent-execution-evidence*.mjs"
       - "ru-migration/compat/fam-agent-governance-rehearsal*.mjs"
+      - "ru-migration/compat/ru-agent-*.mjs"
+      - "ru-migration/compat/run-ru-agent-proposal.mjs"
       - "ru-migration/compat/run-fam-agent-governance-rehearsal.mjs"
       - "ru-migration/compat/synthetic-batch-migration*.mjs"
       - "ru-migration/compat/synthetic-operational-*.mjs"
@@ -58,6 +60,7 @@ jobs:
           node-version: "22"
           package-manager-cache: false
       - run: node --test ru-migration/compat/github-actions-security.test.mjs ru-migration/compat/fam-legal-agent-preflight.test.mjs
+      - run: node --test ru-migration/compat/ru-agent-patch-review.test.mjs ru-migration/compat/ru-agent-proposal.test.mjs
       - run: node --test ru-migration/compat/source-archive-blob-manifest.test.mjs ru-migration/compat/synthetic-object-staging.test.mjs ru-migration/compat/source-schema-preflight.test.mjs ru-migration/compat/source-field-gap-evidence.test.mjs ru-migration/compat/fam-table-migration-policy.test.mjs ru-migration/compat/fam-agent-team-governance.test.mjs ru-migration/compat/fam-agent-execution-evidence.test.mjs ru-migration/compat/fam-agent-governance-rehearsal.test.mjs ru-migration/compat/synthetic-batch-migration.test.mjs ru-migration/compat/synthetic-operational-migration.test.mjs ru-migration/compat/synthetic-operational-envelope.test.mjs ru-migration/compat/fam-cutover-readiness.test.mjs ru-migration/compat/fam-route-parity.test.mjs ru-migration/compat/legacy-event-migration.test.mjs ru-migration/app/backend/test/coder-task-bridge.test.mjs ru-migration/app/backend/test/ydb-agent-task-queue.test.mjs
       - run: node ru-migration/compat/source-schema-preflight.mjs
       - run: node ru-migration/compat/run-fam-agent-governance-rehearsal.mjs
