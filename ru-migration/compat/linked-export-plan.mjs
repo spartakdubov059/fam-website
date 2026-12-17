@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { MIGRATION_SOURCE_CATALOG } from './coordinated-migration-catalog.mjs';
 
 // Order follows the dependencies in synthetic-linked-rehearsal. Account linking,
 // school catalog, archives and moderation queues have separate guarded handlers.
@@ -51,8 +52,21 @@ export function prepareLinkedExportPlan(batch) {
         const payloadDigest = hash(result);
         return batch.evidence.filter(item => item?.payload_digest === payloadDigest).length !== 1;
       })) return fail('LINKED_EXPORT_EVIDENCE_MISMATCH');
+    // A security-reviewed full catalog export must account for every source,
+    // including separately handled archives, account staging and dispositions.
+    if (batch.scope_digest !== undefined) {
+      const tables = batch.evidence.flatMap(item => Array.isArray(item?.tables) ? item.tables : []);
+      const expected = new Set(MIGRATION_SOURCE_CATALOG.map(item => item.table));
+      if (tables.length !== expected.size || new Set(tables).size !== expected.size
+        || tables.some(table => !expected.has(table))
+        || !byCode.has('REPORT_SOURCE_EXPORTED'))
+        return fail('COMPLETE_EXPORT_COVERAGE_REQUIRED');
+    }
     const plans = [];
-    for (const [code, table] of SCOPE) {
+    // Complete catalog exports include the global report source, even if empty.
+    const scope = byCode.has('REPORT_SOURCE_EXPORTED')
+      ? [...SCOPE, ['REPORT_SOURCE_EXPORTED', 'private.fam_agent_daily_reports']] : SCOPE;
+    for (const [code, table] of scope) {
       const result = byCode.get(code);
       if (!result) return fail('LINKED_EXPORT_MISSING');
       const names = result.source_tables ?? [result.source_table];

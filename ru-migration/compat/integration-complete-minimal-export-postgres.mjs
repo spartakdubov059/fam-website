@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
@@ -64,6 +64,11 @@ try{
   await pool.query("INSERT INTO public.schools(id,name,city) VALUES ('synthetic-school','Синтетическая школа',NULL)");
   const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),message=randomUUID();
   const stamp='2026-11-29T13:14:15.123456Z',school='synthetic-school';
+  const dailyMetrics={listings:{active:12,new_24h:2},safety:{unreviewed:3,high_unreviewed:1},
+    account_requests:{deletion_pending:1,active_suspensions:2},ideas:{pending:4,approved:5,rejected:6},
+    tasks:{queued:7,completed_24h:8,blocked_24h:9,failed_24h:10}};
+  await pool.query('INSERT INTO private.fam_agent_daily_reports(report_date,generated_at,metrics,summary) VALUES($1,$2,$3,$4)',
+    ['2099-12-17',stamp,JSON.stringify(dailyMetrics),'Synthetic private source text']);
   await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false),($2,false)',[owner,visitor]);
   await pool.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
     VALUES($1,$2,'student','Synthetic','Owner','7А','student','not_required'),
@@ -158,7 +163,14 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,16);
+  assert.equal(linked.plans.length,17);
+  assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');
+  const incompleteEvidence=result.evidence.filter(item=>!item.tables.includes('private.fam_agent_daily_reports'));
+  const incompleteExports=result.exports.filter(item=>item.code!=='REPORT_SOURCE_EXPORTED');
+  const incompleteDigest=createHash('sha256').update(JSON.stringify([
+    'fam-ru-coordinated-export-v3',result.scope_digest,incompleteEvidence])).digest('hex');
+  assert.equal(prepareLinkedExportPlan({...result,exports:incompleteExports,evidence:incompleteEvidence,
+    manifest_digest:incompleteDigest}).code,'COMPLETE_EXPORT_COVERAGE_REQUIRED');
   assert.equal(linked.source_manifest_digest,result.manifest_digest);
   assert.ok(linked.separate_exports.includes('AGENT_EVENT_ARCHIVE'));
   assert.ok(linked.separate_exports.includes('LISTING_SOURCE_EXPORTED')===false);
@@ -253,6 +265,11 @@ try{
       const runId='synthetic-linked-'+randomUUID();
       const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
+      assert.deepEqual((await sql`SELECT summary FROM fam_agent_daily_reports WHERE report_date='2099-12-17';`)[0],
+        [{summary:linked.plans[16].reports[0].summary}]);
+      await sql`UPDATE fam_agent_daily_reports SET summary='synthetic corruption' WHERE report_date='2099-12-17';`;
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+      await sql`UPDATE fam_agent_daily_reports SET summary=${linked.plans[16].reports[0].summary} WHERE report_date='2099-12-17';`;
       const replay=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
       assert.equal(replay.ok,true,JSON.stringify(replay));
       const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans});
@@ -289,6 +306,9 @@ try{
         const statement=cleanup`DELETE FROM fam_schools WHERE id=${school};`;
         statement.on('error',()=>{});
         await statement;
+        const reportCleanup=cleanup`DELETE FROM fam_agent_daily_reports WHERE report_date='2099-12-17';`;
+        reportCleanup.on('error',()=>{});
+        await reportCleanup;
       }finally{await driver.close();}
     }
   }
