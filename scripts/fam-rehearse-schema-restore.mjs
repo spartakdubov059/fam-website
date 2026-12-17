@@ -9,7 +9,7 @@ import { join } from 'node:path';
 export function verifyArchive(bytes, expected, listing) {
   if (!/^[a-f0-9]{64}$/.test(expected || '') ||
       createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error('archive_checksum_mismatch');
-  if (/\b(?:TABLE DATA|SEQUENCE SET|BLOB|MATERIALIZED VIEW DATA)\b/.test(listing)) throw new Error('archive_contains_data');
+  if (/\b(?:TABLE DATA|SEQUENCE SET|BLOBS?|MATERIALIZED VIEW DATA)\b/.test(listing)) throw new Error('archive_contains_data');
 }
 
 function main() {
