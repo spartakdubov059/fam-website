@@ -6,6 +6,12 @@ begin
      'Добавь кнопку обратной связи на страницу проекта'
      or private.fam_canonical_owner_code_request('Исправить отображение блока объявлений на сайте!') is distinct from
      'Исправь отображение блока объявлений на сайте'
+     or private.fam_canonical_owner_code_request('Пожалуйста, сделай кнопку обратной связи на странице проекта!') is distinct from
+       'Добавь кнопку обратной связи на страницу проекта'
+     or private.fam_canonical_owner_code_request('Исправь показ блока объявлений на сайте.') is distinct from
+       'Исправь отображение блока объявлений на сайте'
+     or private.fam_canonical_owner_code_request('Сделай зимнее оформление главной страницы') is distinct from
+       'Создай зимний вариант оформления главной страницы'
      or private.fam_canonical_owner_code_request('Добавь кнопку обратной связи на страницу проекта. extra') is not null then
     raise exception 'Canonical owner phrase fence failed';
   end if;
@@ -17,7 +23,7 @@ select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111'
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
 select request_id as test_request from public.submit_fam_owner_request(
-  '66666666-6666-4666-8666-666666666666','FAM_CURRENT','Добавить кнопку обратной связи на страницу проекта.'
+  '66666666-6666-4666-8666-666666666666','FAM_CURRENT','Пожалуйста, сделай кнопку обратной связи на странице проекта!'
 ) \gset
 reset role;
 select set_config('request.jwt.claim.role','service_role',true);

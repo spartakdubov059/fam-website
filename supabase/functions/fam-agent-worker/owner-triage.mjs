@@ -1,22 +1,11 @@
 import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
+import { canonicalOwnerCodeRequest } from "../fam-owner-task-intake/owner-code-templates.mjs";
 
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
 // Finite phrases only. The database independently maps these to canonical
 // templates; no free text is authorized for model execution.
-const OWNER_CODE_PHRASES = new Set([
-  "создай зимний вариант оформления главной страницы",
-  "добавь кнопку обратной связи на страницу проекта",
-  "добавить кнопку обратной связи на страницу проекта",
-  "добавь на страницу проекта кнопку обратной связи",
-  "добавить на страницу проекта кнопку обратной связи",
-  "исправь отображение блока объявлений на сайте",
-  "исправить отображение блока объявлений на сайте",
-  "поправь отображение блока объявлений на сайте",
-]);
 function isFixedOwnerCodeRequest(text) {
-  if (typeof text !== "string" || text.length > 1600) return false;
-  const normalized = text.trim().toLowerCase().replace(/\s+/gu, " ").replace(/[.!]$/u, "").trim();
-  return OWNER_CODE_PHRASES.has(normalized) && !OWNER_HIGH_RISK.test(text);
+  return canonicalOwnerCodeRequest(text) !== null && !OWNER_HIGH_RISK.test(text);
 }
 const OWNER_HIGH_RISK = /(?:auth|авторизац|rls|модерац|роль|персональн|личн\s+данн|данн\s+учен|учащ|ученик|школьник|школьниц|реб[её]нок|дет(?:и|ей|ям|ьми)?|student|pupil|schoolchildren|children|child|контакт|contact\s+details|секрет|токен|парол|платеж|удалени|заблокир|санкци|sql|баз[аы]\s+данн|production|продакшн)/iu;
 const ROUTES = Object.freeze([
