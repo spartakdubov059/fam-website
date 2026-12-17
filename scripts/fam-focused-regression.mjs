@@ -16,21 +16,31 @@ function primitive(value) {
     typeof value === "number" && Number.isFinite(value);
 }
 
+// Duplicate inputs can inflate coverage or demand contradictory outputs.
+function parseVectors(cases) {
+  if (!Array.isArray(cases) || cases.length < 1 || cases.length > 12) return null;
+  const seen = new Set();
+  try {
+    return cases.map(item => {
+      if (typeof item?.args_json !== "string" || typeof item?.expected_json !== "string" ||
+          item.args_json.length > 1000 || item.expected_json.length > 1000) throw new Error();
+      const args = JSON.parse(item.args_json), expected = JSON.parse(item.expected_json);
+      if (!Array.isArray(args) || args.length > 8 || !args.every(primitive) || !primitive(expected)) throw new Error();
+      const key = JSON.stringify(args);
+      if (seen.has(key)) throw new Error();
+      seen.add(key);
+      return { args, expected };
+    });
+  } catch { return null; }
+}
+
 // Run only the existing function and JSON vectors in a separate process with
 // no inherited credentials. The independent QA job still verifies the patch.
 export function checkFocusedRegressionBaseline(source, name, cases) {
   const range = locateFocusedFunction(source, name);
   if (!range || !Array.isArray(cases) || cases.length < 1 || cases.length > 12) return "unsupported";
-  let vectors;
-  try {
-    vectors = cases.map(item => {
-      if (typeof item?.args_json !== "string" || typeof item?.expected_json !== "string" ||
-          item.args_json.length > 1000 || item.expected_json.length > 1000) throw new Error();
-      const args = JSON.parse(item.args_json), expected = JSON.parse(item.expected_json);
-      if (!Array.isArray(args) || args.length > 8 || !args.every(primitive) || !primitive(expected)) throw new Error();
-      return { args, expected };
-    });
-  } catch { return "invalid_vectors"; }
+  const vectors = parseVectors(cases);
+  if (!vectors) return "invalid_vectors";
   const program = `
     import { readFileSync } from 'node:fs';
     import { runInNewContext } from 'node:vm';
@@ -74,17 +84,8 @@ export function reviewedFocusedCases(target, name) {
 export function buildFocusedRegression(target, patch, name, cases) {
   if (!validTarget(target) || !/^[A-Za-z_$][\w$]{0,80}$/.test(name || "") ||
       !Array.isArray(cases) || cases.length < 1 || cases.length > 12) return null;
-  let vectors;
-  try {
-    vectors = cases.map(item => {
-      if (typeof item?.args_json !== "string" || typeof item?.expected_json !== "string" ||
-          item.args_json.length > 1000 || item.expected_json.length > 1000) throw new Error();
-      const args = JSON.parse(item.args_json);
-      const expected = JSON.parse(item.expected_json);
-      if (!Array.isArray(args) || args.length > 8 || !args.every(primitive) || !primitive(expected)) throw new Error();
-      return { args, expected };
-    });
-  } catch { return null; }
+  const vectors = parseVectors(cases);
+  if (!vectors) return null;
   const id = createHash("sha256").update(target + "\n" + patch).digest("hex").slice(0, 20);
   const path = "tests/agent-generated/fam-" + id + ".test.mjs";
   const body = [

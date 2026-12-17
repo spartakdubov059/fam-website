@@ -8,6 +8,15 @@ import { buildFocusedRegression, reviewedFocusedCases, verifyRegressionBaseline,
 
 const cases = [{ args_json: "[0]", expected_json: "0" }];
 
+test("duplicate or contradictory inputs cannot inflate regression coverage", () => {
+  const source = "function value(n) {\n  return n || 1;\n}\n";
+  for (const duplicate of [{ args_json: "[ 0 ]", expected_json: "0" }, { args_json: "[0]", expected_json: "2" }]) {
+    const vectors = [...cases, duplicate];
+    assert.equal(checkFocusedRegressionBaseline(source, "value", vectors), "invalid_vectors");
+    assert.equal(buildFocusedRegression("index.html", "patch", "value", vectors), null);
+  }
+});
+
 test("preflight distinguishes a real baseline failure from passing or unsupported vectors", () => {
   const source = "function value(n) {\n  return n || 1;\n}\n";
   assert.equal(checkFocusedRegressionBaseline(source, "value", cases), "distinguishes");
