@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectStagedChanges, isolatedTestCommand, runIsolatedTests } from "../../scripts/fam-verify-proposed-tests.mjs";
+import { inspectStagedChanges, isolatedFailureCode, isolatedTestCommand, runIsolatedTests } from "../../scripts/fam-verify-proposed-tests.mjs";
 const hash = "a".repeat(40);
 const change = (path, status = "A", mode = "100644") =>
   `:000000 ${mode} ${"0".repeat(40)} ${hash} ${status}\0${path}\0`;
@@ -49,6 +49,19 @@ test("candidate output never reaches the host logs", () => {
   assert.equal(calls[0][2].stdio, "ignore");
   assert.equal(runIsolatedTests(["tests/example.test.mjs"], { spawn: () => ({ status: 1 }) }), false);
   assert.equal(runIsolatedTests(["tests/example.test.mjs"], { spawn: () => ({ error: Error("failure") }) }), false);
+});
+
+test("isolated failures expose fixed diagnostic codes without candidate output", () => {
+  assert.equal(isolatedFailureCode({ error: { code: "ETIMEDOUT", message: "private" } }), "docker_client_timeout");
+  assert.equal(isolatedFailureCode({ error: { code: "ENOENT" } }), "docker_unavailable");
+  assert.equal(isolatedFailureCode({ status: 125 }), "container_start_failed");
+  assert.equal(isolatedFailureCode({ status: 124 }), "container_timeout_or_killed");
+  const codes = [];
+  assert.equal(runIsolatedTests(["tests/example.test.mjs"], {
+    spawn: () => ({ status: 1, stdout: "private", stderr: "private" }),
+    reportFailure: code => codes.push(code),
+  }), false);
+  assert.deepEqual(codes, ["isolated_test_failed"]);
 });
 
 test("candidate QA workflows do not execute candidate functions on the host", async () => {

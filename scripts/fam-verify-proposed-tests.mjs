@@ -53,11 +53,23 @@ export function isolatedTestCommand(tests, root = process.cwd()) {
 
 // Candidate code can print arbitrary data or workflow commands. Never forward
 // its output to Actions logs, even though the container has no network.
-export function runIsolatedTests(tests, { root = process.cwd(), spawn = spawnSync } = {}) {
+export function isolatedFailureCode(result) {
+  if (result.error?.code === "ETIMEDOUT") return "docker_client_timeout";
+  if (result.error?.code === "ENOENT") return "docker_unavailable";
+  if (result.error || result.signal) return "docker_client_error";
+  if (result.status === 124 || result.status === 137) return "container_timeout_or_killed";
+  if (result.status === 125 || result.status === 126 || result.status === 127) return "container_start_failed";
+  return result.status === 0 ? null : "isolated_test_failed";
+}
+
+export function runIsolatedTests(tests, { root = process.cwd(), spawn = spawnSync,
+  reportFailure = code => console.error(code) } = {}) {
   const result = spawn("docker", isolatedTestCommand(tests, root), {
     stdio: "ignore", timeout: 180_000,
   });
-  return !result.error && result.status === 0;
+  const failure = isolatedFailureCode(result);
+  if (failure) reportFailure(failure);
+  return failure === null;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
