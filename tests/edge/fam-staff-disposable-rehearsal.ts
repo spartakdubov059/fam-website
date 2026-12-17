@@ -130,7 +130,23 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (!(await invoke(1, { action: "finish", ...task, result_code: "model_no_patch" })).saved) throw new Error("finish_failed");
     const state = await db.query("reset role; select json_build_object('status',status,'attempts',attempt_count) from private.fam_agent_tasks where id=" + literal(task.task_id,"uuid") + ";");
     const result = JSON.parse(state);
-    if (result.status !== "completed" || result.attempts !== 1) throw new Error("unexpected_terminal_state");
+    if (result.status !== "blocked" || result.attempts !== 1) throw new Error("unexpected_terminal_state");
+    const repeated = await invoke(1, { action: "finish", ...task, result_code: "model_no_patch" });
+    if (repeated.saved) throw new Error("duplicate_finish_accepted");
+
+    // Both bridge completion routes must distinguish a requested change
+    // from an audit that legitimately found no issue.
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555557','FAM_CURRENT',
+        'Добавь кнопку обратной связи на страницу проекта') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    if ((await invoke(0, {})).owner_triage?.dispatched !== 1) throw new Error("alternate_triage_failed");
+    const alternate = await invoke(1, { action: "claim", worker_id: workerId });
+    const alternateTask = { worker_id: workerId, task_id: alternate.task.id };
+    if (!(await invoke(1, { action: "start", ...alternateTask })).started) throw new Error("alternate_start_failed");
+    if (!(await invoke(1, { action: "advance", ...alternateTask, stage: "model_no_patch" })).advanced) throw new Error("alternate_finish_failed");
+    const alternateState = JSON.parse(await db.query("reset role; select json_build_object('status',status) from private.fam_agent_tasks where id=" + literal(alternateTask.task_id,"uuid") + ";"));
+    if (alternateState.status !== "blocked") throw new Error("alternate_false_completion");
 
     // Replay the independently checked historical candidate as a synthetic
     // handoff. No GitHub PR or owner approval is created by this test.
