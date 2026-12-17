@@ -224,7 +224,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
         continue;
       }
       const result=await importer.importBatch(plans[i]);
-      if(!result.ok)return fail('LINKED_IMPORT_FAILED');
+      if(!result.ok)return {...fail('LINKED_IMPORT_FAILED'),step:steps[i].name,reason:result.code??'UNKNOWN'};
       await afterImport(steps[i].name);
       if(!await checkpoint(i+1))return fail('LINKED_CHECKPOINT_MISMATCH');
     }

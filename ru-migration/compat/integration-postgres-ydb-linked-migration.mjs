@@ -1,3 +1,8 @@
+import {createPostgresAvatarQueueReader,exportLegacyAvatarQueue} from './avatar-queue-source-export.mjs';
+import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
+import {createAvatarReviewYdbImporter} from './avatar-review-ydb-import.mjs';
+import {createPostgresIdeaQueueReader,exportLegacyIdeaQueue} from './idea-queue-source-export.mjs';
+import {legacyIdeaQueueDigest} from './idea-queue-reconciliation.mjs';
 import {createPostgresAgentIdeaReader,exportLegacyAgentIdeas} from './agent-idea-source-export.mjs';
 import {legacyAgentIdeaReviewDigest} from './agent-idea-migration.mjs';
 import {createPostgresSchoolAgentReportReader} from './postgres-catalog-report-readers.mjs';
@@ -48,6 +53,14 @@ const ydbEndpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT??'grpc://127.0.0.1:2
 if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(ydbEndpoint))
   throw Error('Disposable loopback YDB only');
 const driver=new Driver(ydbEndpoint, {"ydb.sdk.enable_discovery":false});
+// Synthetic restriction review times must not be in the future of the
+// disposable YDB clock, which can lag the host after VM sleep.
+await driver.ready();
+const clockClient=query(driver);
+const clockStatement=clockClient`SELECT CurrentUtcTimestamp() AS now;`;
+clockStatement.on('error',()=>{});
+const syntheticDbNow=new Date((await clockStatement)[0][0].now).getTime();
+if(!Number.isSafeInteger(syntheticDbNow))throw Error('synthetic database clock unavailable');
 const objects=new Map();
 const storage=createServer(async(req,res)=>{
   try{
@@ -78,10 +91,20 @@ const feedback=randomUUID();
 const roleRequest=randomUUID(),subjects={[owner]:'900000001',[visitor]:'900000002'};
 const suspension=randomUUID();
 const microTime=ms=>new Date(ms).toISOString().replace(/\.(\d{3})Z$/,(_,fraction)=>'.'+fraction+'000Z');
-const suspensionTime=Date.now()-3600000;
-const avatarKey=`${visitor}/avatar_synthetic.png`;
+const suspensionTime=syntheticDbNow-3600000;
+const avatarKey=`${owner}/avatar_synthetic.png`;
 const ideaImageKey=`${visitor}/idea_${randomUUID()}.png`;
 const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+randomUUID()+'.invalid';
+let exportedIdeas;
+const avatarQueueId=randomUUID(),ideaQueueId=randomUUID();
+const queueTime='2026-11-29T13:14:15.123456Z';
+const avatarQueue={id:avatarQueueId,user_id:visitor,image_path:`${visitor}/avatar_${visitor}_upload.webp`,
+  status:'processing',attempts:2,next_attempt_at:queueTime,locked_until:null,last_reason_code:null,last_reason:null,
+  created_at:queueTime,updated_at:queueTime};
+const ideaQueue={id:ideaQueueId,idea_id:idea,user_id:visitor,school_id:school,image_path:ideaImageKey,
+  status:'processing',attempts:2,next_attempt_at:queueTime,locked_until:null,last_reason_code:null,last_reason:null,
+  created_at:queueTime,updated_at:queueTime};
+
 const suspensionSource={id:suspension,school_id:school,target_id:visitor,issued_by:owner,target_role:'student',
   duration_hours:24,reason:'Синтетическое ограничение для проверки',status:'active',
   expires_at:microTime(suspensionTime+86400000),lifted_at:null,lifted_by:null,lift_reason:null,created_at:microTime(suspensionTime)};
@@ -141,7 +164,13 @@ try{
       lifted_by uuid,lift_reason text,created_at timestamptz);
     CREATE TABLE public.school_admin_requests(id uuid PRIMARY KEY,user_id uuid,school_id text,applicant_note text,
       status text,created_at timestamptz,review_started_by uuid,review_started_at timestamptz,reviewed_by uuid,reviewed_at timestamptz);
-    CREATE TABLE public.profiles(id uuid PRIMARY KEY,school_id text,role text,first_name text,last_name text,
+    CREATE TABLE private.avatar_image_moderation_queue(id uuid PRIMARY KEY,user_id uuid,image_path text,status text,
+      attempts integer,next_attempt_at timestamptz,locked_until timestamptz,last_reason_code text,last_reason text,
+      created_at timestamptz,updated_at timestamptz);
+    CREATE TABLE private.idea_image_moderation_queue(id uuid PRIMARY KEY,idea_id uuid,user_id uuid,school_id text,image_path text,
+      status text,attempts integer,next_attempt_at timestamptz,locked_until timestamptz,last_reason_code text,last_reason text,
+      created_at timestamptz,updated_at timestamptz);
+    CREATE TABLE public.profiles(id uuid PRIMARY KEY,school_id text,role text,first_name text,last_name text,pending_avatar_request_id uuid,
       class_name text,city text,avatar_url text,person_type text,staff_position text,staff_verification_status text);
     CREATE SCHEMA auth;
     CREATE TABLE auth.users(id uuid PRIMARY KEY,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean);
@@ -197,7 +226,14 @@ try{
     VALUES($1,$2,'student','Synthetic','Migration','7А','student','not_required'),
       ($3,$2,'student','Synthetic','Migration','7А','student','not_required')`,[owner,school,visitor]);
   await admin.query('UPDATE public.profiles SET avatar_url=$1 WHERE id=$2',
-    [`${sourceOrigin}/storage/v1/object/public/avatars/${avatarKey}`,visitor]);
+    [`${sourceOrigin}/storage/v1/object/public/avatars/${avatarKey}`,owner]);
+  await admin.query('UPDATE public.profiles SET pending_avatar_request_id=$1 WHERE id=$2',[avatarQueueId,visitor]);
+  const insertQueue=async(table,row)=>{
+    const values=Object.values(row);
+    await admin.query('INSERT INTO private.'+table+' VALUES('+values.map((_,i)=>'$'+(i+1)).join(',')+')',values);
+  };
+  await insertQueue('avatar_image_moderation_queue',avatarQueue);
+  await insertQueue('idea_image_moderation_queue',ideaQueue);
   await admin.query('INSERT INTO auth.users VALUES($1,NULL,NULL,false),($2,NULL,NULL,false)',[owner,visitor]);
   await admin.query('INSERT INTO public.event_registrations VALUES($1,$2,$3,$4,$5)',
     [registration,event,visitor,'pending',stamp]);
@@ -240,16 +276,19 @@ try{
     {tables:['public.profiles'],export:pool=>exportLegacyProfiles({
       snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school],
       avatarMedia:{sourceOrigin,mediaStore,readSourceObject:async ref=>{
-        assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:visitor});
+        assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:owner});
         return {bytes:image,contentType:'image/png'};
       }}})},
     {tables:['public.fam_school_announcements','public.fam_school_polls','public.fam_school_poll_votes'],
       export:pool=>exportLegacySchoolPulse({snapshotReader:createPostgresSchoolPulseSnapshotReader(pool)})},
-    {tables:['public.ideas'],export:pool=>exportLegacyIdeas({snapshotReader:createPostgresIdeaSnapshotReader(pool),
-      profiles,mediaStore,readSourceObject:async({bucket,key,userId})=>{
-        assert.equal(bucket,'idea-images');assert.equal(key,ideaImageKey);assert.equal(userId,visitor);
-        return {bytes:image,contentType:'image/png'};
-      }})},
+    {tables:['public.ideas'],async export(pool){
+      exportedIdeas=await exportLegacyIdeas({snapshotReader:createPostgresIdeaSnapshotReader(pool),
+        profiles,mediaStore,readSourceObject:async({bucket,key,userId})=>{
+          assert.equal(bucket,'idea-images');assert.equal(key,ideaImageKey);assert.equal(userId,visitor);
+          return {bytes:image,contentType:'image/png'};
+        }});
+      return exportedIdeas;
+    }},
     {tables:['public.schools'],export:pool=>exportLegacySchoolCatalog({pool})},
     {tables:['private.fam_agent_task_events'],async export(pool){
       const result=await prepareAgentEventArchive({reader:createPostgresAgentEventArchiveReader(pool),decisions:eventDecisions});
@@ -266,8 +305,8 @@ try{
     {tables:['public.account_suspensions'],export:pool=>exportLegacySuspensions({
       snapshotReader:createPostgresSuspensionSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
-      snapshotAt:microTime(Date.now()),auditReviewManifest:[{source_id:suspension,source_sha256:legacySuspensionAuditDigest(suspensionSource),
-        decision:'retain',reason_code:null,reviewed_by:owner,reviewed_at:microTime(Date.now())}]})},
+      snapshotAt:microTime(syntheticDbNow),auditReviewManifest:[{source_id:suspension,source_sha256:legacySuspensionAuditDigest(suspensionSource),
+        decision:'retain',reason_code:null,reviewed_by:owner,reviewed_at:microTime(syntheticDbNow)}]})},
     {tables:['public.fam_safety_incidents'],export:pool=>exportLegacySafetyIncidents({
       snapshotReader:createPostgresSafetyIncidentReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school})),
       nowMs:Date.now(),decisions:[{id:incident.id,sha256:safetyIncidentReviewDigest(incident),decision:'retain_minimized'}]})},
@@ -279,6 +318,17 @@ try{
     {tables:['private.fam_agent_school_daily_reports'],export:pool=>exportPrivateSchoolAgentReports({
       reader:createPostgresSchoolAgentReportReader(pool),reviewManifest:[{school_id:school,report_date:agentReport.report_date,
         source_digest:legacySchoolAgentReportDigest(agentReport),decision:'retain',reviewed_by:owner,small_group_reviewed:true}]})},
+    {tables:['private.avatar_image_moderation_queue'],export:pool=>exportLegacyAvatarQueue({
+      snapshotReader:createPostgresAvatarQueueReader(pool),mediaStore,
+      readSourceObject:async ref=>{
+        assert.deepEqual(ref,{bucket:'avatars-pending',key:avatarQueue.image_path,userId:visitor});
+        return {bytes:image,contentType:'image/png'};
+      },reviewManifest:[{queue_id:avatarQueue.id,source_sha256:legacyAvatarQueueDigest(avatarQueue),
+        decision:'retain',reason_code:null,reviewed_by:owner,reviewed_at:'2026-11-29T14:00:00.000000Z'}]})},
+    {tables:['private.idea_image_moderation_queue'],export:pool=>exportLegacyIdeaQueue({
+      snapshotReader:createPostgresIdeaQueueReader(pool),ideas:[{id:idea,user_id:visitor,school_id:school,image_paths:[ideaImageKey]}],
+      mediaPlan:exportedIdeas?.media,decisions:[{queue_id:ideaQueue.id,source_sha256:legacyIdeaQueueDigest(ideaQueue),
+        reviewed_by:owner,reviewed_at:'2026-11-29T14:00:00.000000Z',decision:'requeue'}]})},
     {tables:['public.account_deletion_requests'],export:pool=>exportLegacyAccountDeletionRequests({
       snapshotReader:createPostgresAccountDeletionRequestSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
@@ -324,8 +374,8 @@ try{
   const avatar=avatarExport.pending_avatar_media[0],avatarBytes=objects.get(avatar.image_key);
   assert.ok(avatarBytes);
   assert.deepEqual((await sql`SELECT user_id,status,image_key FROM fam_avatar_reviews WHERE id=${avatar.review_id};`)[0],
-    [{user_id:visitor,status:'pending',image_key:avatar.image_key}]);
-  assert.deepEqual((await sql`SELECT avatar_url FROM fam_user_profiles WHERE user_id=${visitor};`)[0],[{avatar_url:''}]);
+    [{user_id:owner,status:'pending',image_key:avatar.image_key}]);
+  assert.deepEqual((await sql`SELECT avatar_url FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{avatar_url:''}]);
   // Corrupt only the in-memory synthetic object and ensure replay refuses it.
   objects.set(avatar.image_key,Buffer.from('synthetic-corruption'));
   assert.equal((await avatarImporter.importBatch(avatarExport)).ok,false);
@@ -333,7 +383,17 @@ try{
   // Explicit synthetic reauthorization in the target, independent of legacy role requests.
   assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'student'}]);
   await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${owner} AND school_id=${school};`;
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping,batch.exports[16].mapping,batch.exports[17].mapping],runId='synthetic-linked-'+randomUUID();
+  // The old worker lease is discarded. Only a fresh pending review is restored.
+  const queueImport=createAvatarReviewYdbImporter(sql,{mediaStore});
+  const queuePlan=batch.exports[17].mapping;
+  const queued=await queueImport.importBatch(queuePlan);
+  assert.equal(queued.ok,true,JSON.stringify(queued));assert.equal(queued.inserted,1);
+  assert.equal((await queueImport.importBatch(queuePlan)).unchanged,1);
+  assert.deepEqual((await sql`SELECT user_id,status FROM fam_avatar_reviews WHERE id=${avatarQueueId};`)[0],
+    [{user_id:visitor,status:'pending'}]);
+  assert.equal(batch.exports[18].mapping.receipts[0].decision,'requeue');
+  assert.equal(batch.exports[18].mapping.receipts[0].idea_id,idea);
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping,batch.exports[16].mapping,batch.exports[19].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -366,7 +426,7 @@ try{
     const interruptedRestrictions=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
       if(step==='suspensions')throw Error('synthetic interruption after restriction commit');
     }});
-    assert.equal(interruptedRestrictions.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    assert.equal(interruptedRestrictions.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED',JSON.stringify(interruptedRestrictions));
     const interruptedSafety=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
       if(step==='safety_incidents')throw Error('synthetic interruption after safety commit');
     }});
