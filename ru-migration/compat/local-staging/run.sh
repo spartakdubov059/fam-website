@@ -2,6 +2,18 @@
 # Disposable local rehearsal. Requires Podman or Docker and Node 22.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+export FAM_RU_STAGING_RUN_ID="${FAM_RU_STAGING_RUN_ID:-$(node -p "require('node:crypto').randomBytes(16).toString('hex')")}"
+http_port="${FAM_RU_STAGING_HTTP_PORT:-4178}"
+ydb_port="${FAM_RU_STAGING_YDB_PORT:-2136}"
+# Refuse occupied ports before creating a container or touching a database.
+node --input-type=module -e '
+  import { createServer } from "node:net";
+  import { httpPort, ydbPort } from "./ru-migration/compat/local-staging/staging-config.mjs";
+  for (const port of [httpPort, ydbPort]) await new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => server.close(resolve));
+  });'
 if [[ "${CONTAINER_ENGINE:-podman}" == docker ]]; then
   engine=(docker)
 elif [[ "${CONTAINER_ENGINE:-podman}" == podman ]]; then
@@ -32,7 +44,7 @@ node -e 'if (+process.versions.node.split(".")[0] !== 22) process.exit(1)'
 [[ -d ru-migration/compat/node_modules ]] || { echo 'Run npm ci --prefix ru-migration/compat first' >&2; exit 1; }
 # Only this freshly created container is seeded. Ports are bound to loopback.
 "${engine[@]}" run -d --name "$container" --hostname localhost --platform linux/amd64 \
-  -p 127.0.0.1:2136:2136 -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true "$image" >/dev/null
+  -p "127.0.0.1:$ydb_port:2136" -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true "$image" >/dev/null
 created=1
 for ((i=1;i<=120;i++)); do
   # A SQL connection can be ready before YDB storage pools accept DDL.

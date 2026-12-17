@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+export FAM_RU_STAGING_RUN_ID="$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
 # Refuse to test or stop any pre-existing listener.
-node --input-type=module -e '
-  import { createServer } from "node:net";
-  for (const port of [2136, 4178]) await new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => server.close(resolve));
-  });'
 log=$(mktemp)
 pid=''
 cleanup() {
@@ -22,7 +16,7 @@ trap 'exit 143' TERM
 bash ru-migration/compat/local-staging/run.sh >"$log" 2>&1 &
 pid=$!
 for ((i=1;i<=180;i++)); do
-  if curl -fsS http://127.0.0.1:4178/ >/dev/null 2>&1; then
+  if node --input-type=module -e 'import {verifyStagingInstance} from "./ru-migration/compat/local-staging/staging-config.mjs"; await verifyStagingInstance()' >/dev/null 2>&1; then
     node ru-migration/compat/local-staging/smoke.mjs
     exit 0
   fi

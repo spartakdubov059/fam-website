@@ -20,8 +20,8 @@ import { createLegacyAccountLinkService } from '../../app/backend/services/legac
 import { createLegacyLinkHttp } from '../../app/backend/services/legacy-link-http.mjs';
 import { createYdbLegacyAccountLinkRepository } from '../legacy-account-link-ydb.mjs';
 import { mapLegacyProfileForMigration, legacyProfileStageDigest } from '../../app/backend/services/legacy-profile-migration.mjs';
+import { httpPort as port, ydbPort } from './staging-config.mjs';
 
-const port = 4178;
 const origin = `http://127.0.0.1:${port}`;
 const issuer = 'https://local-staging.invalid';
 const school = 'synthetic-staging-school';
@@ -34,7 +34,11 @@ const accounts = Object.freeze({
 });
 // The runner creates a new disposable database and explicitly passes this marker.
 if (process.env.FAM_RU_LOCAL_SYNTHETIC !== '1') throw new Error('Use run.sh to start the disposable synthetic staging database');
-const driver = new Driver('grpc://127.0.0.1:2136/local');
+const runId = process.env.FAM_RU_STAGING_RUN_ID;
+if (!runId || !/^[a-f0-9]{32}$/.test(runId)) throw new Error('Unique staging run ID required');
+// A local YDB advertises its container port. Keep every RPC on the selected
+// loopback port instead of following discovery to another running database.
+const driver = new Driver(`grpc://127.0.0.1:${ydbPort}/local`, { 'ydb.sdk.enable_discovery': false });
 await driver.ready();
 const sql = query(driver);
 try {
@@ -110,6 +114,10 @@ const server = createServer(async (req, res) => {
   try {
     if (req.headers.host !== `127.0.0.1:${port}`) { res.writeHead(403); return res.end(); }
     const url = new URL(req.url, origin);
+    if (url.pathname === '/local-ready' && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+      return res.end(runId);
+    }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin !== origin) { res.writeHead(403); return res.end(); }
     if (req.method === 'GET' && ['/local-link', '/local-link-demo.js'].includes(url.pathname)) {
       const file = url.pathname === '/local-link' ? 'link-demo.html' : 'link-demo.js';

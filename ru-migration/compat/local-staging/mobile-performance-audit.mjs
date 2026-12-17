@@ -1,3 +1,5 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
 // Read-only Chromium emulation against the loopback synthetic preview.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -50,7 +52,7 @@ try {
   const results = [];
   for (const width of [320, 390, 768]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
-    await send('Page.navigate', { url: 'http://127.0.0.1:4178/' });
+    await send('Page.navigate', { url: origin + '/' });
     await until(`document.readyState === 'complete' && document.documentElement.clientWidth === ${width}
       && !!document.querySelector('#ruHeroNext') && !!document.querySelector('#ruTabbar')`);
     const result = await evaluate(`(async () => {

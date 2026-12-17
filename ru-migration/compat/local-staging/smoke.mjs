@@ -1,7 +1,8 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
 // Run only against the disposable loopback staging server started by run.sh.
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-const origin = 'http://127.0.0.1:4178';
 async function request(path, { cookie, method = 'GET', body, type, withOrigin = true } = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;

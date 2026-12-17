@@ -1,7 +1,8 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
 // Populate only the loopback synthetic staging site with fictional examples.
 import sharp from 'sharp';
 import assert from 'node:assert/strict';
-const origin='http://127.0.0.1:4178';
 async function request(path,{cookie,method='GET',body,type}={}){
   const headers={};if(cookie)headers.cookie=cookie;
   if(method!=='GET')headers.origin=origin;

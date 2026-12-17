@@ -1,3 +1,5 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
 // Optional Chromium UI smoke against the local synthetic server only.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -40,8 +42,7 @@ try {
     throw new Error(`Browser condition timed out: ${expression}`);
   }
   await send('Runtime.enable'); await send('Page.enable');
-  const origin = 'http://127.0.0.1:4178';
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: origin });
   await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
   assert.equal(await evaluate('document.documentElement.clientWidth'), 390);
