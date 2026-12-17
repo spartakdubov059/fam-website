@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildFocusedRegression, reviewedFocusedCases, verifyRegressionBaseline, checkFocusedRegressionBaseline } from "../../scripts/fam-focused-regression.mjs";
@@ -51,9 +51,16 @@ test("baseline must fail by assertion and candidate must pass", t => {
   const { path, diff } = buildFocusedRegression("index.html", "patch", "value", cases);
   execFileSync("git", ["apply", "--index", "-"], { cwd: root, input: diff });
   assert.doesNotThrow(() => verifyRegressionBaseline(path, root));
+  mkdirSync(join(root, "scripts"));
+  writeFileSync(join(root, "scripts/local-model-focused-patch.mjs"),
+    readFileSync(new URL("../../scripts/local-model-focused-patch.mjs", import.meta.url)));
   writeFileSync(join(root, "index.html"), "function value(n) {\n  return n;\n}\n");
-  const result = spawnSync(process.execPath, ["--test", join(root, path)], { cwd: root });
+  const options = { cwd: root, env: { PATH: process.env.PATH, HOME: root }, encoding: "utf8" };
+  const result = spawnSync(process.execPath, ["--test", join(root, path)], options);
   assert.equal(result.status, 0);
+  writeFileSync(join(root, "index.html"), "function value(n) {\n  return n;\n}\nfunction value(n) {\n  return 0;\n}\n");
+  const ambiguous = spawnSync(process.execPath, ["--test", join(root, path)], options);
+  assert.notEqual(ambiguous.status, 0);
   writeFileSync(join(root, "index.html"), "function value(n) {\n  return n;\n}\n");
   git("add", "index.html");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixed");

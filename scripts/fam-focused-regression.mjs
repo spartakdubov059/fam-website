@@ -93,18 +93,16 @@ export function buildFocusedRegression(target, patch, name, cases) {
     'import assert from "node:assert/strict";',
     'import { readFileSync } from "node:fs";',
     'import { runInNewContext } from "node:vm";',
+    'import { locateFocusedFunction } from "../../scripts/local-model-focused-patch.mjs";',
     "const target = " + JSON.stringify(target) + ";",
     "const name = " + JSON.stringify(name) + ";",
     "const vectors = " + JSON.stringify(vectors) + ";",
-    'const lines = readFileSync(new URL("../../" + target, import.meta.url), "utf8").split(/\\r?\\n/);',
-    'const start = lines.findIndex(line => line.trimStart().startsWith("function " + name + "("));',
-    'assert.ok(start >= 0, "function missing");',
-    'const indent = lines[start].match(/^\\s*/)[0];',
-    'const end = lines.findIndex((line, i) => i > start && line === indent + "}");',
-    'assert.ok(end > start, "function boundary missing");',
-    'const fnSource = lines.slice(start, end + 1).join("\\n");',
+    'const source = readFileSync(new URL("../../" + target, import.meta.url), "utf8");',
+    'const range = locateFocusedFunction(source, name);',
+    'assert.ok(range, "unique function boundary missing");',
+    'const fnSource = range.body;',
     'for (const [i, vector] of vectors.entries()) {',
-    '  test("focused case " + i, () => assert.strictEqual(runInNewContext("(" + fnSource + ")(...args)", { args: vector.args }, { timeout: 1000 }), vector.expected));',
+    '  test("focused case " + i, () => assert.strictEqual(runInNewContext("(" + fnSource + ")(...JSON.parse(input))", { input: JSON.stringify(vector.args) }, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }), vector.expected));',
     '}',
     "",
   ].join("\n");
@@ -126,7 +124,8 @@ export function verifyRegressionBaseline(testPath, root = process.cwd()) {
   if (!validTarget(target)) throw new Error("invalid_generated_test_target");
   const original = execFileSync("git", ["show", "HEAD:" + target], { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
   const dir = mkdtempSync(join(tmpdir(), "fam-regression-baseline-"));
-  for (const [path, content] of [[target, original], [testPath, body]]) {
+  const locator = readFileSync(new URL("./local-model-focused-patch.mjs", import.meta.url), "utf8");
+  for (const [path, content] of [[target, original], [testPath, body], ["scripts/local-model-focused-patch.mjs", locator]]) {
     const file = join(dir, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
