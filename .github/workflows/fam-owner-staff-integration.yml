@@ -173,3 +173,4 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-qa-failure-assert.sql | tee /tmp/fam-owner-qa.log
           grep -q FAM_OWNER_QA_FAILURE_PASSED /tmp/fam-owner-qa.log
           FAM_DISPOSABLE_DB_TEST=1 bash tests/integration/fam-worker-recovery-concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-stop-rollback-assert.sql
