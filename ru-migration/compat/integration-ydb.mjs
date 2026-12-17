@@ -1119,8 +1119,10 @@ try {
     { status: 200, body: { ok: true, image_status: 'rejected' } });
   const rejectedIdeaRow = await sql`SELECT image_status FROM fam_ideas WHERE id = ${rejectedIdea.body.id};`;
   assert.deepEqual(rejectedIdeaRow[0][0], { image_status: 'rejected' });
-  assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-school', '66666666-6666-4666-8666-666666666666', 'council_member')
+  assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-school', '33333333-3333-4333-8333-333333333333', 'school_admin')
     .then(rows => rows.find(row => row.id === rejectedIdea.body.id)?.image_keys), []);
+  assert.equal((await repo.listPendingSchoolIdeas('synthetic-school', '66666666-6666-4666-8666-666666666666', 'council_member'))
+    .some(row => row.id === rejectedIdea.body.id), false, 'pending text remains hidden from council');
   assert.equal(await repo.getSchoolIdeaImage(rejectedIdea.body.id, 0), null,
     'rejected school idea image is no longer readable');
   assert.equal((await sql`SELECT status FROM fam_pending_media WHERE object_key = ${rejectedIdeaImageKey};`)[0][0].status, 'pending',
