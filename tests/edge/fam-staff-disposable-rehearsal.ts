@@ -1,6 +1,8 @@
 // CI-only integration rehearsal. Actual Edge handlers use a local PostgreSQL
 // transaction in place of PostgREST. No model, network or production credentials.
 const RPC = {
+  get_fam_agent_queue_health: [],
+  finish_fam_agent_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_status","text"],["p_summary","text"]],
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
@@ -79,6 +81,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
   const descriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
   const handlers: ((request: Request) => Promise<Response>)[] = [];
   const workerClaims: string[] = [];
+  let failNextTaskFinish = false;
   const db = new LocalTransaction();
   try {
     await db.query(`begin;
@@ -99,6 +102,10 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       if (!match || new Headers(init?.headers).get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
       const body = JSON.parse(String(init?.body));
       if (match[1] === "claim_fam_agent_tasks") workerClaims.push(body.p_worker_id);
+      if (match[1] === "finish_fam_agent_task" && failNextTaskFinish) {
+        failNextTaskFinish = false;
+        throw new Error("synthetic_transport_failure");
+      }
       if (match[1] === "get_fam_development_advisor_snapshots" && body.p_days === 7) {
         // Synthetic privacy-banded snapshots; no production product data.
         return Response.json(Array.from({ length: 6 }, (_, index) => {
@@ -219,6 +226,35 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     const developmentAdvice = JSON.parse(await db.query(`select plan->'development_advisory' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
     if (developmentAdvice.state !== "confirmed" || developmentAdvice.release_authority !== false ||
         JSON.stringify(developmentAdvice.proposal_keys) !== JSON.stringify(["review_listing_discovery","review_idea_feedback_loop"])) throw new Error("development_advice_invalid");
+    // A single ambiguous write must not strand the other leased tasks.
+    await db.query(`reset role;
+      insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,approval_required)
+      values ('66666666-6666-4666-8666-666666666661','quality','queue_health_check','Synthetic first','Synthetic test only','queued',false),
+             ('66666666-6666-4666-8666-666666666662','quality','queue_health_check','Synthetic second','Synthetic test only','queued',false);
+      set local role service_role;`);
+    failNextTaskFinish = true;
+    const partialResponse = await handlers[0](new Request("http://synthetic.invalid", { method: "POST",
+      headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" },
+      body: JSON.stringify({ limit: 5 }) }));
+    const partial = await partialResponse.json();
+    if (partialResponse.status !== 503 || partial.unsaved !== 1 || partial.completed < 1) {
+      throw new Error("task_failure_isolation_failed");
+    }
+    const batch = JSON.parse(await db.query(`reset role;
+      select json_build_object('completed',count(*) filter(where status='completed'),
+        'leased',count(*) filter(where status='claimed')) from private.fam_agent_tasks
+      where id in ('66666666-6666-4666-8666-666666666661','66666666-6666-4666-8666-666666666662');`));
+    if (batch.completed !== 1 || batch.leased !== 1) throw new Error("task_failure_lease_state_invalid");
+    await db.query(`update private.fam_agent_tasks set lease_expires_at=now()-interval '1 minute'
+      where id in ('66666666-6666-4666-8666-666666666661','66666666-6666-4666-8666-666666666662') and status='claimed';
+      set local role service_role;`);
+    const recovered = await invoke(0, { limit: 5 });
+    if (recovered.completed < 1) throw new Error("task_failure_recovery_failed");
+    const finalBatch = JSON.parse(await db.query(`reset role;
+      select json_build_object('completed',count(*) filter(where status='completed'),
+        'retried',count(*) filter(where attempt_count=2)) from private.fam_agent_tasks
+      where id in ('66666666-6666-4666-8666-666666666661','66666666-6666-4666-8666-666666666662');`));
+    if (finalBatch.completed !== 2 || finalBatch.retried !== 1) throw new Error("task_failure_recovery_state_invalid");
     if (workerClaims.length < 2 || new Set(workerClaims).size !== workerClaims.length ||
         workerClaims.some(id => !/^fam-agent-worker-v1-[0-9a-f-]{36}$/.test(id))) {
       throw new Error("worker_invocation_fence_missing");

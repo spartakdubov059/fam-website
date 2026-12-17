@@ -1,6 +1,6 @@
 import { analyzeCronRunHealth } from "./cron-health.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
-import { workerOutcome } from "./worker-outcome.mjs";
+import { workerOutcome, processClaimedTasks } from "./worker-outcome.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -107,9 +107,6 @@ Deno.serve(async (req: Request) => {
 
     if (!Array.isArray(tasks)) return json({ ok: false, error: "invalid_queue_response" }, 502);
 
-    let completed = 0;
-    let blocked = 0;
-    let unsaved = 0;
     let triageUnavailable = false;
     let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
     try {
@@ -118,7 +115,7 @@ Deno.serve(async (req: Request) => {
       triageUnavailable = true;
       console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
     }
-    for (const task of tasks) {
+    const { completed, blocked, unsaved } = await processClaimedTasks(tasks, async (task: any) => {
       const queueHealthTask = task?.agent_key === "quality" &&
         task?.task_type === "queue_health_check" &&
         task?.approval_required === false;
@@ -265,11 +262,8 @@ Deno.serve(async (req: Request) => {
         p_summary: summary,
       });
 
-      if (saved === true) {
-        if (status === "completed") completed++;
-        else blocked++;
-      } else unsaved++;
-    }
+      return saved === true ? status : "unsaved";
+    });
 
     const outcome = workerOutcome({ claimed: tasks.length, completed, blocked, unsaved, ownerTriage, triageUnavailable });
     if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
