@@ -792,7 +792,7 @@ test('favorite writes use only the authenticated actor and return 404 for non-ac
     repository: { getActiveAccountSuspension: async () => null, setFavorite: async (...args) => { call = args; return args[1] === '11111111-1111-4111-8111-111111111111'; } } });
   const request = req({ user_id: 'forged-user' }, 'PUT'); request.url = '/api/v1/listings/11111111-1111-4111-8111-111111111111/favorite';
   const response = await handler(request);
-  assert.deepEqual(call, ['synthetic-user', '11111111-1111-4111-8111-111111111111', true]);
+  assert.deepEqual(call, ['synthetic-user', '11111111-1111-4111-8111-111111111111', true, 'synthetic-school']);
   assert.equal(response.status, 200);
   const missing = req({}, 'PUT'); missing.url = '/api/v1/listings/22222222-2222-4222-8222-222222222222/favorite';
   assert.equal((await handler(missing)).status, 404);

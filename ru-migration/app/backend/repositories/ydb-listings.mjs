@@ -4,6 +4,16 @@ import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function publicListing(row) {
+  return {
+    id: row.id, title: row.title, description: row.description, category: row.category,
+    price_text: row.price_text, is_event: row.is_event, event_date: row.event_date || null,
+    event_time: row.event_time || null, event_type: row.event_type || null, max_seats: row.max_seats,
+    created_at: row.created_at,
+    photo_url: row.image_key && row.photo_status === 'approved' ? `/api/v1/listings/${row.id}/photo` : null,
+  };
+}
+
 async function consumeSubmissionQuota(tx, userId, action, limit, windowMs = 3_600_000) {
   if (![60_000, 3_600_000].includes(windowMs)) throw new TypeError('unsupported submission quota window');
   const rows = windowMs === 60_000
@@ -1761,12 +1771,12 @@ export function createYdbListingsRepository(sql) {
       return (resultSets?.[0] ?? []).map(row => row.listing_id);
     },
 
-    async setFavorite(userId, listingId, favorite) {
-      if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !listingId || typeof favorite !== 'boolean') {
+    async setFavorite(userId, listingId, favorite, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !listingId || typeof favorite !== 'boolean' || typeof schoolId !== 'string' || !schoolId.trim()) {
         throw new TypeError('invalid favorite request');
       }
       if (favorite) {
-        const active = sql`SELECT id FROM fam_listings WHERE id = ${listingId} AND status = 'active' LIMIT 1;`;
+        const active = sql`SELECT id FROM fam_listings WHERE id = ${listingId} AND school_id = ${schoolId} AND status = 'active' LIMIT 1;`;
         if (typeof active?.on === 'function') active.on('error', () => {});
         const rows = await active;
         if (!(rows?.[0] ?? []).length) return false;
@@ -1901,20 +1911,33 @@ export function createYdbListingsRepository(sql) {
         LIMIT 100;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const resultSets = await statement;
-      return (resultSets?.[0] ?? []).map(row => ({
-        id: row.id,
-        title: row.title,
-        description: row.description,
-        category: row.category,
-        price_text: row.price_text,
-        is_event: row.is_event,
-        event_date: row.event_date || null,
-        event_time: row.event_time || null,
-        event_type: row.event_type || null,
-        max_seats: row.max_seats,
-        created_at: row.created_at,
-        photo_url: row.image_key && row.photo_status === 'approved' ? `/api/v1/listings/${row.id}/photo` : null,
-      }));
+      return (resultSets?.[0] ?? []).map(publicListing);
+    },
+    async listActiveListingsPage(schoolId, { page = 0, search = '', category = 'Все', favoriteUserId = null } = {}) {
+      if (typeof schoolId !== 'string' || !schoolId.trim() || !Number.isSafeInteger(page) || page < 0 || page > 10000
+          || typeof search !== 'string' || search.length > 120 || typeof category !== 'string'
+          || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
+          || (favoriteUserId !== null && !UUID.test(favoriteUserId))) throw new TypeError('invalid listing page');
+      const term = search.trim();
+      const offset = page * 100;
+      const statement = sql`SELECT id, title, description, category, price_text, is_event,
+        event_date, event_time, event_type, max_seats, created_at, image_key, photo_status
+        FROM fam_listings
+        WHERE school_id = ${schoolId} AND status = 'active'
+          AND (${category} = 'Все' AND is_event = false OR (${category} = 'Афиша' AND is_event = true)
+            OR (${category} != 'Афиша' AND category = ${category} AND is_event = false))
+          AND (${term} = '' OR Unicode::Find(Unicode::ToLower(title), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
+            OR Unicode::Find(Unicode::ToLower(description), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
+            OR Unicode::Find(Unicode::ToLower(category), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
+            OR Unicode::Find(Unicode::ToLower(price_text), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL)
+          AND (${favoriteUserId ?? ''} = '' OR id IN
+            (SELECT listing_id FROM fam_favorites WHERE user_id = ${favoriteUserId ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const result = await statement;
+      const rows = result?.[0] ?? [];
+      return { listings: rows.slice(0, 100).map(publicListing), has_more: rows.length > 100 };
+
     },
 
     async listRecentSchoolNotificationListings(schoolId, userId) {

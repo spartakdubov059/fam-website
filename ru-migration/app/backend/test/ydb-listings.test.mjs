@@ -1056,11 +1056,12 @@ test('favorite repository binds user and listing ids and refuses to favorite a m
     return Promise.resolve([[]]);
   };
   const repo = createYdbListingsRepository(sql);
-  assert.equal(await repo.setFavorite('synthetic-user', 'inactive-listing', true), false);
+  assert.equal(await repo.setFavorite('synthetic-user', 'inactive-listing', true, 'school-a'), false);
   assert.equal(calls.length, 1);
   assert.ok(calls[0].values.includes('inactive-listing'));
   assert.ok(calls[0].text.includes("status = 'active'"));
-  await repo.setFavorite('synthetic-user', 'listing-1', false);
+  assert.ok(calls[0].values.includes('school-a'));
+  await repo.setFavorite('synthetic-user', 'listing-1', false, 'school-a');
   assert.equal(calls[1].text.includes('synthetic-user'), false);
   assert.ok(calls[1].values.includes('synthetic-user'));
   assert.ok(calls[1].values.includes('listing-1'));

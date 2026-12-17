@@ -683,7 +683,7 @@ try {
   assert.equal(sets[0][0].user_id, 'synthetic-user');
   assert.equal(sets[0][0].school_id, 'synthetic-school');
   assert.equal(sets[0][0].status, 'pending');
-  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true), false, 'pending listings cannot be favorited');
+  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true, 'synthetic-school'), false, 'pending listings cannot be favorited');
   const beforeDirectModeration = await repo.listActiveListings('synthetic-school');
   assert.equal(beforeDirectModeration.some(row => row.id === apiSubmission.body.id), true,
     'the separately API-approved item remains public');
@@ -723,9 +723,9 @@ try {
   assert.equal(publicDirectListing.title, title);
   assert.equal(Object.hasOwn(publicDirectListing, 'user_id'), false);
   assert.equal(Object.hasOwn(publicDirectListing, 'school_id'), false);
-  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true), true);
+  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true, 'synthetic-school'), true);
   assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), [listing.id]);
-  assert.equal(await repo.setFavorite('synthetic-user', listing.id, false), true);
+  assert.equal(await repo.setFavorite('synthetic-user', listing.id, false, 'synthetic-school'), true);
   assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), []);
 
   const deletionPhotoKey = 'pending/11111111-1111-4111-8111-111111111111/cccccccc-cccc-4ccc-8ccc-cccccccccccc.webp';  await repo.registerPendingImage('11111111-1111-4111-8111-111111111111', deletionPhotoKey);
@@ -733,7 +733,7 @@ try {
     title: 'Своё синтетическое объявление', description: 'Проверка удаления владельцем', category: 'Учёба',
     price_text: 'Бесплатно', is_event: false, max_seats: 0, image_key: deletionPhotoKey, photo_status: 'approved', status: 'pending' });
   assert.equal(await repo.moderateListing(deletable.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true);
-  assert.equal(await repo.setFavorite('synthetic-user', deletable.id, true), true);
+  assert.equal(await repo.setFavorite('synthetic-user', deletable.id, true, 'synthetic-school'), true);
   assert.deepEqual((await listingsApi(apiRequest('GET', '/api/v1/me/listings', 'synthetic-registrant'))).body.listing_ids, [deletable.id],
     'private own-listing projection only returns the authenticated student’s active ids');
   assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-student', null))).status, 404,

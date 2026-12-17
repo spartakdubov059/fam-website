@@ -209,3 +209,6 @@ body {
 }
 .ru-winter-active .ru-board-login { text-decoration: underline; }
 .ru-winter-active .foryou-row h2 { text-shadow: 0 2px 6px #101923, 0 0 16px #101923; }
+.ru-board-search, .ru-board-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.ru-board-search input { flex: 1 1 14rem; min-width: 0; width: auto; }
+.ru-board-category:disabled { opacity: 0.5; cursor: default; }

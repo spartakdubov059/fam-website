@@ -1176,10 +1176,10 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor;
       try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       if (typeof repository.setFavorite !== 'function') return { status: 503, body: { ok: false, error: 'favorite_write_unavailable' } };
       try {
-        const favorited = await repository.setFavorite(actor.id, favoriteMatch[1], req.method === 'PUT');
+        const favorited = await repository.setFavorite(actor.id, favoriteMatch[1], req.method === 'PUT', actor.school_id);
         if (!favorited) return { status: 404, body: { ok: false, error: 'listing_not_found' } };
         return { status: 200, body: { ok: true, listing_id: favoriteMatch[1], favorited: req.method === 'PUT' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
@@ -1238,6 +1238,26 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return { status: 503, body: { ok: false, error: 'listing_read_unavailable' } };
       }
       try {
+        const params = new URL(req.url || '/', 'http://localhost').searchParams;
+        const allowed = new Set(['page', 'q', 'category', 'view']);
+        if ([...params.keys()].some(key => !allowed.has(key) || params.getAll(key).length !== 1)) {
+          return { status: 400, body: { ok: false, error: 'invalid_listing_page' } };
+        }
+        const rawPage = params.get('page') ?? '0', search = params.get('q') ?? '';
+        const category = params.get('category') ?? 'Все', view = params.get('view') ?? 'all';
+        if (!/^(0|[1-9]\d{0,4})$/.test(rawPage) || Number(rawPage) > 10000 || search.length > 120
+            || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
+            || !['all','favorites'].includes(view)) {
+          return { status: 400, body: { ok: false, error: 'invalid_listing_page' } };
+        }
+        if (typeof repository.listActiveListingsPage === 'function') {
+          if (view === 'favorites' && !actor.id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+          const result = await repository.listActiveListingsPage(actor.school_id, {
+            page: Number(rawPage), search, category, favoriteUserId: view === 'favorites' ? actor.id : null,
+          });
+          return { status: 200, body: { ok: true, ...result } };
+        }
+        if ([...params.keys()].length) return { status: 503, body: { ok: false, error: 'listing_read_unavailable' } };
         const listings = await repository.listActiveListings(actor.school_id);
         return { status: 200, body: { ok: true, listings } };
       } catch {

@@ -18,6 +18,7 @@ pid=$!
 for ((i=1;i<=180;i++)); do
   if node --input-type=module -e 'import {verifyStagingInstance} from "./ru-migration/compat/local-staging/staging-config.mjs"; await verifyStagingInstance()' >/dev/null 2>&1; then
     node ru-migration/compat/local-staging/smoke.mjs
+    node ru-migration/compat/local-staging/pagination-smoke.mjs
     exit 0
   fi
   if ! kill -0 "$pid" 2>/dev/null; then cat "$log" >&2; exit 1; fi

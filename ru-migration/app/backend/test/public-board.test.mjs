@@ -459,3 +459,35 @@ test('limited event checks live seat availability only when requested', async ()
   assert.equal(occupancyRequest.options.cache, 'no-store');
   assert.equal(status.textContent, 'Свободно: 5 из 8 мест.');
 });
+
+test('paged board requests the next page and searches the entire selected category', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      requests.push(url);
+      const params = new URL(url, 'http://localhost').searchParams;
+      const second = params.get('page') === '1', searched = params.get('q') === 'Редкий атлас';
+      return { ok: true, json: async () => ({ ok: true, has_more: !second && !searched, listings: [
+        { id: 'listing-a', title: searched ? 'Редкий атлас' : second ? 'Вторая страница' : 'Первая страница',
+          description: 'Синтетическое объявление', category: 'Учёба', is_event: false },
+      ] }) };
+    }
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await loadPublicBoard({ root, document, fetchImpl });
+  let toolbar = root.children[0];
+  const next = toolbar.children.find(node => node.className === 'ru-board-pages').children[2];
+  assert.equal(next.disabled, false);
+  next.listeners.click(); await settle();
+  assert.equal(new URL(requests.at(-1), 'http://localhost').searchParams.get('page'), '1');
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Вторая страница');
+  toolbar = root.children[0];
+  toolbar.children[0].value = 'Редкий атлас';
+  toolbar.children.find(node => node.textContent === 'Найти по всей доске').listeners.click();
+  await settle();
+  const search = new URL(requests.at(-1), 'http://localhost').searchParams;
+  assert.equal(search.get('q'), 'Редкий атлас');
+  assert.equal(search.get('page'), null);
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Редкий атлас');
+});
