@@ -173,7 +173,8 @@ test("owner page explains the pending boundary and never writes an automatic-com
   assert.match(page, /row\.task_status/);
   assert.match(page, /awaiting_approval: "PR создан; проверяется решение и результат объединения"/);
   assert.match(page, /completed: "Этап задания завершён"/);
-  assert.match(page, /no_patch: "Qwen не нашёл подтверждённую проблему; PR не создаётся\."/);
+  assert.match(page, /no_patch: "Qwen не предложил подтверждённое исправление; PR не создаётся\."/);
+  assert.match(page, /completion_unverified: "Задача закрыта, но результат не подтверждён/);
   assert.match(page, /qa_passed: "Независимая QA прошла; PR ещё не создан и решение о внедрении не принималось\."/);
   assert.match(page, /pr_created: "PR создан после независимой QA и ожидает решения владельца; слияние не выполнено\."/);
   assert.match(page, /Открыть PR №/);

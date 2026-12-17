@@ -95,6 +95,30 @@ select not has_function_privilege('authenticated','public.record_fam_owner_pr_ob
   \echo 'Owner can forge evidence'
   \quit 1
 \endif
+-- A completed row or an untrusted event cannot establish a no-patch result.
+do $test$
+declare r uuid := pg_catalog.gen_random_uuid(); t uuid := pg_catalog.gen_random_uuid(); outcome text;
+begin
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  values(r,'11111111-1111-4111-8111-111111111111',pg_catalog.gen_random_uuid(),
+    'FAM_CURRENT','Synthetic completion evidence test');
+  insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,source,status,approval_required)
+  values(t,'technical','coder_patch_request','Synthetic completion','Synthetic test only',
+    'owner_request','completed',false);
+  update private.fam_owner_request_triage set status='task_queued',agent_task_id=t,
+    finished_at=pg_catalog.now() where request_id=r;
+  select task_result into outcome from public.get_fam_owner_request_triage(r);
+  if outcome is distinct from 'completion_unverified' then raise exception 'Unverified completion misreported'; end if;
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+  values(t,'completed','untrusted','Synthetic event','{"stage":"model_no_patch"}');
+  select task_result into outcome from public.get_fam_owner_request_triage(r);
+  if outcome is distinct from 'completion_unverified' then raise exception 'Untrusted completion accepted'; end if;
+  insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
+  values(t,'completed','fam-agent-qwen-coder-v1-1001-1','Synthetic event','{"stage":"model_no_patch"}');
+  select task_result into outcome from public.get_fam_owner_request_triage(r);
+  if outcome is distinct from 'no_patch' then raise exception 'Verified no-patch completion missing'; end if;
+end;
+$test$;
 -- Unresolved early PRs must not starve later owner requests.
 do $test$
 declare v_request_id uuid := pg_catalog.gen_random_uuid(); v_task_id uuid := pg_catalog.gen_random_uuid();

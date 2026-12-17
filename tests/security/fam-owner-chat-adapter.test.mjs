@@ -152,3 +152,12 @@ test("chat execution is limited to the currently implemented FAM_CURRENT worker"
  let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
  assert.equal((await call("submit_task",{...args,scope:"FAM_RU"})).ok,false);assert.equal(n,0);
 });
+
+test("unverified completion remains distinct from no-patch and approval",async()=>{
+ const call=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"task_queued",
+   task_id:task,task_status:"completed",task_result:"completion_unverified",plan:{}}]});
+ const result=await call("get_task",{request_id:id});
+ assert.equal(result.task_result,"completion_unverified");
+ assert.equal(result.release_authorized,false);
+ assert.equal(result.pr_number,null);
+});

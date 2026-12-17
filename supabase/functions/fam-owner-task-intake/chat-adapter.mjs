@@ -13,7 +13,7 @@ const exact = (v, keys) => v && typeof v === "object" && !Array.isArray(v) && Ob
 const scopes = new Set(["FAM_CURRENT","FAM_RU"]);
 const triageStates = new Set(["triage_pending","queued","pending","claimed","plan_ready","needs_clarification","task_queued","failed","blocked","paused"]);
 const taskStates = new Set(["queued","claimed","in_progress","awaiting_approval","completed","failed","blocked","cancelled","expired"]);
-const results = new Set(["no_patch","patch_proposed","qa_passed","pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified","failed","blocked"]);
+const results = new Set(["no_patch","completion_unverified","patch_proposed","qa_passed","pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified","failed","blocked"]);
 const roles = new Set(["technical","quality","safety","legal","growth","orchestrator"]);
 const steps = new Set(["queue_fixed_qwen_audit","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
 const legalTopics = new Set(["personal_data","access_control","external_processing","moderation","general_review"]);
