@@ -12,6 +12,16 @@ begin
        'Исправь отображение блока объявлений на сайте'
      or private.fam_canonical_owner_code_request('Сделай зимнее оформление главной страницы') is distinct from
        'Создай зимний вариант оформления главной страницы'
+     or private.fam_canonical_owner_code_request('Можешь добавить на страницу проекта кнопку обратной связи?') is distinct from
+       'Добавь кнопку обратной связи на страницу проекта'
+     or private.fam_canonical_owner_code_request('Пожалуйста, можешь сделать зимнее оформление главной страницы?') is distinct from
+       'Создай зимний вариант оформления главной страницы'
+     or private.fam_canonical_owner_code_request('Прошу исправить отображение блока объявлений на сайте, пожалуйста.') is distinct from
+       'Исправь отображение блока объявлений на сайте'
+     or private.fam_canonical_owner_code_request('Нужно проверить и исправить отображение блока объявлений на сайте') is distinct from
+       'Исправь отображение блока объявлений на сайте'
+     or private.fam_canonical_owner_code_request('Не нужно добавить кнопку обратной связи на страницу проекта') is not null
+     or private.fam_canonical_owner_code_request('Можешь добавить кнопку обратной связи на страницу проекта и прочитать контакты?') is not null
      or private.fam_canonical_owner_code_request('Добавь кнопку обратной связи на страницу проекта. extra') is not null then
     raise exception 'Canonical owner phrase fence failed';
   end if;
