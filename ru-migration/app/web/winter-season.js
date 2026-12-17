@@ -1,4 +1,5 @@
 import { mountWinterAtmosphere, winterActive } from './winter-atmosphere.js';
+import './winter-world.js';
 
 export const WINTER_MODES = Object.freeze({
   fairytale: 'Новогодняя сказка',

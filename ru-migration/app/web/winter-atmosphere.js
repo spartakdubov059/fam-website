@@ -76,6 +76,7 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     const now = new Date();
     if (!winterActive(now)) { dispose(); return; }
     layer.dataset.time = winterTime(now);
+    document.body.dataset.winterTime = layer.dataset.time;
     timer = window.setTimeout(updateTime, 60000);
   }
   resize(); updateTime(); syncMotion();

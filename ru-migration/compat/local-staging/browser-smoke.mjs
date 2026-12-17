@@ -86,6 +86,8 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere')"), false);
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=evening]').click()");
   await until("document.querySelector('.winter-campaign img')?.src.includes('evening-banner')");
+  await until("!!document.querySelector('.ru-winter-atmosphere .fam-ambient-world--evening .fam-ambient-branch')?.naturalWidth");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.fam-ambient-world')).pointerEvents"), 'none');
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=fairytale]').click()");
   await evaluate("document.querySelector('.winter-countdown button').click()");
   assert.equal(await evaluate("document.querySelector('.winter-countdown button').getAttribute('aria-expanded')"), 'true');
