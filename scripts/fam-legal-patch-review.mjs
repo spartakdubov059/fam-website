@@ -31,7 +31,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const paths = execFileSync("git", ["diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD"],
     { encoding: "utf8", maxBuffer: 1024 * 1024 }).split("\0").filter(Boolean);
   const result = reviewLegalPatch({ revision, tree, paths, taskKey: process.env.FAM_TASK_KEY });
-  if (!process.env.GITHUB_STEP_SUMMARY) throw new Error("missing_step_summary");
+  if (!process.env.GITHUB_STEP_SUMMARY || !process.env.GITHUB_OUTPUT) throw new Error("missing_step_output");
+  appendFileSync(process.env.GITHUB_OUTPUT, "candidate_tree=" + result.candidate_tree + "\n");
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
     "\n### Предварительная проверка Юриста\n" +
     "- Базовая ревизия: `" + result.revision + "`\n" +
