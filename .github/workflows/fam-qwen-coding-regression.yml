@@ -9,9 +9,9 @@ on:
       - "scripts/fam-focused-regression.mjs"
       - "tests/security/fam-focused-regression.test.mjs"
       - "scripts/fam-verify-proposed-tests.mjs"
+      - "tests/fixtures/fam-qa-isolation.test.mjs"
       - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
-      - "scripts/fam-verify-proposed-tests.mjs"
       - "tests/security/fam-verify-proposed-tests.test.mjs"
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
@@ -37,9 +37,9 @@ on:
       - "scripts/fam-focused-regression.mjs"
       - "tests/security/fam-focused-regression.test.mjs"
       - "scripts/fam-verify-proposed-tests.mjs"
+      - "tests/fixtures/fam-qa-isolation.test.mjs"
       - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
-      - "scripts/fam-verify-proposed-tests.mjs"
       - "tests/security/fam-verify-proposed-tests.test.mjs"
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
@@ -77,5 +77,30 @@ jobs:
           node --test tests/security/fam-refresh-inline-csp.test.mjs tests/security/fam-focused-regression.test.mjs
           shopt -s nullglob
           generated_tests=(tests/agent-generated/*.test.mjs)
-          if (( ${#generated_tests[@]} )); then node --test "${generated_tests[@]}"; fi
+          if (( ${#generated_tests[@]} )); then
+            node --input-type=module - "${generated_tests[@]}" <<'JS'
+          import { execFileSync } from "node:child_process";
+          import { isolatedTestCommand } from "./scripts/fam-verify-proposed-tests.mjs";
+          execFileSync("docker", isolatedTestCommand(process.argv.slice(2)), { stdio: "inherit", timeout: 180000 });
+          JS
+          fi
           node --test tests/security/fam-qwen-worker-identity.test.mjs tests/security/fam-legal-*.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs
+
+  isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Verify the proposed-test sandbox on synthetic data
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from "node:child_process";
+          import { isolatedTestCommand } from "./scripts/fam-verify-proposed-tests.mjs";
+          execFileSync("docker", isolatedTestCommand(["tests/fixtures/fam-qa-isolation.test.mjs"]),
+            { stdio: "inherit", timeout: 180000 });
+          JS

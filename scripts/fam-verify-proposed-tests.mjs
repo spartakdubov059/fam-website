@@ -31,6 +31,21 @@ export function inspectStagedChanges(raw, { timeAgoValidated = false } = {}) {
   return [...new Set(tests)];
 }
 
+// Model-proposed tests execute in a disposable container. The checkout is
+// read-only, no host environment is forwarded, and networking is disabled.
+export function isolatedTestCommand(tests, root = process.cwd()) {
+  if (!Array.isArray(tests) || !tests.length || tests.some(path =>
+    !/^tests\/[A-Za-z0-9_./-]+\.test\.mjs$/.test(path) ||
+    path.split("/").some(part => !part || part === "." || part === ".."))) {
+    throw new Error("invalid_isolated_test_paths");
+  }
+  return ["run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+    "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "512m",
+    "--cpus", "1", "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+    "--mount", "type=bind,source=" + resolve(root) + ",target=/workspace,readonly",
+    "--workdir", "/workspace", "node:22", "node", "--test", ...tests];
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const raw = execFileSync("git", ["diff", "--cached", "--raw", "--no-renames", "-z", "--no-abbrev"], { encoding: "utf8" });
@@ -39,7 +54,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       for (const path of tests.filter(path => path.startsWith("tests/agent-generated/"))) {
         verifyRegressionBaseline(path);
       }
-      const result = spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
+      const isolated = process.argv.includes("--isolated");
+      // The local replay path is limited to already validated canonical
+      // templates. Arbitrary proposed tests must always use the container.
+      if (!isolated && tests.some(path => !path.startsWith("tests/agent-generated/"))) {
+        throw new Error("untrusted_tests_require_isolation");
+      }
+      const result = isolated
+        ? spawnSync("docker", isolatedTestCommand(tests), { stdio: "inherit", timeout: 180_000 })
+        : spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
       if (result.error || result.status !== 0) throw new Error("proposed_regression_failed");
     }
   } catch (error) {

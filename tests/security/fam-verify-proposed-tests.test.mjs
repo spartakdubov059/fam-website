@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectStagedChanges } from "../../scripts/fam-verify-proposed-tests.mjs";
+import { inspectStagedChanges, isolatedTestCommand } from "../../scripts/fam-verify-proposed-tests.mjs";
 const hash = "a".repeat(40);
 const change = (path, status = "A", mode = "100644") =>
   `:000000 ${mode} ${"0".repeat(40)} ${hash} ${status}\0${path}\0`;
@@ -20,4 +20,20 @@ test("deletions, symlinks, executable files and malformed diffs fail closed", ()
     assert.throws(() => inspectStagedChanges(raw));
   }
   assert.deepEqual(inspectStagedChanges(change("css/style.css")), []);
+});
+
+test("proposed tests run without network, host credentials or writable checkout", () => {
+  const args = isolatedTestCommand(["tests/ui/example.test.mjs"], "/synthetic/workspace");
+  assert.deepEqual(args.slice(0, 4), ["run", "--rm", "--network", "none"]);
+  assert.ok(args.includes("--read-only"));
+  assert.ok(args.includes("no-new-privileges"));
+  assert.ok(args.includes("type=bind,source=/synthetic/workspace,target=/workspace,readonly"));
+  assert.ok(!args.includes("--env") && !args.includes("--privileged"));
+  assert.deepEqual(args.slice(-4), ["node:22", "node", "--test", "tests/ui/example.test.mjs"]);
+  assert.throws(() => isolatedTestCommand(["tests/../private.test.mjs"]));
+});
+test("the privileged workflow requires isolation for proposed tests", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  assert.match(workflow, /node scripts\/fam-verify-proposed-tests\.mjs --isolated/);
 });

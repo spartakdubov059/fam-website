@@ -451,7 +451,7 @@ jobs:
         id: proposed
         env:
           FAM_TIME_AGO_VALIDATED: ${{ steps.safety.outputs.time_ago_validated }}
-        run: env -i PATH="$PATH" HOME="$HOME" FAM_TIME_AGO_VALIDATED="${FAM_TIME_AGO_VALIDATED:-false}" node scripts/fam-verify-proposed-tests.mjs
+        run: env -i PATH="$PATH" HOME="$HOME" FAM_TIME_AGO_VALIDATED="${FAM_TIME_AGO_VALIDATED:-false}" node scripts/fam-verify-proposed-tests.mjs --isolated
 
   # Never expose bridge credentials on a runner that executed model-proposed
   # code. This job only checks out the trusted workflow revision.
