@@ -216,6 +216,10 @@ export const MIGRATION_DISPOSITIONS=Object.freeze(['retain_reviewed','derive','r
 export const RU_TABLE_MIGRATION_POLICY=Object.freeze(Object.fromEntries(rows.map(([table,disposition,required_review])=>[table,Object.freeze({disposition,required_review})])));
 // RU-owned operational schema; this table has no legacy source and starts empty.
 export const RU_SYSTEM_TABLE_POLICY=Object.freeze({
+ fam_school_bootstrap_seals:Object.freeze({
+  disposition:'restart_controlled',
+  required_review:'RU-owned provisioning seals are created transactionally for every imported school; never copy historical administrator grants or reopen first-admin provisioning.',
+ }),
  fam_legal_decision_archive:Object.freeze({
   disposition:'restart_controlled',
   required_review:'RU-owned tamper-evident LEGAL advisory journal; do not import historical task payloads or decisions. New records are generated only by the RU runtime and remain advisory until separate human review.',
