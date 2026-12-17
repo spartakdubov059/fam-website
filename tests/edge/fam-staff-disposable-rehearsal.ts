@@ -1,5 +1,6 @@
 // CI-only integration rehearsal. Actual Edge handlers use a local PostgreSQL
 // transaction in place of PostgREST. No model, network or production credentials.
+import { bridgeRequest } from "../../scripts/fam-agent-bridge.mjs";
 const RPC = {
   confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
@@ -122,6 +123,14 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?disposable");
     if (handlers.length !== 2) throw new Error("edge_handlers_missing");
     async function invoke(index: number, body: object) {
+      if (index === 1) {
+        return await bridgeRequest({
+          url: "http://synthetic.invalid/bridge",
+          token: "synthetic-only-worker-token",
+          body,
+          fetchImpl: (url: RequestInfo | URL, options?: RequestInit) => handlers[index](new Request(url, options)),
+        });
+      }
       const response = await handlers[index](new Request("http://synthetic.invalid", { method: "POST",
         headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" }, body: JSON.stringify(body) }));
       if (!response.ok) throw new Error("synthetic_edge_failed_" + response.status);
