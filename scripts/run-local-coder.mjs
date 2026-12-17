@@ -12,7 +12,7 @@ import { verifyModelEvidence } from "./local-model-evidence.mjs";
 import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 import { selectQwenTechnicalMemory } from "./fam-qwen-technical-memory.mjs";
 import { findFocusedFunction, modelFailureCategory } from "./local-model-context.mjs";
-import { locateFocusedFunction, evaluateFocusedEdit } from "./local-model-focused-patch.mjs";
+import { locateFocusedFunction, evaluateFocusedEdit, evaluateFocusedFunction } from "./local-model-focused-patch.mjs";
 
 const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
@@ -533,16 +533,26 @@ const focusedMessages = focusedRange ? [
   }) },
 ] : null;
 
-async function requestPatch(messages) {
+const focusedFunctionSchema = {
+  name: "fam_focused_function",
+  schema: {
+    type: "object", additionalProperties: false,
+    properties: { replacement_function: { type: "string" }, root_cause: { type: "string" } },
+    required: ["replacement_function", "root_cause"],
+  },
+};
+
+async function requestPatch(messages, fullFunction = false) {
   const response = await askModel(
     messages,
-    narrowTimeAgo ? narrowPatchSchema : focusedRange ? focusedPatchSchema : patchSchema,
+    narrowTimeAgo ? narrowPatchSchema : fullFunction ? focusedFunctionSchema : focusedRange ? focusedPatchSchema : patchSchema,
     narrowTimeAgo ? 2800 : focusedRange ? 512 : 7000,
   );
   if (narrowTimeAgo) return normalizeNarrowPatchResult(response);
   let focusedEditInvalid = false;
   if (focusedRange) {
-    const evaluation = evaluateFocusedEdit(
+    const evaluate = fullFunction ? evaluateFocusedFunction : evaluateFocusedEdit;
+    const evaluation = evaluate(
       focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name, response,
     );
     focusedEditInvalid = evaluation.state === "invalid";
@@ -577,13 +587,13 @@ if (result.focused_edit_invalid === true ||
   console.warn("Model returned an unusable edit; requesting one bounded patch repair.");
   result = await requestPatch([
     ...(narrowTimeAgo ? narrowMessages : focusedMessages || patchMessages),
-    { role: "assistant", content: JSON.stringify(result) },
+    ...(focusedRange ? [] : [{ role: "assistant", content: JSON.stringify(result) }]),
     {
       role: "user",
       content: [
         ...(focusedRange ? [
-          "Предыдущая точная замена не прошла проверку. Скопируй old_text дословно из функции один раз, включая пробелы, и верни соответствующий new_text.",
-          "Если исправление невозможно, верни оба поля пустыми и объясни причину в root_cause.",
+          "Точная замена не прошла проверку. Верни целиком исправленную функцию в replacement_function и краткий root_cause.",
+          "Сохрани имя и сигнатуру функции. Не добавляй другой код или Markdown. Если исправление невозможно, верни пустую replacement_function.",
         ] : [
           "Предыдущий ответ не содержал пригодного изменения. Проверь выбранный исходник и верни корректный результат в запрошенном формате.",
           "Подготовь минимальный применимый git unified diff только для выбранных файлов. Не изменяй тесты.",
@@ -591,7 +601,7 @@ if (result.focused_edit_invalid === true ||
         ]),
       ].join("\\n"),
     },
-  ]);
+  ], Boolean(focusedRange));
 }
 
 const outDir = join(process.env.RUNNER_TEMP || "/tmp", "fam-agent");

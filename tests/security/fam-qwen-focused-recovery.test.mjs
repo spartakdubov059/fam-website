@@ -69,10 +69,10 @@ async function runScenario(t, proposals) {
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
   const result = await runScenario(t, [
     { old_text: "not in source", new_text: "return 0;", root_cause: "test" },
-    { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
+    { replacement_function: "function value(n) {\n  return n === 0 ? 0 : n/60;\n}", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
-  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_edit"]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_function"]);
   assert.equal(result.patch, true);
   const guidance = JSON.parse(result.requests[0].messages[1].content).legal_guidance;
   assert.equal(guidance.role, "LEGAL");
@@ -86,7 +86,10 @@ test("one invalid focused edit is repaired and produces a checked patch", async 
 
 test("repeated invalid edits stop without a patch", async (t) => {
   const invalid = { old_text: "not in source", new_text: "return 0;", root_cause: "test" };
-  const result = await runScenario(t, [{ ...invalid }, { ...invalid }]);
+  const result = await runScenario(t, [
+    { ...invalid },
+    { replacement_function: "function other() { return 0; }", root_cause: "invalid" },
+  ]);
   assert.equal(result.exit, 0);
   assert.equal(result.calls.length, 2);
   assert.equal(result.patch, false);

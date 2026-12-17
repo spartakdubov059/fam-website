@@ -79,7 +79,7 @@ jobs:
           git -C "$RUNNER_TEMP/llama.cpp" checkout --detach 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
           cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DGGML_OPENMP=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j 4
-      - name: Generate one synthetic patch without credentials
+      - name: Generate one site-fix candidate without credentials
         run: |
           set -euo pipefail
           SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
@@ -124,12 +124,15 @@ jobs:
         with:
           name: isolated-qwen-candidate
           path: ${{ runner.temp }}/candidate
-      - name: Independently verify the synthetic fix
+      - name: Independently verify the site-fix candidate
         run: |
           set -euo pipefail
           PATCH="$RUNNER_TEMP/candidate/fam-agent.patch"
           SUMMARY="$RUNNER_TEMP/candidate/summary.json"
-          test -s "$PATCH" && test -s "$SUMMARY"
+          if ! test -s "$PATCH" || ! test -s "$SUMMARY"; then
+            echo "candidate_missing"
+            exit 1
+          fi
           node scripts/validate-local-agent-patch.mjs "$PATCH" "$SUMMARY" >/dev/null
           test "$(git apply --numstat "$PATCH" | awk '{print $3}')" = "index.html"
           git apply --index "$PATCH"

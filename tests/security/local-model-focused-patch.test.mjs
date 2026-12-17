@@ -77,3 +77,15 @@ test("focused edit recovery distinguishes invalid proposals from deliberate decl
   assert.ok(ready.edit.patch);
   assert.equal(ready.edit.evidence, "index.html:3: return n/60;");
 });
+
+
+test("whole-function fallback stays within the named function", async () => {
+  const { evaluateFocusedFunction } = await import("../../scripts/local-model-focused-patch.mjs");
+  const ready = evaluateFocusedFunction("index.html", source, "value", { replacement_function: replacement });
+  assert.equal(ready.state, "ready");
+  assert.equal(ready.edit.evidence, "index.html:2: function value(n) {");
+  assert.equal(evaluateFocusedFunction("index.html", source, "value", { replacement_function: "" }).state, "declined");
+  for (const replacement_function of ["function other() { return 0; }", "function value(n) { } evil();", "x".repeat(12001)]) {
+    assert.equal(evaluateFocusedFunction("index.html", source, "value", { replacement_function }).state, "invalid");
+  }
+});
