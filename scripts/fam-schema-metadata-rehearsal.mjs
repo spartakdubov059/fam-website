@@ -39,6 +39,13 @@ for(const t of s.tables) {
   const cols=s.columns.filter(c=>c.schema===t.schema&&c.name===t.name).sort((a,b)=>a.position-b.position);
   await run('tables',fq(t),'create table '+fq(t)+' ('+cols.map(c=>qi(c.column_name)+' '+c.type+(c.not_null?' not null':'')).join(',')+');');
 }
+// Identity columns need their sequence semantics, not just their NOT NULL type.
+for(const c of s.columns.filter(c=>c.identity)) {
+  const mode={a:'always',d:'by default'}[c.identity];
+  if(!mode) { failures.push({kind:'identity',name:fq(c)+'.'+c.column_name,code:'unsupported_identity'}); continue; }
+  await run('identities',fq(c)+'.'+c.column_name,'alter table '+fq(c)+' alter column '+qi(c.column_name)+' add generated '+mode+' as identity;');
+}
+for(const c of s.columns.filter(c=>c.generated)) failures.push({kind:'generated_column',name:fq(c)+'.'+c.column_name,code:'unsupported_generated'});
 for(const f of s.functions) await run('functions',fq(f)+'('+f.arguments+')',f.definition);
 for(const f of triggerDependencies) await run('trigger_dependencies',fq(f),f.definition);
 for(const c of s.columns.filter(c=>c.default_expression)) await run('defaults',fq(c)+'.'+c.column_name,'alter table '+fq(c)+' alter column '+qi(c.column_name)+' set default '+c.default_expression+';');
@@ -93,8 +100,8 @@ for(const f of [...s.functions,...triggerDependencies]) {
   else results.function_sources_verified=(results.function_sources_verified||0)+1;
 }
 for(const c of s.columns) {
-  const row=(await db.query('select pg_catalog.format_type(a.atttypid,a.atttypmod) as type,a.attnotnull as not_null from pg_catalog.pg_attribute a where a.attrelid=to_regclass($1) and a.attname=$2 and not a.attisdropped',[fq(c),c.column_name])).rows[0];
-  if(!row||row.type!==c.type||row.not_null!==c.not_null)failures.push({kind:'column_compare',name:fq(c)+'.'+c.column_name,code:'mismatch'});
+  const row=(await db.query('select pg_catalog.format_type(a.atttypid,a.atttypmod) as type,a.attnotnull as not_null,a.attidentity as identity,a.attgenerated as generated from pg_catalog.pg_attribute a where a.attrelid=to_regclass($1) and a.attname=$2 and not a.attisdropped',[fq(c),c.column_name])).rows[0];
+  if(!row||row.type!==c.type||row.not_null!==c.not_null||row.identity!==(c.identity||'')||row.generated!==(c.generated||''))failures.push({kind:'column_compare',name:fq(c)+'.'+c.column_name,code:'mismatch'});
   else results.columns_verified=(results.columns_verified||0)+1;
 }
 for(const c of s.constraints) {
@@ -154,10 +161,31 @@ if (process.argv.length === 7) {
   }
   if (replay.applied !== replay.total) process.exitCode = 1;
 }
+// Explicit opt-in runs only the named synthetic SQL assertions in memory.
+let checks;
+if (process.env.FAM_REPLAY_TESTS === '1') {
+  if (!replay || replay.applied !== replay.total) throw new Error('replay_required');
+  await db.exec("insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')");
+  checks = [];
+  const tests = ['fam-staff-handoff-evidence-assert.sql','fam-staff-deadlines-assert.sql',
+    'fam-verified-agent-memory-assert.sql','fam-legal-publication-archive-assert.sql',
+    'fam-worker-claim-scope-assert.sql','fam-owner-qa-failure-assert.sql'];
+  for (const name of tests) {
+    const sql = readFileSync(new URL('../tests/sql/' + name, import.meta.url), 'utf8').replace(/^\\echo.*$/gm, '');
+    try {
+      await db.exec('begin');
+      await db.exec(sql);
+      checks.push({name, passed:true});
+    } catch (error) {
+      checks.push({name, passed:false, code:error.code || 'unknown'});
+      process.exitCode = 1;
+    } finally { await db.exec('rollback'); }
+  }
+}
 const failureKinds = {};
 for (const failure of failures) failureKinds[failure.kind]=(failureKinds[failure.kind]||0)+1;
 const engine=(await db.query("select current_setting('server_version') as version")).rows[0].version;
-console.log(JSON.stringify({scope:'partial_schema_rehearsal',engine,results,counts,failureKinds,...(replay ? {replay} : {})},null,2));
+console.log(JSON.stringify({scope:'partial_schema_rehearsal',engine,results,counts,failureKinds,...(replay ? {replay} : {}),...(checks ? {checks} : {})},null,2));
 await db.close();
 if (failures.length) process.exitCode=1;
 }
