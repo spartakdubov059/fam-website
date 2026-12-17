@@ -9,6 +9,48 @@ export function publicationDate(now = Date.now()) {
   return new Date(now + 3 * 3600_000 - 86400_000).toISOString().slice(0, 10);
 }
 
+export function recentPublicationDates(now = Date.now()) {
+  return Array.from({ length: 7 }, (_, index) => publicationDate(now - index * 86400_000));
+}
+
+// Reconcile only a bounded window. A missing or malformed archive response must
+// never be interpreted as proof that no observations exist.
+export async function recoverLegalObservations({ now = Date.now(), listRecorded, observe = observeLegalPublications } = {}) {
+  const dates = recentPublicationDates(now);
+  try {
+    const recorded = await listRecorded(dates[dates.length - 1], dates[0]);
+    if (!Array.isArray(recorded) || recorded.length > dates.length || new Set(recorded).size !== recorded.length ||
+        recorded.some(date => !dates.includes(date))) throw new Error("invalid_archive_dates");
+    const missing = dates.filter(date => !recorded.includes(date));
+    const results = [];
+    const selected = missing.length > 2 ? [missing[0], missing[missing.length - 1]] : missing;
+    for (const date of selected) {
+      const observation = await observe({ now: Date.parse(date + "T12:00:00Z") + 86400_000 });
+      if (observation?.date !== date || !["observed", "unavailable"].includes(observation.state)) {
+        throw new Error("invalid_observation");
+      }
+      results.push(observation);
+    }
+    return { state: "checked", results, remaining: missing.length - results.filter(r => r.state === "observed").length };
+  } catch {
+    return { state: "unavailable", results: [], remaining: null };
+  }
+}
+
+export async function listLegalObservationDates({ url, token, from, to, fetchImpl = fetch }) {
+  publicationIndexUrl(from);
+  publicationIndexUrl(to);
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
+      from > to || Date.parse(to) - Date.parse(from) > 6 * 86400_000) throw new Error("invalid_legal_range");
+  const response = await fetchImpl(url, { method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "legal_publication_dates", from, to }), signal: AbortSignal.timeout(15_000) });
+  if (!response?.ok) throw new Error("legal_archive_unavailable");
+  const body = await response.json();
+  if (body?.ok !== true || !Array.isArray(body.dates)) throw new Error("legal_archive_unavailable");
+  return body.dates;
+}
+
 export function publicationIndexUrl(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       !Number.isFinite(Date.parse(date + "T00:00:00Z")) ||

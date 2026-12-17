@@ -5,6 +5,8 @@ declare d date := (pg_catalog.now() at time zone 'Europe/Moscow')::date-2;
 begin
   if has_function_privilege('authenticated','public.record_fam_legal_publication_observation(date,text[])','execute')
      or has_function_privilege('anon','public.record_fam_legal_publication_observation(date,text[])','execute')
+     or has_function_privilege('authenticated','public.list_fam_legal_observation_dates(date,date)','execute')
+     or has_function_privilege('anon','public.list_fam_legal_observation_dates(date,date)','execute')
      or has_table_privilege('service_role','private.fam_legal_publication_observations','update') then
     raise exception 'Legal archive privileges unsafe';
   end if;
@@ -15,6 +17,14 @@ begin
      or (select count(*) from private.fam_legal_publication_observations) <> 2 then
     raise exception 'Legal observation archive mismatch';
   end if;
+  if (select count(*) from public.list_fam_legal_observation_dates(d,d+1)) <> 2
+     or (select count(*) from public.list_fam_legal_observation_dates(d-1,d-1)) <> 0 then
+    raise exception 'Legal observation date lookup mismatch';
+  end if;
+  begin
+    perform public.list_fam_legal_observation_dates(d-8,d);
+    raise exception 'Invalid date range accepted';
+  exception when invalid_parameter_value then null; end;
   begin
     perform public.record_fam_legal_publication_observation(d,array['invalid']);
     raise exception 'Invalid document ID accepted';

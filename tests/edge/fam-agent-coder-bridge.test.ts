@@ -25,6 +25,11 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       const name = url.split("/").at(-1)!;
       calls.push(name);
       if (mode === "failure") return new Response("synthetic-private-error", { status: 400 });
+      if (name === "list_fam_legal_observation_dates") {
+        const body = JSON.parse(String(init?.body));
+        if (body.p_from !== "2026-12-11" || body.p_to !== "2026-12-17") throw new Error("unexpected_range");
+        return Response.json([{ publication_date: mode === "bad_dates" ? "2020-01-01" : "2026-12-17" }]);
+      }
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
       if (name === "get_fam_verified_agent_memory") {
         return Response.json([{ task_key: "audit_accessibility", outcome: "qa_passed", task_count: 2 }]);
@@ -65,6 +70,12 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     mode = "claim";
     const memory = await (await invoke({ action: "verified_memory" })).json();
     if (memory.rows?.length !== 1 || memory.rows[0].task_count !== 2) throw new Error("invalid_memory_projection");
+    const datesRequest = { action: "legal_publication_dates", from: "2026-12-11", to: "2026-12-17" };
+    const dates = await (await invoke(datesRequest)).json();
+    if (dates.dates?.join(",") !== "2026-12-17") throw new Error("invalid_legal_dates_projection");
+    mode = "bad_dates";
+    if ((await invoke(datesRequest)).status !== 502) throw new Error("invalid_legal_dates_accepted");
+    mode = "claim";
     const warnings: string[] = [];
     const originalWarn = console.warn;
     try {

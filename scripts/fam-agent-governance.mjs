@@ -1,6 +1,6 @@
 import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
-import { observeLegalPublications, recordLegalObservation, publicationIndexUrl } from "./fam-legal-publication-monitor.mjs";
+import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
@@ -780,16 +780,23 @@ export async function main() {
   const bridgeToken = process.env.FAM_AGENT_WORKER_TOKEN || "";
   let legalPublicationReport = "Мониторинг официальных публикаций в этом запуске не выполнялся.";
   if (process.env.GITHUB_EVENT_NAME === "schedule") {
-    const observation = await observeLegalPublications({
-      record: bridgeUrl && bridgeToken
-        ? ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids })
-        : undefined,
+    const recovery = await recoverLegalObservations({
+      listRecorded: bridgeUrl && bridgeToken
+        ? (from, to) => listLegalObservationDates({ url: bridgeUrl, token: bridgeToken, from, to }) : undefined,
+      observe: ({ now }) => observeLegalPublications({ now,
+        record: ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids }),
+      }),
     });
-    legalPublicationReport = observation.state === "observed"
-      ? "Первая страница официального индекса за " + observation.date + ": наблюдалось документов " + observation.observed_count +
-        "; новых относительно предыдущего снимка " + (observation.new_count ?? "не оценено") +
-        ". Применимость и изменения законодательства требуют проверки Юристом. [Источник](" + publicationIndexUrl(observation.date) + ")."
-      : "Официальный индекс недоступен или не распознан. Изменения законодательства не оценены.";
+    if (recovery.state === "checked") {
+      const details = recovery.results.map(observation => observation.state === "observed"
+        ? observation.date + " — первая страница, документов " + observation.observed_count +
+          ", новых относительно предыдущего снимка " + (observation.new_count ?? "не оценено") +
+          " [Источник](" + publicationIndexUrl(observation.date) + ")"
+        : observation.date + " — источник недоступен или не распознан");
+      legalPublicationReport = "Официальные публикации за последние 7 дней. " +
+        (details.join("; ") || "Все доступные даты уже записаны") +
+        ". Непроверенных дней: " + recovery.remaining + ". Применимость требует проверки Юристом.";
+    } else legalPublicationReport = "Архив наблюдений недоступен. Полнота мониторинга не подтверждена.";
   }
   let ownerEvidence = "защищённый мост недоступен";
   if (bridgeUrl && bridgeToken) {
