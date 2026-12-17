@@ -1,3 +1,4 @@
+import {createPostgresAccountDeletionRequestSnapshotReader,exportLegacyAccountDeletionRequests,legacyAccountDeletionRequestReviewDigest} from './account-deletion-request-source-export.mjs';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -82,6 +83,9 @@ const incident={id:randomUUID(),school_id:school,pair_fingerprint:'a'.repeat(64)
   category:'targeted_harassment',severity:'medium',created_at:safetyTime,reviewed_at:safetyTime,
   reviewed_by:owner,actor_id:visitor,target_id:owner,source_origin:'synthetic.invalid',evidence_excerpt:null};
 const adminAudit=randomUUID();
+const deletionRequest={id:randomUUID(),school_id:school,requester_id:owner,target_id:visitor,target_role:'student',
+  reason_code:'other',reason:'Синтетический запрос для проверки переноса',status:'pending',
+  reviewer_id:null,reviewed_at:null,review_note:null,created_at:'2026-11-29T13:14:15.123456Z'};
 const stamp='2026-11-29T13:14:15.123456Z',key='synthetic-'+randomUUID();
 // Keep pulse rows within their actual YDB TTL during a rehearsal on any date.
 const pulseStamp=new Date(Date.now()+86400000).toISOString();
@@ -115,6 +119,8 @@ try{
       target_id uuid,source_origin text,evidence_excerpt text);
     CREATE TABLE public.council_admin_audit(id uuid PRIMARY KEY,school_id text,actor_id uuid,target_id uuid,
       action text,details jsonb,created_at timestamptz);
+    CREATE TABLE public.account_deletion_requests(id uuid PRIMARY KEY,school_id text,requester_id uuid,target_id uuid,
+      target_role text,reason_code text,reason text,status text,reviewer_id uuid,reviewed_at timestamptz,review_note text,created_at timestamptz);
     CREATE TABLE public.account_suspensions(id uuid PRIMARY KEY,school_id text,target_id uuid,issued_by uuid,
       target_role text,duration_hours integer,reason text,status text,expires_at timestamptz,lifted_at timestamptz,
       lifted_by uuid,lift_reason text,created_at timestamptz);
@@ -154,6 +160,8 @@ try{
     [incident.id,school,incident.pair_fingerprint,incident.source_kind,incident.category,incident.severity,safetyTime,owner,visitor,incident.source_origin]);
   await admin.query('INSERT INTO public.council_admin_audit VALUES($1,$2,$3,$4,$5,$6,$7)',
     [adminAudit,school,owner,visitor,'role_revoked',JSON.stringify({previous_role:'council_member'}),safetyTime]);
+  await admin.query('INSERT INTO public.account_deletion_requests VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,NULL,NULL,$9)',
+    [deletionRequest.id,school,owner,visitor,'student','other',deletionRequest.reason,'pending',deletionRequest.created_at]);
   await admin.query('INSERT INTO public.account_suspensions VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,$10)',
     [suspension,school,visitor,owner,'student',24,suspensionSource.reason,'active',suspensionSource.expires_at,suspensionSource.created_at]);
   await admin.query('INSERT INTO public.school_admin_requests VALUES($1,$2,$3,$4,$5,$6,NULL,NULL,NULL,NULL)',
@@ -234,7 +242,11 @@ try{
       snapshotReader:createPostgresSafetyIncidentReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school})),
       nowMs:Date.now(),decisions:[{id:incident.id,sha256:safetyIncidentReviewDigest(incident),decision:'retain_minimized'}]})},
     {tables:['public.council_admin_audit'],export:pool=>exportLegacySchoolAdminAudit({
-      snapshotReader:createPostgresSchoolAdminAuditReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school}))})}
+      snapshotReader:createPostgresSchoolAdminAuditReader(pool),linkedProfiles:[owner,visitor].map(user_id=>({user_id,school_id:school}))})},
+    {tables:['public.account_deletion_requests'],export:pool=>exportLegacyAccountDeletionRequests({
+      snapshotReader:createPostgresAccountDeletionRequestSnapshotReader(pool),
+      linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
+      reviewManifest:[{source_id:deletionRequest.id,source_sha256:legacyAccountDeletionRequestReviewDigest(deletionRequest),decision:'approved'}]})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -270,7 +282,7 @@ try{
   // Explicit synthetic reauthorization in the target, independent of legacy role requests.
   assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'student'}]);
   await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${owner} AND school_id=${school};`;
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping],runId='synthetic-linked-'+randomUUID();
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping,batch.exports[12].mapping,batch.exports[13].mapping,batch.exports[14].mapping,batch.exports[15].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -308,6 +320,10 @@ try{
       if(step==='safety_incidents')throw Error('synthetic interruption after safety commit');
     }});
     assert.equal(interruptedSafety.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const interruptedDeletion=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+      if(step==='account_deletion_requests')throw Error('synthetic interruption after request commit');
+    }});
+    assert.equal(interruptedDeletion.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
@@ -346,10 +362,20 @@ try{
     await resumed`UPDATE fam_school_admin_audit SET previous_role='student' WHERE event_id=${adminAudit};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_school_admin_audit SET previous_role='council_member' WHERE event_id=${adminAudit};`;
+    await resumed`DELETE FROM fam_account_deletion_open WHERE target_id=${visitor};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+    assert.equal((await resumed`SELECT target_id FROM fam_account_deletion_open WHERE target_id=${visitor};`)[0].length,0);
+    // Explicit synthetic repair after verifying replay cannot recreate the lock.
+    const {createAccountDeletionRequestYdbImporter}=await import('./account-deletion-request-ydb-import.mjs');
+    assert.equal((await createAccountDeletionRequestYdbImporter(resumed).importBatch(plans[12])).ok,true);
     // Delete only this run's synthetic favorite to model target corruption.
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
   }finally{await resumedDriver.close();}
+  assert.deepEqual((await sql`SELECT requester_id,target_id,status FROM fam_account_deletion_requests WHERE request_id=${deletionRequest.id};`)[0],
+    [{requester_id:owner,target_id:visitor,status:'pending'}]);
+  assert.deepEqual((await sql`SELECT request_id FROM fam_account_deletion_open WHERE target_id=${visitor};`)[0],[{request_id:deletionRequest.id}]);
+  assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${visitor};`)[0],[{role:'student'}]);
   const stored=(await sql`SELECT body,created_at=CAST(${stamp} AS Timestamp) AS exact_time FROM fam_messages WHERE id=${message};`)[0];
   assert.deepEqual(stored,[{body:sourceMessage.body,exact_time:true}]);
   assert.deepEqual((await sql`SELECT event_id,user_id,stars,text,created_at=CAST(${stamp} AS Timestamp) AS exact_time
