@@ -308,6 +308,7 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
           FAM_RU_STAGING_SMOKE_MODE: browser
+          FAM_RU_CHROMIUM_NO_SANDBOX: "1"
         run: |
           FAM_RU_CHROMIUM="$(command -v google-chrome || command -v chromium)"
           test -x "$FAM_RU_CHROMIUM"

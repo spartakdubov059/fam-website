@@ -10,14 +10,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 const executable = process.env.FAM_RU_CHROMIUM;
 if (!executable) throw new Error('Set FAM_RU_CHROMIUM to a Chromium executable');
 const profile = await mkdtemp(join(tmpdir(), 'famru-chromium-'));
-const chrome = spawn(executable, ['--headless', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+const chromeArgs = ['--headless', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profile}`];
+if (process.env.FAM_RU_CHROMIUM_NO_SANDBOX === '1') chromeArgs.push('--no-sandbox');
+const chrome = spawn(executable, [...chromeArgs, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+let chromeError = '';
+chrome.stderr.on('data', chunk => { chromeError = (chromeError + chunk.toString()).slice(-4000); });
+chrome.on('error', error => { chromeError = error.message; });
 let socket;
 try {
   let port;
   for (let i = 0; i < 100; i++) {
+    if (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid)
+      throw new Error('Chromium exited before debugging started: ' + chromeError);
     try { port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break; } catch { await delay(100); }
   }
-  if (!port) throw new Error('Chromium debugging endpoint did not start');
+  if (!port) throw new Error('Chromium debugging endpoint did not start: ' + chromeError);
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
@@ -267,6 +274,6 @@ try {
   console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, poll voting, messages, notifications, account linking, registration, approval, private photo review and preserved UUID');
 } finally {
   socket?.close();
-  if (chrome.exitCode === null) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
+  if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
   await rm(profile, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
 }
