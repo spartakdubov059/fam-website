@@ -208,7 +208,8 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
   assert.match(edgeSource, /start_fam_agent_coder_task/);
   assert.match(edgeSource, /heartbeat_fam_agent_coder_task/);
   assert.match(edgeSource, /advance_fam_agent_coder_task/);
-  const advance = edgeSource.split('body.action === "advance"')[1]?.split('body.action === "finish"')[0];
+  const advance = edgeSource.split('body.action === "advance" &&\n      (Object.keys(body).length')[1]
+    ?.split('body.action === "finish"')[0];
   assert.ok(advance);
   assert.doesNotMatch(advance, /owner_approved|postmerge_verified|merged/);
   assert.doesNotMatch(edgeSource, /body\.action === "merge"/);

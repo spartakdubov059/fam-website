@@ -473,7 +473,7 @@ jobs:
       - name: Записать только подтверждённый результат QA
         env:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
           FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
           FAM_RESULT_STAGE: ${{ needs.verify.result == 'success' && 'qa_passed' || 'qa_failed' }}

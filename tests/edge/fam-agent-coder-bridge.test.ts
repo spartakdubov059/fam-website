@@ -2,7 +2,7 @@
 // production credentials are available to this test.
 Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", async () => {
   const keys = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY",
-    "SUPABASE_SECRET_KEY", "FAM_AGENT_WORKER_TOKEN"];
+    "SUPABASE_SECRET_KEY", "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_QA_TOKEN"];
   const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
   const serveDescriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
   const originalFetch = globalThis.fetch;
@@ -13,6 +13,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     Deno.env.set("SUPABASE_URL", "http://synthetic.invalid");
     Deno.env.set("SUPABASE_SECRET_KEYS", "synthetic-opaque-key");
     Deno.env.set("FAM_AGENT_WORKER_TOKEN", "synthetic-worker-token");
+    Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-qa-token");
     Object.defineProperty(Deno, "serve", { configurable: true, writable: true,
       value: (callback: (request: Request) => Promise<Response>) => { handler = callback; } });
     globalThis.fetch = async (input, init) => {
@@ -31,6 +32,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         return Response.json([{ publication_date: mode === "bad_dates" ? "2020-01-01" : "2026-12-17" }]);
       }
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
+      if (name === "advance_fam_agent_coder_task") return Response.json(true);
       if (name === "get_fam_verified_agent_memory") {
         return Response.json([{ task_key: "audit_accessibility", outcome: "qa_passed", task_count: 2 }]);
       }
@@ -55,6 +57,13 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     if ((await invoke({ action: "claim", worker_id }, undefined, "https://example.invalid")).status !== 403 || calls.length) {
       throw new Error("origin_not_rejected");
     }
+    const qa = { action: "advance", worker_id, task_id: "00000000-0000-4000-8000-000000000001", stage: "qa_passed" };
+    if ((await invoke(qa)).status !== 403 ||
+        (await invoke({ action: "claim", worker_id }, "synthetic-qa-token")).status !== 403 || calls.length) {
+      throw new Error("worker_qa_separation_failed");
+    }
+    if (!(await (await invoke(qa, "synthetic-qa-token")).json()).advanced) throw new Error("qa_stage_rejected");
+    calls.length = 0;
     const claim = await (await invoke({ action: "claim", worker_id })).json();
     if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task ||
         calls.join(",") !== "claim_fam_agent_coder_tasks,get_fam_qwen_qa_retry_hint") {
@@ -83,6 +92,10 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       if ((await invoke({ action: "synthetic-private-value" })).status !== 400) throw new Error("invalid_action_accepted");
     } finally { console.warn = originalWarn; }
     if (warnings.some(line => line.includes("synthetic-private-value"))) throw new Error("action_logged");
+    // Misconfiguration must not silently restore worker approval authority.
+    Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-worker-token");
+    await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?shared-token-test");
+    if ((await invoke(qa)).status !== 403) throw new Error("shared_token_accepted_for_qa");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", serveDescriptor);

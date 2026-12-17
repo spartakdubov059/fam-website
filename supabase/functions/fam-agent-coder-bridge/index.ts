@@ -3,6 +3,7 @@ import { ownerTemplateForCanonical } from "../fam-owner-task-intake/owner-code-t
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
+const QA_TOKEN = Deno.env.get("FAM_AGENT_QA_TOKEN") ?? "";
 
 function readDefaultKey(variable: string): string {
   const raw = Deno.env.get(variable) ?? "";
@@ -97,7 +98,13 @@ Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !WORKER_TOKEN) {
     return json({ ok: false, error_code: "bridge_not_configured", stage: "configuration", diagnostic_id: diagnosticId }, 503, diagnosticId);
   }
-  if (!await sameSecret(req.headers.get("x-fam-agent-token") ?? "", WORKER_TOKEN)) {
+  const providedToken = req.headers.get("x-fam-agent-token") ?? "";
+  const workerAuthenticated = await sameSecret(providedToken, WORKER_TOKEN);
+  const qaAuthenticated = await sameSecret(providedToken, QA_TOKEN);
+  // A shared value would give the worker QA authority. Fail closed on that
+  // configuration while preserving worker operations until QA is configured.
+  const distinctQaToken = Boolean(QA_TOKEN) && !await sameSecret(QA_TOKEN, WORKER_TOKEN);
+  if (!workerAuthenticated && !(qaAuthenticated && distinctQaToken)) {
     return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
 
@@ -119,6 +126,11 @@ Deno.serve(async (req: Request) => {
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+  }
+
+  const qaStage = body.action === "advance" && ["qa_passed", "qa_failed"].includes(body.stage);
+  if ((qaStage && !(qaAuthenticated && distinctQaToken)) || (!qaStage && !workerAuthenticated)) {
+    return json({ ok: false, error_code: "role_not_authorized", stage: "authorization", diagnostic_id: diagnosticId }, 403, diagnosticId);
   }
 
   try {
