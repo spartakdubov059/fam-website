@@ -349,8 +349,33 @@ try {
   await until(`!(${roleCard})`);
   await switchAccount('new');
   await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.role === 'council_member')");
+  // A profile photo remains private until a school reviewer approves it.
+  await switchAccount('student');
+  await until("!!document.querySelector('#ruAvatarWorkflow form')");
+  await evaluate(`(async () => {
+    const form = document.querySelector('#ruAvatarWorkflow form');
+    const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+    const context = canvas.getContext('2d'); context.fillStyle = '#7155a3'; context.fillRect(0, 0, 32, 32);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'avatar.png', {type:'image/png'}));
+    form.elements.avatar.files = transfer.files; form.requestSubmit();
+  })()`);
+  await until("document.querySelector('#ruAvatarWorkflow [role=status]')?.textContent.includes('Фото отправлено')");
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => !!d.profile.avatar_url)"), false);
+  await switchAccount('admin');
+  await until("!!document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article')");
+  await evaluate("(() => { const card = document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article'); const image = card.querySelector('img'); image.loading = 'eager'; image.scrollIntoView(); })()");
+  await until("document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article img')?.naturalWidth > 0");
+  await evaluate("document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article button').click()");
+  await until("!document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article')");
+  await switchAccount('student');
+  await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.avatar_url?.startsWith('/api/v1/avatars/'))");
+  const avatarUrl = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile.avatar_url)");
+  assert.equal(await evaluate(`fetch(${JSON.stringify(avatarUrl)}).then(r => r.status)`), 200);
+  await switchAccount('second');
+  assert.notEqual(await evaluate(`fetch(${JSON.stringify(avatarUrl)}).then(r => r.status)`), 200);
   assert.deepEqual(exceptions, []);
-  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role verification and review, private photos and ideas');
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role review, private avatars, photos and ideas');
 } finally {
   socket?.close();
   if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
