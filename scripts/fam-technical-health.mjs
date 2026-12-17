@@ -16,12 +16,32 @@ export function inspectTechnicalHealth(body) {
     message: "Техническое состояние требует проверки: " + h.state + (reasons ? "; " + reasons : "") };
   return null;
 }
-export async function fetchTechnicalHealth({ url, token, fetchImpl = fetch }) {
+// Preserve the observed state for the daily report even when no warning is needed.
+export async function fetchTechnicalObservation({ url, token, fetchImpl = fetch }) {
   if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12)
     throw new Error("technical_health_unavailable");
   const response = await fetchImpl(url, { method: "POST",
     headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
     body: JSON.stringify({ action: "technical_health" }), signal: AbortSignal.timeout(15000) });
   if (!response?.ok) throw new Error("technical_health_unavailable");
-  return inspectTechnicalHealth(await response.json());
+  const body = await response.json();
+  if (body?.ok !== true) throw new Error("invalid_technical_health");
+  return validateTechnicalHealth(body.health);
+}
+export async function fetchTechnicalHealth(options) {
+  return inspectTechnicalHealth({ ok: true, health: await fetchTechnicalObservation(options) });
+}
+export function renderTechnicalObservation(value = null) {
+  const heading = "## Проверяющий — техническое состояние";
+  if (!value) return heading + "\nНаблюдение недоступно; состояние не подтверждено.";
+  let health;
+  try { health = validateTechnicalHealth(value); }
+  catch { return heading + "\nНаблюдение отклонено; состояние не подтверждено."; }
+  const labels = { unobserved: "наблюдений нет", stale: "наблюдение устарело",
+    healthy: "последняя проверка успешна", issue: "зафиксирована проблема",
+    repeated_issue: "зафиксированы повторные проблемы" };
+  const reasons = health.reasons.map(reason => REASONS[reason]).join(", ");
+  return heading + "\n" + labels[health.state] + "; последовательных проблем: " +
+    health.consecutive_issues + (reasons ? "; категории: " + reasons : "") +
+    ". Это результат технического наблюдения, а не подтверждение исправления.";
 }

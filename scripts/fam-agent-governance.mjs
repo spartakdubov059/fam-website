@@ -1,6 +1,6 @@
 import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
-import { fetchTechnicalHealth } from "./fam-technical-health.mjs";
+import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
@@ -924,6 +924,7 @@ export async function main() {
   }
   let queueHealth = null;
   let workerExecutionHealth = null;
+  let technicalObservation = null;
   let queueLink = "not_configured";
   let agentMetrics = [];
   let metricsAvailable = false;
@@ -933,7 +934,8 @@ export async function main() {
     const workerWarning = inspectWorkerExecutionHealth(workerExecutionHealth);
     if (workerWarning) warnings.push(workerWarning);
     try {
-      const technicalWarning = await fetchTechnicalHealth({ url: bridgeUrl, token: bridgeToken });
+      technicalObservation = await fetchTechnicalObservation({ url: bridgeUrl, token: bridgeToken });
+      const technicalWarning = inspectTechnicalHealth({ ok: true, health: technicalObservation });
       if (technicalWarning) warnings.push(technicalWarning);
     } catch {
       warnings.push({ code: "technical_health_unavailable", severity: "medium", count: 1,
@@ -1025,7 +1027,7 @@ export async function main() {
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
       "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
       "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
-    "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+    "\n" + renderTechnicalObservation(technicalObservation) + "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");

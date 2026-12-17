@@ -39,3 +39,16 @@ test("bridge preserves only validated technical causes end to end", () => {
   assert.throws(() => validateTechnicalHealth({ ...health, private_data: "unexpected" }));
   assert.throws(() => validateTechnicalHealth({ ...health, reasons: ["untrusted"] }));
 });
+test("daily technical report distinguishes healthy, stale, unavailable and untrusted evidence", async () => {
+  const { fetchTechnicalObservation, renderTechnicalObservation } = await import("../../scripts/fam-technical-health.mjs");
+  const healthy = { state: "healthy", consecutive_issues: 0, reasons: [] };
+  const observation = await fetchTechnicalObservation({ url: "https://example.invalid", token: "test-token-only",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, health: healthy }) }) });
+  assert.deepEqual(observation, healthy);
+  assert.match(renderTechnicalObservation(observation), /последняя проверка успешна/);
+  assert.match(renderTechnicalObservation({ state: "stale", consecutive_issues: 2, reasons: ["schedule"] }), /устарело/);
+  assert.match(renderTechnicalObservation(), /не подтверждено/);
+  assert.match(renderTechnicalObservation({ ...healthy, private: "secret" }), /отклонено/);
+  await assert.rejects(() => fetchTechnicalObservation({ url: "https://example.invalid", token: "test-token-only",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, health: { ...healthy, reasons: ["unknown"] } }) }) }));
+});
