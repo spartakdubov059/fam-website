@@ -310,7 +310,7 @@ jobs:
       contents: read
     outputs:
       requires_approval: ${{ steps.safety.outputs.requires_approval }}
-      qa_failure_code: ${{ steps.safety.outcome == 'failure' && 'patch_validation' || steps.proposed.outcome == 'failure' && 'proposed_tests' || steps.regression.outcome == 'failure' && 'regression_tests' || (steps.syntax.outcome == 'failure' || steps.inline_syntax.outcome == 'failure') && 'syntax' || 'unclassified' }}
+      qa_failure_code: ${{ (steps.safety.outcome == 'failure' || steps.csp.outcome == 'failure') && 'patch_validation' || steps.proposed.outcome == 'failure' && 'proposed_tests' || steps.regression.outcome == 'failure' && 'regression_tests' || (steps.syntax.outcome == 'failure' || steps.inline_syntax.outcome == 'failure') && 'syntax' || 'unclassified' }}
     steps:
       - name: Получить чистую основную ветку
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -383,6 +383,7 @@ jobs:
           node-version: "22"
 
       - name: Обновить только существующий CSP-хеш изменённого скрипта
+        id: csp
         run: node scripts/fam-refresh-inline-csp.mjs
 
       - name: Выполнить полный набор регрессионных тестов
