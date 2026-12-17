@@ -22,9 +22,32 @@ jobs:
           node --input-type=module <<'JS'
           import { observeLegalPublications } from "./scripts/fam-legal-publication-monitor.mjs";
           // Public source probe only. No Supabase access or production writes.
+          let diagnostic = "not_requested";
           const result = await observeLegalPublications({
+            fetchImpl: async (url, options) => {
+              try {
+                const response = await fetch(url, options);
+                diagnostic = "http_" + response.status;
+                return response;
+              } catch (error) {
+                diagnostic = error?.name === "TimeoutError" ? "network_timeout" : "network_error";
+                throw error;
+              }
+            },
             record: async ({ ids }) => ({ observed_count: ids.length, new_count: null }),
           });
+          console.log(JSON.stringify({ diagnostic }));
+          if (result.state !== "observed") {
+            for (const origin of ["https://www.pravo.gov.ru/", "https://pravo.gov.ru/"]) {
+              try {
+                const response = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+                console.log(JSON.stringify({ source: new URL(origin).hostname, status: response.status }));
+                await response.body?.cancel();
+              } catch {
+                console.log(JSON.stringify({ source: new URL(origin).hostname, status: "unavailable" }));
+              }
+            }
+          }
           console.log(JSON.stringify(result));
           if (result.state !== "observed") process.exitCode = 1;
           JS
