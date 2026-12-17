@@ -97,7 +97,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/proof"
           env -i PATH="$PATH" HOME="$HOME" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             RUNNER_TEMP="$RUNNER_TEMP/proof" FAM_MODEL_ID=Qwen3.8-27B-IQ2_XS \
-            FAM_TASK="Исправь только функцию listingPhotoStatusText в index.html. Для неизвестных статусов, включая имена свойств Object.prototype, результат должен быть пустой строкой. Для известных статусов сохрани текущие подписи. Подготовь точечное исправление и регрессионный тест." \
+            FAM_TASK="Исправь только функцию listingPhotoStatusText в index.html. Для неизвестных статусов, включая имена свойств Object.prototype, результат должен быть пустой строкой. Для известных статусов сохрани текущие подписи. Подготовь точечное исправление. Векторы проверки должны включать toString, constructor и pending." \
             node scripts/run-local-coder.mjs
       - name: Upload candidate only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
