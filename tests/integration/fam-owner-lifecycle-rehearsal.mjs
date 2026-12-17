@@ -69,18 +69,22 @@ update private.fam_owner_authorizations set enabled=true where user_id='11111111
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
+\\echo FAM_REHEARSAL_STAGE_submit
 select request_id as request_id from public.submit_fam_owner_request(
   '99999999-9999-4999-8999-999999999999','FAM_CURRENT','Провести аудит доступности интерфейса'
 ) \\gset
 reset role;
 select set_config('request.jwt.claim.role','service_role',true);
 set local role service_role;
+\\echo FAM_REHEARSAL_STAGE_triage_claim
 select request_id as claimed_request,lease_token as lease
 from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120) \\gset
 select public.finish_fam_owner_request_triage(
   :'claimed_request'::uuid,'fam-agent-worker-v1',:'lease'::uuid,'task_queued',
   '{"lead_role":"technical","support_roles":["quality","safety"],"next_step":"queue_fixed_qwen_audit","executor_task_key":"audit_accessibility","risk":"low","confidence":"high","reason_code":"technical_issue"}'::jsonb);
+\\echo FAM_REHEARSAL_STAGE_coder_claim
 select id as task_id from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200) \\gset
+\\echo FAM_REHEARSAL_STAGE_lifecycle
 select public.start_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1',1800);
 select public.advance_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_generated',null);
 select public.advance_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','qa_passed',null);
@@ -106,6 +110,7 @@ const result = spawnSync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1"], {
   input: sql, encoding: "utf8", timeout: 60000, maxBuffer: 1024 * 1024,
 });
 if (result.error || result.status !== 0) {
-  throw new Error("disposable_lifecycle_rehearsal_failed: " + (result.stderr || result.error?.message || "").slice(-1500));
+  const stage = (result.stdout || "").match(/FAM_REHEARSAL_STAGE_[a-z_]+/g)?.at(-1) || "unknown";
+  throw new Error("disposable_lifecycle_rehearsal_failed at " + stage + ": " + (result.stderr || result.error?.message || "").slice(-1500));
 }
 console.log("FAM_OWNER_LIFECYCLE_REHEARSAL_PASSED");
