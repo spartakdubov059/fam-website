@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { publicationDate, publicationIndexUrl, parsePublicationIndex, observeLegalPublications,
-  recordLegalObservation } from "../../scripts/fam-legal-publication-monitor.mjs";
+  recordLegalObservation, recentPublicationDates, recoverLegalObservations, listLegalObservationDates } from "../../scripts/fam-legal-publication-monitor.mjs";
 
 const now = Date.parse("2026-12-17T22:00:00Z");
 const id = "0001202612160001";
@@ -43,4 +43,36 @@ test("bridge receives only fixed public IDs and rejects unbounded input", async 
   } });
   assert.deepEqual(result, { observed_count: 1, new_count: 1 });
   await assert.rejects(recordLegalObservation({ ...request, ids: [id, id] }));
+});
+
+test("recovery covers only missing dates with a two-request budget and fails closed", async () => {
+  const dates = recentPublicationDates(now);
+  assert.equal(dates.length, 7);
+  assert.deepEqual(dates.slice(0, 2), ["2026-12-17", "2026-12-16"]);
+  const calls = [];
+  const result = await recoverLegalObservations({ now, listRecorded: async (from, to) => {
+    assert.equal(from, dates[6]); assert.equal(to, dates[0]); return [dates[1], dates[2]];
+  }, observe: async ({ now: instant }) => {
+    const date = publicationDate(instant); calls.push(date);
+    return { date, state: date === dates[0] ? "unavailable" : "observed" };
+  } });
+  assert.deepEqual(calls, [dates[0], dates[6]]);
+  assert.equal(result.remaining, 4);
+  for (const recorded of [null, [dates[0], dates[0]], ["2020-01-01"]]) {
+    const failure = await recoverLegalObservations({ now, listRecorded: async () => recorded,
+      observe: async () => { throw Error("must not run"); } });
+    assert.equal(failure.state, "unavailable");
+  }
+  assert.deepEqual(await recoverLegalObservations({ now, listRecorded: async () => dates }),
+    { state: "checked", results: [], remaining: 0 });
+});
+
+test("archive date lookup is authenticated, bounded and rejects bad responses", async () => {
+  const input = { url: "https://bridge.example", token: "synthetic-token", from: "2026-12-11", to: "2026-12-17" };
+  assert.deepEqual(await listLegalObservationDates({ ...input, fetchImpl: async (_, options) => {
+    assert.deepEqual(JSON.parse(options.body), { action: "legal_publication_dates", from: input.from, to: input.to });
+    return Response.json({ ok: true, dates: [input.to] });
+  } }), [input.to]);
+  await assert.rejects(listLegalObservationDates({ ...input, to: "2026-12-18" }));
+  await assert.rejects(listLegalObservationDates({ ...input, fetchImpl: async () => Response.json({ ok: false }) }));
 });
