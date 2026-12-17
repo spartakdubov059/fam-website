@@ -93,7 +93,8 @@ jobs:
             -f supabase/migrations/20261218000000_fam_worker_claim_scope.sql \
             -f supabase/migrations/20261218001000_fam_worker_execution_health.sql \
             -f supabase/migrations/20261218002000_fam_legal_observation_dates.sql \
-            -f supabase/migrations/20261218003000_fam_reserved_owner_claim_priority.sql
+            -f supabase/migrations/20261218003000_fam_reserved_owner_claim_priority.sql \
+            -f supabase/migrations/20261218004000_fam_owner_polite_request_forms.sql
           psql -v ON_ERROR_STOP=1 -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')"
           sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' docs/sql/fam-owner-request-inbox-enable.sql > /tmp/fam-owner-request-inbox-enable.sql
           psql -v ON_ERROR_STOP=1 -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-assert.sql -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-disabled-assert.sql
