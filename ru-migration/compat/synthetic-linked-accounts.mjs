@@ -10,7 +10,7 @@ import { createYdbLegacyAccountLinkRepository } from './legacy-account-link-ydb.
 import { createLegacyProfileStageRepository, stageLegacyProfileExport } from './synthetic-profile-stage-ydb.mjs';
 import { createPostgresLegacyAuthStatusReader } from './legacy-auth-status-reader.mjs';
 
-export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, school, users }) {
+export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, school, users, subjects }) {
   const staged = await stageLegacyProfileExport({ exported, schoolIds: [school],
     repository: createLegacyProfileStageRepository(sql, { schoolIds: [school] }) });
   if (!staged.ok || staged.inserted !== users.length) throw Error('synthetic profile staging failed');
@@ -29,7 +29,8 @@ export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, sch
     verifyYandexProof: createYandexLinkProofVerifier({ authenticate: authenticateTarget }) });
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   for (const user of users) {
-    const subject = String(randomBytes(6).readUIntBE(0, 6));
+    const subject = subjects?.[user] ?? String(randomBytes(6).readUIntBE(0, 6));
+    if (!/^\d{1,40}$/.test(subject)) throw Error('invalid synthetic subject');
     const now = Math.floor(Date.now() / 1000);
     const request = { synthetic: true, identity: { issuer: 'https://login.yandex.ru', subject,
       authenticated_at: now } };

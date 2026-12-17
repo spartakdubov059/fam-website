@@ -20,6 +20,7 @@ import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-export.mjs';
 import {createPostgresSchoolPulseSnapshotReader,exportLegacySchoolPulse} from './school-pulse-source-export.mjs';
 import {createPostgresFeedbackSnapshotReader,exportLegacyFeedback,legacyFeedbackReviewDigest} from './feedback-source-export.mjs';
+import {createPostgresSchoolRoleRequestSnapshotReader,exportLegacySchoolRoleRequests} from './school-role-request-source-export.mjs';
 import {encodeAgentEventBackup,decodeAgentEventBackup} from './legacy-agent-event-backup.mjs';
 import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdbAgentEventArchiveWriter} from './legacy-agent-event-archive.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
@@ -63,6 +64,7 @@ const storage=createServer(async(req,res)=>{
 const owner=randomUUID(),visitor=randomUUID(),listing=randomUUID(),favorite=randomUUID(),message=randomUUID();
 const event=randomUUID(),registration=randomUUID(),announcement=randomUUID(),poll=randomUUID(),idea=randomUUID();
 const feedback=randomUUID();
+const roleRequest=randomUUID(),subjects={[owner]:'900000001',[visitor]:'900000002'};
 const ideaImageKey=`${visitor}/idea_${randomUUID()}.png`;
 const school='synthetic-'+randomUUID(),issuer='https://synthetic-linked-'+randomUUID()+'.invalid';
 const stamp='2026-11-29T13:14:15.123456Z',key='synthetic-'+randomUUID();
@@ -93,6 +95,8 @@ try{
       is_read boolean,created_at timestamptz);
     CREATE TABLE public.notification_reads(user_id uuid,notification_key text,read_at timestamptz);
     CREATE TABLE public.feedbacks(id uuid PRIMARY KEY,event_id uuid,user_id uuid,stars integer,text text,created_at timestamptz);
+    CREATE TABLE public.school_admin_requests(id uuid PRIMARY KEY,user_id uuid,school_id text,applicant_note text,
+      status text,created_at timestamptz,review_started_by uuid,review_started_at timestamptz,reviewed_by uuid,reviewed_at timestamptz);
     CREATE TABLE public.profiles(id uuid PRIMARY KEY,school_id text,role text,first_name text,last_name text,
       class_name text,city text,avatar_url text,person_type text,staff_position text,staff_verification_status text);
     CREATE SCHEMA auth;
@@ -123,6 +127,8 @@ try{
   await admin.query('INSERT INTO public.notification_reads VALUES($1,$2,$3)',[visitor,key,stamp]);
   await admin.query('INSERT INTO public.feedbacks VALUES($1,$2,$3,$4,$5,$6)',
     [feedback,listing,visitor,4,'Синтетический отзыв',stamp]);
+  await admin.query('INSERT INTO public.school_admin_requests VALUES($1,$2,$3,$4,$5,$6,NULL,NULL,NULL,NULL)',
+    [roleRequest,visitor,school,'Участник Ученического совета','pending',stamp]);
   await admin.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,school_id,
     is_event,max_seats,event_type,moderation_status,photo_status) VALUES($1,$2,'Встреча','Мероприятия',
     'Синтетическая встреча','0','active',$3,$4,true,0,'request','approved','none')`,[event,owner,stamp,school]);
@@ -186,7 +192,10 @@ try{
       snapshotReader:createPostgresFeedbackSnapshotReader(pool),profiles:[owner,visitor].map(user_id=>({user_id})),
       listings:[{id:listing}],reviewManifest:[{source_id:feedback,decision:'approved',
         source_sha256:legacyFeedbackReviewDigest({id:feedback,event_id:listing,user_id:visitor,stars:4,
-          text:'Синтетический отзыв',created_at:stamp})}]})}
+          text:'Синтетический отзыв',created_at:stamp})}]})},
+    {tables:['public.school_admin_requests'],export:pool=>exportLegacySchoolRoleRequests({
+      snapshotReader:createPostgresSchoolRoleRequestSnapshotReader(pool),
+      linkedProfiles:[{user_id:visitor,issuer:'https://login.yandex.ru',subject:subjects[visitor],school_id:school}]})}
   ];
   const batch=await exportCoordinatedSources({pool:reader,requiredTables:jobs.flatMap(j=>j.tables),jobs});
   assert.equal(batch.ok,true,JSON.stringify(batch));assert.equal(batch.live_import_authorized,false);
@@ -218,8 +227,8 @@ try{
   assert.equal((await schoolImporter.importBatch(batch.exports[8].mapping)).unchanged,1);
   assert.deepEqual((await sql`SELECT name,city FROM fam_schools WHERE id=${school};`)[0],
     [{name:'Синтетическая школа',city:'Москва'}]);
-  await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor]});
-  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping],runId='synthetic-linked-'+randomUUID();
+  await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor],subjects});
+  const plans=[...batch.exports.slice(0,5).map(x=>x.occupancy?{...x.mapping,occupancy:x.occupancy}:x.mapping),batch.exports[6].mapping,{...batch.exports[7],ideas:batch.exports[7].content.ideas},batch.exports[10].mapping,batch.exports[11].mapping],runId='synthetic-linked-'+randomUUID();
   const interrupted=await rehearseSyntheticLinkedMigration({sql,runId,plans,async afterImport(step){
     if(step==='favorites')throw Error('synthetic process interruption before checkpoint');
   }});
@@ -245,6 +254,10 @@ try{
       if(step==='feedback')throw Error('synthetic interruption after feedback commit');
     }});
     assert.equal(interruptedFeedback.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+    const interruptedRoles=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans,async afterImport(step){
+      if(step==='school_role_requests')throw Error('synthetic interruption after role history commit');
+    }});
+    assert.equal(interruptedRoles.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).ok,true);
@@ -263,6 +276,10 @@ try{
     await resumed`UPDATE fam_feedbacks SET stars=3 WHERE id=${feedback};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
     await resumed`UPDATE fam_feedbacks SET stars=4 WHERE id=${feedback};`;
+    const roleEvent=plans[8].history[0];
+    await resumed`UPDATE fam_school_role_request_audit SET action='rejected' WHERE event_id=${roleEvent.event_id};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
+    await resumed`UPDATE fam_school_role_request_audit SET action=${roleEvent.action} WHERE event_id=${roleEvent.event_id};`;
     // Delete only this run's synthetic favorite to model target corruption.
     await resumed`DELETE FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`;
     assert.equal((await rehearseSyntheticLinkedMigration({sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
@@ -272,6 +289,13 @@ try{
   assert.deepEqual((await sql`SELECT event_id,user_id,stars,text,created_at=CAST(${stamp} AS Timestamp) AS exact_time
     FROM fam_feedbacks WHERE id=${feedback};`)[0],
     [{event_id:listing,user_id:visitor,stars:4,text:'Синтетический отзыв',exact_time:true}]);
+  assert.deepEqual((await sql`SELECT request_id,requested_role,status FROM fam_school_role_requests
+    WHERE issuer='https://login.yandex.ru' AND subject=${subjects[visitor]};`)[0],
+    [{request_id:roleRequest,requested_role:'council_member',status:'pending'}]);
+  assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${visitor};`)[0],
+    [{role:'student'}], 'importing a role request must not grant the requested role');
+  assert.deepEqual((await sql`SELECT action,actor_id FROM fam_school_role_request_audit WHERE request_id=${roleRequest};`)[0],
+    [{action:'submitted',actor_id:visitor}]);
   const media=plans[0].listing_media[0],storedImage=objects.get(media.image_key);
   assert.ok(storedImage);
   assert.equal(createHash('sha256').update(image).digest('hex'),media.source_sha256);
@@ -295,7 +319,7 @@ try{
   assert.ok(ideaBytes);
   assert.equal(createHash('sha256').update(image).digest('hex'),ideaMedia.source_sha256);
   assert.equal(createHash('sha256').update(ideaBytes).digest('hex'),ideaMedia.target_sha256);
-  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, feedback, minimized agent history, backup restore and replay');
+  console.log('POSTGRES_YDB_LINKED_MIGRATION_PASS: shared snapshot, private photo, message, event registration, occupancy, school announcements, polls, votes, ideas, private idea media, feedback, role request history without privilege grants, minimized agent history, backup restore and replay');
 }finally{
   await Promise.allSettled([reader.end(),admin.end(),control.end(),driver.close()]);
   if(storage.listening)await new Promise(resolve=>storage.close(resolve));
