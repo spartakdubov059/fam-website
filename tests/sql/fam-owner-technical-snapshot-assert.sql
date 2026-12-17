@@ -47,5 +47,18 @@ select coalesce((select plan->'technical_snapshot'->>'state'='issue'
  \echo 'Technical evidence missing or falsely verified'
  \quit 1
 \endif
+-- A later successful observation clears the consecutive failure count.
+reset role;
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,approval_required)
+values ('a2000000-0000-4000-8000-000000000092','technical','system_health_check','Synthetic health','Synthetic only','completed','system',false);
+insert into private.fam_technical_health_observation(task_id,healthy,reasons,observed_at)
+values ('a2000000-0000-4000-8000-000000000092',true,array[]::text[],clock_timestamp());
+select (public.get_fam_technical_health_observation()->>'state'='healthy'
+ and public.get_fam_technical_health_observation()->>'consecutive_issues'='0') as recovered \gset
+\if :recovered
+\else
+ \echo 'Healthy observation did not clear consecutive failures'
+ \quit 1
+\endif
 rollback;
 \echo FAM_OWNER_TECHNICAL_SNAPSHOT_PASSED
