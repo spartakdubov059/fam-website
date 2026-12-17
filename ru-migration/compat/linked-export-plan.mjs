@@ -59,13 +59,17 @@ export function prepareLinkedExportPlan(batch) {
       const expected = new Set(MIGRATION_SOURCE_CATALOG.map(item => item.table));
       if (tables.length !== expected.size || new Set(tables).size !== expected.size
         || tables.some(table => !expected.has(table))
-        || !byCode.has('REPORT_SOURCE_EXPORTED'))
+        || !byCode.has('REPORT_SOURCE_EXPORTED') || !byCode.has('SCHOOL_CATALOG_SOURCE_EXPORTED'))
         return fail('COMPLETE_EXPORT_COVERAGE_REQUIRED');
     }
     const plans = [];
     // Complete catalog exports include the global report source, even if empty.
-    const scope = byCode.has('REPORT_SOURCE_EXPORTED')
-      ? [...SCOPE, ['REPORT_SOURCE_EXPORTED', 'private.fam_agent_daily_reports']] : SCOPE;
+    const scope = [...SCOPE];
+    if (byCode.has('REPORT_SOURCE_EXPORTED'))
+      scope.push(['REPORT_SOURCE_EXPORTED', 'private.fam_agent_daily_reports']);
+    if (byCode.has('SCHOOL_CATALOG_SOURCE_EXPORTED') && byCode.has('REPORT_SOURCE_EXPORTED')) {
+      scope.push(['SCHOOL_CATALOG_SOURCE_EXPORTED', 'public.schools']);
+    }
     for (const [code, table] of scope) {
       const result = byCode.get(code);
       if (!result) return fail('LINKED_EXPORT_MISSING');

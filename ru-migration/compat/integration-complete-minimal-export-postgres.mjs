@@ -163,8 +163,9 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,17);
+  assert.equal(linked.plans.length,18);
   assert.equal(linked.plans[16].reports[0].report_date,'2099-12-17');
+  assert.equal(linked.plans[17].rows[0].id,school);
   const incompleteEvidence=result.evidence.filter(item=>!item.tables.includes('private.fam_agent_daily_reports'));
   const incompleteExports=result.exports.filter(item=>item.code!=='REPORT_SOURCE_EXPORTED');
   const incompleteDigest=createHash('sha256').update(JSON.stringify([
@@ -265,6 +266,11 @@ try{
       const runId='synthetic-linked-'+randomUUID();
       const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
+      await sql`DELETE FROM fam_school_bootstrap_seals WHERE school_id=${school};`;
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
+      assert.equal((await sql`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id=${school};`)[0].length,0);
+      // Explicit repair of this synthetic seal after verifying fail-closed replay.
+      assert.equal((await createSchoolCatalogYdbImporter(sql).importBatch(linked.plans[17])).ok,true);
       assert.deepEqual((await sql`SELECT summary FROM fam_agent_daily_reports WHERE report_date='2099-12-17';`)[0],
         [{summary:linked.plans[16].reports[0].summary}]);
       await sql`UPDATE fam_agent_daily_reports SET summary='synthetic corruption' WHERE report_date='2099-12-17';`;
@@ -289,9 +295,14 @@ try{
         const restoreSql=(strings,...values)=>{const s=target(strings,...values);s.on('error',()=>{});return s;};
         restoreSql.begin=target.begin.bind(target);
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
-        assert.equal((await createSchoolCatalogYdbImporter(restoreSql).importBatch(schools.mapping)).ok,true);
-        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
         const restoreRun='synthetic-linked-'+randomUUID();
+        const interrupted=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,
+          bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
+            if(step==='school_catalog')throw Error('synthetic interruption after catalog');
+          }});
+        assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+        assert.deepEqual((await restoreSql`SELECT id FROM fam_schools WHERE id=${school};`)[0],[{id:school}]);
+        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
         const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);

@@ -15,6 +15,7 @@ import {createSuspensionYdbImporter} from './suspension-ydb-import.mjs';
 import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs';
 import {createAccountDeletionRequestYdbImporter} from './account-deletion-request-ydb-import.mjs';
 import {createAgentDailyReportYdbImporter} from './agent-daily-report-ydb-import.mjs';
+import {createSchoolCatalogYdbImporter} from './school-catalog-ydb-import.mjs';
 import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
@@ -86,6 +87,7 @@ const steps=[
   },rows:'rows'},
   {name:'submission_quotas',factory:createSubmissionQuotaYdbImporter,rows:'rows'},
   {name:'agent_daily_reports',factory:createAgentDailyReportYdbImporter,rows:'reports'},
+  {name:'school_catalog',factory:createSchoolCatalogYdbImporter,rows:'rows'},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -94,7 +96,7 @@ const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex
 const emptyCodes=['EMPTY_LISTING_IMPORT','EMPTY_FAVORITE_IMPORT','EMPTY_MESSAGE_IMPORT',
   'EMPTY_NOTIFICATION_READ_IMPORT','EMPTY_EVENT_REGISTRATION_IMPORT','EMPTY_SCHOOL_PULSE_IMPORT',
   'EMPTY_IDEA_IMPORT','EMPTY_FEEDBACK_IMPORT','EMPTY_SCHOOL_ROLE_REQUEST_IMPORT',
-  null,null,'EMPTY_SCHOOL_ADMIN_AUDIT_IMPORT',null,null,null,'EMPTY_AGENT_DAILY_REPORT_IMPORT'];
+  null,null,'EMPTY_SCHOOL_ADMIN_AUDIT_IMPORT',null,null,null,'EMPTY_AGENT_DAILY_REPORT_IMPORT','EMPTY_SCHOOL_CATALOG_IMPORT'];
 const isValidatedEmpty=(i,result,plan)=>Boolean(emptyCodes[i]&&result?.code===emptyCodes[i]
   && (i===6?plan.content.ideas.length===0&&plan.media.idea_images.length===0
     :i===5?plan.announcements.length+plan.polls.length+plan.votes.length===0
@@ -117,6 +119,16 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===17){
+    const all=rows(await sql`SELECT id FROM fam_schools LIMIT 10001;`);
+    const expected=new Set(plan.rows.map(row=>row.id));
+    if(all.length!==expected.size||all.some(row=>!expected.delete(row.id))||expected.size)return false;
+    for(const row of plan.rows){
+      if(rows(await sql`SELECT id FROM fam_schools WHERE id=${row.id} LIMIT 2;`).length!==1
+        ||rows(await sql`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id=${row.id} LIMIT 2;`).length!==1)return false;
+    }
+    return true;
+  }
   if(index===16){
     for(const row of plan.reports)
       if(rows(await sql`SELECT report_date FROM fam_agent_daily_reports WHERE report_date=${row.report_date} LIMIT 2;`).length!==1)return false;
@@ -210,9 +222,9 @@ async function targetExists(sql,index,plan){
 
 export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImport=async()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
-    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,steps.length].includes(plans.length)
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,steps.length].includes(plans.length)
     ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
-      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i===16?10000:500))
+      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
@@ -238,10 +250,15 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
     if(receipts.some(r=>r.manifest_digest!==digest)||numbers.length>plans.length+1
       ||numbers.some((n,i)=>n!==i))return fail('LINKED_CHECKPOINT_MISMATCH');
     const completed=numbers.length-1;
-    for(let i=0;i<plans.length;i++){
+    // Catalogue and its bootstrap seals must be checked before linked rows.
+    // Existing shorter synthetic plans retain their original checkpoint order.
+    const order=plans.length===steps.length?[17,...Array.from({length:17},(_,i)=>i)]
+      :Array.from({length:plans.length},(_,i)=>i);
+    for(let ordinal=0;ordinal<order.length;ordinal++){
+      const i=order[ordinal];
       const importer=steps[i].factory(sql,plans[i]);
       const input=i===6?plans[i].content:plans[i];
-      if(i<completed){
+      if(ordinal<completed){
         if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
         const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i]);
         const replay=await verifier.importBatch(plans[i]);
@@ -252,8 +269,9 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
       }
       const result=await importer.importBatch(plans[i]);
       if(!result.ok&&!isValidatedEmpty(i,result,plans[i]))return {...fail('LINKED_IMPORT_FAILED'),step:steps[i].name,reason:result.code??'UNKNOWN'};
+      if(i===17&&!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISMATCH');
       await afterImport(steps[i].name);
-      if(!await checkpoint(i+1))return fail('LINKED_CHECKPOINT_MISMATCH');
+      if(!await checkpoint(ordinal+1))return fail('LINKED_CHECKPOINT_MISMATCH');
     }
     return {ok:true,code:'SYNTHETIC_LINKED_REHEARSAL_COMPLETE',steps:plans.length,manifest_digest:digest,
       live_cutover_authorized:false};
@@ -286,7 +304,7 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
   try{
     const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     if(!value||Object.keys(value).length!==3||value.version!==1||!Array.isArray(value.plans)
-        ||![16,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
+        ||![16,17,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
     return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
   }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }
