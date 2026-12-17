@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-yQsGpzeS/PX7vUa401zWcUlkNpRM/a/fhCKdg1UgfJs=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-iHpzQplFrksrd/wvP7NAyT13bnOz+Y0rnm+8LbRV9q8=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Волна — Свои рядом</title>
@@ -2247,8 +2247,9 @@ window.onunhandledrejection = function() {
   });
 
   function timeAgo(isoOrMs) {
-    if (!isoOrMs) return '';
+    if (!isoOrMs && isoOrMs !== 0) return '';
     const t = typeof isoOrMs === 'number' ? isoOrMs : new Date(isoOrMs).getTime();
+    if (!Number.isFinite(t) || !Number.isFinite(new Date(t).getTime())) return '';
     const s = (Date.now() - t) / 1000;
     if (s < 60) return 'только что';
     const m = Math.floor(s/60); if (m < 60) return m + ' мин. назад';
