@@ -4,13 +4,31 @@ const SNAPSHOT_ID = /^[0-9A-F]{8}-[0-9A-F]{8}-[0-9]+$/i;
 const BEGIN = 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY';
 const failure = code => Object.assign(new Error(code), { code });
 
+// Pool acquisition may wait indefinitely when all connections are occupied.
+// Release a connection that arrives after the deadline instead of leaking it.
+function connectBefore(pool, deadline) {
+  return new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => { expired = true; reject(failure('SOURCE_SNAPSHOT_EXPIRED')); },
+      Math.max(0, deadline - Date.now()));
+    Promise.resolve().then(() => pool.connect()).then(client => {
+      clearTimeout(timer);
+      if (expired || Date.now() >= deadline) {
+        client.release(true);
+        reject(failure('SOURCE_SNAPSHOT_EXPIRED'));
+      } else resolve(client);
+    }, error => { clearTimeout(timer); reject(error); });
+  });
+}
+
 export async function withCoordinatedSourceSnapshot(pool, run, { maxDurationMs = 60000 } = {}) {
   if (typeof pool?.connect !== 'function' || typeof run !== 'function'
       || !Number.isSafeInteger(maxDurationMs) || maxDurationMs < 1000 || maxDurationMs > 300000)
     throw failure('INVALID_COORDINATED_SNAPSHOT_CONFIG');
-  const keeper = await pool.connect();
-  const active = new Set();
   const started = Date.now();
+  const deadline = started + maxDurationMs;
+  const keeper = await connectBefore(pool, deadline);
+  const active = new Set();
   let open = false, begun = false;
   try {
     await keeper.query(BEGIN); begun = true;
@@ -21,7 +39,7 @@ export async function withCoordinatedSourceSnapshot(pool, run, { maxDurationMs =
     open = true;
     const scopedPool = Object.freeze({ async connect() {
       if (!open || Date.now() - started >= maxDurationMs) throw failure('SOURCE_SNAPSHOT_CLOSED');
-      const client = await pool.connect();
+      const client = await connectBefore(pool, deadline);
       if (!open || Date.now() - started >= maxDurationMs) { client.release(true); throw failure('SOURCE_SNAPSHOT_CLOSED'); }
       let state = 'new';
       const proxy = Object.freeze({

@@ -47,3 +47,13 @@ test('refuses writes and closes scope after callback failure', async () => {
   }), /failed export/);
   await assert.rejects(scoped.connect(), /CLOSED/);
 });
+
+test('expires while waiting for a pooled connection and discards a late arrival', async () => {
+  let deliver, discarded;
+  const pool = { connect: () => new Promise(resolve => { deliver = resolve; }) };
+  await assert.rejects(withCoordinatedSourceSnapshot(pool, () => assert.fail('must not start'),
+    { maxDurationMs: 1000 }), /SOURCE_SNAPSHOT_EXPIRED/);
+  deliver({ release(discard) { discarded = discard; } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(discarded, true);
+});
