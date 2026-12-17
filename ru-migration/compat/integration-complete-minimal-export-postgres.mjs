@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
+import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
@@ -247,6 +248,13 @@ try{
         FROM fam_submission_quotas WHERE user_id=${visitor} ORDER BY action;`)[0];
       assert.deepEqual(stored.map(row=>[row.action,Number(row.submission_count),row.exact_message]),
         [['listing',6,false],['message',9,true]]);
+      // Exercise the assembled full-catalog plan, including reviewed empty
+      // domains, through checkpoint creation and read-only replay.
+      const runId='synthetic-linked-'+randomUUID();
+      const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
+      assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
+      const replay=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans});
+      assert.equal(replay.ok,true,JSON.stringify(replay));
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
     }finally{
       // The next synthetic rehearsal requires its own exact school catalogue.

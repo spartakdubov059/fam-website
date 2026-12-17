@@ -87,6 +87,17 @@ const steps=[
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Empty source batches are accepted only when the domain importer validates
+// their shape and explicitly reports its own EMPTY result.
+const emptyCodes=['EMPTY_LISTING_IMPORT','EMPTY_FAVORITE_IMPORT','EMPTY_MESSAGE_IMPORT',
+  'EMPTY_NOTIFICATION_READ_IMPORT','EMPTY_EVENT_REGISTRATION_IMPORT','EMPTY_SCHOOL_PULSE_IMPORT',
+  'EMPTY_IDEA_IMPORT','EMPTY_FEEDBACK_IMPORT','EMPTY_SCHOOL_ROLE_REQUEST_IMPORT',
+  null,null,'EMPTY_SCHOOL_ADMIN_AUDIT_IMPORT'];
+const isValidatedEmpty=(i,result,plan)=>Boolean(emptyCodes[i]&&result?.code===emptyCodes[i]
+  && (i===6?plan.content.ideas.length===0&&plan.media.idea_images.length===0
+    :i===5?plan.announcements.length+plan.polls.length+plan.votes.length===0
+    :i===4?plan.rows.length+plan.occupancy.rows.length===0
+    :i===8?plan.requests.length+plan.history.length===0:plan[steps[i].rows].length===0));
 const planDigest=plans=>hash(['fam-ru-linked-rehearsal-v1',steps.map(x=>x.name),plans]);
 const rows=result=>{if(!Array.isArray(result?.[0]))throw Error('invalid query result');return result[0];};
 
@@ -194,11 +205,11 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
     ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||plans.length!==steps.length
     ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
-      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length<1||p[steps[i].rows].length>500)
-      ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length<1||p.content.ideas.length>500
+      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>500)
+      ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
-      ||i===8&&(!Array.isArray(p.history)||p.history.length<1||p.history.length>1500)
+      ||i===8&&(!Array.isArray(p.history)||p.history.length>1500)
       ||i===14&&(!Array.isArray(p.open)||p.open.length>500)
       ||i===9&&(!Array.isArray(p.open)||!Array.isArray(p.audit_events)||p.open.length>500||p.audit_events.length>1000)))
     return fail('INVALID_SYNTHETIC_LINKED_PLAN');
@@ -227,12 +238,13 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,afterImp
         if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
         const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i]);
         const replay=await verifier.importBatch(plans[i]);
+        if(isValidatedEmpty(i,replay,plans[i]))continue;
         if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===14?plans[i].rows.length+plans[i].open.length:i===9?plans[i].rows.length+plans[i].open.length+plans[i].audit_events.length:i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
           return fail('LINKED_COMMITTED_TARGET_MISMATCH');
         continue;
       }
       const result=await importer.importBatch(plans[i]);
-      if(!result.ok)return {...fail('LINKED_IMPORT_FAILED'),step:steps[i].name,reason:result.code??'UNKNOWN'};
+      if(!result.ok&&!isValidatedEmpty(i,result,plans[i]))return {...fail('LINKED_IMPORT_FAILED'),step:steps[i].name,reason:result.code??'UNKNOWN'};
       await afterImport(steps[i].name);
       if(!await checkpoint(i+1))return fail('LINKED_CHECKPOINT_MISMATCH');
     }

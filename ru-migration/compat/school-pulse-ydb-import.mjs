@@ -36,7 +36,7 @@ const boundedText=(value,min,max)=>typeof value==='string'&&value.trim().length>
   &&[...value.trim()].length>=min&&[...value].length<=max;
 
 function prepare(mapped,schoolIds,now){
-  if(!(schoolIds instanceof Set)||schoolIds.size===0||[...schoolIds].some(id=>typeof id!=='string'||!id.trim())
+  if(!(schoolIds instanceof Set)||[...schoolIds].some(id=>typeof id!=='string'||!id.trim())
       ||!exact(mapped,['ok','code','announcements','polls','votes','live_import_authorized'])
       ||mapped.ok!==true||mapped.code!=='SCHOOL_PULSE_MAPPING_READY'||mapped.live_import_authorized!==false
       ||!Array.isArray(mapped.announcements)||mapped.announcements.length>10000
