@@ -1128,3 +1128,15 @@ body.ru-winter-active[data-winter-mode="evening"] {
 @media (prefers-reduced-motion: reduce) {
   #ruTabbar .tabbar-indicator.dragging { transition: none; }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .ru-winter-active .winter-mode-panel:not([hidden]) {
+    transform-origin: top right;
+    animation: winterPickerIn .19s cubic-bezier(.2,.8,.25,1);
+  }
+  .ru-winter-active .winter-selector-card:active,
+  .ru-winter-active .winter-mode-panel button:active { scale: .975; }
+  @keyframes winterPickerIn {
+    from { opacity: 0; transform: translateY(-5px) scale(.98); }
+    to { opacity: 1; transform: none; }
+  }
+}

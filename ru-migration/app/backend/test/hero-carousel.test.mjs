@@ -82,7 +82,7 @@ test('carousel rebuilds accessible dots when school feed slides are added dynami
   assert.equal(f.dots.children[0].getAttribute('aria-pressed'), 'true');
 });
 
-test('carousel pauses for keyboard focus and reduced-motion preference', () => {
+test('carousel pauses for keyboard focus and resumes after focus leaves', async () => {
   const f = fixture();
   initializeHeroCarousel({ document: f.document, timerApi: f.timerApi });
   assert.equal(f.timerApi.activeCount, 1);
@@ -94,8 +94,13 @@ test('carousel pauses for keyboard focus and reduced-motion preference', () => {
   assert.equal(f.timerApi.activeCount, 1, 'rotation resumes when the visible page returns');
   f.track.listeners.focusin();
   assert.equal(f.timerApi.activeCount, 0);
-  assert.equal(f.rotation.getAttribute('aria-label'), 'Включить автопрокрутку');
+  assert.equal(f.rotation.getAttribute('aria-label'), 'Остановить автопрокрутку');
+  f.track.listeners.focusout();
+  await Promise.resolve();
+  assert.equal(f.timerApi.activeCount, 1);
+});
 
+test('reduced-motion preference requires explicit rotation', () => {
   const reduced = fixture();
   reduced.document.defaultView.matchMedia = () => ({ matches: true });
   initializeHeroCarousel({ document: reduced.document, timerApi: reduced.timerApi });
@@ -110,7 +115,6 @@ test('touch interaction resumes rotation after release without treating touch ho
   const windowListeners = {};
   f.document.defaultView.addEventListener = (name, fn) => { windowListeners[name] = fn; };
   initializeHeroCarousel({ document: f.document, timerApi: f.timerApi });
-  f.track.listeners.pointerenter({ pointerType: 'touch' });
   f.track.listeners.pointerdown({ pointerId: 7, isPrimary: true });
   f.track.listeners.focusin({ target: { matches: () => false } });
   assert.equal(f.timerApi.activeCount, 0);

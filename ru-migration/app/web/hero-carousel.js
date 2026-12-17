@@ -18,7 +18,7 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
   const reducedMotion = document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)');
   let rotationEnabled = Boolean(rotation && slides.length > 1 && !reducedMotion?.matches);
   let rotationExplicitlyRequested = false;
-  let pointerOverTrack = false;
+  let keyboardFocus = false;
   let activePointer = null;
   let rotationTimer = null;
   let dotButtons = [];
@@ -61,14 +61,14 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     rotation.setAttribute('aria-pressed', String(rotationEnabled));
   };
   const syncRotationTimer = () => {
-    if (!rotationEnabled || slides.length < 2 || document.hidden || pointerOverTrack || activePointer !== null || (reducedMotion?.matches && !rotationExplicitlyRequested)
+    if (!rotationEnabled || slides.length < 2 || document.hidden || keyboardFocus || activePointer !== null || (reducedMotion?.matches && !rotationExplicitlyRequested)
         || typeof timerApi.setInterval !== 'function') {
       clearRotationTimer();
       return;
     }
     if (rotationTimer === null) {
       rotationTimer = timerApi.setInterval(() => {
-        if (!document.hidden && !pointerOverTrack && activePointer === null && (!reducedMotion?.matches || rotationExplicitlyRequested)) goTo(active + 1);
+        if (!document.hidden && !keyboardFocus && activePointer === null && (!reducedMotion?.matches || rotationExplicitlyRequested)) goTo(active + 1);
       }, 4200);
     }
   };
@@ -84,12 +84,6 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     syncRotationControl();
     syncRotationTimer();
   });
-  track.addEventListener?.('pointerenter', event => {
-    if (event.pointerType === 'touch') return;
-    pointerOverTrack = true;
-    syncRotationTimer();
-  });
-  track.addEventListener?.('pointerleave', () => { pointerOverTrack = false; syncRotationTimer(); });
   track.addEventListener?.('pointerdown', event => {
     if (event.isPrimary === false) return;
     activePointer = event.pointerId ?? 0;
@@ -107,7 +101,16 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     control?.addEventListener?.('focusin', event => {
       // Touch browsers can retain focus after a tap. Keyboard focus still pauses rotation.
       if (event?.target?.matches && !event.target.matches(':focus-visible')) return;
-      stopRotationForInteraction();
+      keyboardFocus = true;
+      syncRotationTimer();
+    });
+    control?.addEventListener?.('focusout', () => {
+      queueMicrotask(() => {
+        const focused = document.activeElement;
+        const controls = [track, dots, document.getElementById('ruHeroPrevious'), document.getElementById('ruHeroNext')];
+        keyboardFocus = Boolean(focused?.matches?.(':focus-visible') && controls.some(item => item === focused || item?.contains?.(focused)));
+        syncRotationTimer();
+      });
     });
   }
   document.addEventListener?.('visibilitychange', syncRotationTimer);

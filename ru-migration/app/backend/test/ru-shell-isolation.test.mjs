@@ -99,6 +99,9 @@ test('Russian shell preserves every original animation keyframe exactly', () => 
   assert.ok(original.size > 0, 'original animation inventory must not be empty');
   assert.equal(russian.get('volnaCatchlight'), '0%, 74% { background-position: 100% 0; } 100% { background-position: 0 0; }');
   russian.delete('volnaCatchlight');
+  // The main site defines this animation in fam-holiday.css, outside index.html.
+  assert.equal(russian.get('winterPickerIn'), 'from { opacity: 0; transform: translateY(-5px) scale(.98); } to { opacity: 1; transform: none; }');
+  russian.delete('winterPickerIn');
   assert.deepEqual([...russian.entries()].sort(([a], [b]) => a.localeCompare(b)),
     [...original.entries()].sort(([a], [b]) => a.localeCompare(b)));
 });
