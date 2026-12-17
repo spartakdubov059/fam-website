@@ -232,7 +232,7 @@ export function createServer(options = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const runtime = await (await import('./runtime.mjs')).createRuntime();
   createServer({ listingsApi: runtime?.listingsApi, authApi: runtime?.authApi, mediaApi: runtime?.mediaApi,
-    coderTaskBridge: runtime?.coderTaskBridge,
+    coderTaskBridge: runtime?.coderTaskBridge, legacyLinkApi: runtime?.legacyLinkApi,
     getReadiness: runtime?.getReadiness }).listen(port, host, () => {
     console.log(`FAM RU isolated copy listening on http://${host}:${port}`);
   });

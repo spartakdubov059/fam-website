@@ -29,6 +29,7 @@ import { createYdbSchemaHealthCheck } from './services/ydb-schema-health.mjs';
 import { createYandexPostboxSender } from './services/yandex-postbox.mjs';
 import { createStepUpCookie } from './auth/step-up-cookie.mjs';
 import { initializeOptionalLocalModeration } from './services/optional-local-moderation.mjs';
+import { createLegacyLinkRuntime } from './services/legacy-link-runtime.mjs';
 
 export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, mediaConfigured }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
@@ -126,6 +127,9 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const sendRoleVerificationEmail = createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL });
   const stepUpCookie = yandexAuth ? createStepUpCookie({ secret: env.FAM_RU_SESSION_SECRET,
     secure: new URL(env.FAM_RU_YANDEX_REDIRECT_URI).protocol === 'https:' }) : null;
+  let legacyLink = null;
+  try { if (!allowBackgroundJobsOnly) legacyLink = createLegacyLinkRuntime({ env, sql, authenticate, stepUpCookie }); }
+  catch (error) { await driver.close(); throw error; }
   // Explicit opt-in; the model and its package must be provisioned locally.
   const { advisor: moderationAdvisor, status: moderationAdvisorStatus } = await initializeOptionalLocalModeration({
     enabled: env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1' && !allowBackgroundJobsOnly,
@@ -195,6 +199,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   return {
     listingsApi,
     mediaApi,
+    legacyLinkApi: legacyLink?.handle || null,
     getReadiness: async () => getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
       databaseReady: await probeYdbReadiness(), mediaConfigured }),
     getBackgroundReadiness: async () => ({ database: await probeYdbReadiness(), objectStorageConfigured: mediaConfigured }),
@@ -215,6 +220,6 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     runSafeAgentWorker,
     enqueueSafeCoderTask,
     authApi: yandexAuth?.handle || null,
-    close: async () => { pendingImages?.close?.(); await driver.close(); },
+    close: async () => { pendingImages?.close?.(); await legacyLink?.close(); await driver.close(); },
   };
 }

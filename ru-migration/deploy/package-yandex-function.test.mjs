@@ -40,6 +40,8 @@ test('Yandex Function archive includes approved runtime files and excludes works
       'app/web/assets/volna-pwa-192.png', 'app/web/assets/volna-pwa-512.png',
       'app/web/assets/winter/fairytale-banner-original-1.webp',
       'app/backend/auth/legacy-supabase-link-proof.mjs', 'app/backend/services/ru-pr-check-worker.mjs',
+      'app/backend/auth/legacy-auth-status-reader.mjs', 'app/backend/repositories/legacy-account-link-ydb.mjs',
+      'app/backend/services/legacy-link-runtime.mjs',
       ...Array.from({ length: 12 }, (_, index) => `app/web/assets/banner-${index + 1}.webp`),
     ]) assert.ok(names.has(required), `archive is missing ${required}`);
     for (const excluded of [
