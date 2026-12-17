@@ -217,7 +217,7 @@ Deno.serve(async (req: Request) => {
       typeof body.task_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number <= 99999999 &&
       typeof body.head_sha === "string" && /^[0-9a-f]{40}$/.test(body.head_sha) &&
-      ["owner_approved", "owner_rejected", "merged", "postmerge_verified"].includes(body.stage) &&
+      ["owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(body.stage) &&
       (body.approval_kind === null || ["review", "owner_comment"].includes(body.approval_kind)) &&
       (body.merge_sha === null || (typeof body.merge_sha === "string" && /^[0-9a-f]{40}$/.test(body.merge_sha))) &&
       (body.run_id === null || (typeof body.run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.run_id))) &&
