@@ -454,7 +454,7 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, saved: saved === true, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
-    console.warn("fam_agent_coder_bridge_rejected", JSON.stringify({ diagnostic_id: diagnosticId, stage: "action_validation", error_code: "invalid_action", action: typeof body.action === "string" ? body.action : "invalid", field_count: Object.keys(body).length }));
+    console.warn("fam_agent_coder_bridge_rejected", JSON.stringify({ diagnostic_id: diagnosticId, stage: "action_validation", error_code: "invalid_action", field_count: Object.keys(body).length }));
     return json({ ok: false, error_code: "invalid_action", stage: "action_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
   } catch (error) {
     const safeError = error as { code?: string; httpStatus?: number; rpc?: string };

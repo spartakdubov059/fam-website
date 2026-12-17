@@ -1,0 +1,82 @@
+// Exercise the actual Edge handler with an in-memory RPC stub. No network or
+// production credentials are available to this test.
+Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", async () => {
+  const keys = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_SECRET_KEY", "FAM_AGENT_WORKER_TOKEN"];
+  const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
+  const serveDescriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
+  const originalFetch = globalThis.fetch;
+  let handler: ((request: Request) => Promise<Response>) | undefined;
+  let mode = "claim";
+  const calls: string[] = [];
+  try {
+    Deno.env.set("SUPABASE_URL", "http://synthetic.invalid");
+    Deno.env.set("SUPABASE_SECRET_KEYS", "synthetic-opaque-key");
+    Deno.env.set("FAM_AGENT_WORKER_TOKEN", "synthetic-worker-token");
+    Object.defineProperty(Deno, "serve", { configurable: true, writable: true,
+      value: (callback: (request: Request) => Promise<Response>) => { handler = callback; } });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (!url.startsWith("http://synthetic.invalid/rest/v1/rpc/")) throw new Error("unexpected_network");
+      const headers = new Headers(init?.headers);
+      if (headers.get("apikey") !== "synthetic-opaque-key" || headers.has("authorization")) {
+        throw new Error("unexpected_key_format");
+      }
+      const name = url.split("/").at(-1)!;
+      calls.push(name);
+      if (mode === "failure") return new Response("synthetic-private-error", { status: 400 });
+      if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
+      if (name === "get_fam_verified_agent_memory") {
+        return Response.json([{ task_key: "audit_accessibility", outcome: "qa_passed", task_count: 2 }]);
+      }
+      if (name !== "claim_fam_agent_coder_tasks") throw new Error("unexpected_rpc");
+      return Response.json([{
+        id: "00000000-0000-4000-8000-000000000001", task_key: "owner_code_request",
+        event_code: "owner_request", page_area: "other", occurrences: 0,
+        task_instruction: mode === "unsafe" ? "unrecognized synthetic text" : "Добавь кнопку обратной связи на страницу проекта",
+      }]);
+    };
+    await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?runtime-test");
+    if (!handler) throw new Error("handler_not_registered");
+    const invoke = async (body: object, token = "synthetic-worker-token", origin?: string) => {
+      const headers = new Headers({ "content-type": "application/json", "x-fam-agent-token": token });
+      if (origin) headers.set("origin", origin);
+      return await handler!(new Request("http://bridge.invalid", { method: "POST", headers, body: JSON.stringify(body) }));
+    };
+    const worker_id = "fam-agent-qwen-coder-v1-1001-1";
+    if ((await invoke({ action: "claim", worker_id }, "wrong")).status !== 401 || calls.length) {
+      throw new Error("authentication_not_enforced");
+    }
+    if ((await invoke({ action: "claim", worker_id }, undefined, "https://example.invalid")).status !== 403 || calls.length) {
+      throw new Error("origin_not_rejected");
+    }
+    const claim = await (await invoke({ action: "claim", worker_id })).json();
+    if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task ||
+        calls.join(",") !== "claim_fam_agent_coder_tasks,get_fam_qwen_qa_retry_hint") {
+      throw new Error("invalid_claim_projection");
+    }
+    mode = "unsafe";
+    if ((await invoke({ action: "claim", worker_id })).status !== 502) throw new Error("unsafe_claim_accepted");
+    mode = "failure";
+    const failure = await (await invoke({ action: "claim", worker_id })).text();
+    if (failure.includes("synthetic-private-error") || !failure.includes("rpc_http_error")) {
+      throw new Error("rpc_error_not_redacted");
+    }
+    mode = "claim";
+    const memory = await (await invoke({ action: "verified_memory" })).json();
+    if (memory.rows?.length !== 1 || memory.rows[0].task_count !== 2) throw new Error("invalid_memory_projection");
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    try {
+      console.warn = (...args: unknown[]) => { warnings.push(args.join(" ")); };
+      if ((await invoke({ action: "synthetic-private-value" })).status !== 400) throw new Error("invalid_action_accepted");
+    } finally { console.warn = originalWarn; }
+    if (warnings.some(line => line.includes("synthetic-private-value"))) throw new Error("action_logged");
+  } finally {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(Deno, "serve", serveDescriptor);
+    for (const [key, value] of previous) {
+      if (value === undefined) Deno.env.delete(key); else Deno.env.set(key, value);
+    }
+  }
+});
