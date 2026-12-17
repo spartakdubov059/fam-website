@@ -23,8 +23,8 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, reviewsCo
         !["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) continue;
     const at = Date.parse(review.submitted_at || "");
     if (Number.isFinite(at)) decisions.push({
-      at, kind: "review", approved: review.state === "DISMISSED" ? null :
-        review.state === "APPROVED" ? (review.commit_id === task.head_sha ? true : null) : false,
+      at, kind: "review", approved: review.state === "DISMISSED" || review.commit_id !== task.head_sha ? null :
+        review.state === "APPROVED",
     });
   }
   for (const comment of comments) {
