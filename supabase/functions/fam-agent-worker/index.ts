@@ -270,6 +270,10 @@ Deno.serve(async (req: Request) => {
 
     const outcome = workerOutcome({ claimed: tasks.length, completed, blocked, unsaved, ownerTriage, triageUnavailable });
     if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
+    // Record only a fixed outcome. If the database cannot be reached, the
+    // missing heartbeat becomes stale in the control tower.
+    const recorded = await rpc("record_fam_worker_execution", { p_outcome: outcome.status === 200 ? "ok" : "partial" });
+    if (recorded !== true) return json({ ok: false, error: "worker_health_not_recorded" }, 503);
     return json(outcome.body, outcome.status);
   } catch {
     return json({ ok: false, error: "worker_execution_failed" }, 500);

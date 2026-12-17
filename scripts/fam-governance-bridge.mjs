@@ -15,6 +15,7 @@ export function mapInspectorWarning(warning) {
     postmerge_workflow_failure: "ci_workflow_failure",
     supabase_queue_failures: "worker_queue_failure",
     supabase_expired_leases: "worker_expired_lease",
+    worker_execution_failure: "worker_queue_failure",
     repeated_failures: "qwen_repeated_failure",
     stuck_runs: "qwen_stuck_run",
   };
