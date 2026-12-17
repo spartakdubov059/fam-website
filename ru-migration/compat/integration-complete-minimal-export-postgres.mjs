@@ -263,6 +263,23 @@ try{
       const damaged=await restoreSyntheticLinkedBackup({sql,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:'0'.repeat(64)});
       assert.equal(damaged.ok,false);
+      const restoreEndpoint=process.env.FAM_RU_SYNTHETIC_RESTORE_ENDPOINT;
+      if(restoreEndpoint!=='grpc://127.0.0.1:2237/local')throw Error('Separate disposable restore YDB required');
+      const restoreDriver=new Driver(restoreEndpoint,{'ydb.sdk.enable_discovery':false});
+      try{
+        await restoreDriver.ready();
+        const target=query(restoreDriver);
+        const restoreSql=(strings,...values)=>{const s=target(strings,...values);s.on('error',()=>{});return s;};
+        restoreSql.begin=target.begin.bind(target);
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
+        assert.equal((await createSchoolCatalogYdbImporter(restoreSql).importBatch(schools.mapping)).ok,true);
+        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor]});
+        const restoreRun='synthetic-linked-'+randomUUID();
+        const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
+        assert.equal(fresh.ok,true,JSON.stringify(fresh));
+        assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
+        assert.deepEqual((await restoreSql`SELECT body FROM fam_messages WHERE id=${message};`)[0],[{body:sourceMessage.body}]);
+      }finally{await restoreDriver.close();}
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
     }finally{
       // The next synthetic rehearsal requires its own exact school catalogue.
