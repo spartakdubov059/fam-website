@@ -39,9 +39,12 @@ export function prepareLinkedExportPlan(batch) {
       // The minimized event archive returns a source digest without a code.
       const code = result?.code ?? (result?.source_table === 'private.fam_agent_task_events'
         && hex(result.source_digest) && Array.isArray(result.rows) ? 'AGENT_EVENT_ARCHIVE' : null);
+      // Restart dispositions share a code but cover distinct source tables.
+      const key = code === 'RESTART_DISPOSITION_REVIEWED' && typeof result.source_table === 'string'
+        ? code + ':' + result.source_table : code;
       if (result?.ok !== true || result.live_import_authorized !== false || typeof code !== 'string'
-        || byCode.has(code)) return fail('INVALID_OR_DUPLICATE_EXPORT');
-      byCode.set(code, result);
+        || byCode.has(key)) return fail('INVALID_OR_DUPLICATE_EXPORT');
+      byCode.set(key, result);
     }
     if (batch.evidence.length !== batch.exports.length
       || [...byCode.values()].some(result => {

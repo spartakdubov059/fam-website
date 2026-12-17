@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
+import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
@@ -152,6 +153,15 @@ try{
   assert.deepEqual(covered,MIGRATION_SOURCE_CATALOG.map(item=>item.table).sort());
   assert.equal(result.live_import_authorized,false);
   assert.equal(result.scope_digest,schemaSecurityReview.digest);
+  // The full catalog must also be consumable by the linked-plan assembler,
+  // including grouped sources and separately guarded archive/account exports.
+  const linked=prepareLinkedExportPlan(result);
+  assert.equal(linked.ok,true,JSON.stringify(linked));
+  assert.equal(linked.plans.length,16);
+  assert.equal(linked.source_manifest_digest,result.manifest_digest);
+  assert.ok(linked.separate_exports.includes('AGENT_EVENT_ARCHIVE'));
+  assert.ok(linked.separate_exports.includes('LISTING_SOURCE_EXPORTED')===false);
+  assert.equal(linked.live_cutover_authorized,false);
   const schools=result.exports.find(item=>item.source_table==='public.schools');
   assert.equal(schools.row_count,1);
   const exported=table=>result.exports.find(item=>item.source_table===table)
