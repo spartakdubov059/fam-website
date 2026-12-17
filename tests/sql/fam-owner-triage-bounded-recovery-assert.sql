@@ -30,4 +30,15 @@ begin
   end if;
 end;
 $test$;
+-- The next poll drains the remainder without issuing a third lease.
+select count(*) as newly_claimed from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120) \gset
+do $test$
+begin
+  if (select count(*) from private.fam_owner_request_triage t join private.fam_owner_requests r on r.id=t.request_id
+      where r.request_text='Synthetic bounded recovery request' and t.status='failed'
+        and t.attempt_count=2 and t.lease_token is null) <> 26 then
+    raise exception 'Exhausted leases were not all stopped';
+  end if;
+end;
+$test$;
 rollback;
