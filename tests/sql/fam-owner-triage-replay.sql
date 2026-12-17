@@ -123,7 +123,7 @@ reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
 select request_id as staff_request_id from public.submit_fam_owner_request(
-  '55555555-5555-4555-8555-555555555555', 'FAM_CURRENT', 'Покажи состояние штаба'
+  '12121212-1212-4212-8212-121212121212', 'FAM_CURRENT', 'Покажи состояние штаба'
 ) \gset
 reset role;
 select set_config('request.jwt.claim.role', 'service_role', false);
