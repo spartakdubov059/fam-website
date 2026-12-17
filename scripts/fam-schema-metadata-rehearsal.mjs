@@ -32,7 +32,7 @@ async function run(kind, name, sql) {
   catch(e) { failures.push({kind,name,code:e.code||'unknown'}); return false; }
 }
 // The two key-only dependency tables below are scaffolds, not restored user data.
-await db.exec('create schema private; create schema auth; create table auth.users(id uuid primary key); create table public.schools(id text primary key); create role anon; create role authenticated; create role service_role; set check_function_bodies=off;');
+await db.exec('create schema private; create schema auth; create table auth.users(id uuid primary key); create table public.schools(id text primary key); create role anon; create role authenticated; create role service_role bypassrls; set check_function_bodies=off;');
 
 
 for(const t of s.tables) {
