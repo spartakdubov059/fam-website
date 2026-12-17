@@ -109,6 +109,9 @@ export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {
             || !CODER_EVENT_CODES.has(task.event_code)
             || !PAGE_AREAS.has(task.page_area)
             || !Number.isInteger(task.occurrences) || task.occurrences < 0 || task.occurrences > 1000) {
+          if (UUID.test(task.id || '') && UUID.test(task.claim_token || '')) {
+            try { await queue.releaseSafeCoderTask({ id: task.id, workerId: WORKER_ID, claimToken: task.claim_token }); } catch {}
+          }
           return json(502, { ok: false, error: 'invalid_task_shape' });
         }
         let legalConsultation;
@@ -117,6 +120,7 @@ export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {
             revision: body.target_revision, changedFiles: [], taskKey: task.task_key,
             taskEventCode: task.event_code });
         } catch {
+          try { await queue.releaseSafeCoderTask({ id: task.id, workerId: WORKER_ID, claimToken: task.claim_token }); } catch {}
           console.error('fam_ru_agent_bridge_failed', JSON.stringify({ diagnostic_id: diagnosticId,
             stage: 'legal_preflight', error_code: 'legal_preflight_unavailable' }));
           return json(503, { ok: false, error: 'legal_preflight_unavailable' });
