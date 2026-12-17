@@ -49,7 +49,7 @@ async function smokePackage(archive,{nodeModulesDirectory=process.env.FAM_RU_SMO
         const response = await http.handler({ httpMethod: 'GET', path: '/', headers: {}, body: '' }, {});
         assert.equal(response.statusCode, 200);
         assert.match(response.headers['content-security-policy'], /frame-ancestors 'none'/);
-        assert.match(response.body, /FAM/);
+        assert.match(response.body, /<title>Волна — Свои рядом<\/title>/);
         assert.match(response.body, /winter-season\.js/);
         const season = await http.handler({httpMethod:'GET',path:'/winter-season.js',headers:{}},{});
         assert.equal(season.statusCode,200);
