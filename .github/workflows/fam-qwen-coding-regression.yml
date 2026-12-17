@@ -5,7 +5,15 @@ on:
     paths:
       - ".github/workflows/fam-qwen-coding-regression.yml"
       - ".github/workflows/fam-codex-developer.yml"
+      - "scripts/fam-refresh-inline-csp.mjs"
+      - "scripts/fam-focused-regression.mjs"
+      - "tests/security/fam-focused-regression.test.mjs"
+      - "scripts/fam-verify-proposed-tests.mjs"
+      - "scripts/fam-run-isolated-tests.mjs"
+      - "tests/fixtures/fam-qa-isolation.test.mjs"
+      - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
+      - "tests/security/fam-verify-proposed-tests.test.mjs"
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
       - "scripts/fam-private-output-safety.mjs"
@@ -26,7 +34,15 @@ on:
     paths:
       - ".github/workflows/fam-qwen-coding-regression.yml"
       - ".github/workflows/fam-codex-developer.yml"
+      - "scripts/fam-refresh-inline-csp.mjs"
+      - "scripts/fam-focused-regression.mjs"
+      - "tests/security/fam-focused-regression.test.mjs"
+      - "scripts/fam-verify-proposed-tests.mjs"
+      - "scripts/fam-run-isolated-tests.mjs"
+      - "tests/fixtures/fam-qa-isolation.test.mjs"
+      - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
+      - "tests/security/fam-verify-proposed-tests.test.mjs"
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
       - "scripts/fam-private-output-safety.mjs"
@@ -60,4 +76,31 @@ jobs:
       - name: Test coding contracts without inference
         run: |
           node --check scripts/run-local-coder.mjs
+          node --test tests/security/fam-refresh-inline-csp.test.mjs tests/security/fam-focused-regression.test.mjs
+          shopt -s nullglob
+          generated_tests=(tests/agent-generated/*.test.mjs)
+          if (( ${#generated_tests[@]} )); then
+            node scripts/fam-run-isolated-tests.mjs "${generated_tests[@]}"
+          fi
           node --test tests/security/fam-qwen-worker-identity.test.mjs tests/security/fam-legal-*.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs
+
+  isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Verify the proposed-test sandbox on synthetic data
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from "node:child_process";
+          import { isolatedTestCommand } from "./scripts/fam-verify-proposed-tests.mjs";
+          execFileSync("docker", isolatedTestCommand(["tests/fixtures/fam-qa-isolation.test.mjs"]),
+            { stdio: "inherit", timeout: 180000 });
+          JS
+      - name: Verify the full regression suite in the candidate sandbox
+        run: node scripts/fam-run-isolated-tests.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs

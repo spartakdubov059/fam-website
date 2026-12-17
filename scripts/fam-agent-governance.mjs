@@ -1,12 +1,19 @@
+import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
+import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
+import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
+import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
+import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
+import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildDevelopmentAdvisor, renderDevelopmentAdvisor } from "./fam-development-advisor.mjs";
-import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
-import { enqueueInspectorTask, reserveInspectorDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
+import { buildIntegrationPlan, formatIntegrationPlan, isProtectedPath } from "./fam-integration-coordinator.mjs";
+import { rehearseIntegrationPairs } from "./fam-integration-rehearsal.mjs";
+import { enqueueInspectorTask, reserveInspectorDispatch, reserveOwnerDispatch, fetchModerationSummary, fetchDevelopmentAdvisorSnapshots, collectQueueEvidence, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
 // Prefer safety-critical queue recovery to repeated symptoms of the same failure.
 const INSPECTOR_PRIORITY = Object.freeze([
-  "worker_expired_lease", "worker_queue_failure", "qwen_stuck_run",
+  "worker_expired_lease", "worker_queue_failure", "technical_health_failure", "qwen_stuck_run",
   "qwen_repeated_failure", "ci_workflow_failure",
 ]);
 
@@ -72,6 +79,50 @@ export async function coordinateInspector({
   return outcomes.join("; ");
 }
 
+// A reservation is consumed even if GitHub's response is uncertain.
+export async function coordinateOwnerDispatch({ bridgeUrl, bridgeToken, dispatch, reserve = reserveOwnerDispatch } = {}) {
+  if (!bridgeUrl || !bridgeToken) return "защищённый мост не настроен";
+  try {
+    if (await reserve({ url: bridgeUrl, token: bridgeToken }) !== true) return "запуск не зарезервирован";
+  } catch {
+    return "резервация не подтверждена; повтор запрещён";
+  }
+  try {
+    await dispatch();
+    return "Qwen запущен по ограниченной резервации";
+  } catch {
+    return "запуск не подтверждён; немедленный повтор запрещён";
+  }
+}
+
+// Owner assignments take priority on ordinary cycles. A reservation with an
+// uncertain outcome must also suppress a second dispatch in the same cycle.
+// Explicit synthetic tests remain isolated from owner dispatch.
+export async function coordinateStaffDispatch({
+  bridgeUrl, bridgeToken, signals = [], scheduled = false, ownerEnabled = false,
+  synthetic = false, dispatch, reserveOwner = reserveOwnerDispatch,
+  reserveInspector = reserveInspectorDispatch, enqueue = enqueueInspectorTask,
+} = {}) {
+  let ownerReservation = "unavailable";
+  let owner = "плановый запуск не выполнялся";
+  if (ownerEnabled && !synthetic) {
+    owner = await coordinateOwnerDispatch({
+      bridgeUrl, bridgeToken, dispatch,
+      reserve: async (config) => {
+        ownerReservation = "uncertain";
+        const reserved = await reserveOwner(config);
+        ownerReservation = reserved === true ? "reserved" : reserved === false ? "unavailable" : "uncertain";
+        return reserved === true;
+      },
+    });
+  }
+  const inspector = await coordinateInspector({
+    bridgeUrl, bridgeToken, signals, scheduled, dispatch, enqueue,
+    reserve: async (config) => ownerReservation === "unavailable" ? reserveInspector(config) : false,
+  });
+  return { owner, inspector };
+}
+
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
@@ -87,9 +138,10 @@ export function summarizeQwenRuns(runs = []) {
     if (!job) continue;
     const duration = Math.max(0, dateMs(job.completed_at || run.updated_at) - dateMs(job.started_at || run.created_at));
     const modelOutcome = (job.steps || []).find((step) => step.name === "Запустить локальную модель и подготовить patch")?.conclusion;
-    const preflight = (job.steps || []).find((step) => step.name === "Проверить настройки затрат до сборки модели");
-    const modelDownload = (job.steps || []).find((step) => step.name === "Скачать бесплатную модель с лицензией Apache 2.0");
-    const noTask = preflight?.conclusion === "success" && modelDownload?.conclusion === "skipped";
+    // A skipped download can also mean setup failed. Only the successful
+    // bridge claim marker proves that the queue was empty.
+    const emptyMarkers = (job.steps || []).filter(step => step.name === "Очередь Qwen / no_task" && step.conclusion === "success");
+    const noTask = emptyMarkers.length === 1 && (!modelOutcome || modelOutcome === "skipped");
     const outcomeCodes = new Set(["patch_prepared", "no_issue", "blocked", "needs_research", "invalid"]);
     const outcomeSteps = (job.steps || []).filter((step) =>
       step.conclusion === "success" && typeof step.name === "string" && step.name.startsWith("Результат Qwen / "));
@@ -105,12 +157,16 @@ export function summarizeQwenRuns(runs = []) {
       duration_ms: duration,
       no_task: noTask,
       legal_status: legalStatus,
-      model_outcome: modelOutcome || "not_run",
+      model_outcome: modelOutcome && modelOutcome !== "skipped" ? modelOutcome : "not_run",
       generated: outcome === "patch_prepared",
       outcome,
       qa_passed: verifyJob?.conclusion === "success",
       qa_job_failed: verifyJob?.conclusion === "failure",
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR и проверить исправление без публикации" && item.conclusion === "success"),
+      // Count the successful creation step, even if a later reporting step
+      // fails. A successful job alone is not evidence that a PR was created.
+      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
+        (item.steps || []).some((step) => step.name === "Создать PR; публикация всегда требует решения владельца" &&
+          step.conclusion === "success")),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -122,7 +178,9 @@ export function summarizeQwenRuns(runs = []) {
   return Object.freeze({
     runs: rows.length,
     successful: count((row) => row.status === "success"),
-    failed: count((row) => row.status === "failure"),
+    failed: count((row) => ["failure", "timed_out", "startup_failure"].includes(row.status)),
+    cancelled: count((row) => row.status === "cancelled"),
+    model_not_run: count((row) => !row.no_task && row.model_outcome === "not_run"),
     no_task: count((row) => row.no_task),
     legal_pending: count((row) => row.legal_status === "Юрист / advisory_review_pending"),
     legal_no_trigger: count((row) => row.legal_status === "Юрист / no_trigger_detected_not_legal_approval"),
@@ -130,7 +188,8 @@ export function summarizeQwenRuns(runs = []) {
     model_no_patch: count((row) => row.outcome === "no_issue"),
     model_blocked: count((row) => row.outcome === "blocked"),
     model_needs_research: count((row) => row.outcome === "needs_research"),
-    model_unknown: count((row) => row.outcome === "unknown" || row.outcome === "invalid"),
+    model_unknown: count((row) => !row.no_task && row.model_outcome !== "not_run" &&
+      (row.outcome === "unknown" || row.outcome === "invalid")),
     qa_passed: count((row) => row.qa_passed),
     qa_job_failed: count((row) => row.qa_job_failed),
     pr_created: count((row) => row.pr_created),
@@ -181,8 +240,8 @@ export function summarizeStaffCoverage({
   const recruiter = proposals.length
     ? make("recruiter", "evidence_found", `подготовлено предложений: ${proposals.length}`)
     : partialSources
-    ? make("recruiter", "no_data", "нельзя подтвердить отсутствие потребности: источники неполны")
-    : make("recruiter", "checked_no_signal", "подтверждённых оснований для новых ролей нет");
+    ? make("recruiter", "no_data", "нельзя оценить потребность в улучшениях: источники неполны")
+    : make("recruiter", "checked_no_signal", "в доступной выборке нет сигналов для изменения работы команды");
   const advisor = developmentAdvisorLink !== "connected" || !developmentAdvisor ||
     developmentAdvisor.state === "no_data"
     ? make("development_advisor", "no_data", "свежие агрегаты продукта недоступны или недостаточны")
@@ -196,7 +255,7 @@ export function summarizeStaffCoverage({
       ? make("moderator", "checked_no_signal", "в сохранённом семидневном агрегате сигналов нет; полнота источника не доказана")
       : make("moderator", "evidence_found", "доступны обезличенные сигналы для синтетической проверки QA");
   const arbiter = make("arbiter", "report_generated",
-    `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; автоматическое распределение заданий не подключено`);
+    `сводка сформирована; потенциальных конфликтов PR: ${disputes.length}; разрешённые задания передаются через ограниченную очередь, конфликты требуют решения владельца`);
   return Object.freeze([
     arbiter,
     inspector,
@@ -330,8 +389,31 @@ export async function fetchPullRequestGovernance(pulls, token, fetchImpl = fetch
 
 export function inspectPostMerge({ runs = [], deployments = [], now = Date.now() } = {}) {
   const warnings = [];
-  const failed = runs.filter((run) => run.conclusion === "failure" && run.event === "push" && now - dateMs(run.created_at) <= 7 * DAY);
+  // A later successful push resolves an earlier failure of the same workflow.
+  // Pending, cancelled and unrelated runs cannot establish recovery.
+  const latest = new Map();
+  for (const run of runs) {
+    const identity = typeof run.path === "string" && run.path
+      ? run.path : Number.isSafeInteger(run.workflow_id) ? String(run.workflow_id) : null;
+    const created = dateMs(run.created_at);
+    if (!identity || run.event !== "push" || run.head_branch !== "main" ||
+        run.status !== "completed" || !["success", "failure", "timed_out", "startup_failure"].includes(run.conclusion) ||
+        !created || created > now || now - created > 7 * DAY) continue;
+    const previous = latest.get(identity);
+    if (!previous || created > previous.created ||
+        (created === previous.created && Number(run.run_attempt || 1) > previous.attempt)) {
+      latest.set(identity, { created, attempt: Number(run.run_attempt || 1), conclusion: run.conclusion });
+    } else if (created === previous.created && Number(run.run_attempt || 1) === previous.attempt &&
+               run.conclusion !== previous.conclusion) {
+      // Conflicting records at the same revision/attempt cannot prove recovery.
+      previous.conclusion = "unknown";
+    }
+  }
+  const failed = [...latest.values()].filter(run => ["failure", "timed_out", "startup_failure"].includes(run.conclusion));
   if (failed.length) warnings.push({ code: "postmerge_workflow_failure", severity: "high", count: failed.length, message: "Проверки после объединения PR завершились ошибкой" });
+  const ambiguous = [...latest.values()].filter(run => run.conclusion === "unknown").length;
+  if (ambiguous) warnings.push({ code: "postmerge_evidence_ambiguous", severity: "medium", count: ambiguous,
+    message: "Противоречивые сведения о последних проверках после объединения PR" });
   const badDeployments = deployments.filter((item) => ["error", "failure", "inactive", "in_progress"].includes(item.state));
   if (badDeployments.length) warnings.push({ code: "postmerge_deployment", severity: "high", count: badDeployments.length, message: "Развёртывание после объединения PR требует внимания" });
   return warnings;
@@ -368,9 +450,7 @@ export function findDisputes(pulls = []) {
       result.push({
         prs: sortedNumbers([a.number, b.number]),
         files: overlap.slice(0, 8),
-        highRisk: overlap.some((p) =>
-          p.startsWith("supabase/") || p.startsWith(".github/") || p.startsWith("scripts/")
-        ),
+        highRisk: overlap.some(isProtectedPath),
       });
     }
   }
@@ -379,19 +459,33 @@ export function findDisputes(pulls = []) {
 
 export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } = {}) {
   const warnings = [];
-  const active = [...coderRuns].sort((a, b) => dateMs(b.created_at) - dateMs(a.created_at));
-  const recent = active.filter((run) => now - dateMs(run.created_at) <= 7 * DAY);
-  const failures = recent.filter((run) => run.conclusion === "failure");
-  const overdue = active.filter((run) =>
-    (run.status === "in_progress" || run.status === "queued") &&
-    now - dateMs(run.created_at) > 2 * 60 * 60 * 1000
-  );
-  if (failures.length >= 3) {
+  const active = coderRuns.filter(run => dateMs(run.created_at) > 0 && dateMs(run.created_at) <= now)
+    .sort((a, b) => dateMs(b.created_at) - dateMs(a.created_at));
+  const recent = active.filter((run) => {
+    const age = now - dateMs(run.created_at);
+    return dateMs(run.created_at) > 0 && age >= 0 && age <= 7 * DAY;
+  });
+  // Only consecutive completed failures warrant another repair task. A
+  // successful later run resolves the incident even if older runs failed.
+  let failures = 0;
+  for (const run of recent.filter(run => run.status === "completed")) {
+    if (!["failure", "timed_out", "startup_failure"].includes(run.conclusion)) break;
+    failures++;
+  }
+  const overdue = active.filter((run) => {
+    if (!["in_progress", "queued"].includes(run.status)) return false;
+    const started = dateMs(run.status === "in_progress" ? run.run_started_at || run.created_at : run.created_at);
+    // The workflow also has sequential QA and PR jobs after its 180-minute
+    // generation job. Do not flag those legitimate runs as stuck.
+    const limit = (run.status === "in_progress" ? 275 : 180) * 60 * 1000;
+    return started > 0 && now - started > limit;
+  });
+  if (failures >= 3) {
     warnings.push({
       code: "repeated_failures",
       severity: "high",
-      count: failures.length,
-      message: "Локальный Qwen-разработчик: минимум три неуспешных запуска за 7 дней",
+      count: failures,
+      message: "Локальный Qwen-разработчик: минимум три подряд неуспешных запуска за 7 дней",
     });
   }
   if (overdue.length) {
@@ -399,7 +493,7 @@ export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } =
       code: "stuck_runs",
       severity: "high",
       count: overdue.length,
-      message: "Локальный Qwen-разработчик: запуск выполняется или ожидает более 2 часов",
+      message: "Локальный Qwen-разработчик: превышен допустимый срок выполнения или ожидания",
     });
   }
   const latest = active[0];
@@ -426,32 +520,67 @@ export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } =
   return warnings;
 }
 
-export function proposeRecruitment({ disputes = [], warnings = [], activeRoles = [] } = {}) {
+// The Advisor recommends improvements to existing roles first. A signal alone
+// cannot justify hiring, changing permissions or replacing a model.
+export function proposeRecruitment({ disputes = [], warnings = [], qwenMetrics = null, deadlines = null, agentMetrics = null } = {}) {
   const proposals = [];
-  if (disputes.length >= 3 && !activeRoles.includes("integration_specialist")) {
+  const pairs = new Set(disputes.filter(d => Array.isArray(d?.prs) && d.prs.length === 2 &&
+    d.prs.every(n => Number.isSafeInteger(n) && n > 0) && d.prs[0] !== d.prs[1])
+    .map(d => [...d.prs].sort((a,b) => a-b).join(":")));
+  if (pairs.size >= 3) {
     proposals.push({
-      key: "integration_specialist",
-      role: "Координатор интеграции изменений",
-      reason: "Одновременно обнаружено не менее трёх пересечений файлов между открытыми PR",
-      permissions: "Только чтение diff и предложения порядка объединения; без merge",
+      key: "integration_workflow",
+      role: "Связной",
+      reason: "Обнаружено пересечений пар PR: " + pairs.size,
+      recommendation: "Сгруппировать связанные PR и предложить порядок проверки относительно актуальной базы.",
+      permissions: "Без изменения и объединения PR",
     });
   }
   const failed = warnings.find((w) => w.code === "repeated_failures");
-  if (failed) {
+  if (failed && Number.isSafeInteger(failed.count) && failed.count >= 3) {
     proposals.push({
-      key: "coder_diagnostician",
-      role: "Диагност локального кодирующего агента",
-      reason: "Повторяются сбои Qwen-кодера; нужна проверка причин по техническим кодам ошибок",
-      permissions: "Анализ статусов CI и предложений исправлений; без доступа к секретам",
+      key: "coder_qa_recovery",
+      role: "Разработчик и Испытатель",
+      reason: "Повторяются сбои запусков Разработчика",
+      recommendation: "Разделить сбои инфраструктуры, модели и QA; после исчерпания попыток подготовить альтернативу для владельца.",
+      permissions: "Без доступа к секретам и автоматической смены модели",
     });
   }
-  const stale = warnings.find((w) => w.code === "stale_prs");
-  if (stale && stale.count >= 4) {
+  if (Number.isSafeInteger(qwenMetrics?.qa_job_failed) && qwenMetrics.qa_job_failed >= 2) {
     proposals.push({
-      key: "pr_triage",
-      role: "Куратор очереди Pull Request",
-      reason: "Не менее четырёх PR долго ожидают движения",
-      permissions: "Классификация очереди и рекомендации; без закрытия, merge и удаления",
+      key: "qa_feedback",
+      role: "Испытатель",
+      reason: "Неуспешных независимых QA job: " + qwenMetrics.qa_job_failed,
+      recommendation: "Проверить причины отказов и добавить синтетические регрессии перед повтором.",
+      permissions: "Без одобрения исправлений",
+    });
+  }
+  if (Array.isArray(deadlines) && deadlines.some(row => row.expired_leases > 0)) {
+    proposals.push({
+      key: "lease_recovery_review",
+      role: "Босс и Проверяющий",
+      reason: "В защищённой очереди есть истёкшие аренды",
+      recommendation: "Проверить восстановление и лимиты попыток перед перераспределением.",
+      permissions: "Без выдачи новых прав и принудительного снятия аренды",
+    });
+  }
+  // Queue totals describe technical categories, not individual employees.
+  // A repeated failure signal warrants investigation, never a permission change.
+  const categories = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
+  const seen = new Set();
+  const candidates = (Array.isArray(agentMetrics) ? agentMetrics : []).filter(row => {
+    if (!row || !categories.has(row.agent) || seen.has(row.agent) ||
+        ![row.completed, row.failed].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10_000_000)) return false;
+    seen.add(row.agent);
+    return row.failed >= 3 && row.failed / (row.completed + row.failed) >= 0.25;
+  }).sort((a, b) => b.failed - a.failed || a.agent.localeCompare(b.agent)).slice(0, 3);
+  for (const row of candidates) {
+    proposals.push({
+      key: "queue_quality_" + row.agent,
+      role: "Советник",
+      reason: "Категория очереди " + row.agent + ": ошибок " + row.failed + ", завершено успешно " + row.completed,
+      recommendation: "Проверить причины ошибок и предложить изменение процесса или технологии. Счётчики накопительные и не доказывают вину сотрудника.",
+      permissions: "Только рекомендация, без изменения прав и автоматического переназначения",
     });
   }
   return proposals;
@@ -592,23 +721,26 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   if (qwenMetrics) {
     lines.push("Другие результаты Qwen: заблокировано " + (qwenMetrics.model_blocked || 0) +
       ", требуется исследование " + (qwenMetrics.model_needs_research || 0) +
-      ", код не подтверждён " + (qwenMetrics.model_unknown || 0) + ".");
+      ", код не подтверждён " + (qwenMetrics.model_unknown || 0) +
+      ", модель не запущена при неизвестной причине " + (qwenMetrics.model_not_run || 0) +
+      ", отменено запусков " + (qwenMetrics.cancelled || 0) + ".");
     lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
   lines.push("", renderModerationStatus(moderationSummary, moderationLink));
-  lines.push("", "## RECRUITER — предложения по найму");
-  if (!proposals.length) lines.push("Нет достаточных оснований создавать новые роли.");
+  lines.push("", "## Советник — развитие команды");
+  if (!proposals.length) lines.push("Подтверждённых сигналов для изменения работы команды в доступной выборке нет.");
   for (const p of proposals) {
     lines.push("- **" + clean(p.role) + "**: " + clean(p.reason, 300) +
-      ". Права: " + clean(p.permissions, 250) + ".");
+      ". Рекомендация: " + clean(p.recommendation || "Требуется ручная оценка", 300) +
+      ". Ограничения: " + clean(p.permissions, 250) + ".");
   }
   lines.push("", "## Полномочия и ограничения",
     "- Сигналы основаны на метаданных GitHub, не на частных сообщениях пользователей.",
     "- Пересечение файлов — возможный конфликт, а не доказательство ошибки разработчика.",
     "- Отсутствие задач или ручное ожидание PR не равно бездействию агента.",
-    "- RECRUITER только рекомендует новый профиль агента: создавать, включать, отключать и оплачивать агентов без одобрения владельца запрещено.",
+    "- Советник предлагает изменения работы команды. Изменять роли, права, модели или расходы без решения владельца запрещено.",
     "- Этот процесс не имеет прав менять код, закрывать PR, выполнять merge или публиковать сайт.",
     "");
   return lines.join("\n");
@@ -646,11 +778,19 @@ async function listOpenIssues(token, fetchImpl) {
 
 export async function publishIssue(report, token, fetchImpl = fetch) {
   const existing = await listOpenIssues(token, fetchImpl);
-  const found = existing.find((issue) =>
-    !issue.pull_request && typeof issue.body === "string" &&
-    issue.body.includes(REPORT_MARKER)
-  );
   const title = "FAM: контроль конфликтов, работоспособности и найма агентов";
+  const owner = (process.env.GITHUB_REPOSITORY || "").split("/")[0].toLowerCase();
+  if (!owner) throw new Error("Не указан владелец репозитория отчёта.");
+  // An unrelated issue can copy the marker. Only update a report created by
+  // the repository owner or GitHub Actions, and never choose between duplicates.
+  const matches = existing.filter((issue) =>
+    !issue.pull_request && issue.title === title && typeof issue.body === "string" &&
+    issue.body.includes(REPORT_MARKER) &&
+    [owner, "github-actions[bot]"].includes(String(issue.user?.login || "").toLowerCase()) &&
+    Number.isSafeInteger(issue.number) && issue.number > 0
+  );
+  if (matches.length > 1) throw new Error("Найдено несколько доверенных отчётов; обновление остановлено.");
+  const found = matches[0];
   if (found) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",
@@ -665,32 +805,58 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
   return "Создана задача #" + created.number;
 }
 
+// A failed source must never be treated as an empty list or trigger dispatch.
+export async function collectRequiredEvidence(request, token) {
+  try {
+    const prs = await request("/pulls?state=open&per_page=100", token);
+    if (!Array.isArray(prs)) throw new Error("invalid_prs");
+    const selected = prs.slice(0, MAX_PRS);
+    const pulls = await Promise.all(selected.map(async (pr) => {
+      try {
+        const files = await request("/pulls/" + pr.number + "/files?per_page=100", token);
+        if (!Array.isArray(files) || files.length === 100) return { ...pr, files: null };
+        return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
+      } catch {
+        return { ...pr, files: null };
+      }
+    }));
+    const workflows = await request("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
+    if (!Array.isArray(workflows?.workflow_runs)) throw new Error("invalid_runs");
+    return { selected, pulls, workflows };
+  } catch {
+    return null;
+  }
+}
+
+export function incompleteReport(now = Date.now()) {
+  return [REPORT_MARKER, "# FAM — штаб контроля агентов", "",
+    "Отчёт на " + new Date(now).toISOString().slice(0, 16).replace("T", " ") + " UTC.",
+    "Недоступны обязательные данные GitHub о PR или запусках. Состояние команды не подтверждено.",
+    "Автоматическая постановка и запуск заданий в этом цикле остановлены. Следующий плановый запуск повторит проверку.",
+    "Отсутствие данных не означает отсутствие ошибок.", ""].join("\n");
+}
+
 export async function main() {
   const token = process.env.GH_TOKEN;
   if (!token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(process.env.GITHUB_REPOSITORY || "")) {
     throw new Error("Отсутствует токен GitHub Actions или корректное имя репозитория.");
   }
-  const prs = await api("/pulls?state=open&per_page=100", token);
-  if (!Array.isArray(prs)) throw new Error("Некорректный список PR.");
-  const selected = prs.slice(0, MAX_PRS);
-  const pulls = await Promise.all(selected.map(async (pr) => {
-    const files = await api("/pulls/" + pr.number + "/files?per_page=100", token);
-    if (!Array.isArray(files) || files.length === 100) {
-      return { ...pr, files: null };
+  const evidence = await collectRequiredEvidence(api, token);
+  if (!evidence) {
+    const report = incompleteReport();
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const { appendFile } = await import("node:fs/promises");
+      await appendFile(process.env.GITHUB_STEP_SUMMARY, report);
     }
-    return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
-  }));
-  const workflows = await api("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
-  if (!Array.isArray(workflows.workflow_runs)) throw new Error("Не удалось получить запуски кодера.");
-  const runDetails = await Promise.all(workflows.workflow_runs.slice(0, 20).map(async (run) => {
-    try {
-      const jobs = await api("/actions/runs/" + run.id + "/jobs?per_page=100", token);
-      return { ...run, jobs: jobs.jobs || [] };
-    } catch {
-      return { ...run, jobs: [] };
-    }
-  }));
+    process.stdout.write(await publishIssue(report, token) + "\n");
+    process.exitCode = 1;
+    return;
+  }
+  const { selected, pulls, workflows } = evidence;
   const disputes = findDisputes(pulls);
+  // Only trusted main has a token. Candidate objects are never checked out or executed.
+  const rehearsals = process.env.GITHUB_REF === "refs/heads/main"
+    ? rehearseIntegrationPairs({ pulls, disputes, repository: process.env.GITHUB_REPOSITORY, token }) : [];
   const warnings = inspectAgents({ pulls, coderRuns: workflows.workflow_runs });
   let pullGovernance = null;
   try { pullGovernance = await fetchPullRequestGovernance(selected, token); }
@@ -712,25 +878,75 @@ export async function main() {
   // Raw Supabase task payloads and student content never enter GitHub.
   const bridgeUrl = process.env.FAM_AGENT_BRIDGE_URL || "";
   const bridgeToken = process.env.FAM_AGENT_WORKER_TOKEN || "";
-  let queueHealth = null;
-  let queueLink = "not_configured";
-  let agentMetrics = [];
+  let legalPublicationReport = "Мониторинг официальных публикаций в этом запуске не выполнялся.";
+  if (process.env.GITHUB_EVENT_NAME === "schedule") {
+    const recovery = await recoverLegalObservations({
+      listRecorded: bridgeUrl && bridgeToken
+        ? (from, to) => listLegalObservationDates({ url: bridgeUrl, token: bridgeToken, from, to }) : undefined,
+      observe: ({ now }) => observeLegalPublications({ now,
+        record: ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids }),
+      }),
+    });
+    if (recovery.state === "checked") {
+      const details = recovery.results.map(observation => observation.state === "observed"
+        ? observation.date + " — первая страница, документов " + observation.observed_count +
+          ", впервые замечено за эту дату " + (observation.new_count ?? "нет исходного снимка") +
+          " [Источник](" + publicationIndexUrl(observation.date) + ")"
+        : observation.date + " — источник недоступен или не распознан");
+      legalPublicationReport = "Официальные публикации за последние 7 дней. " +
+        (details.join("; ") || "Все доступные даты уже записаны") +
+        ". Непроверенных дней: " + recovery.remaining + ". Применимость требует проверки Юристом.";
+    } else legalPublicationReport = "Архив наблюдений недоступен. Полнота мониторинга не подтверждена.";
+  }
+  let ownerEvidence = "защищённый мост недоступен";
   if (bridgeUrl && bridgeToken) {
     try {
-      queueHealth = await fetchQueueHealth({ url: bridgeUrl, token: bridgeToken });
-      const metrics = await fetchAgentMetrics({ url: bridgeUrl, token: bridgeToken });
-      agentMetrics = summarizeAgentQueue(metrics);
-      warnings.push(...inspectQueueHealth(queueHealth));
-      queueLink = "connected";
-    } catch {
-      queueLink = "unavailable";
-      warnings.push({
-        code: "supabase_bridge_unavailable",
-        severity: "medium",
-        count: 1,
-        message: "Не удалось получить защищённые агрегаты очереди Supabase",
+      const result = await syncOwnerPrEvidence({
+        bridge: body => bridgeRequest({ url: bridgeUrl, token: bridgeToken, body }),
+        github: path => api(path, token),
+        owner: process.env.GITHUB_REPOSITORY.split("/")[0],
+        repository: process.env.GITHUB_REPOSITORY,
       });
+      ownerEvidence = "проверено PR " + result.checked + ", обработано подтверждений " + result.recorded +
+        ", недоступно " + result.unavailable;
+    } catch {
+      ownerEvidence = "проверка подтверждений недоступна";
     }
+  }
+  let staffDeadlineReport = formatStaffDeadlines(null);
+  let staffDeadlines = null;
+  if (bridgeUrl && bridgeToken) {
+    try {
+      staffDeadlines = await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken });
+      staffDeadlineReport = formatStaffDeadlines(staffDeadlines);
+    }
+    catch { /* Missing evidence remains explicitly unavailable. */ }
+  }
+  let queueHealth = null;
+  let workerExecutionHealth = null;
+  let technicalObservation = null;
+  let queueLink = "not_configured";
+  let agentMetrics = [];
+  let metricsAvailable = false;
+  if (bridgeUrl && bridgeToken) {
+    try { workerExecutionHealth = await fetchWorkerExecutionHealth({ url: bridgeUrl, token: bridgeToken }); }
+    catch { /* Missing worker evidence is reported separately. */ }
+    const workerWarning = inspectWorkerExecutionHealth(workerExecutionHealth);
+    if (workerWarning) warnings.push(workerWarning);
+    try {
+      technicalObservation = await fetchTechnicalObservation({ url: bridgeUrl, token: bridgeToken });
+      const technicalWarning = inspectTechnicalHealth({ ok: true, health: technicalObservation });
+      if (technicalWarning) warnings.push(technicalWarning);
+    } catch {
+      warnings.push({ code: "technical_health_unavailable", severity: "medium", count: 1,
+        message: "Подтверждение технической проверки недоступно." });
+    }
+    const evidence = await collectQueueEvidence({ url: bridgeUrl, token: bridgeToken });
+    queueHealth = evidence.queue;
+    queueLink = evidence.queueLink;
+    metricsAvailable = Array.isArray(evidence.rows);
+    agentMetrics = summarizeAgentQueue(evidence.rows || []);
+    warnings.push(...evidence.warnings);
   } else if (bridgeUrl || bridgeToken) {
     queueLink = "incomplete_configuration";
     warnings.push({
@@ -781,20 +997,23 @@ export async function main() {
   } else if (bridgeUrl && bridgeToken) {
     selectedSignals = selectInspectorSignals(warnings, process.env.GITHUB_RUN_ID);
   }
-  const inspectorResult = await coordinateInspector({
+  const dispatchResult = await coordinateStaffDispatch({
     signals: selectedSignals, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
-    bridgeUrl, bridgeToken,
+    ownerEnabled: ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME),
+    synthetic: syntheticSignal !== "none", bridgeUrl, bridgeToken,
     dispatch: async () => api("/actions/workflows/fam-codex-developer.yml/dispatches", token, {
       method: "POST", body: JSON.stringify({ ref: "main" }),
     }),
   });
-  inspectorOutcome += "; " + inspectorResult;
-  const proposals = proposeRecruitment({ disputes, warnings, activeRoles: ["integration_specialist"] });
+  inspectorOutcome += "; " + dispatchResult.inspector;
+  const ownerDispatchResult = dispatchResult.owner;
+  const qwenMetrics = summarizeQwenRuns(runDetails);
+  const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines,
+    agentMetrics: metricsAvailable ? agentMetrics : null });
   const integrationPlan = buildIntegrationPlan({
-    pulls, disputes,
+    pulls, disputes, rehearsals,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
   });
-  const qwenMetrics = summarizeQwenRuns(runDetails);
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
@@ -804,7 +1023,11 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
     limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-  }) + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n";
+  }) + "\n## Фактический запуск работника\n" +
+    (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
+      "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
+      "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
+    "\n" + renderTechnicalObservation(technicalObservation) + "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");

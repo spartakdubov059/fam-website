@@ -8,3 +8,16 @@ export function qwenWorkerIdentity(env = process.env) {
   }
   return "fam-agent-qwen-coder-v1-" + run + "-" + attempt;
 }
+
+// Downstream jobs can be rerun without rerunning the successful claim job.
+// Only its recorded attempt may be used, within the same GitHub run.
+export function qwenStageIdentity(env = process.env) {
+  const current = qwenWorkerIdentity(env);
+  const original = env.FAM_CODER_LEASE_ATTEMPT;
+  if (original === undefined) return current;
+  if (typeof original !== "string" || !/^[1-9][0-9]{0,8}$/.test(original) ||
+      Number(original) > Number(env.GITHUB_RUN_ATTEMPT)) {
+    throw new Error("Invalid original Qwen lease attempt.");
+  }
+  return qwenWorkerIdentity({ ...env, GITHUB_RUN_ATTEMPT: original });
+}

@@ -1,4 +1,5 @@
-import { qwenWorkerIdentity } from "./fam-qwen-worker-identity.mjs";
+import { qwenWorkerIdentity, qwenStageIdentity } from "./fam-qwen-worker-identity.mjs";
+import { validateVerifiedMemory } from "./fam-verified-agent-memory.mjs";
 import { classifyCoderOutcome } from "./fam-coder-outcome.mjs";
 import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -40,14 +41,27 @@ const EVENT_CODES = new Set([
   "listings_load_failed", "notifications_load_failed",
   "database_request_failed", "auth_backend_failed",
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "technical_health_failure", "synthetic_ci_workflow_failure", "owner_request",
 ]);
 const PAGE_AREAS = new Set(["auth", "listings", "notifications", "database", "other", "agent_infrastructure"]);
 const INSPECTOR_SIGNAL_CODES = new Set([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease", "synthetic_ci_workflow_failure",
-  "qwen_repeated_failure", "qwen_stuck_run",
+  "qwen_repeated_failure", "qwen_stuck_run", "technical_health_failure",
 ]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const QA_HINTS = Object.freeze({
+  patch_validation: "Предыдущая независимая проверка отклонила формат, область или применение patch. Проверь точность diff и разрешённые пути.",
+  proposed_tests: "Предложенный регрессионный тест не прошёл. Проверь его исполнимость и соответствие исправлению.",
+  regression_tests: "Общий набор безопасности или регрессий не прошёл. Проверь совместимость исправления с существующим поведением.",
+  syntax: "Проверка синтаксиса не прошла. Проверь синтаксис изменённого кода.",
+});
+
+const OWNER_TEMPLATES = Object.freeze({
+  winter_home: "Создай зимний вариант оформления главной страницы. Основной публичный файл: index.html.",
+  feedback_button: "Добавь кнопку обратной связи на страницу проекта. Основной публичный файл: index.html.",
+  announcements_display: "Исправь отображение блока объявлений на сайте. Основной публичный файл: index.html.",
+});
 
 export function validateClaimResponse(data) {
   if (!data || typeof data !== "object" || data.ok !== true) {
@@ -58,11 +72,16 @@ export function validateClaimResponse(data) {
   if (
     !task || typeof task !== "object" ||
     !UUID_RE.test(task.id) ||
-    !Object.hasOwn(TASK_PROMPTS, task.task_key) ||
+    (!Object.hasOwn(TASK_PROMPTS, task.task_key) && task.task_key !== "owner_code_request") ||
     !EVENT_CODES.has(task.event_code) ||
     !PAGE_AREAS.has(task.page_area) ||
     (task.task_key === "audit_agent_infrastructure" && (task.page_area !== "agent_infrastructure" || !INSPECTOR_SIGNAL_CODES.has(task.event_code) || task.occurrences < 1)) ||
     (task.task_key !== "audit_agent_infrastructure" && task.page_area === "agent_infrastructure") ||
+    task.task_instruction != null ||
+    (task.qa_retry_hint !== undefined && !Object.hasOwn(QA_HINTS, task.qa_retry_hint)) ||
+    (task.task_key === "owner_code_request" && (task.event_code !== "owner_request" || task.page_area !== "other" || task.occurrences !== 0 || !Object.hasOwn(OWNER_TEMPLATES, task.owner_template))) ||
+    (task.task_key !== "owner_code_request" && task.owner_template !== undefined) ||
+    (task.event_code === "owner_request" && (task.occurrences !== 0 || task.page_area !== (task.task_key === "audit_client_resilience" ? "listings" : "other") || task.task_key === "audit_agent_infrastructure")) ||
     !Number.isSafeInteger(task.occurrences) ||
     task.occurrences < 0 || task.occurrences > 1000
   ) throw new Error("Bridge returned an invalid task.");
@@ -70,7 +89,10 @@ export function validateClaimResponse(data) {
     id: task.id,
     task_key: task.task_key,
     contract: TASK_CONTRACT,
-    prompt: TASK_PROMPTS[task.task_key] +
+    prompt: (task.task_key === "owner_code_request"
+      ? "Выполни заранее разрешённое предложение для публичного интерфейса. " + OWNER_TEMPLATES[task.owner_template] + " Scope: index.html, css/**, js/**, assets/**, tests/**, docs/**. Не меняй Auth, RLS, модерацию, SQL, серверные функции или данные. Подтверди изменение тестами. Нет секретов, публикации или merge; требуется решение владельца."
+      : TASK_PROMPTS[task.task_key]) +
+      (task.qa_retry_hint ? " " + QA_HINTS[task.qa_retry_hint] : "") +
       " Карточка задачи: " + JSON.stringify(TASK_CONTRACT) +
       ". Контекст: код события " + task.event_code +
       ", раздел " + task.page_area +
@@ -145,8 +167,16 @@ async function main() {
   const envFile = process.env.GITHUB_ENV;
   const url = process.env.FAM_AGENT_BRIDGE_URL || "";
   const token = process.env.FAM_AGENT_WORKER_TOKEN || "";
-  const workerId = qwenWorkerIdentity();
+  const workerId = ["advance", "retry-qa"].includes(mode) ? qwenStageIdentity() : qwenWorkerIdentity();
   const request = (body) => bridgeRequest({ url, token, body: { ...body, worker_id: workerId } });
+  if (mode === "memory") {
+    if (!url || !token || !envFile) throw new Error("Verified memory bridge is unavailable.");
+    const data = await bridgeRequest({ url, token, body: { action: "verified_memory" } });
+    const rows = validateVerifiedMemory(data.rows);
+    appendFileSync(envFile, "FAM_VERIFIED_MEMORY=" + JSON.stringify(rows) + "\n");
+    console.log("Validated aggregate technical memory; no task content was read.");
+    return;
+  }
   if (mode === "claim") {
     if (!url || !token) throw new Error("Safe task bridge is unavailable; model execution is blocked.");
     const data = await request({ action: "claim" });
@@ -158,7 +188,7 @@ async function main() {
     }
     if (envFile) appendFileSync(envFile,
       "FAM_TASK=" + task.prompt + "\nFAM_TASK_KEY=" + task.task_key + "\nFAM_CODER_TASK_ID=" + task.id + "\n");
-    if (output) appendFileSync(output, "claimed=true\ntask_id=" + task.id + "\n");
+    if (output) appendFileSync(output, "claimed=true\ntask_id=" + task.id + "\ntask_key=" + task.task_key + "\nlease_attempt=" + process.env.GITHUB_RUN_ATTEMPT + "\n");
     console.log("Claimed one allowlisted technical task; task contents are aggregate-only.");
     return;
   }
@@ -207,14 +237,31 @@ async function main() {
     return;
   }
 
+  if (mode === "retry-qa") {
+    const taskId = process.env.FAM_CODER_TASK_ID || "";
+    const reason = process.env.FAM_QA_FAILURE_CODE || "";
+    if (!UUID_RE.test(taskId) || !Object.hasOwn(QA_HINTS, reason)) throw new Error("Invalid QA retry.");
+    const result = await request({ action: "retry_qa", task_id: taskId, reason });
+    if (result?.ok !== true || typeof result.scheduled !== "boolean") throw new Error("QA retry unavailable.");
+    console.log(result.scheduled ? "One bounded QA retry scheduled." : "QA retry not eligible.");
+    return;
+  }
+
   if (mode === "advance") {
     const taskId = process.env.FAM_CODER_TASK_ID || "";
     const stage = process.env.FAM_RESULT_STAGE || "";
     if (!taskId) return;
     const body = { action: "advance", task_id: taskId, stage };
     if (!body.stage) throw new Error("A lifecycle stage is required.");
-    if (["pr_created", "owner_approved", "merged", "postmerge_verified"].includes(stage)) {
+    if (stage === "pr_created") {
       body.pr_number = Number(process.env.FAM_PR_NUMBER);
+      body.pr_url = process.env.FAM_PR_URL || "";
+      body.commit_sha = process.env.FAM_PR_COMMIT_SHA || "";
+      if (!Number.isSafeInteger(body.pr_number) || body.pr_number < 1 ||
+          body.pr_url !== "https://github.com/spartakdubov059/fam-website/pull/" + body.pr_number ||
+          !/^[0-9a-f]{40}$/.test(body.commit_sha)) throw new Error("Invalid PR evidence.");
+    } else if (!["model_generated", "qa_passed", "qa_failed"].includes(stage)) {
+      throw new Error("Unsupported lifecycle stage.");
     }
     const result = await request(body);
     if (result?.ok !== true || result?.advanced !== true) {

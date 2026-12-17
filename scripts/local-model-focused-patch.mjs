@@ -118,3 +118,19 @@ export function evaluateFocusedEdit(path, source, name, response) {
   const edit = buildFocusedEditPatch(path, source, name, response.old_text, response.new_text);
   return { state: edit ? "ready" : "invalid", edit };
 }
+
+
+// A bounded fallback can replace one whole function without requiring the
+// model to reproduce a unique source substring. Paths remain caller-owned.
+export function evaluateFocusedFunction(path, source, name, response) {
+  const replacement = response?.replacement_function;
+  if (typeof replacement !== "string") return { state: "invalid", edit: null };
+  if (!replacement.trim()) return { state: "declined", edit: null };
+  const range = locateFocusedFunction(source, name);
+  if (!range) return { state: "invalid", edit: null };
+  const patch = buildFocusedFunctionPatch(path, source, name, replacement);
+  if (!patch) return { state: "invalid", edit: null };
+  return { state: "ready", edit: {
+    patch, evidence: path + ":" + (range.start + 1) + ": " + range.lines[range.start].trim(),
+  } };
+}

@@ -7,6 +7,7 @@ on:
       - "supabase/migrations/*fam_development_advisor_safe_snapshots.sql"
       - "tests/fixtures/fam-development-advisor/**"
       - "scripts/fam-development-advisor.mjs"
+      - "supabase/functions/_shared/fam-development-advisor.mjs"
       - "scripts/fam-governance-bridge.mjs"
       - "scripts/fam-agent-governance.mjs"
       - "supabase/functions/fam-agent-coder-bridge/**"

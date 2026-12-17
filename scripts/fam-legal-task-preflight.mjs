@@ -8,11 +8,15 @@ import { buildLegalConsultation } from "./fam-legal-consultation.mjs";
 // No task text, user data or external requests enter this consultation.
 const TASK_KEYS = new Set([
   "audit_frontend_runtime", "audit_client_resilience",
-  "audit_accessibility", "audit_agent_infrastructure",
+  "audit_accessibility", "audit_agent_infrastructure", "owner_code_request",
 ]);
 
+export function isLegalTaskKey(value) {
+  return TASK_KEYS.has(value);
+}
+
 export function buildTaskLegalGuidance({ taskKey, revision } = {}) {
-  if (!TASK_KEYS.has(taskKey)) throw new Error("Unrecognized legal preflight task key.");
+  if (!isLegalTaskKey(taskKey)) throw new Error("Unrecognized legal preflight task key.");
   const consultation = buildLegalConsultation({
     scope: "FAM_CURRENT", branch: "main", revision, taskKey,
   });

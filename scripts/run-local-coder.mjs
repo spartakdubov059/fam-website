@@ -1,3 +1,5 @@
+import { buildFocusedRegression, reviewedFocusedCases, checkFocusedRegressionBaseline } from "./fam-focused-regression.mjs";
+import { redactModelSource, assertSafeModelMessages } from "./local-model-input-safety.mjs";
 import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
 import { execFileSync } from "node:child_process";
 import { postJson } from "./local-model-http.mjs";
@@ -10,8 +12,9 @@ import { isAllowedAgentPath } from "./validate-local-agent-patch.mjs";
 import { verifyModelEvidence } from "./local-model-evidence.mjs";
 import { containsPrivateTaskOutput } from "./fam-private-output-safety.mjs";
 import { selectQwenTechnicalMemory } from "./fam-qwen-technical-memory.mjs";
-import { findFocusedFunction, modelFailureCategory } from "./local-model-context.mjs";
-import { locateFocusedFunction, evaluateFocusedEdit } from "./local-model-focused-patch.mjs";
+import { renderVerifiedMemory } from "./fam-verified-agent-memory.mjs";
+import { findFocusedFunction, isPrivateOwnerTask, ownerEvidenceReferences, modelFailureCategory } from "./local-model-context.mjs";
+import { locateFocusedFunction, evaluateFocusedEdit, evaluateFocusedFunction } from "./local-model-focused-patch.mjs";
 
 const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
@@ -64,6 +67,7 @@ async function askModel(messages, schema, maxTokens) {
         }
       : { type: "json_object" };
 
+    assertSafeModelMessages(requestMessages);
     try {
       const result = await postJson(API_URL, {
         model: MODEL_ID,
@@ -125,7 +129,7 @@ function escapeRegExp(value) {
 }
 
 function sourceContext(path, keywords, task, maxChars = 26000) {
-  const source = readFileSync(resolve(path), "utf8");
+  const source = redactModelSource(readFileSync(resolve(path), "utf8"));
   if (source.length <= maxChars) return source;
 
   const lines = source.split(/\r?\n/);
@@ -164,7 +168,7 @@ function sourceContext(path, keywords, task, maxChars = 26000) {
 
 
 function exactFunctionContext(path, functionName) {
-  const lines = readFileSync(resolve(path), "utf8").split(/\r?\n/);
+  const lines = redactModelSource(readFileSync(resolve(path), "utf8")).split(/\r?\n/);
   const declaration = new RegExp("^\\s*function\\s+" + escapeRegExp(functionName) + "\\s*\\(");
   const matches = lines.map((line, i) => declaration.test(line) ? i : -1).filter((i) => i >= 0);
   if (matches.length !== 1) throw new Error("Expected exactly one declaration of " + functionName);
@@ -182,7 +186,7 @@ function exactFunctionContext(path, functionName) {
 }
 
 function planningSourceContext(path, task, focusedName = null) {
-  const lines = readFileSync(resolve(path), "utf8").split(/\r?\n/);
+  const lines = redactModelSource(readFileSync(resolve(path), "utf8")).split(/\r?\n/);
   // Focus on an explicitly named function without assuming a code change.
   // Function offsets remain tied to the original full file.
   for (const token of focusedName ? [focusedName] : new Set(taskTokens(task))) {
@@ -208,12 +212,20 @@ if (encodedTask && Buffer.from(decodedTask, "utf8").toString("base64") !== encod
   throw new Error("Кодированный формат задачи некорректен.");
 }
 const task = (decodedTask || process.env.FAM_TASK || "").trim() || DEFAULT_AUDIT_TASK;
-const privateOwnerTask = process.env.FAM_TASK_PRIVATE_OWNER_REQUEST === "true";
-const technicalMemory = selectQwenTechnicalMemory(task);
+const privateOwnerTask = isPrivateOwnerTask(process.env.FAM_TASK_KEY, process.env.FAM_TASK_PRIVATE_OWNER_REQUEST);
+const technicalMemory = [
+  selectQwenTechnicalMemory(task),
+  renderVerifiedMemory(process.env.FAM_VERIFIED_MEMORY || "", process.env.FAM_TASK_KEY || ""),
+].filter(Boolean).join("\n\n");
 // Local benchmark runs may omit a queue key. The production workflow requires it.
 const legalTaskKey = process.env.FAM_TASK_KEY || "";
 const legalGuidance = legalTaskKey
   ? buildTaskLegalGuidance({ taskKey: legalTaskKey, revision: git(["rev-parse", "HEAD"]).trim() })
+  : null;
+// Revision evidence stays in the local report. Hex hashes can resemble
+// telephone numbers to the privacy scanner and are unnecessary for inference.
+const modelLegalGuidance = legalGuidance
+  ? Object.fromEntries(Object.entries(legalGuidance).filter(([key]) => key !== "revision"))
   : null;
 if (legalGuidance) {
   const advisoryDir = join(process.env.RUNNER_TEMP || "/tmp", "fam-agent");
@@ -227,20 +239,20 @@ if (task.length > 8000) throw new Error("Задача превышает без�
 
 const tracked = git(["ls-files"]).split(/\r?\n/).filter(Boolean);
 const inventory = tracked
-  .filter(allowed)
+  .filter(path => allowed(path) && /\.(?:html|css|m?js|md|json)$/i.test(path))
   .map((path) => ({
     path,
     size: readFileSync(resolve(path)).length,
     type: path.split(".").pop(),
   }));
 
-const indexHtml = tracked.includes("index.html") ? readFileSync("index.html", "utf8") : "";
+const indexHtml = tracked.includes("index.html") ? redactModelSource(readFileSync("index.html", "utf8")) : "";
 const symbols = collectSymbols(indexHtml);
 
 // Pass source for exact file paths explicitly named in the task to the planning phase.
 // This prevents the planner from requesting files that are already present in the checkout.
 const taskReferencedPaths = tracked
-  .filter((path) => allowed(path) && task.includes(path))
+  .filter((path) => inventory.some(item => item.path === path) && task.includes(path))
   .slice(0, 4);
 const focusedFunction = findFocusedFunction(task, taskReferencedPaths.map((path) => ({
   path, source: readFileSync(path, "utf8"),
@@ -306,7 +318,7 @@ const plan = narrowTimeAgo ? {
   {
     role: "user",
     content: JSON.stringify({
-      task, technical_memory: technicalMemory, legal_guidance: legalGuidance,
+      task, technical_memory: technicalMemory, legal_guidance: modelLegalGuidance,
       inventory: focusedFunction ? [focusedFunction.path] : [...inventory.filter((x) => task.includes(x.path)), ...inventory.filter((x) => !task.includes(x.path)).slice(0, 100)].map(({path}) => path),
       symbols: focusedFunction ? [focusedFunction.name] : symbols.slice(0, 65),
       task_referenced_source: taskReferencedSource,
@@ -333,8 +345,8 @@ if ((!directFocus && plan.finding_status !== "issue_found") || !Array.isArray(pl
     summary: privateOwnerTask ? "Предложение не подготовлено; требуется отдельный разбор." : plan.plan,
     problem_summary: publicTaskSummary,
     root_cause: privateOwnerTask ? "Подробности поручения не включаются в публичный отчёт." : plan.root_cause,
-    evidence: plan.evidence,
-    selected_files: plan.files,
+    evidence: privateOwnerTask ? [] : plan.evidence,
+    selected_files: privateOwnerTask ? [] : plan.files,
     proposed_change: privateOwnerTask ? "Изменения не предложены." : plan.plan,
     risk: plan.finding_status === "no_issue" ? "low" : "high",
     requires_approval: true,
@@ -349,14 +361,14 @@ if ((!directFocus && plan.finding_status !== "issue_found") || !Array.isArray(pl
 }
 
 const selected = [...new Set(plan.files)];
-if (selected.length > 4 || selected.some((path) => !tracked.includes(path) || !allowed(path))) {
+if (selected.length > 4 || selected.some((path) => !tracked.includes(path) || !allowed(path) || !inventory.some(item => item.path === path))) {
   throw new Error("План модели выбрал путь вне allowlist или отсутствующий файл.");
 }
 
 const excerpts = selected.map((path) => {
   let body;
   if (narrowTimeAgo && path === "index.html") {
-    const lines = readFileSync(path, "utf8").split(/\r?\n/);
+    const lines = redactModelSource(readFileSync(path, "utf8")).split(/\r?\n/);
     const start = lines.findIndex((line) => /\bfunction\s+timeAgo\s*\(/.test(line));
     if (start < 0) throw new Error("timeAgo function not found; aborting narrow benchmark");
     const contextStart = Math.max(0, start - 5);
@@ -426,7 +438,7 @@ const patchMessages = [
       task,
       plan: plan.plan,
       technical_memory: technicalMemory,
-      legal_guidance: legalGuidance,
+      legal_guidance: modelLegalGuidance,
       requested_files: selected,
       source_context: excerpts,
     }),
@@ -499,7 +511,7 @@ function normalizeNarrowPatchResult(response) {
 
 const focusedRange = !narrowTimeAgo && focusedFunction && selected.length === 1 &&
   selected[0] === focusedFunction.path
-  ? locateFocusedFunction(readFileSync(focusedFunction.path, "utf8"), focusedFunction.name)
+  ? locateFocusedFunction(redactModelSource(readFileSync(focusedFunction.path, "utf8")), focusedFunction.name)
   : null;
 const focusedPatchSchema = {
   name: "fam_focused_edit",
@@ -521,21 +533,31 @@ const focusedMessages = focusedRange ? [
     "Если исправление не подтверждено, верни пустые old_text и new_text. root_cause — одно короткое объяснение.",
   ].join("\n") },
   { role: "user", content: JSON.stringify({
-    task, plan: plan.plan, technical_memory: technicalMemory, legal_guidance: legalGuidance, path: focusedFunction.path,
+    task, plan: plan.plan, technical_memory: technicalMemory, legal_guidance: modelLegalGuidance, path: focusedFunction.path,
     function_name: focusedFunction.name, first_line: focusedRange.start + 1, source: focusedRange.body,
   }) },
 ] : null;
 
-async function requestPatch(messages) {
+const focusedFunctionSchema = {
+  name: "fam_focused_function",
+  schema: {
+    type: "object", additionalProperties: false,
+    properties: { replacement_function: { type: "string" }, root_cause: { type: "string" } },
+    required: ["replacement_function", "root_cause"],
+  },
+};
+
+async function requestPatch(messages, fullFunction = false) {
   const response = await askModel(
     messages,
-    narrowTimeAgo ? narrowPatchSchema : focusedRange ? focusedPatchSchema : patchSchema,
+    narrowTimeAgo ? narrowPatchSchema : fullFunction ? focusedFunctionSchema : focusedRange ? focusedPatchSchema : patchSchema,
     narrowTimeAgo ? 2800 : focusedRange ? 512 : 7000,
   );
   if (narrowTimeAgo) return normalizeNarrowPatchResult(response);
   let focusedEditInvalid = false;
   if (focusedRange) {
-    const evaluation = evaluateFocusedEdit(
+    const evaluate = fullFunction ? evaluateFocusedFunction : evaluateFocusedEdit;
+    const evaluation = evaluate(
       focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name, response,
     );
     focusedEditInvalid = evaluation.state === "invalid";
@@ -570,13 +592,13 @@ if (result.focused_edit_invalid === true ||
   console.warn("Model returned an unusable edit; requesting one bounded patch repair.");
   result = await requestPatch([
     ...(narrowTimeAgo ? narrowMessages : focusedMessages || patchMessages),
-    { role: "assistant", content: JSON.stringify(result) },
+    ...(focusedRange ? [] : [{ role: "assistant", content: JSON.stringify(result) }]),
     {
       role: "user",
       content: [
         ...(focusedRange ? [
-          "Предыдущая точная замена не прошла проверку. Скопируй old_text дословно из функции один раз, включая пробелы, и верни соответствующий new_text.",
-          "Если исправление невозможно, верни оба поля пустыми и объясни причину в root_cause.",
+          "Точная замена не прошла проверку. Верни целиком исправленную функцию в replacement_function и краткий root_cause.",
+          "Сохрани имя и сигнатуру функции. Не добавляй другой код или Markdown. Если исправление невозможно, верни пустую replacement_function.",
         ] : [
           "Предыдущий ответ не содержал пригодного изменения. Проверь выбранный исходник и верни корректный результат в запрошенном формате.",
           "Подготовь минимальный применимый git unified diff только для выбранных файлов. Не изменяй тесты.",
@@ -584,7 +606,7 @@ if (result.focused_edit_invalid === true ||
         ]),
       ].join("\\n"),
     },
-  ]);
+  ], Boolean(focusedRange));
 }
 
 const outDir = join(process.env.RUNNER_TEMP || "/tmp", "fam-agent");
@@ -689,12 +711,62 @@ if (patch && patchCheckError) {
   patch = "";
 }
 
+let generatedRegressionPath = null;
+// Focused edits cannot include a test in their patch. Request a separate
+// standalone regression after the code is accepted, except for the existing
+// timeAgo benchmark which has its own independent scope and behavior gate.
+if (patch && focusedRange && !(focusedFunction.path === "index.html" && focusedFunction.name === "timeAgo")) {
+  const testSchema = {
+    name: "fam_focused_regression",
+    schema: { type: "object", additionalProperties: false,
+      properties: { cases: { type: "array", minItems: 1, maxItems: 12, items: {
+        type: "object", additionalProperties: false,
+        properties: { args_json: { type: "string" }, expected_json: { type: "string" } },
+        required: ["args_json", "expected_json"],
+      } } }, required: ["cases"] },
+  };
+  const reviewedCases = reviewedFocusedCases(focusedFunction.path, focusedFunction.name);
+  const regressionMessages = [
+    { role: "system", content: [
+      "Предложи JSON-векторы для независимого тестирования исправленной чистой функции.",
+      "Верни cases: args_json содержит JSON-массив аргументов, expected_json содержит JSON-примитив ожидаемого результата.",
+      "Включи случай, который падает на исходном коде, и примеры сохранения прежнего поведения.",
+      "Используй только синтетические значения. Не генерируй код, пути или команды.",
+    ].join("\n") },
+    { role: "user", content: JSON.stringify({ task, target: focusedFunction.path,
+      function_name: focusedFunction.name, proposed_patch: patch }) },
+  ];
+  let proposal = reviewedCases ? { cases: reviewedCases } : await askModel(regressionMessages, testSchema, 1200);
+  const source = readFileSync(focusedFunction.path, "utf8");
+  let baseline = checkFocusedRegressionBaseline(source, focusedFunction.name, proposal.cases);
+  if (!reviewedCases && (baseline === "no_difference" || baseline === "invalid_vectors")) {
+    proposal = await askModel([...regressionMessages, { role: "user", content:
+      "Предыдущие векторы не доказали различие на исходной функции или имели неверный формат. Верни новые синтетические векторы, включая ожидаемый результат после исправления." }], testSchema, 1200);
+    baseline = checkFocusedRegressionBaseline(source, focusedFunction.name, proposal.cases);
+  }
+  const regression = baseline === "distinguishes"
+    ? buildFocusedRegression(focusedFunction.path, patch, focusedFunction.name, proposal.cases) : null;
+  if (!regression || containsPrivateTaskOutput(JSON.stringify(proposal.cases))) {
+    patch = "";
+    result = { ...result, finding_status: "blocked", summary: "Регрессионный тест не прошёл проверку формата." };
+  } else {
+    patch = patch.trimEnd() + "\n" + regression.diff;
+    try {
+      execFileSync("git", ["apply", "--check", "-"], { input: patch, stdio: ["pipe", "pipe", "pipe"] });
+      generatedRegressionPath = regression.path;
+    } catch {
+      patch = "";
+      result = { ...result, finding_status: "blocked", summary: "Патч с регрессионным тестом отклонён." };
+    }
+  }
+}
+
 const summary = buildAgentReport({
   model: MODEL_ID,
   finding_status: result.finding_status,
   problem_summary: publicTaskSummary,
   root_cause: privateOwnerTask ? "Подробности поручения не включаются в публичный отчёт." : result.root_cause,
-  evidence: result.evidence,
+  evidence: privateOwnerTask ? ownerEvidenceReferences(result.evidence, selected) : result.evidence,
   summary: privateOwnerTask
     ? (patch ? "Кандидат подготовлен; требуется независимая QA и решение владельца." : "Изменение не предложено; см. безопасный статус задания.")
     : result.summary,
@@ -705,7 +777,7 @@ const summary = buildAgentReport({
   unified_diff: patch,
   risk: patch ? result.risk : "high",
   requires_approval: patch ? result.requires_approval : true,
-  tests: result.tests,
+  tests: generatedRegressionPath && patch ? [...(result.tests || []), generatedRegressionPath] : result.tests,
 });
 if (!patch) rmSync(join(outDir, "fam-agent.patch"), { force: true });
 writeFileSync(join(outDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");

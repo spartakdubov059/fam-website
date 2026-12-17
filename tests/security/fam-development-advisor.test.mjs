@@ -74,6 +74,8 @@ test("advisor emits no product hypothesis for missing, stale, gapped or malforme
     pending_council_ideas_band: "none",
   }));
   assert.equal(buildDevelopmentAdvisor(stale, { now: Date.parse("2026-11-27T07:00:00Z") }).proposals.length, 0);
+  assert.equal(buildDevelopmentAdvisor(stale.map(row => ({ ...row, generated_at: "2026-12-17T06:00:00Z" })),
+    { now: Date.parse("2026-12-17T07:00:00Z") }).reason, "stale_snapshot");
   assert.equal(buildDevelopmentAdvisor([{ report_date: "bad", active_listings_band: "forbidden" }]).state, "no_data");
   const incomplete = Array.from({ length: 6 }, (_, i) => ({
     report_date: `2026-11-${String(27 - i).padStart(2, "0")}`,

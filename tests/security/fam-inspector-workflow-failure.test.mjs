@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   processWorkflowRunFailure,
   readConfirmedFailure,
+  isCurrentWorkflowFailure,
 } from "../../scripts/fam-inspector-workflow-failure.mjs";
 
 const repository = "spartakdubov059/fam-website";
@@ -14,6 +15,8 @@ const event = (overrides = {}) => ({
   action: "completed",
   workflow_run: {
     id: 45186664053,
+    workflow_id: 123,
+    run_number: 10,
     run_attempt: 1,
     name: "FAM agent governance",
     status: "completed",
@@ -24,6 +27,13 @@ const event = (overrides = {}) => ({
     ...overrides,
   },
 });
+const currentRun = overrides => ({ ...event().workflow_run, ...overrides });
+const withCurrentFailure = (handler, attempt = 1) => async (url, options) => {
+  if (url.includes("/actions/workflows/123/runs?")) return {
+    ok: true, json: async () => ({ workflow_runs: [currentRun({ run_attempt: attempt })] }),
+  };
+  return handler(url, options);
+};
 
 test("only actionable failures from allowlisted main pushes or schedules are accepted", () => {
   assert.deepEqual(readConfirmedFailure(event(), repository), {
@@ -46,17 +56,20 @@ test("only actionable failures from allowlisted main pushes or schedules are acc
     event({ head_repository: { full_name: "attacker/fork" } }),
     event({ name: "FAM — publish Netlify production from main" }),
     event({ id: "raw-log-data" }),
+    event({ workflow_id: null }),
     event({ run_attempt: 1001 }),
     { action: "requested", workflow_run: event().workflow_run },
   ]) assert.equal(readConfirmedFailure(candidate, repository), null);
   assert.equal(readConfirmedFailure(event(), "bad repo value"), null);
 });
 
-test("GitHub trigger watches only the two core agents and has no recursive run trigger", () => {
+test("GitHub trigger watches core agents and their verification without watching itself", () => {
   const watchedSection = workflow.match(/workflows:\s*([\s\S]*?)\s*types:/)?.[1] || "";
   assert.deepEqual(watchedSection.match(/^\s*- .+$/gm)?.map((line) => line.trim()), [
     "- FAM agent governance",
     "- FAM local AI developer",
+    "- FAM owner staff integration",
+    "- Moderation regression tests",
   ]);
   assert.match(workflow, /types: \[completed\]/);
   assert.match(workflow, /workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'schedule'/);
@@ -67,6 +80,17 @@ test("GitHub trigger watches only the two core agents and has no recursive run t
   assert.match(workflow, /actions:\s*write/);
   assert.doesNotMatch(workflow, /pull_request|schedule:/);
   assert.match(workflow, /persist-credentials: false/);
+});
+
+test("failed post-merge verification reaches the bounded inspector, but PR checks do not", () => {
+  for (const name of ["FAM owner staff integration", "Moderation regression tests"]) {
+    assert.deepEqual(readConfirmedFailure(event({ name }), repository), {
+      eventId: "ci:45186664053:1", signalCode: "ci_workflow_failure",
+    });
+    assert.equal(readConfirmedFailure(event({ name, event: "pull_request" }), repository), null);
+    assert.equal(readConfirmedFailure(event({ name, conclusion: "success" }), repository), null);
+  }
+  assert.equal(readConfirmedFailure(event({ name: "FAM Inspector confirmed agent workflow failures" }), repository), null);
 });
 
 test("INSPECTOR dispatch enters the normal Qwen workflow on main", () => {
@@ -84,7 +108,7 @@ test("accepted failure sends only a fixed signal, then dispatches one Qwen workf
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     bridgeToken: "test-bridge-token",
     githubToken: "test-github-token",
-    fetchImpl: async (url, options) => {
+    fetchImpl: withCurrentFailure(async (url, options) => {
       calls.push({ url, options });
       if (url.startsWith("https://example.invalid/")) {
         if (JSON.parse(options.body).action === "reserve_inspector_dispatch")
@@ -92,7 +116,7 @@ test("accepted failure sends only a fixed signal, then dispatches one Qwen workf
         return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
       }
       return { status: 204 };
-    },
+    }, 2),
   });
 
   assert.deepEqual(result, { status: "queued_and_dispatched" });
@@ -116,10 +140,10 @@ test("dedupe or queue limits do not start a second Qwen run", async () => {
     event: event(), repository,
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
-    fetchImpl: async () => {
+    fetchImpl: withCurrentFailure(async () => {
       calls += 1;
       return { ok: true, json: async () => ({ ok: true, task_created: false, reason: "signal_cooldown" }) };
-    },
+    }),
   });
   assert.deepEqual(result, { status: "not_queued", reason: "signal_cooldown" });
   assert.equal(calls, 1);
@@ -135,19 +159,52 @@ test("ignored and malformed events cannot contact Supabase or GitHub", async () 
   assert.equal(calls, 0);
 });
 
+test("replayed failures cannot enqueue after a newer run or attempt", async () => {
+  for (const newer of [
+    currentRun({ id: 45186664054, run_number: 11, conclusion: "success" }),
+    currentRun({ id: 45186664054, run_number: 11, status: "in_progress", conclusion: null }),
+    currentRun({ run_attempt: 2, conclusion: "success" }),
+  ]) {
+    const calls = [];
+    const result = await processWorkflowRunFailure({
+      event: event(), repository, bridgeUrl: "https://example.invalid/bridge",
+      bridgeToken: "test-bridge-token", githubToken: "test-github-token",
+      fetchImpl: async (url) => {
+        calls.push(url);
+        assert.match(url, /api.github.com\/repos\/.*\/actions\/workflows\/123\/runs\?/);
+        return { ok: true, json: async () => ({ workflow_runs: [newer, currentRun()] }) };
+      },
+    });
+    assert.deepEqual(result, { status: "superseded" });
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("unavailable or ambiguous GitHub evidence cannot enqueue", async () => {
+  for (const response of [
+    { ok: false },
+    { ok: true, json: async () => ({ workflow_runs: [] }) },
+    { ok: true, json: async () => ({ workflow_runs: [currentRun(), currentRun({ id: 999 })] }) },
+  ]) {
+    await assert.rejects(() => isCurrentWorkflowFailure({
+      run: currentRun(), repository, githubToken: "test-github-token", fetchImpl: async () => response,
+    }));
+  }
+});
+
 test("GitHub API errors fail closed without starting another action", async () => {
   let calls = 0;
   await assert.rejects(() => processWorkflowRunFailure({
     event: event(), repository,
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
-    fetchImpl: async (url, options) => {
+    fetchImpl: withCurrentFailure(async (url, options) => {
       calls += 1;
       if (!url.startsWith("https://example.invalid/")) return { status: 403 };
       if (JSON.parse(options.body).action === "reserve_inspector_dispatch")
         return { ok: true, json: async () => ({ ok: true, reserved: true }) };
       return { ok: true, json: async () => ({ ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }) };
-    },
+    }),
   }), /Qwen workflow dispatch failed/);
   assert.equal(calls, 3);
 });
@@ -157,13 +214,13 @@ test("no dispatch without a reservation", async () => {
   const result = await processWorkflowRunFailure({
     event: event(), repository, bridgeUrl: "https://example.invalid/bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
-    fetchImpl: async (url, options) => {
+    fetchImpl: withCurrentFailure(async (url, options) => {
       calls.push(url);
       const action = JSON.parse(options.body).action;
       return { ok: true, json: async () => action === "inspector_enqueue"
         ? { ok: true, task_created: true, task_id: "11111111-1111-4111-8111-111111111111", reason: "queued" }
         : { ok: true, reserved: false } };
-    },
+    }),
   });
   assert.equal(result.status, "queued_without_dispatch");
   assert.equal(calls.length, 2);

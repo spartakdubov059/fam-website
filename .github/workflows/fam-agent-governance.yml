@@ -6,6 +6,18 @@ on:
       - ".github/workflows/fam-agent-governance.yml"
       - ".github/workflows/fam-inspector-workflow-failure.yml"
       - "scripts/fam-agent-governance.mjs"
+      - "scripts/fam-staff-deadlines.mjs"
+      - "scripts/fam-worker-execution-health.mjs"
+      - "scripts/fam-technical-health.mjs"
+      - "supabase/functions/_shared/fam-technical-health.mjs"
+      - "tests/security/fam-technical-health.test.mjs"
+      - "supabase/migrations/*fam_technical_health_handoff.sql"
+      - "tests/security/fam-worker-execution-health.test.mjs"
+      - "supabase/migrations/*fam_worker_execution_health.sql"
+      - "supabase/migrations/*fam_legal_observation_dates.sql"
+      - "tests/security/fam-staff-deadlines.test.mjs"
+      - "scripts/fam-legal-publication-monitor.mjs"
+      - "tests/security/fam-legal-publication-monitor.test.mjs"
       - "scripts/fam-coder-outcome.mjs"
       - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-inspector-workflow-failure.mjs"
@@ -17,9 +29,12 @@ on:
       - "supabase/migrations/*fam_agent_task_metrics.sql"
       - "supabase/migrations/*fam_qwen_retry_recovery.sql"
       - "scripts/fam-integration-coordinator.mjs"
+      - "scripts/fam-integration-rehearsal.mjs"
+      - "tests/security/fam-integration-rehearsal.test.mjs"
       - "tests/security/fam-agent-governance.test.mjs"
       - "tests/security/fam-inspector-workflow-failure.test.mjs"
       - "tests/security/fam-inspector-coordination.test.mjs"
+      - "tests/security/fam-owner-dispatch.test.mjs"
       - "tests/security/fam-agent-metrics.test.mjs"
       - "tests/security/fam-integration-coordinator.test.mjs"
   workflow_dispatch:
@@ -53,7 +68,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs tests/security/fam-inspector-coordination.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-integration-rehearsal.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs tests/security/fam-inspector-coordination.test.mjs tests/security/fam-owner-dispatch.test.mjs tests/security/fam-legal-publication-monitor.test.mjs tests/security/fam-staff-deadlines.test.mjs tests/security/fam-worker-execution-health.test.mjs tests/security/fam-technical-health.test.mjs
 
   governance:
     name: Арбитр, инспектор и рекрутер
@@ -103,6 +118,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Проверить миграцию на синтетической базе
         env:
           PGHOST: localhost

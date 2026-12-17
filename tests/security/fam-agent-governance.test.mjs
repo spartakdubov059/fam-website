@@ -19,6 +19,22 @@ import {
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
 
+test("advisor recommends investigation from validated queue categories without inventing staff performance", () => {
+  const rows = [
+    { agent: "technical", completed: 8, failed: 4 },
+    { agent: "quality", completed: 20, failed: 3 },
+    { agent: "moderation", completed: 0, failed: 2 },
+    { agent: "unknown", completed: 0, failed: 99 },
+    { agent: "database", completed: -1, failed: 10 },
+    { agent: "technical", completed: 0, failed: 100 },
+  ];
+  const proposals = proposeRecruitment({ agentMetrics: rows });
+  assert.deepEqual(proposals.map(p => p.key), ["queue_quality_technical"]);
+  assert.match(proposals[0].recommendation, /накопительные/);
+  assert.match(proposals[0].permissions, /без изменения прав/);
+  assert.deepEqual(proposeRecruitment({ agentMetrics: null }), []);
+});
+
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
   const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);
@@ -88,6 +104,19 @@ test("INSPECTOR distinguishes repeated failures from a normal idle queue", () =>
   const found = inspectAgents({ pulls: [], coderRuns: failingRuns, now: NOW });
   assert.ok(found.some((w) => w.code === "repeated_failures" && w.count === 3));
   assert.equal(found.some((w) => w.code === "no_recent_run"), false);
+  const recovered = inspectAgents({ now: NOW, coderRuns: [
+    { created_at: earlier(0.5), status: "completed", conclusion: "success" }, ...failingRuns,
+  ] });
+  assert.ok(!recovered.some(w => w.code === "repeated_failures"));
+});
+
+test("INSPECTOR respects the full workflow time budget and ignores future timestamps", () => {
+  const running = minutes => ({ status: "in_progress", created_at: new Date(NOW - minutes * 60_000).toISOString() });
+  const hasStuck = run => inspectAgents({ now: NOW, coderRuns: [run] }).some(w => w.code === "stuck_runs");
+  assert.equal(hasStuck(running(185)), false);
+  assert.equal(hasStuck(running(276)), true);
+  assert.equal(hasStuck(running(-10)), false);
+  assert.equal(hasStuck({ ...running(200), status: "queued" }), true);
 });
 
 test("INSPECTOR does not treat a draft PR awaiting approval as agent failure", () => {
@@ -113,19 +142,23 @@ test("INSPECTOR detects stuck runs and a missing schedule separately", () => {
   assert.ok(found.some((w) => w.code === "no_recent_run"));
 });
 
-test("RECRUITER proposes a role only for demonstrated repeated gaps", () => {
+test("Advisor proposes improvements to existing roles only for demonstrated gaps", () => {
   assert.deepEqual(proposeRecruitment(), []);
   assert.deepEqual(proposeRecruitment({ disputes: [{}, {}], warnings: [] }), []);
   const proposed = proposeRecruitment({
-    disputes: [{}, {}, {}],
+    disputes: [{ prs: [1, 2] }, { prs: [2, 3] }, { prs: [1, 3] }],
     warnings: [
       { code: "repeated_failures", count: 3 },
       { code: "stale_prs", count: 4 },
-    ],
+    ], qwenMetrics: { qa_job_failed: 2 }, deadlines: [{ expired_leases: 1 }],
   });
   assert.deepEqual(proposed.map((p) => p.key),
-    ["integration_specialist", "coder_diagnostician", "pr_triage"]);
-  assert.ok(proposed.every((p) => /без /.test(p.permissions)));
+    ["integration_workflow", "coder_qa_recovery", "qa_feedback", "lease_recovery_review"]);
+  assert.ok(proposed.every((p) => /без /i.test(p.permissions) && p.recommendation));
+  assert.deepEqual(proposeRecruitment({
+    disputes: [{ prs: [1, 2] }, { prs: [2, 1] }, { prs: [1, 2] }],
+    warnings: [{ code: "repeated_failures", count: 1 }], qwenMetrics: { qa_job_failed: 1 },
+  }), []);
 });
 
 test("Report escapes untrusted GitHub metadata and clarifies human authority", () => {
@@ -203,7 +236,9 @@ test("daily report reuses its issue after paginating past 100 open repository it
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
   const calls = [];
   const firstPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, pull_request: {}, body: "" }));
-  const reportIssue = { number: 900, body: REPORT_MARKER + "\\nold report" };
+  const reportIssue = { number: 900, title: "FAM: контроль конфликтов, работоспособности и найма агентов",
+    user: { login: "spartakdubov059" }, body: REPORT_MARKER + "\\nold report" };
+  firstPage[0] = { ...reportIssue, number: 1, user: { login: "untrusted-user" } };
   const fakeFetch = async (url, options = {}) => {
     calls.push({ url, options });
     if (url.endsWith("/issues?state=open&per_page=100&page=1")) {
@@ -225,6 +260,24 @@ test("daily report reuses its issue after paginating past 100 open repository it
     assert.equal(calls[1].url.endsWith("page=2"), true);
     assert.equal(calls[2].options.method, "PATCH");
     assert.deepEqual(JSON.parse(calls[2].options.body), { body: "new daily report" });
+  } finally {
+    if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
+    else process.env.GITHUB_REPOSITORY = previousRepository;
+  }
+});
+
+test("daily report refuses ambiguous trusted issues without writing", async () => {
+  const previousRepository = process.env.GITHUB_REPOSITORY;
+  process.env.GITHUB_REPOSITORY = "example/repo";
+  let writes = 0;
+  const issue = { title: "FAM: контроль конфликтов, работоспособности и найма агентов",
+    body: REPORT_MARKER, user: { login: "github-actions[bot]" } };
+  try {
+    await assert.rejects(() => publishIssue("report", "test-token", async (_url, options) => {
+      if (options.method) writes++;
+      return { ok: true, status: 200, json: async () => [{ ...issue, number: 1 }, { ...issue, number: 2 }] };
+    }), /несколько доверенных отчётов/);
+    assert.equal(writes, 0);
   } finally {
     if (previousRepository === undefined) delete process.env.GITHUB_REPOSITORY;
     else process.env.GITHUB_REPOSITORY = previousRepository;
@@ -321,11 +374,28 @@ test("Integrator fetches checks, reviews and owner comments without using commen
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
-  const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
+  const run = { path: ".github/workflows/ci.yml", head_branch: "main", status: "completed", event: "push", created_at: earlier(1) };
+  const warnings = inspectPostMerge({ runs: [{ ...run, conclusion: "failure" }], now: NOW });
   assert.equal(warnings[0].code, "postmerge_workflow_failure");
-  assert.deepEqual(inspectPostMerge({ runs: [{ conclusion: "success", event: "push", created_at: earlier(1) }], now: NOW }), []);
+  assert.deepEqual(inspectPostMerge({ runs: [{ ...run, conclusion: "success" }], now: NOW }), []);
   assert.equal(typeof summarizeQwenRuns, "function");
   assert.equal(typeof summarizeAgentQueue, "function");
+});
+
+test("post-merge recovery requires a later successful completed run of the same workflow", () => {
+  const run = { path: "ci.yml", head_branch: "main", status: "completed", event: "push" };
+  const failure = { ...run, conclusion: "failure", created_at: earlier(2) };
+  const success = { ...run, conclusion: "success", created_at: earlier(1) };
+  assert.deepEqual(inspectPostMerge({ runs: [failure, success], now: NOW }), []);
+  for (const unrelated of [
+    { ...success, path: "other.yml" }, { ...success, head_branch: "other" },
+    { ...success, status: "in_progress" }, { ...success, conclusion: "cancelled" },
+    { ...success, created_at: new Date(NOW + 1000).toISOString() },
+  ]) {
+    assert.equal(inspectPostMerge({ runs: [failure, unrelated], now: NOW })[0].count, 1);
+  }
+  const ambiguous = inspectPostMerge({ runs: [failure, { ...failure, conclusion: "success" }], now: NOW });
+  assert.equal(ambiguous[0].code, "postmerge_evidence_ambiguous");
 });
 
 test("Qwen outcome metrics require a single successful fixed-code marker", () => {
@@ -348,6 +418,28 @@ test("Qwen outcome metrics require a single successful fixed-code marker", () =>
   assert.equal(metrics.model_blocked, 1);
   assert.equal(metrics.model_needs_research, 1);
   assert.equal(metrics.model_unknown, 3);
+});
+
+test("PR metrics require the actual successful creation step, even if later reporting fails", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const workflow = await readFile(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const job = "Подготовить PR без публикации";
+  const step = "Создать PR; публикация всегда требует решения владельца";
+  assert.ok(workflow.includes("name: " + job));
+  assert.ok(workflow.includes("name: " + step));
+  const run = (name, conclusion, steps) => ({ jobs: [
+    { name: "Локальная модель готовит исправление", conclusion: "success", steps: [] },
+    { name, conclusion, steps },
+  ] });
+  const created = { name: step, conclusion: "success" };
+  const metrics = summarizeQwenRuns([
+    run(job, "success", [created]),
+    run(job, "failure", [created, { name: "Отчёт", conclusion: "failure" }]),
+    run(job, "success", []),
+    run(job, "failure", [{ ...created, conclusion: "failure" }]),
+    run("Подготовить PR и проверить исправление без публикации", "success", [created]),
+  ]);
+  assert.equal(metrics.pr_created, 2);
 });
 
 test("coder outcome exports only consistent fixed codes", async () => {
@@ -377,4 +469,46 @@ test("legal reporting requires one successful fixed advisory marker", () => {
   const coverage = summarizeStaffCoverage({ qwenMetrics: metrics });
   assert.equal(coverage.find(x => x.key === "legal").status, "evidence_found");
   assert.match(coverage.find(x => x.key === "legal").detail, /источники права не проверены/);
+});
+
+test("skipped model setup is not evidence of an empty queue", () => {
+  const run = (steps, conclusion = "failure") => ({ jobs: [
+    { name: "Локальная модель готовит исправление", conclusion, steps }
+  ] });
+  const skipped = { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" };
+  const marker = { name: "Очередь Qwen / no_task", conclusion: "success" };
+  const metrics = summarizeQwenRuns([
+    run([{ name: "Проверить настройки затрат до сборки модели", conclusion: "success" }, skipped]),
+    run([marker, skipped], "success"),
+    run([{ ...marker, conclusion: "failure" }, skipped], "timed_out"),
+    run([marker, { name: "Запустить локальную модель и подготовить patch", conclusion: "success" }], "success"),
+  ]);
+  assert.equal(metrics.no_task, 1);
+  assert.equal(metrics.model_not_run, 2);
+  assert.equal(metrics.failed, 2);
+  assert.equal(metrics.model_unknown, 1);
+});
+
+test("missing required GitHub evidence yields an explicit incomplete report", async () => {
+  const { collectRequiredEvidence, incompleteReport } = await import("../../scripts/fam-agent-governance.mjs");
+  const unavailable = await collectRequiredEvidence(async () => { throw new Error("private diagnostic"); }, "test");
+  assert.equal(unavailable, null);
+  const report = incompleteReport(Date.parse("2026-12-17T04:00:00Z"));
+  assert.match(report, /не подтверждено/);
+  assert.match(report, /постановка и запуск заданий.*остановлены/);
+  assert.doesNotMatch(report, /private diagnostic/);
+  const malformed = await collectRequiredEvidence(async path => path.startsWith("/pulls") ? [] : {}, "test");
+  assert.equal(malformed, null);
+});
+
+test("one unavailable PR file list does not erase the remaining evidence", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const evidence = await collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return [{ number: 12 }, { number: 13 }];
+    if (path.includes("/12/files")) throw new Error("unavailable");
+    if (path.includes("/13/files")) return [{ filename: "docs/example.md" }];
+    return { workflow_runs: [] };
+  }, "test");
+  assert.equal(evidence.pulls[0].files, null);
+  assert.deepEqual(evidence.pulls[1].files, ["docs/example.md"]);
 });

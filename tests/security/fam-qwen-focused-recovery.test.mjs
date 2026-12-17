@@ -8,7 +8,7 @@ import { spawn, execFileSync } from "node:child_process";
 
 const root = resolve(import.meta.dirname, "../..");
 
-async function runScenario(t, proposals) {
+async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]", expected_json: "1" }]]) {
   // All files are synthetic and the copied runner can only contact this loopback server.
   const dir = mkdtempSync(join(tmpdir(), "fam-focused-test-"));
   const calls = [];
@@ -24,7 +24,9 @@ async function runScenario(t, proposals) {
       requests.push(request);
       const answer = schema === "fam_file_plan"
         ? { finding_status: "issue_found", files: ["index.html"], plan: "Fix value" }
-        : proposals.shift();
+        : schema === "fam_focused_regression"
+          ? { cases: regressionCases.shift() }
+          : proposals.shift();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
     });
@@ -53,36 +55,72 @@ async function runScenario(t, proposals) {
   git("add", "index.html");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "synthetic fixture");
   let output = "";
+  let diagnostic = "";
   const exit = await new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (chunk) => { output += chunk; });
+    child.stderr.on("data", (chunk) => { diagnostic += chunk; });
     const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
     child.once("error", fail);
     child.once("close", (code) => { clearTimeout(timer); ok(code); });
   });
-  return { calls, requests, output, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
+  assert.equal(exit, 0, "Synthetic runner failed: " + diagnostic.slice(0, 3000));
+  const patchPath = join(dir, "fam-agent/fam-agent.patch");
+  const patch = existsSync(patchPath);
+  let qaPassed = false;
+  if (patch) {
+    git("apply", "--index", patchPath);
+    execFileSync(process.execPath, ["scripts/fam-verify-proposed-tests.mjs"], {
+      cwd: dir, env, stdio: "pipe", timeout: 20000,
+    });
+    qaPassed = true;
+  }
+  return { calls, requests, output, exit, patch, qaPassed };
 }
+
+test("focused regression retries once when vectors already pass on baseline", async (t) => {
+  const result = await runScenario(t, [
+    { old_text: "return n/60;", new_text: "return n === 0 ? 1 : n/60;", root_cause: "test" },
+  ], [[{ args_json: "[60]", expected_json: "1" }], [{ args_json: "[0]", expected_json: "1" }]]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_regression", "fam_focused_regression"]);
+  assert.equal(result.patch, true);
+  assert.equal(result.qaPassed, true);
+});
+
+test("repeated non-distinguishing vectors stop without a patch", async (t) => {
+  const same = [{ args_json: "[60]", expected_json: "1" }];
+  const result = await runScenario(t, [
+    { old_text: "return n/60;", new_text: "return n === 0 ? 1 : n/60;", root_cause: "test" },
+  ], [same, same]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_regression", "fam_focused_regression"]);
+  assert.equal(result.patch, false);
+});
 
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
   const result = await runScenario(t, [
     { old_text: "not in source", new_text: "return 0;", root_cause: "test" },
-    { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
+    { replacement_function: "function value(n) {\n  return n === 0 ? 1 : n/60;\n}", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
-  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_edit"]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_function", "fam_focused_regression"]);
   assert.equal(result.patch, true);
+  assert.equal(result.qaPassed, true);
   const guidance = JSON.parse(result.requests[0].messages[1].content).legal_guidance;
   assert.equal(guidance.role, "LEGAL");
   assert.equal(guidance.scope, "FAM_CURRENT");
   assert.equal(guidance.source_verification, "not_performed");
   assert.equal(guidance.release_authority, false);
+  assert.equal(Object.hasOwn(guidance, "revision"), false);
   assert.match(result.output, /FAM_QWEN_EDIT=invalid/);
   assert.match(result.output, /FAM_QWEN_EDIT=ready/);
 });
 
 test("repeated invalid edits stop without a patch", async (t) => {
   const invalid = { old_text: "not in source", new_text: "return 0;", root_cause: "test" };
-  const result = await runScenario(t, [{ ...invalid }, { ...invalid }]);
+  const result = await runScenario(t, [
+    { ...invalid },
+    { replacement_function: "function other() { return 0; }", root_cause: "invalid" },
+  ]);
   assert.equal(result.exit, 0);
   assert.equal(result.calls.length, 2);
   assert.equal(result.patch, false);
@@ -98,7 +136,7 @@ test("an intentional decline does not trigger a repair", async (t) => {
 test("JSON fallback repeats the exact required focused schema", async (t) => {
   const result = await runScenario(t, [
     { summary: "wrong shape" },
-    { old_text: "return n/60;", new_text: "return n === 0 ? 0 : n/60;", root_cause: "test" },
+    { old_text: "return n/60;", new_text: "return n === 0 ? 1 : n/60;", root_cause: "test" },
   ]);
   assert.equal(result.exit, 0);
   assert.equal(result.patch, true);

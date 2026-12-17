@@ -1,0 +1,135 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { publicationDate, publicationIndexUrl, parsePublicationIndex, observeLegalPublications,
+  recordLegalObservation, recentPublicationDates, recoverLegalObservations, listLegalObservationDates } from "../../scripts/fam-legal-publication-monitor.mjs";
+
+const now = Date.parse("2026-12-17T22:00:00Z");
+const id = "0001202612160001";
+const html = '<a href="/document/' + id + '?index=1">public</a>' +
+  '<a href="https://evil.example/document/0001202612160002">external</a>';
+
+test("only official public document IDs are retained", () => {
+  assert.equal(publicationDate(now), "2026-12-17");
+  assert.match(publicationIndexUrl("2026-12-17"), /date=17\.12\.2026/);
+  assert.throws(() => publicationIndexUrl("2026-02-31"));
+  assert.deepEqual(parsePublicationIndex(html + html), [id]);
+  assert.deepEqual(parsePublicationIndex("<html>unavailable</html>"), []);
+});
+
+test("observation is bounded, anonymous and fails closed on source or storage errors", async () => {
+  let recorded;
+  const result = await observeLegalPublications({ now, fetchImpl: async (url, options) => {
+    assert.equal(new URL(url).origin, "https://publication.pravo.gov.ru");
+    assert.equal(options.redirect, "manual");
+    assert.deepEqual(options.headers, { Accept: "text/html" });
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  }, record: async row => { recorded = row; return { observed_count: 1, new_count: null }; } });
+  assert.deepEqual(recorded, { date: "2026-12-17", ids: [id] });
+  assert.equal(result.state, "observed");
+  for (const fetchImpl of [async () => { throw Error("offline"); },
+    async () => new Response("<html>blocked</html>", { headers: { "content-type": "text/html" } }),
+    async () => new Response("x".repeat(2_000_001), { headers: { "content-type": "text/html" } })]) {
+    assert.equal((await observeLegalPublications({ now, fetchImpl, record: async () => { throw Error(); } })).state, "unavailable");
+  }
+  assert.equal((await observeLegalPublications({ now, fetchImpl: async () =>
+    new Response(html, { headers: { "content-type": "text/html" } }), record: async () => ({ observed_count: 2, new_count: 0 }) })).state, "unavailable");
+});
+
+test("official hostname fallback is bounded and never follows access denials or redirects", async () => {
+  const calls = [];
+  const result = await observeLegalPublications({ now, fetchImpl: async (url, options) => {
+    calls.push(new URL(url).origin);
+    assert.equal(options.redirect, "manual");
+    if (calls.length === 1) throw Error("offline");
+    return new Response(html, { headers: { "content-type": "text/html" } });
+  }, record: async () => ({ observed_count: 1, new_count: null }) });
+  assert.equal(result.state, "observed");
+  assert.deepEqual(calls, ["https://publication.pravo.gov.ru", "https://www.publication.pravo.gov.ru"]);
+  for (const status of [301, 403, 429]) {
+    let attempts = 0;
+    const denied = await observeLegalPublications({ now, fetchImpl: async () => {
+      attempts++;
+      return new Response(null, { status });
+    } });
+    assert.equal(denied.state, "unavailable");
+    assert.equal(attempts, 1);
+  }
+  assert.deepEqual(parsePublicationIndex('<a href="https://www.publication.pravo.gov.ru/document/' + id + '">doc</a>'), [id]);
+});
+
+test("bridge receives only fixed public IDs and rejects unbounded input", async () => {
+  const request = { url: "https://bridge.example", token: "synthetic-token", date: "2026-12-17", ids: [id] };
+  const result = await recordLegalObservation({ ...request, fetchImpl: async (_, options) => {
+    assert.deepEqual(JSON.parse(options.body), { action: "legal_publication_observation", date: request.date, ids: [id] });
+    return Response.json({ ok: true, observed_count: 1, new_count: 1 });
+  } });
+  assert.deepEqual(result, { observed_count: 1, new_count: 1 });
+  await assert.rejects(recordLegalObservation({ ...request, ids: [id, id] }));
+});
+
+test("source diagnostics distinguish failures without exposing errors or response bodies", async () => {
+  const cases = [
+    [async () => { throw Object.assign(Error("private detail"), { name: "TimeoutError" }); }, undefined, "source_timeout"],
+    [async () => { throw Error("private detail"); }, undefined, "source_network_error"],
+    [async () => new Response("private detail", { status: 503 }), undefined, "source_http_error"],
+    [async () => new Response("private detail", { headers: { "content-type": "text/html" } }), undefined, "source_format_unrecognized"],
+    [async () => new Response(html, { headers: { "content-type": "text/html" } }),
+      async () => { throw Error("private detail"); }, "archive_record_error"],
+    [async () => new Response(html, { headers: { "content-type": "text/html" } }),
+      async () => ({ observed_count: 2, new_count: 0 }), "archive_record_invalid"],
+  ];
+  for (const [fetchImpl, record, expected] of cases) {
+    const codes = [];
+    assert.equal((await observeLegalPublications({ now, fetchImpl, record, diagnostic: code => codes.push(code) })).state, "unavailable");
+    assert.deepEqual(codes, [expected]);
+  }
+  assert.equal((await observeLegalPublications({ now, fetchImpl: async () =>
+    new Response(html, { headers: { "content-type": "text/html" } }),
+    record: async () => ({ observed_count: 1, new_count: null }), diagnostic: () => { throw Error(); } })).state, "observed");
+});
+
+test("recovery covers only missing dates with a two-request budget and fails closed", async () => {
+  const dates = recentPublicationDates(now);
+  assert.equal(dates.length, 7);
+  assert.deepEqual(dates.slice(0, 2), ["2026-12-17", "2026-12-16"]);
+  const calls = [];
+  const result = await recoverLegalObservations({ now, listRecorded: async (from, to) => {
+    assert.equal(from, dates[6]); assert.equal(to, dates[0]); return [dates[1], dates[2]];
+  }, observe: async ({ now: instant }) => {
+    const date = publicationDate(instant); calls.push(date);
+    return { date, state: date === dates[0] ? "unavailable" : "observed" };
+  } });
+  assert.deepEqual(calls, [dates[0], dates[6]]);
+  assert.equal(result.remaining, 4);
+  for (const recorded of [null, [dates[0], dates[0]], ["2020-01-01"]]) {
+    const failure = await recoverLegalObservations({ now, listRecorded: async () => recorded,
+      observe: async () => { throw Error("must not run"); } });
+    assert.equal(failure.state, "unavailable");
+  }
+  const rechecked = [];
+  const complete = await recoverLegalObservations({ now, listRecorded: async () => dates,
+    observe: async ({ now: instant }) => {
+      const date = publicationDate(instant); rechecked.push(date);
+      return { date, state: "observed", observed_count: 2, new_count: 1 };
+    } });
+  assert.deepEqual(rechecked, [dates[0]]);
+  assert.equal(complete.remaining, 0);
+  assert.equal(complete.results[0].new_count, 1);
+  const oneMissing = [];
+  const partial = await recoverLegalObservations({ now, listRecorded: async () => dates.slice(1),
+    observe: async ({ now: instant }) => {
+      const date = publicationDate(instant); oneMissing.push(date); return { date, state: "observed" };
+    } });
+  assert.deepEqual(oneMissing, [dates[0], dates[1]]);
+  assert.equal(partial.remaining, 0);
+});
+
+test("archive date lookup is authenticated, bounded and rejects bad responses", async () => {
+  const input = { url: "https://bridge.example", token: "synthetic-token", from: "2026-12-11", to: "2026-12-17" };
+  assert.deepEqual(await listLegalObservationDates({ ...input, fetchImpl: async (_, options) => {
+    assert.deepEqual(JSON.parse(options.body), { action: "legal_publication_dates", from: input.from, to: input.to });
+    return Response.json({ ok: true, dates: [input.to] });
+  } }), [input.to]);
+  await assert.rejects(listLegalObservationDates({ ...input, to: "2026-12-18" }));
+  await assert.rejects(listLegalObservationDates({ ...input, fetchImpl: async () => Response.json({ ok: false }) }));
+});

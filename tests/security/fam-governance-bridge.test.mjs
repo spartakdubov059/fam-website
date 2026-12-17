@@ -10,6 +10,7 @@ import {
   enqueueInspectorTask,
   mapInspectorWarning,
   validateInspectorEnqueueResponse,
+  collectQueueEvidence,
 } from "../../scripts/fam-governance-bridge.mjs";
 import { makeReport, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
 
@@ -20,6 +21,22 @@ const values = Object.freeze({
   failed_last_24h: 3,
   expired_leases: 1,
   oldest_queued_minutes: 200,
+});
+
+test("queue failures still reach Inspector when statistics are unavailable", async () => {
+  const result = await collectQueueEvidence({}, {
+    health: async () => values,
+    metrics: async () => { throw Error("unavailable"); },
+  });
+  assert.equal(result.queueLink, "connected");
+  assert.equal(result.rows, null);
+  assert.ok(result.warnings.some(w => mapInspectorWarning(w)?.signal_code === "worker_expired_lease"));
+  assert.ok(result.warnings.some(w => w.code === "supabase_metrics_unavailable"));
+  const partial = await collectQueueEvidence({}, {
+    health: async () => { throw Error("unavailable"); }, metrics: async () => [],
+  });
+  assert.equal(partial.queueLink, "unavailable");
+  assert.deepEqual(partial.rows, []);
 });
 
 const edge = readFileSync(

@@ -1,0 +1,57 @@
+name: FAM legal publication source probe
+on:
+  pull_request:
+    paths:
+      - "scripts/fam-legal-publication-monitor.mjs"
+      - ".github/workflows/fam-legal-publication-probe.yml"
+permissions:
+  contents: read
+jobs:
+  public-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Проверить доступность первой страницы официального индекса
+        run: |
+          node --input-type=module <<'JS'
+          import { observeLegalPublications } from "./scripts/fam-legal-publication-monitor.mjs";
+          // Public source probe only. No Supabase access or production writes.
+          let diagnostic = "not_requested";
+          const result = await observeLegalPublications({
+            diagnostic: code => console.log(JSON.stringify({ diagnostic_code: code })),
+            fetchImpl: async (url, options) => {
+              try {
+                const response = await fetch(url, options);
+                diagnostic = "http_" + response.status;
+                return response;
+              } catch (error) {
+                diagnostic = error?.name === "TimeoutError" ? "network_timeout" : "network_error";
+                throw error;
+              }
+            },
+            record: async ({ ids }) => ({ observed_count: ids.length, new_count: null }),
+          });
+          console.log(JSON.stringify({ diagnostic }));
+          if (result.state !== "observed") {
+            await Promise.all([
+              "https://www.pravo.gov.ru/", "https://pravo.gov.ru/",
+              "https://rkn.gov.ru/", "https://edu.gov.ru/", "https://duma.gov.ru/",
+            ].map(async origin => {
+              try {
+                const response = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+                console.log(JSON.stringify({ source: new URL(origin).hostname, status: response.status }));
+                await response.body?.cancel();
+              } catch {
+                console.log(JSON.stringify({ source: new URL(origin).hostname, status: "unavailable" }));
+              }
+            }));
+          }
+          console.log(JSON.stringify(result));
+          if (result.state !== "observed") process.exitCode = 1;
+          JS

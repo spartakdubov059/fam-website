@@ -7,7 +7,7 @@ const FIELDS = Object.freeze([
 
 export const INSPECTOR_SIGNAL_CODES = Object.freeze([
   "ci_workflow_failure", "worker_queue_failure", "worker_expired_lease",
-  "qwen_repeated_failure", "qwen_stuck_run", "synthetic_ci_workflow_failure",
+  "qwen_repeated_failure", "qwen_stuck_run", "technical_health_failure", "synthetic_ci_workflow_failure",
 ]);
 
 export function mapInspectorWarning(warning) {
@@ -15,6 +15,8 @@ export function mapInspectorWarning(warning) {
     postmerge_workflow_failure: "ci_workflow_failure",
     supabase_queue_failures: "worker_queue_failure",
     supabase_expired_leases: "worker_expired_lease",
+    worker_execution_failure: "worker_queue_failure",
+    technical_health_repeated: "technical_health_failure",
     repeated_failures: "qwen_repeated_failure",
     stuck_runs: "qwen_stuck_run",
   };
@@ -149,6 +151,25 @@ export async function fetchAgentMetrics({ url, token, fetchImpl = fetch }) {
   return validateAgentMetricsResponse(await response.json());
 }
 
+// A statistics outage must not suppress a confirmed queue failure.
+export async function collectQueueEvidence(config, {
+  health = fetchQueueHealth, metrics = fetchAgentMetrics,
+} = {}) {
+  const [healthResult, metricsResult] = await Promise.allSettled([health(config), metrics(config)]);
+  const queue = healthResult.status === "fulfilled" ? healthResult.value : null;
+  const rows = metricsResult.status === "fulfilled" ? metricsResult.value : null;
+  return {
+    queue, rows, queueLink: queue ? "connected" : "unavailable",
+    warnings: [
+      ...inspectQueueHealth(queue),
+      ...(!queue ? [{ code: "supabase_bridge_unavailable", severity: "medium", count: 1,
+        message: "Проверка состояния очереди недоступна." }] : []),
+      ...(rows === null ? [{ code: "supabase_metrics_unavailable", severity: "medium", count: 1,
+        message: "Статистика сотрудников недоступна." }] : []),
+    ],
+  };
+}
+
 /** Reserve before dispatch. A timeout is ambiguous, so never retry the POST here. */
 export async function reserveInspectorDispatch({ url, token, fetchImpl = fetch }) {
   if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {
@@ -254,4 +275,21 @@ export async function fetchModerationSummary({ url, token, fetchImpl = fetch }) 
   });
   if (!response?.ok) throw new Error("FAM moderation aggregate request failed");
   return validateModerationSummaryResponse(await response.json());
+}
+
+/** Reserve one bounded owner-task wake-up without transmitting task content. */
+export async function reserveOwnerDispatch({ url, token, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12) {
+    throw new Error("Owner dispatch bridge unavailable");
+  }
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "reserve_owner_dispatch" }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response?.ok) throw new Error("Owner dispatch reservation failed");
+  const body = await response.json();
+  if (body?.ok !== true || typeof body.reserved !== "boolean") throw new Error("Invalid owner dispatch reservation");
+  return body.reserved;
 }
