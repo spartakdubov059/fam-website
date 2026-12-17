@@ -53,13 +53,16 @@ async function runScenario(t, proposals) {
   git("add", "index.html");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "synthetic fixture");
   let output = "";
+  let diagnostic = "";
   const exit = await new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(process.execPath, [runner], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (chunk) => { output += chunk; });
+    child.stderr.on("data", (chunk) => { diagnostic += chunk; });
     const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
     child.once("error", fail);
     child.once("close", (code) => { clearTimeout(timer); ok(code); });
   });
+  assert.equal(exit, 0, "Synthetic runner failed: " + diagnostic.slice(0, 3000));
   return { calls, requests, output, exit, patch: existsSync(join(dir, "fam-agent/fam-agent.patch")) };
 }
 
