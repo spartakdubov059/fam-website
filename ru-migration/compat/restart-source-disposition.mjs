@@ -48,5 +48,5 @@ export async function reviewRestartSource({reader,table,decision}={}){
     ||snapshot.source_digest!==decision.source_digest||!Number.isSafeInteger(snapshot.row_count))
     return fail('RESTART_SOURCE_CHANGED_OR_UNVERIFIED');
   return {ok:true,code:'RESTART_DISPOSITION_REVIEWED',source_table:table,source_digest:snapshot.source_digest,
-    row_count:snapshot.row_count,disposition:decision.disposition,live_import_authorized:false};
+    row_count:snapshot.row_count,disposition:decision.disposition,reviewed_by:decision.reviewed_by,live_import_authorized:false};
 }

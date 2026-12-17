@@ -80,7 +80,8 @@ export async function reviewSchoolAccountDisposition({snapshotReader,decisions,v
           return fail('SCHOOL_ACCOUNT_ARCHIVE_PROOF_REQUIRED');
       }catch{return fail('SCHOOL_ACCOUNT_ARCHIVE_PROOF_REQUIRED');}
     }
-    receipts.push(Object.freeze({source_id:row.id,source_sha256:row.source_sha256,disposition:d.disposition}));
+    receipts.push(Object.freeze({source_id:row.id,source_sha256:row.source_sha256,disposition:d.disposition,
+      reviewed_by:d.reviewed_by,archive_receipt:d.archive_receipt}));
   }
   return Object.freeze({ok:true,code:'SCHOOL_ACCOUNT_DISPOSITION_REVIEWED',source_table:'public.school_accounts',
     source_digest:second.snapshot_digest,receipts:Object.freeze(receipts),live_import_authorized:false});

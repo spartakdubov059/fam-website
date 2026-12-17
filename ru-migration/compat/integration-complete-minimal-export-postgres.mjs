@@ -16,6 +16,7 @@ import {createPostgresIdeaSnapshotReader,exportLegacyIdeas} from './idea-source-
 import {legacyIdeaQueueDigest} from './idea-queue-reconciliation.mjs';
 import {legacyEventRowDigest} from './legacy-event-migration.mjs';
 import {stageLegacyEventMedia} from './legacy-event-media-staging.mjs';
+import {createPostgresSchoolAccountReader} from './school-accounts-disposition.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
 import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
@@ -196,7 +197,13 @@ try{
   set('submission-quota',{now:quotaNow,linkedProfiles:[{source_user_id:visitor,user_id:visitor,
     issuer:'https://synthetic.example.test',subject:visitor,school_id:school}]});
   set('suspension',{linkedProfiles:[],auditReviewManifest:[],snapshotAt:'2026-12-17T00:00:00Z'});
-  context['school-accounts-disposition.mjs']={decisions:[]};
+  const schoolAccountId=randomUUID();
+  await pool.query('INSERT INTO public.school_accounts(id,user_id,school_id,account_name,is_verified,created_at) VALUES($1,$2,$3,$4,true,$5)',
+    [schoolAccountId,owner,legacyEvent.school_id,'Синтетическая запись',stamp]);
+  const schoolAccounts=await createPostgresSchoolAccountReader(pool).readSnapshot();
+  assert.equal(schoolAccounts.ok,true);
+  context['school-accounts-disposition.mjs']={decisions:[{source_id:schoolAccountId,
+    source_sha256:schoolAccounts.rows[0].source_sha256,reviewed_by:reviewer,disposition:'exclude',archive_receipt:null}]};
   const archiveSnapshot=await createPostgresAgentEventArchiveReader(pool).readSnapshot();
   assert.equal(archiveSnapshot.ok,true,JSON.stringify(archiveSnapshot));
   context['legacy-agent-event-archive.mjs']={decisions:archiveSnapshot.rows.map(row=>({
@@ -239,7 +246,9 @@ try{
   // including grouped sources and separately guarded archive/account exports.
   const linked=prepareLinkedExportPlan(result);
   assert.equal(linked.ok,true,JSON.stringify(linked));
-  assert.equal(linked.plans.length,24);
+  assert.equal(linked.plans.length,25);
+  assert.deepEqual(linked.separate_exports,[]);
+  assert.equal(linked.plans[24].rows.find(row=>row.source_table==='public.school_accounts').receipts[0].source_id,schoolAccountId);
   assert.equal(linked.plans[23].rows[0].id,legacyEvent.id);
   assert.equal(linked.plans[22].rows[0].source_id,ideaQueue.id);
   assert.equal(linked.plans[21].rows[0].id,queueId);

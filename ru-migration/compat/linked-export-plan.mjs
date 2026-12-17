@@ -4,6 +4,7 @@ import { prepareAvatarReviewImportPlan } from './avatar-review-ydb-import.mjs';
 import { prepareLinkedIdeaQueue } from './linked-idea-queue.mjs';
 import { prepareLinkedLegacyEvents } from './linked-legacy-events.mjs';
 import { toLegacyEventListingImportPlan } from './legacy-event-migration.mjs';
+import { prepareLinkedDispositions } from './linked-dispositions.mjs';
 
 // Order follows the dependencies in synthetic-linked-rehearsal. Account linking,
 // school catalog, archives and moderation queues have separate guarded handlers.
@@ -156,6 +157,13 @@ export function prepareLinkedExportPlan(batch) {
         if(!prepareLinkedLegacyEvents(plan,plans[0].listings).ok)return fail('LINKED_MAPPING_MISSING');
         plans.push(plan);
         byCode.delete(events.code);
+      }
+      if(batch.scope_digest!==undefined&&plans.length===24){
+        const remaining=[...byCode.values()];
+        const dispositions=prepareLinkedDispositions(remaining,batch.evidence);
+        if(!dispositions.ok)return fail('LINKED_DISPOSITION_COVERAGE_REQUIRED');
+        plans.push(dispositions);
+        byCode.clear();
       }
     }
     return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,

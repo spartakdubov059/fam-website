@@ -22,6 +22,7 @@ import {createProfileAvatarYdbImporter,prepareProfileAvatarYdbImportPlan} from '
 import {createAvatarReviewYdbImporter,prepareAvatarReviewImportPlan} from './avatar-review-ydb-import.mjs';
 import {createLinkedIdeaQueueVerifier} from './linked-idea-queue.mjs';
 import {createLinkedLegacyEventImporter} from './linked-legacy-events.mjs';
+import {createLinkedDispositionVerifier} from './linked-dispositions.mjs';
 import {createSchoolAdminAuditYdbImporter} from './school-admin-audit-ydb-import.mjs';
 
 // Disposable synthetic rehearsals only. Checkpoints contain hashes, never content.
@@ -155,6 +156,7 @@ const steps=[
   {name:'legacy_events',rows:'rows',factory(sql,plan,plans,{mediaStore}){
     return createLinkedLegacyEventImporter(sql,plans[0].listings,mediaStore);
   }},
+  {name:'reviewed_dispositions',rows:'rows',factory:createLinkedDispositionVerifier},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -199,6 +201,7 @@ function readOnlyReplayClient(sql) {
 }
 
 async function targetExists(sql,index,plan){
+  if(index===24)return true;
   if(index===23){
     for(const row of plan.rows)
       if(rows(await sql`SELECT id FROM fam_listings WHERE id=${row.id} LIMIT 2;`).length!==1)return false;
@@ -334,7 +337,7 @@ async function targetExists(sql,index,plan){
 
 export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaStore,afterImport=async()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
-    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,22,23,steps.length].includes(plans.length)
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,22,23,24,steps.length].includes(plans.length)
     ||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
       ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
@@ -367,7 +370,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
     // Existing shorter synthetic plans retain their original checkpoint order.
     const order=plans.length>=18?[17,...(plans.length>=20?[19]:[]),...Array.from({length:17},(_,i)=>i),
       ...(plans.length>=19?[18]:[]),...(plans.length>=21?[20]:[]),...(plans.length>=22?[21]:[]),
-      ...(plans.length>=23?[22]:[]),...(plans.length>=24?[23]:[])]
+      ...(plans.length>=23?[22]:[]),...(plans.length>=24?[23]:[]),...(plans.length>=25?[24]:[])]
       :Array.from({length:plans.length},(_,i)=>i);
     for(let ordinal=0;ordinal<order.length;ordinal++){
       const i=order[ordinal];
@@ -421,7 +424,7 @@ export function decodeSyntheticLinkedBackup(bytes,expectedSha256){
   try{
     const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     if(!value||Object.keys(value).length!==3||value.version!==1||!Array.isArray(value.plans)
-        ||![16,17,18,19,20,21,22,23,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
+        ||![16,17,18,19,20,21,22,23,24,steps.length].includes(value.plans.length)||value.manifest_digest!==planDigest(value.plans))return failed('INVALID_LINKED_BACKUP_FORMAT');
     return {ok:true,plans:value.plans,manifest_digest:value.manifest_digest,live_cutover_authorized:false};
   }catch{return failed('INVALID_LINKED_BACKUP_FORMAT');}
 }
