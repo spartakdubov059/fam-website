@@ -18,14 +18,25 @@ chrome.stderr.on('data', chunk => { chromeError = (chromeError + chunk.toString(
 chrome.on('error', error => { chromeError = error.message; });
 let socket;
 try {
-  let port;
-  for (let i = 0; i < 100; i++) {
+  let pages;
+  for (let i = 0; i < 300; i++) {
     if (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid)
       throw new Error('Chromium exited before debugging started: ' + chromeError);
-    try { port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); break; } catch { await delay(100); }
+    try {
+      const port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
+      // Chromium can create the file before writing the port.
+      if (Number.isInteger(port) && port > 0 && port <= 65535) {
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
+        const candidate = await response.json();
+        if (response.ok && candidate.some(page => page.type === 'page' && page.webSocketDebuggerUrl)) {
+          pages = candidate;
+          break;
+        }
+      }
+    } catch { /* The file or HTTP listener may not be ready yet. */ }
+    await delay(100);
   }
-  if (!port) throw new Error('Chromium debugging endpoint did not start: ' + chromeError);
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  if (!pages) throw new Error('Chromium debugging endpoint did not start: ' + chromeError);
   socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
   let id = 0;
