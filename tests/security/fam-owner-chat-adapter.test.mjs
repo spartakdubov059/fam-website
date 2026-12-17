@@ -17,6 +17,17 @@ test("legal advice is projected only for the matching role and fixed topics",asy
    assert.equal((await call(bad)("get_task",{request_id:id})).legal_advisory,null);
  }
 });
+test("operations snapshots expose only bounded aggregate evidence",async()=>{
+ const snapshot={version:1,role:"orchestrator",state:"observed",observed_at:"2026-12-17T10:00:00+00:00",
+   queued:2,claimed:1,in_progress:0,failed_last_24h:0,expired_leases:0,oldest_queued_minutes:4};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"orchestrator",next_step:"inspect_aggregate_operations",operations_snapshot:value}}]});
+ assert.equal((await call(snapshot)("get_task",{request_id:id})).operations_snapshot.queued,2);
+ for(const bad of [{...snapshot,queued:-1},{...snapshot,queued:"2"},{...snapshot,raw:"private"},
+   {...snapshot,observed_at:"unknown"},{...snapshot,state:"unknown"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).operations_snapshot,null);
+ }
+});
 test("two chat adapters share the existing RPC contract and real Boss routing, with synthetic storage",async()=>{
   let stored=null, plan=null, calls=0;
   const ownerRpc=async(name,p)=>{

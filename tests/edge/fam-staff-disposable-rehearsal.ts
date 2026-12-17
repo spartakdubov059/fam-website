@@ -157,6 +157,17 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     }
     const idempotent = await db.query(`select public.complete_fam_owner_legal_advisory(:'request_id'::uuid);`);
     if (idempotent !== "t") throw new Error("legal_advisory_not_idempotent");
+
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555558','FAM_CURRENT',
+        'Проверь состояние очереди задач') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    const operations = await invoke(0, {});
+    if (operations.owner_triage?.plans !== 1 || operations.owner_triage?.unsaved !== 0) throw new Error("operations_handoff_failed");
+    const evidence = JSON.parse(await db.query(`select json_build_object('snapshot',plan->'operations_snapshot',
+      'health',public.get_fam_agent_queue_health()) from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
+    if (evidence.snapshot?.state !== "observed" || evidence.snapshot.role !== "orchestrator" ||
+        Object.entries(evidence.health).some(([key,value]) => evidence.snapshot[key] !== value)) throw new Error("operations_snapshot_mismatch");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", descriptor);

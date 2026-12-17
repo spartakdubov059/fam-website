@@ -25,6 +25,15 @@ function legalProjection(value, plan, status) {
       new Set(value.topics).size !== value.topics.length || value.topics.some(topic => !legalTopics.has(topic))) return null;
   return Object.freeze({status:"human_review_pending",source_verification:"not_performed",topics:Object.freeze([...value.topics]),release_authorized:false});
 }
+function operationsProjection(value, plan, status) {
+  const counts=["queued","claimed","in_progress","failed_last_24h","expired_leases","oldest_queued_minutes"];
+  if(status!=="plan_ready" || plan.lead_role!=="orchestrator" || plan.next_step!=="inspect_aggregate_operations" ||
+    !exact(value,["version","role","state","observed_at",...counts]) || value.version!==1 ||
+    value.role!=="orchestrator" || value.state!=="observed" || typeof value.observed_at!=="string" ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value.observed_at) ||
+    !Number.isFinite(Date.parse(value.observed_at)) || counts.some(k=>!Number.isSafeInteger(value[k])||value[k]<0||value[k]>999999999)) return null;
+  return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(counts.map(k=>[k,value[k]]))});
+}
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
@@ -58,6 +67,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           pr_url:["pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified"].includes(row.task_result)&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
+          operations_snapshot:operationsProjection(plan.operations_snapshot,plan,row.triage_status),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){
