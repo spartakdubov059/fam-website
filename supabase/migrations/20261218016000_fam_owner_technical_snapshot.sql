@@ -21,7 +21,7 @@ begin
     raise exception 'technical snapshot unavailable';
   end if;
   if (health->>'consecutive_issues')::integer > 1000
-    or (health->>'state'='healthy' and ((health->>'consecutive_issues')::integer<>0 or pg_catalog.jsonb_array_length(health->'reasons')<>0))
+    or (health->>'state' in ('healthy','unobserved') and ((health->>'consecutive_issues')::integer<>0 or pg_catalog.jsonb_array_length(health->'reasons')<>0))
     or (health->>'state'='issue' and ((health->>'consecutive_issues')::integer<>1 or pg_catalog.jsonb_array_length(health->'reasons')=0))
     or (health->>'state'='repeated_issue' and ((health->>'consecutive_issues')::integer<2 or pg_catalog.jsonb_array_length(health->'reasons')=0))
     or pg_catalog.jsonb_array_length(health->'reasons') > 4
