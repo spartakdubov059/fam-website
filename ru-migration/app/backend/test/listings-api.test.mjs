@@ -12,10 +12,14 @@ test('message pages require an authenticated school scope and reject invalid par
     repository: { listMessagesPage: async (...args) => { calls.push(args); return { messages: [], has_more: false }; } } });
   const get = url => handler({ method: 'GET', url });
   assert.equal((await get('/api/v1/messages?page=1&peer=' + peer)).status, 200);
-  assert.deepEqual(calls, [[owner, 'school-a', { page: 1, peerId: peer }]]);
-  for (const query of ['page=-1', 'page=01', 'page=10001', 'page=1&page=2', 'peer=' + owner, 'peer=invalid', 'other=1'])
+  assert.deepEqual(calls, [[owner, 'school-a', { page: 1, peerId: peer, before: null }]]);
+  const cursor = '1767225600000000.' + peer;
+  assert.equal((await get('/api/v1/messages?before=' + cursor)).status, 200);
+  assert.equal(calls[1][2].before, cursor);
+  for (const query of ['page=-1', 'page=01', 'page=10001', 'page=1&page=2', 'peer=' + owner, 'peer=invalid', 'other=1',
+    'before=invalid', 'before=' + cursor + '&page=1', 'before=' + cursor + '&before=' + cursor])
     assert.equal((await get('/api/v1/messages?' + query)).status, 400, query);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 import { createRoleEmailVerification } from '../services/role-email-verification.mjs';
 function req(body = {}, method = 'POST') {

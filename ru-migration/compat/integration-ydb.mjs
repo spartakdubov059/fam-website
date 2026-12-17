@@ -820,11 +820,18 @@ try {
   assert.equal(inboxFirst.messages.length, 100); assert.equal(inboxFirst.has_more, true);
   assert.equal(inboxNext.messages.length, 6); assert.equal(inboxNext.has_more, false);
   assert.equal(new Set([...inboxFirst.messages, ...inboxNext.messages].map(row => row.id)).size, 106);
+  assert.ok(inboxFirst.next_cursor);
+  await sql`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
+    VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',${inboxOwner},${otherPeer},'synthetic-history-school','',
+      'New synthetic message',true,Unwrap(CAST('2026-01-02T00:00:00.000000Z' AS Timestamp))); `;
+  const inboxAfterInsert = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { before: inboxFirst.next_cursor });
+  assert.deepEqual(inboxAfterInsert.messages.map(row => row.id), inboxNext.messages.map(row => row.id),
+    'new messages must not shift the older page');
   const peerFirst = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { peerId: inboxPeer });
   const peerNext = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { peerId: inboxPeer, page: 1 });
   assert.equal(peerFirst.has_more, true); assert.equal(peerNext.messages.length, 5);
   assert.ok([...peerFirst.messages, ...peerNext.messages].every(row => row.receiver_id === inboxPeer));
-  assert.deepEqual(await repo.listMessagesPage(inboxOwner, 'other-school'), { messages: [], has_more: false });
+  assert.deepEqual(await repo.listMessagesPage(inboxOwner, 'other-school'), { messages: [], has_more: false, next_cursor: null });
   const readRows = await sql`SELECT is_read FROM fam_messages WHERE id = ${message.id};`;
   assert.equal(readRows[0][0].is_read, true);
   assert.deepEqual(await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '22222222-2222-4222-8222-222222222222', school_id: 'synthetic-school', body: 'cross-school synthetic' }),

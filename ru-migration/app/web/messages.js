@@ -22,7 +22,14 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let currentPeer = null;
   let messages = [];
   let busy = false;
-  let inboxPage = 0, inboxHasMore = false, navigation = 0;
+  let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0;
+  const pageUrl = (page, cursor, peer = null) => {
+    const params = new URLSearchParams();
+    if (peer) params.set('peer', peer);
+    if (cursor) params.set('before', cursor);
+    else params.set('page', String(page));
+    return '/api/v1/messages?' + params;
+  };
   const validMessages = items => items.filter(item => item && UUID.test(item.id || '')
     && (item.sender_id === null || UUID.test(item.sender_id || ''))
     && (item.receiver_id === null || UUID.test(item.receiver_id || ''))
@@ -73,11 +80,11 @@ export async function initializeMessages({ document = globalThis.document, fetch
         if (more.disabled) return;
         more.disabled = true;
         try {
-          const next = await json('/api/v1/messages?page=' + (inboxPage + 1), { credentials: 'same-origin', cache: 'no-store' });
+          const next = await json(pageUrl(inboxPage + 1, inboxCursor), { credentials: 'same-origin', cache: 'no-store' });
           if (generation !== navigation) return;
           if (!next.response.ok || !Array.isArray(next.result?.messages) || typeof next.result.has_more !== 'boolean') throw Error();
           messages = merge(messages, validMessages(next.result.messages));
-          inboxPage++; inboxHasMore = next.result.has_more; showThreads();
+          inboxPage++; inboxHasMore = next.result.has_more; inboxCursor = next.result.next_cursor || null; showThreads();
         } catch { if (generation === navigation) status.textContent = 'Не удалось загрузить старые диалоги. Попробуйте ещё раз.'; }
         finally { more.disabled = false; }
       });
@@ -94,7 +101,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
       const inbox = await json('/api/v1/messages', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
       if (!inbox.response.ok || !Array.isArray(inbox.result?.messages)) throw new Error('messages_unavailable');
       messages = validMessages(inbox.result.messages);
-      inboxPage = 0; inboxHasMore = inbox.result.has_more === true;
+      inboxPage = 0; inboxHasMore = inbox.result.has_more === true; inboxCursor = inbox.result.next_cursor || null;
       status.textContent = '';
       return true;
     } catch {
@@ -113,39 +120,40 @@ export async function initializeMessages({ document = globalThis.document, fetch
     let conversation = messages.filter(item => (item.sender_id === currentUser && item.receiver_id === peer)
       || (item.sender_id === peer && item.receiver_id === currentUser))
       .sort((a, b) => Date.parse(a.created_at || '') - Date.parse(b.created_at || '')).slice(-100);
-    let page = 0, hasMore = false;
+    let page = 0, hasMore = false, cursor = null;
     if (inboxHasMore || messages.length >= 100) {
       try {
-        const result = await json('/api/v1/messages?peer=' + peer + '&page=0', { credentials: 'same-origin', cache: 'no-store' });
+        const result = await json(pageUrl(0, null, peer), { credentials: 'same-origin', cache: 'no-store' });
         if (generation !== navigation) return;
         if (!result.response.ok || !Array.isArray(result.result?.messages) || typeof result.result.has_more !== 'boolean') throw Error();
         conversation = validMessages(result.result.messages).filter(item =>
           (item.sender_id === currentUser && item.receiver_id === peer) || (item.sender_id === peer && item.receiver_id === currentUser)).reverse();
         hasMore = result.result.has_more;
+        cursor = result.result.next_cursor || null;
       } catch {
         if (generation !== navigation) return;
         status.textContent = 'Не удалось загрузить историю диалога. Попробуйте открыть его снова.';
         return;
       }
     }
-    renderConversation(conversation, page, hasMore, peer, generation);
+    renderConversation(conversation, page, hasMore, peer, generation, cursor);
   }
 
-  function renderConversation(conversation, page, hasMore, peer, generation) {
+  function renderConversation(conversation, page, hasMore, peer, generation, cursor) {
     list.replaceChildren();
-    if (hasMore && page < 10000) {
+    if (hasMore && (cursor || page < 10000)) {
       const older = node(document, 'button', 'ru-message-dialog', 'Более ранние сообщения');
       older.type = 'button';
       older.addEventListener('click', async () => {
         if (older.disabled) return;
         older.disabled = true;
         try {
-          const next = await json('/api/v1/messages?peer=' + peer + '&page=' + (page + 1), { credentials: 'same-origin', cache: 'no-store' });
+          const next = await json(pageUrl(page + 1, cursor, peer), { credentials: 'same-origin', cache: 'no-store' });
           if (generation !== navigation) return;
           if (!next.response.ok || !Array.isArray(next.result?.messages) || typeof next.result.has_more !== 'boolean') throw Error();
           const olderMessages = validMessages(next.result.messages).filter(item =>
             (item.sender_id === currentUser && item.receiver_id === peer) || (item.sender_id === peer && item.receiver_id === currentUser)).reverse();
-          renderConversation(merge(olderMessages, conversation), page + 1, next.result.has_more, peer, generation);
+          renderConversation(merge(olderMessages, conversation), page + 1, next.result.has_more, peer, generation, next.result.next_cursor || null);
         } catch { if (generation === navigation) status.textContent = 'Не удалось загрузить ранние сообщения. Попробуйте ещё раз.'; }
         finally { older.disabled = false; }
       });

@@ -9,6 +9,7 @@ import { createSiteErrorTelemetry } from './site-error-telemetry.mjs';
 import { hasFreshConfirmation } from '../auth/fresh-confirmation.mjs';
 import { createRoleEmailVerification } from './role-email-verification.mjs';
 import { createStepUpEmailVerification } from './step-up-email-verification.mjs';
+import { parseMessageCursor } from './message-page-cursor.mjs';
 
 const MAX_CONTENT_SUBMISSION_BYTES = 16 * 1024;
 
@@ -999,15 +1000,16 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
       if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       const params = new URL(req.url || '/', 'http://localhost').searchParams;
-      const page = params.get('page') ?? '0', peer = params.get('peer');
-      if ([...params.keys()].some(key => !['page', 'peer'].includes(key))
-          || params.getAll('page').length > 1 || params.getAll('peer').length > 1
+      const page = params.get('page') ?? '0', peer = params.get('peer'), before = params.get('before');
+      if ([...params.keys()].some(key => !['page', 'peer', 'before'].includes(key))
+          || params.getAll('page').length > 1 || params.getAll('peer').length > 1 || params.getAll('before').length > 1
           || !/^(0|[1-9]\d{0,4})$/.test(page) || Number(page) > 10000
+          || (before !== null && (!parseMessageCursor(before) || Number(page) !== 0))
           || (peer !== null && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(peer) || peer === actor.id)))
         return { status: 400, body: { ok: false, error: 'invalid_message_page' } };
       if (typeof repository?.listMessagesPage === 'function') {
         try {
-          const result = await repository.listMessagesPage(actor.id, actor.school_id, { page: Number(page), peerId: peer });
+          const result = await repository.listMessagesPage(actor.id, actor.school_id, { page: Number(page), peerId: peer, before });
           return { status: 200, body: { ok: true, ...result } };
         } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
       }

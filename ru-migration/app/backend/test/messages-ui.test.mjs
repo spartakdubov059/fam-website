@@ -112,16 +112,17 @@ test('older conversations and messages can be loaded without mixing peers', asyn
   const { document, values } = fixture();
   const owner = '11111111-1111-4111-8111-111111111111', peer = '22222222-2222-4222-8222-222222222222';
   const other = '44444444-4444-4444-8444-444444444444';
+  const cursor = '1767225600000000.33333333-3333-4333-8333-000000000002';
   const message = (n, sender, body) => ({ id: '33333333-3333-4333-8333-' + String(n).padStart(12, '0'),
     sender_id: sender, receiver_id: owner, body, is_read: true, created_at: '2026-01-01T00:00:00Z' });
   const calls = [];
   await initializeMessages({ document, fetchImpl: async url => {
     calls.push(url);
     const data = url === '/api/v1/me' ? { profile: { id: owner } }
-      : url === '/api/v1/messages' ? { messages: [message(2, peer, 'Новое')], has_more: true }
-      : url.includes('peer=' + peer) && url.endsWith('page=0') ? { messages: [message(2, peer, 'Новое')], has_more: true }
-      : url.includes('peer=' + peer) && url.endsWith('page=1') ? { messages: [message(1, peer, 'Старое'), message(3, other, 'Чужое')], has_more: false }
-      : url.endsWith('page=1') ? { messages: [message(4, other, 'Другой диалог')], has_more: false } : {};
+      : url === '/api/v1/messages' ? { messages: [message(2, peer, 'Новое')], has_more: true, next_cursor: cursor }
+      : url.includes('peer=' + peer) && url.endsWith('page=0') ? { messages: [message(2, peer, 'Новое')], has_more: true, next_cursor: cursor }
+      : url.includes('peer=' + peer) && url.includes('before=' + cursor) ? { messages: [message(1, peer, 'Старое'), message(3, other, 'Чужое')], has_more: false }
+      : url.includes('before=' + cursor) ? { messages: [message(4, other, 'Другой диалог')], has_more: false } : {};
     return { ok: true, status: 200, json: async () => data };
   } });
   await values.ruOpenMessages.listeners.click();
@@ -132,5 +133,6 @@ test('older conversations and messages can be loaded without mixing peers', asyn
   values.ruMessagesBack.listeners.click();
   await values.ruMessageList.children.at(-1).listeners.click();
   assert.equal(values.ruMessageList.children.length, 2);
-  assert.ok(calls.includes('/api/v1/messages?page=1'));
+  assert.ok(calls.includes('/api/v1/messages?before=' + cursor));
+  assert.ok(calls.includes('/api/v1/messages?peer=' + peer + '&before=' + cursor));
 });

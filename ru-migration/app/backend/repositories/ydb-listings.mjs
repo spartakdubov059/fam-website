@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Uint32, Uint64 } from '@ydbjs/value/primitive';
 import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
+import { parseMessageCursor, formatMessageCursor } from '../services/message-page-cursor.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -1732,20 +1733,29 @@ export function createYdbListingsRepository(sql) {
       return sets?.[0] ?? [];
     },
 
-    async listMessagesPage(userId, schoolId, { page = 0, peerId = null } = {}) {
+    async listMessagesPage(userId, schoolId, { page = 0, peerId = null, before = null } = {}) {
+      const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId
           || !Number.isSafeInteger(page) || page < 0 || page > 10000
+          || (before !== null && (!cursor || page !== 0))
           || (peerId !== null && (typeof peerId !== 'string' || !UUID.test(peerId) || peerId === userId)))
         throw new TypeError('invalid message page');
       const peer = peerId ?? '', offset = page * 100;
-      const statement = sql`SELECT id, sender_id, receiver_id, listing_id, body, is_read, created_at FROM fam_messages
+      const statement = sql`SELECT id, sender_id, receiver_id, listing_id, body, is_read, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_messages
         WHERE school_id = ${schoolId} AND (sender_id = ${userId} OR receiver_id = ${userId})
           AND (${peer} = '' OR (sender_id = ${userId} AND receiver_id = ${peer})
             OR (sender_id = ${peer} AND receiver_id = ${userId}))
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
         ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const rows = (await statement)?.[0] ?? [];
-      return { messages: rows.slice(0, 100), has_more: rows.length > 100 };
+      const hasMore = rows.length > 100;
+      const last = rows[99];
+      const nextCursor = hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null;
+      return { messages: rows.slice(0, 100).map(({ cursor_micros, ...row }) => row),
+        has_more: hasMore, next_cursor: nextCursor };
     },
 
     async markMessageRead(userId, schoolId, messageId) {
