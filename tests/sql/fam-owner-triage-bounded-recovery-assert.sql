@@ -1,0 +1,33 @@
+-- Synthetic queue only. Roll back all fixtures and lease transitions.
+begin;
+insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+select pg_catalog.gen_random_uuid(),'11111111-1111-4111-8111-111111111111',
+  pg_catalog.gen_random_uuid(),'FAM_CURRENT','Synthetic bounded recovery request'
+from pg_catalog.generate_series(1,26);
+update private.fam_owner_request_triage t
+set status='claimed',claimed_by='fam-agent-worker-v1',lease_token=pg_catalog.gen_random_uuid(),
+    claimed_at=now()-interval '2 minutes',lease_expires_at=now()-interval '1 minute',
+    attempt_count=2,finished_at=null
+from private.fam_owner_requests r where r.id=t.request_id
+  and r.request_text='Synthetic bounded recovery request';
+select set_config('request.jwt.claim.role','service_role',true);
+select count(*) from public.claim_fam_owner_request_triage('fam-agent-worker-v1',1,120);
+do $test$
+begin
+  if (select count(*) from private.fam_owner_request_triage t join private.fam_owner_requests r on r.id=t.request_id
+      where r.request_text='Synthetic bounded recovery request' and t.status='failed'
+        and t.result_code='attempts_exhausted' and t.lease_token is null) <> 25 then
+    raise exception 'Recovery did not stop at the bounded batch';
+  end if;
+  if (select count(*) from private.fam_owner_request_triage t join private.fam_owner_requests r on r.id=t.request_id
+      where r.request_text='Synthetic bounded recovery request' and t.status='claimed'
+        and t.lease_expires_at<=now()) <> 1 then
+    raise exception 'Remaining expired lease missing';
+  end if;
+  if (select count(*) from private.fam_owner_request_triage_events e join private.fam_owner_requests r on r.id=e.request_id
+      where r.request_text='Synthetic bounded recovery request' and e.event_type='failed' and e.attempt_number=2) <> 25 then
+    raise exception 'Recovery audit incomplete';
+  end if;
+end;
+$test$;
+rollback;
