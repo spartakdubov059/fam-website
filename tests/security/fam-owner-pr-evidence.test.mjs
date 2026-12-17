@@ -50,6 +50,14 @@ test("explicit rejection and conflicting decisions never count as approval", () 
   assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [{ ...comment, created_at: review.submitted_at }] }), []);
 });
 
+test("a review of another revision cannot reject the tracked revision", () => {
+  const stale = { ...review, state: "CHANGES_REQUESTED", commit_id: "c".repeat(40) };
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, reviews: [stale] }), []);
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, reviews: [{ ...stale, commit_id: null }] }), []);
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, reviews: [{ ...stale, commit_id: head }] }),
+    [{ stage: "owner_rejected", approval_kind: "review" }]);
+});
+
 test("a dismissed review cannot be superseded by an ambiguously timed comment", () => {
   const approval = { user: { login: owner }, body: "FAM-OWNER-APPROVED " + head,
     created_at: "2026-12-17T11:30:00Z" };
