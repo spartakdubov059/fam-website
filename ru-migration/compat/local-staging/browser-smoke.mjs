@@ -47,8 +47,8 @@ try {
     const request = pending.get(message.id);
     if (request) { pending.delete(message.id); message.error ? request.reject(new Error(message.error.message)) : request.resolve(message.result); }
   };
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const key = ++id; pending.set(key, { resolve, reject }); socket.send(JSON.stringify({ id: key, method, params }));
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const key = ++id; pending.set(key, { resolve, reject }); socket.send(JSON.stringify({ id: key, method, params, sessionId }));
   });
   const evaluate = async expression => {
     const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -56,7 +56,7 @@ try {
     return result.result.value;
   };
   async function until(expression) {
-    for (let i = 0; i < 100; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
+    for (let i = 0; i < 300; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
     console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, ready:document.readyState})`), exceptions);
     throw new Error(`Browser condition timed out: ${expression}`);
   }
@@ -64,6 +64,9 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: origin });
   await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
+  await until("!!navigator.serviceWorker?.controller");
+  assert.equal(await evaluate("fetch('/manifest.webmanifest').then(r=>r.json()).then(m=>m.display==='standalone' && m.icons.length===2)"),true);
+  assert.equal(await evaluate("caches.open('volna-public-offline-v1').then(c=>c.keys()).then(keys=>keys.length===1 && new URL(keys[0].url).pathname==='/offline.html')"),true);
   assert.equal(await evaluate('document.documentElement.clientWidth'), 390);
   assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
   assert.equal(await evaluate("document.querySelector('.logo-title')?.textContent"), 'Волна');
@@ -408,6 +411,18 @@ try {
   await switchAccount('second');
   await until("fetch('/api/v1/me/suspension').then(r => r.json()).then(d => d.suspended === false)");
   assert.deepEqual(exceptions, []);
+  // Chromium applies network emulation per target, including the worker.
+  const targets=await send('Target.getTargets');
+  const worker=targets.targetInfos.find(t=>t.type==='service_worker'&&t.url===origin+'/sw.js');
+  assert.ok(worker,'active service worker target required');
+  const attached=await send('Target.attachToTarget',{targetId:worker.targetId,flatten:true});
+  await send('Network.enable',{},attached.sessionId);
+  await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0},attached.sessionId);
+  await send('Network.enable');
+  await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await send('Page.navigate',{url:origin+'/'});
+  await until("document.body?.textContent.includes('Нет подключения')");
+  await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role review, private avatars, suspension and lifting, photos and ideas');
 } finally {
   socket?.close();

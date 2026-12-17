@@ -36,6 +36,8 @@ test('Yandex Function archive includes approved runtime files and excludes works
       'app/backend/services/fam-legal-decision-archive.mjs',
       'app/backend/services/fam-legal-consultation.mjs',
       'app/web/index.html', 'app/web/step-up-email.js', 'app/web/winter-season.js',
+      'app/web/manifest.webmanifest', 'app/web/pwa.js', 'app/web/sw.js', 'app/web/offline.html',
+      'app/web/assets/volna-pwa-192.png', 'app/web/assets/volna-pwa-512.png',
       'app/web/assets/winter/fairytale-banner-original-1.webp',
       'app/backend/auth/legacy-supabase-link-proof.mjs', 'app/backend/services/ru-pr-check-worker.mjs',
       ...Array.from({ length: 12 }, (_, index) => `app/web/assets/banner-${index + 1}.webp`),

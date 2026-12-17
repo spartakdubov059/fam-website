@@ -29,6 +29,20 @@ test('isolated server serves the local FAM RU shell and its price formatter with
     assert.doesNotMatch(page.headers.get('content-security-policy'), /style-src[^;]*unsafe-inline/);
     assert.match(page.headers.get('content-security-policy'), /img-src[^;]*https:\/\/storage\.yandexcloud\.net/);
     assert.match(html, /<script src="\/shell-bootstrap\.js"><\/script>/);
+    assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+    const manifestResponse = await fetch(new URL('/manifest.webmanifest', origin));
+    assert.match(manifestResponse.headers.get('content-type'), /application\/manifest\+json/);
+    const manifest = await manifestResponse.json();
+    assert.equal(manifest.display, 'standalone');
+    for (const icon of manifest.icons) {
+      const response = await fetch(new URL(icon.src, origin));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'image/png');
+    }
+    const worker = await fetch(new URL('/sw.js', origin));
+    assert.match(worker.headers.get('content-type'), /javascript/);
+    assert.equal(worker.headers.get('cache-control'), 'no-cache');
+    assert.equal((await fetch(new URL('/offline.html', origin))).status, 200);
     for (const module of [
       'public-board.js', 'messages.js', 'notifications.js', 'listing-submit.js', 'category-hints.js',
       'description-helper.js', 'listing-moderation.js', 'avatar-workflow.js',

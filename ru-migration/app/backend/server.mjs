@@ -19,6 +19,7 @@ const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'sel
 const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'], ['.json', 'application/json; charset=utf-8'],
+  ['.webmanifest', 'application/manifest+json; charset=utf-8'],
   ['.svg', 'image/svg+xml'], ['.webp', 'image/webp'], ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.ico', 'image/x-icon'],
 ]);
@@ -212,7 +213,8 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     res.writeHead(200, {
       'content-type': mime.get(path.extname(target).toLowerCase()) || 'application/octet-stream',
       'content-length': body.length,
-      'cache-control': path.extname(target) === '.html' ? 'no-store' : 'public, max-age=3600',
+      'cache-control': path.extname(target) === '.html' ? 'no-store'
+        : relative === 'sw.js' || relative === 'manifest.webmanifest' ? 'no-cache' : 'public, max-age=3600',
       ...SECURITY_HEADERS,
       'content-security-policy': CONTENT_SECURITY_POLICY,
     });
