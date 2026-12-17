@@ -43,11 +43,20 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, runs, own
   const events = [{ stage: "owner_approved", approval_kind: latest.kind }];
   if (pr.merged !== true || !SHA.test(pr.merge_commit_sha || "")) return events;
   events.push({ stage: "merged", merge_sha: pr.merge_commit_sha });
-  const verified = Array.isArray(runs) ? runs.find(run =>
-    RUN.test(String(run?.id || "")) && run.head_sha === pr.merge_commit_sha &&
-    run.head_branch === "main" && run.event === "push" && run.status === "completed" &&
-    run.conclusion === "success" && run.path === ".github/workflows/moderation-regression.yml"
-  ) : null;
-  if (verified) events.push({ stage: "postmerge_verified", merge_sha: pr.merge_commit_sha, run_id: String(verified.id) });
+  // Both independent suites must succeed on the exact merge commit. A
+  // moderation-only success cannot verify the agent lifecycle or SQL.
+  function latestSuccessful(path) {
+    if (!Array.isArray(runs)) return null;
+    const matches = runs.filter(run => RUN.test(String(run?.id || "")) &&
+      run.head_sha === pr.merge_commit_sha && run.head_branch === "main" &&
+      run.event === "push" && run.path === path);
+    matches.sort((a, b) => BigInt(a.id) > BigInt(b.id) ? -1 : BigInt(a.id) < BigInt(b.id) ? 1 : 0);
+    const latest = matches[0];
+    return latest?.status === "completed" && latest.conclusion === "success" ? latest : null;
+  }
+  const integration = latestSuccessful(".github/workflows/fam-owner-staff-integration.yml");
+  const safety = latestSuccessful(".github/workflows/moderation-regression.yml");
+  if (integration && safety) events.push({ stage: "postmerge_verified", merge_sha: pr.merge_commit_sha,
+    run_id: String(integration.id), safety_run_id: String(safety.id) });
   return events;
 }

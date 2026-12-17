@@ -60,13 +60,19 @@ select not public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('
   \echo 'Wrong merge commit accepted'
   \quit 1
 \endif
-select public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('a',40),'postmerge_verified',null,repeat('b',40),'123') as verified \gset
+select not public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('a',40),'postmerge_verified',null,repeat('b',40),'123') as suites_guard \gset
+\if :suites_guard
+\else
+  \echo 'Postmerge accepted without safety suite'
+  \quit 1
+\endif
+select public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('a',40),'postmerge_verified',null,repeat('b',40),'123','456') as verified \gset
 \if :verified
 \else
   \echo 'Postmerge not recorded'
   \quit 1
 \endif
-select public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('a',40),'postmerge_verified',null,repeat('b',40),'123') as duplicate \gset
+select public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('a',40),'postmerge_verified',null,repeat('b',40),'123','456') as duplicate \gset
 \if :duplicate
 \else
   \echo 'Duplicate evidence was not idempotent'
@@ -83,7 +89,7 @@ where task_status='completed' and task_result='postmerge_verified' and pr_number
   \quit 1
 \endif
 reset role;
-select not has_function_privilege('authenticated','public.record_fam_owner_pr_observation(uuid,integer,text,text,text,text,text)','EXECUTE') as private_rpc \gset
+select not has_function_privilege('authenticated','public.record_fam_owner_pr_observation(uuid,integer,text,text,text,text,text,text)','EXECUTE') as private_rpc \gset
 \if :private_rpc
 \else
   \echo 'Owner can forge evidence'

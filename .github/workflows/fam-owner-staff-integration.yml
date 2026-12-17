@@ -1,6 +1,18 @@
 name: FAM owner staff integration
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "assets/**"
+      - "css/**"
+      - "js/**"
+      - "docs/**"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "supabase/**"
   workflow_dispatch:
 permissions:
   contents: read

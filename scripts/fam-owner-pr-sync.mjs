@@ -27,9 +27,12 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
       let runs = [];
       if (pr.merged === true && SHA.test(pr.merge_commit_sha || "")) {
         try {
-          const result = await github("/actions/workflows/moderation-regression.yml/runs?event=push&head_sha=" +
-            pr.merge_commit_sha + "&per_page=20");
-          runs = Array.isArray(result?.workflow_runs) ? result.workflow_runs : [];
+          const results = await Promise.all([
+            "fam-owner-staff-integration.yml", "moderation-regression.yml",
+          ].map(workflow => github("/actions/workflows/" + workflow + "/runs?event=push&head_sha=" +
+            pr.merge_commit_sha + "&per_page=100")));
+          runs = results.flatMap(result => Array.isArray(result?.workflow_runs) && result.workflow_runs.length < 100
+            ? result.workflow_runs : []);
         } catch {
           counts.unavailable++;
         }
@@ -39,6 +42,7 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
         const result = await bridge({
           action: "record_owner_pr_observation", ...task, stage: event.stage,
           approval_kind: event.approval_kind ?? null, merge_sha: event.merge_sha ?? null, run_id: event.run_id ?? null,
+          safety_run_id: event.safety_run_id ?? null,
         });
         if (result?.ok !== true || result.saved !== true) throw new Error("observation_not_saved");
         counts.recorded++;

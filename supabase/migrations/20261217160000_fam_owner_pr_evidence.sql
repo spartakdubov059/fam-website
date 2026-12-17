@@ -53,7 +53,8 @@ grant execute on function public.list_fam_owner_pr_observations() to service_rol
 
 create function public.record_fam_owner_pr_observation(
   p_task_id uuid, p_pr_number integer, p_head_sha text, p_stage text,
-  p_approval_kind text default null, p_merge_sha text default null, p_run_id text default null
+  p_approval_kind text default null, p_merge_sha text default null, p_run_id text default null,
+  p_safety_run_id text default null
 ) returns boolean language plpgsql security invoker set search_path = ''
 as $function$
 declare
@@ -77,23 +78,26 @@ begin
       and e.actor='fam-governance-github-evidence-v1' and e.metadata->>'stage'=p_stage
       and coalesce(e.metadata->>'merge_sha','')=coalesce(p_merge_sha,'')
       and coalesce(e.metadata->>'run_id','')=coalesce(p_run_id,'')
+      and coalesce(e.metadata->>'safety_run_id','')=coalesce(p_safety_run_id,'')
   ) then return true; end if;
   if task.status <> 'awaiting_approval' then return false; end if;
   if p_stage in ('owner_approved','owner_rejected') then
     if p_approval_kind is null or p_approval_kind not in ('review','owner_comment')
-       or p_merge_sha is not null or p_run_id is not null then return false; end if;
+       or p_merge_sha is not null or p_run_id is not null or p_safety_run_id is not null then return false; end if;
     if exists (select 1 from private.fam_agent_task_events e where e.task_id=p_task_id
       and e.actor='fam-governance-github-evidence-v1' and e.metadata->>'stage' in ('merged','postmerge_verified','owner_rejected')) then
       return false;
     end if;
   elsif p_stage='merged' then
-    if p_approval_kind is not null or p_merge_sha is null or p_merge_sha !~ '^[0-9a-f]{40}$' or p_run_id is not null
+    if p_approval_kind is not null or p_merge_sha is null or p_merge_sha !~ '^[0-9a-f]{40}$' or p_run_id is not null or p_safety_run_id is not null
        or not exists (select 1 from private.fam_agent_task_events e where e.task_id=p_task_id
          and e.actor='fam-governance-github-evidence-v1' and e.metadata->>'stage'='owner_approved'
          and e.metadata->>'head_sha'=p_head_sha) then return false; end if;
   else
     if p_approval_kind is not null or p_merge_sha is null or p_merge_sha !~ '^[0-9a-f]{40}$'
-       or p_run_id is null or p_run_id !~ '^[1-9][0-9]{0,19}$' or not exists (
+       or p_run_id is null or p_run_id !~ '^[1-9][0-9]{0,19}$'
+       or p_safety_run_id is null or p_safety_run_id !~ '^[1-9][0-9]{0,19}$'
+       or p_safety_run_id=p_run_id or not exists (
          select 1 from private.fam_agent_task_events e where e.task_id=p_task_id
            and e.actor='fam-governance-github-evidence-v1' and e.metadata->>'stage'='merged'
            and e.metadata->>'merge_sha'=p_merge_sha and e.metadata->>'head_sha'=p_head_sha
@@ -101,7 +105,7 @@ begin
   end if;
   metadata := pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
     'stage',p_stage,'pr_number',p_pr_number,'head_sha',p_head_sha,
-    'approval_kind',p_approval_kind,'merge_sha',p_merge_sha,'run_id',p_run_id
+    'approval_kind',p_approval_kind,'merge_sha',p_merge_sha,'run_id',p_run_id,'safety_run_id',p_safety_run_id
   ));
   insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata)
   values (p_task_id,case when p_stage='postmerge_verified' then 'completed'
@@ -110,18 +114,18 @@ begin
     case p_stage when 'owner_approved' then 'Владелец подтвердил точную ревизию PR.'
       when 'owner_rejected' then 'Владелец отклонил точную ревизию PR.'
       when 'merged' then 'GitHub подтвердил объединение одобренной ревизии.'
-      else 'Проверка CI после объединения прошла на точном коммите.' end, metadata);
+      else 'Проверки интеграции и безопасности прошли на точном коммите.' end, metadata);
   update private.fam_agent_tasks set updated_at=pg_catalog.now(),
     status=case when p_stage='postmerge_verified' then 'completed' when p_stage='owner_rejected' then 'blocked' else status end,
     finished_at=case when p_stage in ('postmerge_verified','owner_rejected') then pg_catalog.now() else finished_at end,
-    result_summary=case when p_stage='postmerge_verified' then 'CI после объединения подтверждён.'
+    result_summary=case when p_stage='postmerge_verified' then 'CI интеграции и безопасности после объединения подтверждён.'
       when p_stage='owner_rejected' then 'Владелец отклонил предложение.' else result_summary end
   where id=p_task_id;
   return true;
 end;
 $function$;
-revoke all on function public.record_fam_owner_pr_observation(uuid,integer,text,text,text,text,text) from public,anon,authenticated;
-grant execute on function public.record_fam_owner_pr_observation(uuid,integer,text,text,text,text,text) to service_role;
+revoke all on function public.record_fam_owner_pr_observation(uuid,integer,text,text,text,text,text,text) from public,anon,authenticated;
+grant execute on function public.record_fam_owner_pr_observation(uuid,integer,text,text,text,text,text,text) to service_role;
 
 -- Extend the owner-scoped projection with confirmed stages only.
 create or replace function public.get_fam_owner_request_triage(p_request_id uuid)

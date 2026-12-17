@@ -10,8 +10,9 @@ const pr = { number: 42, head: { sha: head }, base: { ref: "main", repo: { full_
   draft: false, merged: true, merge_commit_sha: merge, merged_at: "2026-12-17T12:00:00Z" };
 const review = { user: { login: owner }, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T11:00:00Z" };
 const run = { id: 123, head_sha: merge, head_branch: "main", event: "push", status: "completed",
-  conclusion: "success", path: ".github/workflows/moderation-regression.yml" };
-const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run], owner, repository, ...extra });
+  conclusion: "success", path: ".github/workflows/fam-owner-staff-integration.yml" };
+const safety = { ...run, id: 456, path: ".github/workflows/moderation-regression.yml" };
+const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run, safety], owner, repository, ...extra });
 
 test("only owner approval of the exact head and CI on the exact merge commit advance", () => {
   assert.deepEqual(evaluate({}).map(e => e.stage), ["owner_approved", "merged", "postmerge_verified"]);
@@ -24,8 +25,14 @@ test("only owner approval of the exact head and CI on the exact merge commit adv
     { reviews: Array(100).fill(review) },
   ]) assert.deepEqual(evaluate(extra), []);
   for (const bad of [{ head_sha: head }, { conclusion: "failure" }, { head_branch: "other" }, { event: "pull_request" }, { path: "other" }]) {
-    assert.deepEqual(evaluate({ runs: [{ ...run, ...bad }] }).map(e => e.stage), ["owner_approved", "merged"]);
+    assert.deepEqual(evaluate({ runs: [{ ...run, ...bad }, safety] }).map(e => e.stage), ["owner_approved", "merged"]);
   }
+  assert.deepEqual(evaluate({ runs: [run] }).map(e => e.stage), ["owner_approved", "merged"]);
+  assert.deepEqual(evaluate({ runs: [safety] }).map(e => e.stage), ["owner_approved", "merged"]);
+  assert.deepEqual(evaluate({ runs: [run, safety, { ...safety, id: 457, conclusion: "failure" }] }).map(e => e.stage),
+    ["owner_approved", "merged"]);
+  assert.deepEqual(evaluate({}).at(-1), { stage: "postmerge_verified", merge_sha: merge, run_id: "123", safety_run_id: "456" });
+
 });
 test("explicit rejection and conflicting decisions never count as approval", () => {
   const comment = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head, created_at: "2026-12-17T11:30:00Z" };
