@@ -27,10 +27,24 @@ const CANONICAL = Object.freeze({
   feedback_button: "Добавь кнопку обратной связи на страницу проекта",
   announcements_display: "Исправь отображение блока объявлений на сайте",
 });
+const VERBS = Object.freeze({
+  "создать": "создай", "сделать": "сделай", "добавить": "добавь", "исправить": "исправь",
+  "поправить": "поправь", "проверить": "проверь",
+});
+
+// Remove only a bounded set of polite wrappers. The entire remaining phrase
+// must still match a reviewed template; extra instructions are never retained.
+function normalizeOwnerPhrase(value) {
+  return value.trim().toLowerCase().replace(/\s+/gu, " ")
+    .replace(/[.!?]$/u, "").replace(/,? пожалуйста$/u, "")
+    .replace(/^пожалуйста,? /u, "")
+    .replace(/^(?:ты можешь|можешь|можете|прошу|нужно|надо|попробуй) /u, "")
+    .replace(/^([а-яё]+)(?= )/u, verb => Object.hasOwn(VERBS, verb) ? VERBS[verb] : verb)
+    .replace(/^проверь и исправить /u, "проверь и исправь ").trim();
+}
 export function canonicalOwnerCodeRequest(value) {
   if (typeof value !== "string" || value.length > 1600) return null;
-  const normalized = value.trim().toLowerCase().replace(/\s+/gu, " ")
-    .replace(/[.!]$/u, "").replace(/^пожалуйста,? /u, "").trim();
+  const normalized = normalizeOwnerPhrase(value);
   for (const [key, phrases] of Object.entries(PHRASES)) {
     if (phrases.includes(normalized)) return CANONICAL[key];
   }
