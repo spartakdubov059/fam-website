@@ -8,7 +8,7 @@ import { spawn, execFileSync } from "node:child_process";
 
 const root = resolve(import.meta.dirname, "../..");
 
-async function runScenario(t, proposals) {
+async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]", expected_json: "1" }]]) {
   // All files are synthetic and the copied runner can only contact this loopback server.
   const dir = mkdtempSync(join(tmpdir(), "fam-focused-test-"));
   const calls = [];
@@ -25,7 +25,7 @@ async function runScenario(t, proposals) {
       const answer = schema === "fam_file_plan"
         ? { finding_status: "issue_found", files: ["index.html"], plan: "Fix value" }
         : schema === "fam_focused_regression"
-          ? { cases: [{ args_json: "[0]", expected_json: "1" }] }
+          ? { cases: regressionCases.shift() }
           : proposals.shift();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
@@ -77,6 +77,24 @@ async function runScenario(t, proposals) {
   }
   return { calls, requests, output, exit, patch, qaPassed };
 }
+
+test("focused regression retries once when vectors already pass on baseline", async (t) => {
+  const result = await runScenario(t, [
+    { old_text: "return n/60;", new_text: "return n === 0 ? 1 : n/60;", root_cause: "test" },
+  ], [[{ args_json: "[60]", expected_json: "1" }], [{ args_json: "[0]", expected_json: "1" }]]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_regression", "fam_focused_regression"]);
+  assert.equal(result.patch, true);
+  assert.equal(result.qaPassed, true);
+});
+
+test("repeated non-distinguishing vectors stop without a patch", async (t) => {
+  const same = [{ args_json: "[60]", expected_json: "1" }];
+  const result = await runScenario(t, [
+    { old_text: "return n/60;", new_text: "return n === 0 ? 1 : n/60;", root_cause: "test" },
+  ], [same, same]);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_regression", "fam_focused_regression"]);
+  assert.equal(result.patch, false);
+});
 
 test("one invalid focused edit is repaired and produces a checked patch", async (t) => {
   const result = await runScenario(t, [
