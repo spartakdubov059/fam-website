@@ -15,6 +15,16 @@ const taskStates = new Set(["queued","claimed","in_progress","awaiting_approval"
 const results = new Set(["no_patch","patch_proposed","qa_passed","pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified","failed","blocked"]);
 const roles = new Set(["technical","quality","safety","legal","growth","orchestrator"]);
 const steps = new Set(["queue_fixed_qwen_audit","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
+const legalTopics = new Set(["personal_data","access_control","external_processing","moderation","general_review"]);
+function legalProjection(value, plan, status) {
+  if (status !== "plan_ready" || plan.lead_role !== "legal" || plan.next_step !== "legal_advisory" ||
+      !exact(value,["version","role","status","source_verification","release_authority","topics"]) ||
+      value.version !== 1 || value.role !== "legal" || value.status !== "human_review_pending" ||
+      value.source_verification !== "not_performed" || value.release_authority !== false ||
+      !Array.isArray(value.topics) || !value.topics.length || value.topics.length > 4 ||
+      new Set(value.topics).size !== value.topics.length || value.topics.some(topic => !legalTopics.has(topic))) return null;
+  return Object.freeze({status:"human_review_pending",source_verification:"not_performed",topics:Object.freeze([...value.topics]),release_authorized:false});
+}
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
@@ -47,6 +57,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           pr_number:["pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified"].includes(row.task_result)?(row.pr_number??null):null,
           pr_url:["pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified"].includes(row.task_result)&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
+          legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){

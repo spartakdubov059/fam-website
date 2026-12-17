@@ -4,6 +4,19 @@ import {createOwnerChatAdapter} from "../../supabase/functions/fam-owner-task-in
 import {processOwnerTriage} from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 const id="8d9f09ef-168c-43c5-9927-6a576a06d83f", key="4f4f0114-d465-44bd-bbb5-4448d2bb7b42", task="0e9f09ef-168c-43c5-9927-6a576a06d83f";
 const args={command:"audit_accessibility",scope:"FAM_CURRENT",idempotency_key:key};
+test("legal advice is projected only for the matching role and fixed topics",async()=>{
+ const advisory={version:1,role:"legal",status:"human_review_pending",source_verification:"not_performed",
+   release_authority:false,topics:["personal_data","access_control"]};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"legal",next_step:"legal_advisory",legal_advisory:value}}]});
+ const result=await call(advisory)("get_task",{request_id:id});
+ assert.deepEqual(result.legal_advisory.topics,["personal_data","access_control"]);
+ assert.equal(result.legal_advisory.release_authorized,false);
+ for(const bad of [{...advisory,release_authority:true},{...advisory,topics:["untrusted"]},
+   {...advisory,topics:["personal_data","personal_data"]},{...advisory,raw:"private"},null]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).legal_advisory,null);
+ }
+});
 test("two chat adapters share the existing RPC contract and real Boss routing, with synthetic storage",async()=>{
   let stored=null, plan=null, calls=0;
   const ownerRpc=async(name,p)=>{

@@ -142,6 +142,21 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     }
     const pending = JSON.parse(await db.query("reset role; select json_build_object('status',status,'sha',commit_sha) from private.fam_agent_tasks where id=" + literal(candidateTask.task_id,"uuid") + ";"));
     if (pending.status !== "awaiting_approval" || pending.sha !== sha) throw new Error("candidate_not_awaiting_owner");
+
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555557','FAM_CURRENT',
+        'Юридическая проверка доступа к внешнему сервису и защиты персональных данных') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    const legal = await invoke(0, {});
+    if (legal.owner_triage?.plans !== 1 || legal.owner_triage?.unsaved !== 0) throw new Error("legal_handoff_failed");
+    const advice = JSON.parse(await db.query(`select plan->'legal_advisory' from private.fam_owner_request_triage
+      where request_id=:'request_id'::uuid;`));
+    if (advice.status !== "human_review_pending" || advice.release_authority !== false ||
+        JSON.stringify(advice.topics) !== JSON.stringify(["personal_data","access_control","external_processing"])) {
+      throw new Error("legal_advisory_invalid");
+    }
+    const idempotent = await db.query(`select public.complete_fam_owner_legal_advisory(:'request_id'::uuid);`);
+    if (idempotent !== "t") throw new Error("legal_advisory_not_idempotent");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", descriptor);

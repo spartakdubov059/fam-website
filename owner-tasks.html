@@ -75,7 +75,7 @@
         triage_pending: "Ожидает разбора Боссом",
         queued: "Ожидает Босса",
         claimed: "Босс разбирает запрос",
-        plan_ready: "План подготовлен; исполнители ещё не запущены",
+        plan_ready: "План подготовлен",
         task_queued: "Безопасное задание передано Разработчику (Qwen)",
         needs_clarification: "Нужно уточнение владельца",
         failed: "Разбор остановлен после ограниченных попыток",
@@ -232,7 +232,7 @@
             recruiter: "Советник", clarification: "Уточнение",
           };
           const stepLabels = {
-            legal_advisory: "Юрист подготовит правовую консультацию",
+            legal_advisory: "Предварительная правовая консультация требует проверки человеком",
             security_review: "Проверяющий подготовит технический обзор безопасности",
             confirm_technical_issue: "Проверяющий подтвердит техническую проблему по исходному коду",
             prepare_safe_preview_options: "Советник по развитию подготовит варианты предварительного просмотра",
@@ -277,13 +277,29 @@
           const taskResult = row.triage_status === "task_queued" && row.task_result
             ? ". " + (taskResultLabels[row.task_result] || "Результат ожидает безопасной проверки")
             : "";
+          const legalChecks = {
+            personal_data: "Проверить минимизацию данных и сроки хранения; использовать синтетические примеры.",
+            access_control: "Проверить права доступа и отрицательные сценарии для каждой роли.",
+            external_processing: "Проверить получателя, цель и состав передачи; рассмотреть локальную обработку.",
+            moderation: "Сохранить защитные правила и проверить их на синтетических примерах.",
+            general_review: "Уточнить применимые требования с ответственным специалистом.",
+          };
+          const advisory = plan.legal_advisory;
+          const legalResult = row.triage_status === "plan_ready" && advisory?.version === 1 &&
+            advisory.role === "legal" && advisory.status === "human_review_pending" &&
+            advisory.source_verification === "not_performed" && advisory.release_authority === false &&
+            Array.isArray(advisory.topics) && advisory.topics.length > 0 && advisory.topics.length <= 4 &&
+            advisory.topics.every(topic => Object.hasOwn(legalChecks, topic))
+            ? " Предварительная консультация Юриста. " + advisory.topics.map(topic => legalChecks[topic]).join(" ") +
+              " Правовые источники и применимость требуют проверки человеком."
+            : "";
           triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
             (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification" || row.triage_status === "task_queued"
               ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
                 ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
-              : " Исполнение, создание PR и публикация этим разбором не выполняются.");
+              : " Исполнение, создание PR и публикация этим разбором не выполняются.") + legalResult;
           if (["pr_created", "owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
             const prLink = document.createElement("a");
             prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
