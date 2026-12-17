@@ -95,6 +95,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-fixture.sql
           psql -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261109132440_create_private_fam_agent_task_queue.sql \
+            -f supabase/migrations/20261109134017_add_fam_agent_worker_rpcs_and_fk_indexes.sql \
             -f supabase/migrations/20261110163415_add_fam_agent_queue_health_rpc.sql \
             -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
             -f supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql \
