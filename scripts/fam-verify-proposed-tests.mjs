@@ -48,6 +48,15 @@ export function isolatedTestCommand(tests, root = process.cwd()) {
     "--workdir", "/workspace", "node:22", "node", "--test", ...tests];
 }
 
+// Candidate code can print arbitrary data or workflow commands. Never forward
+// its output to Actions logs, even though the container has no network.
+export function runIsolatedTests(tests, { root = process.cwd(), spawn = spawnSync } = {}) {
+  const result = spawn("docker", isolatedTestCommand(tests, root), {
+    stdio: "ignore", timeout: 180_000,
+  });
+  return !result.error && result.status === 0;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const raw = execFileSync("git", ["diff", "--cached", "--raw", "--no-renames", "-z", "--no-abbrev"], { encoding: "utf8" });
@@ -62,10 +71,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       if (!isolated && tests.some(path => !path.startsWith("tests/agent-generated/"))) {
         throw new Error("untrusted_tests_require_isolation");
       }
-      const result = isolated
-        ? spawnSync("docker", isolatedTestCommand(tests), { stdio: "inherit", timeout: 180_000 })
-        : spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
-      if (result.error || result.status !== 0) throw new Error("proposed_regression_failed");
+      if (isolated) {
+        if (!runIsolatedTests(tests)) throw new Error("proposed_regression_failed");
+      } else {
+        const result = spawnSync(process.execPath, ["--test", ...tests], { stdio: "inherit" });
+        if (result.error || result.status !== 0) throw new Error("proposed_regression_failed");
+      }
     }
   } catch (error) {
     console.error(error.message);

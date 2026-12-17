@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectStagedChanges, isolatedTestCommand } from "../../scripts/fam-verify-proposed-tests.mjs";
+import { inspectStagedChanges, isolatedTestCommand, runIsolatedTests } from "../../scripts/fam-verify-proposed-tests.mjs";
 const hash = "a".repeat(40);
 const change = (path, status = "A", mode = "100644") =>
   `:000000 ${mode} ${"0".repeat(40)} ${hash} ${status}\0${path}\0`;
@@ -38,6 +38,16 @@ test("the privileged workflow requires isolation for proposed tests", async () =
   const { readFileSync } = await import("node:fs");
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   assert.match(workflow, /node scripts\/fam-verify-proposed-tests\.mjs --isolated/);
+});
+
+test("candidate output never reaches the host logs", () => {
+  const calls = [];
+  const spawn = (...args) => { calls.push(args); return { status: 0 }; };
+  assert.equal(runIsolatedTests(["tests/example.test.mjs"], { root: "/synthetic", spawn }), true);
+  assert.equal(calls[0][0], "docker");
+  assert.equal(calls[0][2].stdio, "ignore");
+  assert.equal(runIsolatedTests(["tests/example.test.mjs"], { spawn: () => ({ status: 1 }) }), false);
+  assert.equal(runIsolatedTests(["tests/example.test.mjs"], { spawn: () => ({ error: Error("failure") }) }), false);
 });
 
 test("candidate QA workflows do not execute candidate functions on the host", async () => {

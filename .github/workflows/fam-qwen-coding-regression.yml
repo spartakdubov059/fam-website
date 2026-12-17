@@ -80,11 +80,7 @@ jobs:
           shopt -s nullglob
           generated_tests=(tests/agent-generated/*.test.mjs)
           if (( ${#generated_tests[@]} )); then
-            node --input-type=module - "${generated_tests[@]}" <<'JS'
-          import { execFileSync } from "node:child_process";
-          import { isolatedTestCommand } from "./scripts/fam-verify-proposed-tests.mjs";
-          execFileSync("docker", isolatedTestCommand(process.argv.slice(2)), { stdio: "inherit", timeout: 180000 });
-          JS
+            node scripts/fam-run-isolated-tests.mjs "${generated_tests[@]}"
           fi
           node --test tests/security/fam-qwen-worker-identity.test.mjs tests/security/fam-legal-*.test.mjs tests/security/fam-agent-bridge.test.mjs tests/security/local-model-*.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-qwen-technical-memory.test.mjs tests/security/fam-qwen-focused-recovery.test.mjs
 
