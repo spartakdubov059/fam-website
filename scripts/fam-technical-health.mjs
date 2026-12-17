@@ -1,3 +1,4 @@
+import { validateTechnicalHealth } from "../supabase/functions/_shared/fam-technical-health.mjs";
 // Fixed aggregate only. Missing observations are never interpreted as healthy.
 const REASONS = Object.freeze({
   extensions: "расширения",
@@ -6,20 +7,8 @@ const REASONS = Object.freeze({
   rpc_permissions: "права технических процедур",
 });
 export function inspectTechnicalHealth(body) {
-  const h = body?.health;
-  if (body?.ok !== true || !h || Object.keys(h).length !== 3 ||
-      !["unobserved","stale","healthy","issue","repeated_issue"].includes(h.state) ||
-      !Array.isArray(h.reasons) || h.reasons.length > 4 ||
-      h.reasons.some(reason => typeof reason !== "string" || !Object.hasOwn(REASONS, reason)) ||
-      new Set(h.reasons).size !== h.reasons.length ||
-      (h.state === "healthy" && h.reasons.length !== 0) ||
-      (["issue","repeated_issue"].includes(h.state) && h.reasons.length === 0) ||
-      !Number.isSafeInteger(h.consecutive_issues) || h.consecutive_issues < 0 || h.consecutive_issues > 1000 ||
-      (h.state === "healthy" && h.consecutive_issues !== 0) ||
-      (h.state === "issue" && h.consecutive_issues !== 1) ||
-      (h.state === "repeated_issue" && h.consecutive_issues < 2)) {
-    throw new Error("invalid_technical_health");
-  }
+  if (body?.ok !== true) throw new Error("invalid_technical_health");
+  const h = validateTechnicalHealth(body.health);
   const reasons = h.reasons.map(reason => REASONS[reason]).join(", ");
   if (h.state === "repeated_issue") return { code: "technical_health_repeated", severity: "high",
     count: h.consecutive_issues, message: "Повторные технические проблемы: " + reasons + "." };

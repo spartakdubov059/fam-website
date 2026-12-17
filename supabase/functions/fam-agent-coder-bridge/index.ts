@@ -1,3 +1,4 @@
+import { validateTechnicalHealth } from "../_shared/fam-technical-health.mjs";
 import { ownerTemplateForCanonical } from "../fam-owner-task-intake/owner-code-templates.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -168,12 +169,11 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === "technical_health" && Object.keys(body).length === 1) {
       const health = await rpc("get_fam_technical_health_observation", {});
-      if (!health || !["unobserved","stale","healthy","issue","repeated_issue"].includes(health.state) ||
-          !Number.isSafeInteger(health.consecutive_issues) || health.consecutive_issues < 0 || health.consecutive_issues > 1000) {
+      try {
+        return json({ ok: true, health: validateTechnicalHealth(health), diagnostic_id: diagnosticId }, 200, diagnosticId);
+      } catch {
         return json({ ok: false, error_code: "invalid_technical_health", diagnostic_id: diagnosticId }, 502, diagnosticId);
       }
-      return json({ ok: true, health: { state: health.state, consecutive_issues: health.consecutive_issues },
-        diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (body.action === "worker_execution_health" && Object.keys(body).length === 1) {

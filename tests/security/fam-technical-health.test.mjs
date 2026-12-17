@@ -1,4 +1,5 @@
 import test from "node:test";
+import { validateTechnicalHealth } from "../../supabase/functions/_shared/fam-technical-health.mjs";
 import assert from "node:assert/strict";
 import { inspectTechnicalHealth, fetchTechnicalHealth } from "../../scripts/fam-technical-health.mjs";
 import { mapInspectorWarning, INSPECTOR_SIGNAL_CODES } from "../../scripts/fam-governance-bridge.mjs";
@@ -28,4 +29,13 @@ test("technical signal crosses the fixed coder claim contract without free text"
     event_code: "technical_health_failure", page_area: "agent_infrastructure", occurrences: 2 };
   assert.equal(validateClaimResponse({ ok: true, task }).task_key, "audit_agent_infrastructure");
   assert.throws(() => validateClaimResponse({ ok: true, task: { ...task, task_instruction: "extra" } }));
+});
+
+test("bridge preserves only validated technical causes end to end", () => {
+  const health = { state: "repeated_issue", consecutive_issues: 2, reasons: ["cron_execution"] };
+  const bridged = validateTechnicalHealth(health);
+  assert.deepEqual(bridged, health);
+  assert.match(inspectTechnicalHealth({ ok: true, health: bridged }).message, /фактические запуски/);
+  assert.throws(() => validateTechnicalHealth({ ...health, private_data: "unexpected" }));
+  assert.throws(() => validateTechnicalHealth({ ...health, reasons: ["untrusted"] }));
 });

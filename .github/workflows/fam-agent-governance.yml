@@ -9,6 +9,7 @@ on:
       - "scripts/fam-staff-deadlines.mjs"
       - "scripts/fam-worker-execution-health.mjs"
       - "scripts/fam-technical-health.mjs"
+      - "supabase/functions/_shared/fam-technical-health.mjs"
       - "tests/security/fam-technical-health.test.mjs"
       - "supabase/migrations/*fam_technical_health_handoff.sql"
       - "tests/security/fam-worker-execution-health.test.mjs"
