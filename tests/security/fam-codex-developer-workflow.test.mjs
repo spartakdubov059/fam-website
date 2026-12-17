@@ -267,3 +267,11 @@ test("GitHub approval output uses one validated writer and protects PR creation"
   assert.match(validator, /"requires_approval=" \+ String\(result\.requires_approval\) \+ "\\n"/);
   assert.match(workflow, /gh pr create --draft/);
 });
+
+test("PR preparation must reproduce the exact tree checked by independent QA", () => {
+  assert.match(workflow, /candidate_tree: \$\{\{ steps\.legal_review\.outputs\.candidate_tree \}\}/);
+  assert.match(workflow, /QA_CANDIDATE_TREE: \$\{\{ needs\.verify\.outputs\.candidate_tree \}\}/);
+  assert.match(workflow, /ACTUAL_TREE="\$\(git write-tree\)"/);
+  assert.match(workflow, /"\$ACTUAL_TREE" != "\$QA_CANDIDATE_TREE"/);
+  assert.ok(workflow.indexOf('ACTUAL_TREE="$(git write-tree)"') < workflow.indexOf('BRANCH="codex/fam-run-'));
+});
