@@ -88,6 +88,19 @@ test("INSPECTOR distinguishes repeated failures from a normal idle queue", () =>
   const found = inspectAgents({ pulls: [], coderRuns: failingRuns, now: NOW });
   assert.ok(found.some((w) => w.code === "repeated_failures" && w.count === 3));
   assert.equal(found.some((w) => w.code === "no_recent_run"), false);
+  const recovered = inspectAgents({ now: NOW, coderRuns: [
+    { created_at: earlier(0.5), status: "completed", conclusion: "success" }, ...failingRuns,
+  ] });
+  assert.ok(!recovered.some(w => w.code === "repeated_failures"));
+});
+
+test("INSPECTOR respects the full workflow time budget and ignores future timestamps", () => {
+  const running = minutes => ({ status: "in_progress", created_at: new Date(NOW - minutes * 60_000).toISOString() });
+  const hasStuck = run => inspectAgents({ now: NOW, coderRuns: [run] }).some(w => w.code === "stuck_runs");
+  assert.equal(hasStuck(running(185)), false);
+  assert.equal(hasStuck(running(276)), true);
+  assert.equal(hasStuck(running(-10)), false);
+  assert.equal(hasStuck({ ...running(200), status: "queued" }), true);
 });
 
 test("INSPECTOR does not treat a draft PR awaiting approval as agent failure", () => {
@@ -345,11 +358,28 @@ test("Integrator fetches checks, reviews and owner comments without using commen
 });
 
 test("INSPECTOR flags failed post-merge workflows without triggering rollback", () => {
-  const warnings = inspectPostMerge({ runs: [{ conclusion: "failure", event: "push", created_at: earlier(1) }], now: NOW });
+  const run = { path: ".github/workflows/ci.yml", head_branch: "main", status: "completed", event: "push", created_at: earlier(1) };
+  const warnings = inspectPostMerge({ runs: [{ ...run, conclusion: "failure" }], now: NOW });
   assert.equal(warnings[0].code, "postmerge_workflow_failure");
-  assert.deepEqual(inspectPostMerge({ runs: [{ conclusion: "success", event: "push", created_at: earlier(1) }], now: NOW }), []);
+  assert.deepEqual(inspectPostMerge({ runs: [{ ...run, conclusion: "success" }], now: NOW }), []);
   assert.equal(typeof summarizeQwenRuns, "function");
   assert.equal(typeof summarizeAgentQueue, "function");
+});
+
+test("post-merge recovery requires a later successful completed run of the same workflow", () => {
+  const run = { path: "ci.yml", head_branch: "main", status: "completed", event: "push" };
+  const failure = { ...run, conclusion: "failure", created_at: earlier(2) };
+  const success = { ...run, conclusion: "success", created_at: earlier(1) };
+  assert.deepEqual(inspectPostMerge({ runs: [failure, success], now: NOW }), []);
+  for (const unrelated of [
+    { ...success, path: "other.yml" }, { ...success, head_branch: "other" },
+    { ...success, status: "in_progress" }, { ...success, conclusion: "cancelled" },
+    { ...success, created_at: new Date(NOW + 1000).toISOString() },
+  ]) {
+    assert.equal(inspectPostMerge({ runs: [failure, unrelated], now: NOW })[0].count, 1);
+  }
+  const ambiguous = inspectPostMerge({ runs: [failure, { ...failure, conclusion: "success" }], now: NOW });
+  assert.equal(ambiguous[0].code, "postmerge_evidence_ambiguous");
 });
 
 test("Qwen outcome metrics require a single successful fixed-code marker", () => {

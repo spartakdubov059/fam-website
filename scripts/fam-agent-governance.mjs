@@ -388,8 +388,31 @@ export async function fetchPullRequestGovernance(pulls, token, fetchImpl = fetch
 
 export function inspectPostMerge({ runs = [], deployments = [], now = Date.now() } = {}) {
   const warnings = [];
-  const failed = runs.filter((run) => run.conclusion === "failure" && run.event === "push" && now - dateMs(run.created_at) <= 7 * DAY);
+  // A later successful push resolves an earlier failure of the same workflow.
+  // Pending, cancelled and unrelated runs cannot establish recovery.
+  const latest = new Map();
+  for (const run of runs) {
+    const identity = typeof run.path === "string" && run.path
+      ? run.path : Number.isSafeInteger(run.workflow_id) ? String(run.workflow_id) : null;
+    const created = dateMs(run.created_at);
+    if (!identity || run.event !== "push" || run.head_branch !== "main" ||
+        run.status !== "completed" || !["success", "failure", "timed_out", "startup_failure"].includes(run.conclusion) ||
+        !created || created > now || now - created > 7 * DAY) continue;
+    const previous = latest.get(identity);
+    if (!previous || created > previous.created ||
+        (created === previous.created && Number(run.run_attempt || 1) > previous.attempt)) {
+      latest.set(identity, { created, attempt: Number(run.run_attempt || 1), conclusion: run.conclusion });
+    } else if (created === previous.created && Number(run.run_attempt || 1) === previous.attempt &&
+               run.conclusion !== previous.conclusion) {
+      // Conflicting records at the same revision/attempt cannot prove recovery.
+      previous.conclusion = "unknown";
+    }
+  }
+  const failed = [...latest.values()].filter(run => ["failure", "timed_out", "startup_failure"].includes(run.conclusion));
   if (failed.length) warnings.push({ code: "postmerge_workflow_failure", severity: "high", count: failed.length, message: "Проверки после объединения PR завершились ошибкой" });
+  const ambiguous = [...latest.values()].filter(run => run.conclusion === "unknown").length;
+  if (ambiguous) warnings.push({ code: "postmerge_evidence_ambiguous", severity: "medium", count: ambiguous,
+    message: "Противоречивые сведения о последних проверках после объединения PR" });
   const badDeployments = deployments.filter((item) => ["error", "failure", "inactive", "in_progress"].includes(item.state));
   if (badDeployments.length) warnings.push({ code: "postmerge_deployment", severity: "high", count: badDeployments.length, message: "Развёртывание после объединения PR требует внимания" });
   return warnings;
@@ -435,19 +458,33 @@ export function findDisputes(pulls = []) {
 
 export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } = {}) {
   const warnings = [];
-  const active = [...coderRuns].sort((a, b) => dateMs(b.created_at) - dateMs(a.created_at));
-  const recent = active.filter((run) => now - dateMs(run.created_at) <= 7 * DAY);
-  const failures = recent.filter((run) => run.conclusion === "failure");
-  const overdue = active.filter((run) =>
-    (run.status === "in_progress" || run.status === "queued") &&
-    now - dateMs(run.created_at) > 2 * 60 * 60 * 1000
-  );
-  if (failures.length >= 3) {
+  const active = coderRuns.filter(run => dateMs(run.created_at) > 0 && dateMs(run.created_at) <= now)
+    .sort((a, b) => dateMs(b.created_at) - dateMs(a.created_at));
+  const recent = active.filter((run) => {
+    const age = now - dateMs(run.created_at);
+    return dateMs(run.created_at) > 0 && age >= 0 && age <= 7 * DAY;
+  });
+  // Only consecutive completed failures warrant another repair task. A
+  // successful later run resolves the incident even if older runs failed.
+  let failures = 0;
+  for (const run of recent.filter(run => run.status === "completed")) {
+    if (!["failure", "timed_out", "startup_failure"].includes(run.conclusion)) break;
+    failures++;
+  }
+  const overdue = active.filter((run) => {
+    if (!["in_progress", "queued"].includes(run.status)) return false;
+    const started = dateMs(run.status === "in_progress" ? run.run_started_at || run.created_at : run.created_at);
+    // The workflow also has sequential QA and PR jobs after its 180-minute
+    // generation job. Do not flag those legitimate runs as stuck.
+    const limit = (run.status === "in_progress" ? 275 : 180) * 60 * 1000;
+    return started > 0 && now - started > limit;
+  });
+  if (failures >= 3) {
     warnings.push({
       code: "repeated_failures",
       severity: "high",
-      count: failures.length,
-      message: "Локальный Qwen-разработчик: минимум три неуспешных запуска за 7 дней",
+      count: failures,
+      message: "Локальный Qwen-разработчик: минимум три подряд неуспешных запуска за 7 дней",
     });
   }
   if (overdue.length) {
@@ -455,7 +492,7 @@ export function inspectAgents({ pulls = [], coderRuns = [], now = Date.now() } =
       code: "stuck_runs",
       severity: "high",
       count: overdue.length,
-      message: "Локальный Qwen-разработчик: запуск выполняется или ожидает более 2 часов",
+      message: "Локальный Qwen-разработчик: превышен допустимый срок выполнения или ожидания",
     });
   }
   const latest = active[0];
