@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { Driver } from '@ydbjs/core';
+import { query } from '@ydbjs/query';
+import { mapLegacyListings } from './listing-migration.mjs';
+import { mapLegacyFavorites } from './favorite-migration.mjs';
+import { mapLegacyMessages, legacyMessageReviewDigest } from './message-migration.mjs';
+import { createListingYdbImporter } from './listing-ydb-import.mjs';
+import { createFavoriteYdbImporter } from './favorite-ydb-import.mjs';
+import { createMessageYdbImporter } from './message-ydb-import.mjs';
+
+// Disposable loopback YDB only. Exercise real mappers and writers together.
+const issuer = `https://synthetic-linked-${randomUUID()}.invalid`;
+const school = `synthetic-linked-${randomUUID()}`;
+const owner = randomUUID(), reader = randomUUID(), listingId = randomUUID(), favoriteId = randomUUID(), messageId = randomUUID();
+const stamp = '2026-11-30T12:34:56.123456Z';
+const profiles = [{ user_id: owner, school_id: school }, { user_id: reader, school_id: school }];
+const listing = { id: listingId, user_id: owner, title: 'Учебник', category: 'Учёба', description: 'Синтетическое объявление',
+  price_text: 'Бесплатно', status: 'active', created_at: stamp, image_url: null, city: null, school_id: school,
+  is_event: false, max_seats: 0, event_date: null, event_time: null, event_type: null, moderation_status: 'approved', photo_status: 'none' };
+const favorite = { id: favoriteId, user_id: reader, listing_id: listingId, created_at: stamp };
+const message = { id: messageId, sender_id: reader, receiver_id: owner, listing_id: listingId,
+  body: 'Синтетический вопрос об учебнике', is_read: false, created_at: stamp };
+const listingPlan = mapLegacyListings([listing], { profiles });
+const favoritePlan = mapLegacyFavorites([favorite], { profiles: profiles.map(({ user_id }) => ({ user_id })), listings: [{ listing_id: listingId }] });
+const messagePlan = mapLegacyMessages([message], { profiles, listings: [{ listing_id: listingId, owner_id: owner, school_id: school }],
+  reviewManifest: [{ source_id: messageId, source_sha256: legacyMessageReviewDigest(message), decision: 'approved' }] });
+
+import { mapLegacyNotificationReads } from './notification-read-migration.mjs';
+import { createNotificationReadYdbImporter } from './notification-read-ydb-import.mjs';
+import { importSyntheticRollbackScope, rollbackSyntheticScope, syntheticRollbackPlanDigest } from './synthetic-linked-rollback.mjs';
+const notice = { user_id: reader, notification_key: 'synthetic-' + randomUUID(), read_at: stamp };
+const noticePlan = mapLegacyNotificationReads([notice]);
+const plans = [listingPlan, favoritePlan, messagePlan, noticePlan];
+const expectedDigest = syntheticRollbackPlanDigest(plans);
+const runId = 'synthetic-rollback-' + randomUUID();
+const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
+if (!/^grpc:\/\/127\.0\.0\.1:\d{4,5}\/local$/.test(endpoint)) throw Error('loopback_required');
+const driver = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
+try {
+  await driver.ready();
+  const client = query(driver);
+  const sql = (strings, ...values) => { const s = client(strings, ...values); s.on('error', () => {}); return s; };
+  sql.begin = client.begin.bind(client);
+  for (const id of [owner, reader]) await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
+    VALUES (${issuer},${id},${id},${school},'student',true);`;
+  // A pre-existing read marker must survive rollback.
+  assert.equal((await createNotificationReadYdbImporter(sql).importBatch(noticePlan)).inserted, 1);
+  const args = { sql, runId, plans, expectedDigest };
+  assert.equal((await importSyntheticRollbackScope(args)).ok, true);
+  assert.equal((await importSyntheticRollbackScope(args)).code, 'ROLLBACK_RUN_ALREADY_EXISTS');
+  assert.equal((await rollbackSyntheticScope({ ...args, expectedDigest: 'a'.repeat(64) })).ok, false);
+  await sql`UPDATE fam_messages SET body='Изменено' WHERE id=${messageId};`;
+  assert.equal((await rollbackSyntheticScope(args)).code, 'ROLLBACK_TARGET_CHANGED');
+  await sql`UPDATE fam_messages SET body=${message.body} WHERE id=${messageId};`;
+  // A new dependency outside the import must block deletion of the listing.
+  await sql`INSERT INTO fam_favorites (user_id,listing_id,created_at) VALUES
+    (${owner},${listingId},CurrentUtcTimestamp());`;
+  assert.equal((await rollbackSyntheticScope(args)).code, 'ROLLBACK_EXTERNAL_DEPENDENCY');
+  await sql`DELETE FROM fam_favorites WHERE user_id=${owner} AND listing_id=${listingId};`;
+  assert.equal((await rollbackSyntheticScope({ ...args, beforeCommit: async () => { throw Error('synthetic interruption'); } })).ok, false);
+  assert.equal((await sql`SELECT id FROM fam_messages WHERE id=${messageId};`)[0].length, 1);
+  assert.equal((await rollbackSyntheticScope(args)).code, 'SYNTHETIC_SCOPE_ROLLED_BACK');
+  assert.equal((await rollbackSyntheticScope(args)).code, 'SYNTHETIC_SCOPE_ALREADY_ROLLED_BACK');
+  assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${listingId};`)[0].length, 0);
+  assert.equal((await sql`SELECT id FROM fam_messages WHERE id=${messageId};`)[0].length, 0);
+  assert.equal((await sql`SELECT user_id FROM fam_favorites WHERE user_id=${reader} AND listing_id=${listingId};`)[0].length, 0);
+  assert.equal((await sql`SELECT user_id FROM fam_notification_reads WHERE user_id=${reader} AND notification_key=${notice.notification_key};`)[0].length, 1);
+  console.log('SYNTHETIC_LINKED_ROLLBACK_PASS');
+} finally { await driver.close(); }

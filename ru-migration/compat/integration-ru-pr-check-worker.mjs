@@ -8,7 +8,7 @@ import { createRuPrCheckWorker } from '../app/backend/services/ru-pr-check-worke
 // Disposable loopback YDB only.
 const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
 if (!/^grpc:\/\/127\.0\.0\.1:\d{4,5}\/local$/.test(endpoint)) throw new Error('loopback_ydb_required');
-const driver = new Driver(endpoint);
+const driver = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
 const id = randomUUID();
 const sha = 'a'.repeat(40);
 try {

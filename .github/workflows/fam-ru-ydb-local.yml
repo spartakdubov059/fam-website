@@ -283,6 +283,10 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-multitable-resume.mjs
       - name: Rehearse linked listing, favorite and message replay
         run: node ru-migration/compat/integration-synthetic-linked-replay.mjs
+      - name: Rehearse guarded rollback without removing pre-existing records
+        run: |
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/synthetic-rollback-journal.yql)"
+          node ru-migration/compat/integration-synthetic-linked-rollback.mjs
       - name: Verify linked data, notification reads and transactional conflict rollback
         run: node ru-migration/compat/integration-synthetic-linked-migration.mjs
       - name: Rehearse signed source account proof and atomic link
