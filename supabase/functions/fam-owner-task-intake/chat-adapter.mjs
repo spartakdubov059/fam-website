@@ -1,3 +1,4 @@
+import { getDevelopmentBrief } from "../_shared/fam-development-advisor.mjs";
 // Transport-neutral adapter. It is not a public MCP endpoint or an auth provider.
 // The server MUST inject an owner-session-bound RPC client, never a service-role client.
 // No token, user identity, arbitrary SQL, or free-text request is accepted as a tool argument.
@@ -53,7 +54,8 @@ function developmentProjection(value, plan, status) {
     !Array.isArray(value.proposal_keys) || value.proposal_keys.length>2 || new Set(value.proposal_keys).size!==value.proposal_keys.length ||
     value.proposal_keys.some(k=>!keys.has(k)) || (value.state==="confirmed")!==(value.proposal_keys.length>0) ||
     (value.state==="confirmed" && value.latest_report_date===null)) return null;
-  return Object.freeze({state:value.state,latest_report_date:value.latest_report_date,proposal_keys:Object.freeze([...value.proposal_keys]),release_authorized:false});
+  return Object.freeze({state:value.state,latest_report_date:value.latest_report_date,proposal_keys:Object.freeze([...value.proposal_keys]),
+    briefs:Object.freeze(value.proposal_keys.map(key=>Object.freeze({key,...getDevelopmentBrief(key)}))),release_authorized:false});
 }
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;

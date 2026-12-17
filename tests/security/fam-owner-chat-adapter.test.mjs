@@ -44,7 +44,14 @@ test("development advice exposes fixed hypotheses without release authority",asy
    proposal_keys:["review_listing_discovery"]};
  const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
    plan:{lead_role:"growth",next_step:"prepare_safe_preview_options",development_advisory:value}}]});
- assert.deepEqual((await call(advice)("get_task",{request_id:id})).development_advisory.proposal_keys,["review_listing_discovery"]);
+ const projected=(await call(advice)("get_task",{request_id:id})).development_advisory;
+ assert.deepEqual(projected.proposal_keys,["review_listing_discovery"]);
+ assert.equal(projected.briefs[0].key,"review_listing_discovery");
+ assert.equal(projected.briefs[0].authority,"recommendation_only");
+ assert.equal(projected.briefs[0].design_brief.status,"proposal_only");
+ assert.ok(projected.briefs[0].design_brief.acceptance_checks.length);
+ assert.ok(projected.briefs[0].design_brief.risks.length);
+ assert.equal(projected.release_authorized,false);
  for(const bad of [{...advice,release_authority:true},{...advice,proposal_keys:["unknown"]},
    {...advice,state:"no_data"},{...advice,raw:"private"}]) {
    assert.equal((await call(bad)("get_task",{request_id:id})).development_advisory,null);
