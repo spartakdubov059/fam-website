@@ -128,8 +128,8 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
   }
 
-  const qaStage = body.action === "advance" && ["qa_passed", "qa_failed"].includes(body.stage);
-  if ((qaStage && !(qaAuthenticated && distinctQaToken)) || (!qaStage && !workerAuthenticated)) {
+  const evidenceStage = body.action === "advance" && ["qa_passed", "qa_failed", "pr_created"].includes(body.stage);
+  if ((evidenceStage && !(qaAuthenticated && distinctQaToken)) || (!evidenceStage && !workerAuthenticated)) {
     return json({ ok: false, error_code: "role_not_authorized", stage: "authorization", diagnostic_id: diagnosticId }, 403, diagnosticId);
   }
 

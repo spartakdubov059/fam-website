@@ -127,7 +127,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       if (index === 1) {
         return await bridgeRequest({
           url: "http://synthetic.invalid/bridge",
-          token: ["qa_passed", "qa_failed"].includes((body as { stage?: string }).stage || "")
+          token: ["qa_passed", "qa_failed", "pr_created"].includes((body as { stage?: string }).stage || "")
             ? "synthetic-only-qa-token" : "synthetic-only-worker-token",
           body,
           fetchImpl: (url: RequestInfo | URL, options?: RequestInit) => handlers[index](new Request(url, options)),

@@ -58,11 +58,15 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       throw new Error("origin_not_rejected");
     }
     const qa = { action: "advance", worker_id, task_id: "00000000-0000-4000-8000-000000000001", stage: "qa_passed" };
+    const pr = { ...qa, stage: "pr_created", pr_number: 4242,
+      pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: "a".repeat(40) };
     if ((await invoke(qa)).status !== 403 ||
+        (await invoke(pr)).status !== 403 ||
         (await invoke({ action: "claim", worker_id }, "synthetic-qa-token")).status !== 403 || calls.length) {
       throw new Error("worker_qa_separation_failed");
     }
     if (!(await (await invoke(qa, "synthetic-qa-token")).json()).advanced) throw new Error("qa_stage_rejected");
+    if (!(await (await invoke(pr, "synthetic-qa-token")).json()).advanced) throw new Error("pr_evidence_rejected");
     calls.length = 0;
     const claim = await (await invoke({ action: "claim", worker_id })).json();
     if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task ||

@@ -620,7 +620,7 @@ jobs:
           PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
           EXPECTED_HEAD: ${{ needs.prepare_review.outputs.head_sha }}
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
         run: |
           set -euo pipefail

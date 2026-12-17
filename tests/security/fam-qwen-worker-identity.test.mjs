@@ -33,7 +33,7 @@ test("QA results are recorded only on a fresh trusted runner after verification"
   assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(record, /qa_passed.*qa_failed/);
   assert.match(record, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_QA_TOKEN \}\}/);
-  assert.equal((workflow.match(/secrets\.FAM_AGENT_QA_TOKEN/g) || []).length, 1);
+  assert.equal((workflow.match(/secrets\.FAM_AGENT_QA_TOKEN/g) || []).length, 2);
   assert.doesNotMatch(verify, /FAM_AGENT_QA_TOKEN/);
   assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
@@ -46,6 +46,7 @@ test("PR preparation never receives bridge credentials or records its own result
   assert.doesNotMatch(preparation, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_RESULT_STAGE=/);
   assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(record, /FAM_RESULT_STAGE="pr_created"/);
+  assert.match(record, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_QA_TOKEN \}\}/);
   assert.match(record, /headRefOid/);
   assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
