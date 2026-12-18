@@ -23,6 +23,16 @@ begin
   q := public.enqueue_listing_manual_review('11111111-1111-4111-8111-111111111111',
     'Рюкзак','Школьный рюкзак','Вещи','Бесплатно','school-a',path,'openai_unavailable');
   id1 := (q->>'listing_id')::uuid;
+  if q->>'reused' <> 'false' then raise exception 'new photo listing was not marked new'; end if;
+  q := public.get_listing_manual_review_by_image('11111111-1111-4111-8111-111111111111',path);
+  if q->>'listing_id' <> id1::text or q->>'status' <> 'pending'
+  then raise exception 'retry lookup did not return the existing pending listing'; end if;
+  q := public.enqueue_listing_manual_review('11111111-1111-4111-8111-111111111111',
+    'Рюкзак','Школьный рюкзак','Вещи','Бесплатно','school-a',path,'openai_unavailable');
+  if q->>'listing_id' <> id1::text or q->>'status' <> 'pending' or q->>'reused' <> 'true'
+  then raise exception 'repeated photo submission created a different listing'; end if;
+  if (select count(*) from private.listing_manual_reviews where author_id='11111111-1111-4111-8111-111111111111' and image_path=path) <> 1
+  then raise exception 'duplicate manual review row'; end if;
   if not exists(select 1 from public.listings where id=id1 and status='hidden'
     and moderation_status='manual_review' and image_url is null)
   then raise exception 'pending listing exposed'; end if;

@@ -16,6 +16,25 @@ alter table private.listing_manual_reviews enable row level security;
 revoke all on private.listing_manual_reviews from public, anon, authenticated, service_role;
 create index listing_manual_reviews_pending_school_idx
   on private.listing_manual_reviews(school_id, created_at) where state = 'pending';
+-- A staged photo is a stable idempotency key for retried listing submissions.
+create unique index listing_manual_reviews_image_path_uq
+  on private.listing_manual_reviews(image_path) where image_path is not null;
+
+create function public.get_listing_manual_review_by_image(p_user_id uuid, p_image_path text)
+returns jsonb language plpgsql security definer
+set search_path = pg_catalog, public, private as $$
+declare v_id uuid; v_state text;
+begin
+  if p_user_id is null or p_image_path is null or p_image_path !~ (
+    '^' || p_user_id::text || '/listing_' || p_user_id::text || '_[a-z0-9-]{1,50}\.(jpg|png|webp)$'
+  ) then return null; end if;
+  select listing_id, state into v_id, v_state from private.listing_manual_reviews
+    where author_id = p_user_id and image_path = p_image_path;
+  if not found then return null; end if;
+  return jsonb_build_object('listing_id', v_id, 'status', v_state);
+end $$;
+revoke all on function public.get_listing_manual_review_by_image(uuid,text) from public, anon, authenticated;
+grant execute on function public.get_listing_manual_review_by_image(uuid,text) to service_role;
 
 create function public.enqueue_listing_manual_review(
   p_user_id uuid, p_title text, p_description text, p_category text,
@@ -25,7 +44,7 @@ create function public.enqueue_listing_manual_review(
   p_max_seats integer default 0
 ) returns jsonb language plpgsql security definer
 set search_path = pg_catalog, public, private as $$
-declare v_id uuid;
+declare v_id uuid; v_state text;
 begin
   if p_user_id is null or nullif(btrim(p_school_id),'') is null
     or p_title is null or char_length(btrim(p_title)) not between 1 and 80
@@ -43,6 +62,14 @@ begin
     or not exists (select 1 from public.profiles where id = p_user_id
       and school_id = p_school_id and role in ('school_admin','council_member'))
   ) then raise exception 'invalid_event' using errcode = '42501'; end if;
+  if p_image_path is not null then
+    -- Serialize concurrent retries with the same staged image; the unique
+    -- index is a second guard against duplicate review rows.
+    perform pg_advisory_xact_lock(hashtextextended(p_image_path, 0));
+    select listing_id, state into v_id, v_state from private.listing_manual_reviews
+      where author_id = p_user_id and image_path = p_image_path for update;
+    if found then return jsonb_build_object('listing_id', v_id, 'status', v_state, 'reused', true); end if;
+  end if;
   insert into public.listings(user_id,title,description,category,price_text,image_url,status,
     moderation_status,is_event,school_id,event_date,event_time,event_type,max_seats)
   values(p_user_id,btrim(p_title),btrim(p_description),p_category,
@@ -54,7 +81,7 @@ begin
   returning id into v_id;
   insert into private.listing_manual_reviews(listing_id,author_id,school_id,image_path,reason_code)
   values(v_id,p_user_id,p_school_id,p_image_path,left(coalesce(p_reason_code,'manual_review'),80));
-  return jsonb_build_object('listing_id',v_id,'status','pending');
+  return jsonb_build_object('listing_id',v_id,'status','pending','reused',false);
 end $$;
 
 -- Only the server may call this function. The authenticated actor is supplied

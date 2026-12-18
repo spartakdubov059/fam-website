@@ -456,6 +456,39 @@ Deno.serve(async (req: Request) => {
     const kind = payload.kind;
     if (!["listing", "idea", "message", "avatar"].includes(kind)) return fail("Неизвестный тип отправки.", 400, headers);
 
+    // Reusing the same staged photo is an idempotent retry of its listing. Do
+    // this before the quota and provider calls so lost responses do not create a
+    // second listing or consume another moderation attempt.
+    if (kind === "listing") {
+      const retryImageUrl = typeof payload.image_url === "string" ? payload.image_url : "";
+      const retryImagePath = retryImageUrl ? pendingListingImagePath(retryImageUrl, userId) : null;
+      if (retryImagePath) {
+        const previous = await adminRequest("rpc/get_listing_manual_review_by_image", "POST", {
+          p_user_id: userId, p_image_path: retryImagePath,
+        });
+        if (!previous.ok) {
+          console.error("listing_retry_lookup_failed", previous.status);
+          return fail("Не удалось проверить повторную отправку. Попробуйте позже.", 503, headers);
+        }
+        const prior = previous.data;
+        if (typeof prior?.listing_id === "string" && ["pending", "approved", "rejected"].includes(prior.status)) {
+          const saved = await adminRequest("listings?select=*&id=eq." + encodeURIComponent(prior.listing_id)
+            + "&user_id=eq." + encodeURIComponent(userId) + "&limit=1");
+          const listing = Array.isArray(saved.data) ? saved.data[0] : null;
+          if (!saved.ok || !listing) {
+            console.error("listing_retry_result_unavailable", saved.status);
+            return fail("Не удалось восстановить результат отправки. Попробуйте позже.", 503, headers);
+          }
+          return respond({
+            ok: prior.status !== "rejected",
+            status: prior.status,
+            listing,
+            reason: prior.status === "pending" ? "Объявление уже сохранено на проверку." : null,
+          }, 200, headers);
+        }
+      }
+    }
+
     if (kind === "avatar") {
       const imageUrl = typeof payload.image_url === "string" ? payload.image_url : "";
       const imagePath = pendingAvatarImagePath(imageUrl, userId);

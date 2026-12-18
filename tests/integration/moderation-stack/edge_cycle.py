@@ -135,6 +135,10 @@ signed = decode(request("POST", "/storage/v1/object/sign/listing-images-pending/
 url = internal + (signed if signed.startswith("/storage/v1/") else "/storage/v1" + signed)
 photo = submit({**listing, "image_url": url, "description": "TEST_PROVIDER_DOWN"})
 expect(photo.get("ok") and photo.get("status") == "pending", "photo outage")
+photo_retry = submit({**listing, "image_url": url, "description": "TEST_PROVIDER_DOWN"})
+expect(photo_retry.get("ok") and photo_retry.get("status") == "pending"
+    and photo_retry.get("listing", {}).get("id") == photo.get("listing", {}).get("id"),
+    "same staged photo retry created a duplicate listing")
 denied(request("GET", "/storage/v1/object/public/listing-images-pending/" + path, anon), "pending photo public")
 ok(council("review_manual_listing", target_id=photo["listing"]["id"], decision="reject"), "reject pending photo")
 rejected_rows = decode(request("GET", "/rest/v1/listings?id=eq." + photo["listing"]["id"], anon, token=peer_token), "rejected photo listing")
