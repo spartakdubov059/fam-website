@@ -20,7 +20,10 @@ const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
 const API_URL = "http://127.0.0.1:8080/v1/chat/completions";
 const MODEL_ID = (process.env.FAM_MODEL_ID || "Qwen3.8-27B-IQ2_XS").slice(0, 120);
-const DEVELOPER_POLICY = readFileSync(".github/prompts/fam-codex-developer.md", "utf8");
+const DEVELOPER_POLICY = readFileSync(".github/prompts/fam-codex-developer.md", "utf8") +
+  (process.env.FAM_TASK_KEY === "audit_agent_infrastructure"
+    ? "\nДоверенный тип задания: audit_agent_infrastructure. Разрешены только scripts/fam-agent-governance.mjs и tests/agent-integration/*.test.mjs."
+    : "\nТип задания не разрешает изменение scripts/.");
 const DEFAULT_AUDIT_TASK = [
   "Проведи аккуратный аудит исходников FAM и найди не более одной конкретной, воспроизводимой и низкорисковой ошибки интерфейса или клиентского поведения.",
   "Если исправление очевидно, измени только минимально необходимые файлы сайта и добавь регрессионный тест.",
@@ -257,9 +260,12 @@ const symbols = collectSymbols(indexHtml);
 const taskReferencedPaths = tracked
   .filter((path) => inventory.some(item => item.path === path) && task.includes(path))
   .slice(0, 4);
-const focusedFunction = findFocusedFunction(task, taskReferencedPaths.map((path) => ({
-  path, source: readFileSync(path, "utf8"),
-})));
+// The focused function patch builder supports public files only. Governance
+// proposals need a normal diff that can also include an isolated test.
+const focusedFunction = process.env.FAM_TASK_KEY === "audit_agent_infrastructure" ? null :
+  findFocusedFunction(task, taskReferencedPaths.map((path) => ({
+    path, source: readFileSync(path, "utf8"),
+  })));
 const taskReferencedSource = taskReferencedPaths.map((path) => ({
   path,
   content: planningSourceContext(path, task, focusedFunction?.path === path ? focusedFunction.name : null),

@@ -78,3 +78,17 @@ new file mode 100644
   const check = spawnSync("git", ["apply", "--check"], { input: diff, encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
 });
+
+test("the model policy grants the same narrow exception only to the trusted task type", () => {
+  const policy = readFileSync(".github/prompts/fam-codex-developer.md", "utf8");
+  const runner = readFileSync("scripts/run-local-coder.mjs", "utf8");
+  assert.match(policy, /Единственное исключение для заранее подтверждённого типа audit_agent_infrastructure/);
+  assert.match(policy, /Мост, workflow и права остаются запрещены/);
+  assert.match(runner, /process\.env\.FAM_TASK_KEY === "audit_agent_infrastructure"/);
+  assert.match(runner, /Тип задания не разрешает изменение scripts/);
+});
+
+test("governance tasks use the normal diff path so the regression can be included", () => {
+  const runner = readFileSync("scripts/run-local-coder.mjs", "utf8");
+  assert.match(runner, /const focusedFunction = process\.env\.FAM_TASK_KEY === "audit_agent_infrastructure" \? null/);
+});
