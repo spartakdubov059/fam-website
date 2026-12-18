@@ -33,7 +33,17 @@ export async function fakeProviderFetch(url: string, options: RequestInit): Prom
 """)
 config = root / "supabase/config.toml"
 with config.open("a") as out:
-    out.write("\n[functions.moderate]\nverify_jwt = false\n[functions.test-config]\nverify_jwt = false\n")
+    out.write("\n[functions.moderate]\nverify_jwt = false\n[functions.test-config]\nverify_jwt = false\n[functions.fam-listing-image-worker]\nverify_jwt = false\n")
 p = dest / "test-config"
 p.mkdir(exist_ok=True)
 (p / "index.ts").write_text('Deno.serve(() => Response.json({ url: Deno.env.get("SUPABASE_URL") }));')
+
+# Reuse the actual queue SQL without running historical cron or production URLs.
+old = pathlib.Path("supabase/migrations/20261110210025_add_persistent_listing_image_review_queue.sql").read_text()
+new = pathlib.Path("supabase/migrations/20261112140000_fam_media_resilience_and_student_identity.sql").read_text()
+listing = old[old.index("create table if not exists private.listing_image_moderation_queue"):old.index("create or replace function public.claim_listing_image_moderation_tasks")]
+updated = new[new.index("create or replace function public.claim_listing_image_moderation_tasks"):new.index("revoke all on function public.enqueue_listing_image_moderation_task")]
+avatar = new[new.index("-- Private queue for avatars"):new.index("-- Retryable image-provider failures")]
+(root / "queue-fixture.sql").write_text(
+    "alter table public.profiles add column pending_avatar_request_id uuid;\\n"
+    + listing + updated + avatar)
