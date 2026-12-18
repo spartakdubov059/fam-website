@@ -72,6 +72,9 @@ jobs:
         if: always()
         shell: bash
         run: |
+          if test -f "$RUNNER_TEMP/fam-edge.log"; then
+            grep -E 'manual_listing_(photo_publish_failed|review_rpc_failed)' "$RUNNER_TEMP/fam-edge.log" || true
+          fi
           cd "$RUNNER_TEMP/fam-moderation-isolated" && supabase stop --no-backup || true
           if test -f "$RUNNER_TEMP/fam-edge.pid"; then kill "$(cat "$RUNNER_TEMP/fam-edge.pid")" 2>/dev/null || true; fi
           rm -f "$RUNNER_TEMP/fam-local.env" "$RUNNER_TEMP/fam-edge.env" "$RUNNER_TEMP/fam-edge.log" "$RUNNER_TEMP/fam-start.log" "$RUNNER_TEMP/fam-edge.pid"
