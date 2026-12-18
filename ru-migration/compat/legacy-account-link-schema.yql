@@ -45,3 +45,15 @@ CREATE TABLE fam_legacy_migration_challenge_targets (
   expires_at Timestamp NOT NULL,
   PRIMARY KEY (issuer, subject)
 );
+-- Optional independently signed approvals. Provisioned out of band by an
+-- authorized operator, never from imported roles or a public endpoint.
+CREATE TABLE fam_legacy_migration_authority_receipts (
+  user_id Utf8 NOT NULL,
+  profile_version Utf8 NOT NULL,
+  issuer Utf8 NOT NULL,
+  subject Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  signature Utf8 NOT NULL,
+  consumed Bool NOT NULL,
+  PRIMARY KEY (user_id)
+);

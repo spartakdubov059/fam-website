@@ -4,6 +4,7 @@ import { createLegacySupabaseJwksResolver } from '../auth/legacy-supabase-jwks.m
 import { createLegacySupabaseLinkProofVerifier } from '../auth/legacy-supabase-link-proof.mjs';
 import { createYandexLinkProofVerifier } from '../auth/yandex-link-proof.mjs';
 import { createYdbLegacyAccountLinkRepository } from '../repositories/legacy-account-link-ydb.mjs';
+import { createLegacyAuthorityReceiptVerifier } from './legacy-authority-receipt.mjs';
 import { createLegacyAccountLinkService } from './legacy-account-link.mjs';
 import { createLegacyLinkChallengeIssuer } from './legacy-link-challenge.mjs';
 import { createLegacyLinkHttp } from './legacy-link-http.mjs';
@@ -28,7 +29,15 @@ export function createLegacyLinkRuntime({ env = {}, sql, authenticate, stepUpCoo
       || typeof sql?.begin !== 'function' || typeof Pool !== 'function' || typeof now !== 'function') {
     throw new TypeError('complete authorized legacy link configuration required');
   }
-  const repository = createYdbLegacyAccountLinkRepository(sql);
+  let verifyAuthorityReceipt;
+  if (env.FAM_RU_LEGACY_AUTHORITY_REVIEWERS) {
+    // Server-only public keys and scopes, provisioned independently.
+    let reviewers;
+    try { reviewers = JSON.parse(env.FAM_RU_LEGACY_AUTHORITY_REVIEWERS); }
+    catch { throw new TypeError('invalid authority reviewer configuration'); }
+    verifyAuthorityReceipt = createLegacyAuthorityReceiptVerifier({ reviewers, now });
+  }
+  const repository = createYdbLegacyAccountLinkRepository(sql, { verifyAuthorityReceipt });
   const pool = new Pool({ host: database.hostname, port: Number(database.port || 5432),
     user: decodeURIComponent(database.username), password: decodeURIComponent(database.password),
     database: decodeURIComponent(database.pathname.slice(1)), ssl: { rejectUnauthorized: true },

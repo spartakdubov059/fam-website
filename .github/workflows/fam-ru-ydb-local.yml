@@ -50,7 +50,7 @@ jobs:
       - name: Test safe account deletion request migration
         run: node --test ru-migration/compat/account-deletion-request-migration.test.mjs
       - name: Test bounded legacy profile and auth status source export
-        run: node --test ru-migration/compat/legacy-profile-source-export.test.mjs ru-migration/compat/legacy-profile-stage.test.mjs ru-migration/compat/legacy-account-link-ydb.test.mjs
+        run: node --test ru-migration/compat/legacy-profile-source-export.test.mjs ru-migration/compat/legacy-profile-stage.test.mjs ru-migration/compat/legacy-account-link-ydb.test.mjs ru-migration/compat/legacy-authority-receipt.test.mjs
       - name: Test minimized school-scoped safety incident import
         run: node --test ru-migration/compat/safety-incident-migration.test.mjs ru-migration/compat/safety-incident-source-export.test.mjs ru-migration/compat/fam-table-migration-policy.test.mjs
       - name: Test reviewed legacy agent idea migration

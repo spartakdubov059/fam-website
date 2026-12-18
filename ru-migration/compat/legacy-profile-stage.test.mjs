@@ -37,7 +37,10 @@ test('role-bearing profiles retain reviewed source fields but cannot be linked b
   assert.equal(result.profiles[0].role,profileInput.role);
   assert.equal(result.profiles[0].person_type,profileInput.person_type);
   assert.equal(result.profiles[0].active,true);
-  assert.equal(result.profiles[0].link_eligible,false);
+  // Eligibility describes source auth status, not authority to link.
+  assert.equal(result.profiles[0].link_eligible,true);
+  const banned=prepareLegacyProfileStageBatch([snapshot(profileInput,{bannedUntil:'2027-01-16T00:00:00Z'})],{schoolIds:['source-school-1'],nowSeconds});
+  assert.equal(banned.profiles[0].link_eligible,false);
   assert.equal(result.profiles[0].profile_version.length,64);
  }
  assert.equal(prepareLegacyProfileStageBatch([{...snapshot(profile()),authorityReviewRequired:true}],

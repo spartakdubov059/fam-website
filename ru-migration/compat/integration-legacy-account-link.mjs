@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,generateKeyPairSync,sign} from 'node:crypto';
+import {createLegacyAuthorityReceiptVerifier} from '../app/backend/services/legacy-authority-receipt.mjs';
 import {createHash} from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
@@ -226,7 +227,7 @@ async function stageIntegration(sql,repository,issuer,success,createDatabaseActo
   assert.deepEqual(await legacyStage.stageBatch([{profile:adminProfile,authStatus:authStatus(Math.floor(Date.now()/1000))}]),
     {ok:true,code:'LEGACY_PROFILE_BATCH_STAGED',inserted:1,unchanged:0});
   const adminStage=(await sql`SELECT profile_version,ready,link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${adminId};`)[0]?.[0];
-  assert.equal(adminStage.ready,false);assert.equal(adminStage.link_eligible,false);
+  assert.equal(adminStage.ready,false);assert.equal(adminStage.link_eligible,true);
   await sql`INSERT INTO fam_legacy_migration_challenges (challenge_id,user_id,profile_version,issuer,subject,expires_at,consumed)
     VALUES (${adminChallenge},${adminId},${adminStage.profile_version},${issuer},${adminSubject},
       Unwrap(CurrentUtcTimestamp()+Interval('PT4M')),false);`;
@@ -235,8 +236,44 @@ async function stageIntegration(sql,repository,issuer,success,createDatabaseActo
   assert.equal((await sql`SELECT user_id FROM fam_user_profiles WHERE user_id=${adminId};`)[0].length,0);
   assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_challenges WHERE challenge_id=${adminChallenge};`)[0][0].consumed,false);
   const adminAfterLink=(await sql`SELECT ready,link_eligible FROM fam_legacy_migration_profiles WHERE user_id=${adminId};`)[0]?.[0];
-  assert.equal(adminAfterLink.ready,false);assert.equal(adminAfterLink.link_eligible,false);
+  assert.equal(adminAfterLink.ready,false);assert.equal(adminAfterLink.link_eligible,true);
   console.log('YDB_PROFILE_ROLE_AUTHORITY_GUARD_PASS: privileged role stays non-linkable pending separate review');
+  // The target-bound, independently signed approval is mandatory at both
+  // challenge issuance and linking. It is consumed in the link transaction.
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  const verifyAuthorityReceipt=createLegacyAuthorityReceiptVerifier({reviewers:[{
+    id:'synthetic-reviewer',publicKey:publicKey.export({type:'spki',format:'pem'}),
+    schools:['reviewed-school-id'],roles:['school_admin'],
+  }]});
+  const reviewedRepository=createYdbLegacyAccountLinkRepository(sql,{verifyAuthorityReceipt});
+  const receiptTime=Math.floor(Date.now()/1000);
+  const payload=JSON.stringify(['v1','synthetic-reviewer',adminId,adminStage.profile_version,
+    'reviewed-school-id','school_admin','student',issuer,adminSubject,receiptTime-1,receiptTime+600,'a'.repeat(64)]);
+  const signature=sign(null,Buffer.from(payload),privateKey).toString('base64url');
+  await sql`INSERT INTO fam_legacy_migration_authority_receipts
+    (user_id,profile_version,issuer,subject,payload,signature,consumed)
+    VALUES (${adminId},${adminStage.profile_version},${issuer},${adminSubject},${payload},${signature},false);`;
+  const adminInput={challengeId:'7'.repeat(64),legacyUserId:adminId,profileVersion:adminStage.profile_version,
+    issuer,subject:adminSubject};
+  assert.deepEqual(await repository.issueProofChallenge({challengeId:adminInput.challengeId,legacyUserId:adminId,
+    issuer,subject:adminSubject}),fail,'no reviewer configuration means no privileged challenge');
+  assert.deepEqual(await reviewedRepository.issueProofChallenge({challengeId:adminInput.challengeId,
+    legacyUserId:adminId,issuer,subject:adminSubject}),{ok:true,code:'CHALLENGE_ISSUED'});
+  assert.deepEqual(await repository.linkVerifiedAccount(adminInput),fail,'approval must be verified again');
+  const aborting=(...args)=>sql(...args);
+  aborting.begin=callback=>sql.begin(tx=>callback((strings,...values)=>{
+    if(strings.join(' ').includes('UPDATE fam_legacy_migration_authority_receipts'))throw Error('synthetic interruption');
+    return tx(strings,...values);
+  }));
+  assert.deepEqual(await createYdbLegacyAccountLinkRepository(aborting,{verifyAuthorityReceipt}).linkVerifiedAccount(adminInput),fail);
+  assert.equal((await sql`SELECT user_id FROM fam_user_profiles WHERE user_id=${adminId};`)[0].length,0);
+  assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_authority_receipts WHERE user_id=${adminId};`)[0][0].consumed,false);
+  assert.deepEqual(await reviewedRepository.linkVerifiedAccount(adminInput),success);
+  assert.equal((await createDatabaseActorResolver(sql)({issuer,subject:adminSubject})).role,'school_admin');
+  assert.equal((await sql`SELECT consumed FROM fam_legacy_migration_authority_receipts WHERE user_id=${adminId};`)[0][0].consumed,true);
+  assert.deepEqual(await reviewedRepository.linkVerifiedAccount(adminInput),fail);
+  console.log('YDB_REVIEWED_AUTHORITY_PASS: scoped signed approval, atomic consumption, rollback and replay protection');
+
 
   // A temporary source-auth ban retains the profile snapshot but blocks linking.
   // When the ban clears, restaging changes the digest and invalidates the old proof.

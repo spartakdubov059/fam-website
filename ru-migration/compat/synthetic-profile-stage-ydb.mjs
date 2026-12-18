@@ -8,6 +8,9 @@ const HEX_SHA256=/^[a-f0-9]{64}$/;
 const jsonDigest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const nullable = new Set(['first_name','last_name','class_name','city','avatar_url','staff_position']);
 const versionOf = (row,linkEligible) => legacyProfileStageDigest(row,{linkEligible});
+const ordinary = row => row.role==='student' && row.person_type==='student'
+  && row.staff_verification_status==='not_required' && (row.staff_position===null || row.staff_position==='');
+const readyForOrdinaryLink = row => row.active && row.link_eligible && ordinary(row);
 const sameProfileFields = (old,row) => fields.every(k=>(nullable.has(k)?old[k]??null:old[k])===row[k]);
 const storedProfile = row => Object.fromEntries(fields.map(key=>[key,nullable.has(key)?row[key]??null:row[key]]));
 const storedDigestValid = row => typeof row.link_eligible==='boolean'&&
@@ -68,18 +71,18 @@ function createProfileStageRepository(sql,prepareBatch,successCode) {
             await tx`UPDATE fam_legacy_migration_challenges SET consumed = true
               WHERE user_id = ${row.user_id} AND profile_version = ${previousVersion} AND consumed = false;`;
             await tx`UPDATE fam_legacy_migration_profiles SET profile_version = ${row.profile_version},
-              link_eligible = ${row.link_eligible}, ready = ${row.active&&row.link_eligible}
+              link_eligible = ${row.link_eligible}, ready = ${readyForOrdinaryLink(row)}
               WHERE user_id = ${row.user_id} AND profile_version = ${previousVersion};`;
             const refreshed=rows(await tx`SELECT profile_version, ready, link_eligible FROM fam_legacy_migration_profiles WHERE user_id = ${row.user_id};`);
             if(refreshed.length!==1||refreshed[0].profile_version!==row.profile_version||
-              refreshed[0].ready!==(row.active&&row.link_eligible)||refreshed[0].link_eligible!==row.link_eligible)
+              refreshed[0].ready!==(readyForOrdinaryLink(row))||refreshed[0].link_eligible!==row.link_eligible)
               throw Error('eligibility refresh postcondition failed');
           }
           for(const row of inserts){
             await tx`INSERT INTO fam_legacy_migration_profiles
               (user_id, profile_version, ready, link_eligible, school_id, role, active, first_name, last_name, class_name, city, avatar_url,
                 person_type, staff_position, staff_verification_status)
-              VALUES (${row.user_id}, ${row.profile_version}, ${row.active&&row.link_eligible}, ${row.link_eligible},
+              VALUES (${row.user_id}, ${row.profile_version}, ${readyForOrdinaryLink(row)}, ${row.link_eligible},
                 ${row.school_id}, ${row.role}, ${row.active},
                 IF(${row.first_name===null}, NULL, ${row.first_name??''}),
                 IF(${row.last_name===null}, NULL, ${row.last_name??''}),
@@ -90,7 +93,7 @@ function createProfileStageRepository(sql,prepareBatch,successCode) {
                 ${row.staff_verification_status});`;
             const stored=rows(await tx`SELECT * FROM fam_legacy_migration_profiles WHERE user_id = ${row.user_id};`);
             if(stored.length!==1||!storedDigestValid(stored[0])||!sameProfileFields(stored[0],row)||
-              stored[0].ready!==(row.active&&row.link_eligible)||
+              stored[0].ready!==(readyForOrdinaryLink(row))||
               stored[0].link_eligible!==row.link_eligible)throw Error('staging postcondition failed');
           }
           return {ok:true,code:successCode,inserted:inserts.length,unchanged:batch.profiles.length-inserts.length};
@@ -124,7 +127,9 @@ export function prepareLegacyProfileStageBatch(input,{schoolIds,nowSeconds}={}) 
     if(authorityReviewRequired!==authorityReviewImplied)return fail('PROFILE_ROLE_AUTHORITY_REVIEW_REQUIRED');
     if(seen.has(row.user_id))return fail('DUPLICATE_BATCH_UUID');
     seen.add(row.user_id);
-    const linkEligible=mapped.link_eligible&&!authorityReviewRequired;
+    // Auth eligibility records account status only. Elevated profiles still
+    // require an independently signed approval at both challenge and link.
+    const linkEligible=mapped.link_eligible;
     profiles.push(Object.freeze({...row,profile_version:versionOf(row,linkEligible),link_eligible:linkEligible}));
   }
   return {ok:true,profiles:Object.freeze(profiles.sort((a,b)=>a.user_id.localeCompare(b.user_id)))};

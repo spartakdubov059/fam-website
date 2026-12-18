@@ -47,7 +47,7 @@ test('exports UUID-preserving profiles without identity claims or live import au
   assert.equal(result.live_import_authorized,false);
 });
 
-test('keeps role-bearing profiles in the restricted stage without making them linkable',async()=>{
+test('keeps role-bearing profiles in the restricted stage for independent review',async()=>{
   const admin=row({role:'school_admin'});
   const staff=row({id:'22345678-1234-4234-8234-123456789abc',auth_id:'22345678-1234-4234-8234-123456789abc',person_type:'school_staff',class_name:null,
     staff_position:'Director',staff_verification_status:'approved'});
@@ -59,7 +59,7 @@ test('keeps role-bearing profiles in the restricted stage without making them li
   const staged=prepareLegacyProfileStageBatch(result.stage_snapshots,{schoolIds:[school],nowSeconds:checkedAt});
   assert.equal(staged.ok,true,JSON.stringify(staged));
   assert.deepEqual(staged.profiles.map(value=>[value.role,value.person_type,value.link_eligible]),[
-    ['school_admin','student',false],['student','school_staff',false],['student','student',true],
+    ['school_admin','student',true],['student','school_staff',true],['student','student',true],
   ]);
   assert.equal(staged.profiles[0].active,true);assert.equal(staged.profiles[0].profile_version.length,64);
   assert.equal(result.live_import_authorized,false);
