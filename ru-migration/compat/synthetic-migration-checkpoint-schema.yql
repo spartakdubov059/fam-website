@@ -34,3 +34,13 @@ CREATE TABLE fam_linked_rehearsal_checkpoints (
   completed_at Timestamp NOT NULL,
   PRIMARY KEY (run_id, step_number)
 );
+
+-- Run-scoped evidence only. No account names, reviewer IDs or private payloads.
+CREATE TABLE fam_linked_rehearsal_dispositions (
+  run_id Utf8 NOT NULL,
+  source_table Utf8 NOT NULL,
+  source_digest Utf8 NOT NULL,
+  row_count Uint32 NOT NULL,
+  decision_digest Utf8 NOT NULL,
+  PRIMARY KEY (run_id, source_table)
+);

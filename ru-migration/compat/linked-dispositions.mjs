@@ -45,14 +45,54 @@ export function prepareLinkedDispositions(results,evidence){
     live_import_authorized:false};
 }
 
-export function createLinkedDispositionVerifier(){
+// A durable, run-scoped receipt ledger. It contains hashes and counts only;
+// private per-row decisions remain in the separately encrypted migration plan.
+export function createLinkedDispositionVerifier(sql,{runId}={}){
+  if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
+      ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId))throw new TypeError('isolated linked journal required');
+  const fail=code=>({ok:false,code,live_import_authorized:false});
+  const rows=result=>{if(!Array.isArray(result?.[0]))throw Error('invalid journal response');return result[0];};
+  const expected=new Set(['public.school_accounts',...restartTables]);
   return {async importBatch(plan){
-    // The full payload is bound into the checkpoint digest. This step only
-    // records reviewed dispositions and never replays their source data.
-    if(plan?.code!=='LINKED_DISPOSITIONS_PLAN'||!Array.isArray(plan.rows)||plan.rows.length!==restartTables.length+1
-      ||new Set(plan.rows.map(row=>row.source_table)).size!==plan.rows.length
-      ||!['public.school_accounts',...restartTables].every(table=>plan.rows.some(row=>row.source_table===table)))
+    if(plan?.code!=='LINKED_DISPOSITIONS_PLAN'||plan.live_import_authorized!==false
+      ||!Array.isArray(plan.rows)||plan.rows.length!==expected.size
+      ||new Set(plan.rows.map(row=>row?.source_table)).size!==expected.size
+      ||plan.rows.some(row=>!row||!expected.has(row.source_table)||row.ok!==true
+        ||row.live_import_authorized!==false||!hex.test(row.source_digest??'')
+        ||(row.source_table==='public.school_accounts'
+          ?row.code!=='SCHOOL_ACCOUNT_DISPOSITION_REVIEWED'||!Array.isArray(row.receipts)||row.receipts.length>500
+          :row.code!=='RESTART_DISPOSITION_REVIEWED'||row.disposition!=='rebuild_without_replay'
+            ||!uuid.test(row.reviewed_by??'')||!Number.isSafeInteger(row.row_count)||row.row_count<0||row.row_count>10000)))
       return fail('INVALID_LINKED_DISPOSITIONS_PLAN');
-    return {ok:true,inserted:0,unchanged:plan.rows.length};
+    const records=plan.rows.map(row=>({table:row.source_table,source:row.source_digest,
+      count:row.source_table==='public.school_accounts'?row.receipts.length:row.row_count,
+      decision:hash(row)}));
+    try{
+      return await sql.begin(async tx=>{
+        const found=rows(await tx`SELECT source_table,source_digest,row_count,decision_digest
+          FROM fam_linked_rehearsal_dispositions WHERE run_id=${runId} LIMIT 10;`);
+        if((found.length!==0&&found.length!==records.length)||new Set(found.map(r=>r.source_table)).size!==found.length)
+          return fail('LINKED_DISPOSITION_TARGET_CONFLICT');
+        const byTable=new Map(found.map(row=>[row.source_table,row]));
+        for(const [table,row] of byTable){
+          const record=records.find(item=>item.table===table);
+          if(!record||row.source_digest!==record.source||Number(row.row_count)!==record.count
+            ||row.decision_digest!==record.decision)return fail('LINKED_DISPOSITION_TARGET_CONFLICT');
+        }
+        let inserted=0;
+        for(const record of records)if(!byTable.has(record.table)){
+          await tx`INSERT INTO fam_linked_rehearsal_dispositions
+            (run_id,source_table,source_digest,row_count,decision_digest)
+            VALUES (${runId},${record.table},${record.source},Unwrap(CAST(${record.count} AS Uint32)),${record.decision});`;
+          inserted++;
+        }
+        const confirmed=rows(await tx`SELECT source_table,source_digest,row_count,decision_digest
+          FROM fam_linked_rehearsal_dispositions WHERE run_id=${runId} LIMIT 10;`);
+        if(confirmed.length!==records.length||records.some(record=>!confirmed.some(row=>
+          row.source_table===record.table&&row.source_digest===record.source&&Number(row.row_count)===record.count
+            &&row.decision_digest===record.decision)))throw Error('journal postcondition failed');
+        return {ok:true,inserted,unchanged:records.length-inserted};
+      });
+    }catch{return fail('LINKED_DISPOSITION_JOURNAL_UNAVAILABLE');}
   }};
 }

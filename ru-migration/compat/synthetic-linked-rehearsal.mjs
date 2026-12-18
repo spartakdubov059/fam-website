@@ -156,7 +156,9 @@ const steps=[
   {name:'legacy_events',rows:'rows',factory(sql,plan,plans,{mediaStore}){
     return createLinkedLegacyEventImporter(sql,plans[0].listings,mediaStore);
   }},
-  {name:'reviewed_dispositions',rows:'rows',factory:createLinkedDispositionVerifier},
+  {name:'reviewed_dispositions',rows:'rows',factory(sql,plan,plans,{runId}){
+    return createLinkedDispositionVerifier(sql,{runId});
+  }},
 ];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -201,8 +203,12 @@ function readOnlyReplayClient(sql) {
   return read;
 }
 
-async function targetExists(sql,index,plan){
-  if(index===24)return true;
+async function targetExists(sql,index,plan,runId){
+  if(index===24){
+    const found=rows(await sql`SELECT source_table FROM fam_linked_rehearsal_dispositions WHERE run_id=${runId} LIMIT 10;`);
+    return found.length===plan.rows.length&&new Set(found.map(row=>row.source_table)).size===plan.rows.length
+      &&plan.rows.every(row=>found.some(item=>item.source_table===row.source_table));
+  }
   if(index===23){
     for(const row of plan.rows)
       if(rows(await sql`SELECT id FROM fam_listings WHERE id=${row.id} LIMIT 2;`).length!==1)return false;
@@ -376,11 +382,11 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
     for(let ordinal=0;ordinal<order.length;ordinal++){
       const i=order[ordinal];
       currentStep=steps[i].name;
-      const importer=steps[i].factory(sql,plans[i],plans,{mediaStore});
+      const importer=steps[i].factory(sql,plans[i],plans,{mediaStore,runId});
       const input=i===6?plans[i].content:plans[i];
       if(ordinal<completed){
-        if(!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISSING');
-        const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i],plans,{mediaStore:mediaStore
+        if(!await targetExists(sql,i,plans[i],runId))return fail('LINKED_COMMITTED_TARGET_MISSING');
+        const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i],plans,{runId,mediaStore:mediaStore
           ? {get:key=>mediaStore.get(key),async delete(){throw Error('read-only media verification');}} : undefined});
         const replay=await verifier.importBatch(plans[i]);
         if(isValidatedEmpty(i,replay,plans[i]))continue;
@@ -390,7 +396,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
       }
       const result=await importer.importBatch(plans[i]);
       if(!result.ok&&!isValidatedEmpty(i,result,plans[i]))return {...fail('LINKED_IMPORT_FAILED'),step:steps[i].name,reason:result.code??'UNKNOWN'};
-      if(i===17&&!await targetExists(sql,i,plans[i]))return fail('LINKED_COMMITTED_TARGET_MISMATCH');
+      if(i===17&&!await targetExists(sql,i,plans[i],runId))return fail('LINKED_COMMITTED_TARGET_MISMATCH');
       await afterImport(steps[i].name);
       if(!await checkpoint(ordinal+1))return fail('LINKED_CHECKPOINT_MISMATCH');
     }

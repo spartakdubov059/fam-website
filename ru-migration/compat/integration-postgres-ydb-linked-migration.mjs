@@ -468,6 +468,20 @@ try{
     assert.equal(interruptedQuotas.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
+    // A checkpoint is insufficient if its separately stored decision evidence
+    // has changed. Replay must reject it without silently rewriting the journal.
+    const dispositionTable='public.school_accounts';
+    const disposition=(await sql`SELECT decision_digest FROM fam_linked_rehearsal_dispositions
+      WHERE run_id=${runId} AND source_table=${dispositionTable};`)[0];
+    assert.equal(disposition.length,1);
+    await sql`UPDATE fam_linked_rehearsal_dispositions SET decision_digest=${'f'.repeat(64)}
+      WHERE run_id=${runId} AND source_table=${dispositionTable};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,
+      'LINKED_COMMITTED_TARGET_MISMATCH');
+    await sql`UPDATE fam_linked_rehearsal_dispositions SET decision_digest=${disposition[0].decision_digest}
+      WHERE run_id=${runId} AND source_table=${dispositionTable};`;
+    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).ok,true);
+
     // Both database links may remain intact while the private bytes are lost.
     for(const key of [plans[0].listing_media[0].image_key,plans[6].media.image_integrity[0].object_key]){
       const original=await mediaStore.get(key);
