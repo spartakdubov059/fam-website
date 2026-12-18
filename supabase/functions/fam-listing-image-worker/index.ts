@@ -1,5 +1,4 @@
 
-import { canSkipTrustedSchoolPhotoReview } from "./photo-review-policy.js";
 import { isRetryableModerationFailure, retryDelaySeconds } from "./retry-policy.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -50,29 +49,6 @@ function adminHeaders(contentType = null) {
   return headers;
 }
 
-// Always reload the current role from Supabase. Missing data, a changed school,
-// or a failed lookup falls back to normal image AI moderation.
-async function shouldBypassPhotoAiReviewForTrustedRole(task) {
-  if (!task?.user_id || !task?.school_id) return false;
-  try {
-    const response = await fetch(
-      SUPABASE_URL + "/rest/v1/profiles?select=role,school_id&id=eq."
-        + encodeURIComponent(task.user_id) + "&limit=1",
-      { headers: adminHeaders() },
-    );
-    if (!response.ok) {
-      console.warn("fam_trusted_photo_role_lookup_failed", response.status);
-      return false;
-    }
-    const rows = await response.json().catch(() => null);
-    const profile = Array.isArray(rows) ? rows[0] : null;
-    return canSkipTrustedSchoolPhotoReview(profile, task);
-  } catch {
-    console.warn("fam_trusted_photo_role_lookup_failed", "network_error");
-    return false;
-  }
-}
-
 async function rpc(name, body) {
   const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
     method: "POST",
@@ -120,9 +96,30 @@ async function createSignedImageUrl(path) {
   return SUPABASE_URL + "/storage/v1" + (data.signedURL.startsWith("/") ? "" : "/") + data.signedURL;
 }
 
+// Never log content, signed URLs, credentials or provider response bodies.
+async function fetchModerationWithDiagnostics(options) {
+  const traceId = crypto.randomUUID();
+  const started = Date.now();
+  const headers = { ...options.headers, "x-fam-trace-id": traceId };
+  try {
+    const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", { ...options, headers });
+    console.info("fam_moderation_transport", JSON.stringify({
+      trace_id: traceId, status: response.status, elapsed_ms: Date.now() - started,
+    }));
+    return response;
+  } catch (error) {
+    console.warn("fam_moderation_transport_failed", JSON.stringify({
+      trace_id: traceId, elapsed_ms: Date.now() - started,
+      error_type: error instanceof Error ? error.name : "unknown",
+    }));
+    throw error;
+  }
+}
+
 async function callModeration(task, imageUrl) {
-  const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+  const response = await fetchModerationWithDiagnostics({
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: {
       "apikey": SUPABASE_SECRET_KEY,
       "Content-Type": "application/json",
@@ -141,10 +138,11 @@ async function callModeration(task, imageUrl) {
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || !["ok", "pending", "reject"].includes(data.action)) {
+    console.warn("fam_moderation_http_failure", response.status);
     return {
       action: "pending",
       degraded: true,
-      diagnostic_code: "moderation_internal_error",
+      diagnostic_code: response.status === 429 ? "openai_rate_limited" : "moderation_internal_error",
       reason: "Внутренняя проверка временно недоступна.",
     };
   }
@@ -187,6 +185,9 @@ async function publishApprovedImage(task, signedUrl) {
 }
 
 async function removeObject(bucket, path) {
+  // A staged path can be referenced by multiple reviews. Deleting it would
+  // allow a client to recreate different bytes at the same path.
+  if (["listing-images-pending", "avatars-pending", "idea-images"].includes(bucket)) return;
   try {
     const response = await fetch(SUPABASE_URL + "/storage/v1/object/" + bucket, {
       method: "DELETE",
@@ -223,6 +224,7 @@ async function removePublishedImageIfUnreferenced(path) {
 async function finish(task, state, details = {}) {
   const result = await rpc("finish_listing_image_moderation_task", {
     p_queue_id: task.queue_id,
+    p_attempts: task.attempts,
     p_state: state,
     p_reason_code: details.reason_code || null,
     p_reason: details.reason || null,
@@ -253,8 +255,9 @@ async function scheduleRetryOrManual(task, result) {
 }
 
 async function callIdeaModeration(task, imageUrl) {
-  const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+  const response = await fetchModerationWithDiagnostics({
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: {
       "apikey": SUPABASE_SECRET_KEY,
       "Content-Type": "application/json",
@@ -262,6 +265,7 @@ async function callIdeaModeration(task, imageUrl) {
     },
     body: JSON.stringify({
       text: task.idea_text || "",
+      rules_only: true,
       image_url: imageUrl,
       image_purpose: "idea",
       context: { kind: "idea", sender_id: task.user_id, school_id: task.school_id },
@@ -379,7 +383,7 @@ function safePendingAvatarPath(task) {
   const userId = String(task.user_id || "");
   const path = String(task.image_path || "");
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return false;
-  return new RegExp("^" + userId + "/avatar_" + userId + "_[a-z0-9-]{1,50}\\.(?:jpg|png|webp)$", "i").test(path);
+  return new RegExp("^" + userId + "/avatar_(?:" + userId + "_)?[a-z0-9-]{1,50}\\.(?:jpg|png|webp)$", "i").test(path);
 }
 
 async function createSignedAvatarUrl(path) {
@@ -403,8 +407,9 @@ async function createSignedAvatarUrl(path) {
 }
 
 async function callAvatarModeration(task, imageUrl) {
-  const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+  const response = await fetchModerationWithDiagnostics({
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: {
       "apikey": SUPABASE_SECRET_KEY,
       "Content-Type": "application/json",
@@ -423,10 +428,11 @@ async function callAvatarModeration(task, imageUrl) {
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || !["ok", "pending", "reject"].includes(data.action)) {
+    console.warn("fam_moderation_http_failure", response.status);
     return {
       action: "pending",
       degraded: true,
-      diagnostic_code: "moderation_internal_error",
+      diagnostic_code: response.status === 429 ? "openai_rate_limited" : "moderation_internal_error",
       reason: "Проверка аватара временно недоступна.",
     };
   }
@@ -518,13 +524,7 @@ async function processAvatarTask(task) {
   let publishedPath = null;
   try {
     const signedUrl = await createSignedAvatarUrl(task.image_path);
-    const trustedRoleBypass = await shouldBypassPhotoAiReviewForTrustedRole(task);
-    if (trustedRoleBypass) {
-      console.info("trusted_school_role_avatar_image_review_skipped");
-    }
-    const moderation = trustedRoleBypass
-      ? { action: "ok" }
-      : await callAvatarModeration(task, signedUrl);
+    const moderation = await callAvatarModeration(task, signedUrl);
 
     if (moderation.action === "reject") {
       await finishAvatar(task, "rejected", {
@@ -594,15 +594,7 @@ async function processTask(task) {
   let publishedPath = null;
   try {
     signedUrl = await createSignedImageUrl(task.image_path);
-    const trustedRoleBypass = await shouldBypassPhotoAiReviewForTrustedRole(task);
-    if (trustedRoleBypass) {
-      console.info("trusted_school_role_listing_image_review_skipped");
-    }
-    // Even for trusted roles, re-check listing text normally. Only the image
-    // is excluded from AI image review; publication still requires text action=ok.
-    const moderation = trustedRoleBypass
-      ? await callModeration(task, null)
-      : await callModeration(task, signedUrl);
+    const moderation = await callModeration(task, signedUrl);
 
     if (moderation.action === "reject") {
       await finish(task, "rejected", {
@@ -613,7 +605,7 @@ async function processTask(task) {
       return "rejected";
     }
 
-    if (!trustedRoleBypass && moderation.action === "pending" && isRetryableModerationFailure(moderation)) {
+    if (moderation.action === "pending" && isRetryableModerationFailure(moderation)) {
       // Provider outages and quota exhaustion must not block the text listing or destroy
       // the uploaded photo. Verify text separately, publish text-only, and keep the image
       // private in the queue until a future image-review attempt succeeds.

@@ -21,22 +21,15 @@ const contentSafety = readFileSync(resolve(root, "supabase/functions/moderate/co
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const identityMigration = readFileSync(resolve(root, "supabase/migrations/20261116120000_fam_person_types_and_school_applicant_privacy.sql"), "utf8");
 
-test("avatar uploads are enqueued privately instead of being deleted on quota/provider errors", () => {
+test("avatar uploads enter the private queue for all roles", () => {
   const start = submit.indexOf('if (kind === "avatar") {');
   const end = submit.indexOf('const quotaResult = await adminRequest("rpc/consume_content_quota"', start);
   assert.ok(start >= 0 && end > start);
   const branch = submit.slice(start, end);
   assert.match(branch, /rpc\/enqueue_avatar_image_moderation_task/);
   assert.match(branch, /status: "pending"/);
-  assert.match(branch, /предыдущий аватар продолжит отображаться/i);
-  const trustedBranch = branch.slice(0, branch.indexOf("// All other roles continue"));
-  const queuedBranch = branch.slice(branch.indexOf("// All other roles continue"));
-  assert.match(trustedBranch, /publishPendingAvatarImage\(imageUrl, userId, false\)/);
-  assert.match(trustedBranch, /removePendingAvatarImage\(imageUrl, userId\)/);
-  assert.match(trustedBranch, /removePreviousOwnAvatarImage\(profile\.avatar_url, userId\)/);
-  assert.doesNotMatch(queuedBranch, /removePendingAvatarImage/);
+  assert.doesNotMatch(branch, /publishPendingAvatarImage\(/);
   assert.match(html, /\["approved", "pending"\]\.includes\(submission\.status\)/);
-  assert.match(html, /server has published the avatar or safely queued it/);
 });
 
 test("avatar moderation uses a durable private queue and swaps only the current request", () => {
@@ -95,18 +88,14 @@ test("constructive criticism is allowed and ordinary insults do not enter manual
   assert.match(reviewer, /action: "reject",\s*reason_code: "unclear_or_personal_accusation"/);
 });
 
-test("a provider outage does not block a locally clean idea, while local risk stays held", () => {
-  assert.match(reviewer, /if \(!apiKey\) return safeLocalFallback\(\)/);
-  assert.match(reviewer, /action: "ok",\s*reason_code: "safe_local_fallback"/);
-  assert.match(reviewer, /localFlag === "serious_hate_or_threat"/);
-  assert.match(reviewer, /reason_code: "serious_hate_or_threat"/);
-  assert.match(reviewer, /reason_code: "unsafe_content"/);
+test("provider outages hold ideas for review", () => {
+  assert.match(reviewer, /if \(!apiKey\) return unavailable\("missing_api_key"\)/);
+  assert.match(reviewer, /action: "pending",\s*reason_code: code/);
+  assert.doesNotMatch(reviewer, /safe_local_fallback/);
   const ideaStart = moderate.indexOf("if (isIdea) {");
   const ideaEnd = moderate.indexOf("// For locally flagged text", ideaStart);
   assert.ok(ideaStart >= 0 && ideaEnd > ideaStart);
-  const ideaPath = moderate.slice(ideaStart, ideaEnd);
-  assert.match(ideaPath, /reviewIdeaContent\(value, OPENAI_KEY, policyFlag\?\.code \?\? null\)/);
-  assert.doesNotMatch(ideaPath, /if \(!OPENAI_KEY\)/);
+  assert.match(moderate.slice(ideaStart, ideaEnd), /reviewIdeaContent\(value, OPENAI_KEY, policyFlag\?\.code \?\? null\)/);
   assert.match(contentSafety, /serious_hate_or_threat/);
 });
 
