@@ -14,7 +14,7 @@ export const STAFF_REQUIRED_CHECKS = Object.freeze([
   "FAM legal publication source probe",
 ]);
 
-export function assessStaffRelease({ candidateSha, ledger, files, evidence = {} }) {
+export function assessStaffRelease({ candidateSha, ledger, files, evidence = {}, now = Date.now() }) {
   if (!SHA.test(candidateSha || "")) throw new Error("invalid_candidate_sha");
   const plan = planMigrationRelease(ledger, files);
   const blockers = [];
@@ -40,6 +40,7 @@ export function assessStaffRelease({ candidateSha, ledger, files, evidence = {} 
       backup.project_ref !== "tfacqpljrvfpcrhdovbu" || backup.candidate_sha !== candidateSha ||
       !Number.isFinite(Date.parse(backup.backup_at)) || !Number.isFinite(Date.parse(backup.restored_at)) ||
       !Number.isFinite(Date.parse(evidence.reviewed_at)) ||
+      Date.parse(evidence.reviewed_at) > now || now - Date.parse(evidence.reviewed_at) > 86400000 ||
       Date.parse(backup.backup_at) > Date.parse(backup.restored_at) ||
       Date.parse(backup.restored_at) > Date.parse(evidence.reviewed_at) ||
       Date.parse(evidence.reviewed_at) - Date.parse(backup.backup_at) > 86400000) {
