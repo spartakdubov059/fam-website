@@ -33,6 +33,36 @@ function fixture() {
   return { document: { getElementById: id => elements[id], createElement: tag => new FakeNode(tag) }, panel, status, queue };
 }
 
+test('school listing removal is available to administrators and requires confirmation and step-up', async () => {
+  const f = fixture(), calls = [];
+  const listingId = '22222222-2222-4222-8222-222222222222';
+  let removed = false;
+  const reply = (body, status = 200) => ({ ok: status === 200, status, json: async () => body });
+  await initializeListingModeration({ ...f, confirmImpl: () => true,
+    promptImpl: message => message.includes('шестизначный') ? '123456' : 'УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ',
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url, init });
+      if (url === '/api/v1/me') return reply({ ok: true, profile: { id: '11111111-1111-4111-8111-111111111111', role: 'school_admin' } });
+      if (url === '/api/v1/school/admin/overview') return reply({ ok: true, users: [], audit: [], deletion_requests: [], suspensions: [],
+        listings: removed ? [] : [{ id: listingId, title: '<Объявление>', status: 'active' }] });
+      if (url === `/api/v1/school/listings/${listingId}`) {
+        assert.equal(init.method, 'DELETE');
+        if (!calls.some(call => call.url === '/api/v1/me/step-up/email' && JSON.parse(call.init.body).action === 'verify'))
+          return reply({ error: 'fresh_authentication_required' }, 403);
+        removed = true; return reply({ ok: true, image_cleanup: 'queued' });
+      }
+      if (url === '/api/v1/me/step-up/email') return reply({ ok: true });
+      return reply({ ok: true, listings: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], ideas: [] });
+    } });
+  const overview = f.queue.children.find(item => item.children[0]?.textContent === 'Обзор школы');
+  const panel = overview.children.find(item => item.children[0]?.textContent === 'Объявления школы');
+  const button = panel.children.find(item => item.tagName === 'article').children.find(item => item.tagName === 'button');
+  await button.listeners.click();
+  assert.equal(removed, true);
+  assert.equal(calls.filter(call => call.url === `/api/v1/school/listings/${listingId}`).length, 2);
+  assert.match(f.status.textContent, /Очистка фотографии ожидает/);
+});
+
 test('school moderators review same-school pending photos and publish only after photo approval', async () => {
   const f = fixture();
   const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

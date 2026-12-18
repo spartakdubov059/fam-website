@@ -88,6 +88,36 @@ export async function initializeListingModeration({ document = globalThis.docume
     }
   }
 
+  async function deleteSchoolListing(listing) {
+    if (me.profile.role !== 'school_admin' || !UUID.test(listing?.id || '')) return;
+    const title = typeof listing.title === 'string' ? listing.title.slice(0, 100) : 'Объявление';
+    if (!confirmImpl(`Удалить объявление «${title}»? Связанные записи и фотография будут удалены.`)) return;
+    const confirmation = 'УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ';
+    if (promptImpl(`Для подтверждения введите точно: ${confirmation}`) !== confirmation) {
+      status.textContent = 'Удаление отменено: фраза подтверждения не совпала.';
+      return;
+    }
+    status.textContent = 'Проверяем возможность удаления объявления…';
+    try {
+      const { response, result, stepUpError } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
+        url: `/api/v1/school/listings/${listing.id}`, init: {
+          method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ confirmation }),
+        } });
+      if (result?.error === 'fresh_authentication_required') {
+        status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Объявление не изменено.'
+          : 'Не удалось подтвердить действие по почте. Объявление не изменено.';
+        return;
+      }
+      if (!response.ok || result?.ok !== true) throw new Error('listing_deletion_failed');
+      await load();
+      status.textContent = result.image_cleanup === 'queued'
+        ? 'Объявление удалено. Очистка фотографии ожидает завершения.'
+        : 'Объявление удалено.';
+    } catch { status.textContent = 'Не удалось удалить объявление. Проверьте его состояние перед повтором.'; }
+  }
+
   async function load() {
     status.textContent = 'Загружаем очередь…';
     try {
@@ -389,6 +419,18 @@ export async function initializeListingModeration({ document = globalThis.docume
         }
         if (!users.length) accounts.append(node(document, 'p', '', 'Активные профили школы не найдены.'));
         overview.append(accounts);
+        const listingPanel = node(document, 'section', 'ru-school-account-list');
+        listingPanel.append(node(document, 'h4', '', 'Объявления школы'));
+        const listingStatuses = { active: 'Опубликовано', pending: 'На проверке', rejected: 'Отклонено', removed: 'Удалено' };
+        for (const listing of listings) {
+          const card = node(document, 'article', 'ru-school-account-card');
+          card.append(node(document, 'b', '', typeof listing.title === 'string' ? listing.title.slice(0, 100) : 'Объявление'));
+          card.append(node(document, 'p', '', listingStatuses[listing.status]));
+          if (listing.status !== 'removed') card.append(actionButton(document, 'Удалить объявление', () => deleteSchoolListing(listing)));
+          listingPanel.append(card);
+        }
+        if (!listings.length) listingPanel.append(node(document, 'p', '', 'Объявления школы не найдены.'));
+        overview.append(listingPanel);
         const actionNames = { role_revoked: 'Снята школьная роль', account_deleted: 'Удалён аккаунт по решению школы',
           account_deleted_by_admin: 'Удалён аккаунт администратором', listing_deleted: 'Удалено объявление',
           issued: 'Выдано временное ограничение', lifted: 'Снято временное ограничение',

@@ -57,7 +57,7 @@ try {
   };
   async function until(expression) {
     for (let i = 0; i < 300; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
-    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, ready:document.readyState})`), exceptions);
+    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, stepUp:window.stepUpDiagnostics, ready:document.readyState})`), exceptions);
     throw new Error(`Browser condition timed out: ${expression}`);
   }
   await send('Runtime.enable'); await send('Page.enable');
@@ -467,12 +467,17 @@ try {
     const original = window.fetch.bind(window); let code = '';
     window.fetch = async (...args) => {
       const response = await original(...args);
+      if (args[0] === '/api/v1/me/step-up/email') {
+        const result = await response.clone().json().catch(() => ({}));
+        (window.stepUpDiagnostics ||= []).push({action:JSON.parse(args[1]?.body || '{}').action, status:response.status, error:result.error});
+      }
       if (args[0] === '/api/v1/me/step-up/email' && JSON.parse(args[1]?.body || '{}').action === 'send' && response.ok) {
         code = (await (await original('/local-mail')).text()).match(/\\d{6}/)?.[0] || '';
       }
       return response;
     };
-    window.prompt = () => code;
+    window.prompt = message => message.includes('УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ') ? 'УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ' : code;
+    window.confirm = () => true;
   })()` });
   await switchAccount('admin');
   await until("!!document.querySelector('.ru-suspension-form')");
@@ -492,6 +497,17 @@ try {
   await until(`!!(${suspensionCard})?.querySelector('button')`);
   await evaluate(`(${suspensionCard}).querySelector('button').click()`);
   await until(`!(${suspensionCard})`);
+  const disposableListing = await evaluate(`fetch('/api/v1/listings', {method:'POST',
+    headers:{'content-type':'application/json'}, body:JSON.stringify({title:'Проверка удаления объявления',
+      description:'Синтетическое объявление для проверки', category:'Учёба'})}).then(r => r.json()).then(d => d.id)`);
+  assert.ok(disposableListing);
+  await switchAccount('admin');
+  const listingCard = "[...document.querySelectorAll('.ru-school-account-card')].find(c => c.textContent.includes('Проверка удаления объявления'))";
+  await until(`!!(${listingCard})?.querySelector('button')`);
+  await evaluate(`(${listingCard}).querySelector('button').click()`);
+  await until("document.querySelector('#ruModerationStatus')?.textContent.includes('Объявление удалено')");
+  assert.equal(await evaluate(`fetch('/api/v1/school/admin/overview').then(r => r.json())
+    .then(d => d.listings.some(x => x.id === ${JSON.stringify(disposableListing)}))`), false);
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: promptAdapter.identifier });
   await switchAccount('second');
   await until("fetch('/api/v1/me/suspension').then(r => r.json()).then(d => d.suspended === false)");
