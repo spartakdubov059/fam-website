@@ -94,7 +94,7 @@ export function createYdbReadinessProbe(sql, { cacheMs = 5000, now = () => Date.
   };
 }
 
-export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false } = {}) {
+export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch } = {}) {
   const databaseUrl = env.FAM_RU_DATABASE_URL;
   const issuer = env.FAM_RU_AUTH_ISSUER;
   const audience = env.FAM_RU_AUTH_AUDIENCE;
@@ -108,10 +108,10 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const yandexAuth = yandexConfigured ? createYandexIdAuth({
     clientId: env.FAM_RU_YANDEX_CLIENT_ID,
     redirectUri: env.FAM_RU_YANDEX_REDIRECT_URI,
-    sessionSecret: env.FAM_RU_SESSION_SECRET,
+    sessionSecret: env.FAM_RU_SESSION_SECRET, fetchImpl: authFetch,
   }) : null;
   const authenticate = yandexAuth?.authenticate || (oidcConfigured
-    ? createOidcBearerAuthenticator({ issuer, audience, jwksUri })
+    ? createOidcBearerAuthenticator({ issuer, audience, jwksUri, fetchImpl: authFetch })
     : async () => null);
   const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
     && env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY);

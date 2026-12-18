@@ -9,7 +9,7 @@ import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import sharp from 'sharp';
 import {createRuntime} from '../../app/backend/runtime.mjs';
-import {createServer as createAppServer} from '../../app/backend/server.mjs';
+import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
 
 await verifyStagingInstance();
@@ -110,7 +110,72 @@ try{
   assert.equal(approved.status,200,JSON.stringify(approved.json));
   const photo=await request(photoPath,{subject:'student'});
   assert.equal(photo.status,200);assert.equal(photo.bytes.toString('ascii',8,12),'WEBP');
-  console.log('PRODUCTION_RUNTIME_SMOKE_PASS: YDB, signed OIDC, S3 HTTP, listing moderation and private media');
+  // Exercise the real Yandex OAuth handler and session against a local provider
+  // simulation. The injected transport never makes an external request.
+  const yandexUser=randomUUID(),subject='987654321';
+  await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active,first_name,last_name,class_name,city)
+    VALUES ('https://login.yandex.ru',${subject},${yandexUser},${school},'student',true,'Тест','Вход','8А','Казань');`;
+  let handler,yRuntime;
+  const yApp=createServer((req,res)=>handler(req,res));
+  const yOrigin=await listen(yApp);
+  try{
+    let challenge,exchanges=0;
+    const authFetch=async(url,options)=>{
+      if(String(url)==='https://oauth.yandex.ru/token'){
+        exchanges++;
+        assert.equal(options.redirect,'error');
+        const form=options.body;
+        assert.equal(form.get('code'),'synthetic-code');
+        assert.equal(form.get('redirect_uri'),yOrigin+'/auth/yandex/callback');
+        assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'),challenge);
+        return {ok:true,json:async()=>({token_type:'bearer',access_token:'synthetic-access-token'})};
+      }
+      if(String(url)==='https://login.yandex.ru/info?format=json'){
+        assert.equal(options.headers.authorization,'OAuth synthetic-access-token');
+        return {ok:true,json:async()=>({id:subject,client_id:'synthetic-client'})};
+      }
+      throw Error('unexpected provider endpoint');
+    };
+    yRuntime=await createRuntime({
+      FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,
+      FAM_RU_YANDEX_CLIENT_ID:'synthetic-client',FAM_RU_YANDEX_REDIRECT_URI:yOrigin+'/auth/yandex/callback',
+      FAM_RU_SESSION_SECRET:'synthetic-session-secret-'.repeat(3),
+      FAM_RU_S3_ENDPOINT:issuer,FAM_RU_S3_BUCKET:'synthetic-private',
+      FAM_RU_S3_ACCESS_KEY_ID:'synthetic',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-only',
+    },{authFetch});
+    handler=createRequestHandler(yRuntime);
+    const start=await fetch(yOrigin+'/auth/yandex/start',{redirect:'manual'});
+    assert.equal(start.status,302);
+    const authorization=new URL(start.headers.get('location'));
+    challenge=authorization.searchParams.get('code_challenge');
+    assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
+    const state=authorization.searchParams.get('state');
+    const stateCookie=start.headers.get('set-cookie').split(';',1)[0];
+    const callback=async returnedState=>fetch(yOrigin+'/auth/yandex/callback?'+new URLSearchParams({
+      state:returnedState,code:'synthetic-code'
+    }),{headers:{cookie:stateCookie},redirect:'manual'});
+    const denied=await callback('incorrect');
+    assert.match(denied.headers.get('location'),/auth_error/);
+    assert.equal(exchanges,0);
+    const loggedIn=await callback(state);
+    assert.equal(loggedIn.status,303);
+    assert.equal(loggedIn.headers.get('location'),'/');
+    assert.equal(exchanges,1);
+    const session=loggedIn.headers.getSetCookie().find(value=>value.startsWith('fam_ru_session='));
+    assert.ok(session?.includes('HttpOnly'));
+    assert.ok(!session.includes('synthetic-access-token'));
+    const cookie=session.split(';',1)[0];
+    const me=await fetch(yOrigin+'/api/v1/me',{headers:{cookie}});
+    assert.equal(me.status,200);
+    const invalidLogout=await fetch(yOrigin+'/auth/yandex/logout',{method:'POST',headers:{cookie,origin:'https://invalid.example'}});
+    assert.equal(invalidLogout.status,403);
+    const logout=await fetch(yOrigin+'/auth/yandex/logout',{method:'POST',headers:{cookie,origin:yOrigin}});
+    assert.equal(logout.status,204);
+  }finally{
+    await close(yApp);
+    await yRuntime?.close();
+  }
+  console.log('PRODUCTION_RUNTIME_SMOKE_PASS: YDB, signed OIDC, simulated Yandex OAuth PKCE, S3 HTTP, moderation and private media');
 }finally{
   if(app?.listening)await close(app);
   await runtime?.close();
