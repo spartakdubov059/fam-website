@@ -28,19 +28,11 @@ test("only serious hate, discrimination, threats and severe targeted harassment 
   assert.match(reviewer, /"severe_targeted_harassment"/);
 });
 
-test("provider outage approves locally clean ideas but holds text matching local safety flags", () => {
-  assert.match(reviewer, /if \(!apiKey\) return safeLocalFallback\(\)/);
-  assert.match(reviewer, /action: "ok",\s*reason_code: "safe_local_fallback"/);
-  assert.match(reviewer, /localFlag === "serious_hate_or_threat"/);
-  assert.match(reviewer, /reason_code: "serious_hate_or_threat"/);
-  assert.match(reviewer, /reason_code: "unsafe_content"/);
-  assert.match(contentSafety, /serious_hate_or_threat/);
-  const ideaStart = moderator.indexOf("if (isIdea) {");
-  const ideaEnd = moderator.indexOf("// For locally flagged text", ideaStart);
-  assert.ok(ideaStart >= 0 && ideaEnd > ideaStart);
-  const ideaPath = moderator.slice(ideaStart, ideaEnd);
-  assert.match(ideaPath, /reviewIdeaContent\(value, OPENAI_KEY, policyFlag\?\.code \?\? null\)/);
-  assert.doesNotMatch(ideaPath, /if \(!OPENAI_KEY\)/);
+test("provider outages hold ideas for review", () => {
+  assert.match(reviewer, /if \(!apiKey\) return unavailable\("missing_api_key"\)/);
+  assert.match(reviewer, /action: "pending",\s*reason_code: code/);
+  assert.doesNotMatch(reviewer, /safe_local_fallback/);
+  assert.match(reviewer, /return unavailable\("openai_invalid_response"\)/);
 });
 
 test("serious idea findings are recorded as higher-severity safety signals", () => {
