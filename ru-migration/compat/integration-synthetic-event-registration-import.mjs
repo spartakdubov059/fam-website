@@ -4,6 +4,8 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { exportLegacyEventRegistrations } from './event-registration-source-export.mjs';
 import { createEventRegistrationYdbImporter } from './event-registration-ydb-import.mjs';
+import {importSyntheticEventRegistrations,rollbackSyntheticEventRegistrations,syntheticEventRollbackDigest}
+  from './synthetic-event-registration-rollback.mjs';
 
 // Disposable-YDB rehearsal only. All identities and event rows are generated here.
 const eventId=randomUUID(),ownerId=randomUUID(),firstUserId=randomUUID(),secondUserId=randomUUID(),cancelledUserId=randomUUID();
@@ -47,6 +49,21 @@ try{
   const firstBatch={...mapped,rows:mapped.rows.filter(row=>row.legacy_source_id===firstSourceId)};
   const firstOccupancy={...occupancy,rows:[{event_id:eventId,taken:1}]};
   assert.equal((await importer.importBatch(firstBatch,firstOccupancy)).inserted,1);
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0],[{taken:1}]);
+  const rollbackArgs={sql,runId:'synthetic-event-rollback-'+randomUUID(),registration:mapped,occupancy,
+    expectedDigest:syntheticEventRollbackDigest(mapped,occupancy)};
+  assert.equal((await importSyntheticEventRegistrations(rollbackArgs)).code,'SYNTHETIC_EVENT_SCOPE_IMPORTED');
+  await sql`UPDATE fam_event_registrations SET status='cancelled'
+    WHERE event_id=${eventId} AND user_id=${secondUserId};`;
+  assert.equal((await rollbackSyntheticEventRegistrations(rollbackArgs)).code,'EVENT_ROLLBACK_TARGET_CHANGED');
+  await sql`UPDATE fam_event_registrations SET status='pending'
+    WHERE event_id=${eventId} AND user_id=${secondUserId};`;
+  assert.equal((await rollbackSyntheticEventRegistrations({...rollbackArgs,beforeCommit:async()=>{throw Error('interrupted');}})).code,
+    'SYNTHETIC_EVENT_ROLLBACK_ABORTED');
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0],[{taken:2}]);
+  assert.equal((await rollbackSyntheticEventRegistrations(rollbackArgs)).code,'SYNTHETIC_EVENT_SCOPE_ROLLED_BACK');
+  assert.equal((await rollbackSyntheticEventRegistrations(rollbackArgs)).code,'SYNTHETIC_EVENT_SCOPE_ALREADY_ROLLED_BACK');
+  assert.deepEqual((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${eventId};`)[0],[{user_id:firstUserId}]);
   assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0],[{taken:1}]);
   assert.deepEqual(await importer.importBatch(mapped,occupancy),{
     ok:true,code:'EVENT_REGISTRATION_BATCH_IMPORTED',inserted:2,unchanged:1,occupancy_rows_written:1,live_import_authorized:false});
