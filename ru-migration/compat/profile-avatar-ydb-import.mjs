@@ -53,6 +53,33 @@ export function prepareProfileAvatarYdbImportPlan(exported){
         ||profiles.has(entry.profile.id))return fail('INVALID_PROFILE_AVATAR_STAGE');
     profiles.set(entry.profile.id,entry);
   }
+  if(exported.avatar_deferred_count===0&&exported.deferred_avatar_receipts!==undefined
+    &&(!Array.isArray(exported.deferred_avatar_receipts)||exported.deferred_avatar_receipts.length!==0
+      ||!HASH.test(exported.deferred_avatar_manifest_sha256||'')
+      ||sha256(JSON.stringify(exported.deferred_avatar_receipts))!==exported.deferred_avatar_manifest_sha256))
+    return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
+  if(exported.avatar_deferred_count>0){
+    const receipts=exported.deferred_avatar_receipts;
+    if(!Array.isArray(receipts)||receipts.length!==exported.avatar_deferred_count
+      ||!HASH.test(exported.deferred_avatar_manifest_sha256||'')
+      ||sha256(JSON.stringify(receipts))!==exported.deferred_avatar_manifest_sha256)
+      return fail('DEFERRED_AVATAR_REVIEW_REQUIRED');
+    const seen=new Set();
+    for(const receipt of receipts){
+      if(!exact(receipt,['user_id','source_sha256','disposition','reviewed_by','reason_code','archive_receipt'])
+        ||!UUID.test(receipt.user_id)||!UUID.test(receipt.reviewed_by)||!HASH.test(receipt.source_sha256)
+        ||seen.has(receipt.user_id)||!profiles.has(receipt.user_id)
+        ||!['restricted_archive','exclude'].includes(receipt.disposition)
+        ||(receipt.disposition==='restricted_archive'?(receipt.reason_code!=='preserve_for_review'||!HASH.test(receipt.archive_receipt))
+          :(!['account_deleted','legal_exclusion'].includes(receipt.reason_code)||receipt.archive_receipt!==null)))
+        return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
+      const entry=profiles.get(receipt.user_id),auth=entry.authStatus;
+      const eligible=!entry.authorityReviewRequired&&auth.deletedAt===null&&!auth.isAnonymous
+        &&(auth.bannedUntil===null||Date.parse(auth.bannedUntil)<=auth.checkedAt*1000);
+      if(eligible)return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
+      seen.add(receipt.user_id);
+    }
+  }
   const seenIds=new Set(),seenKeys=new Set(),rows=[];let totalSourceBytes=0,totalTargetBytes=0;
   for(const item of exported.pending_avatar_media){
     const fields=['review_id','user_id','school_id','image_key','source_key_sha256','source_sha256','target_sha256',
@@ -72,7 +99,8 @@ export function prepareProfileAvatarYdbImportPlan(exported){
       &&(profile.profile.staff_position===null||profile.profile.staff_position==='')
       &&profile.authorityReviewRequired===false&&auth.deletedAt===null&&auth.isAnonymous===false
       &&(auth.bannedUntil===null||Date.parse(auth.bannedUntil)<=auth.checkedAt*1000);
-    if(!profile||profile.profile.school_id!==item.school_id||profile.profile.avatar_url!==''||!eligible)
+    if(!profile||profile.profile.school_id!==item.school_id||profile.profile.avatar_url!==''||!eligible
+      ||exported.deferred_avatar_receipts?.some(receipt=>receipt.user_id===item.user_id))
       return fail('PROFILE_AVATAR_LINK_OR_AUTHORITY_REQUIRED');
     seenIds.add(item.review_id);seenKeys.add(item.image_key);rows.push(Object.freeze({...item}));
     totalSourceBytes+=item.byte_length;totalTargetBytes+=item.target_byte_length;

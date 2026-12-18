@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mapLegacyProfileAvatarBatch} from './legacy-profile-avatar-media.mjs';
-import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles} from './legacy-profile-source-export.mjs';
+import {createPostgresLegacyProfileSnapshotReader,exportLegacyProfiles,deferredAvatarSourceDigest} from './legacy-profile-source-export.mjs';
+import {prepareProfileAvatarYdbImportPlan} from './profile-avatar-ydb-import.mjs';
 
 const owner='12345678-1234-4234-8234-123456789abc',school='reviewed-school',origin='https://source.example';
 const key=`${owner}/avatar_${owner}_synthetic.jpg`,url=`${origin}/storage/v1/object/public/avatars/${key}`;
@@ -73,11 +74,26 @@ test('profile export does not copy avatars for privileged, deleted, or currently
       deleted_at:null,banned_until:null,is_anonymous:false},
   ];
   const media=makeStore();
-  const exported=await exportLegacyProfiles({snapshotReader:{readSnapshot:async()=>({ok:true,rows,snapshotDigest:profileDigest(rows)})},
+  const options={snapshotReader:{readSnapshot:async()=>({ok:true,rows,snapshotDigest:profileDigest(rows)})},
     schoolIds:[school],nowSeconds:()=>1800000000,
-    avatarMedia:{sourceOrigin:origin,readSourceObject:media.readSourceObject,mediaStore:media.mediaStore}});
+    avatarMedia:{sourceOrigin:origin,readSourceObject:media.readSourceObject,mediaStore:media.mediaStore}};
+  assert.equal((await exportLegacyProfiles(options)).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
+  assert.equal(media.calls.puts.length,0,'no media is copied before all deferred decisions are verified');
+  const decisions=rows.slice(0,3).map(row=>({user_id:row.id,source_sha256:deferredAvatarSourceDigest(row),
+    disposition:'restricted_archive',reviewed_by:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    reason_code:'preserve_for_review',archive_receipt:'b'.repeat(64)}));
+  assert.equal((await exportLegacyProfiles({...options,deferredAvatarDecisions:decisions,
+    verifyDeferredAvatarDecision:async()=>false})).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
+  const exported=await exportLegacyProfiles({...options,deferredAvatarDecisions:decisions,
+    verifyDeferredAvatarDecision:async decision=>decision.archive_receipt==='b'.repeat(64)});
   assert.equal(exported.ok,true,JSON.stringify(exported));
   assert.equal(exported.source_avatar_count,4);assert.equal(exported.avatar_count,1);assert.equal(exported.avatar_deferred_count,3);
+  assert.equal(exported.deferred_avatar_receipts.length,3);
+  assert.equal(prepareProfileAvatarYdbImportPlan(exported).ok,true);
+  assert.equal(prepareProfileAvatarYdbImportPlan({...exported,deferred_avatar_receipts:[]}).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
+  const stale=decisions.map((d,i)=>i===0?{...d,source_sha256:'c'.repeat(64)}:d);
+  assert.equal((await exportLegacyProfiles({...options,deferredAvatarDecisions:stale,
+    verifyDeferredAvatarDecision:async()=>true})).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
   assert.equal(exported.pending_avatar_media.length,1);assert.equal(exported.pending_avatar_media[0].user_id,rows[3].id);
   assert.equal(media.calls.reads.length,2);assert.ok(media.calls.reads.every(ref=>ref.key===`42345678-1234-4234-8234-123456789abc/avatar_active.jpg`));
   assert.ok(exported.stage_snapshots.every(entry=>entry.profile.avatar_url===''));

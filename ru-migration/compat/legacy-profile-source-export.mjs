@@ -17,6 +17,32 @@ const exact=(row,fields)=>row!==null&&typeof row==='object'&&!Array.isArray(row)
   &&Object.keys(row).length===fields.length&&fields.every(field=>Object.hasOwn(row,field));
 const digest=rows=>createHash('sha256').update(JSON.stringify(['fam-ru-legacy-profile-source-v1',rows])).digest('hex');
 const mediaDigest=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const HEX=/^[a-f0-9]{64}$/;
+// Binds a decision to the exact source reference without exporting the URL.
+export const deferredAvatarSourceDigest=profile=>mediaDigest(['fam-ru-deferred-avatar-v1',profile.id,profile.avatar_url]);
+
+async function reviewDeferredAvatars(profiles,decisions,verify){
+  if(!Array.isArray(decisions)||decisions.length!==profiles.length||typeof verify!=='function')return null;
+  const byId=new Map(),receipts=[];
+  for(const d of decisions){
+    if(!exact(d,['user_id','source_sha256','disposition','reviewed_by','reason_code','archive_receipt'])
+      ||!UUID.test(d.user_id)||!UUID.test(d.reviewed_by)||!HEX.test(d.source_sha256)||byId.has(d.user_id)
+      ||!['restricted_archive','exclude'].includes(d.disposition)
+      ||(d.disposition==='restricted_archive'?(d.reason_code!=='preserve_for_review'||!HEX.test(d.archive_receipt))
+        :(!['account_deleted','legal_exclusion'].includes(d.reason_code)||d.archive_receipt!==null)))return null;
+    byId.set(d.user_id,d);
+  }
+  for(const profile of profiles){
+    const decision=byId.get(profile.id);
+    if(!decision||decision.source_sha256!==deferredAvatarSourceDigest(profile))return null;
+    // The caller must independently verify reviewer authority and the archive
+    // receipt or approved exclusion. A supplied hash alone is insufficient.
+    try{if(await verify(Object.freeze({...decision}))!==true)return null;}catch{return null;}
+    receipts.push(Object.freeze({...decision}));
+  }
+  return receipts.sort((a,b)=>a.user_id.localeCompare(b.user_id));
+}
 const sourceError=code=>Object.assign(new Error(code),{sourceCode:code});
 
 async function readProfilePages(query,{pageSize,maxRows}){
@@ -69,7 +95,7 @@ function validSnapshot(snapshot){
 }
 
 export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=()=>Math.floor(Date.now()/1000),
-  pageSize=100,maxRows=10000,avatarMedia}={}){
+  pageSize=100,maxRows=10000,avatarMedia,deferredAvatarDecisions,verifyDeferredAvatarDecision}={}){
   if(typeof snapshotReader?.readSnapshot!=='function'||!Array.isArray(schoolIds)||schoolIds.length===0
       ||typeof nowSeconds!=='function'||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
       ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_PROFILE_EXPORT_CONFIG');
@@ -84,7 +110,7 @@ export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=
   if(first.snapshotDigest!==second.snapshotDigest)return fail('PROFILE_SOURCE_CHANGED_DURING_EXPORT');
   const checkedAt=nowSeconds();
   if(!Number.isSafeInteger(checkedAt)||checkedAt<0)return fail('INVALID_PROFILE_EXPORT_CONFIG');
-  const stageSnapshots=[],transferableAvatarProfiles=[];let authorityReviewRequiredCount=0,sourceAvatarCount=0,avatarCount=0;
+  const stageSnapshots=[],transferableAvatarProfiles=[],deferredAvatarProfiles=[];let authorityReviewRequiredCount=0,sourceAvatarCount=0,avatarCount=0;
   for(let index=0;index<second.rows.length;index++){
     const row=second.rows[index];
     if(row.auth_id!==row.id)return {...fail('PROFILE_AUTH_USER_MISSING'),row_index:index};
@@ -99,9 +125,15 @@ export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=
     if(!mapped.ok)return Object.freeze({...fail(mapped.code),row_index:index});
     const transferableAvatar=hasAvatar&&!authorityReviewRequired&&mapped.link_eligible;
     if(transferableAvatar){avatarCount++;transferableAvatarProfiles.push(profile);}
+    else if(hasAvatar)deferredAvatarProfiles.push(profile);
     const stagedProfile=hasAvatar?Object.freeze({...profile,avatar_url:''}):Object.freeze(profile);
     stageSnapshots.push(Object.freeze({profile:stagedProfile,authStatus:Object.freeze(authStatus),authorityReviewRequired}));
   }
+  // Resolve every deferred image before copying any objects. Never silently
+  // remove a source reference merely because its account cannot be linked.
+  const deferredReceipts=deferredAvatarProfiles.length
+    ?await reviewDeferredAvatars(deferredAvatarProfiles,deferredAvatarDecisions,verifyDeferredAvatarDecision):[];
+  if(!deferredReceipts)return fail('DEFERRED_AVATAR_REVIEW_REQUIRED');
   let pendingAvatarMedia=[];
   let avatarMediaManifestSha256=mediaDigest([]);
   if(avatarCount){
@@ -138,6 +170,7 @@ export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=
   return Object.freeze({ok:true,code:'LEGACY_PROFILES_EXPORTED',source_table:'public.profiles',auth_status_source:'auth.users',
     row_count:stageSnapshots.length,authority_review_required_count:authorityReviewRequiredCount,avatar_count:avatarCount,
     source_avatar_count:sourceAvatarCount,avatar_deferred_count:sourceAvatarCount-avatarCount,
+    deferred_avatar_receipts:Object.freeze(deferredReceipts),deferred_avatar_manifest_sha256:mediaDigest(deferredReceipts),
     source_digest:second.snapshotDigest,stage_manifest_sha256:mediaDigest(stageSnapshots),stage_snapshots:Object.freeze(stageSnapshots),
     pending_avatar_media:Object.freeze([...pendingAvatarMedia]),avatar_media_manifest_sha256:avatarMediaManifestSha256,
     live_import_authorized:false});
