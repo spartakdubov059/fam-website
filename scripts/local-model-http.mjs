@@ -70,11 +70,13 @@ export function postJson(url, payload, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) 
       });
     });
 
-    request.setTimeout(timeoutMs, () => {
-      request.destroy(new Error(
-        "Local inference timed out after " + Math.round(timeoutMs / 60000) + " minutes.",
-      ));
-    });
+    const timeout = () => request.destroy(new Error(
+      "Local inference timed out after " + Math.round(timeoutMs / 60000) + " minutes.",
+    ));
+    // Socket inactivity alone does not bound a response that keeps sending data.
+    const deadline = setTimeout(timeout, timeoutMs);
+    request.on("close", () => clearTimeout(deadline));
+    request.setTimeout(timeoutMs, timeout);
     request.on("error", reject);
     request.end(body);
   });
