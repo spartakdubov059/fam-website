@@ -672,18 +672,16 @@ Deno.serve(async (req: Request) => {
         await Promise.all(imageUrls.map((url) => removePendingListingImage(url, userId)));
         return respond({ ok: false, status: "rejected", reason: moderation.reason ?? "Текст не прошёл проверку.", reason_code: moderation.reason_code ?? null }, 200, headers);
       }
-      if (imageUrls.length && moderation.action === "pending") {
-        await Promise.all(imageUrls.map((url) => removePendingListingImage(url, userId)));
-        imageUrls = [];
-      }
-
       const textModeration = moderation;
       const stagedImagePaths: string[] = [];
-      let pendingImageReview = false;
+      let pendingImageReview = moderation.action === "pending" && imageUrls.length > 0;
 
       try {
         for (const imageUrl of imageUrls) {
-          const imageReview = await moderate(text, authorization, origin, true, imageUrl, safetyContext);
+          // If text is pending, keep the image private and let the worker
+          // recheck the complete idea when the provider recovers.
+          const imageReview = moderation.action === "pending"
+            ? moderation : await moderate(text, authorization, origin, true, imageUrl, safetyContext);
           if (imageReview.action === "reject") {
             await Promise.all(imageUrls.map((url) => removePendingListingImage(url, userId)));
             return respond({
@@ -786,7 +784,7 @@ Deno.serve(async (req: Request) => {
       school_id: profile.school_id,
     });
     if (!moderation) return fail("Сервис модерации недоступен. Сообщение не отправлено.", 503, headers);
-    if (moderation.action !== "ok") {
+    if (moderation.action !== "ok" || moderation.degraded) {
       return respond({
         ok: false,
         status: moderation.action === "pending" ? "pending" : "rejected",
