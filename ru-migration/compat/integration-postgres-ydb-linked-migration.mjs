@@ -46,6 +46,8 @@ import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive,createYdb
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,decodeSyntheticLinkedBackup,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
+import {prepareLinkedDispositions,createLinkedDispositionVerifier} from './linked-dispositions.mjs';
+import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1'||process.env.FAM_RU_SYNTHETIC_LINKED_YDB!=='1')
   throw Error('Disposable PostgreSQL and YDB only');
@@ -468,19 +470,35 @@ try{
     assert.equal(interruptedQuotas.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
     const result=await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans});
     assert.equal(result.ok,true,JSON.stringify(result));
-    // A checkpoint is insufficient if its separately stored decision evidence
-    // has changed. Replay must reject it without silently rewriting the journal.
+    // This older linked fixture has 16 steps. Exercise the separate catalog
+    // disposition journal against YDB with explicit synthetic review receipts.
+    const reviewer=owner,digest='a'.repeat(64);
+    const decisions=[{ok:true,code:'SCHOOL_ACCOUNT_DISPOSITION_REVIEWED',
+      source_table:'public.school_accounts',source_digest:digest,
+      receipts:[{source_id:visitor,source_sha256:digest,reviewed_by:reviewer,
+        disposition:'exclude',archive_receipt:null}],live_import_authorized:false},
+      ...MIGRATION_SOURCE_CATALOG.filter(row=>row.state==='restart').map(row=>({
+        ok:true,code:'RESTART_DISPOSITION_REVIEWED',source_table:row.table,source_digest:digest,
+        row_count:1,disposition:'rebuild_without_replay',reviewed_by:reviewer,live_import_authorized:false}))];
+    const evidence=decisions.map(row=>({tables:[row.source_table],digest:row.source_digest,
+      payload_digest:createHash('sha256').update(JSON.stringify(row)).digest('hex')}));
+    const dispositionPlan=prepareLinkedDispositions(decisions,evidence);
+    const journal=createLinkedDispositionVerifier(resumed,{runId:'synthetic-linked-journal-'+randomUUID()});
+    assert.equal((await journal.importBatch(dispositionPlan)).inserted,dispositionPlan.rows.length);
+    assert.equal((await journal.importBatch(dispositionPlan)).unchanged,dispositionPlan.rows.length);
     const dispositionTable='public.school_accounts';
+    const journalRunId='synthetic-linked-journal-'+randomUUID();
+    const isolatedJournal=createLinkedDispositionVerifier(resumed,{runId:journalRunId});
+    assert.equal((await isolatedJournal.importBatch(dispositionPlan)).ok,true);
     const disposition=(await sql`SELECT decision_digest FROM fam_linked_rehearsal_dispositions
-      WHERE run_id=${runId} AND source_table=${dispositionTable};`)[0];
+      WHERE run_id=${journalRunId} AND source_table=${dispositionTable};`)[0];
     assert.equal(disposition.length,1);
     await sql`UPDATE fam_linked_rehearsal_dispositions SET decision_digest=${'f'.repeat(64)}
-      WHERE run_id=${runId} AND source_table=${dispositionTable};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,
-      'LINKED_COMMITTED_TARGET_MISMATCH');
+      WHERE run_id=${journalRunId} AND source_table=${dispositionTable};`;
+    assert.equal((await isolatedJournal.importBatch(dispositionPlan)).code,'LINKED_DISPOSITION_TARGET_CONFLICT');
     await sql`UPDATE fam_linked_rehearsal_dispositions SET decision_digest=${disposition[0].decision_digest}
-      WHERE run_id=${runId} AND source_table=${dispositionTable};`;
-    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).ok,true);
+      WHERE run_id=${journalRunId} AND source_table=${dispositionTable};`;
+    assert.equal((await isolatedJournal.importBatch(dispositionPlan)).ok,true);
 
     // Both database links may remain intact while the private bytes are lost.
     for(const key of [plans[0].listing_media[0].image_key,plans[6].media.image_integrity[0].object_key]){
