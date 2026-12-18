@@ -1536,6 +1536,13 @@
         <div id="schoolAdminAccessStatus" class="profile-access-status" aria-live="polite"></div>
         <button type="button" class="button button-primary" data-action="apply-school-admin" id="schoolAdminApplyBtn" style="width:100%;">Отправить заявку</button>
       </div>
+      <details id="manualTextIdeaReviews" class="profile-box profile-disclosure hidden">
+        <summary><span class="profile-disclosure-title"><span><b>Проверка текстовых идей</b><small>Закрытая очередь школы</small></span></span></summary>
+        <div class="profile-disclosure-body">
+          <button type="button" class="button button-secondary button-small" data-action="refresh-text-ideas">Обновить очередь</button>
+          <div id="manualTextIdeaList" aria-live="polite"></div>
+        </div>
+      </details>
       <details id="manualListingReviews" class="profile-box profile-disclosure hidden">
         <summary><span class="profile-disclosure-title"><span><b>Проверка объявлений</b><small>Закрытая очередь школы</small></span></span><span class="profile-disclosure-arrow">⌄</span></summary>
         <div class="profile-disclosure-body">
@@ -4368,6 +4375,52 @@ window.onunhandledrejection = function() {
     return source === "message" ? "сообщения" : source === "idea" ? "почта идей" : source === "listing" ? "объявления" : "фото";
   }
 
+  async function loadTextIdeaReviews() {
+    const box = $("manualTextIdeaReviews"), list = $("manualTextIdeaList");
+    if (!box || !list) return;
+    box.classList.toggle("hidden", !user || profile?.role !== "school_admin");
+    if (!user || profile?.role !== "school_admin") { list.replaceChildren(); return; }
+    list.textContent = "Загружаем очередь…";
+    try {
+      const { data, error } = await sb.functions.invoke("council-management", { body: { action: "list_pending_text_ideas" } });
+      if (error || !data?.ok) throw new Error();
+      const items = Array.isArray(data.items) ? data.items : [];
+      list.replaceChildren();
+      if (!items.length) { list.textContent = "Идей для проверки нет."; return; }
+      for (const item of items) {
+        const card = document.createElement("div");
+        card.className = "safety-report-card";
+        const text = document.createElement("p");
+        text.textContent = item.text || "";
+        card.append(text);
+        for (const decision of ["approve", "reject"]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button-secondary button-small";
+          button.textContent = decision === "approve" ? "Одобрить" : "Отклонить";
+          button.dataset.action = "review-text-idea";
+          button.dataset.id = item.id;
+          button.dataset.decision = decision;
+          card.append(button);
+        }
+        list.append(card);
+      }
+    } catch { list.textContent = "Очередь временно недоступна."; }
+  }
+
+  async function reviewTextIdea(button) {
+    if (!button?.dataset.id || profile?.role !== "school_admin") return;
+    button.disabled = true;
+    try {
+      const { data, error } = await sb.functions.invoke("council-management", { body: {
+        action: "review_text_idea", target_id: button.dataset.id, decision: button.dataset.decision
+      }});
+      if (error || !data?.ok) throw new Error();
+      notice("Решение сохранено.");
+    } catch { notice("Не удалось подтвердить решение."); }
+    finally { await loadTextIdeaReviews(); }
+  }
+
   async function loadManualListingReviews() {
     const box = $("manualListingReviews");
     const list = $("manualListingReviewsList");
@@ -5021,6 +5074,7 @@ window.onunhandledrejection = function() {
         await loadCouncilAdminTools();
         await loadUserSafetyReports();
         await loadManualListingReviews();
+        await loadTextIdeaReviews();
       }
       if (profile.role === "council_member") await loadCouncilDeletionRequestPanel();
       updateIdeaCounters(); renderIdeaFolderContent();
@@ -5532,6 +5586,8 @@ window.onunhandledrejection = function() {
     else if (action === 'clear-my-ideas') { window.clearMyIdeas(); }
     else if (action === 'apply-school-admin') { submitSchoolAdminRequest(); }
     else if (action === 'refresh-council-admin') { loadCouncilAdminTools(); loadUserSafetyReports(); }
+    else if (action === 'refresh-text-ideas') { loadTextIdeaReviews(); }
+    else if (action === 'review-text-idea') { reviewTextIdea(btn); }
     else if (action === 'refresh-manual-listings') { loadManualListingReviews(); }
     else if (action === 'review-manual-listing') { reviewManualListing(btn); }
     else if (action === 'refresh-safety-reports') { loadUserSafetyReports(); }
