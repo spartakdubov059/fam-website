@@ -201,29 +201,15 @@ export async function reviewIdeaContent(
   apiKey: string,
   localFlag: string | null = null,
 ): Promise<DisputeReviewResult> {
-  const safeLocalFallback = (): DisputeReviewResult => {
-    if (localFlag === "serious_hate_or_threat") {
-      return {
-        action: "pending",
-        reason_code: "serious_hate_or_threat",
-        reason: "Локальная проверка обнаружила возможный признак ненависти, дискриминации или угрозы. Идея передана на дополнительную проверку.",
-      };
-    }
-    if (localFlag) {
-      return {
-        action: "reject",
-        reason_code: "unsafe_content",
-        reason: "Идея содержит тему, которую нельзя предлагать как школьное действие. Переформулируйте предложение в безопасном контексте.",
-      };
-    }
-    return {
-      action: "ok",
-      reason_code: "safe_local_fallback",
-      reason: "Идея прошла базовые локальные проверки. Дополнительный ИИ-сервис временно недоступен.",
-    };
-  };
+  // A local keyword scan cannot establish that an idea is safe when the
+  // contextual provider is unavailable. Keep the content pending.
+  const unavailable = (code = "openai_unavailable"): DisputeReviewResult => ({
+    action: "pending",
+    reason_code: code,
+    reason: "Проверка идеи временно недоступна. Идея ожидает проверки.",
+  });
 
-  if (!apiKey) return safeLocalFallback();
+  if (!apiKey) return unavailable("missing_api_key");
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 8_000);
@@ -293,14 +279,16 @@ export async function reviewIdeaContent(
   if (!response?.ok) {
     const status = response?.status ?? 0;
     console.warn("fam_idea_moderation_provider_error", status);
-    return safeLocalFallback();
+    return unavailable(status === 429 ? "openai_rate_limited"
+      : status === 401 || status === 403 ? "openai_key_rejected"
+      : status === 400 ? "openai_bad_request" : "openai_unavailable");
   }
 
   const body = await response.json().catch(() => null);
   const message = body?.choices?.[0]?.message;
   const answer = message?.content;
   if (message?.refusal || typeof answer !== "string" || !answer.trim()) {
-    return safeLocalFallback();
+    return unavailable("openai_invalid_response");
   }
 
   const parsed = parseJson(answer);
