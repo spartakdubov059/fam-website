@@ -29,7 +29,7 @@ function fixture(change = () => {}) {
     else if (p === '/pulls/12') { prReads++; data = prReads > 1 && d.finalPr ? d.finalPr : d.pr; }
     else if (p === '/pulls/12/commits') data = d.commits;
     else if (p === '/pulls/12/files') data = d.filesChanged || [
-      { filename: 'scripts/fam-sdlc-github.mjs' }, { filename: 'tests/agent-integration/fam-sdlc-github.test.mjs' }
+      { filename: 'scripts/fam-sdlc-github.mjs', status: 'modified' }, { filename: 'tests/agent-integration/fam-sdlc-github.test.mjs', status: 'modified' }
     ];
     else if (p === '/pulls/12/reviews') data = d.reviews;
     else if (p === '/issues/12/comments') data = d.comments;
