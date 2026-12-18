@@ -51,6 +51,49 @@ function json(body: Record<string, unknown>, status: number, headers: Record<str
   });
 }
 
+// Only paths returned by the server-only review RPC are accepted.
+function manualPhotoPath(value: unknown, author: unknown): string | null {
+  if (typeof value !== "string" || typeof author !== "string" || !UUID_RE.test(author)) return null;
+  const pattern = new RegExp("^" + author + "/listing_" + author + "_[a-z0-9-]{1,50}\\.(jpg|png|webp)$", "i");
+  return pattern.test(value) ? value : null;
+}
+
+async function manualPhotoPreview(path: string): Promise<string | null> {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(SUPABASE_URL + "/storage/v1/object/sign/listing-images-pending/" + encoded, {
+    method: "POST", headers: serviceHeaders(), body: JSON.stringify({ expiresIn: 300 }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.signedURL !== "string") return null;
+  const signed = data.signedURL;
+  if (signed.startsWith(SUPABASE_URL + "/storage/v1/")) return signed;
+  if (signed.startsWith("/object/sign/listing-images-pending/")) return SUPABASE_URL + "/storage/v1" + signed;
+  if (signed.startsWith("/storage/v1/object/sign/listing-images-pending/")) return SUPABASE_URL + signed;
+  return null;
+}
+
+async function publishManuallyReviewedPhoto(path: string, author: string): Promise<{url: string; path: string}> {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const source = await fetch(SUPABASE_URL + "/storage/v1/object/authenticated/listing-images-pending/" + encoded, {
+    headers: serviceHeaders(), signal: AbortSignal.timeout(15000),
+  });
+  if (!source.ok) throw new Error("private_photo_unavailable");
+  const mime = (source.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  const extension = extensions[mime];
+  if (!extension || Number(source.headers.get("content-length") || 0) > 5 * 1024 * 1024) throw new Error("invalid_photo");
+  const bytes = new Uint8Array(await source.arrayBuffer());
+  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("invalid_photo");
+  const publicPath = "listing_" + author + "_" + crypto.randomUUID() + "." + extension;
+  const uploaded = await fetch(SUPABASE_URL + "/storage/v1/object/listings-images/" + publicPath, {
+    method: "POST", headers: { ...serviceHeaders(), "Content-Type": mime, "x-upsert": "false" },
+    body: bytes, signal: AbortSignal.timeout(15000),
+  });
+  if (!uploaded.ok) throw new Error("photo_publish_failed");
+  return { path: publicPath, url: SUPABASE_URL + "/storage/v1/object/public/listings-images/" + publicPath };
+}
+
 function maskEmail(value: unknown): string {
   if (typeof value !== "string") return "Пользователь";
   const email = value.trim();
@@ -658,6 +701,60 @@ Deno.serve(async (req: Request) => {
 
     if (action === "overview") {
       return json({ ok: true, ...(await listOverview(actor.school_id)) }, 200, headers);
+    }
+
+    if (action === "list_manual_listings") {
+      const result = await adminRequest("rpc/get_listing_manual_reviews", "POST", { p_actor: actorId });
+      if (!result.ok || !Array.isArray(result.data)) {
+        return json({ ok: false, error: "Не удалось загрузить очередь." }, 503, headers);
+      }
+      const items = await Promise.all(result.data.map(async (row: any) => {
+        const path = manualPhotoPath(row.image_path, row.author_id);
+        let preview: string | null = null;
+        if (path) {
+          try { preview = await manualPhotoPreview(path); } catch { /* Keep preview unavailable. */ }
+        }
+        const { image_path: _path, ...safe } = row;
+        return { ...safe, has_photo: Boolean(row.image_path), photo_preview: preview };
+      }));
+      return json({ ok: true, items }, 200, headers);
+    }
+
+    if (action === "review_manual_listing") {
+      const listingId = typeof payload.target_id === "string" ? payload.target_id : "";
+      const decision = payload.decision === "approve" ? "approved"
+        : payload.decision === "reject" ? "rejected" : "";
+      if (!UUID_RE.test(listingId) || !decision) {
+        return json({ ok: false, error: "Выберите объявление и решение." }, 400, headers);
+      }
+      const lookup = await adminRequest("rpc/get_listing_manual_reviews", "POST", {
+        p_actor: actorId, p_listing: listingId,
+      });
+      const row = lookup.ok && Array.isArray(lookup.data) ? lookup.data[0] : null;
+      if (!row) return json({ ok: false, error: "Объявление недоступно для проверки." }, 403, headers);
+      let published: {url: string; path: string} | null = null;
+      if (decision === "approved" && row.image_path) {
+        const path = manualPhotoPath(row.image_path, row.author_id);
+        if (!path) return json({ ok: false, error: "Некорректный путь фотографии." }, 409, headers);
+        try { published = await publishManuallyReviewedPhoto(path, row.author_id); }
+        catch { return json({ ok: false, error: "Не удалось опубликовать проверенное фото." }, 503, headers); }
+      }
+      const reviewed = await adminRequest("rpc/review_listing_manual_review", "POST", {
+        p_actor: actorId, p_listing: listingId, p_decision: decision, p_image_url: published?.url ?? null,
+      });
+      if (!reviewed.ok) {
+        // A network/database failure may have an ambiguous outcome. Do not remove
+        // a public object that might already be referenced by an approved listing.
+        return json({ ok: false, error: "Не удалось подтвердить решение. Обновите очередь." }, 503, headers);
+      }
+      if (reviewed.data !== true) {
+        if (published) {
+          try { await storageRemove("listings-images", [published.path]); } catch { /* Log cleanup separately. */ }
+        }
+        return json({ ok: false, error: "Объявление уже рассмотрено или недоступно." }, 409, headers);
+      }
+      await recordAudit(actor.school_id, actorId, row.author_id, "manual_listing_" + decision, { listing_id: listingId });
+      return json({ ok: true, status: decision }, 200, headers);
     }
 
     if (action === "agent_dashboard") {
