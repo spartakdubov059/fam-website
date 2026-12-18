@@ -182,7 +182,7 @@ expect(result.get("approved") == 1, "worker did not approve photo")
 rows = decode(request("GET", "/rest/v1/listings?id=eq." + queued["listing_id"], service), "worker listing")
 expect(rows[0]["photo_status"] == "approved" and rows[0]["image_url"], "photo state not approved")
 queued = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
-    "p_user_id": author, "p_title": "Фото", "p_description": "TEST_PROVIDER_520",
+    "p_user_id": author, "p_title": "Фото", "p_description": "TEST_IMAGE_520",
     "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a",
     "p_image_path": path
 }), "enqueue failed provider")
