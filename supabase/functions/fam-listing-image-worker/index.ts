@@ -224,6 +224,7 @@ async function removePublishedImageIfUnreferenced(path) {
 async function finish(task, state, details = {}) {
   const result = await rpc("finish_listing_image_moderation_task", {
     p_queue_id: task.queue_id,
+    p_attempts: task.attempts,
     p_state: state,
     p_reason_code: details.reason_code || null,
     p_reason: details.reason || null,
