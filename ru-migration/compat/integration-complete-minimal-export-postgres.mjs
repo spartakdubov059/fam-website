@@ -6,8 +6,8 @@ import sharp from 'sharp';
 import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
-import {rehearseSyntheticCatalogMigration} from './synthetic-catalog-rehearsal.mjs';
-import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
+import {rehearseSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
+import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
@@ -418,12 +418,12 @@ try{
       const recoveredIdentities=openSyntheticLinkedIdentities(identityBackup.bytes,identityKey,identityBackup.sha256);
       assert.equal(recoveredIdentities.ok,true,recoveredIdentities.code);
       const restoredSubjects=Object.fromEntries(recoveredIdentities.identities.map(r=>[r.user_id,r.subject]));
-      const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
+      const backup=await backupSyntheticCatalogMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(backup.ok,true,backup.code);
-      const restore=await restoreSyntheticLinkedBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
+      const restore=await restoreSyntheticCatalogBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:backup.sha256});
       assert.equal(restore.ok,true,JSON.stringify(restore));
-      const damaged=await restoreSyntheticLinkedBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
+      const damaged=await restoreSyntheticCatalogBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:'0'.repeat(64)});
       assert.equal(damaged.ok,false);
       const restoreEndpoint=process.env.FAM_RU_SYNTHETIC_RESTORE_ENDPOINT;
@@ -436,13 +436,13 @@ try{
         restoreSql.begin=target.begin.bind(target);
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoreRun='synthetic-linked-'+randomUUID();
-        const interrupted=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,
+        const interrupted=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,
           bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
             if(step==='school_catalog')throw Error('synthetic interruption after catalog');
           }});
         assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.deepEqual((await restoreSql`SELECT id FROM fam_schools WHERE id=${school};`)[0],[{id:school}]);
-        const stagedOnly=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,
+        const stagedOnly=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,
           bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
             if(step==='legacy_profiles')throw Error('synthetic interruption after profile staging');
           }});
@@ -457,9 +457,9 @@ try{
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
-        const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
+        const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
-        assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
+        assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
         assert.deepEqual((await restoreSql`SELECT body FROM fam_messages WHERE id=${message};`)[0],[{body:sourceMessage.body}]);
       }finally{await restoreDriver.close();}
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
