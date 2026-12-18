@@ -83,7 +83,7 @@ def user(role, school):
     return u["id"], session["access_token"]
 
 author, token = user("student", "school-a")
-peer, peer_token = user("student", "school-a")
+peer, peer_token = user("council_member", "school-a")
 admin, admin_token = user("school_admin", "school-a")
 outsider, outsider_token = user("school_admin", "school-b")
 
