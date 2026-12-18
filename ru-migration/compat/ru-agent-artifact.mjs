@@ -7,7 +7,7 @@ const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-
 const hex = (value, n) => typeof value === 'string' && value.length === n && /^[a-f0-9]+$/.test(value);
 const ownedPrivate = stat => typeof process.getuid === 'function' && stat.uid === process.getuid() && (stat.mode & 0o077) === 0;
 const digest = value => createHash('sha256').update(value).digest('hex');
-const valid = a => a && Object.keys(a).sort().join(',') === 'approvedPaths,claimToken,patch,patchSha256,revision,taskId'
+export const isValidRuAgentArtifact = a => a && Object.keys(a).sort().join(',') === 'approvedPaths,claimToken,patch,patchSha256,revision,taskId'
   && uuid(a.taskId) && uuid(a.claimToken) && hex(a.revision, 40) && hex(a.patchSha256, 64)
   && typeof a.patch === 'string' && Buffer.byteLength(a.patch) <= 120000 && digest(a.patch) === a.patchSha256
   && Array.isArray(a.approvedPaths) && a.approvedPaths.length > 0
@@ -28,7 +28,7 @@ export function saveRuAgentArtifact({ directory, taskId, claimToken, revision, p
   try {
     const artifact = { taskId, claimToken, revision, patch: proposal?.patch,
       patchSha256: proposal?.review?.patch_sha256, approvedPaths: proposal?.review?.paths };
-    if (!isRuAgentArtifactDirectory(directory) || !valid(artifact)) return false;
+    if (!isRuAgentArtifactDirectory(directory) || !isValidRuAgentArtifact(artifact)) return false;
     const encoded = JSON.stringify(artifact);
     if (Buffer.byteLength(encoded) > 130000) return false;
     fd = openSync(join(directory, taskId + '.json'), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -56,7 +56,7 @@ export function readRuAgentArtifact({ directory, taskId } = {}) {
     }
     if (offset > 130000 || offset !== stat.size) return null;
     const artifact = JSON.parse(buffer.toString('utf8', 0, offset));
-    return valid(artifact) && artifact.taskId === taskId ? artifact : null;
+    return isValidRuAgentArtifact(artifact) && artifact.taskId === taskId ? artifact : null;
   } catch { return null; }
   finally { if (fd !== undefined) closeSync(fd); }
 }

@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { saveRuAgentArtifact } from './ru-agent-artifact.mjs';
+import { createRuArtifactBroker, createRuArtifactClient } from './ru-agent-artifact-broker.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
@@ -15,7 +15,7 @@ import { runRuAgentQueueTask } from './ru-agent-queue-runner.mjs';
 
 if (process.env.FAM_RU_SYNTHETIC_AGENT_QUEUE !== '1') throw Error('disposable_synthetic_database_required');
 const driver = new Driver('grpc://127.0.0.1:2136/local', { 'ydb.sdk.enable_discovery': false });
-let server, artifactDir;
+let server, artifactDir, artifactServer;
 try {
   await driver.ready();
   const sql = query(driver);
@@ -48,12 +48,20 @@ try {
   const patch = 'diff --git a/' + path + ' b/' + path + '\n--- a/' + path + '\n+++ b/' + path
     + '\n@@ -1,1 +1,2 @@\n+// Synthetic queue rehearsal\n function node(document, label, index) {\n';
   let saved;
-  if (process.env.FAM_RU_QA_IMAGE_ID) artifactDir = mkdtempSync(join(tmpdir(), 'ru-agent-handoff-'));
+  artifactDir = mkdtempSync(join(tmpdir(), 'ru-agent-handoff-'));
+  const artifactWriterToken = randomBytes(32).toString('hex'), artifactReaderToken = randomBytes(32).toString('hex');
+  artifactServer = createRuArtifactBroker({ directory: artifactDir, writerToken: artifactWriterToken, readerToken: artifactReaderToken });
+  await new Promise(resolve => artifactServer.listen(0, '127.0.0.1', resolve));
+  const artifactUrl = 'http://127.0.0.1:' + artifactServer.address().port;
+  const writer = createRuArtifactClient({ url: artifactUrl, token: artifactWriterToken });
+  const readerClient = createRuArtifactClient({ url: artifactUrl, token: artifactReaderToken });
   const result = await runRuAgentQueueTask({ cwd, branch: 'codex/synthetic-agent-rehearsal', revision, bridge,
-    model: async () => patch, saveProposal: async value => { saved = value; return artifactDir ? saveRuAgentArtifact({ directory: artifactDir, ...value }) : true; } });
+    model: async () => patch, saveProposal: async value => { saved = value; return writer.save(value); } });
   assert.equal(result.code, 'AGENT_PROPOSAL_AWAITING_INDEPENDENT_QA');
   assert.equal(result.task_id, enqueued.id);
   assert.equal(saved.proposal.patch, patch);
+  assert.equal(await readerClient.next(), enqueued.id);
+  assert.equal((await readerClient.read(enqueued.id)).patch, patch);
   const rows = (await sql`SELECT status, result_summary, claim_token FROM fam_agent_tasks WHERE id=${enqueued.id};`)[0];
   assert.equal(rows[0].status, 'in_progress');
   assert.match(rows[0].result_summary, /Модель подготовила предложение/);
@@ -65,16 +73,16 @@ try {
   assert.equal(denied.error, 'independent_review_required');
   const mismatched = await bridge({ ...review, patch_sha256: '0'.repeat(64) }, qaToken);
   assert.equal(mismatched.advanced, false);
-  if (artifactDir) {
+  if (process.env.FAM_RU_QA_IMAGE_ID) {
     // Separate process receives only the QA credential, never the developer token.
     const env = { PATH: process.env.PATH, HOME: process.env.HOME,
       CONTAINERS_CONF: process.env.CONTAINERS_CONF,
-      FAM_RU_AGENT_ARTIFACT_DIR: artifactDir,
+      FAM_RU_ARTIFACT_BROKER_URL: artifactUrl, FAM_RU_ARTIFACT_READER_TOKEN: artifactReaderToken,
       FAM_RU_AGENT_BRIDGE_URL: 'http://127.0.0.1:' + server.address().port + '/api/v1/internal/coder-task',
       FAM_RU_QA_WORKER_TOKEN: qaToken, FAM_RU_QA_IMAGE_ID: process.env.FAM_RU_QA_IMAGE_ID,
       FAM_RU_QA_CONNECTION: process.env.FAM_RU_QA_CONNECTION,
       FAM_RU_QA_ENGINE: process.env.FAM_RU_QA_ENGINE };
-    const child = spawn(process.execPath, ['ru-migration/compat/run-ru-agent-qa.mjs', enqueued.id], { cwd, env });
+    const child = spawn(process.execPath, ['ru-migration/compat/run-ru-agent-qa.mjs', '--next'], { cwd, env });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });
@@ -90,12 +98,15 @@ try {
     // Exercise rejection and transition without claiming sandbox execution.
     const reviewed = await bridge(review, qaToken);
     assert.equal(reviewed.advanced, true);
+    assert.equal(await readerClient.acknowledge(enqueued.id, saved.proposal.review.patch_sha256), true);
+    assert.equal(await readerClient.next(), null);
     const event = (await sql`SELECT actor FROM fam_agent_task_events WHERE task_id=${enqueued.id}
       AND event_type='blocked';`)[0];
     assert.deepEqual(event, [{ actor: 'fam-ru-independent-qa-v1' }]);
   }
   console.log('YDB_RU_AGENT_QUEUE_PASS: real queue, legal archive and HTTP bridge; synthetic model, no release');
 } finally {
+  if (artifactServer) await new Promise(resolve => artifactServer.close(resolve));
   if (artifactDir) rmSync(artifactDir, { recursive: true, force: true });
   if (server) await new Promise(resolve => server.close(resolve));
   await driver.close();
