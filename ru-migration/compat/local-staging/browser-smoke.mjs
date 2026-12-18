@@ -129,7 +129,7 @@ try {
   assert.match(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).backgroundImage"), /winter-fairytale-mobile/);
   await until("!!document.querySelector('.winter-campaign img')");
   // The active seasonal title animates once as the carousel enters its slide.
-  await evaluate("document.querySelector('#ruHeroDots button:nth-child(2)').click()");
+  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#ruHeroTrack').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
   await until("!!document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')");
   assert.equal(await evaluate("document.querySelectorAll('#ruHeroTrack .is-active').length"), 1);
   assert.match(await evaluate("getComputedStyle(document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), /famLetter/);
@@ -153,7 +153,7 @@ try {
   }
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await until("document.querySelector('#ruHeroRotation')?.getAttribute('aria-pressed') === 'false'");
-  await evaluate("document.querySelector('#ruHeroDots button:nth-child(2)').click()");
+  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#ruHeroTrack').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
   await until("!!document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), 'none');
   await evaluate("document.querySelector('#ruHeroDots button:first-child').click()");
