@@ -65,3 +65,7 @@ revoke all on function public.test_make_listing_due(uuid) from public,anon,authe
 grant execute on function public.test_make_listing_due(uuid) to service_role;
 notify pgrst, 'reload schema';
 """)
+
+generated = (root / "queue-fixture.sql").read_text()
+if "private as " + chr(36) * 2 not in generated or chr(36) * 2 + ";" not in generated:
+    raise SystemExit("Invalid SQL quoting in isolated lease helper")
