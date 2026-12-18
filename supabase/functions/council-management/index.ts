@@ -1,3 +1,4 @@
+import { matchesImageSignature } from "../_shared/image-signature.js";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 
 function readKey(variable: string): string {
@@ -85,6 +86,7 @@ async function publishManuallyReviewedPhoto(path: string, author: string): Promi
   if (!extension || Number(source.headers.get("content-length") || 0) > 5 * 1024 * 1024) throw new Error("invalid_photo");
   const bytes = new Uint8Array(await source.arrayBuffer());
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("invalid_photo");
+  if (!matchesImageSignature(bytes, mime)) throw new Error("invalid_photo_signature");
   const publicPath = "listing_" + author + "_" + crypto.randomUUID() + "." + extension;
   const uploaded = await fetch(SUPABASE_URL + "/storage/v1/object/listings-images/" + publicPath, {
     method: "POST", headers: { ...serviceHeaders(), "Content-Type": mime, "x-upsert": "false" },
