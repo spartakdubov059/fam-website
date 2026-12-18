@@ -246,6 +246,7 @@ async function publishPendingListingImage(
   if (statedLength > 5 * 1024 * 1024) throw new Error("Фото больше допустимого размера.");
   const bytes = new Uint8Array(await source.arrayBuffer());
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("Фото больше допустимого размера.");
+  if (!hasImageSignature(bytes, mime)) throw new Error("Файл не соответствует формату фотографии.");
 
   const publicPath = "listing_" + userId + "_" + crypto.randomUUID() + "." + extension;
   const uploaded = await fetch(SUPABASE_URL + "/storage/v1/object/listings-images/" + publicPath, {
