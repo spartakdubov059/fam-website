@@ -118,7 +118,8 @@ ok(council("review_manual_listing", target_id=reject["listing"]["id"], decision=
 contact = submit({**listing, "description": "Почта test@example.com"})
 expect(not contact.get("ok"), "contact accepted")
 
-for bucket in ("listing-images-pending", "listings-images"):
+# The storage guard test already created the pending bucket.
+for bucket in ("listings-images",):
     ok(request("POST", "/storage/v1/bucket", service, {"id": bucket, "name": bucket, "public": False}), "bucket")
 image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=")
 path = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
