@@ -103,8 +103,20 @@ export async function observePullRequest(number, scope = 'candidate', read = git
     }
     const approvals = [...latest.values()].filter(r => r.state === 'APPROVED' && r.commit_id === sha && !authors.has(r.user.id));
     const owner = approvals.find(r => r.user.id === repo.owner.id);
-    result.evidence.owner_review = owner?.id ?? null;
-    if (!owner) missing.push('owner_approval');
+    // A repository owner may also be the PR author. An explicit owner command
+    // authorizes the revision, while a separate non-author review remains mandatory.
+    const comments = await pages(read, '/issues/' + number + '/comments');
+    const commands = comments.filter(c => validId(c.id) && validUser(c.user) && c.user.id === repo.owner.id &&
+      Number.isFinite(Date.parse(c.updated_at)) &&
+      (c.body?.trim() === '/approve ' + sha || c.body?.trim() === '/revoke ' + sha))
+      .sort((a,b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id);
+    const command = commands[0];
+    const ownerReview = latest.get(repo.owner.id);
+    const blockedByReview = command && ownerReview && ['CHANGES_REQUESTED', 'DISMISSED'].includes(ownerReview.state) &&
+      Date.parse(ownerReview.submitted_at) >= Date.parse(command.updated_at);
+    const ownerApproval = command ? (command.body.trim() === '/approve ' + sha && !blockedByReview ? command.id : null) : owner?.id;
+    result.evidence.owner_approval = ownerApproval ?? null;
+    if (!ownerApproval) missing.push('owner_approval');
     let independent = null;
     for (const r of approvals.filter(r => r.user.id !== repo.owner.id)) {
       const { data: permission } = await read('/collaborators/' + r.user.login + '/permission');
