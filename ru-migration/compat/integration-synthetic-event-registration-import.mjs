@@ -43,8 +43,13 @@ try{
         'request',Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST(${timestamp} AS Timestamp)));`;
   });
   const importer=createEventRegistrationYdbImporter(sql);
+  // Simulate an interrupted earlier batch that already established occupancy.
+  const firstBatch={...mapped,rows:mapped.rows.filter(row=>row.legacy_source_id===firstSourceId)};
+  const firstOccupancy={...occupancy,rows:[{event_id:eventId,taken:1}]};
+  assert.equal((await importer.importBatch(firstBatch,firstOccupancy)).inserted,1);
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0],[{taken:1}]);
   assert.deepEqual(await importer.importBatch(mapped,occupancy),{
-    ok:true,code:'EVENT_REGISTRATION_BATCH_IMPORTED',inserted:3,unchanged:0,occupancy_rows_written:1,live_import_authorized:false});
+    ok:true,code:'EVENT_REGISTRATION_BATCH_IMPORTED',inserted:2,unchanged:1,occupancy_rows_written:1,live_import_authorized:false});
   assert.deepEqual(await importer.importBatch(mapped,occupancy),{
     ok:true,code:'EVENT_REGISTRATION_BATCH_IMPORTED',inserted:0,unchanged:3,occupancy_rows_written:1,live_import_authorized:false});
   const restored=(await sql`SELECT user_id,status,created_at IS NULL AS timestamp_is_null,
