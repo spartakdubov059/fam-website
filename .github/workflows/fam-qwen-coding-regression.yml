@@ -13,6 +13,7 @@ on:
       - "tests/fixtures/fam-qa-isolation.test.mjs"
       - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
+      - "tests/integration/fam-governance-model-contract.mjs"
       - "tests/security/fam-verify-proposed-tests.test.mjs"
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
@@ -42,6 +43,7 @@ on:
       - "tests/fixtures/fam-qa-isolation.test.mjs"
       - "tests/security/fam-refresh-inline-csp.test.mjs"
       - "scripts/run-local-coder.mjs"
+      - "tests/integration/fam-governance-model-contract.mjs"
       - "tests/security/fam-verify-proposed-tests.test.mjs"
       - "scripts/local-model-*.mjs"
       - "scripts/fam-qwen-technical-memory.mjs"
@@ -73,6 +75,8 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: "22"
+      - name: Verify governance proposal with synthetic local inference
+        run: node tests/integration/fam-governance-model-contract.mjs
       - name: Test coding contracts without inference
         run: |
           node --check scripts/run-local-coder.mjs
