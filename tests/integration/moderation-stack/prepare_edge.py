@@ -32,12 +32,22 @@ export async function fakeProviderFetch(url: string, options: RequestInit): Prom
   return new Response("{}", { status: 503 });
 }
 """)
+# The local Supabase runtime injects an internal HTTP API URL and does not pass
+# custom env-file values to edge functions. In this disposable copy only, use
+# a canonical test HTTPS origin for persisted image references; all Storage API
+# traffic still targets the local SUPABASE_URL.
+council = dest / "council-management" / "index.ts"
+council_text = council.read_text()
+needle = 'const STORAGE_PUBLIC_URL = (Deno.env.get("FAM_STORAGE_PUBLIC_URL") ?? SUPABASE_URL).replace(/\\/$/, "");'
+if needle not in council_text:
+    raise SystemExit("Canonical storage origin setting missing from council function")
+council.write_text(council_text.replace(needle, 'const STORAGE_PUBLIC_URL = "https://test-project.supabase.co";'))
 config = root / "supabase/config.toml"
 with config.open("a") as out:
     out.write("\n[functions.moderate]\nverify_jwt = false\n[functions.test-config]\nverify_jwt = false\n[functions.fam-listing-image-worker]\nverify_jwt = false\n")
 p = dest / "test-config"
 p.mkdir(exist_ok=True)
-(p / "index.ts").write_text('Deno.serve(() => Response.json({ url: Deno.env.get("SUPABASE_URL"), public_url: Deno.env.get("FAM_STORAGE_PUBLIC_URL") }));')
+(p / "index.ts").write_text('Deno.serve(() => Response.json({ url: Deno.env.get("SUPABASE_URL") }));')
 
 # Reuse the actual queue SQL without running historical cron or production URLs.
 old = pathlib.Path("supabase/migrations/20261110210025_add_persistent_listing_image_review_queue.sql").read_text()
