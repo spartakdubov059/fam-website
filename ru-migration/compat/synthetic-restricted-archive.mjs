@@ -7,7 +7,7 @@ import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryp
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const hex=/^[a-f0-9]{64}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const tables=new Set(['public.school_accounts','public.profiles']);
+const tables=new Set(['public.school_accounts','public.profiles','auth.users']);
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const binding=x=>x&&tables.has(x.sourceTable)&&uuid.test(x.sourceId??'')
   &&hex.test(x.sourceSha256??'')&&uuid.test(x.reviewedBy??'');

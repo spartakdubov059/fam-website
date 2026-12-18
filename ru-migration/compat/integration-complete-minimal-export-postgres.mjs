@@ -20,6 +20,7 @@ import {legacyEventRowDigest} from './legacy-event-migration.mjs';
 import {stageLegacyEventMedia} from './legacy-event-media-staging.mjs';
 import {createPostgresSchoolAccountReader} from './school-accounts-disposition.mjs';
 import {createPostgresLegacyProfileSnapshotReader} from './legacy-profile-source-export.mjs';
+import {createSyntheticRestrictedArchive} from './synthetic-restricted-archive.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
 import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
@@ -533,7 +534,8 @@ try{
   }
   // An auth-only account is invisible to a profile-led LEFT JOIN. It must
   // block the account snapshot until its disposition has been reviewed.
-  const orphanInsert=await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false)',[randomUUID()]);
+  const orphanId=randomUUID();
+  const orphanInsert=await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false)',[orphanId]);
   assert.equal(orphanInsert.rowCount,1);
   const orphan=await createPostgresLegacyProfileSnapshotReader(pool).readSnapshot();
   assert.equal(orphan.code,'PROFILE_AUTH_WITHOUT_PROFILE');
@@ -541,6 +543,26 @@ try{
   const blocked=await exportLegacyMigrationSources({pool,context,schemaSecurityReview,maxDurationMs:120000});
   assert.equal(blocked.reason,'PROFILE_AUTH_WITHOUT_PROFILE');
   assert.equal(blocked.exports,undefined);
+  // Synthetic encrypted archive of the exact minimal PostgreSQL evidence.
+  const canonical=(await pool.query('SELECT jsonb_build_array($1::text,NULL::text,NULL::text,false)::text AS payload',[orphanId])).rows[0].payload;
+  const payload=Buffer.from(canonical),sha=createHash('sha256').update(payload).digest('hex');
+  const archiveObjects=new Map();
+  const archive=createSyntheticRestrictedArchive({environment:'synthetic',key:randomBytes(32),
+    authorizeReview:async x=>x.sourceTable==='auth.users'&&x.reviewedBy===reviewer,
+    store:{async putIfAbsent(key,bytes){if(!archiveObjects.has(key))archiveObjects.set(key,bytes);},
+      async get(key){return archiveObjects.get(key);}}});
+  const sealed=await archive.archive({sourceTable:'auth.users',sourceId:orphanId,sourceSha256:sha,reviewedBy:reviewer,payload});
+  assert.equal(sealed.ok,true);
+  const decision={source_id:orphanId,source_sha256:sha,reviewed_by:reviewer,archive_receipt:sealed.receipt};
+  context['legacy-profile-source-export.mjs'].orphanAccountReview={decisions:[decision],async verifyArchiveReceipt(d){
+    const restored=await archive.restore({sourceTable:d.source_table,sourceId:d.source_id,
+      sourceSha256:d.source_sha256,reviewedBy:d.reviewed_by,receipt:d.archive_receipt});
+    return restored.ok&&createHash('sha256').update(restored.bytes).digest('hex')===d.source_sha256;
+  }};
+  const reviewed=await exportLegacyMigrationSources({pool,context,schemaSecurityReview,maxDurationMs:120000});
+  assert.equal(reviewed.ok,true,JSON.stringify(reviewed));
+  const reviewedProfiles=reviewed.exports.find(x=>x.code==='LEGACY_PROFILES_EXPORTED');
+  assert.deepEqual(reviewedProfiles.auth_orphan_archive_receipts,[decision]);
   await pool.query('ALTER POLICY synthetic_school_policy ON public.schools USING (false)');
   assert.equal((await verifySourceSecurityReview(pool,schemaSecurityReview)).code,'SOURCE_SECURITY_REVIEW_MISMATCH');
   const changed=await exportLegacyMigrationSources({pool,context,schemaSecurityReview,maxDurationMs:120000});

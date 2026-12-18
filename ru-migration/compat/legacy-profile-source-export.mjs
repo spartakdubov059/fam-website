@@ -15,6 +15,13 @@ const SQL=`SELECT p.id,p.school_id,p.role,p.first_name,p.last_name,p.class_name,
 // receive an explicit disposition before a complete account export is accepted.
 const AUTH_ORPHANS=`SELECT EXISTS (SELECT 1 FROM auth.users u
   WHERE NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=u.id)) AS has_orphans`;
+// Only minimal status evidence is hashed in PostgreSQL. Credentials and
+// identity metadata never leave the source.
+const AUTH_ORPHAN_ROWS=`SELECT u.id::text AS source_id,
+  encode(sha256(convert_to(jsonb_build_array(u.id::text,${TIME('u.deleted_at')},
+    ${TIME('u.banned_until')},u.is_anonymous)::text,'UTF8')),'hex') AS source_sha256
+  FROM auth.users u WHERE NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=u.id)
+  ORDER BY u.id LIMIT 10001`;
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
 const MAX_AVATAR_EXPORT_BYTES=64*1024*1024,AVATAR_EXPORT_CHUNK_SIZE=500;
 const exact=(row,fields)=>row!==null&&typeof row==='object'&&!Array.isArray(row)
@@ -49,6 +56,38 @@ async function reviewDeferredAvatars(profiles,decisions,verify){
 }
 const sourceError=code=>Object.assign(new Error(code),{sourceCode:code});
 
+async function reviewOrphanAccounts(client,review){
+  if(!Array.isArray(review?.decisions)||typeof review.verifyArchiveReceipt!=='function')
+    throw sourceError('PROFILE_AUTH_WITHOUT_PROFILE');
+  const result=await client.query(AUTH_ORPHAN_ROWS);
+  if(!Array.isArray(result?.rows)||result.rows.length>10000||!result.rows.length
+      ||result.rows.length!==review.decisions.length)throw sourceError('PROFILE_AUTH_REVIEW_REQUIRED');
+  const decisions=new Map();
+  for(const d of review.decisions){
+    if(!exact(d,['source_id','source_sha256','reviewed_by','archive_receipt'])
+      ||!UUID.test(d.source_id)||!HEX.test(d.source_sha256)||!UUID.test(d.reviewed_by)
+      ||!HEX.test(d.archive_receipt)||decisions.has(d.source_id))throw sourceError('PROFILE_AUTH_REVIEW_REQUIRED');
+    decisions.set(d.source_id,d);
+  }
+  const receipts=[];let previous='';
+  for(const row of result.rows){
+    if(!exact(row,['source_id','source_sha256'])||!UUID.test(row.source_id)||!HEX.test(row.source_sha256)
+      ||row.source_id<=previous)throw sourceError('PROFILE_AUTH_REVIEW_REQUIRED');
+    previous=row.source_id;
+    const d=decisions.get(row.source_id);
+    if(!d||d.source_sha256!==row.source_sha256)throw sourceError('PROFILE_AUTH_REVIEW_REQUIRED');
+    // The verifier must authenticate the reviewer and read back the encrypted
+    // archive containing this exact source evidence. A supplied hash is insufficient.
+    let verified=false;
+    try{verified=await review.verifyArchiveReceipt(Object.freeze({...d,source_table:'auth.users'}))===true;}catch{}
+    if(!verified)throw sourceError('PROFILE_AUTH_ARCHIVE_PROOF_REQUIRED');
+    receipts.push(Object.freeze({...d}));
+  }
+  return Object.freeze(receipts);
+}
+const profileDigest=(rows,receipts)=>receipts?.length
+  ?mediaDigest(['fam-ru-profile-snapshot-v2',rows,receipts]):digest(rows);
+
 async function readProfilePages(query,{pageSize,maxRows}){
   const rows=[];let after=null;
   for(;;){
@@ -73,7 +112,7 @@ async function readProfilePages(query,{pageSize,maxRows}){
 // It never selects email, credentials, tokens, identity JSON, or user metadata.
 export function createPostgresLegacyProfileSnapshotReader(pool){
   if(typeof pool?.connect!=='function')throw new TypeError('read-only PostgreSQL pool required');
-  return Object.freeze({async readSnapshot({pageSize=100,maxRows=10000}={}){
+  return Object.freeze({async readSnapshot({pageSize=100,maxRows=10000,orphanAccountReview}={}){
     if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
         ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_PROFILE_EXPORT_CONFIG');
     let client,inTransaction=false;
@@ -84,10 +123,12 @@ export function createPostgresLegacyProfileSnapshotReader(pool){
       const authCoverage=await client.query(AUTH_ORPHANS);
       if(!Array.isArray(authCoverage?.rows)||authCoverage.rows.length!==1
           ||typeof authCoverage.rows[0]?.has_orphans!=='boolean')throw sourceError('PROFILE_AUTH_COVERAGE_INVALID');
-      if(authCoverage.rows[0].has_orphans)throw sourceError('PROFILE_AUTH_WITHOUT_PROFILE');
+      const receipts=authCoverage.rows[0].has_orphans?await reviewOrphanAccounts(client,orphanAccountReview):[];
+      if(!receipts.length&&orphanAccountReview?.decisions?.length)throw sourceError('PROFILE_AUTH_REVIEW_REQUIRED');
       const rows=await readProfilePages(client.query.bind(client),{pageSize,maxRows});
       await client.query('COMMIT');inTransaction=false;
-      return Object.freeze({ok:true,rows:Object.freeze(rows),snapshotDigest:digest(rows)});
+      return Object.freeze({ok:true,rows:Object.freeze(rows),snapshotDigest:profileDigest(rows,receipts),
+        ...(receipts.length?{authOrphanReceipts:receipts}:{})});
     }catch(error){
       if(inTransaction)try{await client.query('ROLLBACK');}catch{/* release still runs */}
       return fail(error?.sourceCode??'PROFILE_SOURCE_READ_FAILED');
@@ -96,22 +137,30 @@ export function createPostgresLegacyProfileSnapshotReader(pool){
 }
 
 function validSnapshot(snapshot){
-  return exact(snapshot,['ok','rows','snapshotDigest'])&&snapshot.ok===true&&Array.isArray(snapshot.rows)
+  const receipts=snapshot?.authOrphanReceipts;
+  const profileIds=new Set(Array.isArray(snapshot?.rows)?snapshot.rows.map(row=>row?.id):[]);
+  const fields=receipts===undefined?['ok','rows','snapshotDigest']:['ok','rows','snapshotDigest','authOrphanReceipts'];
+  return exact(snapshot,fields)&&snapshot.ok===true&&Array.isArray(snapshot.rows)
     &&snapshot.rows.length<=10000&&snapshot.rows.every(row=>exact(row,ROW_FIELDS))
+    &&(receipts===undefined||(Array.isArray(receipts)&&receipts.length>0&&receipts.length<=10000
+      &&receipts.every((r,i)=>exact(r,['source_id','source_sha256','reviewed_by','archive_receipt'])
+        &&UUID.test(r.source_id)&&HEX.test(r.source_sha256)&&UUID.test(r.reviewed_by)&&HEX.test(r.archive_receipt)
+        &&!profileIds.has(r.source_id)
+        &&(i===0||receipts[i-1].source_id<r.source_id))))
     &&typeof snapshot.snapshotDigest==='string'&&/^[a-f0-9]{64}$/.test(snapshot.snapshotDigest)
-    &&digest(snapshot.rows)===snapshot.snapshotDigest;
+    &&profileDigest(snapshot.rows,receipts)===snapshot.snapshotDigest;
 }
 
 export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=()=>Math.floor(Date.now()/1000),
-  pageSize=100,maxRows=10000,avatarMedia,deferredAvatarDecisions,verifyDeferredAvatarDecision}={}){
+  pageSize=100,maxRows=10000,avatarMedia,deferredAvatarDecisions,verifyDeferredAvatarDecision,orphanAccountReview}={}){
   if(typeof snapshotReader?.readSnapshot!=='function'||!Array.isArray(schoolIds)||schoolIds.length===0
       ||typeof nowSeconds!=='function'||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
       ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_PROFILE_EXPORT_CONFIG');
   let first,second;
   try{
-    first=await snapshotReader.readSnapshot({pageSize,maxRows});
+    first=await snapshotReader.readSnapshot({pageSize,maxRows,orphanAccountReview});
     if(!first?.ok)return fail(first?.code??'PROFILE_SOURCE_READ_FAILED');
-    second=await snapshotReader.readSnapshot({pageSize,maxRows});
+    second=await snapshotReader.readSnapshot({pageSize,maxRows,orphanAccountReview});
     if(!second?.ok)return fail(second?.code??'PROFILE_SOURCE_READ_FAILED');
   }catch{return fail('PROFILE_SOURCE_READ_FAILED');}
   if(!validSnapshot(first)||!validSnapshot(second))return fail('INVALID_PROFILE_SOURCE_SNAPSHOT');
@@ -179,6 +228,8 @@ export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=
     row_count:stageSnapshots.length,authority_review_required_count:authorityReviewRequiredCount,avatar_count:avatarCount,
     source_avatar_count:sourceAvatarCount,avatar_deferred_count:sourceAvatarCount-avatarCount,
     deferred_avatar_receipts:Object.freeze(deferredReceipts),deferred_avatar_manifest_sha256:mediaDigest(deferredReceipts),
+    auth_orphan_archive_receipts:Object.freeze([...(second.authOrphanReceipts??[])]),
+    auth_orphan_archive_manifest_sha256:mediaDigest(second.authOrphanReceipts??[]),
     source_digest:second.snapshotDigest,stage_manifest_sha256:mediaDigest(stageSnapshots),stage_snapshots:Object.freeze(stageSnapshots),
     pending_avatar_media:Object.freeze([...pendingAvatarMedia]),avatar_media_manifest_sha256:avatarMediaManifestSha256,
     live_import_authorized:false});
