@@ -24,10 +24,11 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let busy = false;
   let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0;
   let displayed = [], displayedPage = 0, displayedMore = false, displayedCursor = null;
+  let messageView = null;
   let pollTimer = null, polling = false, failures = 0, suspended = false;
   const readRequests = new Set();
   const canPoll = () => typeof document.addEventListener === 'function' && !document.hidden
-    && !suspended && !panel.hidden && !!currentUser && !!currentPeer && !busy;
+    && !suspended && !panel.hidden && !!currentUser && !!messageView && !busy;
   function cancelPoll() {
     if (pollTimer !== null) timers.clearTimeout(pollTimer);
     pollTimer = null;
@@ -39,7 +40,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   }
   function clearPrivateView() {
     ++navigation;
-    currentUser = null; currentPeer = null; messages = []; displayed = [];
+    currentUser = null; currentPeer = null; messageView = null; messages = []; displayed = [];
     inboxPage = displayedPage = 0; inboxHasMore = displayedMore = false;
     inboxCursor = displayedCursor = null;
     cancelPoll(); readRequests.clear(); list.replaceChildren(); form.hidden = true; back.hidden = true;
@@ -49,7 +50,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
     || (item.sender_id === peer && item.receiver_id === currentUser);
   async function pollConversation() {
     if (!canPoll() || polling) return;
-    const generation = navigation, user = currentUser, peer = currentPeer;
+    const generation = navigation, user = currentUser, peer = currentPeer, view = messageView;
     polling = true;
     try {
       const me = await json('/api/v1/me', { credentials: 'same-origin', cache: 'no-store' });
@@ -58,14 +59,37 @@ export async function initializeMessages({ document = globalThis.document, fetch
         clearPrivateView(); status.textContent = 'Сеанс изменился. Откройте сообщения заново.'; return;
       }
       if (!me.response.ok || !UUID.test(me.result?.profile?.id || '')) throw Error();
-      const next = await json(pageUrl(0, null, peer), { credentials: 'same-origin', cache: 'no-store' });
+      const next = await json(pageUrl(0, null, view === 'conversation' ? peer : null), { credentials: 'same-origin', cache: 'no-store' });
       if (generation !== navigation || !canPoll()) return;
       if (!next.response.ok || !Array.isArray(next.result?.messages) || typeof next.result.has_more !== 'boolean') throw Error();
+      if (view === 'inbox') {
+        const latest = validMessages(next.result.messages);
+        const latestIds = new Set(latest.map(item => item.id));
+        const overlap = messages.some(item => latestIds.has(item.id));
+        const gap = messages.length > 0 && latest.length > 0 && next.result.has_more && !overlap;
+        const combined = gap ? latest : merge(latest, messages.filter(item => !latestIds.has(item.id)));
+        const updates = new Map(latest.map(item => [item.id, item]));
+        const refreshed = combined.map(item => updates.get(item.id) || item);
+        if (JSON.stringify(refreshed) !== JSON.stringify(messages)) {
+          messages = refreshed;
+          if (gap || inboxPage === 0) {
+            inboxPage = 0;
+            inboxHasMore = next.result.has_more;
+            inboxCursor = next.result.next_cursor || null;
+          }
+          showThreads();
+        }
+        failures = 0;
+        return;
+      }
       const latest = validMessages(next.result.messages).filter(item => belongsToPeer(item, peer)).reverse();
       const merged = merge(displayed, latest);
+      const displayedIds = new Set(displayed.map(item => item.id));
+      const gap = displayed.length > 0 && latest.length > 0 && next.result.has_more
+        && !latest.some(item => displayedIds.has(item.id));
       if (JSON.stringify(merged) !== JSON.stringify(displayed)) {
-        renderConversation(merged, displayedPage, displayedMore || (displayedPage === 0 && next.result.has_more),
-          peer, generation, displayedPage ? displayedCursor : next.result.next_cursor || null);
+        renderConversation(merged, gap ? 0 : displayedPage, gap || displayedMore || (displayedPage === 0 && next.result.has_more),
+          peer, generation, !gap && displayedPage ? displayedCursor : next.result.next_cursor || null);
       }
       failures = 0;
     } catch { failures = Math.min(failures + 1, 4); }
@@ -75,7 +99,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   document.addEventListener?.('famru:view-changed', () => {
     if (document.getElementById('mainContent')?.getAttribute('data-ru-active-view') !== 'messages') {
       ++navigation; cancelPoll(); panel.hidden = true; open.setAttribute('aria-expanded', 'false');
-      currentPeer = null; displayed = []; list.replaceChildren();
+      currentPeer = null; messageView = null; displayed = []; list.replaceChildren();
     }
   });
   document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelPoll(); });
@@ -103,6 +127,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   function showThreads() {
     const generation = ++navigation;
     cancelPoll(); displayed = [];
+    messageView = 'inbox';
     currentPeer = null;
     back.hidden = true;
     form.hidden = true;
@@ -120,6 +145,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
     }
     if (!peers.size) {
       list.append(node(document, 'p', 'ru-messages-status', 'Пока нет диалогов. Напишите автору объявления на доске.'));
+      schedulePoll();
       return;
     }
     for (const [peer, latest] of peers) {
@@ -148,6 +174,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
       });
       list.append(more);
     }
+    schedulePoll();
   }
 
   async function refresh() {
@@ -174,6 +201,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
     const generation = ++navigation;
     cancelPoll(); failures = 0;
     currentPeer = peer;
+    messageView = 'conversation';
     back.hidden = false;
     form.hidden = false;
     list.replaceChildren();
@@ -237,7 +265,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
 
   async function showArchivedMessage(messageId) {
     ++navigation;
-    cancelPoll(); displayed = [];
+    cancelPoll(); displayed = []; messageView = null;
     const message = messages.find(item => item.id === messageId && isLegacyOrphan(item));
     if (!message) return showThreads();
     currentPeer = null;

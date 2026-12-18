@@ -65,6 +65,34 @@ test('open conversations receive new messages, pause while hidden and clear on s
   assert.equal(scheduled.size, 0);
 });
 
+test('inbox updates new dialogs and backs off after a failed refresh', async () => {
+  const { document, values } = fixture();
+  document.addEventListener = () => {};
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const other = '44444444-4444-4444-8444-444444444444';
+  const first = { id: '33333333-3333-4333-8333-333333333331', sender_id: peer, receiver_id: owner, body: 'Первый', is_read: true };
+  const second = { ...first, id: '33333333-3333-4333-8333-333333333332', sender_id: other, body: 'Другой диалог' };
+  let rows = [first], fail = false, task;
+  const timers = { setTimeout(fn, delay) { task = { fn, delay }; return 1; }, clearTimeout() { task = null; } };
+  await initializeMessages({ document, timers, fetchImpl: async url => {
+    if (fail) throw Error('offline');
+    return { status: 200, ok: true, json: async () => url === '/api/v1/me'
+      ? { profile: { id: owner } } : { messages: rows, has_more: false } };
+  } });
+  const tick = async () => { const callback = task.fn; callback(); await new Promise(resolve => setImmediate(resolve)); };
+  await values.ruOpenMessages.listeners.click();
+  rows = [second, first];
+  await tick();
+  assert.deepEqual(values.ruMessageList.children.map(item => item.textContent), ['Диалог · Другой диалог', 'Диалог · Первый']);
+  fail = true;
+  await tick();
+  assert.equal(task.delay, 60000);
+  fail = false;
+  await tick();
+  assert.equal(task.delay, 30000);
+});
+
 test('Russian fallback opens the authenticated inbox and marks only the recipient message read', async () => {
   const { document, values } = fixture();
   const ownerId = '11111111-1111-4111-8111-111111111111';
