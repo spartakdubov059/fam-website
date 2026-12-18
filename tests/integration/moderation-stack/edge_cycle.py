@@ -176,11 +176,20 @@ expect(published_image == image, "approved manual photo bytes changed")
 denied(request("POST", "/storage/v1/object/sign/listings-images/" + public_image_path, anon, {"expiresIn": 300}, token=outsider_token), "cross-school photo signing")
 
 # A second rejected submission must not delete the first submission's staged file.
-submit({**listing, "image_url": url, "description": "Почта test@example.com"})
-ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + path, service), "staged file retained")
-request("DELETE", "/storage/v1/object/listing-images-pending", anon, {"prefixes": [path]}, token)
-ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + path, service), "client deletion blocked")
-safe_photo = submit({**listing, "image_url": url})
+contact_path = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
+ok(request("POST", "/storage/v1/object/listing-images-pending/" + contact_path, service, image, content_type="image/png"), "contact photo upload")
+contact_signed = decode(request("POST", "/storage/v1/object/sign/listing-images-pending/" + contact_path, service, {"expiresIn": 300}), "contact photo sign")["signedURL"]
+contact_url = internal + (contact_signed if contact_signed.startswith("/storage/v1/") else "/storage/v1" + contact_signed)
+contact_photo = submit({**listing, "image_url": contact_url, "description": "Почта test@example.com"})
+expect(not contact_photo.get("ok"), "contact details accepted with a photo")
+ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + contact_path, service), "staged file retained")
+request("DELETE", "/storage/v1/object/listing-images-pending", anon, {"prefixes": [contact_path]}, token)
+ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + contact_path, service), "client deletion blocked")
+safe_path = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
+ok(request("POST", "/storage/v1/object/listing-images-pending/" + safe_path, service, image, content_type="image/png"), "safe photo upload")
+safe_signed = decode(request("POST", "/storage/v1/object/sign/listing-images-pending/" + safe_path, service, {"expiresIn": 300}), "safe photo sign")["signedURL"]
+safe_url = internal + (safe_signed if safe_signed.startswith("/storage/v1/") else "/storage/v1" + safe_signed)
+safe_photo = submit({**listing, "image_url": safe_url})
 expect(safe_photo.get("ok") and safe_photo.get("status") == "approved", "safe photo listing")
 
 idea = submit({"kind": "idea", "text": "Добавить полку для книг"})
