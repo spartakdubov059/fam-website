@@ -723,3 +723,15 @@ test("queue completions do not imply verified fixes", () => {
   assert.match(report, /Завершение задачи не подтверждает исправление/);
   assert.doesNotMatch(report, /technical: всего 954, успешно 947/);
 });
+
+
+test("developer coverage distinguishes an empty queue, setup failure and a model step", () => {
+  const run = steps => ({ jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", steps }] });
+  const empty = { name: "Очередь Qwen / no_task", conclusion: "success" };
+  const model = { name: "Запустить локальную модель и подготовить patch", conclusion: "success" };
+  const role = runs => summarizeStaffCoverage({ qwenMetrics: summarizeQwenRuns(runs) }).find(row => row.key === "qwen");
+  assert.equal(role([run([empty])]).status, "checked_no_signal");
+  assert.equal(role([run([])]).status, "partial");
+  assert.equal(role([run([model])]).status, "evidence_found");
+  assert.match(role([run([model])]).detail, /шаги модели: 1/);
+});
