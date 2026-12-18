@@ -4,6 +4,7 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { createYdbAgentTaskQueue } from '../app/backend/repositories/ydb-agent-task-queue.mjs';
 import { createRuPrCheckWorker } from '../app/backend/services/ru-pr-check-worker.mjs';
+import { createRuPrCheckVerifier } from '../app/backend/services/ru-pr-check-evidence.mjs';
 
 // Disposable loopback YDB only.
 const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
@@ -58,5 +59,31 @@ try {
   await sql`UPDATE fam_agent_tasks SET pr_commit_sha = ${'b'.repeat(40)} WHERE id = ${id};`;
   const candidates = await queue.listRuPrCheckCandidates();
   assert.ok(candidates.some(item => item.id === id && item.sha === 'b'.repeat(40)));
+  // Explicit local opt-in. With the disposable local staging YDB running:
+  // FAM_RU_SYNTHETIC_LIVE_PR_SHA=<current-PR-167-head> node ru-migration/compat/integration-ru-pr-check-worker.mjs
+  // CI remains fully synthetic and never calls GitHub.
+  // Only the disposable YDB above is written. The GitHub verifier is read-only.
+  const liveSha = process.env.FAM_RU_SYNTHETIC_LIVE_PR_SHA;
+  if (liveSha !== undefined) {
+    if (!/^[0-9a-f]{40}$/.test(liveSha)) throw new Error('invalid_live_pr_sha');
+    await sql`UPDATE fam_agent_tasks SET status = 'blocked' WHERE id = ${id};`;
+    await sql`UPDATE fam_agent_tasks SET status = 'blocked' WHERE id = ${nextId};`;
+    const liveId = randomUUID();
+    await sql`INSERT INTO fam_agent_tasks (id, agent_key, task_type, title, description, priority, status,
+        source, approval_required, payload_json, attempt_count, max_attempts, available_at,
+        created_at, updated_at, pr_url, pr_commit_sha)
+      VALUES (${liveId}, 'technical', 'coder_patch_request', 'synthetic', 'synthetic', 'normal',
+        'awaiting_approval', 'system', false, '{}', Unwrap(CAST(0 AS Uint32)), Unwrap(CAST(1 AS Uint32)),
+        CurrentUtcTimestamp(), CurrentUtcTimestamp(), CurrentUtcTimestamp(),
+        'https://github.com/spartakdubov059/fam-website/pull/167', ${liveSha});`;
+    const liveWorker = createRuPrCheckWorker({ queue, verify: createRuPrCheckVerifier() });
+    const result = await liveWorker();
+    assert.equal(result.passed, 1, JSON.stringify(result));
+    assert.equal(result.approval_changed, false);
+    assert.equal((await liveWorker()).passed, 0);
+    assert.equal((await sql`SELECT status FROM fam_agent_tasks WHERE id = ${liveId};`)[0][0].status, 'awaiting_approval');
+    assert.equal((await sql`SELECT actor FROM fam_agent_task_events WHERE task_id = ${liveId};`)[0][0].actor, 'fam-ru-pr-checker-v1');
+    console.log('YDB_LIVE_READ_ONLY_PR_CHECK_PASS');
+  }
   console.log('YDB_RU_PR_CHECK_WORKER_PASS');
 } finally { await driver.close(); }
