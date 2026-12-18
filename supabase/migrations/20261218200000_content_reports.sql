@@ -46,9 +46,15 @@ begin
  select school_id into school from public.profiles where id=auth.uid() and role='school_admin';
  if nullif(btrim(school),'') is null then raise exception 'moderator_required' using errcode='42501'; end if;
  select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (
-   select id,kind,target_id,reason,created_at from private.content_reports
-   where school_id=school and state='pending' and reporter_id<>auth.uid() and target_author<>auth.uid()
-   order by created_at limit 100
+   select r.id,r.kind,r.target_id,r.reason,r.created_at,
+     case r.kind
+       when 'listing' then (select left(title || E'\\n' || description,1000) from public.listings where id=r.target_id and school_id=r.school_id)
+       when 'idea' then (select left(text,1000) from public.ideas where id=r.target_id and school_id=r.school_id)
+       when 'message' then (select left(body,1000) from public.messages where id=r.target_id)
+     end as excerpt
+   from private.content_reports r
+   where r.school_id=school and r.state='pending' and r.reporter_id<>auth.uid() and r.target_author<>auth.uid()
+   order by r.created_at limit 100
  ) x;
  return result;
 end $$;
