@@ -8,4 +8,6 @@ This is an advisory, offline tool. It does not approve, merge, deploy, enqueue, 
 
 The historical cases link to public pull requests in `tests/fixtures/fam-sdlc-historical.json`. A passing test at a candidate revision is evidence of that test only. Compare against the base with the same test copied into a separate checkout. A missing dependency or failed setup is inconclusive. The contract tests use synthetic evidence and do not simulate independent human approval.
 
+`node scripts/fam-sdlc-evidence.mjs --score PR_NUMBER attempt.json` scores detection, reproduction, correction and proof. The attempt includes the owner, candidate revision, finding, before and after test evidence, review and result. Finding and test evidence must name the case criterion and the corresponding revision. The baseline must fail and the candidate must pass. Proof also requires an independent review and verified result. Resolve all references against trusted sources before using the score.
+
 Before integrating the observer into a scheduled workflow, compare its recommendations with actual reviewer decisions. Keep existing approval and release gates in force.
