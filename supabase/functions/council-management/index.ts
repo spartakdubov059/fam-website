@@ -1,5 +1,10 @@
 import { matchesImageSignature } from "../_shared/image-signature.js";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+// Storage requests use SUPABASE_URL (which can be an internal hostname), while
+// persisted image references must use the HTTPS URL accepted by the database
+// and served to clients. Production defaults to the standard project URL; local
+// and proxy deployments may supply their canonical public origin explicitly.
+const SUPABASE_PUBLIC_URL = (Deno.env.get("SUPABASE_PUBLIC_URL") ?? SUPABASE_URL).replace(/\/$/, "");
 
 function readKey(variable: string): string {
   const raw = Deno.env.get(variable) ?? "";
@@ -76,6 +81,10 @@ async function manualPhotoPreview(path: string): Promise<string | null> {
 
 async function publishManuallyReviewedPhoto(path: string, author: string): Promise<{url: string; path: string}> {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const publicOrigin = new URL(SUPABASE_PUBLIC_URL);
+  if (publicOrigin.protocol !== "https:" || publicOrigin.username || publicOrigin.password) {
+    throw new Error("invalid_public_storage_origin");
+  }
   const source = await fetch(SUPABASE_URL + "/storage/v1/object/authenticated/listing-images-pending/" + encoded, {
     headers: serviceHeaders(), signal: AbortSignal.timeout(15000),
   });
@@ -93,7 +102,10 @@ async function publishManuallyReviewedPhoto(path: string, author: string): Promi
     body: bytes, signal: AbortSignal.timeout(15000),
   });
   if (!uploaded.ok) throw new Error("photo_publish_failed");
-  return { path: publicPath, url: SUPABASE_URL + "/storage/v1/object/public/listings-images/" + publicPath };
+  return {
+    path: publicPath,
+    url: new URL("/storage/v1/object/public/listings-images/" + publicPath, publicOrigin.origin).toString(),
+  };
 }
 
 function maskEmail(value: unknown): string {
@@ -761,6 +773,9 @@ Deno.serve(async (req: Request) => {
         p_actor: actorId, p_listing: listingId, p_decision: decision, p_image_url: published?.url ?? null,
       });
       if (!reviewed.ok) {
+        const sqlstate = typeof reviewed.data?.code === "string" && /^[0-9A-Z]{5}$/.test(reviewed.data.code)
+          ? reviewed.data.code : "unknown";
+        console.error("manual_listing_review_rpc_failed", reviewed.status, sqlstate);
         // A network/database failure may have an ambiguous outcome. Do not remove
         // a public object that might already be referenced by an approved listing.
         return json({ ok: false, error: "Не удалось подтвердить решение. Обновите очередь." }, 503, headers);

@@ -151,7 +151,8 @@ ok(council("review_manual_listing", target_id=manual_approve_id, decision="appro
 approved_rows = decode(request("GET", "/rest/v1/listings?id=eq." + manual_approve_id, anon, token=peer_token), "approved manual photo listing")
 expect(len(approved_rows) == 1 and approved_rows[0].get("status") == "active", "approved manual listing not visible")
 public_image_url = approved_rows[0].get("image_url") or ""
-expect("/storage/v1/object/public/listings-images/listing_" + author + "_" in public_image_url, "approved manual photo URL missing")
+expect(public_image_url.startswith("https://test-project.supabase.co/storage/v1/object/public/listings-images/listing_" + author + "_"),
+    "approved manual photo URL missing or not canonical HTTPS")
 public_image_path = public_image_url.split("/storage/v1/object/public/listings-images/", 1)[1]
 denied(request("GET", "/storage/v1/object/public/listings-images/" + public_image_path, anon), "approved school photo leaked publicly")
 peer_signed = decode(request("POST", "/storage/v1/object/sign/listings-images/" + public_image_path, anon, {"expiresIn": 300}, token=peer_token), "same-school signed photo")
