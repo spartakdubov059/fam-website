@@ -194,6 +194,15 @@ expect(rows[0]["status"] == "active" and rows[0]["photo_status"] == "pending" an
 expect(worker().get("claimed") == 0, "empty or delayed queue should not be claimed")
 
 
+both_down = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
+    "p_user_id": author, "p_title": "Фото", "p_description": "TEST_PROVIDER_520",
+    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": path
+}), "enqueue unavailable provider")
+expect(worker().get("retry") == 1, "full provider outage must retry")
+rows = decode(request("GET", "/rest/v1/listings?id=eq." + both_down["listing_id"], service), "hidden listing")
+expect(rows[0]["status"] == "hidden" and rows[0]["photo_status"] == "pending" and not rows[0]["image_url"],
+    "unverified text and photo must remain hidden")
+
 # Verify the real RPC bridges uncertain photos to the manual queue.
 def service_rpc(name, payload):
     return decode(request("POST", "/rest/v1/rpc/" + name, service, payload), name)
