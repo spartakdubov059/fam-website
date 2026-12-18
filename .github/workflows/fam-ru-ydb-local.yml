@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Verify read-only legal source monitoring
+        run: node --test ru-migration/compat/legal-source-monitor.test.mjs
       - name: Enforce immutable FAM RU workflow actions
         run: node --test ru-migration/compat/github-actions-security.test.mjs
       - name: Verify authenticated synthetic backup encryption
