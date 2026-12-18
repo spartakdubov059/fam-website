@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
-import {rehearseSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
+import {rehearseSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
@@ -418,6 +418,15 @@ try{
       const recoveredIdentities=openSyntheticLinkedIdentities(identityBackup.bytes,identityKey,identityBackup.sha256);
       assert.equal(recoveredIdentities.ok,true,recoveredIdentities.code);
       const restoredSubjects=Object.fromEntries(recoveredIdentities.identities.map(r=>[r.user_id,r.subject]));
+      const catalogKey=randomBytes(32);
+      const sealedCatalog=await sealSyntheticCatalogBackup({sql,runId,plans:linked.plans,mediaStore,key:catalogKey});
+      assert.equal(sealedCatalog.ok,true,sealedCatalog.code);
+      const wrongKey=await openSyntheticCatalogBackup({...sealedCatalog,key:randomBytes(32),sql,mediaStore,
+        runId:'synthetic-linked-'+randomUUID()});
+      assert.equal(wrongKey.ok,false);
+      const openedCatalog=await openSyntheticCatalogBackup({...sealedCatalog,key:catalogKey,sql,mediaStore,
+        runId:'synthetic-linked-'+randomUUID()});
+      assert.equal(openedCatalog.ok,true,JSON.stringify(openedCatalog));
       const backup=await backupSyntheticCatalogMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(backup.ok,true,backup.code);
       const restore=await restoreSyntheticCatalogBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
