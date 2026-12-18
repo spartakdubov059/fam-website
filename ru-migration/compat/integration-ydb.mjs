@@ -14,6 +14,7 @@ import { createScheduledSafeAgentRunner } from '../app/backend/services/schedule
 import { createDatabaseActorResolver } from '../app/backend/auth/database-actor.mjs';
 import { createSuspensionWriteGuard } from '../app/backend/auth/suspension-write-guard.mjs';
 import { createListingsApi } from '../app/backend/services/listings-api.mjs';
+import { createServer } from '../app/backend/server.mjs';
 import { createMediaApi } from '../app/backend/services/media-api.mjs';
 import { createS3PendingImageStore } from '../app/backend/media/s3-pending-store.mjs';
 import { createAccountDeletionRecoveryOperation } from '../app/backend/services/recover-account-deletions.mjs';
@@ -659,21 +660,44 @@ try {
   assert.equal(changedStaffPosition.status, 200);
   assert.equal(changedStaffPosition.body.profile.staff_verification_status, 'pending',
     'changing a verified staff position requires school administrator review again');
-  const apiSubmission = await listingsApi(apiRequest('POST', '/api/v1/listings', 'synthetic-student', {
-    title: 'Обмен учебниками', description: 'Синтетическое объявление для интеграционной проверки', category: 'Учёба',
-  }));
-  assert.equal(apiSubmission.status, 201);
-  assert.equal(apiSubmission.body.status, 'pending');
-  const pendingApiListings = await repo.listActiveListings('synthetic-school');
-  assert.equal(pendingApiListings.some(row => row.id === apiSubmission.body.id), false,
-    'API submissions remain invisible before school moderation');
-  assert.equal((await listingsApi(apiRequest('PATCH', `/api/v1/listings/${apiSubmission.body.id}/moderation`, 'synthetic-student', { decision: 'approve' }))).status, 403,
-    'student cannot moderate even when using a valid database-backed identity');
-  const apiApproval = await listingsApi(apiRequest('PATCH', `/api/v1/listings/${apiSubmission.body.id}/moderation`, 'synthetic-admin', { decision: 'approve' }));
-  assert.deepEqual(apiApproval, { status: 200, body: { ok: true, status: 'active' } });
-  const approvedApiListings = await repo.listActiveListings('synthetic-school');
-  assert.equal(approvedApiListings.some(row => row.id === apiSubmission.body.id), true,
-    'approved API submission becomes visible through public projection');
+  // Exercise the actual HTTP routing, JSON serialization and YDB-backed
+  // authorization together. The identity provider is synthetic in this test.
+  const httpServer = createServer({ listingsApi });
+  await new Promise((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const origin = `http://127.0.0.1:${httpServer.address().port}`;
+    const request = async (method, path, token, body) => {
+      const response = await fetch(origin + path, { method,
+        headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}) });
+      return { status: response.status, body: await response.json() };
+    };
+    const page = await fetch(origin + '/');
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /shell-bootstrap\.js/);
+    const apiSubmission = await request('POST', '/api/v1/listings', 'synthetic-student', {
+      title: 'Обмен учебниками', description: 'Синтетическое объявление для интеграционной проверки', category: 'Учёба',
+    });
+    assert.equal(apiSubmission.status, 201);
+    assert.equal(apiSubmission.body.status, 'pending');
+    const listingId = apiSubmission.body.id;
+    const before = await request('GET', '/api/v1/listings', 'synthetic-student');
+    assert.equal(before.status, 200);
+    assert.equal(before.body.listings.some(row => row.id === listingId), false);
+    assert.equal((await request('PATCH', `/api/v1/listings/${listingId}/moderation`, 'synthetic-student',
+      { decision: 'approve' })).status, 403);
+    const approval = await request('PATCH', `/api/v1/listings/${listingId}/moderation`, 'synthetic-admin',
+      { decision: 'approve' });
+    assert.deepEqual(approval, { status: 200, body: { ok: true, status: 'active' } });
+    const after = await request('GET', '/api/v1/listings', 'synthetic-student');
+    assert.equal(after.status, 200);
+    assert.equal(after.body.listings.some(row => row.id === listingId), true);
+  } finally {
+    await new Promise((resolve, reject) => httpServer.close(error => error ? reject(error) : resolve()));
+  }
   const title = "Синтетическая книга'); DELETE FROM fam_listings; --";
   const listing = await repo.createListing({ user_id: 'synthetic-user', school_id: 'synthetic-school', title,
     description: 'Учебник', category: 'Учёба', price_text: 'Бесплатно', is_event: false,
