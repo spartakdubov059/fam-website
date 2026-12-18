@@ -58,7 +58,8 @@ jobs:
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/edge_fixture.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218190000_manual_text_idea_review.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218200000_content_reports.sql
-          printf 'OPENAI_API_KEY=synthetic-local-only\n' > "$RUNNER_TEMP/fam-edge.env"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$RUNNER_TEMP/fam-moderation-isolated/queue-fixture.sql"
+          printf 'OPENAI_API_KEY=synthetic-local-only\nFAM_AGENT_WORKER_TOKEN=synthetic-worker-only\n' > "$RUNNER_TEMP/fam-edge.env"
           cd "$RUNNER_TEMP/fam-moderation-isolated"
           supabase functions serve --env-file "$RUNNER_TEMP/fam-edge.env" > "$RUNNER_TEMP/fam-edge.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/fam-edge.pid"
