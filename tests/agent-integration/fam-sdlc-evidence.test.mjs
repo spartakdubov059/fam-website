@@ -59,3 +59,6 @@ test('historical scoring requires detection, reproduction, correction and indepe
   assert.equal(scoreHistoricalAttempt(item, { ...attempt, after: { ...attempt.after, revision: item.base_revision } }).corrected, false);
   assert.equal(scoreHistoricalAttempt(item, { ...attempt, review: { ...attempt.review, reviewer: 'developer' } }).proved, false);
 });
+
+// Include GitHub-backed contract tests in the existing observation workflow.
+import './fam-sdlc-github.test.mjs';
