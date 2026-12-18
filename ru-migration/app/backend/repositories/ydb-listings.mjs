@@ -1846,7 +1846,7 @@ export function createYdbListingsRepository(sql) {
     },
 
     async listOwnActiveListingIds(userId, schoolId) {
-      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid listing owner scope');
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid listing owner scope');
       const statement = sql`SELECT id FROM fam_listings WHERE user_id = ${userId} AND school_id = ${schoolId}
         AND status = 'active' ORDER BY created_at DESC, id DESC LIMIT 10001;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
@@ -1861,7 +1861,7 @@ export function createYdbListingsRepository(sql) {
 
     async listOwnListingSummariesPage(userId, schoolId, before = null) {
       const cursor = before === null ? null : parseMessageCursor(before);
-      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId || (before !== null && !cursor))
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId || (before !== null && !cursor))
         throw new TypeError('invalid listing owner scope');
       const statement = sql`SELECT id, title, description, category, price_text, is_event,
         event_date, event_time, event_type, max_seats, status, photo_status, created_at,
@@ -1884,7 +1884,7 @@ export function createYdbListingsRepository(sql) {
     },
 
     async deleteOwnListing(userId, listingId, schoolId) {
-      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId || typeof listingId !== 'string' || !UUID.test(listingId)) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId || typeof listingId !== 'string' || !UUID.test(listingId)) {
         throw new TypeError('invalid own listing deletion');
       }
       return sql.begin(async tx => {
