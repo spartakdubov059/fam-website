@@ -18,6 +18,8 @@ on:
       - "tests/security/fam-staff-deadlines.test.mjs"
       - "scripts/fam-legal-publication-monitor.mjs"
       - "tests/security/fam-legal-publication-monitor.test.mjs"
+      - "scripts/fam-staff-release-readiness.mjs"
+      - "tests/security/fam-staff-release-readiness.test.mjs"
       - "scripts/fam-coder-outcome.mjs"
       - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-inspector-workflow-failure.mjs"
@@ -68,7 +70,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-integration-rehearsal.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs tests/security/fam-inspector-coordination.test.mjs tests/security/fam-owner-dispatch.test.mjs tests/security/fam-legal-publication-monitor.test.mjs tests/security/fam-staff-deadlines.test.mjs tests/security/fam-worker-execution-health.test.mjs tests/security/fam-technical-health.test.mjs
+      - run: node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs tests/security/fam-integration-rehearsal.test.mjs tests/security/fam-governance-bridge.test.mjs tests/security/fam-agent-metrics.test.mjs tests/security/fam-inspector-workflow-failure.test.mjs tests/security/fam-inspector-coordination.test.mjs tests/security/fam-owner-dispatch.test.mjs tests/security/fam-legal-publication-monitor.test.mjs tests/security/fam-staff-release-readiness.test.mjs tests/security/fam-staff-deadlines.test.mjs tests/security/fam-worker-execution-health.test.mjs tests/security/fam-technical-health.test.mjs
 
   governance:
     name: Арбитр, инспектор и рекрутер
