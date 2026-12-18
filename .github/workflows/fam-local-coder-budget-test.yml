@@ -1,0 +1,24 @@
+name: Local coder budget tests
+on:
+  pull_request:
+    paths:
+      - scripts/run-local-coder.mjs
+      - scripts/local-model-*.mjs
+      - tests/security/local-model-*.test.mjs
+      - .github/workflows/fam-local-coder-budget-test.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - run: |
+          node --check scripts/run-local-coder.mjs
+          node --test tests/security/local-model-*.test.mjs

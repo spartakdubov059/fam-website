@@ -60,3 +60,14 @@ test("local model HTTP client rejects non-JSON and non-success responses", async
     );
   });
 });
+
+test("absolute timeout also stops a continuously streaming response", async () => {
+  await withServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.write("{");
+    const interval = setInterval(() => response.write(" "), 5);
+    response.on("close", () => clearInterval(interval));
+  }, async (url) => {
+    await assert.rejects(postJson(url, {}, { timeoutMs: 40 }));
+  });
+});
