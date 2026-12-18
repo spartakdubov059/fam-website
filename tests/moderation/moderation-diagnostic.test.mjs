@@ -2,10 +2,56 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
+import { inflateSync } from "node:zlib";
 
 const ADMIN_ID = "11111111-1111-4111-8111-111111111111";
 const STUDENT_ID = "22222222-2222-4222-8222-222222222222";
 const OPENAI_SECRET = "synthetic-openai-secret-never-returned";
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function assertValidSyntheticPng(dataUrl) {
+  assert.match(dataUrl, /^data:image\/png;base64,/);
+  const encoded = dataUrl.split(",")[1];
+  const bytes = Buffer.from(encoded, "base64");
+  assert.equal(bytes.toString("base64"), encoded, "embedded image must use valid canonical base64");
+  assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  const compressedImage = [];
+  let sawEnd = false;
+  while (offset < bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const type = bytes.subarray(offset + 4, offset + 8);
+    const data = bytes.subarray(offset + 8, offset + 8 + length);
+    const expectedCrc = bytes.readUInt32BE(offset + 8 + length);
+    assert.equal(crc32(Buffer.concat([type, data])), expectedCrc, `PNG ${type.toString()} checksum`);
+    if (type.toString() === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+    }
+    if (type.toString() === "IDAT") compressedImage.push(data);
+    offset += length + 12;
+    if (type.toString() === "IEND") {
+      sawEnd = true;
+      break;
+    }
+  }
+  assert.equal(sawEnd, true);
+  assert.equal(offset, bytes.length);
+  assert.equal(width, 96);
+  assert.equal(height, 96);
+  assert.equal(inflateSync(Buffer.concat(compressedImage)).length, height * (width * 3 + 1));
+}
 
 async function loadHandler({ openAiKey = OPENAI_SECRET } = {}) {
   const url = new URL("../../supabase/functions/moderation-diagnostic/index.ts", import.meta.url);
@@ -65,12 +111,7 @@ function mockBackend(t, { profileRole = "school_admin", providerStatus = 200, us
       } else {
         assert.deepEqual(firstText.map(item => item.type), ["text", "image_url"]);
         assert.equal(firstText[0].text, "Синтетическое изображение зимнего домика для диагностики.");
-        const dataUrl = firstText[1].image_url.url;
-        assert.match(dataUrl, /^data:image\/png;base64,/);
-        const bytes = Buffer.from(dataUrl.split(",")[1], "base64");
-        assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-        assert.equal(bytes.readUInt32BE(16), 96);
-        assert.equal(bytes.readUInt32BE(20), 96);
+        assertValidSyntheticPng(firstText[1].image_url.url);
       }
       return Response.json({ results: [{ flagged: false, categories: {} }] });
     }
