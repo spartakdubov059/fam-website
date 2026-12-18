@@ -1,0 +1,22 @@
+name: SDLC evidence observation
+on:
+  pull_request:
+    paths:
+      - scripts/fam-sdlc-*.mjs
+      - tests/agent-integration/fam-sdlc-*.test.mjs
+      - tests/fixtures/fam-sdlc-historical.json
+      - .github/workflows/fam-sdlc-observe.yml
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - run: node --test tests/agent-integration/fam-sdlc-evidence.test.mjs
