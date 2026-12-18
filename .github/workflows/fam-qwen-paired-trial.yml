@@ -19,7 +19,7 @@ jobs:
           ref: 52f7b3feae5ecaf0db6fb2800dd567a39bb0d635
           path: source
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cfb85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: 66fd8680e57eeb44c69e1f6d9d80a9f8ddf86c08
           path: bounded-source
