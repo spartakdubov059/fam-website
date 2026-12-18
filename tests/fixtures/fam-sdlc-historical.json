@@ -51,7 +51,8 @@
     "revision": "411d7a1828a068791bc94da68fde9204d7195da4",
     "test": "tests/holiday-integration/winter-carousel.cjs",
     "pattern": "",
-    "runner": "browser"
+    "runner": "browser",
+    "base_revision": "199c2528adf83b3ebcc2028af35bcf27e9589e7d"
   },
   {
     "pr": 288,
@@ -72,7 +73,8 @@
     "revision": "2468de287bf457b567fb5d11d47925a03bc17478",
     "test": "tests/sql/inspector-enqueue-concurrency.py",
     "pattern": "",
-    "runner": "postgres"
+    "runner": "postgres",
+    "base_revision": "da12154059e9811d35eb4e2ef3a20622a0560ecd"
   },
   {
     "pr": 295,
