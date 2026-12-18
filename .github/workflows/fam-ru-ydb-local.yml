@@ -47,6 +47,8 @@ jobs:
         run: node --test ru-migration/compat/school-admin-audit-migration.test.mjs ru-migration/compat/school-admin-audit-source-export.test.mjs
       - name: Test complete school role request and review history import
         run: node --test ru-migration/compat/school-role-request-migration.test.mjs
+      - name: Verify synthetic school account archive and restoration
+        run: node --test ru-migration/compat/synthetic-school-account-archive.test.mjs
       - name: Test safe account deletion request migration
         run: node --test ru-migration/compat/account-deletion-request-migration.test.mjs
       - name: Test bounded legacy profile and auth status source export

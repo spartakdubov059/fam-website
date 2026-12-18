@@ -8,8 +8,11 @@ const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
 const hash=rows=>createHash('sha256').update(JSON.stringify(['fam-ru-school-accounts-v1',rows])).digest('hex');
 // Names and identity values stay inside PostgreSQL. The digest covers every
 // source field, including the verification flag. It grants no permissions.
-const SQL=`SELECT id,encode(sha256(convert_to(jsonb_build_array(id::text,user_id::text,school_id::text,
-  account_name,is_verified,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))::text,'UTF8')),'hex') AS source_sha256
+// The exact UTF-8 PostgreSQL representation is also used by the restricted
+// archive reader. Never reconstruct it from JavaScript dates or UUID coercions.
+const SOURCE_VALUE=`jsonb_build_array(id::text,user_id::text,school_id::text,
+  account_name,is_verified,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))::text`;
+const SQL=`SELECT id,encode(sha256(convert_to(${SOURCE_VALUE},'UTF8')),'hex') AS source_sha256
   FROM public.school_accounts WHERE ($1::uuid IS NULL OR id > $1::uuid) ORDER BY id ASC LIMIT $2`;
 
 export function createPostgresSchoolAccountReader(pool){
@@ -85,4 +88,30 @@ export async function reviewSchoolAccountDisposition({snapshotReader,decisions,v
   }
   return Object.freeze({ok:true,code:'SCHOOL_ACCOUNT_DISPOSITION_REVIEWED',source_table:'public.school_accounts',
     source_digest:second.snapshot_digest,receipts:Object.freeze(receipts),live_import_authorized:false});
+}
+
+// Explicit synthetic-only path for rehearsing encrypted archival. The caller
+// must establish the isolated database and independent reviewer authority.
+export function createSyntheticSchoolAccountPayloadReader(pool,{environment}={}){
+  if(environment!=='synthetic'||typeof pool?.connect!=='function')
+    throw new TypeError('isolated synthetic PostgreSQL required');
+  return async function readPayload({sourceId,sourceSha256}={}){
+    if(!uuid.test(sourceId??'')||!hex.test(sourceSha256??''))return null;
+    let client,begun=false;
+    try{
+      client=await pool.connect();
+      await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');begun=true;
+      const result=await client.query(`SELECT CASE WHEN octet_length(convert_to(${SOURCE_VALUE},'UTF8')) <= 2097152
+        THEN ${SOURCE_VALUE} ELSE NULL END AS payload
+        FROM public.school_accounts WHERE id=$1::uuid LIMIT 2`,[sourceId]);
+      if(!Array.isArray(result?.rows)||result.rows.length!==1||typeof result.rows[0].payload!=='string')throw Error();
+      const bytes=Buffer.from(result.rows[0].payload,'utf8');
+      if(!bytes.length||bytes.length>2*1024*1024||createHash('sha256').update(bytes).digest('hex')!==sourceSha256)throw Error();
+      await client.query('COMMIT');begun=false;
+      return bytes;
+    }catch{
+      if(begun)try{await client.query('ROLLBACK');}catch{}
+      return null;
+    }finally{try{client?.release?.();}catch{}}
+  };
 }
