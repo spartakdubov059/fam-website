@@ -14,6 +14,8 @@ const evidence = () => ({
 });
 
 test("restore evidence must match the project and candidate and be recent", () => {
+  assert.ok(assess({ now: Date.parse("2026-12-20T12:00:00Z") }).blockers.includes("full_restore_evidence_missing"));
+  assert.ok(assess({ now: Date.parse("2026-12-17T12:00:00Z") }).blockers.includes("full_restore_evidence_missing"));
   for (const change of [
     b => { b.project_ref = "other"; }, b => { b.candidate_sha = "c".repeat(40); },
     b => { b.backup_at = "2026-12-16T08:00:00Z"; },
@@ -23,7 +25,7 @@ test("restore evidence must match the project and candidate and be recent", () =
     assert.ok(assess({ evidence: e }).blockers.includes("full_restore_evidence_missing"));
   }
 });
-const assess = (overrides = {}) => assessStaffRelease({ candidateSha: sha, ledger, files, evidence: evidence(), ...overrides });
+const assess = (overrides = {}) => assessStaffRelease({ candidateSha: sha, ledger, files, evidence: evidence(), now: Date.parse("2026-12-18T12:00:00Z"), ...overrides });
 
 test("complete metadata still cannot authorize deployment", () => {
   const result = assess();
