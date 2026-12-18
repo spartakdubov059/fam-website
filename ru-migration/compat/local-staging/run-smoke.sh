@@ -17,7 +17,9 @@ bash ru-migration/compat/local-staging/run.sh >"$log" 2>&1 &
 pid=$!
 for ((i=1;i<=180;i++)); do
   if node --input-type=module -e 'import {verifyStagingInstance} from "./ru-migration/compat/local-staging/staging-config.mjs"; await verifyStagingInstance()' >/dev/null 2>&1; then
-    if [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == demo ]]; then
+    if [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == runtime ]]; then
+      node ru-migration/compat/local-staging/runtime-smoke.mjs
+    elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == demo ]]; then
       node ru-migration/compat/local-staging/seed-demo-smoke.mjs
     elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == browser ]]; then
       node ru-migration/compat/local-staging/browser-smoke.mjs

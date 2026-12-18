@@ -312,6 +312,11 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: bash ru-migration/compat/local-staging/run-smoke.sh
+      - name: Exercise deployed runtime wiring with local OIDC and S3
+        env:
+          CONTAINER_ENGINE: docker
+          FAM_RU_STAGING_SMOKE_MODE: runtime
+        run: bash ru-migration/compat/local-staging/run-smoke.sh
       - name: Verify repeatable interactive demo data
         env:
           CONTAINER_ENGINE: docker
