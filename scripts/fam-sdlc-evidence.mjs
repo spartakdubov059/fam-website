@@ -63,9 +63,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const item = cases.find(c => c.pr === Number(process.argv[3]));
     if (!item || !process.argv[4]) throw new Error('Provide historical PR number and attempt file');
     const attempt = JSON.parse(readFileSync(process.argv[4], 'utf8'));
-    process.stdout.write(JSON.stringify({ mode: 'observe', pr: item.pr, ...scoreHistoricalAttempt(item, attempt) }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ mode: 'synthetic_only', authoritative: false, pr: item.pr, ...scoreHistoricalAttempt(item, attempt) }, null, 2) + '\n');
   } else {
     const task = JSON.parse(readFileSync(process.argv[2] || 0, 'utf8'));
-    process.stdout.write(JSON.stringify({ mode: 'observe', ...assessEvidence(task), durations_ms: stageDurations(task?.events) }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ mode: 'synthetic_only', authoritative: false, ...assessEvidence(task), durations_ms: stageDurations(task?.events) }, null, 2) + '\n');
   }
 }
