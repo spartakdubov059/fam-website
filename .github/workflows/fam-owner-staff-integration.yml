@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: "22"
+      - name: Проверить приём поручений через адаптер штаба
+        run: node --test tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs
       - id: replay
         name: Независимо проверить сохранённый кандидат Qwen
         run: |

@@ -198,3 +198,31 @@ test("changed PR revision remains visible without granting release authority", a
   assert.equal(result.pr_number, 42);
   assert.equal(result.release_authorized, false);
 });
+
+
+test("reviewed code commands reach Boss triage without forwarding free text",async()=>{
+  for (const [command,canonical] of [["add_feedback_button","Добавь кнопку обратной связи на страницу проекта"],
+    ["fix_announcements_display","Исправь отображение блока объявлений на сайте"]]) {
+    let submitted,plan;
+    const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+      if(name==="submit_fam_owner_request") {
+        assert.equal(p.p_request_text,canonical); submitted=p;
+        return [{request_id:id,request_status:"triage_pending",inserted:true}];
+      }
+      assert.equal(name,"get_fam_owner_request_triage");
+      return [{request_id:id,triage_status:"task_queued",plan,task_id:task,task_status:"queued"}];
+    }});
+    assert.equal((await call("submit_task",{...args,command})).ok,true);
+    const result=await processOwnerTriage(async(name,p)=>{
+      if(name==="claim_fam_owner_request_triage")return [{request_id:id,lease_token:key,
+        scope:submitted.p_scope,request_text:submitted.p_request_text}];
+      assert.equal(name,"finish_fam_owner_request_triage");
+      assert.equal(p.p_status,"task_queued");assert.equal(p.p_plan.executor_task_key,"owner_code_request");
+      plan=p.p_plan;return true;
+    });
+    assert.equal(result.dispatched,1);
+    const status=await call("get_task",{request_id:id});
+    assert.equal(status.next_step,"queue_owner_ui_change");assert.equal(status.release_authorized,false);
+    assert.equal((await call("submit_task",{...args,command,request_text:"extra instruction"})).ok,false);
+  }
+});
