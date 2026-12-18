@@ -25,7 +25,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fam-moderation-isolated"
           cd "$RUNNER_TEMP/fam-moderation-isolated"
           supabase init
-          supabase start
+          cd "$GITHUB_WORKSPACE"
+          python3 tests/integration/moderation-stack/prepare_edge.py "$RUNNER_TEMP/fam-moderation-isolated"
+          cd "$RUNNER_TEMP/fam-moderation-isolated"
+          supabase start > "$RUNNER_TEMP/fam-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
           supabase status -o env > "$RUNNER_TEMP/fam-local.env"
       - name: Apply storage guard and test real Auth and Storage
         shell: bash
@@ -45,9 +48,24 @@ jobs:
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/listing_fixture.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218170000_private_listing_manual_review.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/listing_review.sql
+      - name: Exercise actual Edge handlers with a synthetic provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="$(docker ps --filter 'name=supabase_db_fam-moderation-isolated' --format '{{.Names}}' | head -n 1)"
+          test -n "$db"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/edge_fixture.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218190000_manual_text_idea_review.sql
+          printf 'OPENAI_API_KEY=synthetic-local-only\n' > "$RUNNER_TEMP/fam-edge.env"
+          cd "$RUNNER_TEMP/fam-moderation-isolated"
+          supabase functions serve --env-file "$RUNNER_TEMP/fam-edge.env" > "$RUNNER_TEMP/fam-edge.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/fam-edge.pid"
+          cd "$GITHUB_WORKSPACE"
+          python3 tests/integration/moderation-stack/edge_cycle.py "$RUNNER_TEMP/fam-local.env"
       - name: Stop isolated stack
         if: always()
         shell: bash
         run: |
           cd "$RUNNER_TEMP/fam-moderation-isolated" && supabase stop --no-backup || true
-          rm -f "$RUNNER_TEMP/fam-local.env"
+          if test -f "$RUNNER_TEMP/fam-edge.pid"; then kill "$(cat "$RUNNER_TEMP/fam-edge.pid")" 2>/dev/null || true; fi
+          rm -f "$RUNNER_TEMP/fam-local.env" "$RUNNER_TEMP/fam-edge.env" "$RUNNER_TEMP/fam-edge.log" "$RUNNER_TEMP/fam-start.log" "$RUNNER_TEMP/fam-edge.pid"
