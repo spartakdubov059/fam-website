@@ -122,11 +122,13 @@ export async function observePullRequest(number, scope = 'candidate', read = git
         const deployments = await pages(read, '/deployments?sha=' + mergeSha);
         const production = deployments.filter(d => d.sha === mergeSha && d.environment === 'production' && validId(d.id));
         let deployed = false;
-        for (const d of production) {
-          const statuses = await pages(read, '/deployments/' + d.id + '/statuses');
+        const dated = production.filter(d => Number.isFinite(Date.parse(d.created_at)))
+          .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+        if (dated.length && dated.length === production.length) {
+          const statuses = await pages(read, '/deployments/' + dated[0].id + '/statuses');
           const newest = statuses.filter(s => validId(s.id) && Number.isFinite(Date.parse(s.created_at)))
             .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0];
-          if (newest?.state === 'success') { deployed = true; break; }
+          deployed = newest?.state === 'success';
         }
         if (!deployed) missing.push('production_deployment');
         const post = await pages(read, '/commits/' + mergeSha + '/check-runs?filter=latest', 'check_runs');
