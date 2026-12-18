@@ -47,6 +47,8 @@ begin
     'Книга','Учебник','Вещи','Бесплатно','school-a',null,'openai_unavailable');
   id2 := (q->>'listing_id')::uuid;
   if not public.review_listing_manual_review('22222222-2222-4222-8222-222222222222',id2,'rejected',null)
-    or not exists(select 1 from public.listings where id=id2 and status='hidden' and moderation_status='rejected')
   then raise exception 'rejection failed'; end if;
+  -- Read in a separate statement after the volatile review function commits its changes.
+  if not exists(select 1 from public.listings where id=id2 and status='hidden' and moderation_status='rejected')
+  then raise exception 'rejection state not persisted'; end if;
 end $$;
