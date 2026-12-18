@@ -15,3 +15,10 @@ test("generated regression tests run without checkout credentials or host access
   assert.doesNotMatch(workflow.split("- name: Run generated tests in an isolated container")[0],
     /node --test[^\n]*agent-generated/);
 });
+
+test("CI actions use immutable commit references", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/moderation-regression.yml", import.meta.url), "utf8");
+  const actions = [...workflow.matchAll(/uses: actions\/(?:checkout|setup-node)@([^\s]+)/g)];
+  assert.equal(actions.length, 2);
+  for (const action of actions) assert.match(action[1], /^[0-9a-f]{40}$/);
+});
