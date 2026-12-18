@@ -17,7 +17,7 @@ const review = id => ({ id: 40+id, user: user(id), state: 'APPROVED', commit_id:
 function fixture(change = () => {}) {
   const d = structuredClone({ pr, repo, runs, workflows, commits: [{ sha, author: user(2), committer: user(2) }],
     reviews: [review(1), review(3)], files: {}, permissions: { user3: { permission: 'write', user: user(3) } },
-    deployments: [{ id: 50, sha: merge, environment: 'production' }], statuses: [{ id: 51, state: 'success', created_at: '2026-12-18T02:00:00Z' }],
+    deployments: [{ id: 50, sha: merge, environment: 'production', created_at: '2026-12-18T01:00:00Z' }], statuses: [{ id: 51, state: 'success', created_at: '2026-12-18T02:00:00Z' }],
     post: [], postRuns: [] });
   change(d);
   let prReads = 0;
