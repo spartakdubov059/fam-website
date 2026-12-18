@@ -43,8 +43,9 @@
   }
   function positionSlide() {
     const show = !installed && !mode.matches && !navigator.standalone && !preference;
-    if (show && track.firstElementChild && track.children[1] !== slide) {
-      track.firstElementChild.after(slide);
+    const first = track.firstElementChild === slide ? slide.nextElementSibling : track.firstElementChild;
+    if (show && first && first.nextElementSibling !== slide) {
+      first.after(slide);
     } else if (!show && slide.isConnected) {
       const current = track.querySelector('.is-active');
       const target = current === slide ? slide.nextElementSibling || slide.previousElementSibling : current;
