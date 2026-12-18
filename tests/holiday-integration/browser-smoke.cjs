@@ -187,7 +187,7 @@ async function scriptDuration(client) {
   }));
   assert.deepEqual(coreBefore.tabs, 4);
   assert.ok(coreBefore.modals >= 4);
-  assert.ok(coreBefore.banners >= 6);
+  assert.equal(coreBefore.banners, 12, "11 original banners and one installation slide");
   assert.equal(coreBefore.categories, 4);
   assert.equal(coreBefore.search, true);
   assert.equal(coreBefore.main, true);
@@ -251,7 +251,8 @@ async function scriptDuration(client) {
     }));
     assert.deepEqual({ ...core, banners: core.banners - 1 }, coreBefore, `${concept}: existing app structure changed beyond the single preview selector slide`);
     assert.equal(await page.locator("#bannerCarousel > .fam-holiday-mode-banner").count(), 1, `${concept}: preview selector slide missing`);
-    assert.equal(await page.locator("#bannerCarousel > .hero-img").count(), coreBefore.banners, `${concept}: original carousel banners were replaced`);
+    assert.equal(await page.locator("#bannerCarousel > .install-slide:nth-child(2)").count(), 1, `${concept}: installation slide must be second`);
+    assert.equal(await page.locator("#bannerCarousel > .hero-img").count(), 11, `${concept}: original carousel banners were replaced`);
     assert.equal(await page.locator("#bannerCarousel > .fam-holiday-scene").count(), 0, `${concept}: seasonal scene must not change carousel structure`);
     assert.equal(await page.locator("#boardSection > .fam-holiday-scene").count(), 0, `${concept}: extra banner above carousel remains`);
     coreAfter.push(core);
