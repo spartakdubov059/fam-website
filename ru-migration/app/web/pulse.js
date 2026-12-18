@@ -218,14 +218,19 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     const choices = [];
     for (let index = 0; index < 8; index++) { const choice = node(document, 'input'); choice.name = `option_${index}`; choice.maxLength = 70; choice.required = index < 2; choice.placeholder = `Вариант ${index + 1}`; choices.push(choice); }
     const pollStatus = node(document, 'p', 'ru-pulse-form-status', ''); pollStatus.setAttribute('role', 'status');
+    const closeLabel = node(document, 'label', '', 'Окончание опроса (необязательно, по умолчанию через 7 дней)');
+    const closes = document.createElement('input'); closes.type = 'datetime-local'; closes.name = 'closes_at';
+    closeLabel.append(closes);
     const pollSubmit = node(document, 'button', 'ru-button', 'Создать опрос'); pollSubmit.type = 'submit';
-    pollForm.append(question, ...choices, pollSubmit, pollStatus);
+    pollForm.append(question, ...choices, closeLabel, pollSubmit, pollStatus);
     pollForm.addEventListener('submit', async event => {
       event.preventDefault(); pollSubmit.disabled = true; pollStatus.textContent = 'Создаём опрос…';
       const options = choices.map(choice => choice.value.trim()).filter(Boolean);
       try {
-        const sent = await request('/api/v1/pulse/polls', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: question.value, options }) });
-        if (!sent.response.ok) { pollStatus.textContent = sent.result?.error === 'daily_poll_limit' ? 'Достигнут дневной лимит опросов.' : 'Проверьте вопрос и варианты ответов.'; return; }
+        const closesAt = closes.value ? new Date(closes.value).toISOString() : undefined;
+        const sent = await request('/api/v1/pulse/polls', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: question.value, options, closes_at: closesAt }) });
+        if (!sent.response.ok) { pollStatus.textContent = sent.result?.error === 'daily_poll_limit' ? 'Достигнут дневной лимит опросов.'
+          : sent.result?.error === 'invalid_poll_close' ? 'Укажите время в пределах следующих 14 дней.' : 'Проверьте вопрос и варианты ответов.'; return; }
         await load();
       } catch { pollStatus.textContent = 'Не удалось создать опрос.'; }
       finally { pollSubmit.disabled = false; }
