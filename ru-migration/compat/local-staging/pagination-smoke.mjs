@@ -68,7 +68,7 @@ try {
     await Promise.all(incoming.slice(start, start + 10).map(id => sql`INSERT INTO fam_messages
       (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
       VALUES (${id},${secondStudent},${student},'synthetic-staging-school','','Синтетическое сообщение',false,
-        CAST('2026-01-01T12:00:00.123456Z' AS Timestamp));`));
+        Unwrap(CAST(${'2026-01-01T12:00:00.123456Z'} AS Timestamp)));`));
   }
   const foreignMessage = randomUUID();
   await sql`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
