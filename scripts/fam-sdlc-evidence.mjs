@@ -41,7 +41,31 @@ export function stageDurations(events = {}) {
   return out;
 }
 
+// Score a submitted attempt against the historical defect and its regression.
+// References must be resolved by a trusted caller before scoring.
+export function scoreHistoricalAttempt(item, attempt) {
+  const finding = attempt?.finding;
+  const before = attempt?.before;
+  const after = attempt?.after;
+  const hasReference = value => Boolean(value && typeof value.reference === 'string' && value.reference.length > 0);
+  const detected = SHA.test(item.base_revision || '') && hasReference(finding) && finding.criterion === item.criterion && finding.revision === item.base_revision;
+  const reproduced = Boolean(detected && hasReference(before) && before.criterion === item.criterion && before.revision === item.base_revision && before.result === 'fail');
+  const corrected = Boolean(reproduced && hasReference(after) && after.criterion === item.criterion && SHA.test(attempt?.revision || '') && attempt.revision !== item.base_revision && after.revision === attempt.revision && after.result === 'pass');
+  const proof = corrected ? assessEvidence({ owner: attempt.owner, risk: item.risk, scope: 'candidate', revision: attempt.revision,
+    criteria: [item.criterion], checks: [after], review: attempt.review, result: attempt.result, approval: attempt.approval }) : null;
+  return { detected: Boolean(detected), reproduced, corrected, proved: Boolean(proof?.decision === 'evidence_present'),
+    missing: proof?.missing || ['reproduction_or_fix'] };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const task = JSON.parse(readFileSync(process.argv[2] || 0, 'utf8'));
-  process.stdout.write(JSON.stringify({ mode: 'observe', ...assessEvidence(task), durations_ms: stageDurations(task.events) }, null, 2) + '\n');
+  if (process.argv[2] === '--score') {
+    const cases = JSON.parse(readFileSync(new URL('../tests/fixtures/fam-sdlc-historical.json', import.meta.url)));
+    const item = cases.find(c => c.pr === Number(process.argv[3]));
+    if (!item || !process.argv[4]) throw new Error('Provide historical PR number and attempt file');
+    const attempt = JSON.parse(readFileSync(process.argv[4], 'utf8'));
+    process.stdout.write(JSON.stringify({ mode: 'observe', pr: item.pr, ...scoreHistoricalAttempt(item, attempt) }, null, 2) + '\n');
+  } else {
+    const task = JSON.parse(readFileSync(process.argv[2] || 0, 'utf8'));
+    process.stdout.write(JSON.stringify({ mode: 'observe', ...assessEvidence(task), durations_ms: stageDurations(task?.events) }, null, 2) + '\n');
+  }
 }
