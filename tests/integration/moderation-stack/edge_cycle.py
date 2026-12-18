@@ -193,6 +193,29 @@ expect(rows[0]["status"] == "active" and rows[0]["photo_status"] == "pending" an
     "retry photo must remain private")
 expect(worker().get("claimed") == 0, "empty or delayed queue should not be claimed")
 
+
+# Verify the real RPC bridges uncertain photos to the manual queue.
+def service_rpc(name, payload):
+    return decode(request("POST", "/rest/v1/rpc/" + name, service, payload), name)
+manual = service_rpc("enqueue_listing_image_moderation_task", {
+    "p_user_id": author, "p_title": "Фото", "p_description": "Синтетическое объявление",
+    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": path
+})
+claimed = service_rpc("claim_listing_image_moderation_tasks", {"p_limit": 1})
+expect(len(claimed) == 1, "manual photo claim")
+expect(service_rpc("finish_listing_image_moderation_task", {
+    "p_queue_id": claimed[0]["queue_id"], "p_state": "retry", "p_publish_text_only": True
+}), "text-only fallback")
+expect(service_rpc("finish_listing_image_moderation_task", {
+    "p_queue_id": claimed[0]["queue_id"], "p_state": "manual_review", "p_reason_code": "image_requires_human_review"
+}), "route manual photo")
+items = decode(council("list_manual_listings"), "manual queue")["items"]
+expect(any(x["listing_id"] == manual["listing_id"] and x["photo_only"] for x in items), "manual photo absent")
+ok(council("review_manual_listing", target_id=manual["listing_id"], decision="reject"), "reject photo only")
+rows = decode(request("GET", "/rest/v1/listings?id=eq." + manual["listing_id"], service), "photo decision")
+expect(rows[0]["status"] == "active" and rows[0]["photo_status"] == "rejected" and not rows[0]["image_url"],
+    "photo rejection must preserve approved text")
+
 ok(request("POST", "/storage/v1/bucket", service, {"id": "avatars", "name": "avatars", "public": False}), "avatar bucket")
 avatar_path = author + "/avatar_" + author + "_" + str(uuid.uuid4()) + ".png"
 ok(request("POST", "/storage/v1/object/avatars-pending/" + avatar_path, service, image, content_type="image/png"), "avatar upload")
