@@ -60,7 +60,7 @@ language sql security definer set search_path=pg_catalog,public,private as $$
   update private.listing_image_moderation_queue set next_attempt_at=now()-interval '1 second',
     locked_until=case when status='processing' then now()-interval '1 second' else null end
   where listing_id=p_listing;
-$;
+$$;
 revoke all on function public.test_make_listing_due(uuid) from public,anon,authenticated;
 grant execute on function public.test_make_listing_due(uuid) to service_role;
 notify pgrst, 'reload schema';
