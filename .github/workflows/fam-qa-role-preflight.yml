@@ -1,0 +1,40 @@
+name: FAM QA role preflight
+on:
+  pull_request:
+    paths:
+      - "scripts/fam-qa-role-preflight.mjs"
+      - "tests/security/fam-qa-role-preflight.test.mjs"
+      - ".github/workflows/fam-qa-role-preflight.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - run: node --test tests/security/fam-qa-role-preflight.test.mjs
+  live-role-check:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Verify read-only worker and QA separation after bridge deployment
+        env:
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_AGENT_QA_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
+        run: node scripts/fam-qa-role-preflight.mjs
