@@ -14,7 +14,9 @@ import { createYdbLegalDecisionArchive } from '../app/backend/services/fam-legal
 import { runRuAgentQueueTask } from './ru-agent-queue-runner.mjs';
 
 if (process.env.FAM_RU_SYNTHETIC_AGENT_QUEUE !== '1') throw Error('disposable_synthetic_database_required');
-const driver = new Driver('grpc://127.0.0.1:2136/local', { 'ydb.sdk.enable_discovery': false });
+const port = Number(process.env.FAM_RU_SYNTHETIC_YDB_PORT || 2136);
+if (!Number.isInteger(port) || port < 2136 || port > 2199) throw Error('invalid_synthetic_database_port');
+const driver = new Driver('grpc://127.0.0.1:' + port + '/local', { 'ydb.sdk.enable_discovery': false });
 let server, artifactDir, artifactServer;
 try {
   await driver.ready();

@@ -283,8 +283,23 @@ jobs:
         run: node --test ru-migration/compat/synthetic-catalog-rehearsal.test.mjs
       - name: Test private independent QA handoff
         run: node --test ru-migration/compat/ru-agent-artifact.test.mjs ru-migration/compat/ru-agent-artifact-broker.test.mjs ru-migration/compat/ru-agent-proposal.test.mjs ru-migration/compat/ru-agent-patch-review.test.mjs
-      - name: Rehearse RU agent proposal with YDB and legal archive
-        run: FAM_RU_SYNTHETIC_AGENT_QUEUE=1 node ru-migration/compat/integration-ru-agent-queue-runner.mjs
+      - name: Prepare pinned offline QA image
+        id: qa-image
+        run: |
+          docker pull mirror.gcr.io/library/node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce
+          echo "id=$(docker image inspect --format '{{.Id}}' mirror.gcr.io/library/node@sha256:7d44e1134e45410e9d513b5b0ca605e0d5b2140eee40fcf77e85f3dded87e4ce)" >> "$GITHUB_OUTPUT"
+      - name: Rehearse RU agent proposal and independent QA with YDB and legal archive
+        env:
+          FAM_RU_SYNTHETIC_AGENT_QUEUE: "1"
+          FAM_RU_QA_IMAGE_ID: ${{ steps.qa-image.outputs.id }}
+          FAM_RU_QA_ENGINE: docker
+        run: node ru-migration/compat/integration-ru-agent-queue-runner.mjs
+      - name: Verify offline QA rejects a real regression
+        env:
+          FAM_RU_SYNTHETIC_AGENT_QUEUE: "1"
+          FAM_RU_QA_IMAGE_ID: ${{ steps.qa-image.outputs.id }}
+          FAM_RU_QA_ENGINE: docker
+        run: node ru-migration/compat/integration-ru-agent-sandbox.mjs
       - name: Rehearse remaining operational table restoration
         run: node ru-migration/compat/integration-synthetic-operational-restore.mjs
       - name: Rehearse preserving temporary account restrictions and rebuilding open locks
