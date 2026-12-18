@@ -1,0 +1,153 @@
+"""Real local Auth and Storage regression test. Refuses non-loopback endpoints."""
+import json
+import shlex
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from urllib.parse import urlparse
+
+def env_file(path):
+    result = {}
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            if "=" in line:
+                key, value = line.strip().split("=", 1)
+                parts = shlex.split(value)
+                if parts:
+                    result[key] = parts[0]
+    return result
+
+env = env_file(sys.argv[1])
+base = env["API_URL"].rstrip("/")
+if urlparse(base).hostname not in ("127.0.0.1", "localhost"):
+    raise SystemExit("Only a local Supabase endpoint is permitted")
+anon = env["ANON_KEY"]
+service = env["SERVICE_ROLE_KEY"]
+
+def request(method, path, key, body=None, token=None, content_type="application/json", extra=None):
+    if not path.startswith("/"):
+        raise ValueError("relative path required")
+    headers = {"apikey": key, "Authorization": "Bearer " + (token or key)}
+    if body is not None:
+        headers["Content-Type"] = content_type
+    headers.update(extra or {})
+    data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+def ok(result, label):
+    status, body = result
+    if not 200 <= status < 300:
+        raise AssertionError(f"{label}: HTTP {status}")
+    return body
+
+def denied(result, label):
+    if 200 <= result[0] < 300:
+        raise AssertionError(f"{label}: unexpected HTTP {result[0]}")
+
+
+import base64
+import time
+
+def decode(result, label):
+    return json.loads(ok(result, label))
+
+def invoke(name, token, body):
+    return request("POST", "/functions/v1/" + name, anon, body, token)
+
+for attempt in range(90):
+    try:
+        internal = decode(invoke("test-config", None, {}), "test config")["url"].rstrip("/")
+        break
+    except (OSError, AssertionError, KeyError):
+        time.sleep(2)
+else:
+    raise SystemExit("Local Edge runtime did not become ready")
+if not internal.startswith(("http://kong:", "http://supabase_kong_", "http://127.0.0.1:", "http://localhost:")):
+    raise SystemExit("Unexpected internal Supabase URL")
+
+password = "Local-test-" + uuid.uuid4().hex + "!"
+def user(role, school):
+    email = "test-" + uuid.uuid4().hex + "@example.test"
+    u = decode(request("POST", "/auth/v1/admin/users", service,
+        {"email": email, "password": password, "email_confirm": True}), "create user")
+    ok(request("POST", "/rest/v1/profiles", service,
+        {"id": u["id"], "school_id": school, "role": role}), "profile")
+    session = decode(request("POST", "/auth/v1/token?grant_type=password", anon,
+        {"email": email, "password": password}), "login")
+    return u["id"], session["access_token"]
+
+author, token = user("student", "school-a")
+peer, peer_token = user("student", "school-a")
+admin, admin_token = user("school_admin", "school-a")
+outsider, outsider_token = user("school_admin", "school-b")
+
+def submit(body, who=token):
+    return decode(invoke("submit-content", who, body), "submit")
+
+def council(action, who=admin_token, **fields):
+    return invoke("council-management", who, {"action": action, **fields})
+
+def expect(value, message):
+    if not value:
+        raise AssertionError(message)
+
+listing = {"kind": "listing", "title": "Учебник", "description": "Синтетическое объявление",
+    "category": "Вещи", "price_text": "Бесплатно"}
+safe = submit(listing)
+expect(safe.get("ok") and safe.get("status") == "approved", "safe listing")
+pending = submit({**listing, "description": "TEST_PROVIDER_DOWN"})
+expect(pending.get("ok") and pending.get("status") == "pending", "outage listing")
+listing_id = pending["listing"]["id"]
+rows = decode(request("GET", "/rest/v1/listings?id=eq." + listing_id, anon, token=peer_token), "peer listings")
+expect(rows == [], "pending listing visible to peer")
+denied(council("review_manual_listing", token, target_id=listing_id, decision="approve"), "student review")
+denied(council("review_manual_listing", outsider_token, target_id=listing_id, decision="approve"), "cross-school review")
+ok(council("review_manual_listing", target_id=listing_id, decision="approve"), "approve listing")
+rows = decode(request("GET", "/rest/v1/listings?id=eq." + listing_id, anon, token=peer_token), "approved listing")
+expect(len(rows) == 1, "approved listing not visible")
+own = submit({**listing, "description": "TEST_PROVIDER_DOWN"}, admin_token)
+denied(council("review_manual_listing", admin_token, target_id=own["listing"]["id"], decision="approve"), "self review")
+reject = submit({**listing, "description": "TEST_PROVIDER_LIMIT"})
+ok(council("review_manual_listing", target_id=reject["listing"]["id"], decision="reject"), "reject listing")
+contact = submit({**listing, "description": "Почта test@example.com"})
+expect(not contact.get("ok"), "contact accepted")
+
+for bucket in ("listing-images-pending", "listings-images"):
+    ok(request("POST", "/storage/v1/bucket", service, {"id": bucket, "name": bucket, "public": False}), "bucket")
+image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=")
+path = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
+ok(request("POST", "/storage/v1/object/listing-images-pending/" + path, service, image, content_type="image/png"), "upload")
+signed = decode(request("POST", "/storage/v1/object/sign/listing-images-pending/" + path, service, {"expiresIn": 300}), "sign")["signedURL"]
+url = internal + (signed if signed.startswith("/storage/v1/") else "/storage/v1" + signed)
+photo = submit({**listing, "image_url": url, "description": "TEST_PROVIDER_DOWN"})
+expect(photo.get("ok") and photo.get("status") == "pending", "photo outage")
+denied(request("GET", "/storage/v1/object/public/listing-images-pending/" + path, anon), "pending photo public")
+# A second rejected submission must not delete the first submission's staged file.
+submit({**listing, "image_url": url, "description": "Почта test@example.com"})
+ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + path, service), "staged file retained")
+request("DELETE", "/storage/v1/object/listing-images-pending", anon, {"prefixes": [path]}, token)
+ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + path, service), "client deletion blocked")
+safe_photo = submit({**listing, "image_url": url})
+expect(safe_photo.get("ok") and safe_photo.get("status") == "approved", "safe photo listing")
+
+idea = submit({"kind": "idea", "text": "Добавить полку для книг"})
+expect(idea.get("ok") and idea.get("status") == "approved", "safe idea")
+idea_pending = submit({"kind": "idea", "text": "TEST_PROVIDER_DOWN"})
+expect(idea_pending.get("ok") and idea_pending.get("status") == "pending", "idea outage")
+idea_id = idea_pending["idea"]["id"]
+rows = decode(request("GET", "/rest/v1/ideas?id=eq." + idea_id, anon, token=peer_token), "peer ideas")
+expect(rows == [], "pending idea visible")
+ok(council("review_text_idea", target_id=idea_id, decision="approve"), "review idea")
+message = submit({"kind": "message", "body": "Добрый день", "receiver_id": peer})
+expect(message.get("ok"), "safe message")
+down = submit({"kind": "message", "body": "TEST_PROVIDER_DOWN", "receiver_id": peer})
+expect(not down.get("ok") and down.get("status") == "pending", "message outage")
+cross = invoke("submit-content", token, {"kind": "message", "body": "Добрый день", "receiver_id": outsider})
+denied(cross, "cross-school message")
+print("Local Edge listing, photo, idea, message, outage, privacy and role checks passed")
