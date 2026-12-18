@@ -96,8 +96,28 @@ async function createSignedImageUrl(path) {
   return SUPABASE_URL + "/storage/v1" + (data.signedURL.startsWith("/") ? "" : "/") + data.signedURL;
 }
 
+// Never log content, signed URLs, credentials or provider response bodies.
+async function fetchModerationWithDiagnostics(options) {
+  const traceId = crypto.randomUUID();
+  const started = Date.now();
+  const headers = { ...options.headers, "x-fam-trace-id": traceId };
+  try {
+    const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", { ...options, headers });
+    console.info("fam_moderation_transport", JSON.stringify({
+      trace_id: traceId, status: response.status, elapsed_ms: Date.now() - started,
+    }));
+    return response;
+  } catch (error) {
+    console.warn("fam_moderation_transport_failed", JSON.stringify({
+      trace_id: traceId, elapsed_ms: Date.now() - started,
+      error_type: error instanceof Error ? error.name : "unknown",
+    }));
+    throw error;
+  }
+}
+
 async function callModeration(task, imageUrl) {
-  const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+  const response = await fetchModerationWithDiagnostics({
     method: "POST",
     signal: AbortSignal.timeout(30000),
     headers: {
@@ -231,7 +251,7 @@ async function scheduleRetryOrManual(task, result) {
 }
 
 async function callIdeaModeration(task, imageUrl) {
-  const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+  const response = await fetchModerationWithDiagnostics({
     method: "POST",
     signal: AbortSignal.timeout(30000),
     headers: {
@@ -383,7 +403,7 @@ async function createSignedAvatarUrl(path) {
 }
 
 async function callAvatarModeration(task, imageUrl) {
-  const response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+  const response = await fetchModerationWithDiagnostics({
     method: "POST",
     signal: AbortSignal.timeout(30000),
     headers: {
