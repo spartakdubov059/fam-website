@@ -11,3 +11,23 @@ The historical cases link to public pull requests in `tests/fixtures/fam-sdlc-hi
 `node scripts/fam-sdlc-evidence.mjs --score PR_NUMBER attempt.json` scores detection, reproduction, correction and proof. The attempt includes the owner, candidate revision, finding, before and after test evidence, review and result. Finding and test evidence must name the case criterion and the corresponding revision. The baseline must fail and the candidate must pass. Proof also requires an independent review and verified result. Resolve all references against trusted sources before using the score.
 
 Before integrating the observer into a scheduled workflow, compare its recommendations with actual reviewer decisions. Keep existing approval and release gates in force.
+
+## GitHub-backed observation
+
+Run `node scripts/fam-sdlc-github.mjs PR_NUMBER candidate` or use `released` to request release evidence. This command makes read-only GitHub API requests. An optional `GITHUB_TOKEN` supplies read access and is never included in output. The repository and API origin are fixed. Report URLs and identities are never accepted as evidence. Network errors, rate limits and incomplete pages fail closed.
+
+The current policy covers changes to the GitHub observer and its tests only. It requires the configured moderation and observation workflows, successful check runs on the exact PR head, matching Actions workflow runs and unchanged workflow files compared with the current main branch. A change to a workflow itself needs separate manual review and cannot pass this policy until its trusted version is in main. These checks cover the configured CI only. They do not prove every possible product requirement.
+
+Reviews must be submitted on the exact head. The PR author and GitHub-linked commit authors and committers cannot approve. The repository owner and a separate reviewer with write, maintain or admin permission must approve. Unavailable identity or permission data leaves the result unconfirmed. GitHub user identity alone cannot establish that two accounts are controlled by different people. Review and permission administration remain necessary.
+
+For release evidence, the PR must be merged, the merge revision must have a successful production deployment status, and a successful postrelease-verification check must originate from the unchanged, trusted postrelease workflow on a push. Missing infrastructure or inaccessible data leaves release unconfirmed. The observer never merges, deploys or changes database state.
+
+The offline evidence command is synthetic only. Its output is not authenticated evidence and must not be used to approve work.
+
+## Observation record, 18 December 2026
+
+GitHub Actions runs were inspected for the recorded historical revisions of PRs [295](https://github.com/spartakdubov059/fam-website/pull/295), [303](https://github.com/spartakdubov059/fam-website/pull/303) and [305](https://github.com/spartakdubov059/fam-website/pull/305). Their recorded workflows succeeded. The GitHub review API returned no submitted reviews for these PRs. These are historical revisions, and the PRs have stacked bases. No independent review decision or release was established by this sample. The current observer policy is limited to observer changes, so these tasks are outside its supported scope.
+
+PR [308](https://github.com/spartakdubov059/fam-website/pull/308) was also observed before this update. Its moderation check succeeded, but the observation workflow differed from main, no owner or independent approval was present, and the PR was not merged. The decision was unconfirmed.
+
+No comparable manual duration or end-to-end completion timestamp was available. Time saved is unmeasured. No release is confirmed by this sample. No production or database changes were made.
