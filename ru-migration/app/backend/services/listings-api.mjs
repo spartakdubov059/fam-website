@@ -145,6 +145,25 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return { status: 200, body: { ok: true } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
+    if (req.method === 'GET' && pathname === '/api/v1/notifications/messages') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.listRecentIncomingNotificationMessages !== 'function')
+        return { status: 503, body: { ok: false, error: 'notification_feed_unavailable' } };
+      try {
+        const rows = await repository.listRecentIncomingNotificationMessages(actor.id, actor.school_id);
+        if (!Array.isArray(rows) || rows.length > 100)
+          return { status: 503, body: { ok: false, error: 'notification_feed_incomplete' } };
+        const messages = rows.filter(row => row?.receiver_id === actor.id).map(row => ({
+          id: row.id, sender_id: row.sender_id, receiver_id: row.receiver_id,
+          body: typeof row.body === 'string' ? row.body.slice(0, 100) : '',
+          is_read: row.is_read === true, created_at: row.created_at,
+        }));
+        return { status: 200, body: { ok: true, messages } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/notifications/listings') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };

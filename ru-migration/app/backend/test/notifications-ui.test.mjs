@@ -29,7 +29,7 @@ test('notification badge refreshes while visible, backs off and clears on logout
   await initializeNotifications({ document, timers, fetchImpl: async url => {
     if (offline) throw Error('offline');
     const body = url === '/api/v1/me' ? { profile: { id: owner, role: 'student' } }
-      : url === '/api/v1/messages' ? { messages } : url === '/api/v1/notification-reads' ? { notification_keys: [] } : {};
+      : url === '/api/v1/notifications/messages' ? { messages } : url === '/api/v1/notification-reads' ? { notification_keys: [] } : {};
     return { status: signedIn ? 200 : 401, ok: signedIn, json: async () => body };
   } });
   const tick = async () => { const callback = task.fn; task = null; callback(); await new Promise(resolve => setImmediate(resolve)); };
@@ -59,7 +59,7 @@ test('Russian fallback notification center combines the signed-in inbox and rele
   const fetchImpl = async (url, options = {}) => {
     calls.push({ url, options });
     if (url === '/api/v1/me') return { status: 200, ok: true, json: async () => ({ ok: true, profile: { id: ownerId, school_id: 'school-a', role: 'council_member' } }) };
-    if (url === '/api/v1/messages') return { status: 200, ok: true, json: async () => ({ ok: true, messages: [
+    if (url === '/api/v1/notifications/messages') return { status: 200, ok: true, json: async () => ({ ok: true, messages: [
       { id: messageId, sender_id: peerId, receiver_id: ownerId, body: '<unsafe>', is_read: false, created_at: '2026-01-01T00:00:00Z' },
       { id: '44444444-4444-4444-8444-444444444444', sender_id: ownerId, receiver_id: peerId, body: 'Чужое', is_read: false },
     ] }) };
@@ -116,7 +116,7 @@ test('clearing does not hide unread messages when marking them fails', async () 
   const fetchImpl = async (url, options = {}) => {
     const response = body => ({ ok: true, status: 200, json: async () => body });
     if (url === '/api/v1/me') return response({ ok: true, profile: { id: owner, role: 'student', school_id: 'school' } });
-    if (url === '/api/v1/messages') return response({ ok: true, messages: [{ id, sender_id: peer, receiver_id: owner, body: 'Тест', is_read: false }] });
+    if (url === '/api/v1/notifications/messages') return response({ ok: true, messages: [{ id, sender_id: peer, receiver_id: owner, body: 'Тест', is_read: false }] });
     if (options.method === 'POST') { writes.push(url); return { ok: false, status: 503, json: async () => ({}) }; }
     if (url === '/api/v1/notification-reads') return response({ ok: true, notification_keys: [] });
     return response({ ok: true });

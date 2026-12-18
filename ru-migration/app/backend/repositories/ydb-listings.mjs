@@ -1733,6 +1733,16 @@ export function createYdbListingsRepository(sql) {
       return sets?.[0] ?? [];
     },
 
+    async listRecentIncomingNotificationMessages(userId, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId)
+        throw new TypeError('invalid notification owner');
+      const statement = sql`SELECT id, sender_id, receiver_id, body, is_read, created_at FROM fam_messages
+        WHERE school_id = ${schoolId} AND receiver_id = ${userId}
+        ORDER BY created_at DESC, id DESC LIMIT 100;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      return (await statement)?.[0] ?? [];
+    },
+
     async listMessagesPage(userId, schoolId, { page = 0, peerId = null, before = null } = {}) {
       const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId

@@ -1225,3 +1225,25 @@ test('notification read state is always owned by the authenticated profile and b
   const oversized = req({ notification_keys: Array.from({ length: 101 }, (_, i) => `key:${i}`) }); oversized.url = save.url;
   assert.equal((await handler(oversized)).status, 400);
 });
+
+test('message notifications only expose incoming messages for the authenticated school account', async () => {
+  const request = req({}, 'GET'); request.url = '/api/v1/notifications/messages';
+  let scope;
+  const handler = createListingsApi({ authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
+    resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
+    repository: { listRecentIncomingNotificationMessages: async (...args) => {
+      scope = args;
+      return [{ id: 'incoming', sender_id: 'peer', receiver_id: 'student-a', body: 'x'.repeat(150),
+        is_read: false, school_id: 'private', listing_id: 'private' },
+      { id: 'outgoing', sender_id: 'student-a', receiver_id: 'peer', body: 'private' }];
+    } } });
+  const result = await handler(request);
+  assert.deepEqual(scope, ['student-a', 'school-a']);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.messages.length, 1);
+  assert.equal(result.body.messages[0].body.length, 100);
+  assert.equal(Object.hasOwn(result.body.messages[0], 'school_id'), false);
+  assert.equal(Object.hasOwn(result.body.messages[0], 'listing_id'), false);
+  const guest = createListingsApi({ authenticate: async () => null });
+  assert.equal((await guest(request)).status, 401);
+});

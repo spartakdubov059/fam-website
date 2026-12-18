@@ -160,7 +160,7 @@ export async function initializeNotifications({ document = globalThis.document, 
       const daysAgo = now() - 14 * 24 * 60 * 60 * 1000;
       const role = profile.role;
       const [inbox, listings, ideas, eventReviews, roleRequests, roleReview, deletionRequests, myDeletionRequests] = await Promise.all([
-        request('/api/v1/messages'), optional('/api/v1/notifications/listings', 'listings'),
+        request('/api/v1/notifications/messages'), optional('/api/v1/notifications/listings', 'listings'),
         ['school_admin', 'council_member'].includes(role) ? optional('/api/v1/school/ideas', 'ideas') : Promise.resolve(null),
         ['school_admin', 'council_member'].includes(role) ? optional('/api/v1/event-registrations/review', 'applications') : Promise.resolve(null),
         role === 'student' ? optional('/api/v1/role-requests', 'request') : Promise.resolve(null),
