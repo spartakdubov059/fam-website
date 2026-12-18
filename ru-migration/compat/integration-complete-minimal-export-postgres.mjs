@@ -443,6 +443,9 @@ try{
       const restoredMedia=await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,mediaAccess);
       assert.equal(restoredMedia.ok,true);
       assert.equal((await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,mediaAccess)).created,0);
+      // The independent restore must use the recovered objects, not the
+      // original bucket. Otherwise missing media in the archive stays hidden.
+      const restoreMediaStore={async get(key){return restoredObjects.has(key)?Buffer.from(restoredObjects.get(key)):null;}};
       const restore=await restoreSyntheticCatalogBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:backup.sha256});
       assert.equal(restore.ok,true,JSON.stringify(restore));
@@ -459,13 +462,13 @@ try{
         restoreSql.begin=target.begin.bind(target);
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoreRun='synthetic-linked-'+randomUUID();
-        const interrupted=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,
+        const interrupted=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,
           bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
             if(step==='school_catalog')throw Error('synthetic interruption after catalog');
           }});
         assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.deepEqual((await restoreSql`SELECT id FROM fam_schools WHERE id=${school};`)[0],[{id:school}]);
-        const stagedOnly=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,
+        const stagedOnly=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,
           bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
             if(step==='legacy_profiles')throw Error('synthetic interruption after profile staging');
           }});
@@ -480,9 +483,9 @@ try{
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
-        const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
+        const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
-        assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
+        assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
         assert.deepEqual((await restoreSql`SELECT body FROM fam_messages WHERE id=${message};`)[0],[{body:sourceMessage.body}]);
       }finally{await restoreDriver.close();}
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
