@@ -871,9 +871,22 @@ try {
     { ok: false, code: 'recipient_unavailable' });
 
   await sql`DELETE FROM fam_submission_quotas WHERE user_id = 'synthetic-user' AND action = 'message';`;
-  const pendingMessageResponse = await listingsApi(apiRequest('POST', '/api/v1/messages', 'synthetic-user', {
+  const messageServer = createServer({ listingsApi });
+  await new Promise((resolve, reject) => {
+    messageServer.once('error', reject);
+    messageServer.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+  const origin = `http://127.0.0.1:${messageServer.address().port}`;
+  const request = async (method, path, token, body) => {
+    const response = await fetch(origin + path, { method,
+      headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: response.status, body: await response.json() };
+  };
+  const pendingMessageResponse = await request('POST', '/api/v1/messages', 'synthetic-user', {
     receiver_id: '11111111-1111-4111-8111-111111111111', body: 'Синтетическое сообщение ожидает школьной проверки',
-  }));
+  });
   assert.equal(pendingMessageResponse.status, 201);
   assert.deepEqual({ ok: pendingMessageResponse.body.ok, status: pendingMessageResponse.body.status }, { ok: true, status: 'pending' });
   const pendingMessageQuota = await sql`SELECT submission_count FROM fam_submission_quotas
@@ -887,14 +900,25 @@ try {
   assert.equal((await repo.listPendingMessages('lyceum_3')).some(row => row.id === pendingMessageId), false,
     'pending messages are school-scoped');
   assert.equal(await repo.decidePendingMessage({ messageId: pendingMessageId, schoolId: 'synthetic-school', reviewerId: '44444444-4444-4444-8444-444444444444', decision: 'approve' }), false,    'an administrator from another school cannot approve the message');
-  const messageReviewQueue = await listingsApi(apiRequest('GET', '/api/v1/messages/moderation', 'synthetic-admin', null));
+  const beforeDelivery = await request('GET', '/api/v1/messages', 'synthetic-registrant');
+  assert.equal(beforeDelivery.status, 200);
+  assert.equal(beforeDelivery.body.messages.some(row => row.id === pendingMessageId), false);
+  assert.equal((await request('GET', '/api/v1/messages/moderation', 'synthetic-registrant')).status, 403);
+  const messageReviewQueue = await request('GET', '/api/v1/messages/moderation', 'synthetic-admin');
   assert.equal(messageReviewQueue.status, 200);
   assert.equal(messageReviewQueue.body.messages.some(row => row.id === pendingMessageId), true);
-  const messageReview = await listingsApi(apiRequest('PATCH', `/api/v1/messages/moderation/${pendingMessageId}`, 'synthetic-admin', { decision: 'approve' }));
+  const messageReview = await request('PATCH', `/api/v1/messages/moderation/${pendingMessageId}`, 'synthetic-admin', { decision: 'approve' });
   assert.equal(messageReview.status, 200);
   assert.equal((await repo.listPendingMessages('synthetic-school')).some(row => row.id === pendingMessageId), false);
   assert.equal((await repo.listMessages('11111111-1111-4111-8111-111111111111', 'synthetic-school')).some(row => row.id === pendingMessageId), true,
     'approved message is atomically delivered to the recipient inbox');
+  const delivered = await request('GET', '/api/v1/messages', 'synthetic-registrant');
+  assert.equal(delivered.status, 200);
+  assert.equal(delivered.body.messages.some(row => row.id === pendingMessageId), true);
+  assert.equal((await request('PATCH', `/api/v1/messages/${pendingMessageId}/read`, 'synthetic-registrant')).status, 200);
+  } finally {
+    await new Promise((resolve, reject) => messageServer.close(error => error ? reject(error) : resolve()));
+  }
 
   const rejectedPending = await repo.createPendingMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
     school_id: 'synthetic-school', body: 'Синтетическое сообщение будет отклонено' });
