@@ -213,10 +213,19 @@ manual = service_rpc("enqueue_listing_image_moderation_task", {
 claimed = service_rpc("claim_listing_image_moderation_tasks", {"p_limit": 1})
 expect(len(claimed) == 1, "manual photo claim")
 expect(service_rpc("finish_listing_image_moderation_task", {
-    "p_queue_id": claimed[0]["queue_id"], "p_state": "retry", "p_publish_text_only": True
+    "p_queue_id": claimed[0]["queue_id"], "p_attempts": claimed[0]["attempts"],
+    "p_state": "retry", "p_publish_text_only": True
 }), "text-only fallback")
+service_rpc("test_make_listing_due", {"p_listing": manual["listing_id"]})
+new_claim = service_rpc("claim_listing_image_moderation_tasks", {"p_limit": 1})[0]
+expect(new_claim["attempts"] > claimed[0]["attempts"], "claim generation must increase")
 expect(service_rpc("finish_listing_image_moderation_task", {
-    "p_queue_id": claimed[0]["queue_id"], "p_state": "manual_review", "p_reason_code": "image_requires_human_review"
+    "p_queue_id": claimed[0]["queue_id"], "p_attempts": claimed[0]["attempts"],
+    "p_state": "approved", "p_image_url": "https://example.test/unused.png"
+}) is False, "stale worker completed a newer claim")
+expect(service_rpc("finish_listing_image_moderation_task", {
+    "p_queue_id": new_claim["queue_id"], "p_attempts": new_claim["attempts"],
+    "p_state": "manual_review", "p_reason_code": "image_requires_human_review"
 }), "route manual photo")
 items = decode(council("list_manual_listings"), "manual queue")["items"]
 expect(any(x["listing_id"] == manual["listing_id"] and x["photo_only"] for x in items), "manual photo absent")
@@ -224,6 +233,11 @@ ok(council("review_manual_listing", target_id=manual["listing_id"], decision="re
 rows = decode(request("GET", "/rest/v1/listings?id=eq." + manual["listing_id"], service), "photo decision")
 expect(rows[0]["status"] == "active" and rows[0]["photo_status"] == "rejected" and not rows[0]["image_url"],
     "photo rejection must preserve approved text")
+
+expect(service_rpc("finish_listing_image_moderation_task", {
+    "p_queue_id": new_claim["queue_id"], "p_attempts": new_claim["attempts"],
+    "p_state": "approved", "p_image_url": "https://example.test/unused.png"
+}) is False, "late worker reversed manual rejection")
 
 ok(request("POST", "/storage/v1/bucket", service, {"id": "avatars", "name": "avatars", "public": False}), "avatar bucket")
 avatar_path = author + "/avatar_" + author + "_" + str(uuid.uuid4()) + ".png"
