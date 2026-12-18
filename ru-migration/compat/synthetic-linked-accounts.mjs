@@ -4,17 +4,17 @@ import { generateKeyPairSync, createHash, sign } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createLegacySupabaseLinkProofVerifier } from '../app/backend/auth/legacy-supabase-link-proof.mjs';
 import { createYandexLinkProofVerifier } from '../app/backend/auth/yandex-link-proof.mjs';
+import { createLegacyAuthorityReceiptVerifier } from '../app/backend/services/legacy-authority-receipt.mjs';
 import { createLegacyAccountLinkService } from '../app/backend/services/legacy-account-link.mjs';
 import { createLegacyLinkChallengeIssuer } from '../app/backend/services/legacy-link-challenge.mjs';
 import { createYdbLegacyAccountLinkRepository } from './legacy-account-link-ydb.mjs';
 import { createLegacyProfileStageRepository, stageLegacyProfileExport } from './synthetic-profile-stage-ydb.mjs';
 import { createPostgresLegacyAuthStatusReader } from './legacy-auth-status-reader.mjs';
 
-export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, school, users, subjects }) {
+export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, school, users, subjects, approvedRoles = {} }) {
   const staged = await stageLegacyProfileExport({ exported, schoolIds: [school],
     repository: createLegacyProfileStageRepository(sql, { schoolIds: [school] }) });
   if (!staged.ok || staged.inserted + staged.unchanged !== users.length) throw Error('synthetic profile staging failed');
-  const repository = createYdbLegacyAccountLinkRepository(sql);
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const key = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'ES256', use: 'sig' };
   const issuer = 'https://synthetic.example.test/auth/v1';
@@ -25,6 +25,14 @@ export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, sch
   const clockBase = new Date(clockRow.now).getTime(), monotonicBase = performance.now();
   if (!Number.isSafeInteger(clockBase)) throw Error('synthetic database clock unavailable');
   const syntheticNow = () => Math.floor(clockBase + performance.now() - monotonicBase);
+  // This signer exists only in the disposable test fixture. Approval must be
+  // explicitly supplied by the test owner, never inferred from source roles.
+  const authorityPair = generateKeyPairSync('ed25519');
+  const verifyAuthorityReceipt = createLegacyAuthorityReceiptVerifier({ now: syntheticNow, reviewers: [{
+    id: 'synthetic-independent-reviewer', publicKey: authorityPair.publicKey.export({ type: 'spki', format: 'pem' }),
+    schools: [school], roles: ['school_admin', 'council_member'],
+  }] });
+  const repository = createYdbLegacyAccountLinkRepository(sql, { verifyAuthorityReceipt });
   const readAuthStatus = createPostgresLegacyAuthStatusReader({ pool, now: syntheticNow });
   const verifyLegacyProof = createLegacySupabaseLinkProofVerifier({ issuer, now: syntheticNow,
     resolveTrustedKey: async kid => kid === key.kid ? key : null,
@@ -50,6 +58,22 @@ export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, sch
     const subject = subjects?.[user] ?? '9' + String(syntheticNumber).padStart(19, '0');
     if (!/^\d{1,40}$/.test(subject)) throw Error('invalid synthetic subject');
     const now = Math.floor(syntheticNow() / 1000);
+    const approval = Object.hasOwn(approvedRoles, user) ? approvedRoles[user] : null;
+    if (approval !== null) {
+      if (!['school_admin','council_member'].includes(approval)) throw Error('invalid synthetic approval');
+      const stagedRows = (await sql`SELECT profile_version,school_id,role,person_type,link_eligible
+        FROM fam_legacy_migration_profiles WHERE user_id=${user} LIMIT 2;`)[0];
+      if (stagedRows.length !== 1 || stagedRows[0].school_id !== school || stagedRows[0].role !== approval
+          || stagedRows[0].link_eligible !== true) throw Error('synthetic approval scope mismatch');
+      const staged = stagedRows[0];
+      const receiptId = createHash('sha256').update('synthetic-receipt:' + user + ':' + subject).digest('hex');
+      const payload = JSON.stringify(['v1','synthetic-independent-reviewer',user,staged.profile_version,
+        school,approval,staged.person_type,'https://login.yandex.ru',subject,now-1,now+600,receiptId]);
+      const signature = sign(null, Buffer.from(payload), authorityPair.privateKey).toString('base64url');
+      await sql`INSERT INTO fam_legacy_migration_authority_receipts
+        (user_id,profile_version,issuer,subject,payload,signature,consumed)
+        VALUES (${user},${staged.profile_version},'https://login.yandex.ru',${subject},${payload},${signature},false);`;
+    }
     const request = { synthetic: true, identity: { issuer: 'https://login.yandex.ru', subject,
       authenticated_at: now } };
     const challenge = await challengeIssuer.issue({ legacyUserId: user }, request);
@@ -71,7 +95,7 @@ export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, sch
       throw Error('synthetic signed account link or replay check failed: ' + JSON.stringify(proofState) + '/' + (replayResult?.code ?? 'not_run'));
     const linked = (await sql`SELECT user_id,school_id,role FROM fam_user_profiles
       WHERE issuer='https://login.yandex.ru' AND subject=${subject};`)[0];
-    if (linked.length !== 1 || linked[0].user_id !== user || linked[0].school_id !== school || linked[0].role !== 'student')
+    if (linked.length !== 1 || linked[0].user_id !== user || linked[0].school_id !== school || linked[0].role !== (approval ?? 'student'))
       throw Error('synthetic linked identity mismatch');
   }
 }

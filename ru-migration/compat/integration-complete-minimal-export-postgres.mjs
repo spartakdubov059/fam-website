@@ -105,7 +105,7 @@ try{
   await pool.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
     VALUES($1,$2,'student','Synthetic','Owner','7А','student','not_required'),
           ($3,$2,'student','Synthetic','Visitor','7А','student','not_required'),
-          ($4,$2,'student','Synthetic','Reviewer','7А','student','not_required')`,[owner,school,visitor,reviewer]);
+          ($4,$2,'school_admin','Synthetic','Reviewer','7А','student','not_required')`,[owner,school,visitor,reviewer]);
   await pool.query('UPDATE public.profiles SET avatar_url=$1 WHERE id=$2',
     [sourceOrigin+'/storage/v1/object/public/avatars/'+avatarKey,owner]);
   await pool.query(`INSERT INTO public.listings(id,user_id,title,category,description,price_text,status,created_at,
@@ -302,10 +302,8 @@ try{
       sql.begin=client.begin.bind(client);
       const schoolResult=await createSchoolCatalogYdbImporter(sql).importBatch(schools.mapping);
       assert.equal(schoolResult.ok,true,JSON.stringify(schoolResult));
-      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:[owner,visitor,reviewer]});
-      // The fixture grants this synthetic reviewer authority explicitly. Source
-      // profile roles never grant target permissions during account linking.
-      await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${reviewer};`;
+      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:[owner,visitor,reviewer],
+        approvedRoles:{[reviewer]:'school_admin'}});
       const batches=[
         [createListingYdbImporter(sql),exported('public.listings').mapping],
         [createFavoriteYdbImporter(sql),exported('public.favorites').mapping],
@@ -496,8 +494,7 @@ try{
         assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
         assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
-        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:identityScope,subjects:restoredSubjects});
-        await restoreSql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${reviewer};`;
+        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:identityScope,subjects:restoredSubjects,approvedRoles:{[reviewer]:'school_admin'}});
         const restoredIdentities=await readSyntheticLinkedIdentities(restoreSql,identityScope);
         assert.equal(restoredIdentities.ok,true,restoredIdentities.code);
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,restoredIdentities.identities).ok,true);
