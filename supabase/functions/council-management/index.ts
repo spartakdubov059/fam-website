@@ -4,7 +4,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 // persisted image references must use the HTTPS URL accepted by the database
 // and served to clients. Production defaults to the standard project URL; local
 // and proxy deployments may supply their canonical public origin explicitly.
-const SUPABASE_PUBLIC_URL = (Deno.env.get("SUPABASE_PUBLIC_URL") ?? SUPABASE_URL).replace(/\/$/, "");
+const STORAGE_PUBLIC_URL = (Deno.env.get("FAM_STORAGE_PUBLIC_URL") ?? SUPABASE_URL).replace(/\/$/, "");
 
 function readKey(variable: string): string {
   const raw = Deno.env.get(variable) ?? "";
@@ -81,7 +81,7 @@ async function manualPhotoPreview(path: string): Promise<string | null> {
 
 async function publishManuallyReviewedPhoto(path: string, author: string): Promise<{url: string; path: string}> {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
-  const publicOrigin = new URL(SUPABASE_PUBLIC_URL);
+  const publicOrigin = new URL(STORAGE_PUBLIC_URL);
   if (publicOrigin.protocol !== "https:" || publicOrigin.username || publicOrigin.password) {
     throw new Error("invalid_public_storage_origin");
   }
