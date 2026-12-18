@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
+import {rehearseSyntheticCatalogMigration} from './synthetic-catalog-rehearsal.mjs';
 import {rehearseSyntheticLinkedMigration,backupSyntheticLinkedMigration,restoreSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
@@ -361,7 +362,7 @@ try{
       // Exercise the assembled full-catalog plan, including reviewed empty
       // domains, through checkpoint creation and read-only replay.
       const runId='synthetic-linked-'+randomUUID();
-      const rehearsal=await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
+      const rehearsal=await rehearseSyntheticCatalogMigration({batch:result,sql,runId,mediaStore});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
       const staged=(await sql`SELECT profile_version FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0];
       assert.equal(staged.length,1);
