@@ -36,7 +36,13 @@ export function assessStaffRelease({ candidateSha, ledger, files, evidence = {} 
   }
   const backup = evidence.backup_restore;
   if (!backup || backup.scope !== "full" || !DIGEST.test(backup.sha256 || "") ||
-      !RUN.test(String(backup.verification_run_id ?? "")) || backup.result !== "success") {
+      !RUN.test(String(backup.verification_run_id ?? "")) || backup.result !== "success" ||
+      backup.project_ref !== "tfacqpljrvfpcrhdovbu" || backup.candidate_sha !== candidateSha ||
+      !Number.isFinite(Date.parse(backup.backup_at)) || !Number.isFinite(Date.parse(backup.restored_at)) ||
+      !Number.isFinite(Date.parse(evidence.reviewed_at)) ||
+      Date.parse(backup.backup_at) > Date.parse(backup.restored_at) ||
+      Date.parse(backup.restored_at) > Date.parse(evidence.reviewed_at) ||
+      Date.parse(evidence.reviewed_at) - Date.parse(backup.backup_at) > 86400000) {
     blockers.push("full_restore_evidence_missing");
   }
   if (evidence.qa_secret_configured !== true) blockers.push("qa_secret_configuration_unverified");
