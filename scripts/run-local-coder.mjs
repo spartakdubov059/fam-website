@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { postJson } from "./local-model-http.mjs";
+import { createRequestBudget, isRetryableModelFormatError, modelFormatError } from "./local-model-budget.mjs";
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildAgentReport } from "./fam-agent-report.mjs";
@@ -35,6 +36,11 @@ function allowed(path) {
   return isAllowedAgentPath(path);
 }
 
+const inferenceBudget = createRequestBudget();
+process.on("exit", () => {
+  console.log("FAM_INFERENCE_USAGE=" + JSON.stringify(inferenceBudget.metrics()));
+});
+
 async function askModel(messages, schema, maxTokens) {
   let lastError;
 
@@ -64,14 +70,19 @@ async function askModel(messages, schema, maxTokens) {
         max_tokens: maxTokens,
         stream: false,
         response_format: responseFormat,
-      }, { timeoutMs: 45 * 60 * 1000 });
+      }, { timeoutMs: inferenceBudget.reserve(45 * 60 * 1000) });
 
       const choice = result?.choices?.[0];
       const content = choice?.message?.content;
-      const parsed = parseJson(content);
-      return assertRequiredFields(parsed, schema.schema, schema.name);
+      try {
+        const parsed = parseJson(content);
+        return assertRequiredFields(parsed, schema.schema, schema.name);
+      } catch (error) {
+        throw modelFormatError(error);
+      }
     } catch (error) {
       lastError = error;
+      if (!isRetryableModelFormatError(error)) throw error;
       if (attempt === 0) {
         console.warn(
           "Model response did not match the required JSON format; retrying once in JSON mode:",
