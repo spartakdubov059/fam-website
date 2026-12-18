@@ -167,7 +167,8 @@ test('profile exporter retains existing empty avatar values and needs an explici
 
 test('profile snapshot reader remains a read-only database reader',async()=>{
   const commands=[];
-  const pool={async connect(){return{async query(statement){commands.push(statement);return{rows:[]};},release(){}};}};
+  const pool={async connect(){return{async query(statement){commands.push(statement);
+    return{rows:statement.startsWith('SELECT EXISTS')?[{has_orphans:false}]:[]};},release(){}};}};
   const reader=createPostgresLegacyProfileSnapshotReader(pool);const snapshot=await reader.readSnapshot();
   assert.equal(snapshot.ok,true);assert.equal(commands[0],'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   assert.equal(commands.at(-1),'COMMIT');assert.equal(commands.some(statement=>/^\s*(UPDATE|INSERT|DELETE|TRUNCATE|ALTER|DROP)\b/i.test(statement)),false);

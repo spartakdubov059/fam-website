@@ -11,6 +11,10 @@ const SQL=`SELECT p.id,p.school_id,p.role,p.first_name,p.last_name,p.class_name,
   ${TIME('u.banned_until')} AS banned_until,u.is_anonymous
   FROM public.profiles p LEFT JOIN auth.users u ON u.id=p.id
   WHERE ($1::uuid IS NULL OR p.id > $1::uuid) ORDER BY p.id ASC LIMIT $2`;
+// The reverse direction matters too. An auth identity without a profile must
+// receive an explicit disposition before a complete account export is accepted.
+const AUTH_ORPHANS=`SELECT EXISTS (SELECT 1 FROM auth.users u
+  WHERE NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=u.id)) AS has_orphans`;
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
 const MAX_AVATAR_EXPORT_BYTES=64*1024*1024,AVATAR_EXPORT_CHUNK_SIZE=500;
 const exact=(row,fields)=>row!==null&&typeof row==='object'&&!Array.isArray(row)
@@ -77,6 +81,10 @@ export function createPostgresLegacyProfileSnapshotReader(pool){
       client=await pool.connect();
       if(typeof client?.query!=='function'||typeof client?.release!=='function')return fail('PROFILE_SOURCE_READ_FAILED');
       await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');inTransaction=true;
+      const authCoverage=await client.query(AUTH_ORPHANS);
+      if(!Array.isArray(authCoverage?.rows)||authCoverage.rows.length!==1
+          ||typeof authCoverage.rows[0]?.has_orphans!=='boolean')throw sourceError('PROFILE_AUTH_COVERAGE_INVALID');
+      if(authCoverage.rows[0].has_orphans)throw sourceError('PROFILE_AUTH_WITHOUT_PROFILE');
       const rows=await readProfilePages(client.query.bind(client),{pageSize,maxRows});
       await client.query('COMMIT');inTransaction=false;
       return Object.freeze({ok:true,rows:Object.freeze(rows),snapshotDigest:digest(rows)});

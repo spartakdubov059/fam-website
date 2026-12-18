@@ -8,7 +8,7 @@ const row=(overrides={})=>({id,school_id:school,role:'student',first_name:'Synth
   avatar_url:null,person_type:'student',staff_position:null,staff_verification_status:'not_required',auth_id:id,deleted_at:null,
   banned_until:null,is_anonymous:false,...overrides});
 
-function makeSource(rows,{mutateOnSecond=false,fail=false}={}){
+function makeSource(rows,{mutateOnSecond=false,fail=false,authOrphan=false}={}){
   let tx=0,snapshot;const calls=[];
   const pool={calls,async connect(){return{async query(sql,params=[]){
     calls.push({sql,params});
@@ -16,6 +16,7 @@ function makeSource(rows,{mutateOnSecond=false,fail=false}={}){
     if(sql==='COMMIT'||sql==='ROLLBACK'){snapshot=undefined;return{rows:[]};}
     assert.ok(snapshot,'all profile/auth fields use one repeatable-read transaction');
     if(fail)throw Error('synthetic source failure');
+    if(sql.startsWith('SELECT EXISTS'))return{rows:[{has_orphans:authOrphan}]};
     const [after,limit]=params;
     return{rows:snapshot.filter(value=>after===null||value.id>after).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,limit)};
   },release(){calls.push({sql:'RELEASE'});}};}};
@@ -82,6 +83,10 @@ test('rejects source drift, orphaned auth identities and source read failures',a
     schoolIds:[school],nowSeconds:()=>checkedAt})).code,'PROFILE_SOURCE_CHANGED_DURING_EXPORT');
   const orphan=makeSource([row({auth_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'})]);
   assert.equal((await orphan.reader.readSnapshot()).code,'PROFILE_AUTH_USER_MISSING');
+  const missingProfile=makeSource([row()],{authOrphan:true});
+  assert.equal((await missingProfile.reader.readSnapshot()).code,'PROFILE_AUTH_WITHOUT_PROFILE');
+  assert.equal(missingProfile.calls.at(-2).sql,'ROLLBACK');
+  assert.match(missingProfile.calls[1].sql,/NOT EXISTS.*public\.profiles/s);
   const broken=makeSource([row()],{fail:true});
   assert.equal((await broken.reader.readSnapshot()).code,'PROFILE_SOURCE_READ_FAILED');
   assert.equal(broken.calls.at(-2).sql,'ROLLBACK');assert.equal(broken.calls.at(-1).sql,'RELEASE');

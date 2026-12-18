@@ -19,6 +19,7 @@ import {legacyIdeaQueueDigest} from './idea-queue-reconciliation.mjs';
 import {legacyEventRowDigest} from './legacy-event-migration.mjs';
 import {stageLegacyEventMedia} from './legacy-event-media-staging.mjs';
 import {createPostgresSchoolAccountReader} from './school-accounts-disposition.mjs';
+import {createPostgresLegacyProfileSnapshotReader} from './legacy-profile-source-export.mjs';
 import {createPostgresRestartSourceReader} from './restart-source-disposition.mjs';
 import {createPostgresAgentEventArchiveReader} from './legacy-agent-event-archive.mjs';
 import {Driver} from '@ydbjs/core';
@@ -543,5 +544,11 @@ try{
   assert.equal(drift.code,'COORDINATED_SOURCE_CATALOG_MISMATCH');
   assert.equal(drift.reason,'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED');
   assert.equal(drift.exports,undefined);
+  // An auth-only account is invisible to a profile-led LEFT JOIN. It must
+  // block the account snapshot until its disposition has been reviewed.
+  await pool.query('INSERT INTO auth.users(id,is_anonymous) VALUES($1,false)',[randomUUID()]);
+  const orphan=await createPostgresLegacyProfileSnapshotReader(pool).readSnapshot();
+  assert.equal(orphan.code,'PROFILE_AUTH_WITHOUT_PROFILE');
+  assert.equal(orphan.rows,undefined);
   console.log('POSTGRES_COMPLETE_MINIMAL_EXPORT_PASS: all catalogued sources, linked synthetic records, explicit empty dispositions, shared snapshot');
 }finally{await pool.end();await control.end();}
