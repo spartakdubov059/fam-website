@@ -2,6 +2,7 @@ name: Moderation isolated Supabase
 on:
   pull_request:
     paths:
+      - 'index.html'
       - 'supabase/functions/**'
       - 'supabase/migrations/**'
       - 'tests/integration/moderation-stack/**'
