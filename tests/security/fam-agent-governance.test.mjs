@@ -428,8 +428,12 @@ test("PR metrics require the actual successful creation step, even if later repo
   const step = "Создать PR; публикация всегда требует решения владельца";
   assert.ok(workflow.includes("name: " + job));
   assert.ok(workflow.includes("name: " + step));
-  const run = (name, conclusion, steps) => ({ jobs: [
-    { name: "Локальная модель готовит исправление", conclusion: "success", steps: [] },
+  const run = (name, conclusion, steps, outcome = "patch_prepared", qa = "success") => ({ jobs: [
+    { name: "Локальная модель готовит исправление", conclusion: "success", steps: [
+      { name: "Запустить локальную модель и подготовить patch", conclusion: "success" },
+      { name: "Результат Qwen / " + outcome, conclusion: "success" },
+    ] },
+    { name: "Независимая проверка без модели и секретов", conclusion: qa },
     { name, conclusion, steps },
   ] });
   const created = { name: step, conclusion: "success" };
@@ -439,8 +443,12 @@ test("PR metrics require the actual successful creation step, even if later repo
     run(job, "success", []),
     run(job, "failure", [{ ...created, conclusion: "failure" }]),
     run("Подготовить PR и проверить исправление без публикации", "success", [created]),
+    run(job, "success", [created], "no_issue"),
+    run(job, "success", [created], "patch_prepared", "failure"),
+    run(job, "success", [created], "invalid"),
   ]);
   assert.equal(metrics.pr_created, 2);
+  assert.equal(metrics.qa_passed, 5);
 });
 
 test("coder outcome exports only consistent fixed codes", async () => {

@@ -186,11 +186,12 @@ export function summarizeQwenRuns(runs = []) {
       model_outcome: modelOutcome && modelOutcome !== "skipped" ? modelOutcome : "not_run",
       generated: outcome === "patch_prepared",
       outcome,
-      qa_passed: verifyJob?.conclusion === "success",
+      qa_passed: outcome === "patch_prepared" && verifyJob?.conclusion === "success",
       qa_job_failed: verifyJob?.conclusion === "failure",
       // Count the successful creation step, even if a later reporting step
       // fails. A successful job alone is not evidence that a PR was created.
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
+      pr_created: outcome === "patch_prepared" && verifyJob?.conclusion === "success" &&
+        (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
         (item.steps || []).some((step) => step.name === "Создать PR; публикация всегда требует решения владельца" &&
           step.conclusion === "success")),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
