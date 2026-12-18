@@ -12,6 +12,33 @@ const REQUIRED = {
 const validId = id => Number.isSafeInteger(id) && id > 0;
 const validUser = u => u?.type === 'User' && validId(u.id) && LOGIN.test(u.login || '');
 
+// Only explicitly registered, narrow changes may be assessed automatically.
+// Everything else stays with a human reviewer.
+export function changePolicy(files) {
+  if (!Array.isArray(files) || !files.length || files.some(f => !f?.filename || !['added', 'modified'].includes(f.status))) return null;
+  const names = new Set(files.map(f => f.filename));
+  const only = allowed => [...names].every(name => allowed.includes(name));
+  if (names.has('scripts/fam-sdlc-github.mjs') && names.has('tests/agent-integration/fam-sdlc-github.test.mjs') &&
+    only(['scripts/fam-sdlc-github.mjs', 'scripts/fam-sdlc-evidence.mjs', 'tests/agent-integration/fam-sdlc-github.test.mjs',
+      'tests/agent-integration/fam-sdlc-evidence.test.mjs', 'docs/FAM_SDLC_OBSERVATION.md'])) {
+    return { kind: 'observer', checks: REQUIRED, protectedFiles: [] };
+  }
+  if (only(['price-format.js'])) {
+    return { kind: 'price_format', checks: { observe: '.github/workflows/fam-sdlc-observe.yml' },
+      protectedFiles: ['tests/moderation/listing-price-format.test.mjs', 'index.html'] };
+  }
+  if (only(['scripts/fam-agent-report.mjs'])) {
+    return { kind: 'agent_report', checks: { observe: '.github/workflows/fam-sdlc-observe.yml' },
+      protectedFiles: ['tests/security/fam-agent-report.test.mjs'] };
+  }
+  if ([...names].every(name => ['README.md', 'CHANGELOG.md'].includes(name) ||
+    (/^docs\/[a-z][a-z0-9-]*\.md$/.test(name) &&
+      !/(security|privacy|moderation|sql|deploy|release|governance|legal|auth|database|staff|agent|owner|secret|qwen)/i.test(name)))) {
+    return { kind: 'documentation', checks: { observe: '.github/workflows/fam-sdlc-observe.yml' }, protectedFiles: [] };
+  }
+  return null;
+}
+
 export function githubReader(fetchImpl = globalThis.fetch, token = process.env.GITHUB_TOKEN) {
   return async path => {
     if (!/^\/(?:[A-Za-z0-9_./-]+)(?:\?[A-Za-z0-9_=&-]+)?$/.test(path) && path !== '' || path.includes('..')) throw new Error('invalid_path');
@@ -61,10 +88,9 @@ export async function observePullRequest(number, scope = 'candidate', read = git
     const policySha = main.object.sha;
     result.evidence.revision = sha;
     const files = await pages(read, '/pulls/' + number + '/files');
-    const names = new Set(files.map(f => f.filename));
-    if (!names.has('scripts/fam-sdlc-github.mjs') || !names.has('tests/agent-integration/fam-sdlc-github.test.mjs')) {
-      missing.push('unsupported_change_scope');
-    }
+    const policy = changePolicy(files);
+    if (!policy) missing.push('unsupported_change_scope');
+    else result.evidence.policy = policy.kind;
     const commits = await pages(read, '/pulls/' + number + '/commits');
     if (!commits.length || commits.length !== pr.commits || commits.at(-1)?.sha !== sha ||
       commits.some(c => !SHA.test(c.sha || '') || !validUser(c.author) || !validUser(c.committer))) {
@@ -74,7 +100,7 @@ export async function observePullRequest(number, scope = 'candidate', read = git
     const runs = await pages(read, '/commits/' + sha + '/check-runs?filter=latest', 'check_runs');
     result.evidence.checks = {};
     const workflows = await pages(read, '/actions/runs?head_sha=' + sha, 'workflow_runs');
-    for (const [name, path] of Object.entries(REQUIRED)) {
+    for (const [name, path] of Object.entries(policy?.checks || {})) {
       const matching = runs.filter(r => r.name === name && r.app?.slug === 'github-actions' && r.head_sha === sha && validId(r.id));
       const run = matching.length === 1 && matching[0];
       const workflow = run && workflows.find(w => w.check_suite_id === run.check_suite?.id &&
@@ -92,6 +118,18 @@ export async function observePullRequest(number, scope = 'candidate', read = git
       const good = run && workflow && unchanged && run.status === 'completed' && run.conclusion === 'success';
       result.evidence.checks[name] = good ? matching[0].id : null;
       if (!good) missing.push('check:' + name);
+    }
+    for (const path of policy?.protectedFiles || []) {
+      try {
+        const baseFile = (await read('/contents/' + path + '?ref=' + policySha)).data;
+        const headFile = (await read('/contents/' + path + '?ref=' + sha)).data;
+        if (baseFile?.type !== 'file' || !SHA.test(baseFile.sha || '') || baseFile.sha !== headFile?.sha) {
+          missing.push('protected_file:' + path);
+        }
+      } catch (error) {
+        if (error.message !== 'github_http_404') throw error;
+        missing.push('protected_file:' + path);
+      }
     }
     const reviews = await pages(read, '/pulls/' + number + '/reviews');
     const latest = new Map();
