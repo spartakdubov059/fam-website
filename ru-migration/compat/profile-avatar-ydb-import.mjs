@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {canTransferLegacyAvatar} from './legacy-avatar-eligibility.mjs';
+import {mapLegacyProfileSnapshot,legacyProfileStageDigest} from '../app/backend/services/legacy-profile-migration.mjs';
 import {toYdbTimestamp} from './notification-read-ydb-import.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -74,8 +76,7 @@ export function prepareProfileAvatarYdbImportPlan(exported){
           :(!['account_deleted','legal_exclusion'].includes(receipt.reason_code)||receipt.archive_receipt!==null)))
         return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
       const entry=profiles.get(receipt.user_id),auth=entry.authStatus;
-      const eligible=!entry.authorityReviewRequired&&auth.deletedAt===null&&!auth.isAnonymous
-        &&(auth.bannedUntil===null||Date.parse(auth.bannedUntil)<=auth.checkedAt*1000);
+      const eligible=canTransferLegacyAvatar(entry.profile,auth);
       if(eligible)return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
       seen.add(receipt.user_id);
     }
@@ -94,11 +95,7 @@ export function prepareProfileAvatarYdbImportPlan(exported){
       return fail('INVALID_PROFILE_AVATAR_RECEIPT');
     const profile=profiles.get(item.user_id);
     const auth=profile?.authStatus;
-    const eligible=profile&&profile.profile.role==='student'&&profile.profile.person_type==='student'
-      &&profile.profile.staff_verification_status==='not_required'
-      &&(profile.profile.staff_position===null||profile.profile.staff_position==='')
-      &&profile.authorityReviewRequired===false&&auth.deletedAt===null&&auth.isAnonymous===false
-      &&(auth.bannedUntil===null||Date.parse(auth.bannedUntil)<=auth.checkedAt*1000);
+    const eligible=profile&&canTransferLegacyAvatar(profile.profile,auth);
     if(!profile||profile.profile.school_id!==item.school_id||profile.profile.avatar_url!==''||!eligible
       ||exported.deferred_avatar_receipts?.some(receipt=>receipt.user_id===item.user_id))
       return fail('PROFILE_AVATAR_LINK_OR_AUTHORITY_REQUIRED');
@@ -117,7 +114,7 @@ export function prepareProfileAvatarYdbImportPlan(exported){
   return Object.freeze({ok:true,rows:Object.freeze(rows),manifestSha256:sha256(JSON.stringify(rows))});
 }
 
-// Imports only already-linked student profiles. Every copied image remains private and
+// Imports only verified linked profiles. Every copied image remains private and
 // pending until a separate same-school moderator makes a new decision in FAM RU.
 export function createProfileAvatarYdbImporter(sql,{mediaStore,onError=()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof mediaStore?.get!=='function'
@@ -144,6 +141,7 @@ export function createProfileAvatarYdbImporter(sql,{mediaStore,onError=()=>{}}={
     const plan=prepareProfileAvatarYdbImportPlan(exported);if(!plan.ok)return plan;
     let inserted=0,unchanged=0,completedChunks=0;
     try{
+      const sourceProfiles=new Map(exported.stage_snapshots.map(entry=>[entry.profile.id,entry]));
       for(const item of plan.rows){
         const bytes=await mediaStore.get(item.image_key);
         if(!Buffer.isBuffer(bytes)||bytes.length!==item.target_byte_length||sha256(bytes)!==item.target_sha256)
@@ -156,8 +154,20 @@ export function createProfileAvatarYdbImporter(sql,{mediaStore,onError=()=>{}}={
         const result=await sql.begin(async tx=>{
           let batchInserted=0,batchUnchanged=0;
           for(const item of chunk){
-          const owner=rows(await tx`SELECT user_id,school_id,role,active FROM fam_user_profiles WHERE user_id = ${item.user_id} LIMIT 2;`);
-          if(owner.length!==1||owner[0].school_id!==item.school_id||owner[0].active!==true||owner[0].role!=='student')
+          const source=sourceProfiles.get(item.user_id);
+          const mapped=mapLegacyProfileSnapshot(source.profile,source.authStatus,{
+            schoolIds:[item.school_id],nowSeconds:source.authStatus.checkedAt});
+          if(!mapped.ok||!mapped.link_eligible)abort('PROFILE_AVATAR_OWNER_NOT_VERIFIED');
+          const version=legacyProfileStageDigest(mapped.profile,{linkEligible:true});
+          const owner=rows(await tx`SELECT user_id,school_id,role,active,person_type,staff_verification_status
+            FROM fam_user_profiles WHERE user_id = ${item.user_id} LIMIT 2;`);
+          const link=rows(await tx`SELECT profile_version,issuer,subject FROM fam_legacy_migration_links
+            WHERE user_id=${item.user_id} LIMIT 2;`);
+          if(owner.length!==1||owner[0].school_id!==item.school_id||owner[0].active!==true
+            ||owner[0].role!==source.profile.role||owner[0].person_type!==source.profile.person_type
+            ||owner[0].staff_verification_status!==source.profile.staff_verification_status
+            ||link.length!==1||link[0].profile_version!==version||link[0].issuer!=='https://login.yandex.ru'
+            ||typeof link[0].subject!=='string'||!/^\d{1,40}$/.test(link[0].subject))
             abort('PROFILE_AVATAR_OWNER_NOT_VERIFIED');
           const pending=rows(await tx`SELECT id FROM fam_avatar_reviews WHERE user_id = ${item.user_id} AND status = 'pending' LIMIT 2;`);
           if(pending.length>1||(pending.length===1&&pending[0].id!==item.review_id))abort('PROFILE_AVATAR_PENDING_REVIEW_CONFLICT');

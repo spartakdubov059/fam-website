@@ -29,7 +29,7 @@ export function createLegacyAuthorityReceiptVerifier({ reviewers, now = Date.now
           || !reviewer.schools.has(schoolId) || !reviewer.roles.has(role)
           || !['council_member','school_admin','student'].includes(role)
           || !(personType === 'student' && ['council_member','school_admin','student'].includes(role)
-            || personType === 'school_staff' && role === 'school_admin')
+            || personType === 'school_staff' && ['student','school_admin'].includes(role))
           || issuer !== 'https://login.yandex.ru' || typeof subject !== 'string' || !/^\d{1,40}$/.test(subject)
           || typeof receiptId !== 'string' || !/^[a-f0-9]{64}$/.test(receiptId)
           || !Number.isSafeInteger(seconds) || !Number.isSafeInteger(issuedAt) || !Number.isSafeInteger(expiresAt)

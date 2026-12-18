@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { canTransferLegacyAvatar } from './legacy-avatar-eligibility.mjs';
 import { mapLegacyProfileSnapshot } from '../app/backend/services/legacy-profile-migration.mjs';
 import { mapLegacyProfileAvatarBatch } from './legacy-profile-avatar-media.mjs';
 
@@ -180,7 +181,7 @@ export async function exportLegacyProfiles({snapshotReader,schoolIds,nowSeconds=
     const authStatus={deletedAt:row.deleted_at,bannedUntil:row.banned_until,isAnonymous:row.is_anonymous,checkedAt};
     const mapped=mapLegacyProfileSnapshot(hasAvatar?{...profile,avatar_url:''}:profile,authStatus,{schoolIds,nowSeconds:checkedAt});
     if(!mapped.ok)return Object.freeze({...fail(mapped.code),row_index:index});
-    const transferableAvatar=hasAvatar&&!authorityReviewRequired&&mapped.link_eligible;
+    const transferableAvatar=hasAvatar&&mapped.link_eligible&&canTransferLegacyAvatar(profile,authStatus);
     if(transferableAvatar){avatarCount++;transferableAvatarProfiles.push(profile);}
     else if(hasAvatar)deferredAvatarProfiles.push(profile);
     const stagedProfile=hasAvatar?Object.freeze({...profile,avatar_url:''}):Object.freeze(profile);

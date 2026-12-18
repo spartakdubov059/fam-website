@@ -56,7 +56,7 @@ test('profile export copies only owner-scoped avatar objects to private media an
   assert.equal(exported.live_import_authorized,false);
 });
 
-test('profile export does not copy avatars for privileged, deleted, or currently banned accounts',async()=>{
+test('profile export privately copies reviewed-role avatars but defers deleted or banned accounts',async()=>{
   const rows=[
     {id:owner,school_id:school,role:'school_admin',first_name:'Synthetic',last_name:'Migration',class_name:'7А',city:null,avatar_url:url,
       person_type:'student',staff_position:null,staff_verification_status:'not_required',auth_id:owner,deleted_at:null,banned_until:null,is_anonymous:false},
@@ -79,7 +79,7 @@ test('profile export does not copy avatars for privileged, deleted, or currently
     avatarMedia:{sourceOrigin:origin,readSourceObject:media.readSourceObject,mediaStore:media.mediaStore}};
   assert.equal((await exportLegacyProfiles(options)).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
   assert.equal(media.calls.puts.length,0,'no media is copied before all deferred decisions are verified');
-  const decisions=rows.slice(0,3).map(row=>({user_id:row.id,source_sha256:deferredAvatarSourceDigest(row),
+  const decisions=rows.slice(1,3).map(row=>({user_id:row.id,source_sha256:deferredAvatarSourceDigest(row),
     disposition:'restricted_archive',reviewed_by:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     reason_code:'preserve_for_review',archive_receipt:'b'.repeat(64)}));
   assert.equal((await exportLegacyProfiles({...options,deferredAvatarDecisions:decisions,
@@ -87,15 +87,15 @@ test('profile export does not copy avatars for privileged, deleted, or currently
   const exported=await exportLegacyProfiles({...options,deferredAvatarDecisions:decisions,
     verifyDeferredAvatarDecision:async decision=>decision.archive_receipt==='b'.repeat(64)});
   assert.equal(exported.ok,true,JSON.stringify(exported));
-  assert.equal(exported.source_avatar_count,4);assert.equal(exported.avatar_count,1);assert.equal(exported.avatar_deferred_count,3);
-  assert.equal(exported.deferred_avatar_receipts.length,3);
+  assert.equal(exported.source_avatar_count,4);assert.equal(exported.avatar_count,2);assert.equal(exported.avatar_deferred_count,2);
+  assert.equal(exported.deferred_avatar_receipts.length,2);
   assert.equal(prepareProfileAvatarYdbImportPlan(exported).ok,true);
   assert.equal(prepareProfileAvatarYdbImportPlan({...exported,deferred_avatar_receipts:[]}).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
   const stale=decisions.map((d,i)=>i===0?{...d,source_sha256:'c'.repeat(64)}:d);
   assert.equal((await exportLegacyProfiles({...options,deferredAvatarDecisions:stale,
     verifyDeferredAvatarDecision:async()=>true})).code,'DEFERRED_AVATAR_REVIEW_REQUIRED');
-  assert.equal(exported.pending_avatar_media.length,1);assert.equal(exported.pending_avatar_media[0].user_id,rows[3].id);
-  assert.equal(media.calls.reads.length,2);assert.ok(media.calls.reads.every(ref=>ref.key===`42345678-1234-4234-8234-123456789abc/avatar_active.jpg`));
+  assert.equal(exported.pending_avatar_media.length,2);assert.deepEqual(exported.pending_avatar_media.map(x=>x.user_id).sort(),[rows[0].id,rows[3].id].sort());
+  assert.equal(media.calls.reads.length,4);assert.ok(media.calls.reads.every(ref=>[owner,rows[3].id].includes(ref.userId)));
   assert.ok(exported.stage_snapshots.every(entry=>entry.profile.avatar_url===''));
   assert.equal(JSON.stringify(exported).includes('source.example'),false);
 });

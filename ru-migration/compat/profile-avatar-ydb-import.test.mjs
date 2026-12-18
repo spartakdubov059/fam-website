@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
+import {mapLegacyProfileSnapshot,legacyProfileStageDigest} from '../app/backend/services/legacy-profile-migration.mjs';
 import {createProfileAvatarYdbImporter,prepareProfileAvatarYdbImportPlan} from './profile-avatar-ydb-import.mjs';
 
 const owner='12345678-1234-4234-8234-123456789abc',school='reviewed-school';
@@ -23,13 +24,21 @@ function exported(overrides={}){
   return value;
 }
 
-function syntheticYdb({role='student',active=true,schoolId=school,owners=null,failTransactionOnce=0}={}){
+function syntheticYdb({role='student',active=true,schoolId=school,owners=null,stages=exported().stage_snapshots,failTransactionOnce=0}={}){
   let state={reviews:[],media:[]};let transactions=0,failAt=failTransactionOnce;
+  const versions=new Map(stages.map(entry=>{
+    const mapped=mapLegacyProfileSnapshot(entry.profile,entry.authStatus,{schoolIds:[entry.profile.school_id],nowSeconds:entry.authStatus.checkedAt});
+    return [entry.profile.id,legacyProfileStageDigest(mapped.profile,{linkEligible:true})];
+  }));
   const query=(snapshot,strings,...values)=>{
     const statement=strings.join('?');
-    if(statement.includes('SELECT user_id,school_id,role,active FROM fam_user_profiles')){
+    if(statement.includes('FROM fam_user_profiles') && statement.includes('staff_verification_status')){
       const current=owners?.get(values[0])??{user_id:owner,school_id:schoolId,role,active};
-      return [current?[current]:[]];
+      return [current?[{person_type:'student',staff_verification_status:'not_required',...current}]:[]];
+    }
+    if(statement.includes('FROM fam_legacy_migration_links')){
+      const version=versions.get(values[0]);
+      return [version?[{profile_version:version,issuer:'https://login.yandex.ru',subject:'123'}]:[]];
     }
     if(statement.includes('SELECT id FROM fam_avatar_reviews WHERE user_id'))
       return [snapshot.reviews.filter(row=>row.user_id===values[0]&&row.status==='pending').map(row=>({id:row.id}))];
@@ -74,7 +83,22 @@ test('profile avatar importer creates linked private media and only a fresh pend
   assert.equal(calls.gets.length,2);assert.deepEqual(calls.deletes,[]);
 });
 
-test('profile avatar importer refuses unlinked, inactive, privileged, or cross-school owners',async()=>{
+test('reviewed administrator avatar remains private and requires the matching linked profile',async()=>{
+  const base=exported().stage_snapshots[0];
+  const stages=[{...base,profile:{...base.profile,role:'school_admin'},authorityReviewRequired:true}];
+  const input=exported({stage_snapshots:stages});
+  const db=syntheticYdb({role:'school_admin',stages});
+  const importer=createProfileAvatarYdbImporter(db.sql,{mediaStore:{get:async()=>Buffer.from(targetBytes),delete:async()=>{}}});
+  assert.equal((await importer.importBatch(input)).inserted,1);
+  assert.equal(db.state.reviews[0].status,'pending');
+  assert.equal(db.state.reviews[0].reviewed_by,'');
+  const mismatched=syntheticYdb({role:'student',stages});
+  const refused=createProfileAvatarYdbImporter(mismatched.sql,{mediaStore:{get:async()=>Buffer.from(targetBytes),delete:async()=>{}}});
+  assert.equal((await refused.importBatch(input)).code,'PROFILE_AVATAR_OWNER_NOT_VERIFIED');
+  assert.equal(mismatched.state.reviews.length,0);
+});
+
+test('profile avatar importer refuses mismatched, inactive, or cross-school owners',async()=>{
   for(const options of [{active:false},{role:'school_admin'},{schoolId:'another-school'}]){
     const database=syntheticYdb(options),removed=[];
     const importer=createProfileAvatarYdbImporter(database.sql,{mediaStore:{get:async()=>Buffer.from(targetBytes),delete:async key=>removed.push(key)}});
@@ -92,7 +116,9 @@ test('profile avatar importer checks private bytes and refuses unresolved author
     last_name:'Migration',class_name:'7А',city:null,person_type:'student',staff_position:null,
     staff_verification_status:'not_required',avatar_url:''},
     authStatus:{deletedAt:null,bannedUntil:null,isAnonymous:false,checkedAt:1800000000},authorityReviewRequired:true}]});
-  assert.equal((await importer.importBatch(privileged)).code,'PROFILE_AVATAR_LINK_OR_AUTHORITY_REQUIRED');
+  assert.equal(prepareProfileAvatarYdbImportPlan(privileged).ok,true);
+  const unsupported=exported({stage_snapshots:[{...privileged.stage_snapshots[0],profile:{...privileged.stage_snapshots[0].profile,person_type:'parent'}}]});
+  assert.equal((await importer.importBatch(unsupported)).code,'PROFILE_AVATAR_LINK_OR_AUTHORITY_REQUIRED');
   assert.equal(begins,0);assert.deepEqual(removed,[imageKey]);
 });
 
@@ -128,7 +154,7 @@ test('profile avatar importer persists bounded chunks and resumes as an exact re
     source_avatar_count:media.length,avatar_deferred_count:0,live_import_authorized:false,source_digest:hash('many profiles'),
     stage_snapshots:stages,stage_manifest_sha256:hash(JSON.stringify(stages)),pending_avatar_media:media,
     avatar_media_manifest_sha256:hash(JSON.stringify(media))};
-  const db=syntheticYdb({owners,failTransactionOnce:2});
+  const db=syntheticYdb({owners,stages,failTransactionOnce:2});
   const importer=createProfileAvatarYdbImporter(db.sql,{mediaStore:{async get(){return Buffer.from(targetBytes);},async delete(){}}});
   const interrupted=await importer.importBatch(input);
   assert.equal(interrupted.ok,false);assert.equal(interrupted.committed_chunks,1);assert.equal(interrupted.resume_supported,true);

@@ -56,7 +56,7 @@ test('deferred avatar decision can verify a separately archived synthetic payloa
   const row={id,school_id:'synthetic-school',role:'school_admin',first_name:'Synthetic',last_name:'Example',
     class_name:null,city:null,avatar_url:'https://synthetic.invalid/avatar',person_type:'school_staff',
     staff_position:'Synthetic staff',staff_verification_status:'approved',auth_id:id,
-    deleted_at:null,banned_until:null,is_anonymous:false};
+    deleted_at:'2026-09-01T00:00:00.000000Z',banned_until:null,is_anonymous:false};
   const sourceSha256=deferredAvatarSourceDigest(row);
   const stored=await archive.archive({sourceTable:'public.profiles',sourceId:id,sourceSha256,reviewedBy:reviewer,
     payload:Buffer.from('synthetic avatar bytes')});

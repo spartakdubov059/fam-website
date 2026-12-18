@@ -30,3 +30,17 @@ test('independent authority receipts bind scope, identity, profile and expiry', 
   assert.equal(verify(signed(self),{...expected,legacyUserId:'reviewer-1'}),false);
   assert.throws(()=>createLegacyAuthorityReceiptVerifier({reviewers:[]}));
 });
+
+test('verified staff without an elevated role still needs an independent scoped signature',()=>{
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519'), now=1800000000;
+  const verify=createLegacyAuthorityReceiptVerifier({now:()=>now*1000,reviewers:[{
+    id:'reviewer',publicKey:publicKey.export({type:'spki',format:'pem'}),schools:['school'],roles:['student'],
+  }]});
+  const expected={legacyUserId:'user',profileVersion:'a'.repeat(64),schoolId:'school',
+    role:'student',personType:'school_staff',issuer:'https://login.yandex.ru',subject:'123'};
+  const payload=JSON.stringify(['v1','reviewer','user',expected.profileVersion,'school','student','school_staff',
+    expected.issuer,'123',now-1,now+60,'b'.repeat(64)]);
+  const signature=sign(null,Buffer.from(payload),privateKey).toString('base64url');
+  assert.equal(verify({payload,signature},expected),true);
+  assert.equal(verify({payload,signature},{...expected,personType:'parent'}),false);
+});

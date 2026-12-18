@@ -234,7 +234,7 @@ try{
     is_event,max_seats,event_type,moderation_status,photo_status) VALUES($1,$2,'Встреча','Мероприятия',
     'Синтетическая встреча','0','active',$3,$4,true,0,'request','approved','none')`,[event,owner,stamp,school]);
   await admin.query(`INSERT INTO public.profiles(id,school_id,role,first_name,last_name,class_name,person_type,staff_verification_status)
-    VALUES($1,$2,'student','Synthetic','Migration','7А','student','not_required'),
+    VALUES($1,$2,'school_admin','Synthetic','Migration','7А','student','not_required'),
       ($3,$2,'student','Synthetic','Migration','7А','student','not_required')`,[owner,school,visitor]);
   await admin.query('UPDATE public.profiles SET avatar_url=$1 WHERE id=$2',
     [`${sourceOrigin}/storage/v1/object/public/avatars/${avatarKey}`,owner]);
@@ -378,7 +378,7 @@ try{
   assert.equal((await schoolImporter.importBatch(batch.exports[8].mapping)).unchanged,1);
   assert.deepEqual((await sql`SELECT name,city FROM fam_schools WHERE id=${school};`)[0],
     [{name:'Синтетическая школа',city:'Москва'}]);
-  await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor],subjects});
+  await rehearseSyntheticLinkedAccounts({sql,pool:reader,exported:batch.exports[5],school,users:[owner,visitor],subjects,approvedRoles:{[owner]:'school_admin'}});
   // Only after verified linking may a copied avatar enter the private review queue.
   const avatarExport=batch.exports[5],avatarImporter=createProfileAvatarYdbImporter(sql,{mediaStore});
   assert.equal(avatarExport.avatar_count,1);
@@ -394,9 +394,9 @@ try{
   objects.set(avatar.image_key,Buffer.from('synthetic-corruption'));
   assert.equal((await avatarImporter.importBatch(avatarExport)).ok,false);
   objects.set(avatar.image_key,avatarBytes);
-  // Explicit synthetic reauthorization in the target, independent of legacy role requests.
-  assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'student'}]);
-  await sql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${owner} AND school_id=${school};`;
+  // The privileged owner was linked with a separately signed synthetic approval.
+  assert.deepEqual((await sql`SELECT role FROM fam_user_profiles WHERE user_id=${owner};`)[0],[{role:'school_admin'}]);
+  assert.deepEqual((await sql`SELECT consumed FROM fam_legacy_migration_authority_receipts WHERE user_id=${owner};`)[0],[{consumed:true}]);
   // The old worker lease is discarded. Only a fresh pending review is restored.
   const queueImport=createAvatarReviewYdbImporter(sql,{mediaStore});
   const queuePlan=batch.exports[17].mapping;
