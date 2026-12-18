@@ -31,3 +31,7 @@ test('catalog-scoped export cannot produce a ready plan without source coverage'
   assert.equal(result.ok, false);
   assert.equal(result.live_cutover_authorized, false);
 });
+
+test('strict catalog mode rejects a missing scope before processing exports', () => {
+  assert.equal(prepareLinkedExportPlan(batch(), { requireCatalogScope: true }).code, 'CATALOG_SCOPE_REQUIRED');
+});

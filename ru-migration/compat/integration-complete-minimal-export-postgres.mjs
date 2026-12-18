@@ -245,7 +245,9 @@ try{
   assert.equal(result.scope_digest,schemaSecurityReview.digest);
   // The full catalog must also be consumable by the linked-plan assembler,
   // including grouped sources and separately guarded archive/account exports.
-  const linked=prepareLinkedExportPlan(result);
+  const linked=prepareLinkedExportPlan(result,{requireCatalogScope:true});
+  const {scope_digest: omittedScope,...unscoped}=result;
+  assert.equal(prepareLinkedExportPlan(unscoped,{requireCatalogScope:true}).code,'CATALOG_SCOPE_REQUIRED');
   assert.equal(linked.ok,true,JSON.stringify(linked));
   assert.equal(linked.plans.length,25);
   assert.deepEqual(linked.separate_exports,[]);

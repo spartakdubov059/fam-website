@@ -32,8 +32,9 @@ const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 // Assemble only the linked domain steps. This does not execute imports and is
 // deliberately not a certificate for the remaining catalog or for live data.
-export function prepareLinkedExportPlan(batch) {
+export function prepareLinkedExportPlan(batch, { requireCatalogScope = false } = {}) {
   try {
+    if (requireCatalogScope && !hex(batch?.scope_digest)) return fail('CATALOG_SCOPE_REQUIRED');
     if (batch?.ok !== true || batch.code !== 'COORDINATED_SOURCES_EXPORTED'
       || batch.live_import_authorized !== false || !Array.isArray(batch.exports)
       || !Array.isArray(batch.evidence) || !hex(batch.manifest_digest)) return fail('INVALID_COORDINATED_EXPORT');
