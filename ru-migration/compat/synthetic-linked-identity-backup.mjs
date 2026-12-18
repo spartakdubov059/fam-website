@@ -53,6 +53,36 @@ export async function readSyntheticLinkedIdentities(sql,users){
   }catch{return fail('SYNTHETIC_IDENTITY_READ_FAILED');}
 }
 
+// Validate evidence without creating an identity or granting permissions.
+// An empty set is meaningful only when the caller has checked the whole scope.
+export function validateSyntheticLinkedIdentityEvidence(identities){
+  if(Array.isArray(identities)&&identities.length===0)return {ok:true,identities:[],live_cutover_authorized:false};
+  const normalized=canonical(identities);
+  return normalized?{ok:true,identities:normalized,live_cutover_authorized:false}:fail('INVALID_SYNTHETIC_IDENTITIES');
+}
+
+export async function readSyntheticCatalogIdentityEvidence(sql,profilePlan){
+  if(typeof sql!=='function'||!Array.isArray(profilePlan?.stage_snapshots)||profilePlan.stage_snapshots.length>10000)
+    return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
+  const users=profilePlan.stage_snapshots.map(row=>row?.profile?.id);
+  if(users.some(id=>typeof id!=='string'||!uuid.test(id))||new Set(users).size!==users.length)
+    return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
+  try{
+    const linked=[];
+    for(const user of users){
+      const [rows]=await sql`SELECT user_id FROM fam_legacy_migration_links WHERE user_id=${user} LIMIT 2;`;
+      if(!Array.isArray(rows)||rows.length>1)return fail('SYNTHETIC_IDENTITY_LINK_CONFLICT');
+      if(rows.length===1)linked.push(user);
+      else {
+        const [profiles]=await sql`SELECT user_id FROM fam_user_profiles WHERE user_id=${user} LIMIT 2;`;
+        if(!Array.isArray(profiles)||profiles.length)return fail('SYNTHETIC_IDENTITY_UNPROVEN');
+      }
+    }
+    return linked.length?readSyntheticLinkedIdentities(sql,linked)
+      :{ok:true,identities:[],live_cutover_authorized:false};
+  }catch{return fail('SYNTHETIC_IDENTITY_READ_FAILED');}
+}
+
 export function sealSyntheticLinkedIdentities(identities,key){
   const normalized=canonical(identities);
   if(!normalized)return fail('INVALID_SYNTHETIC_IDENTITIES');

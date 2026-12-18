@@ -453,6 +453,18 @@ try{
       const damaged=await restoreSyntheticCatalogBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:'0'.repeat(64)});
       assert.equal(damaged.ok,false);
+      const bundleKey=randomBytes(32);
+      const bundle=await sealSyntheticCatalogBundle({sql,runId,plans:linked.plans,mediaStore,key:bundleKey});
+      assert.equal(bundle.ok,true,bundle.code);
+      assert.equal(decodeSyntheticCatalogBundle({...bundle,key:randomBytes(32)}).ok,false);
+      assert.equal(decodeSyntheticCatalogBundle({...bundle,key:bundleKey,sha256:'0'.repeat(64)}).code,'CATALOG_BUNDLE_DIGEST_MISMATCH');
+      // Restore from the bundle into an independent, initially empty object store.
+      const bundleObjects=new Map();
+      const bundleRead=async key=>bundleObjects.has(key)?Buffer.from(bundleObjects.get(key)):null;
+      const bundlePut=async(key,bytes)=>{
+        if(bundleObjects.has(key))return false;
+        bundleObjects.set(key,Buffer.from(bytes));return true;
+      };
       const restoreEndpoint=process.env.FAM_RU_SYNTHETIC_RESTORE_ENDPOINT;
       if(restoreEndpoint!=='grpc://127.0.0.1:2237/local')throw Error('Separate disposable restore YDB required');
       const restoreDriver=new Driver(restoreEndpoint,{'ydb.sdk.enable_discovery':false});
@@ -463,14 +475,20 @@ try{
         restoreSql.begin=target.begin.bind(target);
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoreRun='synthetic-linked-'+randomUUID();
-        const interrupted=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,
-          bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
-            if(step==='school_catalog')throw Error('synthetic interruption after catalog');
-          }});
+        const bundleOptions={...bundle,key:bundleKey,sql:restoreSql,runId:restoreRun,readObject:bundleRead,putIfAbsent:bundlePut};
+        const interruptedMedia=await restoreSyntheticCatalogBundle({...bundleOptions,async putIfAbsent(key,bytes){
+          if(bundleObjects.size===1)throw Error('synthetic object storage interruption');
+          return bundlePut(key,bytes);
+        }});
+        assert.equal(interruptedMedia.code,'LINKED_MEDIA_RESTORE_FAILED');
+        assert.equal(bundleObjects.size,1);
+        assert.equal((await restoreSql`SELECT id FROM fam_schools LIMIT 1;`)[0].length,0);
+        const interrupted=await restoreSyntheticCatalogBundle({...bundleOptions,async afterImport(step){
+          if(step==='school_catalog')throw Error('synthetic interruption after catalog');
+        }});
         assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.deepEqual((await restoreSql`SELECT id FROM fam_schools WHERE id=${school};`)[0],[{id:school}]);
-        const stagedOnly=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,
-          bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
+        const stagedOnly=await restoreSyntheticCatalogBundle({...bundleOptions,async afterImport(step){
             if(step==='legacy_profiles')throw Error('synthetic interruption after profile staging');
           }});
         assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
@@ -484,16 +502,11 @@ try{
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
-        const bundleKey=randomBytes(32);
-        const bundle=await sealSyntheticCatalogBundle({sql,runId,plans:linked.plans,mediaStore,key:bundleKey});
-        assert.equal(bundle.ok,true,bundle.code);
-        assert.equal(decodeSyntheticCatalogBundle({...bundle,key:randomBytes(32)}).ok,false);
-        assert.equal(decodeSyntheticCatalogBundle({...bundle,key:bundleKey,sha256:'0'.repeat(64)}).code,'CATALOG_BUNDLE_DIGEST_MISMATCH');
-        const bundleRestore=await restoreSyntheticCatalogBundle({...bundle,key:bundleKey,sql:restoreSql,
-          runId:'synthetic-linked-'+randomUUID(),readObject:key=>restoreMediaStore.get(key),
-          async putIfAbsent(){throw Error('existing verified objects must not be overwritten');}});
+        const bundleRestore=await restoreSyntheticCatalogBundle(bundleOptions);
         assert.equal(bundleRestore.ok,true,JSON.stringify(bundleRestore));
         assert.equal(bundleRestore.objects_created,0);
+        assert.equal(bundleRestore.objects_verified,decodedMedia.objects.length);
+        assert.equal(compareSyntheticLinkedIdentities(bundleRestore.identity_evidence,restoredIdentities.identities).ok,true);
         const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);

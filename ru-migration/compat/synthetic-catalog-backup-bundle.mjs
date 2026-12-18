@@ -3,6 +3,7 @@ import {backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup} from './s
 import {decodeSyntheticLinkedBackup,SYNTHETIC_CATALOG_STEP_COUNT} from './synthetic-linked-rehearsal.mjs';
 import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia} from './synthetic-linked-media-backup.mjs';
 import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
+import {readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence} from './synthetic-linked-identity-backup.mjs';
 
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -13,7 +14,7 @@ const mediaInput=(records,plans)=>({recordBytes:records.bytes,recordSha256:recor
   profileExport:plans[19],avatarQueue:plans[21]?.exported?.mapping});
 
 // The key and returned ciphertext digest must be retained separately. This
-// bundles records and object bytes; linked identity proofs remain independent.
+// bundles records, object bytes and identity evidence. Restoring evidence never grants access.
 export async function sealSyntheticCatalogBundle({sql,runId,plans,mediaStore,key}={}){
   if(!Buffer.isBuffer(key)||key.length!==32||!Array.isArray(plans)||plans.length!==SYNTHETIC_CATALOG_STEP_COUNT
     ||typeof mediaStore?.get!=='function')return fail('INVALID_CATALOG_BUNDLE_INPUT');
@@ -21,8 +22,11 @@ export async function sealSyntheticCatalogBundle({sql,runId,plans,mediaStore,key
   if(!records.ok)return records;
   const media=await backupSyntheticLinkedMedia(mediaInput(records,plans),{readObject:key=>mediaStore.get(key)});
   if(!media.ok)return media;
-  const payload=Buffer.from(JSON.stringify({version:1,records:records.bytes.toString('base64'),
-    records_sha256:records.sha256,media:media.bytes.toString('base64'),media_sha256:media.sha256}));
+  const identities=await readSyntheticCatalogIdentityEvidence(sql,plans[19]);
+  if(!identities.ok)return identities;
+  const payload=Buffer.from(JSON.stringify({version:2,records:records.bytes.toString('base64'),
+    records_sha256:records.sha256,media:media.bytes.toString('base64'),media_sha256:media.sha256,
+    identities:identities.identities}));
   const sealed=sealSyntheticBackup(payload,key,'bundle');
   return sealed.ok?{...sealed,sha256:hash(sealed.bytes)}:sealed;
 }
@@ -34,7 +38,7 @@ export function decodeSyntheticCatalogBundle({bytes,sha256,key}={}){
   if(!opened.ok)return opened;
   try{
     const env=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(opened.bytes));
-    if(!exact(env,['version','records','records_sha256','media','media_sha256'])||env.version!==1
+    if(!exact(env,['version','records','records_sha256','media','media_sha256','identities'])||env.version!==2
       ||!hex(env.records_sha256)||!hex(env.media_sha256))return fail('INVALID_CATALOG_BUNDLE_FORMAT');
     const decode=(value,max)=>{
       if(typeof value!=='string'||value.length>4*Math.ceil(max/3))throw Error('invalid size');
@@ -46,10 +50,15 @@ export function decodeSyntheticCatalogBundle({bytes,sha256,key}={}){
     const media={bytes:decode(env.media,12*1024*1024),sha256:env.media_sha256};
     const linked=decodeSyntheticLinkedBackup(records.bytes,records.sha256);
     if(!linked.ok||linked.plans.length!==SYNTHETIC_CATALOG_STEP_COUNT)return fail('CATALOG_BUNDLE_RECORDS_INVALID');
+    const identities=validateSyntheticLinkedIdentityEvidence(env.identities);
+    if(!identities.ok)return fail('CATALOG_BUNDLE_IDENTITIES_INVALID');
+    const profiles=new Map(linked.plans[19].stage_snapshots.map(row=>[row.profile.id,row.profile]));
+    if(identities.identities.some(row=>profiles.get(row.user_id)?.school_id!==row.school_id))
+      return fail('CATALOG_BUNDLE_IDENTITIES_OUT_OF_SCOPE');
     const input=mediaInput(records,linked.plans);
     const decoded=decodeSyntheticLinkedMedia(media.bytes,media.sha256,input);
     if(!decoded.ok)return fail('CATALOG_BUNDLE_MEDIA_INVALID');
-    return {ok:true,records,media,mediaInput:input,object_count:decoded.objects.length,live_cutover_authorized:false};
+    return {ok:true,records,media,mediaInput:input,identities:identities.identities,object_count:decoded.objects.length,live_cutover_authorized:false};
   }catch{return fail('INVALID_CATALOG_BUNDLE_FORMAT');}
 }
 
@@ -65,6 +74,6 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
   if(!media.ok)return media;
   const records=await restoreSyntheticCatalogBackup({sql,runId,...decoded.records,afterImport,
     mediaStore:{get:readObject}});
-  return records.ok?{...records,objects_verified:media.verified,objects_created:media.created}
+  return records.ok?{...records,objects_verified:media.verified,objects_created:media.created,identity_evidence:decoded.identities}
     :{...records,objects_created:media.created};
 }

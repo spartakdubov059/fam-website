@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities,readSyntheticLinkedIdentities} from './synthetic-linked-identity-backup.mjs';
+import {sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities,readSyntheticLinkedIdentities,readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence} from './synthetic-linked-identity-backup.mjs';
 const row={user_id:'11111111-1111-4111-8111-111111111111',school_id:'synthetic-school',
  issuer:'https://login.yandex.ru',subject:'90000000000000000001',profile_version:'a'.repeat(64),role:'student'};
 
@@ -34,4 +34,21 @@ test('council membership survives an encrypted identity backup without granting 
  assert.equal(backup.ok,true);
  assert.deepEqual(openSyntheticLinkedIdentities(backup.bytes,key,backup.sha256).identities,[council]);
  assert.equal(compareSyntheticLinkedIdentities([council],[row]).ok,false);
+});
+
+test('catalog identity evidence checks every staged account and refuses unproven profiles',async()=>{
+ const plan={stage_snapshots:[{profile:{id:row.user_id}}]};
+ const empty=async()=>[[]];
+ assert.deepEqual((await readSyntheticCatalogIdentityEvidence(empty,plan)).identities,[]);
+ const conflict=async strings=>[strings.join('?').includes('fam_user_profiles')?[{user_id:row.user_id}]:[]];
+ assert.equal((await readSyntheticCatalogIdentityEvidence(conflict,plan)).code,'SYNTHETIC_IDENTITY_UNPROVEN');
+ const linked=async strings=>{
+   const query=strings.join('?');
+   if(query.includes('INNER JOIN'))return [[{...row,link_issuer:row.issuer,link_subject:row.subject,
+     staged_version:row.profile_version,staged_school:row.school_id,ready:false}]];
+   return [[{user_id:row.user_id}]];
+ };
+ assert.deepEqual((await readSyntheticCatalogIdentityEvidence(linked,plan)).identities,[row]);
+ assert.equal((await readSyntheticCatalogIdentityEvidence(empty,{stage_snapshots:[...plan.stage_snapshots,...plan.stage_snapshots]})).ok,false);
+ assert.equal(validateSyntheticLinkedIdentityEvidence([row,row]).ok,false);
 });
