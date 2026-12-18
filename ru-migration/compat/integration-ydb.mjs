@@ -259,10 +259,18 @@ try {
   assert.equal((await mediaApi(apiRequest('GET', `/api/v1/listings/${ownerPrivateListing.id}/photo`, 'synthetic-media'))).status, 404,
     'another student in the same school cannot read a non-public listing photo');
   const syntheticPng = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 42, g: 90, b: 140 } } }).png().toBuffer();
-  const uploadRequest = Readable.from([syntheticPng]);
-  uploadRequest.method = 'POST'; uploadRequest.url = '/api/v1/media/pending';
-  uploadRequest.headers = { authorization: 'Bearer synthetic-media', 'content-type': 'image/png', 'content-length': String(syntheticPng.length) };
-  const mediaUpload = await mediaApi(uploadRequest);
+  const mediaServer = createServer({ mediaApi });
+  await new Promise((resolve, reject) => {
+    mediaServer.once('error', reject);
+    mediaServer.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+  const origin = `http://127.0.0.1:${mediaServer.address().port}`;
+  const mediaRequest = (method, path, token, body, contentType) => fetch(origin + path, { method,
+    headers: { authorization: `Bearer ${token}`, ...(contentType ? { 'content-type': contentType } : {}) },
+    ...(body ? { body } : {}) });
+  const uploaded = await mediaRequest('POST', '/api/v1/media/pending', 'synthetic-media', syntheticPng, 'image/png');
+  const mediaUpload = { status: uploaded.status, body: await uploaded.json() };
   assert.equal(mediaUpload.status, 201);
   const mediaKey = mediaUpload.body.image.key;
   const storedImage = privateObjects.get(mediaKey);
@@ -276,6 +284,22 @@ try {
   assert.ok(mediaListing?.id, 'the verified uploader can link their own private image to a pending listing');
   const linkedMediaRow = await sql`SELECT status FROM fam_pending_media WHERE object_key = ${mediaKey} LIMIT 1;`;
   assert.equal(linkedMediaRow[0][0].status, 'linked');
+  const photoPath = `/api/v1/listings/${mediaListing.id}/photo`;
+  assert.equal((await mediaRequest('GET', photoPath, 'synthetic-media')).status, 403);
+  const moderatorPhoto = await mediaRequest('GET', photoPath, 'synthetic-admin');
+  assert.equal(moderatorPhoto.status, 200);
+  assert.match(moderatorPhoto.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(Buffer.from(await moderatorPhoto.arrayBuffer()), storedImage.body);
+  const decision = JSON.stringify({ decision: 'approve' });
+  assert.equal((await mediaRequest('PATCH', photoPath, 'synthetic-media', decision, 'application/json')).status, 403);
+  const approved = await mediaRequest('PATCH', photoPath, 'synthetic-admin', decision, 'application/json');
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).photo_status, 'approved');
+  assert.equal((await mediaRequest('GET', photoPath, 'synthetic-media')).status, 200);
+  assert.equal((await mediaRequest('GET', photoPath, 'synthetic-registrant')).status, 404);
+  } finally {
+    await new Promise((resolve, reject) => mediaServer.close(error => error ? reject(error) : resolve()));
+  }
   await syntheticPendingImages.close();
   syntheticPendingImages = null;
   const savedNotificationState = await listingsApi(apiRequest('POST', '/api/v1/notification-reads', 'synthetic-registrant', {
