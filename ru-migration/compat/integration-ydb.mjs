@@ -667,6 +667,7 @@ try {
     httpServer.once('error', reject);
     httpServer.listen(0, '127.0.0.1', resolve);
   });
+  let approvedListingId;
   try {
     const origin = `http://127.0.0.1:${httpServer.address().port}`;
     const request = async (method, path, token, body) => {
@@ -684,6 +685,7 @@ try {
     assert.equal(apiSubmission.status, 201);
     assert.equal(apiSubmission.body.status, 'pending');
     const listingId = apiSubmission.body.id;
+    approvedListingId = listingId;
     const before = await request('GET', '/api/v1/listings', 'synthetic-student');
     assert.equal(before.status, 200);
     assert.equal(before.body.listings.some(row => row.id === listingId), false);
@@ -709,13 +711,13 @@ try {
   assert.equal(sets[0][0].status, 'pending');
   assert.equal(await repo.setFavorite('synthetic-user', listing.id, true, 'synthetic-school'), false, 'pending listings cannot be favorited');
   const beforeDirectModeration = await repo.listActiveListings('synthetic-school');
-  assert.equal(beforeDirectModeration.some(row => row.id === apiSubmission.body.id), true,
+  assert.equal(beforeDirectModeration.some(row => row.id === approvedListingId), true,
     'the separately API-approved item remains public');
   assert.equal(beforeDirectModeration.some(row => row.id === listing.id), false, 'pending content must not appear publicly');
   assert.equal(await repo.moderateListing(listing.id, 'other-school', '33333333-3333-4333-8333-333333333333', 'active'), false, 'other school cannot moderate');
   assert.equal(await repo.moderateListing(listing.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true, 'school moderator can approve pending listing');
   const publicListings = await repo.listActiveListings('synthetic-school');
-  assert.equal(publicListings.some(row => row.id === apiSubmission.body.id), true);
+  assert.equal(publicListings.some(row => row.id === approvedListingId), true);
   const publicDirectListing = publicListings.find(row => row.id === listing.id);
   assert.ok(publicDirectListing);
   assert.deepEqual(await repo.listActiveListings('other-school'), [], 'the public feed never returns another school\'s listings');
@@ -726,7 +728,7 @@ try {
   assert.equal(await repo.moderateListing(notificationOwnerListing.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true);
   const schoolNotificationFeed = await listingsApi(apiRequest('GET', '/api/v1/notifications/listings', 'synthetic-registrant'));
   assert.equal(schoolNotificationFeed.status, 200);
-  assert.ok(schoolNotificationFeed.body.listings.some(row => row.id === apiSubmission.body.id),
+  assert.ok(schoolNotificationFeed.body.listings.some(row => row.id === approvedListingId),
     'a member receives notifications for another active listing from their school');
   assert.ok(schoolNotificationFeed.body.listings.some(row => row.id === listing.id));
   assert.ok(!schoolNotificationFeed.body.listings.some(row => row.id === notificationOwnerListing.id),
