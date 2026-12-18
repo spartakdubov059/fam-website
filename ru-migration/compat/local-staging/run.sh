@@ -47,6 +47,12 @@ node -e 'if (+process.versions.node.split(".")[0] !== 22) process.exit(1)'
   -p "127.0.0.1:$ydb_port:2136" -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true "$image" >/dev/null
 created=1
 for ((i=1;i<=120;i++)); do
+  # A crashed database cannot become ready by waiting for the SQL probe.
+  if ! running=$("${engine[@]}" inspect --format '{{.State.Running}}' "$container") || [[ "$running" != true ]]; then
+    echo 'Synthetic YDB container stopped before becoming ready.' >&2
+    "${engine[@]}" logs --tail 30 "$container" >&2 || true
+    exit 1
+  fi
   # A SQL connection can be ready before YDB storage pools accept DDL.
   if "${engine[@]}" exec "$container" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s 'CREATE TABLE famru_staging_ready (id Uint64 NOT NULL, PRIMARY KEY (id));' >"$tmp/query.log" 2>&1; then break; fi
   if (( i == 120 )); then cat "$tmp/query.log" >&2; exit 1; fi
