@@ -705,6 +705,22 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, ...(await listOverview(actor.school_id)) }, 200, headers);
     }
 
+    if (action === "list_pending_text_ideas") {
+      const result = await adminRequest("rpc/get_pending_text_ideas", "POST", { p_actor: actorId });
+      if (!result.ok || !Array.isArray(result.data)) return json({ ok: false, error: "Не удалось загрузить очередь." }, 503, headers);
+      return json({ ok: true, items: result.data }, 200, headers);
+    }
+    if (action === "review_text_idea") {
+      const ideaId = typeof payload.target_id === "string" ? payload.target_id : "";
+      const decision = payload.decision === "approve" ? "approved" : payload.decision === "reject" ? "rejected" : "";
+      if (!UUID_RE.test(ideaId) || !decision) return json({ ok: false, error: "Выберите идею и решение." }, 400, headers);
+      const result = await adminRequest("rpc/review_text_idea", "POST", { p_actor: actorId, p_idea: ideaId, p_decision: decision });
+      if (!result.ok) return json({ ok: false, error: "Не удалось подтвердить решение." }, 503, headers);
+      if (result.data !== true) return json({ ok: false, error: "Идея недоступна для проверки." }, 403, headers);
+      await recordAudit(actor.school_id, actorId, null, "text_idea_" + decision, { idea_id: ideaId });
+      return json({ ok: true, status: decision }, 200, headers);
+    }
+
     if (action === "list_manual_listings") {
       const result = await adminRequest("rpc/get_listing_manual_reviews", "POST", { p_actor: actorId });
       if (!result.ok || !Array.isArray(result.data)) {
