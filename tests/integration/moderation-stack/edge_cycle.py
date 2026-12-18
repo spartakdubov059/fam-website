@@ -5,7 +5,7 @@ import sys
 import urllib.error
 import urllib.request
 import uuid
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 def env_file(path):
     result = {}
@@ -166,7 +166,11 @@ if peer_signed_url.startswith("/object/sign/"):
     peer_signed_url = internal + "/storage/v1" + peer_signed_url
 elif peer_signed_url.startswith("/storage/v1/"):
     peer_signed_url = internal + peer_signed_url
-published_image = ok(request("GET", peer_signed_url.removeprefix(internal), anon) if peer_signed_url.startswith(internal) else request("GET", peer_signed_url, anon), "approved same-school photo fetch")
+signed_read = request("GET", peer_signed_url.removeprefix(internal) if peer_signed_url.startswith(internal) else peer_signed_url, anon)
+if not 200 <= signed_read[0] < 300:
+    parts = urlsplit(peer_signed_url)
+    raise AssertionError(f"same-school signed photo HTTP {signed_read[0]} at {parts.scheme}://{parts.netloc}{parts.path}; signature present={bool(parts.query)}")
+published_image = ok(signed_read, "approved same-school photo fetch")
 expect(published_image == image, "approved manual photo bytes changed")
 denied(request("POST", "/storage/v1/object/sign/listings-images/" + public_image_path, anon, {"expiresIn": 300}, token=outsider_token), "cross-school photo signing")
 
