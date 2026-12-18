@@ -1247,3 +1247,28 @@ test('message notifications only expose incoming messages for the authenticated 
   const guest = createListingsApi({ authenticate: async () => null });
   assert.equal((await guest(request)).status, 401);
 });
+
+test('incoming notification pages use a validated scoped cursor', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const cursor = '1234567890123456.' + id;
+  const calls = [];
+  const handler = createListingsApi({
+    authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
+    resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
+    repository: { listRecentIncomingNotificationMessages: async (...args) => {
+      calls.push(args);
+      return Array.from({ length: 51 }, () => ({ id, cursor_micros: '1234567890123456',
+        receiver_id: 'student-a', sender_id: 'peer', body: 'Тест' }));
+    } },
+  });
+  const request = req({}, 'GET');
+  request.url = '/api/v1/notifications/messages?before=' + cursor;
+  const page = await handler(request);
+  assert.deepEqual(calls, [['student-a', 'school-a', cursor]]);
+  assert.equal(page.body.messages.length, 50);
+  assert.equal(page.body.has_more, true);
+  assert.equal(page.body.next_cursor, cursor);
+  request.url += '&before=invalid';
+  assert.equal((await handler(request)).status, 400);
+  assert.equal(calls.length, 1);
+});

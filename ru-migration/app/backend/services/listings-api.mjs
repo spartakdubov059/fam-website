@@ -9,7 +9,7 @@ import { createSiteErrorTelemetry } from './site-error-telemetry.mjs';
 import { hasFreshConfirmation } from '../auth/fresh-confirmation.mjs';
 import { createRoleEmailVerification } from './role-email-verification.mjs';
 import { createStepUpEmailVerification } from './step-up-email-verification.mjs';
-import { parseMessageCursor } from './message-page-cursor.mjs';
+import { parseMessageCursor, formatMessageCursor } from './message-page-cursor.mjs';
 
 const MAX_CONTENT_SUBMISSION_BYTES = 16 * 1024;
 
@@ -146,6 +146,11 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/notifications/messages') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_notification_cursor' } };
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
@@ -153,15 +158,17 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (typeof repository?.listRecentIncomingNotificationMessages !== 'function')
         return { status: 503, body: { ok: false, error: 'notification_feed_unavailable' } };
       try {
-        const rows = await repository.listRecentIncomingNotificationMessages(actor.id, actor.school_id);
-        if (!Array.isArray(rows) || rows.length > 100)
+        const rows = await repository.listRecentIncomingNotificationMessages(actor.id, actor.school_id, ...(before === null ? [] : [before]));
+        if (!Array.isArray(rows) || rows.length > 51)
           return { status: 503, body: { ok: false, error: 'notification_feed_incomplete' } };
-        const messages = rows.filter(row => row?.receiver_id === actor.id).map(row => ({
+        const hasMore = rows.length > 50;
+        const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+        const messages = rows.slice(0, 50).filter(row => row?.receiver_id === actor.id).map(row => ({
           id: row.id, sender_id: row.sender_id, receiver_id: row.receiver_id,
           body: typeof row.body === 'string' ? row.body.slice(0, 100) : '',
           is_read: row.is_read === true, created_at: row.created_at,
         }));
-        return { status: 200, body: { ok: true, messages } };
+        return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/notifications/listings') {

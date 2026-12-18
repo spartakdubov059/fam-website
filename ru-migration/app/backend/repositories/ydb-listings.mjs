@@ -1733,12 +1733,17 @@ export function createYdbListingsRepository(sql) {
       return sets?.[0] ?? [];
     },
 
-    async listRecentIncomingNotificationMessages(userId, schoolId) {
+    async listRecentIncomingNotificationMessages(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId)
         throw new TypeError('invalid notification owner');
-      const statement = sql`SELECT id, sender_id, receiver_id, body, is_read, created_at FROM fam_messages
+      if (before !== null && !cursor) throw new TypeError('invalid notification cursor');
+      const statement = sql`SELECT id, sender_id, receiver_id, body, is_read, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_messages
         WHERE school_id = ${schoolId} AND receiver_id = ${userId}
-        ORDER BY created_at DESC, id DESC LIMIT 100;`;
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },

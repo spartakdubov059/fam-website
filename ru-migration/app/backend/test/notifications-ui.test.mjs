@@ -142,3 +142,24 @@ test('Russian fallback notification center prompts guests to sign in', async () 
   assert.equal(values.ruNotificationBadge.hidden, true);
   assert.match(values.ruNotificationStatus.textContent, /Войдите через Яндекс ID/);
 });
+
+test('older notification messages load without losing the first page', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const first = '33333333-3333-4333-8333-333333333333';
+  const second = '44444444-4444-4444-8444-444444444444';
+  const message = id => ({ id, sender_id: peer, receiver_id: owner, body: 'Тест', created_at: '2026-01-01T00:00:00Z' });
+  await initializeNotifications({ document, fetchImpl: async url => {
+    const body = url === '/api/v1/me' ? { profile: { id: owner, role: 'student' } }
+      : url === '/api/v1/notifications/messages' ? { messages: [message(first)], has_more: true, next_cursor: 'cursor' }
+      : url.includes('notifications/messages?before=') ? { messages: [message(second)], has_more: false }
+      : url === '/api/v1/notification-reads' ? { notification_keys: [] } : {};
+    return { ok: true, status: 200, json: async () => body };
+  } });
+  const button = values.ruNotifications.children.at(-1);
+  assert.equal(button.hidden, false);
+  await button.listeners.click();
+  assert.equal(button.hidden, true);
+  assert.equal(values.ruNotificationList.children.filter(node => node.className?.includes('ru-message-dialog')).length, 4);
+});
