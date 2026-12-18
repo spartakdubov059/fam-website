@@ -1035,7 +1035,7 @@ export async function main() {
         message: "Защищённые агрегаты Советника по развитию недоступны" });
     }
   }
-  let inspectorOutcome = "Автоматическая постановка не запускалась: нет подтверждённого сигнала или защищённого моста.";
+  let inspectorOutcome = "Результат автоматической постановки";
   const syntheticSignal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
     ? (process.env.FAM_INSPECTOR_SYNTHETIC_SIGNAL || "none") : "none";
   if (!new Set(["none", "synthetic_ci_workflow_failure", "synthetic_qwen_runtime_smoke"]).has(syntheticSignal)) {
