@@ -2,6 +2,11 @@
 # Disposable local rehearsal. Requires Podman or Docker and Node 22.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+# Opt in for Apple Silicon machines running the pinned amd64 YDB image.
+# This affects only this process and its Podman commands.
+if [[ "${FAM_RU_PODMAN_ROSETTA:-0}" == 1 ]]; then
+  export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
+fi
 export FAM_RU_STAGING_RUN_ID="${FAM_RU_STAGING_RUN_ID:-$(node -p "require('node:crypto').randomBytes(16).toString('hex')")}"
 http_port="${FAM_RU_STAGING_HTTP_PORT:-4178}"
 ydb_port="${FAM_RU_STAGING_YDB_PORT:-2136}"
