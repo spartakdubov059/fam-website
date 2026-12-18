@@ -3188,7 +3188,7 @@ window.onunhandledrejection = function() {
     const descriptionHTML = description ? '<p class="l-description">' + esc(description) + '</p>' : "";
     const favClass = isFavorite(l.id) ? 'active' : '';
     let badge = l.moderation_status === "pending" ? "Проверяется ⏳"
-      : l.moderation_status === "manual_review" ? "Проверка приостановлена"
+      : l.moderation_status === "manual_review" ? "На проверке"
       : l.moderation_status === "rejected" ? "Не прошло проверку"
       : l.moderation_status === "failed" ? "Проверка не завершена"
       : (l.is_event ? 'Афиша 🎭' : (idx === 0 ? 'Популярное 🔥' : '📦 ' + esc(l.category || '')));
@@ -4386,7 +4386,7 @@ window.onunhandledrejection = function() {
 
   async function reportContent(button) {
     if (!user || !button?.dataset.id) return;
-    const choice = window.prompt("Причина жалобы\\n1 — травля\\n2 — личные контакты\\n3 — спам\\n4 — другое");
+    const choice = window.prompt("Причина жалобы (1 — травля, 2 — личные контакты, 3 — спам, 4 — другое)");
     const reason = { "1": "harassment", "2": "contact", "3": "spam", "4": "other" }[choice?.trim()];
     if (!reason) return;
     button.disabled = true;
