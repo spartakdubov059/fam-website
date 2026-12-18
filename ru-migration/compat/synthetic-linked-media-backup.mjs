@@ -2,6 +2,7 @@ import {createHash,timingSafeEqual} from 'node:crypto';
 import {decodeSyntheticLinkedBackup} from './synthetic-linked-rehearsal.mjs';
 import {prepareProfileAvatarYdbImportPlan} from './profile-avatar-ydb-import.mjs';
 import {prepareAvatarReviewImportPlan} from './avatar-review-ydb-import.mjs';
+import {prepareLinkedLegacyEvents} from './linked-legacy-events.mjs';
 
 const MAX_OBJECT=2*1024*1024,MAX_TOTAL=8*1024*1024,MAX_ARCHIVE=12*1024*1024;
 const keyPattern=/^pending\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/i;
@@ -30,6 +31,18 @@ export function syntheticLinkedMediaManifest({recordBytes,recordSha256,profileEx
       refs.push({key,sha256,size});
     };
     const listing=linked.plans[0],ideas=linked.plans[6];
+    // Historical events become hidden listings, but their media is kept in
+    // a separate plan. Include it in the same backup as ordinary listings.
+    const eventPlan=linked.plans[23];
+    if(eventPlan){
+      const events=prepareLinkedLegacyEvents(eventPlan,listing.listings);
+      if(!events.ok)throw Error('event relation');
+      for(const row of events.listings.listing_media??[]){
+        const owner=events.listings.listings.find(item=>item.id===row.listing_id);
+        if(!owner||owner.user_id!==row.user_id||owner.image_key!==row.image_key)throw Error('event media relation');
+        add(row.image_key,row.target_sha256,row.byte_length,row.user_id);
+      }
+    }
     for(const row of listing.listing_media??[]){
       const owner=listing.listings.find(item=>item.id===row.listing_id);
       if(!owner||owner.user_id!==row.user_id||owner.image_key!==row.image_key)throw Error('listing relation');

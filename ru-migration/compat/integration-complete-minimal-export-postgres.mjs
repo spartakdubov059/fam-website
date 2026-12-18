@@ -35,6 +35,7 @@ import {safetyIncidentReviewDigest} from './safety-incident-source-export.mjs';
 import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
 import {readSyntheticLinkedIdentities,sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities} from './synthetic-linked-identity-backup.mjs';
+import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia} from './synthetic-linked-media-backup.mjs';
 
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1')throw Error('Disposable PostgreSQL only');
@@ -429,6 +430,19 @@ try{
       assert.equal(openedCatalog.ok,true,JSON.stringify(openedCatalog));
       const backup=await backupSyntheticCatalogMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(backup.ok,true,backup.code);
+      const mediaInput={recordBytes:backup.bytes,recordSha256:backup.sha256,
+        profileExport:linked.plans[19],avatarQueue:linked.plans[21].exported.mapping};
+      const mediaBackup=await backupSyntheticLinkedMedia(mediaInput,{readObject:key=>mediaStore.get(key)});
+      assert.equal(mediaBackup.ok,true,JSON.stringify(mediaBackup));
+      const decodedMedia=decodeSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput);
+      assert.equal(decodedMedia.ok,true);
+      assert.ok(decodedMedia.objects.some(item=>item.key===eventMedia.media.image_key));
+      const restoredObjects=new Map();
+      const mediaAccess={async readObject(key){return restoredObjects.get(key)??null;},
+        async putIfAbsent(key,bytes){if(restoredObjects.has(key))return false;restoredObjects.set(key,bytes);return true;}};
+      const restoredMedia=await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,mediaAccess);
+      assert.equal(restoredMedia.ok,true);
+      assert.equal((await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,mediaAccess)).created,0);
       const restore=await restoreSyntheticCatalogBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
         bytes:backup.bytes,sha256:backup.sha256});
       assert.equal(restore.ok,true,JSON.stringify(restore));
