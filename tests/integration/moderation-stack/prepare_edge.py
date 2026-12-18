@@ -37,7 +37,7 @@ with config.open("a") as out:
     out.write("\n[functions.moderate]\nverify_jwt = false\n[functions.test-config]\nverify_jwt = false\n[functions.fam-listing-image-worker]\nverify_jwt = false\n")
 p = dest / "test-config"
 p.mkdir(exist_ok=True)
-(p / "index.ts").write_text('Deno.serve(() => Response.json({ url: Deno.env.get("SUPABASE_URL") }));')
+(p / "index.ts").write_text('Deno.serve(() => Response.json({ url: Deno.env.get("SUPABASE_URL"), public_url: Deno.env.get("SUPABASE_PUBLIC_URL") }));')
 
 # Reuse the actual queue SQL without running historical cron or production URLs.
 old = pathlib.Path("supabase/migrations/20261110210025_add_persistent_listing_image_review_queue.sql").read_text()
