@@ -88,7 +88,7 @@ async function publishManuallyReviewedPhoto(path: string, author: string): Promi
   const source = await fetch(SUPABASE_URL + "/storage/v1/object/authenticated/listing-images-pending/" + encoded, {
     headers: serviceHeaders(), signal: AbortSignal.timeout(15000),
   });
-  if (!source.ok) throw new Error("private_photo_unavailable");
+  if (!source.ok) throw new Error("private_photo_unavailable_http_" + source.status);
   const mime = (source.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
   const extension = extensions[mime];
@@ -101,7 +101,7 @@ async function publishManuallyReviewedPhoto(path: string, author: string): Promi
     method: "POST", headers: { ...serviceHeaders(), "Content-Type": mime, "x-upsert": "false" },
     body: bytes, signal: AbortSignal.timeout(15000),
   });
-  if (!uploaded.ok) throw new Error("photo_publish_failed");
+  if (!uploaded.ok) throw new Error("photo_publish_failed_http_" + uploaded.status);
   return {
     path: publicPath,
     url: new URL("/storage/v1/object/public/listings-images/" + publicPath, publicOrigin.origin).toString(),
@@ -767,7 +767,13 @@ Deno.serve(async (req: Request) => {
         const path = manualPhotoPath(row.image_path, row.author_id);
         if (!path) return json({ ok: false, error: "Некорректный путь фотографии." }, 409, headers);
         try { published = await publishManuallyReviewedPhoto(path, row.author_id); }
-        catch { return json({ ok: false, error: "Не удалось опубликовать проверенное фото." }, 503, headers); }
+        catch (error) {
+          const value = error instanceof Error ? error.message : "";
+          const diagnostic = /^(invalid_public_storage_origin|private_photo_unavailable_http_[0-9]{3}|invalid_photo|invalid_photo_signature|photo_publish_failed_http_[0-9]{3})$/.test(value)
+            ? value : "unknown";
+          console.error("manual_listing_photo_publish_failed", diagnostic);
+          return json({ ok: false, error: "Не удалось опубликовать проверенное фото." }, 503, headers);
+        }
       }
       const reviewed = await adminRequest("rpc/review_listing_manual_review", "POST", {
         p_actor: actorId, p_listing: listingId, p_decision: decision, p_image_url: published?.url ?? null,
