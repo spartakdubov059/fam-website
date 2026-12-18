@@ -147,5 +147,23 @@ test('home link selects the board and returns to the top with reduced motion', (
   home.listeners.click({ preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
   assert.equal(f.buttons[0].getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(scrolls, [{ top: 0, behavior: 'instant' }]);
+  assert.deepEqual(scrolls, [{ top: 0, behavior: 'instant' }, { top: 0, behavior: 'instant' }]);
+});
+
+test('header and conversation links select messages without reopening the inbox', () => {
+  const f = fixture();
+  const events = {};
+  f.document.addEventListener = (name, fn) => { events[name] = fn; };
+  initializeNavigation({ document: f.document });
+  f.nodes.get('ruOpenMessages').listeners.click();
+  assert.equal(f.nodes.get('mainContent').getAttribute('data-ru-active-view'), 'messages');
+  assert.equal(f.nodes.get('ruOpenMessages').clicked, 0);
+  assert.equal(f.nodes.get('mainContent').getAttribute('data-ru-direction'), 'forward');
+  f.buttons[3].click();
+  f.buttons[0].click();
+  events['famru:open-message']();
+  assert.equal(f.nodes.get('mainContent').getAttribute('data-ru-active-view'), 'messages');
+  assert.equal(f.nodes.get('ruOpenMessages').clicked, 0);
+  f.buttons[0].click();
+  assert.equal(f.nodes.get('mainContent').getAttribute('data-ru-direction'), 'back');
 });

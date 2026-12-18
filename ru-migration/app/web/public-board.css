@@ -212,3 +212,26 @@ body {
 .ru-board-search, .ru-board-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 .ru-board-search input { flex: 1 1 14rem; min-width: 0; width: auto; }
 .ru-board-category:disabled { opacity: 0.5; cursor: default; }
+
+/* Each tab has its own screen. The header and bottom navigation remain available. */
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"],[data-ru-active-view="profile"]) > #boardSection,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"],[data-ru-active-view="profile"]) > .ru-discovery,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="profile"]) > #ruAfishaFeed,
+#mainContent[data-ru-active-view="favorites"] #ruPulse,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"]) > #ruModeration {
+  display:none !important;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #mainContent { --ru-page-enter-x: 14px; }
+  #mainContent[data-ru-direction="back"] { --ru-page-enter-x: -14px; }
+  #mainContent[data-ru-active-view="board"] > #boardSection,
+  #mainContent[data-ru-active-view="messages"] > #ruMessages,
+  #mainContent[data-ru-active-view="favorites"] > #ruAfishaFeed,
+  #mainContent[data-ru-active-view="profile"] > :is(#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
+    animation:ruPageEnter .35s var(--ios-ease, cubic-bezier(.22,1,.36,1)) both;
+  }
+  @keyframes ruPageEnter {
+    from { opacity:0; transform:translateX(var(--ru-page-enter-x)); }
+    to { opacity:1; transform:none; }
+  }
+}

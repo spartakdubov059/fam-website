@@ -97,7 +97,22 @@ try {
       return {calls, selected:document.querySelector('#ruTabbar [data-ru-view=board]').getAttribute('aria-pressed')};
     } finally { window.scrollTo = original; }
   })()`);
-  assert.deepEqual(homeScroll, {calls:[{top:0,behavior:'instant'}],selected:'true'});
+  assert.deepEqual(homeScroll, {calls:[{top:0,behavior:'instant'},{top:0,behavior:'instant'}],selected:'true'});
+  // Tab navigation presents separate screens and the header opens the chat tab.
+  const screens = await evaluate(`(() => {
+    const visible = id => getComputedStyle(document.getElementById(id)).display !== 'none';
+    document.querySelector('#ruOpenMessages').click();
+    const messages = {board:visible('boardSection'), chat:visible('ruMessages'),
+      selected:document.querySelector('#ruTabbar [data-ru-view=messages]').getAttribute('aria-pressed')};
+    document.querySelector('#ruTabbar [data-ru-view=favorites]').click();
+    const favorites = {board:visible('boardSection'), feed:visible('ruAfishaFeed'), chat:visible('ruMessages')};
+    document.querySelector('#ruTabbar [data-ru-view=profile]').click();
+    const profile = {board:visible('boardSection'), feed:visible('ruAfishaFeed')};
+    document.querySelector('#ruTabbar [data-ru-view=board]').click();
+    return {messages,favorites,profile,board:visible('boardSection')};
+  })()`);
+  assert.deepEqual(screens,{messages:{board:false,chat:true,selected:'true'},
+    favorites:{board:false,feed:true,chat:false},profile:{board:false,feed:false},board:true});
   await send('Emulation.setEmulatedMedia', { features: [] });
   // The original seasonal layer must stay decorative and use the mobile artwork.
   assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere[aria-hidden=true]')"), true);

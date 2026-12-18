@@ -54,6 +54,15 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
     else positionIndicator(buttons.find(button => button.getAttribute('aria-pressed') === 'true'));
   }
   document.defaultView?.addEventListener?.('blur', finishDrag);
+  let externalMessageOpen = false;
+  const selectMessages = () => {
+    const button = buttons.find(item => item.getAttribute('data-ru-view') === 'messages');
+    if (!button || button.getAttribute('aria-pressed') === 'true') return;
+    externalMessageOpen = true;
+    try { button.click(); } finally { externalMessageOpen = false; }
+  };
+  document.getElementById('ruOpenMessages')?.addEventListener?.('click', selectMessages);
+  document.addEventListener?.('famru:open-message', selectMessages);
   const initialView = buttons[activeIndex]?.getAttribute('data-ru-view');
   mainContent?.setAttribute('data-ru-active-view', VIEWS.has(initialView) ? initialView : 'board');
   navigation.setAttribute('data-active-index', String(Math.max(0, activeIndex)));
@@ -92,6 +101,11 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, finishDrag);
     button.addEventListener('click', event => {
       if (suppressedClick === button && event?.detail > 0) { suppressedClick = null; return; }
+      const previous = mainContent?.getAttribute('data-ru-active-view') || 'board';
+      const order = ['board', 'messages', 'favorites', 'profile'];
+      if (previous !== view) {
+        mainContent?.setAttribute('data-ru-direction', order.indexOf(view) > order.indexOf(previous) ? 'forward' : 'back');
+      }
       for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
       buttons.forEach(item => item.classList?.toggle?.('active', item === button));
       navigation.setAttribute('data-active-index', String(buttons.indexOf(button)));
@@ -121,7 +135,7 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
         target = listings;
       }
       if (view === 'messages') {
-        document.getElementById('ruOpenMessages')?.click?.();
+        if (!externalMessageOpen) document.getElementById('ruOpenMessages')?.click?.();
         target = document.getElementById('ruMessages');
       }
       if (view === 'profile') {
@@ -133,7 +147,11 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
           || document.getElementById('ruListingForm')
           || document.getElementById('ruSubmitStatus');
       }
-      target?.scrollIntoView?.({ behavior: motion?.matches ? 'instant' : 'smooth', block: 'start' });
+      if (previous !== view && view !== 'board' && typeof document.defaultView?.scrollTo === 'function') {
+        document.defaultView.scrollTo({ top: 0, behavior: motion?.matches ? 'instant' : 'smooth' });
+      } else {
+        target?.scrollIntoView?.({ behavior: motion?.matches ? 'instant' : 'smooth', block: 'start' });
+      }
     });
   }
   (document.querySelectorAll?.('[data-ru-category="Мероприятия"]') || []).forEach(button => button.addEventListener('click', () => {
