@@ -9,7 +9,8 @@ begin
   if v_school is null then raise exception 'moderator_required' using errcode = '42501'; end if;
   select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) into v_result from (
     select q.listing_id,q.author_id,q.image_path,q.reason_code,q.created_at,
-      l.title,l.description,l.category,l.price_text,(l.status='active') as photo_only
+      case when l.status='active' then 'Фото на проверке · ' || l.title else l.title end as title,
+      l.description,l.category,l.price_text,(l.status='active') as photo_only
     from private.listing_manual_reviews q join public.listings l on l.id = q.listing_id
     where q.school_id = v_school and q.state = 'pending' and q.author_id <> p_actor
       and (p_listing is null or q.listing_id = p_listing)
@@ -104,6 +105,8 @@ begin
     update public.listings
     set status='active',moderation_status='approved',image_url=null,photo_status='pending'
     where id=v_listing_id and status='hidden' and moderation_status='pending';
+  elsif p_state='retry' then
+    update public.listings set photo_status='pending' where id=v_listing_id and image_url is null;
   elsif p_state in ('rejected','manual_review','failed') then
     -- A rejected or uncertain image must not hide text that has already passed moderation.
     update public.listings
