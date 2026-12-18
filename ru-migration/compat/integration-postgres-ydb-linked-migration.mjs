@@ -501,6 +501,12 @@ try{
     const readObject=async key=>objects.has(key)?mediaStore.get(key):null;
     const mediaBackup=await backupSyntheticLinkedMedia(mediaInput,{readObject});
     assert.equal(mediaBackup.ok,true,JSON.stringify(mediaBackup));
+    const sealedMedia=sealSyntheticBackup(mediaBackup.bytes,backupKey,'media');
+    assert.equal(sealedMedia.ok,true);
+    assert.equal(openSyntheticBackup(sealedMedia.bytes,backupKey,'records').ok,false);
+    const openedMedia=openSyntheticBackup(sealedMedia.bytes,backupKey,'media');
+    assert.equal(openedMedia.ok,true);
+    assert.deepEqual(openedMedia.bytes,mediaBackup.bytes);
     const decodedMedia=decodeSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput);
     assert.equal(decodedMedia.ok,true);assert.equal(decodedMedia.objects.length,4);
     assert.equal(decodeSyntheticLinkedMedia(mediaBackup.bytes,'0'.repeat(64),mediaInput).code,'LINKED_MEDIA_BACKUP_DIGEST_MISMATCH');
@@ -515,21 +521,21 @@ try{
       catch(error){if(error?.$metadata?.httpStatusCode===412)return false;throw error;}
     };
     try{
-      assert.equal((await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).code,
+      assert.equal((await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).code,
         'LINKED_MEDIA_RESTORE_CONFLICT');
       assert.equal(objects.has(first.key),false,'conflicts must be detected before any writes');
       for(const item of decodedMedia.objects)objects.delete(item.key);
       let writes=0;
-      const interrupted=await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{
+      const interrupted=await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{
         readObject,async putIfAbsent(key,bytes){
           if(writes===1)throw Error('synthetic storage interruption');
           const created=await putIfAbsent(key,bytes);if(created)writes++;return created;
         }});
       assert.equal(interrupted.code,'LINKED_MEDIA_RESTORE_FAILED');
       assert.equal(interrupted.created,1);
-      const restoredMedia=await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent});
+      const restoredMedia=await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent});
       assert.equal(restoredMedia.ok,true,JSON.stringify(restoredMedia));assert.equal(restoredMedia.created,3);
-      assert.equal((await restoreSyntheticLinkedMedia(mediaBackup.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).created,0);
+      assert.equal((await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).created,0);
       console.log('SYNTHETIC_LINKED_MEDIA_RESTORE_PASS: listing, idea and both avatar objects; conflict and replay checked');
     }finally{s3.destroy();}
     const changed=structuredClone(plans);changed[2].rows[0].body='Изменённый текст';

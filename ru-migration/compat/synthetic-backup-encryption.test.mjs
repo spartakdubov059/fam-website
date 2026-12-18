@@ -17,3 +17,13 @@ test('synthetic envelope authenticates payload and uses fresh nonces',()=>{
   assert.equal(sealSyntheticBackup(plain,Buffer.alloc(31)).ok,false);
   assert.equal(sealSyntheticBackup(Buffer.alloc(8*1024*1024+1),key).ok,false);
 });
+
+test('media and records cannot be substituted and media has its own bound',()=>{
+  const key=randomBytes(32),media=Buffer.alloc(9*1024*1024,42);
+  const sealed=sealSyntheticBackup(media,key,'media');
+  assert.equal(sealed.ok,true);
+  assert.equal(openSyntheticBackup(sealed.bytes,key,'records').ok,false);
+  assert.deepEqual(openSyntheticBackup(sealed.bytes,key,'media').bytes,media);
+  assert.equal(sealSyntheticBackup(media,key,'records').ok,false);
+  assert.equal(sealSyntheticBackup(Buffer.from('x'),key,'unknown').ok,false);
+});
