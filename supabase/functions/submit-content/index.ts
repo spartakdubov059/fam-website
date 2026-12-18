@@ -123,18 +123,9 @@ function pendingAvatarImagePath(imageUrl: string, userId: string): string | null
 }
 
 async function removePendingAvatarImage(imageUrl: string, userId: string): Promise<void> {
-  const path = pendingAvatarImagePath(imageUrl, userId);
-  if (!path) return;
-  try {
-    const response = await fetch(SUPABASE_URL + "/storage/v1/object/avatars-pending", {
-      method: "DELETE",
-      headers: storageHeaders("application/json"),
-      body: JSON.stringify({ prefixes: [path] }),
-    });
-    if (!response.ok) console.warn("pending_avatar_cleanup_failed", response.status);
-  } catch {
-    console.warn("pending_avatar_cleanup_failed", "network_error");
-  }
+  // Staged paths can be referenced by another pending review. Retain the
+  // immutable object until a server-side retention process can prove it is unused.
+  return;
 }
 
 async function publishPendingAvatarImage(
@@ -211,18 +202,9 @@ async function removePreviousOwnAvatarImage(imageUrl: unknown, userId: string): 
 
 
 async function removePendingListingImage(imageUrl: string, userId: string): Promise<void> {
-  const path = pendingListingImagePath(imageUrl, userId);
-  if (!path) return;
-  try {
-    const response = await fetch(SUPABASE_URL + "/storage/v1/object/listing-images-pending", {
-      method: "DELETE",
-      headers: storageHeaders("application/json"),
-      body: JSON.stringify({ prefixes: [path] }),
-    });
-    if (!response.ok) console.warn("pending_listing_image_cleanup_failed", response.status);
-  } catch {
-    console.warn("pending_listing_image_cleanup_failed", "network_error");
-  }
+  // Staged paths can be referenced by another pending review. Retain the
+  // immutable object until a server-side retention process can prove it is unused.
+  return;
 }
 
 async function publishPendingListingImage(
