@@ -45,6 +45,7 @@ window.onunhandledrejection = function() {
       </section>
       <main id="mainContent">
         <p id="ruSubmitStatus" class="ru-note" role="status" aria-live="polite"></p>
+        <section id="ruInstallSettings" class="ru-account-workflow"><button id="ruInstallProfile" type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall">Установить Волну</button></section>
         <section id="ruAccountWorkflow" class="ru-account-workflow" hidden aria-label="Управление аккаунтом"></section>
         <section id="ruAvatarWorkflow" class="ru-avatar-workflow" hidden aria-label="Фото профиля"></section>
         <section id="ruIdeaHistory" class="ru-idea-history" hidden aria-label="Мои идеи"></section>
@@ -121,6 +122,7 @@ window.onunhandledrejection = function() {
             <button id="ruHeroNext" type="button" aria-label="Следующий баннер">›</button>
           </div>
         </section>
+        <button type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall">Установить Волну</button>
         <section class="ru-discovery" aria-label="Поиск объявлений">
           <label class="search-pill"><span aria-hidden="true">⌕</span><input id="ruSearchInput" type="search" maxlength="120" placeholder="Поиск по названию или описанию…" aria-label="Поиск по объявлениям"></label>
           <div class="cat-tiles">
@@ -143,7 +145,25 @@ window.onunhandledrejection = function() {
           <button class="tab-btn" type="button" data-ru-view="profile" aria-pressed="false"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg></span><span class="tab-label">Профиль</span></button>
           <button class="tab-plus" id="ruCreateListing" type="button" aria-label="Создать объявление"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 5v14M5 12h14"/></svg></button>
         </nav>
-      </main><footer class="footer"><span class="footer-brand">Волна</span></footer>`;
+      </main><footer class="footer"><span class="footer-brand">Волна</span></footer>
+      <dialog id="volnaInstall" aria-labelledby="volnaInstallTitle">
+        <form method="dialog"><button aria-label="Закрыть" type="submit">×</button></form>
+        <button type="button" class="vi-back" hidden>‹ Назад к выбору устройства</button>
+        <div class="vi-picker">
+          <img src="/assets/volna-pwa-192.png" width="52" height="52" alt="">
+          <h2 id="volnaInstallTitle">Установи Волну на своё устройство</h2>
+          <p>Выбери устройство — мы покажем, как добавить Волну и открывать её как приложение.</p>
+          <div class="vi-devices"></div>
+        </div>
+        <div class="vi-guide" hidden>
+          <h2 id="vi-device"></h2>
+          <div class="vi-art" aria-hidden="true"><span class="vi-action"></span><span>→</span>
+            <span class="vi-screen"><img src="/assets/volna-pwa-192.png" width="36" height="36" alt="">Волна</span></div>
+          <button type="button" class="button button-primary vi-native" hidden>Установить Волну</button>
+          <ol></ol><p>На устройстве появится иконка Волны. Нажимай на неё, чтобы открывать Волну как приложение.</p>
+          <button type="button" class="vi-done">Готово</button>
+        </div>
+      </dialog>`;
 
     const scrollToBoard = (target = document.getElementById('publicListings'), block = 'start') => {
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

@@ -72,6 +72,15 @@ try {
   assert.equal(await evaluate("document.querySelector('.logo-title')?.textContent"), 'Волна');
   await until("document.querySelector('#ruHeroTrack .hero-img img')?.complete && document.querySelector('#ruHeroTrack .hero-img img')?.naturalWidth === 1200");
   assert.equal(await evaluate(`document.querySelectorAll('#ruHeroTrack img[src*="volna-banner-"]').length`), 11);
+  await until("!!document.querySelector('#ruHeroTrack .install-slide')");
+  assert.equal(await evaluate("document.querySelector('#ruHeroTrack').children[1]?.classList.contains('install-slide')"), true);
+  await evaluate("document.querySelector('#ruHeroTrack .install-open').click()");
+  assert.equal(await evaluate("document.querySelector('#volnaInstall').open"), true);
+  assert.equal(await evaluate("document.querySelectorAll('#volnaInstall .vi-devices button').length"), 4);
+  await evaluate("document.querySelector('#volnaInstall [data-device=phone]').click()");
+  assert.equal(await evaluate("document.querySelector('#volnaInstall .vi-guide ol').children.length"), 5);
+  await evaluate("document.querySelector('#volnaInstall .vi-back').click(); document.querySelector('#volnaInstall form button').click()");
+  assert.equal(await evaluate("document.querySelector('#volnaInstall').open"), false);
   assert.equal(await evaluate("fetch('/assets/volna-permanent.webp').then(r => r.ok)"), true);
   // Category selection should take the user to results and honor reduced motion.
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -128,6 +137,7 @@ try {
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=soviet]').click()");
   await until("document.querySelector('.winter-campaign img')?.src.includes('soviet-banner')");
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=off]').click()");
+  assert.equal(await evaluate("document.querySelector('#ruHeroTrack').children[1]?.classList.contains('install-slide')"), true);
   assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 0);
   assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere')"), false);
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=evening]').click()");
