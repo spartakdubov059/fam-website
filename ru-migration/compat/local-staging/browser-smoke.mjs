@@ -237,7 +237,15 @@ try {
   await evaluate("[...document.querySelectorAll('.ru-pulse-vote')].find(b => b.textContent === 'Сказки').click()");
   await until("document.querySelector('.ru-pulse-poll')?.textContent.includes('Спасибо!')");
   assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-poll').length"), 1);
-  await evaluate("document.querySelector('#ruOpenMessages').click()");
+  // Accelerate only the chat polling delay in this synthetic browser session.
+  await evaluate(`(() => {
+    const original = window.setTimeout;
+    window.restoreChatTimer = () => { window.setTimeout = original; };
+    window.setTimeout = function(callback, delay, ...args) {
+      return original.call(window, callback, delay === 30000 ? 1000 : delay, ...args);
+    };
+    document.querySelector('#ruOpenMessages').click();
+  })()`);
   await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
   await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
   try { await until("!!document.querySelector('.ru-message-bubble') && !document.querySelector('#ruMessageForm').hidden"); }
@@ -246,6 +254,28 @@ try {
     throw error;
   }
   assert.equal(await evaluate("document.querySelector('.ru-message-bubble').textContent"), 'Здравствуйте, атлас свободен?');
+  await evaluate(`(async () => {
+    document.querySelector('#ruMessageForm [name="body"]').value = 'Черновик';
+    const login = async account => {
+      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
+      if (!r.ok) throw Error('login');
+    };
+    const post = async (path, body, method='POST') => {
+      const r = await fetch(path, {method, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+      if (!r.ok) throw Error(path + ':' + r.status);
+      return r.json();
+    };
+    await login('second');
+    const message = await post('/api/v1/messages', {receiver_id:'11111111-1111-4111-8111-111111111111', body:'Новое сообщение в открытом диалоге'});
+    if (message.status === 'pending') {
+      await login('admin');
+      await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
+    }
+    await login('student');
+  })()`);
+  await until("[...document.querySelectorAll('.ru-message-bubble')].some(n => n.textContent === 'Новое сообщение в открытом диалоге')");
+  assert.equal(await evaluate("document.querySelector('#ruMessageForm [name=body]').value"), 'Черновик');
+  await evaluate("window.restoreChatTimer()");
   await evaluate("document.querySelector('#ruMessagesBack').click()");
   await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
   await evaluate("document.querySelector('#ruOpenNotifications').click()");

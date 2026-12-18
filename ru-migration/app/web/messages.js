@@ -9,7 +9,7 @@ function node(document, tag, className, text) {
   return result;
 }
 
-export async function initializeMessages({ document = globalThis.document, fetchImpl = globalThis.fetch, location = globalThis.location } = {}) {
+export async function initializeMessages({ document = globalThis.document, fetchImpl = globalThis.fetch, timers = globalThis } = {}) {
   const open = document?.getElementById('ruOpenMessages');
   const panel = document?.getElementById('ruMessages');
   const status = document?.getElementById('ruMessagesStatus');
@@ -23,6 +23,63 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let messages = [];
   let busy = false;
   let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0;
+  let displayed = [], displayedPage = 0, displayedMore = false, displayedCursor = null;
+  let pollTimer = null, polling = false, failures = 0, suspended = false;
+  const readRequests = new Set();
+  const canPoll = () => typeof document.addEventListener === 'function' && !document.hidden
+    && !suspended && !panel.hidden && !!currentUser && !!currentPeer && !busy;
+  function cancelPoll() {
+    if (pollTimer !== null) timers.clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  function schedulePoll() {
+    cancelPoll();
+    if (!canPoll() || polling) return;
+    pollTimer = timers.setTimeout(() => { pollTimer = null; void pollConversation(); }, Math.min(300000, 30000 * 2 ** failures));
+  }
+  function clearPrivateView() {
+    ++navigation;
+    currentUser = null; currentPeer = null; messages = []; displayed = [];
+    inboxPage = displayedPage = 0; inboxHasMore = displayedMore = false;
+    inboxCursor = displayedCursor = null;
+    cancelPoll(); readRequests.clear(); list.replaceChildren(); form.hidden = true; back.hidden = true;
+    const input = form.elements?.namedItem('body'); if (input) input.value = '';
+  }
+  const belongsToPeer = (item, peer) => (item.sender_id === currentUser && item.receiver_id === peer)
+    || (item.sender_id === peer && item.receiver_id === currentUser);
+  async function pollConversation() {
+    if (!canPoll() || polling) return;
+    const generation = navigation, user = currentUser, peer = currentPeer;
+    polling = true;
+    try {
+      const me = await json('/api/v1/me', { credentials: 'same-origin', cache: 'no-store' });
+      if (generation !== navigation || !canPoll()) return;
+      if (me.response.status === 401 || (me.response.ok && me.result?.profile?.id !== user)) {
+        clearPrivateView(); status.textContent = 'Сеанс изменился. Откройте сообщения заново.'; return;
+      }
+      if (!me.response.ok || !UUID.test(me.result?.profile?.id || '')) throw Error();
+      const next = await json(pageUrl(0, null, peer), { credentials: 'same-origin', cache: 'no-store' });
+      if (generation !== navigation || !canPoll()) return;
+      if (!next.response.ok || !Array.isArray(next.result?.messages) || typeof next.result.has_more !== 'boolean') throw Error();
+      const latest = validMessages(next.result.messages).filter(item => belongsToPeer(item, peer)).reverse();
+      const merged = merge(displayed, latest);
+      if (JSON.stringify(merged) !== JSON.stringify(displayed)) {
+        renderConversation(merged, displayedPage, displayedMore || (displayedPage === 0 && next.result.has_more),
+          peer, generation, displayedPage ? displayedCursor : next.result.next_cursor || null);
+      }
+      failures = 0;
+    } catch { failures = Math.min(failures + 1, 4); }
+    finally { polling = false; schedulePoll(); }
+  }
+  document.addEventListener?.('visibilitychange', () => { if (document.hidden) cancelPoll(); else schedulePoll(); });
+  document.addEventListener?.('famru:view-changed', () => {
+    if (document.getElementById('mainContent')?.getAttribute('data-ru-active-view') !== 'messages') {
+      ++navigation; cancelPoll(); panel.hidden = true; open.setAttribute('aria-expanded', 'false');
+      currentPeer = null; displayed = []; list.replaceChildren();
+    }
+  });
+  document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelPoll(); });
+  document.defaultView?.addEventListener?.('pageshow', () => { suspended = false; schedulePoll(); });
   const pageUrl = (page, cursor, peer = null) => {
     const params = new URLSearchParams();
     if (peer) params.set('peer', peer);
@@ -45,6 +102,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
 
   function showThreads() {
     const generation = ++navigation;
+    cancelPoll(); displayed = [];
     currentPeer = null;
     back.hidden = true;
     form.hidden = true;
@@ -95,8 +153,9 @@ export async function initializeMessages({ document = globalThis.document, fetch
   async function refresh() {
     try {
       const me = await json('/api/v1/me', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
-      if (me.response.status === 401) { currentUser = null; status.textContent = 'Войдите через Яндекс ID, чтобы читать сообщения.'; return false; }
+      if (me.response.status === 401) { clearPrivateView(); status.textContent = 'Войдите через Яндекс ID, чтобы читать сообщения.'; return false; }
       if (!me.response.ok || !UUID.test(me.result?.profile?.id || '')) throw new Error('profile_unavailable');
+      if (currentUser && currentUser !== me.result.profile.id) clearPrivateView();
       currentUser = me.result.profile.id;
       const inbox = await json('/api/v1/messages', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
       if (!inbox.response.ok || !Array.isArray(inbox.result?.messages)) throw new Error('messages_unavailable');
@@ -113,6 +172,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   async function showConversation(peer) {
     if (!UUID.test(peer || '') || peer === currentUser) return;
     const generation = ++navigation;
+    cancelPoll(); failures = 0;
     currentPeer = peer;
     back.hidden = false;
     form.hidden = false;
@@ -140,6 +200,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   }
 
   function renderConversation(conversation, page, hasMore, peer, generation, cursor) {
+    displayed = conversation; displayedPage = page; displayedMore = hasMore; displayedCursor = cursor;
     list.replaceChildren();
     if (hasMore && (cursor || page < 10000)) {
       const older = node(document, 'button', 'ru-message-dialog', 'Более ранние сообщения');
@@ -153,7 +214,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
           if (!next.response.ok || !Array.isArray(next.result?.messages) || typeof next.result.has_more !== 'boolean') throw Error();
           const olderMessages = validMessages(next.result.messages).filter(item =>
             (item.sender_id === currentUser && item.receiver_id === peer) || (item.sender_id === peer && item.receiver_id === currentUser)).reverse();
-          renderConversation(merge(olderMessages, conversation), page + 1, next.result.has_more, peer, generation, next.result.next_cursor || null);
+          renderConversation(merge(olderMessages, displayed), page + 1, next.result.has_more, peer, generation, next.result.next_cursor || null);
         } catch { if (generation === navigation) status.textContent = 'Не удалось загрузить ранние сообщения. Попробуйте ещё раз.'; }
         finally { older.disabled = false; }
       });
@@ -163,16 +224,20 @@ export async function initializeMessages({ document = globalThis.document, fetch
       const bubble = node(document, 'div', 'ru-message-bubble', message.body);
       bubble.dataset.own = String(message.sender_id === currentUser);
       list.append(bubble);
-      if (message.receiver_id === currentUser && message.is_read !== true) {
-        void fetchImpl(`/api/v1/messages/${message.id}/read`, { method: 'PATCH', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } }).catch(() => {});
+      if (message.receiver_id === currentUser && message.is_read !== true && !readRequests.has(message.id)) {
+        readRequests.add(message.id);
+        void fetchImpl(`/api/v1/messages/${message.id}/read`, { method: 'PATCH', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } })
+          .then(response => { if (!response.ok) readRequests.delete(message.id); }).catch(() => readRequests.delete(message.id));
       }
     }
     if (!conversation.length) list.append(node(document, 'p', 'ru-messages-status', 'История пуста. Напишите первое сообщение.'));
     status.textContent = 'Диалог защищён школьными ограничениями доступа; отправка проходит проверку безопасности.';
+    schedulePoll();
   }
 
   async function showArchivedMessage(messageId) {
     ++navigation;
+    cancelPoll(); displayed = [];
     const message = messages.find(item => item.id === messageId && isLegacyOrphan(item));
     if (!message) return showThreads();
     currentPeer = null;
@@ -221,7 +286,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
       }
       if (await refresh()) await showConversation(currentPeer);
     } catch { status.textContent = 'Нет связи с сервером. Попробуйте ещё раз.'; }
-    finally { busy = false; if (button) button.disabled = false; }
+    finally { busy = false; if (button) button.disabled = false; schedulePoll(); }
   });
 }
 

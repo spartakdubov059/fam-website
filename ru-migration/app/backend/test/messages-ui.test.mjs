@@ -22,6 +22,49 @@ function fixture() {
   return { document: { getElementById: id => values[id] || null, createElement: tag => new FakeNode(tag) }, values };
 }
 
+test('open conversations receive new messages, pause while hidden and clear on session change', async () => {
+  const { document, values } = fixture();
+  const events = {}, scheduled = new Map();
+  let serial = 0, owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const first = { id: '33333333-3333-4333-8333-333333333331', sender_id: peer, receiver_id: owner,
+    body: 'Первое', is_read: true, created_at: '2026-01-01T00:00:00Z' };
+  const second = { ...first, id: '33333333-3333-4333-8333-333333333332', body: 'Новое', created_at: '2026-01-02T00:00:00Z' };
+  let rows = [first], calls = [];
+  document.addEventListener = (name, fn) => { events[name] = fn; };
+  const timers = { setTimeout(fn, delay) { const id = ++serial; scheduled.set(id, { fn, delay }); return id; },
+    clearTimeout(id) { scheduled.delete(id); } };
+  const tick = async () => {
+    const [id, task] = scheduled.entries().next().value;
+    scheduled.delete(id); task.fn();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await initializeMessages({ document, timers, fetchImpl: async url => {
+    calls.push(url);
+    const result = url === '/api/v1/me' ? { profile: { id: owner } }
+      : { messages: [...rows].reverse(), has_more: false, next_cursor: null };
+    return { status: 200, ok: true, json: async () => result };
+  } });
+  await values.ruOpenMessages.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  assert.equal(scheduled.size, 1);
+  assert.equal([...scheduled.values()][0].delay, 30000);
+  document.hidden = true; events.visibilitychange();
+  assert.equal(scheduled.size, 0);
+  document.hidden = false; events.visibilitychange();
+  rows = [first, second];
+  await tick();
+  assert.deepEqual(values.ruMessageList.children.map(item => item.textContent), ['Первое', 'Новое']);
+  values.body = { value: 'Черновик' };
+  owner = '44444444-4444-4444-8444-444444444444';
+  const before = calls.length;
+  await tick();
+  assert.deepEqual(calls.slice(before), ['/api/v1/me']);
+  assert.equal(values.ruMessageList.children.length, 0);
+  assert.equal(values.body.value, '');
+  assert.equal(scheduled.size, 0);
+});
+
 test('Russian fallback opens the authenticated inbox and marks only the recipient message read', async () => {
   const { document, values } = fixture();
   const ownerId = '11111111-1111-4111-8111-111111111111';
