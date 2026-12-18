@@ -1,5 +1,10 @@
 name: FAM release evidence
 on:
+  pull_request:
+    paths:
+      - "scripts/fam-github-release-evidence.mjs"
+      - "scripts/fam-staff-release-readiness.mjs"
+      - ".github/workflows/fam-release-evidence.yml"
   workflow_dispatch:
     inputs:
       candidate_sha:
@@ -21,7 +26,24 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: "22"
+      - name: Verify live GitHub response for this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAM_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { collectReleaseChecks } from "./scripts/fam-github-release-evidence.mjs";
+          const checks = await collectReleaseChecks({ sha: process.env.FAM_CANDIDATE_SHA,
+            repository: process.env.GITHUB_REPOSITORY, token: process.env.GH_TOKEN });
+          // These workflows run on this pull request. They may still be in progress.
+          for (const name of ["FAM agent governance", "FAM owner staff integration"]) {
+            if (!checks.find(check => check.name === name)?.run_id) throw new Error("Missing live workflow: " + name);
+          }
+          console.log("Live GitHub workflow metadata matched the exact pull request revision.");
+          NODE
       - name: Read exact candidate CI evidence
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           FAM_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
