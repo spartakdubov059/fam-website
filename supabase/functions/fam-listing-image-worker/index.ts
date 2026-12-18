@@ -185,6 +185,9 @@ async function publishApprovedImage(task, signedUrl) {
 }
 
 async function removeObject(bucket, path) {
+  // A staged path can be referenced by multiple reviews. Deleting it would
+  // allow a client to recreate different bytes at the same path.
+  if (["listing-images-pending", "avatars-pending", "idea-images"].includes(bucket)) return;
   try {
     const response = await fetch(SUPABASE_URL + "/storage/v1/object/" + bucket, {
       method: "DELETE",
