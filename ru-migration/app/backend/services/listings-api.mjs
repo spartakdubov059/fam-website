@@ -1314,8 +1314,18 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
       if (!actor || typeof actor.id !== 'string' || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
-      if (typeof repository?.listOwnIdeas !== 'function') return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before' || params.getAll(key).length !== 1)
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_idea_cursor' } };
+      if (typeof repository?.listOwnIdeasPage !== 'function' && (before || typeof repository?.listOwnIdeas !== 'function'))
+        return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
       try {
+        if (typeof repository.listOwnIdeasPage === 'function') {
+          const page = await repository.listOwnIdeasPage(actor.id, actor.school_id, before);
+          return { status: 200, body: { ok: true, ...page, owner_id: actor.id } };
+        }
         const ideas = await repository.listOwnIdeas(actor.id, actor.school_id);
         return { status: 200, body: { ok: true, ideas: Array.isArray(ideas) ? ideas.slice(0, 50) : [] } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }

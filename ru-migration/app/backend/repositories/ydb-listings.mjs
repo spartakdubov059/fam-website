@@ -1494,18 +1494,30 @@ export function createYdbListingsRepository(sql) {
     },
 
     async listOwnIdeas(userId, schoolId) {
-      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid own idea lookup');
-      const statement = sql`SELECT id, text, image_status, ai_status, admin_status, created_at
-        FROM fam_ideas WHERE user_id = ${userId} AND school_id = ${schoolId}
-        ORDER BY created_at DESC LIMIT 50;`;
+      return (await this.listOwnIdeasPage(userId, schoolId)).ideas;
+    },
+
+    async listOwnIdeasPage(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId || (before !== null && !cursor))
+        throw new TypeError('invalid own idea lookup');
+      const statement = sql`SELECT id, text, image_status, ai_status, admin_status, created_at,
+        CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_ideas
+        WHERE user_id = ${userId} AND school_id = ${schoolId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      const ideas = (await statement)?.[0] ?? [];
-      return Promise.all(ideas.map(async idea => {
+      const rows = (await statement)?.[0] ?? [];
+      const hasMore = rows.length > 50, last = rows[49];
+      const nextCursor = hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null;
+      const ideas = await Promise.all(rows.slice(0, 50).map(async ({ cursor_micros, ...idea }) => {
         const images = await sql`SELECT image_index FROM fam_idea_images
           WHERE idea_id = ${idea.id} AND user_id = ${userId} AND school_id = ${schoolId}
           ORDER BY image_index ASC LIMIT 3;`;
         return { ...idea, image_count: (images?.[0] ?? []).length };
       }));
+      return { ideas, has_more: hasMore, next_cursor: nextCursor };
     },
 
     async getSchoolIdeaDeletionContext({ ideaId, schoolId }) {

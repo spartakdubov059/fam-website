@@ -1560,7 +1560,7 @@ test('own idea history is bounded and scopes both ideas and image counts to the 
   const ownQuery = calls.find(call => call.text.includes('FROM fam_ideas'));
   assert.match(ownQuery.text, /user_id = \?/);
   assert.match(ownQuery.text, /school_id = \?/);
-  assert.match(ownQuery.text, /LIMIT 50/);
+  assert.match(ownQuery.text, /LIMIT 51/);
   assert.ok(ownQuery.values.includes('11111111-1111-4111-8111-111111111111'));
   const imageQuery = calls.find(call => call.text.includes('FROM fam_idea_images'));
   assert.match(imageQuery.text, /user_id = \?/);

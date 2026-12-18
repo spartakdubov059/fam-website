@@ -105,5 +105,34 @@ try {
   assert.equal(all.includes(foreignMessage), false, 'other school must remain private');
   const invalid = await fetch(origin + '/api/v1/notifications/messages?before=invalid', { headers: { cookie } });
   assert.equal(invalid.status, 400);
-  console.log('LOCAL_PAGINATION_PASS: 105 rows, second page, Cyrillic search, school isolation, favorites and invalid parameters');
+  // Private idea history must include every page, even with equal timestamps.
+  const ideaIds = Array.from({ length: 52 }, () => randomUUID());
+  for (let start = 0; start < ideaIds.length; start += 10) {
+    await Promise.all(ideaIds.slice(start, start + 10).map(id => sql`INSERT INTO fam_ideas
+      (id,user_id,school_id,text,image_status,ai_status,ai_summary,ai_reason,admin_status,created_at)
+      VALUES (${id},${student},'synthetic-staging-school','Синтетическая идея','none','approved','','','new',
+        Unwrap(CAST(${'2026-01-01T12:00:00.123456Z'} AS Timestamp)));`));
+  }
+  const otherIdea = randomUUID();
+  await sql`INSERT INTO fam_ideas
+    (id,user_id,school_id,text,image_status,ai_status,ai_summary,ai_reason,admin_status,created_at)
+    VALUES (${otherIdea},${secondStudent},'synthetic-staging-school','Чужая идея','none','approved','','','new',CurrentUtcTimestamp());`;
+  const ideasPage = async cursor => {
+    const response = await fetch(origin + '/api/v1/me/ideas' + (cursor ? '?before=' + encodeURIComponent(cursor) : ''), { headers: { cookie } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const ideasFirst = await ideasPage();
+  assert.equal(ideasFirst.owner_id, student);
+  assert.equal(ideasFirst.has_more, true);
+  const ideasSecond = await ideasPage(ideasFirst.next_cursor);
+  assert.equal(ideasSecond.has_more, false);
+  const ideaResults = [...ideasFirst.ideas, ...ideasSecond.ideas].map(row => row.id);
+  assert.equal(new Set(ideaResults).size, ideaResults.length);
+  assert.ok(ideaResults.length >= 52);
+  assert.ok(ideaIds.every(id => ideaResults.includes(id)));
+  assert.equal(ideaResults.includes(otherIdea), false);
+  const invalidIdea = await fetch(origin + '/api/v1/me/ideas?before=invalid', { headers: { cookie } });
+  assert.equal(invalidIdea.status, 400);
+  console.log('LOCAL_PAGINATION_PASS: listing and private idea cursors, timestamp ties, search, school and account isolation, favorites and invalid parameters');
 } finally { await driver.close(); }

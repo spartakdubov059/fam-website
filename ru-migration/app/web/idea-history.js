@@ -21,43 +21,79 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
   clearAll.type = 'button'; clearAll.hidden = true;
   const refresh = node(document, 'button', 'ru-button', 'Обновить статус идей');
   refresh.type = 'button';
-  root.replaceChildren(heading, status, clearAll, list, refresh);
-  let generation = 0;
+  const more = node(document, 'button', 'ru-button', 'Показать старые идеи');
+  more.type = 'button'; more.hidden = true;
+  root.replaceChildren(heading, status, clearAll, list, refresh, more);
+  let generation = 0, owner = null, nextCursor = null;
+  const cursorValid = value => typeof value === 'string'
+    && /^(0|[1-9][0-9]{0,18})\.[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  const readPage = async before => {
+    const url = '/api/v1/me/ideas' + (before ? '?before=' + encodeURIComponent(before) : '');
+    const response = await fetchImpl(url, {
+      method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
+    });
+    if (response.status === 401) return null;
+    const result = await readJson(response);
+    if (!response.ok || !result?.ok || !Array.isArray(result.ideas) || result.ideas.length > 50
+        || (result.has_more === true && !cursorValid(result.next_cursor))) throw Error('ideas_unavailable');
+    return result;
+  };
 
-  const load = async () => {
+  const load = async (append = false) => {
     const request = ++generation;
-    status.textContent = 'Загружаем историю идей…'; list.replaceChildren();
+    const cursor = append ? nextCursor : null;
+    status.textContent = 'Загружаем историю идей…';
+    if (!append) { list.replaceChildren(); owner = null; nextCursor = null; }
+    more.disabled = true;
     try {
-      const response = await fetchImpl('/api/v1/me/ideas', {
-        method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
-      });
-      const result = await readJson(response);
+      const result = await readPage(cursor);
       if (request !== generation) return;
-      if (response.status === 401) { root.hidden = true; return; }
-      if (!response.ok || !result?.ok || !Array.isArray(result.ideas) || result.ideas.length > 50) {
-        root.hidden = false;
-        status.textContent = 'История идей временно недоступна. Попробуйте позже.';
-        return;
-      }
+      if (!result) { root.hidden = true; list.replaceChildren(); nextCursor = null; more.hidden = true; return; }
       root.hidden = false;
-      status.textContent = result.ideas.length ? '' : 'Вы ещё не отправляли идеи.';
-      clearAll.hidden = result.ideas.length === 0;
+      if (append && (!owner || result.owner_id !== owner)) { await load(); return; }
+      owner = result.owner_id || null;
+      nextCursor = result.has_more === true ? result.next_cursor : null;
+      more.hidden = !nextCursor;
+      status.textContent = result.ideas.length ? '' : append ? 'Старых идей больше нет.' : 'Вы ещё не отправляли идеи.';
+      clearAll.hidden = !append && result.ideas.length === 0;
       clearAll.onclick = async () => {
-        const ideas = result.ideas.filter(idea => idea && UUID.test(idea.id || ''));
-        if (!ideas.length || !confirmImpl(`Удалить все ${ideas.length} ваши идеи и связанные с ними фотографии?`)) return;
-        clearAll.disabled = true; let deleted = 0;
-        for (const idea of ideas) {
-          try {
-            const response = await fetchImpl(`/api/v1/ideas/${idea.id}`, { method: 'DELETE', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+        if (clearAll.disabled) return;
+        clearAll.disabled = true;
+        const current = generation, ids = new Set(), cursors = new Set();
+        let deleted = 0;
+        try {
+          // Collect every page before asking for confirmation. Never silently
+          // delete just the visible page or continue through a changed session.
+          let before = null, account = null, pages = 0;
+          do {
+            if (++pages > 201) throw Error('history_too_large');
+            const page = await readPage(before);
+            if (current !== generation || !UUID.test(page.owner_id || '')
+                || (account && page.owner_id !== account)) throw Error('session_changed');
+            account = page.owner_id;
+            for (const idea of page.ideas) {
+              if (!UUID.test(idea?.id || '') || ids.has(idea.id)) throw Error('invalid_history');
+              ids.add(idea.id);
+            }
+            if (ids.size > 10000) throw Error('history_too_large');
+            before = page.has_more ? page.next_cursor : null;
+            if (before && cursors.has(before)) throw Error('repeated_cursor');
+            if (before) cursors.add(before);
+          } while (before);
+          if (!ids.size || !confirmImpl(`Удалить все ваши идеи (${ids.size}) и связанные фотографии?`)) return;
+          for (const id of ids) {
+            if (current !== generation) throw Error('view_changed');
+            const response = await fetchImpl(`/api/v1/ideas/${id}`, { method: 'DELETE', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
             const deletion = await readJson(response);
-            if (!response.ok || !deletion?.ok) break;
+            if (!response.ok || !deletion?.ok) throw Error('delete_failed');
             deleted++;
-          } catch { break; }
-        }
-        await load();
-        if (deleted === ideas.length) status.textContent = `Удалены все ваши идеи: ${deleted}.`;
-        else status.textContent = `Удалено идей: ${deleted} из ${ideas.length}. Обновите список и повторите для оставшихся.`;
-        clearAll.disabled = false;
+          }
+          await load();
+          status.textContent = `Удалены все ваши идеи: ${deleted}.`;
+        } catch {
+          await load();
+          status.textContent = `Удалено идей: ${deleted}. Не удалось завершить операцию. Обновите историю перед повтором.`;
+        } finally { clearAll.disabled = false; }
       };
       for (const idea of result.ideas) {
         if (!idea || !UUID.test(idea.id || '') || typeof idea.text !== 'string' || idea.text.length > 1000) continue;
@@ -105,8 +141,9 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
       if (request !== generation) return;
       root.hidden = false;
       status.textContent = 'Нет связи с сервером. История идей не загружена.';
-    }
+    } finally { if (request === generation) more.disabled = false; }
   };
+  more.addEventListener('click', () => { if (nextCursor && !more.disabled) void load(true); });
   refresh.addEventListener('click', () => { void load(); });
   document.addEventListener?.('ru:idea-submitted', () => { void load(); });
   const retry = node(document, 'button', 'ru-button', 'Повторить');
