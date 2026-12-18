@@ -218,3 +218,12 @@ test("Boss persists the daily report even without new signals", () => {
   assert.match(script, /process\.stdout\.write\(await publishIssue\(report, token\)/);
   assert.doesNotMatch(script, /if \(disputes\.length \|\| warnings\.length \|\| proposals\.length\)\s*\{\s*process\.stdout\.write\(await publishIssue/);
 });
+
+test("queue completions do not imply verified fixes", () => {
+  const report = makeReport({ now: NOW, agentMetrics: [
+    { agent: "technical", total: 954, completed: 947, failed: 7, active: 0 },
+  ] });
+  assert.match(report, /завершено задач 947/);
+  assert.match(report, /Завершение задачи не подтверждает исправление/);
+  assert.doesNotMatch(report, /technical: всего 954, успешно 947/);
+});
