@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assessEvidence, stageDurations } from '../../scripts/fam-sdlc-evidence.mjs';
+import { assessEvidence, stageDurations, scoreHistoricalAttempt } from '../../scripts/fam-sdlc-evidence.mjs';
 
 const cases = JSON.parse(readFileSync(new URL('../fixtures/fam-sdlc-historical.json', import.meta.url)));
 const revision = 'a'.repeat(40);
@@ -43,4 +43,19 @@ test('release requires owner approval and matching result scope', () => {
     review: { revision, reference: 'review:1', reviewer: 'qa', result: 'pass' },
     result: { revision, reference: 'result:1', verifier: 'qa', result: 'verified', scope: 'candidate' } };
   assert.deepEqual(assessEvidence(task).missing, ['owner_approval', 'verified_result']);
+});
+
+test('historical scoring requires detection, reproduction, correction and independent proof', () => {
+  const item = cases.find(c => c.pr === 295);
+  const attempt = { owner: 'developer', revision,
+    finding: { criterion: item.criterion, revision: item.base_revision, reference: 'finding:1' },
+    before: { criterion: item.criterion, revision: item.base_revision, reference: 'test:before', result: 'fail' },
+    after: { criterion: item.criterion, revision, reference: 'test:after', result: 'pass' },
+    review: { revision, reference: 'review:1', reviewer: 'qa', result: 'pass' },
+    result: { revision, reference: 'result:1', verifier: 'qa', result: 'verified', scope: 'candidate' } };
+  assert.equal(scoreHistoricalAttempt(item, attempt).proved, true);
+  assert.equal(scoreHistoricalAttempt(item, { ...attempt, finding: { ...attempt.finding, criterion: 'other' } }).detected, false);
+  assert.equal(scoreHistoricalAttempt(item, { ...attempt, before: { ...attempt.before, result: 'pass' } }).reproduced, false);
+  assert.equal(scoreHistoricalAttempt(item, { ...attempt, after: { ...attempt.after, revision: item.base_revision } }).corrected, false);
+  assert.equal(scoreHistoricalAttempt(item, { ...attempt, review: { ...attempt.review, reviewer: 'developer' } }).proved, false);
 });
