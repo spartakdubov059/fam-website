@@ -76,7 +76,7 @@ export async function reviewSchoolAccountDisposition({snapshotReader,decisions,v
       if(typeof verifyArchiveReceipt!=='function'||typeof d.archive_receipt!=='string'||!hex.test(d.archive_receipt))
         return fail('SCHOOL_ACCOUNT_ARCHIVE_PROOF_REQUIRED');
       try{
-        if(await verifyArchiveReceipt({sourceId:row.id,sourceSha256:row.source_sha256,receipt:d.archive_receipt})!==true)
+        if(await verifyArchiveReceipt({sourceId:row.id,sourceSha256:row.source_sha256,reviewedBy:d.reviewed_by,receipt:d.archive_receipt})!==true)
           return fail('SCHOOL_ACCOUNT_ARCHIVE_PROOF_REQUIRED');
       }catch{return fail('SCHOOL_ACCOUNT_ARCHIVE_PROOF_REQUIRED');}
     }

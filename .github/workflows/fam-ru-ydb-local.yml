@@ -58,7 +58,7 @@ jobs:
       - name: Test idea queue reconciliation
         run: node --test ru-migration/compat/idea-queue-source-export.test.mjs
       - name: Test school account dispositions
-        run: node --test ru-migration/compat/school-accounts-disposition.test.mjs
+        run: node --test ru-migration/compat/school-accounts-disposition.test.mjs ru-migration/compat/synthetic-restricted-archive.test.mjs
       - name: Test minimized school agent report source export
         run: node --test ru-migration/compat/school-agent-report-source-export.test.mjs
       - name: Test bounded favorite source export and relationship checks
