@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createOwnerChatAdapter} from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
+import {processOwnerTriage} from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+const id="8d9f09ef-168c-43c5-9927-6a576a06d83f", key="4f4f0114-d465-44bd-bbb5-4448d2bb7b42", task="0e9f09ef-168c-43c5-9927-6a576a06d83f";
+const args={command:"audit_accessibility",scope:"FAM_CURRENT",idempotency_key:key};
+test("legal advice is projected only for the matching role and fixed topics",async()=>{
+ const advisory={version:1,role:"legal",status:"human_review_pending",source_verification:"not_performed",
+   release_authority:false,topics:["personal_data","access_control"]};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"legal",next_step:"legal_advisory",legal_advisory:value}}]});
+ const result=await call(advisory)("get_task",{request_id:id});
+ assert.deepEqual(result.legal_advisory.topics,["personal_data","access_control"]);
+ assert.equal(result.legal_advisory.release_authorized,false);
+ for(const bad of [{...advisory,release_authority:true},{...advisory,topics:["untrusted"]},
+   {...advisory,topics:["personal_data","personal_data"]},{...advisory,raw:"private"},null]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).legal_advisory,null);
+ }
+});
+test("operations snapshots expose only bounded aggregate evidence",async()=>{
+ const snapshot={version:1,role:"orchestrator",state:"observed",observed_at:"2026-12-17T10:00:00+00:00",
+   queued:2,claimed:1,in_progress:0,failed_last_24h:0,expired_leases:0,oldest_queued_minutes:4};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"orchestrator",next_step:"inspect_aggregate_operations",operations_snapshot:value}}]});
+ assert.equal((await call(snapshot)("get_task",{request_id:id})).operations_snapshot.queued,2);
+ for(const bad of [{...snapshot,queued:-1},{...snapshot,queued:"2"},{...snapshot,raw:"private"},
+   {...snapshot,observed_at:"unknown"},{...snapshot,state:"unknown"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).operations_snapshot,null);
+ }
+});
+test("security snapshots reject unverified fields and preserve failed checks",async()=>{
+ const snapshot={version:1,role:"safety",state:"observed",observed_at:"2026-12-17T10:00:00+00:00",
+   protected_rpc_permissions:true,private_tables_rls_enabled:false,private_tables_no_client_grants:true};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"safety",next_step:"security_review",security_snapshot:value}}]});
+ assert.equal((await call(snapshot)("get_task",{request_id:id})).security_snapshot.private_tables_rls_enabled,false);
+ for(const bad of [{...snapshot,protected_rpc_permissions:"true"},{...snapshot,raw:"private"},
+   {...snapshot,observed_at:"unknown"},{...snapshot,state:"approved"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).security_snapshot,null);
+ }
+});
+test("development advice exposes fixed hypotheses without release authority",async()=>{
+ const advice={version:1,role:"growth",release_authority:false,state:"confirmed",latest_report_date:"2026-12-17",
+   proposal_keys:["review_listing_discovery"]};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"growth",next_step:"prepare_safe_preview_options",development_advisory:value}}]});
+ const projected=(await call(advice)("get_task",{request_id:id})).development_advisory;
+ assert.deepEqual(projected.proposal_keys,["review_listing_discovery"]);
+ assert.equal(projected.briefs[0].key,"review_listing_discovery");
+ assert.equal(projected.briefs[0].authority,"recommendation_only");
+ assert.equal(projected.briefs[0].design_brief.status,"proposal_only");
+ assert.ok(projected.briefs[0].design_brief.acceptance_checks.length);
+ assert.ok(projected.briefs[0].design_brief.risks.length);
+ assert.equal(projected.release_authorized,false);
+ for(const bad of [{...advice,release_authority:true},{...advice,proposal_keys:["unknown"]},
+   {...advice,state:"no_data"},{...advice,raw:"private"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).development_advisory,null);
+ }
+});
+test("two chat adapters share the existing RPC contract and real Boss routing, with synthetic storage",async()=>{
+  let stored=null, plan=null, calls=0;
+  const ownerRpc=async(name,p)=>{
+    if(name==="submit_fam_owner_request"){
+      const inserted=!stored;
+      if(stored)assert.deepEqual(p,stored);
+      else stored=p;
+      return [{request_id:id,request_status:"triage_pending",inserted}];
+    }
+    assert.equal(name,"get_fam_owner_request_triage");
+    assert.equal(p.p_request_id,id);
+    return plan?[{request_id:id,triage_status:"task_queued",plan,task_id:task,task_status:"queued",task_result:null}]:[];
+  };
+  const chatGPT=createOwnerChatAdapter({ownerRpc}), alice=createOwnerChatAdapter({ownerRpc});
+  assert.equal((await chatGPT("submit_task",args)).request_id,id);
+  assert.equal((await alice("submit_task",args)).duplicate,true);
+  assert.equal((await alice("get_task",{request_id:id})).code,"not_found_or_not_yet_triaged");
+  const result=await processOwnerTriage(async(name,p)=>{
+    if(name==="claim_fam_owner_request_triage")return [{request_id:id,lease_token:key,scope:stored.p_scope,request_text:stored.p_request_text}];
+    assert.equal(name,"finish_fam_owner_request_triage");assert.equal(p.p_request_id,id);
+    assert.equal(p.p_status,"task_queued");assert.equal(p.p_plan.executor_task_key,"audit_accessibility");
+    plan=p.p_plan;calls++;return true;
+  });
+  assert.equal(result.dispatched,1);assert.equal(calls,1);
+  const a=await alice("get_boss_report",{request_id:id}),b=await chatGPT("get_task",{request_id:id});
+  assert.deepEqual(a,b);assert.equal(a.task_id,task);assert.equal(a.task_status,"queued");assert.equal(a.release_authorized,false);
+});
+test("rejects unapproved operations, identity, raw text and malformed commands before RPC",async()=>{
+  let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
+  for(const a of [{...args,request_text:"free text"},{...args,owner_id:id},{...args,command:"__proto__"},{...args,idempotency_key:"bad"}])assert.equal((await call("submit_task",a)).ok,false);
+  for(const op of ["approve","reject","preview","merge","deploy"])assert.equal((await call(op,{request_id:id})).code,"operation_not_enabled");
+  assert.equal(n,0);
+});
+test("unknown transport outcome is never retried automatically, and errors are sanitized",async()=>{
+  let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("private backend details")}});
+  assert.deepEqual(await call("submit_task",args),{ok:false,code:"owner_rpc_unconfirmed"});
+  assert.equal(n,1);
+});
+test("rejects wrong receipt or unrecognized task states and projects only fixed codes",async()=>{
+  const call=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"task_queued",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit",raw:"PRIVATE"},task_id:task,task_status:"queued",task_result:"PRIVATE",secret:"PRIVATE"}]});
+  const result=await call("get_task",{request_id:id});
+  assert.equal(result.ok,true);assert.equal(result.task_result,null);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+  const bad=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:task,triage_status:"task_queued"}]});
+  assert.equal((await bad("get_task",{request_id:id})).ok,false);
+});
+
+test("owner status projection accepts only truthful QA and PR lifecycle codes",async()=>{
+  const call=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"qa_passed",plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  const qa=await call("get_task",{request_id:id});
+  assert.equal(qa.task_result,"qa_passed");
+  const pr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:4242,plan:{lead_role:"technical",next_step:"queue_fixed_qwen_audit"}}]});
+  const prStatus=await pr("get_task",{request_id:id});
+  assert.equal(prStatus.task_result,"pr_created");
+  assert.equal(prStatus.pr_number,4242);
+  assert.equal(prStatus.pr_url,"https://github.com/spartakdubov059/fam-website/pull/4242");
+  const invalidPr=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"pr_created",pr_number:0,plan:{}}]});
+  assert.equal((await invalidPr("get_task",{request_id:id})).code,"status_unverified");
+  const untrusted=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"in_progress",task_result:"owner_approved",plan:{}}]});
+  assert.equal((await untrusted("get_task",{request_id:id})).code,"status_unverified");
+  const approved=createOwnerChatAdapter({ownerRpc:async(_name,args)=>[{request_id:args.p_request_id,triage_status:"task_queued",task_id:task,task_status:"awaiting_approval",task_result:"owner_approved",pr_number:4242,plan:{}}]});
+  assert.equal((await approved("get_task",{request_id:id})).pr_number,4242);
+});
+
+test("history is bounded, projects only safe fields, and reports control versions",async()=>{
+ const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+   assert.equal(name,"list_fam_owner_chat_requests");assert.deepEqual(p,{p_limit:10});
+   return [{request_id:id,scope:"FAM_CURRENT",triage_status:"paused",task_id:null,task_status:null,priority:"high",control_version:2,request_text:"PRIVATE"}];
+ }});
+ const result=await call("history",{limit:10});
+ assert.equal(result.ok,true);assert.equal(result.items[0].control_version,2);assert.equal(result.items[0].triage_status,"paused");
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+ for(const limit of [0,21,1.1,null])assert.equal((await call("history",{limit})).ok,false);
+});
+test("control uses stable operation ID and expected version, rejects active/stale or malformed replies",async()=>{
+ let n=0;
+ const operation_id="77777777-7777-4777-8777-777777777777";
+ const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+   n++;assert.equal(name,"control_fam_owner_chat_request");
+   assert.deepEqual(p,{p_request_id:id,p_operation_id:operation_id,p_expected_version:1,p_operation:"pause"});
+   return [{request_id:id,triage_status:"paused",priority:"high",control_version:2,duplicate:n===2}];
+ }});
+ const a={request_id:id,operation_id,expected_version:1};
+ assert.equal((await call("pause_task",a)).duplicate,false);
+ assert.equal((await call("pause_task",a)).duplicate,true);
+ assert.equal((await call("pause_task",{...a,owner_id:id})).ok,false);
+ assert.equal(n,2);
+ const stale=createOwnerChatAdapter({ownerRpc:async()=>[]});
+ assert.equal((await stale("pause_task",a)).code,"control_not_applied_refresh_history");
+ const malformed=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"queued",priority:"high",control_version:2,duplicate:false}]});
+ assert.equal((await malformed("pause_task",a)).code,"control_receipt_unverified");
+});
+test("chat execution is limited to the currently implemented FAM_CURRENT worker",async()=>{
+ let n=0;const call=createOwnerChatAdapter({ownerRpc:async()=>{n++;throw Error("unexpected")}});
+ assert.equal((await call("submit_task",{...args,scope:"FAM_RU"})).ok,false);assert.equal(n,0);
+});
+
+test("unverified completion remains distinct from no-patch and approval",async()=>{
+ const call=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"task_queued",
+   task_id:task,task_status:"completed",task_result:"completion_unverified",plan:{}}]});
+ const result=await call("get_task",{request_id:id});
+ assert.equal(result.task_result,"completion_unverified");
+ assert.equal(result.release_authorized,false);
+ assert.equal(result.pr_number,null);
+});
+
+test("operations projection preserves the actual nine-role SQL snapshot and rejects malformed staff",async()=>{
+ const roles=["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"];
+ const staff=roles.map(role=>({role,queue_active:1,queue_completed_7d:2,queue_failed_7d:0,plans_7d:3}));
+ const snapshot={version:1,role:"orchestrator",state:"observed",observed_at:"2026-12-17T10:00:00+00:00",
+   queued:2,claimed:1,in_progress:0,failed_last_24h:0,expired_leases:0,oldest_queued_minutes:4,staff};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"orchestrator",next_step:"inspect_aggregate_operations",operations_snapshot:value}}]});
+ const result=(await call(snapshot)("get_task",{request_id:id})).operations_snapshot;
+ assert.equal(result.queued,2); assert.deepEqual(result.staff,staff);
+ for(const bad of [staff.slice(1),[...staff.slice(1),staff[1]],staff.map((r,i)=>i? r:{...r,raw:"private"}),
+   staff.map((r,i)=>i? r:{...r,queue_active:-1})]) {
+   assert.equal((await call({...snapshot,staff:bad})("get_task",{request_id:id})).operations_snapshot,null);
+ }
+});
+test("technical snapshots never claim the owner's specific issue is verified",async()=>{
+ const snapshot={version:1,role:"safety",state:"issue",consecutive_issues:1,reasons:["schedule"],
+   checked_at:"2026-12-17T10:00:00+00:00",request_issue_verified:false};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"safety",next_step:"confirm_technical_issue",technical_snapshot:value}}]});
+ const result=(await call(snapshot)("get_task",{request_id:id})).technical_snapshot;
+ assert.equal(result.state,"issue"); assert.equal(result.request_issue_verified,false);
+ for(const bad of [{...snapshot,request_issue_verified:true},{...snapshot,raw:"private"},
+   {...snapshot,reasons:["unknown"]},{...snapshot,consecutive_issues:0},
+   {...snapshot,state:"repeated_issue"},{...snapshot,checked_at:"unknown"}]) {
+   assert.equal((await call(bad)("get_task",{request_id:id})).technical_snapshot,null);
+ }
+});
+
+test("changed PR revision remains visible without granting release authority", async () => {
+  const call = createOwnerChatAdapter({ ownerRpc: async () => [{ request_id: id, triage_status: "task_queued",
+    task_id: task, task_status: "blocked", task_result: "revision_changed", pr_number: 42, plan: {} }] });
+  const result = await call("get_task", { request_id: id });
+  assert.equal(result.task_result, "revision_changed");
+  assert.equal(result.pr_number, 42);
+  assert.equal(result.release_authorized, false);
+});
+
+
+test("reviewed code commands reach Boss triage without forwarding free text",async()=>{
+  for (const [command,canonical] of [["add_feedback_button","Добавь кнопку обратной связи на страницу проекта"],
+    ["fix_announcements_display","Исправь отображение блока объявлений на сайте"]]) {
+    let submitted,plan;
+    const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+      if(name==="submit_fam_owner_request") {
+        assert.equal(p.p_request_text,canonical); submitted=p;
+        return [{request_id:id,request_status:"triage_pending",inserted:true}];
+      }
+      assert.equal(name,"get_fam_owner_request_triage");
+      return [{request_id:id,triage_status:"task_queued",plan,task_id:task,task_status:"queued"}];
+    }});
+    assert.equal((await call("submit_task",{...args,command})).ok,true);
+    const result=await processOwnerTriage(async(name,p)=>{
+      if(name==="claim_fam_owner_request_triage")return [{request_id:id,lease_token:key,
+        scope:submitted.p_scope,request_text:submitted.p_request_text}];
+      assert.equal(name,"finish_fam_owner_request_triage");
+      assert.equal(p.p_status,"task_queued");assert.equal(p.p_plan.executor_task_key,"owner_code_request");
+      plan=p.p_plan;return true;
+    });
+    assert.equal(result.dispatched,1);
+    const status=await call("get_task",{request_id:id});
+    assert.equal(status.next_step,"queue_owner_ui_change");assert.equal(status.release_authorized,false);
+    assert.equal((await call("submit_task",{...args,command,request_text:"extra instruction"})).ok,false);
+  }
+});

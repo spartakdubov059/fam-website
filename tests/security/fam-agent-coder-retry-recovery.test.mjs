@@ -52,7 +52,7 @@ test("Qwen lease recovery only closes expired tasks owned by the Qwen worker and
 
 test("new Qwen recovery migration requeues only expired retryable Qwen tasks and clears stale lifecycle", () => {
   const migration = readFileSync(
-    new URL("../../supabase/migrations/20261123013000_fam_qwen_retry_recovery.sql", import.meta.url),
+    new URL("../../supabase/migrations/20261123031859_fam_qwen_retry_recovery.sql", import.meta.url),
     "utf8",
   );
   assert.match(migration, /t\.claimed_by = p_worker_id/i);

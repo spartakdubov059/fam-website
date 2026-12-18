@@ -75,12 +75,23 @@ test("rejects non-aggregate and out-of-range payloads", () => {
   }
 });
 
-test("maps model results to fixed result codes only", () => {
-  assert.equal(chooseResultCode({ finding_status: "issue_found", patch_available: true }), "model_generated");
-  assert.equal(chooseResultCode({ finding_status: "no_issue", patch_available: false }), "model_no_patch");
-  assert.equal(chooseResultCode({ finding_status: "blocked" }), "model_blocked");
-  assert.equal(chooseResultCode(null), "model_failed");
-  assert.equal(chooseResultCode({}, false), "model_failed");
+test("maps only consistent persisted model reports to fixed result codes", async () => {
+  const { buildAgentReport } = await import("../../scripts/fam-agent-report.mjs");
+  const noIssue = buildAgentReport({ finding_status: "no_issue" });
+  const blocked = buildAgentReport({ finding_status: "blocked" });
+  const research = buildAgentReport({ finding_status: "needs_research" });
+  const patch = buildAgentReport({ finding_status: "issue_found", problem_summary: "Synthetic issue",
+    evidence: ["index.html:1: synthetic"], unified_diff: "synthetic patch" });
+  assert.equal(chooseResultCode(patch), "model_generated");
+  assert.equal(chooseResultCode(noIssue), "model_no_patch");
+  assert.equal(chooseResultCode(blocked), "model_blocked");
+  assert.equal(chooseResultCode(research), "model_failed");
+  for (const invalid of [null, {}, { finding_status: "no_issue", patch_available: false },
+    { ...noIssue, patch_available: true }, { ...patch, outcome: "no_issue" },
+    { ...noIssue, verification_status: "passed" }]) {
+    assert.equal(chooseResultCode(invalid), "model_failed");
+  }
+  assert.equal(chooseResultCode(noIssue, false), "model_failed");
 });
 
 test("reads the persisted model summary before selecting a queue result", async () => {
@@ -92,7 +103,7 @@ test("reads the persisted model summary before selecting a queue result", async 
     await writeFile(summaryPath, JSON.stringify(expected), "utf8");
     const summary = await readTaskSummary(summaryPath);
     assert.deepEqual(summary, expected);
-    assert.equal(chooseResultCode(summary, true), "model_no_patch");
+    assert.equal(chooseResultCode(summary, true), "model_failed");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -197,7 +208,12 @@ test("Edge Function exposes only fixed RPC names and rejects browser origins", (
   assert.match(edgeSource, /start_fam_agent_coder_task/);
   assert.match(edgeSource, /heartbeat_fam_agent_coder_task/);
   assert.match(edgeSource, /advance_fam_agent_coder_task/);
-  assert.doesNotMatch(edgeSource, /owner_approved|postmerge_verified|body\.action === "merge"/);
+  const advance = edgeSource.split('body.action === "advance" &&\n      (Object.keys(body).length')[1]
+    ?.split('body.action === "finish"')[0];
+  assert.ok(advance);
+  assert.doesNotMatch(advance, /owner_approved|postmerge_verified|merged/);
+  assert.doesNotMatch(edgeSource, /body\.action === "merge"/);
+  assert.match(edgeSource, /record_fam_owner_pr_observation/);
   assert.doesNotMatch(edgeSource, /rpc\(body\./);
   assert.match(edgeSource, /sameSecret/);
 });

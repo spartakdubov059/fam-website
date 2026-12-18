@@ -1,0 +1,181 @@
+name: FAM owner staff integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "assets/**"
+      - "css/**"
+      - "js/**"
+      - "docs/**"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "supabase/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qwen-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      patch_sha: ${{ steps.replay.outputs.patch_sha }}
+      candidate_commit: ${{ steps.replay.outputs.candidate_commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Проверить приём поручений через адаптер штаба
+        run: node --test tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs
+      - id: replay
+        name: Независимо проверить сохранённый кандидат Qwen
+        run: |
+          set -euo pipefail
+          bash tests/integration/fam-qwen-evidence-replay.sh | tee "$RUNNER_TEMP/qwen-replay.log"
+          sha="$(sed -n 's/^FAM_QWEN_EVIDENCE_SHA=//p' "$RUNNER_TEMP/qwen-replay.log")"
+          commit="$(sed -n 's/^FAM_QWEN_EVIDENCE_COMMIT=//p' "$RUNNER_TEMP/qwen-replay.log")"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "patch_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "candidate_commit=$commit" >> "$GITHUB_OUTPUT"
+  synthetic-owner-replay:
+    needs: qwen-evidence
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.5.6"
+      - name: Проверить типы Edge Functions штаба
+        run: >-
+          deno check --no-lock
+          supabase/functions/fam-agent-coder-bridge/index.ts
+          supabase/functions/fam-agent-worker/index.ts
+          supabase/functions/fam-owner-task-intake/index.ts
+      - name: Проверить Edge bridge с синтетическим RPC
+        run: >-
+          deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN
+          tests/edge/fam-agent-coder-bridge.test.ts
+      - name: Проверить обработчик работника с синтетическим RPC
+        run: >-
+          deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN
+          tests/edge/fam-agent-worker.test.ts
+      - name: Проверки безопасности и маршрутизации
+        run: node scripts/fam-run-isolated-tests.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
+      - name: Изолированное воспроизведение очереди
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-fixture.sql
+          psql -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261109132440_create_private_fam_agent_task_queue.sql \
+            -f supabase/migrations/20261109134017_add_fam_agent_worker_rpcs_and_fk_indexes.sql \
+            -f supabase/migrations/20261110163415_add_fam_agent_queue_health_rpc.sql \
+            -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
+            -f supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql \
+            -f supabase/migrations/20261217100000_fam_inspector_dispatch_recovery.sql \
+            -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql \
+            -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
+            -f supabase/migrations/20261202202908_fam_owner_request_boss_triage.sql \
+            -f supabase/migrations/20261202211356_fam_owner_request_executor_dispatch.sql \
+            -f supabase/migrations/20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql \
+            -f supabase/migrations/20261203143000_fam_owner_request_task_text_retention.sql \
+            -f supabase/migrations/20261203153000_fam_owner_worker_role_fallback.sql \
+            -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
+            -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
+            -f supabase/migrations/20261217150000_fam_owner_dispatch_reservation.sql \
+            -f supabase/migrations/20261217160000_fam_owner_pr_evidence.sql \
+            -f supabase/migrations/20261217170000_fam_expired_coder_dispatch_recovery.sql \
+            -f supabase/migrations/20261217180000_fam_owner_canonical_request_phrases.sql \
+            -f supabase/migrations/20261217190000_fam_legal_publication_archive.sql \
+            -f supabase/migrations/20261217200000_fam_staff_deadline_aggregates.sql \
+            -f supabase/migrations/20261217210000_fam_qwen_bounded_qa_retry.sql \
+            -f supabase/migrations/20261217220000_fam_verified_agent_memory.sql \
+            -f supabase/migrations/20261217230000_fam_owner_phrase_variants.sql \
+            -f supabase/migrations/20261218000000_fam_worker_claim_scope.sql \
+            -f supabase/migrations/20261218001000_fam_worker_execution_health.sql \
+            -f supabase/migrations/20261218002000_fam_legal_observation_dates.sql \
+            -f supabase/migrations/20261218003000_fam_reserved_owner_claim_priority.sql \
+            -f supabase/migrations/20261218004000_fam_owner_polite_request_forms.sql \
+            -f supabase/migrations/20261218005000_fam_owner_legal_advisory.sql \
+            -f supabase/migrations/20261218006000_fam_owner_operations_snapshot.sql \
+            -f supabase/migrations/20261218007000_fam_owner_security_snapshot.sql \
+            -f supabase/migrations/20261218008000_fam_owner_development_advisory.sql \
+            -f supabase/migrations/20261218009000_fam_owner_no_patch_requires_review.sql \
+            -f supabase/migrations/20261218010000_fam_owner_completion_evidence.sql \
+            -f supabase/migrations/20261218011000_fam_confirm_pr_record_replay.sql \
+            -f supabase/migrations/20261218012000_fam_legal_observation_delta.sql \
+            -f supabase/migrations/20261218013000_fam_owner_staff_snapshot.sql \
+            -f supabase/migrations/20261218014000_fam_technical_health_handoff.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218015000_fam_worker_audited_recovery.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218016000_fam_owner_technical_snapshot.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218017000_fam_owner_triage_bounded_recovery.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218018000_fam_staff_handoff_evidence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218019000_fam_owner_revision_changed.sql
+          psql -v ON_ERROR_STOP=1 -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')"
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-bounded-recovery-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-handoff-evidence-assert.sql
+          # Actual Edge handlers and SQL, one rolled-back synthetic transaction.
+          FAM_REPLAY_QA_SHA='${{ needs.qwen-evidence.outputs.patch_sha }}' FAM_REPLAY_QA_COMMIT='${{ needs.qwen-evidence.outputs.candidate_commit }}' FAM_DISPOSABLE_DB_TEST=1 deno test --no-lock --allow-run=psql \
+            --allow-env=GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,FAM_REPLAY_QA_SHA,FAM_REPLAY_QA_COMMIT,PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN \
+            tests/edge/fam-staff-disposable-rehearsal.ts
+          sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' docs/sql/fam-owner-request-inbox-enable.sql > /tmp/fam-owner-request-inbox-enable.sql
+          psql -v ON_ERROR_STOP=1 -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-assert.sql -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-disabled-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-qwen-qa-retry-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-worker-claim-scope-assert.sql | tee /tmp/fam-worker-claim-scope.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-technical-snapshot-assert.sql
+          grep -q FAM_WORKER_CLAIM_SCOPE_PASSED /tmp/fam-worker-claim-scope.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-worker-execution-health-assert.sql | tee /tmp/fam-worker-health.log
+          grep -q FAM_WORKER_EXECUTION_HEALTH_PASSED /tmp/fam-worker-health.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-technical-health-handoff-assert.sql | tee /tmp/fam-technical-health.log
+          grep -q FAM_TECHNICAL_HEALTH_HANDOFF_PASSED /tmp/fam-technical-health.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-verified-agent-memory-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-deadlines-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-legal-publication-archive-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-canonical-phrases-assert.sql | tee /tmp/fam-owner-phrases.log
+          grep -q FAM_OWNER_CANONICAL_PHRASES_PASSED /tmp/fam-owner-phrases.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-expired-coder-dispatch-assert.sql | tee /tmp/fam-expired-dispatch.log
+          grep -q FAM_EXPIRED_CODER_DISPATCH_PASSED /tmp/fam-expired-dispatch.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-dispatch-assert.sql | tee /tmp/fam-owner-dispatch.log
+          grep -q FAM_OWNER_DISPATCH_PASSED /tmp/fam-owner-dispatch.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-reserved-owner-claim-assert.sql | tee /tmp/fam-reserved-owner-claim.log
+          grep -q FAM_RESERVED_OWNER_CLAIM_PASSED /tmp/fam-reserved-owner-claim.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-pr-evidence-assert.sql | tee /tmp/fam-owner-evidence.log
+          grep -q FAM_OWNER_PR_EVIDENCE_PASSED /tmp/fam-owner-evidence.log
+          # The subsequent legacy replay deliberately leaves synthetic rows behind.
+          FAM_DISPOSABLE_DB_TEST=1 node tests/integration/fam-owner-code-dispatch-rehearsal.mjs
+          FAM_DISPOSABLE_DB_TEST=1 node tests/integration/fam-owner-lifecycle-rehearsal.mjs
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-replay.log
+          grep -q FAM_OWNER_TRIAGE_REPLAY_PASSED /tmp/fam-owner-replay.log
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-qa-failure-assert.sql | tee /tmp/fam-owner-qa.log
+          grep -q FAM_OWNER_QA_FAILURE_PASSED /tmp/fam-owner-qa.log
+          FAM_DISPOSABLE_DB_TEST=1 bash tests/integration/fam-worker-recovery-concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-stop-rollback-assert.sql
