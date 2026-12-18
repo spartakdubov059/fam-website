@@ -60,5 +60,33 @@ try {
   const favorites = await get('?view=favorites');
   assert.equal(favorites.status, 200);
   assert.deepEqual(favorites.body.listings.map(row => row.id), [ids[104]]);
+  // Equal timestamps exercise the UUID tie-breaker in the real YDB cursor.
+  const incoming = Array.from({ length: 52 }, () => randomUUID());
+  const student = '11111111-1111-4111-8111-111111111111';
+  const secondStudent = '22222222-2222-4222-8222-222222222222';
+  for (let start = 0; start < incoming.length; start += 10) {
+    await Promise.all(incoming.slice(start, start + 10).map(id => sql`INSERT INTO fam_messages
+      (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
+      VALUES (${id},${secondStudent},${student},'synthetic-staging-school','','Синтетическое сообщение',false,
+        CAST('2026-01-01T12:00:00.123456Z' AS Timestamp));`));
+  }
+  const foreignMessage = randomUUID();
+  await sql`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
+    VALUES (${foreignMessage},${secondStudent},${student},'other-synthetic-school','','Чужая школа',false,CurrentUtcTimestamp());`;
+  const notifications = async before => {
+    const response = await fetch(origin + '/api/v1/notifications/messages'
+      + (before ? '?before=' + encodeURIComponent(before) : ''), { headers: { cookie } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const recent = await notifications();
+  assert.equal(recent.has_more, true);
+  const older = await notifications(recent.next_cursor);
+  const all = [...recent.messages, ...older.messages].map(row => row.id);
+  assert.equal(new Set(all).size, all.length, 'cursor pages must not overlap');
+  assert.ok(incoming.every(id => all.includes(id)), 'all synthetic messages must be reachable');
+  assert.equal(all.includes(foreignMessage), false, 'other school must remain private');
+  const invalid = await fetch(origin + '/api/v1/notifications/messages?before=invalid', { headers: { cookie } });
+  assert.equal(invalid.status, 400);
   console.log('LOCAL_PAGINATION_PASS: 105 rows, second page, Cyrillic search, school isolation, favorites and invalid parameters');
 } finally { await driver.close(); }
