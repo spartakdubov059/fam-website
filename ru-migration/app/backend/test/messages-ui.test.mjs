@@ -207,3 +207,25 @@ test('older conversations and messages can be loaded without mixing peers', asyn
   assert.ok(calls.includes('/api/v1/messages?before=' + cursor));
   assert.ok(calls.includes('/api/v1/messages?peer=' + peer + '&before=' + cursor));
 });
+
+test('notification opens the authenticated conversation even outside the inbox page', async () => {
+  const { document, values } = fixture(), events = {};
+  document.addEventListener = (name, fn) => { events[name] = fn; };
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  await initializeMessages({ document, timers: { setTimeout: () => 1, clearTimeout: () => {} }, fetchImpl: async url => {
+    calls.push(url);
+    const body = url === '/api/v1/me' ? { profile: { id: owner } }
+      : url === '/api/v1/messages' ? { messages: [], has_more: true }
+      : { messages: [{ id: '33333333-3333-4333-8333-333333333333', sender_id: peer,
+        receiver_id: owner, body: 'Из уведомления', is_read: true }], has_more: false };
+    return { status: 200, ok: true, json: async () => body };
+  } });
+  await events['famru:open-message']({ detail: { peerId: '../invalid' } });
+  assert.equal(calls.length, 0);
+  await events['famru:open-message']({ detail: { peerId: peer } });
+  assert.equal(values.ruMessages.hidden, false);
+  assert.ok(calls.some(url => url.includes('peer=' + peer)));
+  assert.equal(values.ruMessageList.children[0].textContent, 'Из уведомления');
+});

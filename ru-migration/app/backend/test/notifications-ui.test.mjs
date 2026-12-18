@@ -49,6 +49,9 @@ test('notification badge refreshes while visible, backs off and clears on logout
 
 test('Russian fallback notification center combines the signed-in inbox and release notices, then persists read state', async () => {
   const { document, values } = fixture();
+  let opened;
+  document.defaultView = { CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } } };
+  document.dispatchEvent = event => { opened = event; };
   const now = Date.parse('2026-01-02T00:00:00Z');
   const ownerId = '11111111-1111-4111-8111-111111111111';
   const peerId = '22222222-2222-4222-8222-222222222222';
@@ -92,6 +95,11 @@ test('Russian fallback notification center combines the signed-in inbox and rele
   const messageItem = values.ruNotificationList.children.find(item => item.children[1]?.textContent === '<unsafe>');
   assert.ok(messageItem);
   assert.equal(messageItem.children[1].tagName, 'p');
+  const openChat = messageItem.children.at(-1).children.find(item => item.textContent === 'Открыть чат');
+  assert.ok(openChat); openChat.listeners.click();
+  assert.equal(opened.type, 'famru:open-message');
+  assert.equal(opened.detail.peerId, peerId);
+  assert.equal(values.ruNotifications.hidden, true);
   assert.equal(calls.some(call => call.url === '/api/v1/messages/read'), false, 'opening does not mark messages read');
   assert.deepEqual(savedKeys, []);
   await values.ruNotificationMarkAll.listeners.click();

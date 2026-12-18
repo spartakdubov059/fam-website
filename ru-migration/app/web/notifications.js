@@ -83,6 +83,16 @@ export async function initializeNotifications({ document = globalThis.document, 
       item.append(node(document, 'p', 'ru-note', notification.text));
       if (Number.isFinite(notification.time)) item.append(node(document, 'small', 'ru-note', new Date(notification.time).toLocaleString('ru-RU')));
       const actions = node(document, 'div', 'ru-notification-actions');
+      if (notification.kind === 'message' && UUID.test(notification.senderId || '')) {
+        const chat = node(document, 'button', 'ru-button', 'Открыть чат'); chat.type = 'button';
+        chat.addEventListener('click', () => {
+          const EventConstructor = document.defaultView?.CustomEvent || globalThis.CustomEvent;
+          if (typeof EventConstructor !== 'function' || typeof document.dispatchEvent !== 'function') return;
+          panel.hidden = true; open.setAttribute('aria-expanded', 'false');
+          document.dispatchEvent(new EventConstructor('famru:open-message', { detail: { peerId: notification.senderId } }));
+        });
+        actions.append(chat);
+      }
       if (!notification.isRead) {
         const mark = node(document, 'button', 'ru-button', 'Отметить прочитанным'); mark.type = 'button';
         mark.addEventListener('click', () => { void mutate(() => markRead([notification])); }); actions.append(mark);
@@ -184,7 +194,7 @@ export async function initializeNotifications({ document = globalThis.document, 
       inbox.result.messages.filter(message => message && UUID.test(message.id || '') && UUID.test(message.sender_id || '')
         && message.receiver_id === profile.id && typeof message.body === 'string')
         .sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || '')).slice(0, 50)
-        .forEach(message => add({ id: `message:${message.id}`, recordId: message.id, kind: 'message', is_read: message.is_read === true,
+        .forEach(message => add({ id: `message:${message.id}`, recordId: message.id, senderId: message.sender_id, kind: 'message', is_read: message.is_read === true,
           title: message.is_read ? 'Сообщение' : 'Новое сообщение', text: message.body.slice(0, 100),
           time: Date.parse(message.created_at || '') }));
       if (Array.isArray(eventReviews)) eventReviews.slice(0, 20).forEach(row => add({

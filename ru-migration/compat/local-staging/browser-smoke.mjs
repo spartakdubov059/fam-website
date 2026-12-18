@@ -291,6 +291,11 @@ try {
   await evaluate("document.querySelector('#ruOpenNotifications').click()");
   await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotificationStatus').textContent");
   await until("!!document.querySelector('#ruNotifications .ru-notification-actions button:last-child')");
+  await until("[...document.querySelectorAll('#ruNotifications button')].some(b=>b.textContent === 'Открыть чат')");
+  await evaluate("[...document.querySelectorAll('#ruNotifications button')].find(b=>b.textContent === 'Открыть чат').click()");
+  await until("document.querySelector('#ruNotifications').hidden && !!document.querySelector('.ru-message-bubble') && !document.querySelector('#ruMessageForm').hidden");
+  await evaluate("document.querySelector('#ruOpenNotifications').click()");
+  await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotifications .ru-message-dialog p')");
   const dismissedText = await evaluate("document.querySelector('#ruNotifications .ru-message-dialog p').textContent");
   await evaluate("document.querySelector('#ruNotifications .ru-notification-actions button:last-child').click()");
   await until(`![...document.querySelectorAll('#ruNotifications .ru-message-dialog p')].some(n => n.textContent === ${JSON.stringify(dismissedText)})`);

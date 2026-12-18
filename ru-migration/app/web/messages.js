@@ -282,6 +282,17 @@ export async function initializeMessages({ document = globalThis.document, fetch
     status.textContent = 'Старая переписка показана отдельно и не объединяется с другими удалёнными аккаунтами.';
   }
 
+  document.addEventListener?.('famru:open-message', async event => {
+    const peer = event?.detail?.peerId;
+    if (typeof peer !== 'string' || !UUID.test(peer)) return;
+    const generation = ++navigation;
+    panel.hidden = false; open.setAttribute('aria-expanded', 'true');
+    if (await refresh() && generation === navigation && peer !== currentUser) {
+      await showConversation(peer);
+      panel.scrollIntoView?.({ block: 'start' });
+    }
+  });
+
   open.addEventListener('click', async () => {
     panel.hidden = false;
     open.setAttribute('aria-expanded', 'true');
