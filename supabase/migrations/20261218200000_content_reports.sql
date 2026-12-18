@@ -22,6 +22,11 @@ begin
  then raise exception 'invalid_report' using errcode='22023'; end if;
  select school_id into school from public.profiles where id=actor;
  if nullif(btrim(school),'') is null then raise exception 'school_required' using errcode='42501'; end if;
+ perform pg_advisory_xact_lock(hashtextextended(actor::text,0));
+ if (select count(*) from private.content_reports where reporter_id=actor
+     and created_at > now() - interval '1 hour') >= 10 then
+   raise exception 'report_rate_limited' using errcode='42900';
+ end if;
  if p_kind='listing' then
    select user_id into author from public.listings where id=p_target and school_id=school
      and status='active' and moderation_status='approved';
