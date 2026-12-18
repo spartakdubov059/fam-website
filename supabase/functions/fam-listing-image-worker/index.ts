@@ -241,6 +241,7 @@ async function callIdeaModeration(task, imageUrl) {
     },
     body: JSON.stringify({
       text: task.idea_text || "",
+      rules_only: true,
       image_url: imageUrl,
       image_purpose: "idea",
       context: { kind: "idea", sender_id: task.user_id, school_id: task.school_id },
