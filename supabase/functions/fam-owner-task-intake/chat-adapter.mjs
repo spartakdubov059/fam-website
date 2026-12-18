@@ -6,6 +6,8 @@ const commands = Object.freeze({
   audit_accessibility: "Провести аудит доступности интерфейса",
   audit_client_resilience: "Провести аудит устойчивости загрузки объявлений",
   audit_frontend_runtime: "Провести аудит клиентских ошибок JavaScript",
+  add_feedback_button: "Добавь кнопку обратной связи на страницу проекта",
+  fix_announcements_display: "Исправь отображение блока объявлений на сайте",
 });
 const uuid = v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const v4 = v => uuid(v) && v[14] === "4";
@@ -13,9 +15,9 @@ const exact = (v, keys) => v && typeof v === "object" && !Array.isArray(v) && Ob
 const scopes = new Set(["FAM_CURRENT","FAM_RU"]);
 const triageStates = new Set(["triage_pending","queued","pending","claimed","plan_ready","needs_clarification","task_queued","failed","blocked","paused"]);
 const taskStates = new Set(["queued","claimed","in_progress","awaiting_approval","completed","failed","blocked","cancelled","expired"]);
-const results = new Set(["no_patch","completion_unverified","patch_proposed","qa_passed","pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified","failed","blocked"]);
+const results = new Set(["no_patch","completion_unverified","patch_proposed","qa_passed","pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified","failed","blocked"]);
 const roles = new Set(["technical","quality","safety","legal","growth","orchestrator"]);
-const steps = new Set(["queue_fixed_qwen_audit","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
+const steps = new Set(["queue_fixed_qwen_audit","queue_owner_ui_change","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
 const legalTopics = new Set(["personal_data","access_control","external_processing","moderation","general_review"]);
 function legalProjection(value, plan, status) {
   if (status !== "plan_ready" || plan.lead_role !== "legal" || plan.next_step !== "legal_advisory" ||
@@ -112,13 +114,13 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
         if(row.task_id!=null&&!uuid(row.task_id))return deny("status_unverified");
         if(row.task_status!=null&&!taskStates.has(row.task_status))return deny("status_unverified");
         if(row.pr_number!=null&&(!Number.isSafeInteger(row.pr_number)||row.pr_number<1||row.pr_number>99999999))return deny("status_unverified");
-        if (["pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified"].includes(row.task_result) && row.pr_number == null) return deny("status_unverified");
+        if (["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result) && row.pr_number == null) return deny("status_unverified");
         const plan=row.plan && typeof row.plan==="object"?row.plan:{};
         // Explicit projection; never pass arbitrary result summaries, raw request text, or backend errors to chat.
         return Object.freeze({ok:true,request_id:row.request_id,triage_status:row.triage_status,
           task_id:row.task_id??null,task_status:row.task_status??null,task_result:pick(results,row.task_result),
-          pr_number:["pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified"].includes(row.task_result)?(row.pr_number??null):null,
-          pr_url:["pr_created","owner_approved","owner_rejected","pr_closed","merged","postmerge_verified"].includes(row.task_result)&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
+          pr_number:["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result)?(row.pr_number??null):null,
+          pr_url:["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result)&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           operations_snapshot:operationsProjection(plan.operations_snapshot,plan,row.triage_status),

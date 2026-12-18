@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: "22"
+      - name: Проверить приём поручений через адаптер штаба
+        run: node --test tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs
       - id: replay
         name: Независимо проверить сохранённый кандидат Qwen
         run: |
@@ -75,7 +77,7 @@ jobs:
           supabase/functions/fam-owner-task-intake/index.ts
       - name: Проверить Edge bridge с синтетическим RPC
         run: >-
-          deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN
+          deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN
           tests/edge/fam-agent-coder-bridge.test.ts
       - name: Проверить обработчик работника с синтетическим RPC
         run: >-
@@ -98,7 +100,7 @@ jobs:
             -f supabase/migrations/20261109134017_add_fam_agent_worker_rpcs_and_fk_indexes.sql \
             -f supabase/migrations/20261110163415_add_fam_agent_queue_health_rpc.sql \
             -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
-            -f supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql \
+            -f supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql \
             -f supabase/migrations/20261217100000_fam_inspector_dispatch_recovery.sql \
             -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql \
             -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \
@@ -136,11 +138,14 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218015000_fam_worker_audited_recovery.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218016000_fam_owner_technical_snapshot.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218017000_fam_owner_triage_bounded_recovery.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218018000_fam_staff_handoff_evidence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218019000_fam_owner_revision_changed.sql
           psql -v ON_ERROR_STOP=1 -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')"
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-bounded-recovery-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-handoff-evidence-assert.sql
           # Actual Edge handlers and SQL, one rolled-back synthetic transaction.
           FAM_REPLAY_QA_SHA='${{ needs.qwen-evidence.outputs.patch_sha }}' FAM_REPLAY_QA_COMMIT='${{ needs.qwen-evidence.outputs.candidate_commit }}' FAM_DISPOSABLE_DB_TEST=1 deno test --no-lock --allow-run=psql \
-            --allow-env=GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,FAM_REPLAY_QA_SHA,FAM_REPLAY_QA_COMMIT,PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN \
+            --allow-env=GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,FAM_REPLAY_QA_SHA,FAM_REPLAY_QA_COMMIT,PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN \
             tests/edge/fam-staff-disposable-rehearsal.ts
           sed 's/REPLACE_WITH_OWNER_AUTH_USER_UUID/11111111-1111-4111-8111-111111111111/' docs/sql/fam-owner-request-inbox-enable.sql > /tmp/fam-owner-request-inbox-enable.sql
           psql -v ON_ERROR_STOP=1 -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-assert.sql -f /tmp/fam-owner-request-inbox-enable.sql -f tests/sql/fam-owner-request-enablement-disabled-assert.sql
@@ -172,3 +177,5 @@ jobs:
           grep -q FAM_OWNER_TRIAGE_REPLAY_PASSED /tmp/fam-owner-replay.log
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-qa-failure-assert.sql | tee /tmp/fam-owner-qa.log
           grep -q FAM_OWNER_QA_FAILURE_PASSED /tmp/fam-owner-qa.log
+          FAM_DISPOSABLE_DB_TEST=1 bash tests/integration/fam-worker-recovery-concurrency.sh
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-stop-rollback-assert.sql

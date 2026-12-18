@@ -3,6 +3,7 @@ import { ownerTemplateForCanonical } from "../fam-owner-task-intake/owner-code-t
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
+const QA_TOKEN = Deno.env.get("FAM_AGENT_QA_TOKEN") ?? "";
 
 function readDefaultKey(variable: string): string {
   const raw = Deno.env.get(variable) ?? "";
@@ -97,7 +98,13 @@ Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !WORKER_TOKEN) {
     return json({ ok: false, error_code: "bridge_not_configured", stage: "configuration", diagnostic_id: diagnosticId }, 503, diagnosticId);
   }
-  if (!await sameSecret(req.headers.get("x-fam-agent-token") ?? "", WORKER_TOKEN)) {
+  const providedToken = req.headers.get("x-fam-agent-token") ?? "";
+  const workerAuthenticated = await sameSecret(providedToken, WORKER_TOKEN);
+  const qaAuthenticated = await sameSecret(providedToken, QA_TOKEN);
+  // A shared value would give the worker QA authority. Fail closed on that
+  // configuration while preserving worker operations until QA is configured.
+  const distinctQaToken = Boolean(QA_TOKEN) && !await sameSecret(QA_TOKEN, WORKER_TOKEN);
+  if (!workerAuthenticated && !(qaAuthenticated && distinctQaToken)) {
     return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
 
@@ -119,6 +126,11 @@ Deno.serve(async (req: Request) => {
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+  }
+
+  const evidenceStage = body.action === "advance" && ["qa_passed", "qa_failed", "pr_created"].includes(body.stage);
+  if ((evidenceStage && !(qaAuthenticated && distinctQaToken)) || (!evidenceStage && !workerAuthenticated)) {
+    return json({ ok: false, error_code: "role_not_authorized", stage: "authorization", diagnostic_id: diagnosticId }, 403, diagnosticId);
   }
 
   try {
@@ -188,6 +200,17 @@ Deno.serve(async (req: Request) => {
         recent_failure: health.recent_failure }, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
+    if (body.action === "staff_handoff_evidence" && Object.keys(body).length === 1) {
+      const rows = await rpc("get_fam_staff_handoff_evidence", {});
+      const roles = new Set(["orchestrator", "safety", "legal", "growth"]);
+      if (!Array.isArray(rows) || rows.length !== roles.size ||
+          new Set(rows.map(r => r?.role_key)).size !== roles.size ||
+          rows.some(r => !r || !roles.has(r.role_key) || (r.observed !== true && r.observed !== null))) {
+        return json({ ok: false, error_code: "invalid_staff_handoff", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
+      }
+      return json({ ok: true, rows: rows.map(r => ({ role_key: r.role_key, observed: r.observed })), diagnostic_id: diagnosticId }, 200, diagnosticId);
+    }
+
     if (body.action === "staff_deadlines" && Object.keys(body).length === 1) {
       const rows = await rpc("get_fam_staff_deadline_aggregates", {});
       const agents = new Set(["orchestrator","technical","database","moderation","safety","quality","growth"]);
@@ -251,7 +274,7 @@ Deno.serve(async (req: Request) => {
       typeof body.task_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.task_id) &&
       Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number <= 99999999 &&
       typeof body.head_sha === "string" && /^[0-9a-f]{40}$/.test(body.head_sha) &&
-      ["owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(body.stage) &&
+      ["owner_approved", "owner_rejected", "pr_closed", "revision_changed", "merged", "postmerge_verified"].includes(body.stage) &&
       (body.approval_kind === null || ["review", "owner_comment"].includes(body.approval_kind)) &&
       (body.merge_sha === null || (typeof body.merge_sha === "string" && /^[0-9a-f]{40}$/.test(body.merge_sha))) &&
       (body.run_id === null || (typeof body.run_id === "string" && /^[1-9][0-9]{0,19}$/.test(body.run_id))) &&

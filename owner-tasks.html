@@ -270,6 +270,7 @@
             owner_approved: "Владелец одобрил точную ревизию PR; объединение ещё не подтверждено.",
             owner_rejected: "Владелец отклонил точную ревизию PR.",
             pr_closed: "PR закрыт без объединения; решение владельца не подтверждено.",
+            revision_changed: "Ревизия PR изменилась после проверки. Требуется новая проверка.",
             merged: "Объединение подтверждено GitHub; проверка после объединения ожидается.",
             postmerge_verified: "CI после объединения прошёл на точном коммите. Публикация сайта этим не подтверждается.",
             failed: "Qwen завершил задание с ошибкой; автоматическое исправление не подтверждено.",
@@ -354,7 +355,7 @@
             (row.triage_status === "task_queued"
               ? " Исходный текст поручения не передаётся модели. Любое исправление требует независимой QA и решения владельца."
               : " Создание PR и публикация этим разбором не выполняются.") + legalResult + operationsResult + staffResult + securityResult + developmentResult;
-          if (["pr_created", "owner_approved", "owner_rejected", "pr_closed", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
+          if (["pr_created", "owner_approved", "owner_rejected", "pr_closed", "revision_changed", "merged", "postmerge_verified"].includes(row.task_result) && Number.isSafeInteger(row.pr_number) && row.pr_number > 0 && row.pr_number <= 99999999) {
             const prLink = document.createElement("a");
             prLink.href = "https://github.com/spartakdubov059/fam-website/pull/" + row.pr_number;
             prLink.target = "_blank";

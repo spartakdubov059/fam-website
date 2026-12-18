@@ -117,5 +117,39 @@ select public.recover_fam_expired_coder_dispatch()=0 as idempotent \gset
   \echo 'Recovery duplicated events'
   \quit 1
 \endif
+-- A backlog is drained in bounded passes, including both expired leases and
+-- stale queued tasks. Each synthetic task has a matching INSPECTOR signal.
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,
+  approval_required,payload,claimed_by,lease_expires_at,attempt_count,max_attempts,created_at)
+select ('c3000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,
+  'technical','coder_patch_request','Synthetic backlog','Synthetic only',
+  case when i <= 26 then 'in_progress' else 'queued' end,'scheduled_audit',false,
+  '{"task_key":"audit_agent_infrastructure","event_code":"ci_workflow_failure","page_area":"agent_infrastructure","occurrences":1}'::jsonb,
+  case when i <= 26 then 'fam-agent-qwen-coder-v1-125-1' end,
+  case when i <= 26 then now()-interval '1 minute' end,1,2,now()-interval '8 days'
+from generate_series(1,52) i;
+insert into private.fam_agent_inspector_signals(event_id,signal_code,signature,outcome,task_id)
+select 'synthetic:backlog-' || i,'ci_workflow_failure','ci_workflow_failure','queued',
+  ('c3000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid from generate_series(1,52) i;
+select public.recover_fam_expired_coder_dispatch()=50 as bounded \gset
+\if :bounded
+\else
+  \echo 'Recovery exceeded or failed to reach batch limits'
+  \quit 1
+\endif
+select public.recover_fam_expired_coder_dispatch()=2 as drained \gset
+\if :drained
+\else
+  \echo 'Recovery backlog not drained on next pass'
+  \quit 1
+\endif
+select public.recover_fam_expired_coder_dispatch()=0 and count(*)=52 as logged_once
+from private.fam_agent_task_events where actor='fam-governance-recovery-v1'
+  and task_id::text like 'c3000000-0000-4000-8000-%' \gset
+\if :logged_once
+\else
+  \echo 'Recovery events duplicated or missing'
+  \quit 1
+\endif
 rollback;
 \echo FAM_EXPIRED_CODER_DISPATCH_PASSED

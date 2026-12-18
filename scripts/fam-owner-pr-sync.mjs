@@ -33,7 +33,25 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
     counts.checked++;
     try {
       const pr = await github("/pulls/" + task.pr_number);
-      if (typeof pr?.draft !== "boolean") return;
+      // A changed head or an unexpected repository cannot confirm the tracked
+      // revision. Surface this to the Boss instead of silently reporting success.
+      if (typeof pr?.draft !== "boolean" || pr.number !== task.pr_number ||
+          !SHA.test(pr.head?.sha || "") || pr.base?.ref !== "main" ||
+          typeof pr.base?.repo?.full_name !== "string" ||
+          pr.base.repo.full_name.toLowerCase() !== String(repository || "").toLowerCase()) {
+        counts.unavailable++;
+        return;
+      }
+      if (pr.head.sha !== task.head_sha) {
+        // Never adopt the new head or reuse its old QA/owner approval.
+        const result = await bridge({
+          action: "record_owner_pr_observation", ...task, stage: "revision_changed",
+          approval_kind: null, merge_sha: null, run_id: null, safety_run_id: null, publication_run_id: null,
+        });
+        if (result?.ok !== true || result.saved !== true) throw new Error("observation_not_saved");
+        counts.recorded++;
+        return;
+      }
       const [reviews, comments] = await Promise.all([
         completeDecisionList(github, "/pulls/" + task.pr_number + "/reviews"),
         completeDecisionList(github, "/issues/" + task.pr_number + "/comments"),

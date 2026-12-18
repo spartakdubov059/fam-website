@@ -119,6 +119,37 @@ begin
   if outcome is distinct from 'no_patch' then raise exception 'Verified no-patch completion missing'; end if;
 end;
 $test$;
+-- A changed head invalidates the old candidate and cannot be approved.
+do $test$
+declare r uuid := pg_catalog.gen_random_uuid(); t uuid := pg_catalog.gen_random_uuid(); outcome text;
+begin
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  values(r,'11111111-1111-4111-8111-111111111111',pg_catalog.gen_random_uuid(),
+    'FAM_CURRENT','Synthetic revision test');
+  insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,source,status,
+    approval_required,pr_url,commit_sha)
+  values(t,'technical','coder_patch_request','Synthetic revision','Synthetic only',
+    'owner_request','awaiting_approval',false,
+    'https://github.com/spartakdubov059/fam-website/pull/4245',repeat('a',40));
+  update private.fam_owner_request_triage set status='task_queued',agent_task_id=t,
+    finished_at=pg_catalog.now() where request_id=r;
+  if public.record_fam_owner_pr_observation(t,4245,repeat('c',40),'revision_changed') or
+     public.record_fam_owner_pr_observation(t,4245,repeat('a',40),'revision_changed','review') then
+    raise exception 'Invalid revision evidence accepted';
+  end if;
+  if not public.record_fam_owner_pr_observation(t,4245,repeat('a',40),'revision_changed') or
+     not public.record_fam_owner_pr_observation(t,4245,repeat('a',40),'revision_changed') then
+    raise exception 'Revision change not idempotent';
+  end if;
+  if not exists (select 1 from private.fam_agent_tasks where id=t and status='blocked' and finished_at is not null) or
+     public.record_fam_owner_pr_observation(t,4245,repeat('a',40),'owner_approved','review') or
+     public.record_fam_owner_pr_observation(t,4245,repeat('a',40),'merged',null,repeat('b',40)) then
+    raise exception 'Changed revision was allowed to advance';
+  end if;
+  select task_result into outcome from public.get_fam_owner_request_triage(r);
+  if outcome is distinct from 'revision_changed' then raise exception 'Revision status not projected'; end if;
+end;
+$test$;
 -- Unresolved early PRs must not starve later owner requests.
 do $test$
 declare v_request_id uuid := pg_catalog.gen_random_uuid(); v_task_id uuid := pg_catalog.gen_random_uuid();

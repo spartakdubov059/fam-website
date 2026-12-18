@@ -13,14 +13,8 @@ begin
     raise exception 'invalid worker id';
   end if;
 
-  with exhausted as (
-    update private.fam_agent_tasks as t
-    set status='failed',
-        result_summary='Задача остановлена после исчерпания попыток.',
-        claimed_by=null,
-        lease_expires_at=null,
-        finished_at=pg_catalog.now(),
-        updated_at=pg_catalog.now()
+  with exhausted_candidates as (
+    select t.id from private.fam_agent_tasks t
     where t.approval_required=false
       and (
         (t.agent_key='quality' and t.task_type='queue_health_check')
@@ -31,6 +25,18 @@ begin
       and t.status in ('claimed','in_progress')
       and t.lease_expires_at < pg_catalog.now()
       and t.attempt_count >= t.max_attempts
+    order by t.lease_expires_at,t.id
+    for update skip locked
+    limit 25
+  ), exhausted as (
+    update private.fam_agent_tasks as t
+    set status='failed',
+        result_summary='Задача остановлена после исчерпания попыток.',
+        claimed_by=null,
+        lease_expires_at=null,
+        finished_at=pg_catalog.now(),
+        updated_at=pg_catalog.now()
+    from exhausted_candidates c where t.id=c.id
     returning t.id
   )
   insert into private.fam_agent_task_events(task_id,event_type,actor,summary)

@@ -76,5 +76,37 @@ begin
   end if;
 end;
 $test$;
+-- A backlog is processed in bounded batches, with one event per task.
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,
+  approval_required,claimed_by,lease_expires_at,attempt_count,max_attempts)
+select md5('bounded-exhausted-' || n::text)::uuid,'quality','queue_health_check',
+  'Synthetic backlog','Synthetic only','in_progress','system',false,'synthetic-worker',
+  now()-interval '2 minutes',2,2
+from generate_series(1,30) n;
+select * from public.claim_fam_agent_tasks('synthetic-batch-worker',1,120);
+do $test$
+begin
+  if (select count(*) from private.fam_agent_tasks
+      where id in (select md5('bounded-exhausted-' || n::text)::uuid from generate_series(1,30) n)
+        and status='failed') <> 25 then
+    raise exception 'Exhausted cleanup exceeded or missed its batch limit';
+  end if;
+  if (select count(*) from private.fam_agent_task_events
+      where task_id in (select md5('bounded-exhausted-' || n::text)::uuid from generate_series(1,30) n)
+        and event_type='failed') <> 25 then
+    raise exception 'Exhausted cleanup did not record exactly one event per task';
+  end if;
+end;
+$test$;
+select * from public.claim_fam_agent_tasks('synthetic-batch-worker',1,120);
+do $test$
+begin
+  if (select count(*) from private.fam_agent_tasks
+      where id in (select md5('bounded-exhausted-' || n::text)::uuid from generate_series(1,30) n)
+        and status='failed') <> 30 then
+    raise exception 'Remaining exhausted tasks were not drained';
+  end if;
+end;
+$test$;
 rollback;
 \echo FAM_WORKER_CLAIM_SCOPE_PASSED

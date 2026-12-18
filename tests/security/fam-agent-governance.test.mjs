@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -36,7 +37,7 @@ test("advisor recommends investigation from validated queue categories without i
 });
 
 test("Qwen retry recovery is restricted to recent infrastructure signals and retires stale queue entries", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123210000_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123202252_fam_qwen_retry_scope_and_stale_queue.sql", import.meta.url), "utf8");
   assert.match(migration, /task_key'='audit_agent_infrastructure/);
   assert.match(migration, /created_at >= pg_catalog\.now\(\)-interval '7 days'/);
   assert.match(migration, /status='queued' and t\.created_at < pg_catalog\.now\(\)-interval '7 days'/);
@@ -45,7 +46,7 @@ test("Qwen retry recovery is restricted to recent infrastructure signals and ret
 });
 
 test("Qwen model failures are retried only within the configured attempt budget", () => {
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123203000_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123201531_fam_qwen_bounded_failure_retry.sql", import.meta.url), "utf8");
   assert.match(migration, /status='failed'[\s\S]*?result_summary='Локальный анализатор завершился с ошибкой\.'/);
   assert.match(migration, /attempt_count<t\.max_attempts/);
   assert.match(migration, /status='queued'[\s\S]*?retry_scheduled/);
@@ -66,7 +67,7 @@ test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
 
 test("runtime smoke test has a separate seven-day deduplication key", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
-  const migration = readFileSync(new URL("../../supabase/migrations/20261123220000_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../supabase/migrations/20261123204308_fam_qwen_runtime_smoke_dedupe.sql", import.meta.url), "utf8");
   const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
   assert.match(workflow, /synthetic_qwen_runtime_smoke/);
   assert.match(governanceScript, /"runtime_smoke:"/);
@@ -427,8 +428,12 @@ test("PR metrics require the actual successful creation step, even if later repo
   const step = "Создать PR; публикация всегда требует решения владельца";
   assert.ok(workflow.includes("name: " + job));
   assert.ok(workflow.includes("name: " + step));
-  const run = (name, conclusion, steps) => ({ jobs: [
-    { name: "Локальная модель готовит исправление", conclusion: "success", steps: [] },
+  const run = (name, conclusion, steps, outcome = "patch_prepared", qa = "success") => ({ jobs: [
+    { name: "Локальная модель готовит исправление", conclusion: "success", steps: [
+      { name: "Запустить локальную модель и подготовить patch", conclusion: "success" },
+      { name: "Результат Qwen / " + outcome, conclusion: "success" },
+    ] },
+    { name: "Независимая проверка без модели и секретов", conclusion: qa },
     { name, conclusion, steps },
   ] });
   const created = { name: step, conclusion: "success" };
@@ -438,8 +443,12 @@ test("PR metrics require the actual successful creation step, even if later repo
     run(job, "success", []),
     run(job, "failure", [{ ...created, conclusion: "failure" }]),
     run("Подготовить PR и проверить исправление без публикации", "success", [created]),
+    run(job, "success", [created], "no_issue"),
+    run(job, "success", [created], "patch_prepared", "failure"),
+    run(job, "success", [created], "invalid"),
   ]);
   assert.equal(metrics.pr_created, 2);
+  assert.equal(metrics.qa_passed, 5);
 });
 
 test("coder outcome exports only consistent fixed codes", async () => {
@@ -511,4 +520,218 @@ test("one unavailable PR file list does not erase the remaining evidence", async
   }, "test");
   assert.equal(evidence.pulls[0].files, null);
   assert.deepEqual(evidence.pulls[1].files, ["docs/example.md"]);
+});
+
+test("Qwen job evidence is bounded and missing data is not counted as success", async () => {
+  const { fetchQwenRunDetails } = await import("../../scripts/fam-agent-governance.mjs");
+  const calls = [];
+  const runs = Array.from({ length: 25 }, (_, i) => ({ id: i + 1 }));
+  const result = await fetchQwenRunDetails(runs, "synthetic", async path => {
+    calls.push(path);
+    if (path.includes("/2/")) throw new Error("unavailable");
+    if (path.includes("/3/")) return { total_count: 101, jobs: [] };
+    return { total_count: 1, jobs: [{ name: "Локальная модель готовит исправление" }] };
+  });
+  assert.equal(calls.length, 20);
+  assert.equal(result.sampled, 20);
+  assert.equal(result.unavailable, 2);
+  assert.equal(result.details.length, 18);
+  assert.equal(summarizeQwenRuns(result.details).runs, 18);
+});
+
+test("Boss completes the report with real-shaped GitHub responses and no network", () => {
+  const moduleUrl = new URL("../../scripts/fam-agent-governance.mjs", import.meta.url).href;
+  const program = `
+    const now = new Date().toISOString();
+    let report = "";
+    globalThis.fetch = async (url, options = {}) => {
+      const path = new URL(url).pathname.replace("/repos/example/project", "");
+      let body;
+      if (path === "/pulls") body = [];
+      else if (path === "/actions/workflows/fam-codex-developer.yml/runs") body = { workflow_runs: [
+        { id: 123, created_at: now, status: "completed", conclusion: "success",
+          jobs: [] }
+      ] };
+      else if (path === "/actions/runs/123/jobs") body = { total_count: 1, jobs: [
+        { name: "Локальная модель готовит исправление", conclusion: "success",
+          started_at: now, completed_at: now, steps: [
+            { name: "Очередь Qwen / no_task", conclusion: "success" }
+          ] }
+      ] };
+      else if (path.startsWith("/actions/workflows/")) body = { workflow_runs: [] };
+      else if (path === "/issues" && options.method === "POST") {
+        report = JSON.parse(options.body).body; body = { number: 1 };
+      } else if (path === "/issues") body = [];
+      else throw new Error("unexpected mock path " + path);
+      return Response.json(body);
+    };
+    const { main } = await import(${JSON.stringify(moduleUrl)});
+    await main();
+    if (!report.includes("Qwen за последние запуски: всего 1") ||
+        !report.includes("без задачи 1")) throw new Error("report missing real job evidence");
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
+      GITHUB_REF: "refs/heads/test", GITHUB_EVENT_NAME: "workflow_dispatch" },
+    encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("conflict detection includes older PRs beyond the approval sample", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const prs = Array.from({ length: 125 }, (_, i) => ({ number: i + 1 }));
+  let concurrent = 0, peak = 0;
+  const evidence = await collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return path.includes("page=2") ? prs.slice(100) : prs.slice(0, 100);
+    const match = /^\/pulls\/(\d+)\/files/.exec(path);
+    if (match) {
+      concurrent++; peak = Math.max(peak, concurrent);
+      await new Promise(resolve => setImmediate(resolve));
+      concurrent--;
+      const n = Number(match[1]);
+      return [{ filename: n === 1 || n === 125 ? "index.html" : "docs/" + n + ".md" }];
+    }
+    return { workflow_runs: [] };
+  }, "synthetic");
+  assert.equal(evidence.selected.length, 25);
+  assert.equal(evidence.pulls.length, 125);
+  assert.equal(evidence.limited, true); // approval checks still cover only 25
+  assert.ok(peak <= 8);
+  assert.deepEqual(findDisputes(evidence.pulls).map(d => d.prs), [[1, 125]]);
+});
+
+test("incomplete or inconsistent PR pages never establish full coverage", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const first = Array.from({ length: 100 }, (_, i) => ({ number: i + 1 }));
+  const duplicate = await collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return path.includes("page=2") ? [first[0]] : first;
+    return {};
+  }, "synthetic");
+  assert.equal(duplicate, null);
+  const capped = await collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return path.includes("page=2")
+      ? first.map(p => ({ number: p.number + 100 })) : first;
+    if (path.includes("/files")) return [];
+    return { workflow_runs: [] };
+  }, "synthetic");
+  assert.equal(capped.pulls.length, 200);
+  assert.equal(capped.limited, true);
+});
+
+test("scheduled Boss report survives an unavailable bridge without dispatching work", () => {
+  const moduleUrl = new URL("../../scripts/fam-agent-governance.mjs", import.meta.url).href;
+  const program = `
+    let report = "", dispatches = 0, bridgeCalls = 0;
+    globalThis.fetch = async (url, options = {}) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === "bridge.invalid") {
+        bridgeCalls++;
+        return Response.json({ error_code: "unavailable" }, { status: 503 });
+      }
+      if (parsed.hostname !== "api.github.com") throw new Error("unexpected external request");
+      const path = parsed.pathname.replace("/repos/example/project", "");
+      if (path.includes("/dispatches")) { dispatches++; throw new Error("unexpected dispatch"); }
+      if (path === "/pulls") return Response.json([]);
+      if (path.startsWith("/actions/workflows/")) return Response.json({ workflow_runs: [] });
+      if (path === "/issues" && options.method === "POST") {
+        report = JSON.parse(options.body).body;
+        return Response.json({ number: 1 });
+      }
+      if (path === "/issues") return Response.json([]);
+      throw new Error("unexpected GitHub path");
+    };
+    const { main } = await import(${JSON.stringify(moduleUrl)});
+    await main();
+    if (!bridgeCalls || dispatches || !report.includes("Архив наблюдений недоступен") ||
+        !report.includes("проверка очереди") && !report.includes("Связь Supabase → GitHub недоступна")) {
+      throw new Error("scheduled failure was not reported safely");
+    }
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
+      GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule", GITHUB_RUN_ID: "123",
+      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only" },
+    encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("scheduled Boss dispatches one reserved owner task and reports validated aggregates", () => {
+  const moduleUrl = new URL("../../scripts/fam-agent-governance.mjs", import.meta.url).href;
+  const program = `
+    let report = "", dispatches = 0;
+    const actions = [];
+    globalThis.fetch = async (url, options = {}) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === "bridge.invalid") {
+        const { action } = JSON.parse(options.body); actions.push(action);
+        const responses = {
+          owner_pr_observations: { rows: [] },
+          staff_handoff_evidence: { rows: ["orchestrator","safety","legal","growth"].map(role_key => ({ role_key, observed: null })) },
+          staff_deadlines: { rows: [] },
+          worker_execution_health: { health: { state: "healthy", consecutive_failures: 0, recent_failure: false } },
+          technical_health: { health: { state: "healthy", consecutive_issues: 0, reasons: [] } },
+          health: { queue: { queued: 0, claimed: 0, in_progress: 0, failed_last_24h: 0, expired_leases: 0, oldest_queued_minutes: 0 } },
+          metrics: { metrics: [] },
+          moderation_metrics: { summary: { generated_at: "2026-12-17T04:00:00Z", total_bucket: "none", categories: [] } },
+          development_advisor_metrics: { snapshots: [] },
+          legal_publication_dates: { dates: [] },
+          reserve_owner_dispatch: { reserved: true },
+          reserve_inspector_dispatch: { reserved: false },
+        };
+        if (!Object.hasOwn(responses, action)) throw new Error("unexpected bridge action");
+        return Response.json({ ok: true, ...responses[action] });
+      }
+      if (["publication.pravo.gov.ru","www.publication.pravo.gov.ru"].includes(parsed.hostname))
+        return Response.json({}, { status: 503 });
+      if (parsed.hostname !== "api.github.com") throw new Error("unexpected external request");
+      const path = parsed.pathname.replace("/repos/example/project", "");
+      if (path === "/pulls") return Response.json([]);
+      if (path === "/actions/workflows/fam-codex-developer.yml/dispatches") {
+        if (options.method !== "POST" || JSON.parse(options.body).ref !== "main") throw new Error("bad dispatch");
+        dispatches++; return new Response(null, { status: 204 });
+      }
+      if (path.startsWith("/actions/workflows/")) return Response.json({ workflow_runs: [] });
+      if (path === "/issues" && options.method === "POST") {
+        report = JSON.parse(options.body).body; return Response.json({ number: 1 });
+      }
+      if (path === "/issues") return Response.json([]);
+      throw new Error("unexpected GitHub path");
+    };
+    const { main } = await import(${JSON.stringify(moduleUrl)});
+    await main();
+    if (dispatches !== 1 || actions.filter(a => a === "reserve_owner_dispatch").length !== 1 ||
+        !report.includes("Qwen запущен по ограниченной резервации") ||
+        !report.includes("последняя проверка успешна") || !report.includes("Связь подтверждена"))
+      throw new Error("scheduled report or bounded dispatch missing");
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
+      GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule", GITHUB_RUN_ID: "123",
+      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only" },
+    encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("queue completions do not imply verified fixes", () => {
+  const report = makeReport({ now: NOW, agentMetrics: [
+    { agent: "technical", total: 954, completed: 947, failed: 7, active: 0 },
+  ] });
+  assert.match(report, /завершено задач 947/);
+  assert.match(report, /Завершение задачи не подтверждает исправление/);
+  assert.doesNotMatch(report, /technical: всего 954, успешно 947/);
+});
+
+
+test("developer coverage distinguishes an empty queue, setup failure and a model step", () => {
+  const run = steps => ({ jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", steps }] });
+  const empty = { name: "Очередь Qwen / no_task", conclusion: "success" };
+  const model = { name: "Запустить локальную модель и подготовить patch", conclusion: "success" };
+  const role = runs => summarizeStaffCoverage({ qwenMetrics: summarizeQwenRuns(runs) }).find(row => row.key === "qwen");
+  assert.equal(role([run([empty])]).status, "checked_no_signal");
+  assert.equal(role([run([])]).status, "partial");
+  assert.equal(role([run([model])]).status, "evidence_found");
+  assert.match(role([run([model])]).detail, /шаги модели: 1/);
 });

@@ -1,4 +1,23 @@
 const AGENTS = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
+const HANDOFF_ROLES = new Set(["orchestrator", "safety", "legal", "growth"]);
+export function validateStaffHandoffs(rows) {
+  if (!Array.isArray(rows) || rows.length !== HANDOFF_ROLES.size ||
+      new Set(rows.map(row => row?.role_key)).size !== HANDOFF_ROLES.size ||
+      rows.some(row => !row || Object.keys(row).length !== 2 || !HANDOFF_ROLES.has(row.role_key) ||
+        (row.observed !== true && row.observed !== null))) throw new Error("invalid_staff_handoffs");
+  return Object.freeze(Object.fromEntries(rows.map(row => [row.role_key, row.observed])));
+}
+export async function fetchStaffHandoffs({ url, token, fetchImpl = fetch }) {
+  if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12)
+    throw new Error("staff_handoffs_unavailable");
+  const response = await fetchImpl(url, { method: "POST",
+    headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+    body: JSON.stringify({ action: "staff_handoff_evidence" }), signal: AbortSignal.timeout(15_000) });
+  if (!response?.ok) throw new Error("staff_handoffs_unavailable");
+  const body = await response.json();
+  if (body?.ok !== true) throw new Error("staff_handoffs_unavailable");
+  return validateStaffHandoffs(body.rows);
+}
 export function validateStaffDeadlines(rows) {
   if (!Array.isArray(rows) || rows.length > AGENTS.size) throw new Error("invalid_staff_deadlines");
   const seen = new Set();

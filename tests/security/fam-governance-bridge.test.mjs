@@ -49,7 +49,7 @@ const workflow = readFileSync(
 );
 const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
 const inspectorMigration = readFileSync(new URL(
-  "../../supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql",
+  "../../supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql",
   import.meta.url,
 ), "utf8");
 
@@ -190,7 +190,8 @@ test("report marks disconnected bridge as unknown, never as healthy", () => {
 });
 
 test("edge function requires server token and exposes only fixed aggregate RPC on health", () => {
-  assert.match(edge, /if \(!await sameSecret\(/);
+  assert.match(edge, /workerAuthenticated = await sameSecret\(/);
+  assert.match(edge, /qaAuthenticated = await sameSecret\(/);
   assert.match(edge, /origin_not_allowed/);
   assert.match(edge, /body\.action === "health" && Object\.keys\(body\)\.length === 1/);
   assert.match(edge, /rpc\("get_fam_agent_queue_health", \{\}\)/);

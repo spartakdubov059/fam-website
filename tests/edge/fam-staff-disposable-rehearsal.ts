@@ -1,5 +1,6 @@
 // CI-only integration rehearsal. Actual Edge handlers use a local PostgreSQL
 // transaction in place of PostgREST. No model, network or production credentials.
+import { bridgeRequest } from "../../scripts/fam-agent-bridge.mjs";
 const RPC = {
   confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
@@ -76,7 +77,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       !/^[0-9a-f]{40}$/.test(candidateCommit)) {
     throw new Error("disposable_ci_database_and_qa_required");
   }
-  const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN"];
+  const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN","FAM_AGENT_QA_TOKEN"];
   const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
   const originalFetch = globalThis.fetch;
   const descriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
@@ -96,6 +97,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     Deno.env.set("SUPABASE_URL", "http://synthetic.invalid");
     Deno.env.set("SUPABASE_SECRET_KEYS", "synthetic-only-key");
     Deno.env.set("FAM_AGENT_WORKER_TOKEN", "synthetic-only-worker-token");
+    Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-only-qa-token");
     Object.defineProperty(Deno, "serve", { configurable: true, writable: true,
       value: (handler: (request: Request) => Promise<Response>) => handlers.push(handler) });
     globalThis.fetch = async (input, init) => {
@@ -122,6 +124,15 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?disposable");
     if (handlers.length !== 2) throw new Error("edge_handlers_missing");
     async function invoke(index: number, body: object) {
+      if (index === 1) {
+        return await bridgeRequest({
+          url: "http://synthetic.invalid/bridge",
+          token: ["qa_passed", "qa_failed", "pr_created"].includes((body as { stage?: string }).stage || "")
+            ? "synthetic-only-qa-token" : "synthetic-only-worker-token",
+          body,
+          fetchImpl: (url: RequestInfo | URL, options?: RequestInit) => handlers[index](new Request(url, options)),
+        });
+      }
       const response = await handlers[index](new Request("http://synthetic.invalid", { method: "POST",
         headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" }, body: JSON.stringify(body) }));
       if (!response.ok) throw new Error("synthetic_edge_failed_" + response.status);
@@ -169,6 +180,10 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (candidate.task?.owner_template !== "announcements_display") throw new Error("candidate_claim_failed");
     const candidateTask = { worker_id: workerId, task_id: candidate.task.id };
     if (!(await invoke(1, { action: "start", ...candidateTask })).started) throw new Error("candidate_start_failed");
+    const forgedQa = await handlers[1](new Request("http://synthetic.invalid", { method: "POST",
+      headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" },
+      body: JSON.stringify({ action: "advance", ...candidateTask, stage: "qa_passed" }) }));
+    if (forgedQa.status !== 403) throw new Error("worker_can_forge_qa");
     if ((await invoke(1, { action: "advance", ...candidateTask, stage: "qa_passed" })).advanced) throw new Error("premature_qa_accepted");
     for (const stage of ["model_generated", "qa_passed"]) {
       if (!(await invoke(1, { action: "advance", ...candidateTask, stage })).advanced) throw new Error("candidate_stage_failed");

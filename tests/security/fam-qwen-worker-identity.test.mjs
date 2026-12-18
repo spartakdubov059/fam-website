@@ -32,6 +32,9 @@ test("QA results are recorded only on a fresh trusted runner after verification"
   assert.match(record, /needs: \[generate, verify\]/);
   assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(record, /qa_passed.*qa_failed/);
+  assert.match(record, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_QA_TOKEN \}\}/);
+  assert.equal((workflow.match(/secrets\.FAM_AGENT_QA_TOKEN/g) || []).length, 2);
+  assert.doesNotMatch(verify, /FAM_AGENT_QA_TOKEN/);
   assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
 
@@ -43,6 +46,7 @@ test("PR preparation never receives bridge credentials or records its own result
   assert.doesNotMatch(preparation, /FAM_AGENT_WORKER_TOKEN|FAM_AGENT_BRIDGE_URL|FAM_RESULT_STAGE=/);
   assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(record, /FAM_RESULT_STAGE="pr_created"/);
+  assert.match(record, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_QA_TOKEN \}\}/);
   assert.match(record, /headRefOid/);
   assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
@@ -76,4 +80,17 @@ test("rerun of a downstream stage retains the original claim fence only", () => 
   for (const attempt of ["0", "4", "01", "x", ""]) {
     assert.throws(() => qwenStageIdentity({ ...env, FAM_CODER_LEASE_ATTEMPT: attempt }));
   }
+});
+
+test("QA evidence includes every file changed by the trusted CSP refresh", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const verify = workflow.split("  verify:\n")[1]?.split("  record_qa:\n")[0];
+  const preparation = workflow.split("  prepare_review:\n")[1]?.split("  record_pr:\n")[0];
+  assert.ok(verify && preparation);
+  const csp = verify.indexOf("node scripts/fam-refresh-inline-csp.mjs");
+  const stage = verify.indexOf("git add -u -- index.html netlify.toml");
+  const evidence = verify.indexOf("node scripts/fam-legal-patch-review.mjs");
+  assert.ok(csp >= 0 && csp < stage && stage < evidence);
+  assert.match(preparation, /git add -A[\s\S]*git write-tree/);
+  assert.match(preparation, /ACTUAL_TREE.*QA_CANDIDATE_TREE/);
 });

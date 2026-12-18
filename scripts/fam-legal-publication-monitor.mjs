@@ -7,6 +7,22 @@ const PUBLICATION_ORIGINS = Object.freeze([ORIGIN, "https://www.publication.prav
 const MAX_BYTES = 2_000_000;
 const MAX_IDS = 50;
 
+const LEGAL_DIAGNOSTICS = Object.freeze({
+  source_timeout: "официальный источник не ответил вовремя",
+  source_network_error: "сетевая ошибка официального источника",
+  source_http_error: "официальный источник отклонил запрос или недоступен",
+  source_format_unrecognized: "формат официального источника не распознан",
+  source_format_error: "ошибка чтения официального источника",
+  archive_record_unavailable: "запись в архив недоступна",
+  archive_record_invalid: "архив не подтвердил запись",
+  archive_record_error: "ошибка записи в архив",
+});
+
+export function legalDiagnosticLabel(code) {
+  return Object.hasOwn(LEGAL_DIAGNOSTICS, code)
+    ? LEGAL_DIAGNOSTICS[code] : "причина недоступности не установлена";
+}
+
 export function publicationDate(now = Date.now()) {
   // Previous completed Moscow calendar day.
   return new Date(now + 3 * 3600_000 - 86400_000).toISOString().slice(0, 10);

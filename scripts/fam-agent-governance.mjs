@@ -1,7 +1,7 @@
-import { fetchStaffDeadlines, formatStaffDeadlines } from "./fam-staff-deadlines.mjs";
+import { fetchStaffDeadlines, formatStaffDeadlines, fetchStaffHandoffs } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
 import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
-import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates } from "./fam-legal-publication-monitor.mjs";
+import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates, legalDiagnosticLabel } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
@@ -126,10 +126,36 @@ export async function coordinateStaffDispatch({
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
+const MAX_CONFLICT_PRS = 200;
 const ISSUE_PAGE_SIZE = 100;
 const MAX_ISSUE_PAGES = 10;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_JOB = "Локальная модель готовит исправление";
+
+// Fetch only the job metadata needed for the latest bounded sample. A failed
+// request never turns into a successful or empty model run.
+export async function fetchQwenRunDetails(runs, token, request = api) {
+  if (!Array.isArray(runs)) throw new Error("invalid_qwen_runs");
+  const sample = runs.slice(0, 20);
+  const details = [];
+  let unavailable = 0;
+  for (let offset = 0; offset < sample.length; offset += 5) {
+    const batch = await Promise.all(sample.slice(offset, offset + 5).map(async run => {
+      if (!Number.isSafeInteger(run?.id) || run.id < 1) return null;
+      try {
+        const data = await request("/actions/runs/" + run.id + "/jobs?per_page=100", token);
+        if (!Array.isArray(data?.jobs) || !Number.isSafeInteger(data.total_count) ||
+            data.total_count !== data.jobs.length || data.jobs.length > 100) return null;
+        return { ...run, jobs: data.jobs };
+      } catch { return null; }
+    }));
+    for (const row of batch) {
+      if (row) details.push(row);
+      else unavailable++;
+    }
+  }
+  return { details, unavailable, sampled: sample.length };
+}
 
 export function summarizeQwenRuns(runs = []) {
   const rows = [];
@@ -160,11 +186,12 @@ export function summarizeQwenRuns(runs = []) {
       model_outcome: modelOutcome && modelOutcome !== "skipped" ? modelOutcome : "not_run",
       generated: outcome === "patch_prepared",
       outcome,
-      qa_passed: verifyJob?.conclusion === "success",
+      qa_passed: outcome === "patch_prepared" && verifyJob?.conclusion === "success",
       qa_job_failed: verifyJob?.conclusion === "failure",
       // Count the successful creation step, even if a later reporting step
       // fails. A successful job alone is not evidence that a PR was created.
-      pr_created: (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
+      pr_created: outcome === "patch_prepared" && verifyJob?.conclusion === "success" &&
+        (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
         (item.steps || []).some((step) => step.name === "Создать PR; публикация всегда требует решения владельца" &&
           step.conclusion === "success")),
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
@@ -180,6 +207,7 @@ export function summarizeQwenRuns(runs = []) {
     successful: count((row) => row.status === "success"),
     failed: count((row) => ["failure", "timed_out", "startup_failure"].includes(row.status)),
     cancelled: count((row) => row.status === "cancelled"),
+    model_steps_observed: count((row) => ["success", "failure", "cancelled", "timed_out"].includes(row.model_outcome)),
     model_not_run: count((row) => !row.no_task && row.model_outcome === "not_run"),
     no_task: count((row) => row.no_task),
     legal_pending: count((row) => row.legal_status === "Юрист / advisory_review_pending"),
@@ -215,7 +243,7 @@ export function summarizeStaffCoverage({
   warnings = [], disputes = [], proposals = [], pullGovernance = null,
   queueLink = "not_configured", qwenMetrics = null, limited = false,
   deploymentAuditAvailable = false, developmentAdvisor = null, developmentAdvisorLink = "not_configured",
-  moderationSummary = null, moderationLink = "not_configured",
+  moderationSummary = null, moderationLink = "not_configured", staffHandoffs = null,
 } = {}) {
   const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
   const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
@@ -224,10 +252,12 @@ export function summarizeStaffCoverage({
     : partialSources
     ? make("inspector", "no_data", "часть источников не подключена или выборка неполна")
     : make("inspector", "checked_no_signal", "в подключённых источниках сигналов нет");
-  const developer = qwenMetrics?.runs > 0
-    ? make("qwen", "evidence_found", `запусков в выборке: ${qwenMetrics.runs}`)
+  const developer = qwenMetrics?.model_steps_observed > 0
+    ? make("qwen", "evidence_found", `наблюдались шаги модели: ${qwenMetrics.model_steps_observed}; результат учитывается отдельно`)
+    : qwenMetrics && qwenMetrics.model_not_run > 0
+    ? make("qwen", "partial", "часть запусков завершилась до шага модели; выполнение модели не подтверждено")
     : qwenMetrics
-    ? make("qwen", "checked_no_signal", "запусков в проверенной выборке нет")
+    ? make("qwen", "checked_no_signal", "в проверенной выборке шаг модели не запускался")
     : make("qwen", "no_data", "статистика запусков недоступна");
   const qa = qwenMetrics
     ? make("qa", qwenMetrics.qa_passed + (qwenMetrics.qa_job_failed || 0) > 0 ? "evidence_found" : "checked_no_signal",
@@ -259,7 +289,9 @@ export function summarizeStaffCoverage({
   return Object.freeze([
     arbiter,
     inspector,
-    qwenMetrics && (qwenMetrics.legal_pending || qwenMetrics.legal_no_trigger)
+    staffHandoffs?.legal === true
+      ? make("legal", "evidence_found", "предварительный разбор поручения сохранён; требуется решение человека, правовая проверка источников не подтверждена")
+      : qwenMetrics && (qwenMetrics.legal_pending || qwenMetrics.legal_no_trigger)
       ? make("legal", "evidence_found", `предварительных консультаций с рисками: ${qwenMetrics.legal_pending || 0}; без сигнала: ${qwenMetrics.legal_no_trigger || 0}; источники права не проверены`)
       : make("legal", "no_data", "подтверждений предварительной консультации нет; юридический мониторинг не подключён"),
     developer,
@@ -704,7 +736,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
   lines.push("", "## Метрики работы агентов");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", завершено задач " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  lines.push("Завершение задачи не подтверждает исправление сайта. Генерация, QA и PR учитываются отдельно.");
   lines.push("Показатели выше собраны по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам. Индивидуальные отчёты сотрудников пока не подключены; эти числа не подтверждают выполнение обязанностей каждого сотрудника.");
   lines.push("", "## Девять утверждённых ролей — доступные подтверждения");
   lines.push("Область отчёта: FAM_CURRENT. Это обзор подключённых источников, а не доказательство, что каждый сотрудник получил отдельное поручение и передал свой структурированный отчёт Боссу.");
@@ -808,21 +841,38 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
 // A failed source must never be treated as an empty list or trigger dispatch.
 export async function collectRequiredEvidence(request, token) {
   try {
-    const prs = await request("/pulls?state=open&per_page=100", token);
-    if (!Array.isArray(prs)) throw new Error("invalid_prs");
+    const prs = [];
+    let listTruncated = false;
+    for (let page = 1; page <= MAX_CONFLICT_PRS / 100; page++) {
+      const suffix = page === 1 ? "" : "&page=" + page;
+      const batch = await request("/pulls?state=open&per_page=100" + suffix, token);
+      if (!Array.isArray(batch) || batch.length > 100 ||
+          batch.some(pr => !Number.isSafeInteger(pr?.number) || pr.number < 1)) throw new Error("invalid_prs");
+      prs.push(...batch);
+      if (batch.length < 100) break;
+      if (page === MAX_CONFLICT_PRS / 100) listTruncated = true;
+    }
+    if (new Set(prs.map(pr => pr.number)).size !== prs.length) throw new Error("duplicate_prs");
     const selected = prs.slice(0, MAX_PRS);
-    const pulls = await Promise.all(selected.map(async (pr) => {
-      try {
-        const files = await request("/pulls/" + pr.number + "/files?per_page=100", token);
-        if (!Array.isArray(files) || files.length === 100) return { ...pr, files: null };
-        return { ...pr, files: files.map((f) => f.filename).filter((f) => typeof f === "string") };
-      } catch {
-        return { ...pr, files: null };
+    // Compare files across the wider set, while keeping expensive per-PR
+    // approval and check lookups bounded to the most recent 25.
+    const pulls = prs.map(pr => ({ ...pr, files: null }));
+    let next = 0;
+    const deadline = Date.now() + 60_000;
+    await Promise.all(Array.from({ length: Math.min(8, prs.length) }, async () => {
+      while (next < prs.length && Date.now() < deadline) {
+        const index = next++;
+        try {
+          const files = await request("/pulls/" + prs[index].number + "/files?per_page=100", token);
+          if (!Array.isArray(files) || files.length >= 100 ||
+              files.some(file => typeof file?.filename !== "string")) continue;
+          pulls[index].files = files.map(file => file.filename);
+        } catch { /* Missing file lists remain explicitly unknown. */ }
       }
     }));
     const workflows = await request("/actions/workflows/" + CORE_WORKFLOW + "/runs?branch=main&per_page=100", token);
     if (!Array.isArray(workflows?.workflow_runs)) throw new Error("invalid_runs");
-    return { selected, pulls, workflows };
+    return { selected, pulls, workflows, limited: listTruncated || prs.length > selected.length || pulls.some(p => p.files === null) };
   } catch {
     return null;
   }
@@ -852,7 +902,7 @@ export async function main() {
     process.exitCode = 1;
     return;
   }
-  const { selected, pulls, workflows } = evidence;
+  const { selected, pulls, workflows, limited } = evidence;
   const disputes = findDisputes(pulls);
   // Only trusted main has a token. Candidate objects are never checked out or executed.
   const rehearsals = process.env.GITHUB_REF === "refs/heads/main"
@@ -883,16 +933,21 @@ export async function main() {
     const recovery = await recoverLegalObservations({
       listRecorded: bridgeUrl && bridgeToken
         ? (from, to) => listLegalObservationDates({ url: bridgeUrl, token: bridgeToken, from, to }) : undefined,
-      observe: ({ now }) => observeLegalPublications({ now,
-        record: ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids }),
-      }),
+      observe: async ({ now }) => {
+        let diagnosticCode;
+        const observation = await observeLegalPublications({ now,
+          diagnostic: code => { diagnosticCode = code; },
+          record: ({ date, ids }) => recordLegalObservation({ url: bridgeUrl, token: bridgeToken, date, ids }),
+        });
+        return { ...observation, diagnosticCode };
+      },
     });
     if (recovery.state === "checked") {
       const details = recovery.results.map(observation => observation.state === "observed"
         ? observation.date + " — первая страница, документов " + observation.observed_count +
           ", впервые замечено за эту дату " + (observation.new_count ?? "нет исходного снимка") +
           " [Источник](" + publicationIndexUrl(observation.date) + ")"
-        : observation.date + " — источник недоступен или не распознан");
+        : observation.date + " — " + legalDiagnosticLabel(observation.diagnosticCode));
       legalPublicationReport = "Официальные публикации за последние 7 дней. " +
         (details.join("; ") || "Все доступные даты уже записаны") +
         ". Непроверенных дней: " + recovery.remaining + ". Применимость требует проверки Юристом.";
@@ -915,7 +970,10 @@ export async function main() {
   }
   let staffDeadlineReport = formatStaffDeadlines(null);
   let staffDeadlines = null;
+  let staffHandoffs = null;
   if (bridgeUrl && bridgeToken) {
+    try { staffHandoffs = await fetchStaffHandoffs({ url: bridgeUrl, token: bridgeToken }); }
+    catch { /* Missing handoff evidence remains unavailable. */ }
     try {
       staffDeadlines = await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken });
       staffDeadlineReport = formatStaffDeadlines(staffDeadlines);
@@ -980,7 +1038,7 @@ export async function main() {
         message: "Защищённые агрегаты Советника по развитию недоступны" });
     }
   }
-  let inspectorOutcome = "Автоматическая постановка не запускалась: нет подтверждённого сигнала или защищённого моста.";
+  let inspectorOutcome = "Результат автоматической постановки";
   const syntheticSignal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
     ? (process.env.FAM_INSPECTOR_SYNTHETIC_SIGNAL || "none") : "none";
   if (!new Set(["none", "synthetic_ci_workflow_failure", "synthetic_qwen_runtime_smoke"]).has(syntheticSignal)) {
@@ -1007,27 +1065,34 @@ export async function main() {
   });
   inspectorOutcome += "; " + dispatchResult.inspector;
   const ownerDispatchResult = dispatchResult.owner;
-  const qwenMetrics = summarizeQwenRuns(runDetails);
+  const qwenEvidence = await fetchQwenRunDetails(workflows.workflow_runs, token);
+  if (qwenEvidence.unavailable) warnings.push({ code: "qwen_job_evidence_unavailable", severity: "medium",
+    count: qwenEvidence.unavailable, message: "Часть данных о шагах Qwen недоступна; метрики неполны." });
+  const qwenMetrics = qwenEvidence.sampled && !qwenEvidence.details.length
+    ? null : summarizeQwenRuns(qwenEvidence.details);
   const proposals = proposeRecruitment({ disputes, warnings, qwenMetrics, deadlines: staffDeadlines,
     agentMetrics: metricsAvailable ? agentMetrics : null });
   const integrationPlan = buildIntegrationPlan({
     pulls, disputes, rehearsals,
-    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+    limited,
   });
   const staffCoverage = summarizeStaffCoverage({
     warnings, disputes, proposals, pullGovernance, queueLink, qwenMetrics,
-    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
-    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink,
+    limited,
+    deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink, staffHandoffs,
   });
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
-    qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: selected.length,
-    limited: prs.length > selected.length || pulls.some((p) => p.files === null),
+    qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
+    limited,
   }) + "\n## Фактический запуск работника\n" +
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
       "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
       "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
-    "\n" + renderTechnicalObservation(technicalObservation) + "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+    "\n" + renderTechnicalObservation(technicalObservation) + "\n## Передача результатов Боссу за 7 дней\n" +
+    (staffHandoffs ? [["orchestrator","Босс"],["safety","Проверка безопасности"],["legal","Предварительный разбор Юриста"],["growth","Советник по развитию"]]
+      .map(([key, label]) => "- " + label + " — " + (staffHandoffs[key] ? "результаты сохранены" : "недостаточно данных для открытой сводки")).join("\n") : "Данные недоступны.") +
+    "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");

@@ -50,6 +50,14 @@ test("explicit rejection and conflicting decisions never count as approval", () 
   assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [{ ...comment, created_at: review.submitted_at }] }), []);
 });
 
+test("a review of another revision cannot reject the tracked revision", () => {
+  const stale = { ...review, state: "CHANGES_REQUESTED", commit_id: "c".repeat(40) };
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, reviews: [stale] }), []);
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, reviews: [{ ...stale, commit_id: null }] }), []);
+  assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, reviews: [{ ...stale, commit_id: head }] }),
+    [{ stage: "owner_rejected", approval_kind: "review" }]);
+});
+
 test("a dismissed review cannot be superseded by an ambiguously timed comment", () => {
   const approval = { user: { login: owner }, body: "FAM-OWNER-APPROVED " + head,
     created_at: "2026-12-17T11:30:00Z" };
@@ -122,6 +130,26 @@ test("sync projects fixed evidence only and preserves earlier stages if CI looku
   assert.doesNotMatch(JSON.stringify(writes), /private irrelevant/);
 });
 
+test("sync reports a changed or unverifiable PR instead of silently treating it as checked", async () => {
+  for (const response of [null, { ...pr, number: 43 }, { ...pr, head: { sha: "invalid" } },
+    { ...pr, base: { ref: "other", repo: { full_name: repository } } },
+    { ...pr, base: { ref: "main", repo: { full_name: "other/project" } } }]) {
+    const calls = [];
+    const result = await syncOwnerPrEvidence({ owner, repository,
+      bridge: async body => {
+        calls.push(body);
+        return { ok: true, rows: [task] };
+      },
+      github: async path => {
+        assert.equal(path, "/pulls/42");
+        return response;
+      },
+    });
+    assert.deepEqual(result, { checked: 1, recorded: 0, unavailable: 1 });
+    assert.equal(calls.length, 1);
+  }
+});
+
 test("busy PRs require complete bounded decision history before recording approval", async () => {
   const other = { user: { login: "other" }, body: "irrelevant" };
   const rejection = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head,
@@ -159,4 +187,23 @@ test("publication checkout is pinned to the run revision", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-pages-production.yml", import.meta.url), "utf8");
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.doesNotMatch(workflow, /ref: main(?:\s|$)/);
+});
+
+test("a changed head stops tracking without adopting or approving the new revision", async () => {
+  const calls = [];
+  const result = await syncOwnerPrEvidence({ owner, repository,
+    bridge: async body => {
+      if (body.action === "owner_pr_observations") return { ok: true, rows: [task] };
+      calls.push(body); return { ok: true, saved: true };
+    },
+    github: async path => {
+      assert.equal(path, "/pulls/42");
+      return { ...pr, head: { sha: "c".repeat(40) } };
+    },
+  });
+  assert.deepEqual(result, { checked: 1, recorded: 1, unavailable: 0 });
+  assert.deepEqual(calls, [{ action: "record_owner_pr_observation", ...task,
+    stage: "revision_changed", approval_kind: null, merge_sha: null,
+    run_id: null, safety_run_id: null, publication_run_id: null }]);
+  assert.doesNotMatch(JSON.stringify(calls), /c{40}/);
 });

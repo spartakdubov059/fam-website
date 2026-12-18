@@ -1,12 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { publicationDate, publicationIndexUrl, parsePublicationIndex, observeLegalPublications,
-  recordLegalObservation, recentPublicationDates, recoverLegalObservations, listLegalObservationDates } from "../../scripts/fam-legal-publication-monitor.mjs";
+  recordLegalObservation, recentPublicationDates, recoverLegalObservations, listLegalObservationDates, legalDiagnosticLabel } from "../../scripts/fam-legal-publication-monitor.mjs";
 
 const now = Date.parse("2026-12-17T22:00:00Z");
 const id = "0001202612160001";
 const html = '<a href="/document/' + id + '?index=1">public</a>' +
   '<a href="https://evil.example/document/0001202612160002">external</a>';
+
+test("legal report exposes only fixed diagnostic labels", () => {
+  assert.match(legalDiagnosticLabel("source_timeout"), /не ответил вовремя/);
+  assert.match(legalDiagnosticLabel("archive_record_error"), /ошибка записи/);
+  for (const code of [undefined, "private response", "__proto__", "observed"]) {
+    assert.equal(legalDiagnosticLabel(code), "причина недоступности не установлена");
+  }
+});
 
 test("only official public document IDs are retained", () => {
   assert.equal(publicationDate(now), "2026-12-17");

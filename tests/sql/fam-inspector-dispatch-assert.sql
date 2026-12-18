@@ -8,12 +8,14 @@ begin
   end if;
 end;
 $test$;
-insert into private.fam_agent_tasks values
- ('11111111-1111-4111-8111-111111111111','technical','coder_patch_request',false,'scheduled_audit','queued',now(),0,2),
- ('22222222-2222-4222-8222-222222222222','technical','coder_patch_request',true,'scheduled_audit','queued',now(),0,2);
-insert into private.fam_agent_inspector_signals(event_id,task_id,outcome) values
- ('test:one','11111111-1111-4111-8111-111111111111','queued'),
- ('test:other','22222222-2222-4222-8222-222222222222','queued');
+insert into private.fam_agent_tasks
+  (id,agent_key,task_type,approval_required,source,status,available_at,attempt_count,max_attempts,title,description)
+values
+ ('11111111-1111-4111-8111-111111111111','technical','coder_patch_request',false,'scheduled_audit','queued',now(),0,2,'Synthetic inspector task','Synthetic test only'),
+ ('22222222-2222-4222-8222-222222222222','technical','coder_patch_request',true,'scheduled_audit','queued',now(),0,2,'Synthetic approval task','Synthetic test only');
+insert into private.fam_agent_inspector_signals(event_id,signal_code,signature,task_id,outcome) values
+ ('test:one','ci_workflow_failure','synthetic-one','11111111-1111-4111-8111-111111111111','queued'),
+ ('test:other','ci_workflow_failure','synthetic-other','22222222-2222-4222-8222-222222222222','queued');
 set local role service_role;
 do $test$
 begin
