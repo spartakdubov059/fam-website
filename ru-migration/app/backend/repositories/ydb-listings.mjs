@@ -1845,36 +1845,50 @@ export function createYdbListingsRepository(sql) {
       return true;
     },
 
-    async listOwnActiveListingIds(userId) {
-      if (typeof userId !== 'string' || !userId) throw new TypeError('invalid listing owner');
-      const statement = sql`SELECT id FROM fam_listings WHERE user_id = ${userId} AND status = 'active'
-        ORDER BY created_at DESC LIMIT 100;`;
+    async listOwnActiveListingIds(userId, schoolId) {
+      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid listing owner scope');
+      const statement = sql`SELECT id FROM fam_listings WHERE user_id = ${userId} AND school_id = ${schoolId}
+        AND status = 'active' ORDER BY created_at DESC, id DESC LIMIT 10001;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      return ((await statement)?.[0] ?? []).map(row => row.id);
+      const rows = (await statement)?.[0] ?? [];
+      if (rows.length > 10000) throw Error('own_listing_id_limit');
+      return rows.map(row => row.id);
     },
 
-    async listOwnListingSummaries(userId) {
-      if (typeof userId !== 'string' || !userId) throw new TypeError('invalid listing owner');
+    async listOwnListingSummaries(userId, schoolId) {
+      return (await this.listOwnListingSummariesPage(userId, schoolId)).listings;
+    },
+
+    async listOwnListingSummariesPage(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId || (before !== null && !cursor))
+        throw new TypeError('invalid listing owner scope');
       const statement = sql`SELECT id, title, description, category, price_text, is_event,
-        event_date, event_time, event_type, max_seats, status, photo_status, created_at
-        FROM fam_listings WHERE user_id = ${userId}
-        ORDER BY created_at DESC LIMIT 100;`;
+        event_date, event_time, event_type, max_seats, status, photo_status, created_at,
+        CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_listings
+        WHERE user_id = ${userId} AND school_id = ${schoolId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      return ((await statement)?.[0] ?? []).map(row => ({
-        id: row.id, title: row.title, description: row.description, category: row.category,
-        price_text: row.price_text, is_event: Boolean(row.is_event), event_date: row.event_date || null,
-        event_time: row.event_time || null, event_type: row.event_type || null,
-        max_seats: Number(row.max_seats || 0), status: row.status,
-        photo_status: row.photo_status || 'none', created_at: row.created_at,
-      }));
+      const rows = (await statement)?.[0] ?? [];
+      const hasMore = rows.length > 100, last = rows[99];
+      return { has_more: hasMore, next_cursor: hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null,
+        listings: rows.slice(0, 100).map(row => ({
+          id: row.id, title: row.title, description: row.description, category: row.category,
+          price_text: row.price_text, is_event: Boolean(row.is_event), event_date: row.event_date || null,
+          event_time: row.event_time || null, event_type: row.event_type || null,
+          max_seats: Number(row.max_seats || 0), status: row.status,
+          photo_status: row.photo_status || 'none', created_at: row.created_at,
+        })) };
     },
 
-    async deleteOwnListing(userId, listingId) {
-      if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !UUID.test(listingId)) {
+    async deleteOwnListing(userId, listingId, schoolId) {
+      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId || typeof listingId !== 'string' || !UUID.test(listingId)) {
         throw new TypeError('invalid own listing deletion');
       }
       return sql.begin(async tx => {
-        const rows = await tx`SELECT user_id, is_event, image_key FROM fam_listings WHERE id = ${listingId} LIMIT 1;`;
+        const rows = await tx`SELECT user_id, is_event, image_key FROM fam_listings WHERE id = ${listingId} AND school_id = ${schoolId} LIMIT 1;`;
         const listing = rows?.[0]?.[0];
         if (!listing || listing.user_id !== userId) return null;
 
@@ -1902,7 +1916,7 @@ export function createYdbListingsRepository(sql) {
         }
         await tx`DELETE FROM fam_favorites WHERE listing_id = ${listingId};`;
 
-        await tx`DELETE FROM fam_listings WHERE id = ${listingId} AND user_id = ${userId};`;
+        await tx`DELETE FROM fam_listings WHERE id = ${listingId} AND user_id = ${userId} AND school_id = ${schoolId};`;
         return { id: listingId, media_cleanup: mediaCleanup };
       });
     },

@@ -1096,12 +1096,22 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor?.id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       if (typeof repository?.listOwnActiveListingIds !== 'function') return { status: 503, body: { ok: false, error: 'own_listings_unavailable' } };
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before' || params.getAll(key).length !== 1)
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_listing_cursor' } };
       try {
-        const listing_ids = await repository.listOwnActiveListingIds(actor.id);
+        const listing_ids = before ? [] : await repository.listOwnActiveListingIds(actor.id, actor.school_id);
+        if (typeof repository.listOwnListingSummariesPage === 'function') {
+          const page = await repository.listOwnListingSummariesPage(actor.id, actor.school_id, before);
+          return { status: 200, body: { ok: true, listing_ids, ...page, owner_id: actor.id } };
+        }
+        if (before) return { status: 503, body: { ok: false, error: 'own_listings_unavailable' } };
         const listings = typeof repository.listOwnListingSummaries === 'function'
-          ? await repository.listOwnListingSummaries(actor.id) : [];
+          ? await repository.listOwnListingSummaries(actor.id, actor.school_id) : [];
         return { status: 200, body: { ok: true, listing_ids, listings } };
       }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
@@ -1153,7 +1163,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return { status: 403, body: { ok: false, error: 'school_profile_required' } };
       if (typeof repository?.deleteOwnListing !== 'function') return { status: 503, body: { ok: false, error: 'listing_delete_unavailable' } };
       try {
-        const deleted = await repository.deleteOwnListing(actor.id, ownListingMatch[1]);
+        const deleted = await repository.deleteOwnListing(actor.id, ownListingMatch[1], actor.school_id);
         if (!deleted) return { status: 404, body: { ok: false, error: 'listing_unavailable' } };
         let imageCleanup = deleted.media_cleanup ? 'queued' : 'not_needed';
         if (deleted.media_cleanup && typeof pendingImages?.delete === 'function'

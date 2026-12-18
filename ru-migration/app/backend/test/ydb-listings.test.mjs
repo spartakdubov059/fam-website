@@ -32,10 +32,10 @@ test('own listing summaries are scoped to owner and omit database ownership and 
       price_text: 'Бесплатно', status: 'pending', photo_status: 'pending', created_at: '2026-01-01',
       image_key: 'private/key', user_id: 'private-owner', school_id: 'private-school' }]]);
   });
-  const result = await repository.listOwnListingSummaries('owner-a');
-  assert.deepEqual(values, ['owner-a']);
-  assert.match(query, /WHERE user_id = \?/);
-  assert.match(query, /ORDER BY created_at DESC LIMIT 100/);
+  const result = await repository.listOwnListingSummaries('11111111-1111-4111-8111-111111111111', 'school-a');
+  assert.deepEqual(values, ['11111111-1111-4111-8111-111111111111', 'school-a', true, '0', '0', '']);
+  assert.match(query, /WHERE user_id = \? AND school_id = \?/);
+  assert.match(query, /ORDER BY created_at DESC, id DESC LIMIT 101/);
   assert.equal(result[0].status, 'pending');
   assert.equal(result[0].photo_status, 'pending');
   assert.equal(Object.hasOwn(result[0], 'image_key'), false);
@@ -1034,7 +1034,7 @@ test('own listing deletion is owner-bound and removes dependents in one transact
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
   const repo = createYdbListingsRepository(sql);
   const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-  const result = await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', id);
+  const result = await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', id, 'school-a');
   assert.equal(result.id, id);
   assert.equal(result.media_cleanup.object_key, 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp');
   assert.ok(calls.some(call => call.text.includes('DELETE FROM fam_event_registrations')));
@@ -1043,7 +1043,7 @@ test('own listing deletion is owner-bound and removes dependents in one transact
   assert.ok(calls.some(call => call.text.includes("SET status = 'deleting'")));
   assert.ok(calls.some(call => call.text.includes('DELETE FROM fam_listings')));
   assert.ok(calls.find(call => call.text.includes('DELETE FROM fam_listings')).values.includes('11111111-1111-4111-8111-111111111111'));
-  assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id), null);
+  assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id, 'school-a'), null);
   await assert.rejects(repo.deleteOwnListing('student-id', 'not-a-uuid'), TypeError);
 });
 
@@ -1063,7 +1063,7 @@ test('own listing deletion refuses a foreign or unverified media reference befor
       return [[]];
     };
     const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
-    await assert.rejects(createYdbListingsRepository(sql).deleteOwnListing(owner, id), /ownership_unverified/);
+    await assert.rejects(createYdbListingsRepository(sql).deleteOwnListing(owner, id, 'school-a'), /ownership_unverified/);
     assert.ok(calls.every(query => !/^(?:UPDATE|DELETE|INSERT)/.test(query.trim())));
   }
 });
@@ -1566,4 +1566,30 @@ test('own idea history is bounded and scopes both ideas and image counts to the 
   assert.match(imageQuery.text, /user_id = \?/);
   assert.match(imageQuery.text, /school_id = \?/);
   assert.ok(imageQuery.values.includes('school-a'));
+});
+
+test('own listing pages and deletion require a school and cannot cross school boundaries', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const calls = [];
+  const tx = async (strings, ...values) => {
+    const query = strings.join('?'); calls.push({ query, values });
+    if (query.includes('SELECT user_id, is_event, image_key')) {
+      assert.match(query, /school_id = \?/);
+      return values[1] === 'school-a' ? [[{ user_id: owner, is_event: false, image_key: '' }]] : [[]];
+    }
+    return [[]];
+  };
+  const sql = Object.assign((strings, ...values) => {
+    calls.push({ query: strings.join('?'), values }); return Promise.resolve([[]]);
+  }, { begin: callback => callback(tx) });
+  const repo = createYdbListingsRepository(sql);
+  await assert.rejects(repo.listOwnListingSummariesPage(owner, ''), TypeError);
+  await assert.rejects(repo.listOwnActiveListingIds(owner, ''), TypeError);
+  await assert.rejects(repo.deleteOwnListing(owner, id, ''), TypeError);
+  await repo.listOwnListingSummariesPage(owner, 'school-b', '123456.' + id);
+  assert.ok(calls[0].query.includes('school_id = ?'));
+  assert.ok(calls[0].values.includes('school-b'));
+  assert.equal(await repo.deleteOwnListing(owner, id, 'school-b'), null);
+  assert.equal(calls.some(({ query }) => /^\s*(DELETE|UPDATE)/.test(query)), false);
 });

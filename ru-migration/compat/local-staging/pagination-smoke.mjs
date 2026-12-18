@@ -77,6 +77,27 @@ try {
   const favorites = await get('?view=favorites');
   assert.equal(favorites.status, 200);
   assert.deepEqual(favorites.body.listings.map(row => row.id), [ids[104]]);
+  // The private owner history must paginate and exclude another school even for the same owner.
+  const ownPage = async before => {
+    const response = await fetch(origin + '/api/v1/me/listings'
+      + (before ? '?before=' + encodeURIComponent(before) : ''), { headers: { cookie } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const ownFirst = await ownPage();
+  assert.equal(ownFirst.has_more, true);
+  assert.equal(ownFirst.listing_ids.includes(foreignId), false);
+  const ownNext = await ownPage(ownFirst.next_cursor);
+  const ownIds = [...ownFirst.listings, ...ownNext.listings].map(row => row.id);
+  assert.ok(ids.every(id => ownIds.includes(id)));
+  assert.equal(ownIds.includes(foreignId), false);
+  assert.equal(new Set(ownIds).size, ownIds.length);
+  const foreignDelete = await fetch(origin + '/api/v1/listings/' + foreignId, {
+    method: 'DELETE', headers: { cookie, origin },
+  });
+  assert.equal(foreignDelete.status, 404);
+  const badCursor = await fetch(origin + '/api/v1/me/listings?before=invalid', { headers: { cookie } });
+  assert.equal(badCursor.status, 400);
   // Equal timestamps exercise the UUID tie-breaker in the real YDB cursor.
   const incoming = Array.from({ length: 52 }, () => randomUUID());
   const student = '11111111-1111-4111-8111-111111111111';
