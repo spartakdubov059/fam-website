@@ -48,7 +48,8 @@ export function runRuSandboxQa({ cwd, revision, patch, approvedPaths, imageId, e
       '--pids-limit=64', '--memory=256m', '--cpus=1', '--user=65534:65534',
       '--volume', dir + ':/workspace:ro', '--workdir=/workspace', '--entrypoint=node', imageId,
       '--test', ...TESTS]);
-    if (result.status !== 0 || result.error) return fail('SANDBOX_QA_FAILED_OR_UNAVAILABLE');
+    if (result.error || result.status === null || result.status > 1) return fail('SANDBOX_QA_UNAVAILABLE');
+    if (result.status === 1) return fail('SANDBOX_REGRESSION_FAILED');
     const expected = TESTS.reduce((total, path) => {
       const source = run('git', ['show', revision + ':' + path], { cwd });
       return source.status === 0 ? total + [...source.stdout.matchAll(/^test\(/gm)].length : NaN;

@@ -1,0 +1,27 @@
+import { execFileSync } from 'node:child_process';
+import { isRuAgentArtifactDirectory, saveRuAgentArtifact } from './ru-agent-artifact.mjs';
+import { createRuQaBridge } from './ru-agent-qa-bridge.mjs';
+import { createLocalRuModel } from './ru-agent-proposal.mjs';
+import { runRuAgentQueueTask } from './ru-agent-queue-runner.mjs';
+
+// Explicit operator entry point. This process never receives QA authority.
+try {
+  const env = process.env;
+  if (env.FAM_RU_QUEUE_WORKER_ENABLED !== '1' || env.FAM_RU_QA_WORKER_TOKEN
+      || !isRuAgentArtifactDirectory(env.FAM_RU_AGENT_ARTIFACT_DIR)) throw Error('INVALID_WORKER_CONFIGURATION');
+  const cwd = process.cwd();
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
+    timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const branch = git('symbolic-ref', '--short', 'HEAD');
+  const revision = git('rev-parse', '--verify', 'HEAD');
+  if (!/^(?:codex\/|migration\/)/.test(branch)) throw Error('ISOLATED_BRANCH_REQUIRED');
+  const bridge = createRuQaBridge({ url: env.FAM_RU_AGENT_BRIDGE_URL, token: env.FAM_RU_CODER_WORKER_TOKEN });
+  const model = createLocalRuModel({ enabled: env.FAM_RU_LOCAL_MODEL_ENABLED === '1' });
+  const result = await runRuAgentQueueTask({ cwd, branch, revision, bridge, model,
+    saveProposal: value => saveRuAgentArtifact({ directory: env.FAM_RU_AGENT_ARTIFACT_DIR, ...value }) });
+  console.log(result.code);
+  if (!result.ok) process.exitCode = 1;
+} catch {
+  console.error('RU_AGENT_WORKER_CONFIGURATION_OR_RUNTIME_UNAVAILABLE');
+  process.exitCode = 1;
+}
