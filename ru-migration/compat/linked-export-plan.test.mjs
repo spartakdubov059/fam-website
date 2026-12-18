@@ -22,3 +22,12 @@ test('requires evidence from the matching source and refuses live authorization'
   assert.equal(prepareLinkedExportPlan(batch([result])).code, 'LINKED_EXPORT_EVIDENCE_MISMATCH');
   assert.equal(prepareLinkedExportPlan({ ...batch(), live_import_authorized: true }).code, 'INVALID_COORDINATED_EXPORT');
 });
+
+test('catalog-scoped export cannot produce a ready plan without source coverage', () => {
+  const scope = 'a'.repeat(64);
+  const incomplete = { ...batch(), scope_digest: scope,
+    manifest_digest: hash(['fam-ru-coordinated-export-v3', scope, []]) };
+  const result = prepareLinkedExportPlan(incomplete);
+  assert.equal(result.ok, false);
+  assert.equal(result.live_cutover_authorized, false);
+});
