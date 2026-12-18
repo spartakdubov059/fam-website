@@ -19,3 +19,19 @@ alter table public.profiles add column created_at timestamptz default now();
 create table public.council_admin_audit(school_id text, actor_id uuid, target_id uuid,
   action text, details jsonb);
 grant all on public.council_admin_audit to service_role;
+
+alter table public.listings alter column moderation_status set default 'approved';
+alter table public.listings enable row level security;
+alter table public.ideas enable row level security;
+alter table public.messages enable row level security;
+alter table public.profiles enable row level security;
+grant select on public.listings, public.ideas, public.messages, public.profiles to anon, authenticated;
+create policy test_profile_self on public.profiles for select to authenticated using (id=auth.uid());
+create policy test_listing_visible on public.listings for select to authenticated using (
+ user_id=auth.uid() or (status='active' and moderation_status='approved' and
+ school_id=(select school_id from public.profiles where id=auth.uid())));
+create policy test_idea_visible on public.ideas for select to authenticated using (
+ user_id=auth.uid() or (ai_status='approved' and
+ school_id=(select school_id from public.profiles where id=auth.uid())));
+create policy test_message_visible on public.messages for select to authenticated
+ using (sender_id=auth.uid() or receiver_id=auth.uid());
