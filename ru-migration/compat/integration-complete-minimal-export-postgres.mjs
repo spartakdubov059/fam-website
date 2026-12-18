@@ -364,8 +364,26 @@ try{
       // Exercise the assembled full-catalog plan, including reviewed empty
       // domains, through checkpoint creation and read-only replay.
       const runId='synthetic-linked-'+randomUUID();
+      const interrupted=await rehearseSyntheticCatalogMigration({batch:result,sql,runId,mediaStore,
+        async afterImport(step){if(step==='reviewed_dispositions')throw Error('synthetic interruption before checkpoint');}});
+      assert.equal(interrupted.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
+      assert.equal(interrupted.step,'reviewed_dispositions');
       const rehearsal=await rehearseSyntheticCatalogMigration({batch:result,sql,runId,mediaStore});
       assert.equal(rehearsal.ok,true,JSON.stringify(rehearsal));
+      // The full catalog must persist its reviewed exclusions, and replay
+      // must reject altered evidence without repairing it implicitly.
+      const dispositionTable='public.school_accounts';
+      const receipts=(await sql`SELECT decision_digest FROM fam_linked_rehearsal_dispositions
+        WHERE run_id=${runId} AND source_table=${dispositionTable};`)[0];
+      assert.equal(receipts.length,1);
+      await sql`UPDATE fam_linked_rehearsal_dispositions SET decision_digest=${'f'.repeat(64)}
+        WHERE run_id=${runId} AND source_table=${dispositionTable};`;
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
+        'LINKED_COMMITTED_TARGET_MISMATCH');
+      assert.deepEqual((await sql`SELECT decision_digest FROM fam_linked_rehearsal_dispositions
+        WHERE run_id=${runId} AND source_table=${dispositionTable};`)[0],[{decision_digest:'f'.repeat(64)}]);
+      await sql`UPDATE fam_linked_rehearsal_dispositions SET decision_digest=${receipts[0].decision_digest}
+        WHERE run_id=${runId} AND source_table=${dispositionTable};`;
       const staged=(await sql`SELECT profile_version FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0];
       assert.equal(staged.length,1);
       await sql`UPDATE fam_legacy_migration_profiles SET profile_version=${'0'.repeat(64)} WHERE user_id=${visitor};`;
