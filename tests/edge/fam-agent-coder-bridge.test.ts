@@ -31,6 +31,10 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         if (body.p_from !== "2026-12-11" || body.p_to !== "2026-12-17") throw new Error("unexpected_range");
         return Response.json([{ publication_date: mode === "bad_dates" ? "2020-01-01" : "2026-12-17" }]);
       }
+      if (name === "get_fam_agent_queue_health") return Response.json({
+        queued: 0, claimed: 0, in_progress: 0, failed_last_24h: 0,
+        expired_leases: 0, oldest_queued_minutes: 0,
+      });
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
       if (name === "advance_fam_agent_coder_task") return Response.json(true);
       if (name === "get_fam_verified_agent_memory") {
@@ -67,6 +71,17 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     }
     if (!(await (await invoke(qa, "synthetic-qa-token")).json()).advanced) throw new Error("qa_stage_rejected");
     if (!(await (await invoke(pr, "synthetic-qa-token")).json()).advanced) throw new Error("pr_evidence_rejected");
+    calls.length = 0;
+    // Run the post-deployment preflight against the actual handler, with
+    // synthetic credentials and an in-memory RPC. Only health may be read.
+    const { checkBridgeRoles } = await import("../../scripts/fam-qa-role-preflight.mjs");
+    const verified = await checkBridgeRoles({
+      workerToken: "synthetic-worker-token", qaToken: "synthetic-qa-token",
+      fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => handler!(new Request(input, init)),
+    });
+    if (!verified || calls.join(",") !== "get_fam_agent_queue_health") {
+      throw new Error("role_preflight_not_read_only");
+    }
     calls.length = 0;
     const claim = await (await invoke({ action: "claim", worker_id })).json();
     if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task ||
