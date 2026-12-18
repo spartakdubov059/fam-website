@@ -738,8 +738,15 @@ try {
     'private own-listing projection only returns the authenticated student’s active ids');
   assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-student', null))).status, 404,
     'a different student cannot remove someone else’s listing');
-  assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-admin', null))).status, 403,
-    'school staff cannot use the ordinary-student self-delete route');
+  assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-admin', null))).status, 404,
+    'school staff cannot use the owner route for someone else’s listing');
+  const foreignPhoto = 'pending/22222222-2222-4222-8222-222222222222/dddddddd-dddd-4ddd-8ddd-dddddddddddd.webp';
+  await sql`UPDATE fam_listings SET image_key = ${foreignPhoto} WHERE id = ${deletable.id};`;
+  assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-registrant', null))).status, 503,
+    'a corrupted foreign media reference blocks deletion');
+  assert.equal((await sql`SELECT id FROM fam_listings WHERE id = ${deletable.id};`)[0].length, 1);
+  assert.equal((await sql`SELECT status FROM fam_pending_media WHERE object_key = ${deletionPhotoKey};`)[0][0].status, 'linked');
+  await sql`UPDATE fam_listings SET image_key = ${deletionPhotoKey} WHERE id = ${deletable.id};`;
   const ownDelete = await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-registrant', null));
   assert.deepEqual(ownDelete, { status: 200, body: { ok: true, deleted: true, image_cleanup: 'complete' } });
   assert.deepEqual(deletedMediaKeys, [deletionPhotoKey]);

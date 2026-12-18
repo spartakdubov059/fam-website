@@ -1028,7 +1028,7 @@ test('own listing deletion is owner-bound and removes dependents in one transact
       return [[{ user_id: '11111111-1111-4111-8111-111111111111', is_event: true,
         image_key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' }]];
     }
-    if (text.includes('SELECT status FROM fam_pending_media')) return [[{ status: 'linked' }]];
+    if (text.includes('SELECT user_id FROM fam_pending_media')) return [[{ user_id: '11111111-1111-4111-8111-111111111111' }]];
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -1045,6 +1045,27 @@ test('own listing deletion is owner-bound and removes dependents in one transact
   assert.ok(calls.find(call => call.text.includes('DELETE FROM fam_listings')).values.includes('11111111-1111-4111-8111-111111111111'));
   assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id), null);
   await assert.rejects(repo.deleteOwnListing('student-id', 'not-a-uuid'), TypeError);
+});
+
+test('own listing deletion refuses a foreign or unverified media reference before writing', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  for (const [imageKey, mediaOwner] of [
+    [`pending/${other}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`, other],
+    [`pending/${owner}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`, other],
+    ['arbitrary/private.webp', null],
+  ]) {
+    const calls = [];
+    const tx = async strings => {
+      const text = strings.join('?'); calls.push(text);
+      if (text.includes('SELECT user_id, is_event, image_key FROM fam_listings')) return [[{ user_id: owner, is_event: true, image_key: imageKey }]];
+      if (text.includes('SELECT user_id FROM fam_pending_media')) return [[{ user_id: mediaOwner }]];
+      return [[]];
+    };
+    const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
+    await assert.rejects(createYdbListingsRepository(sql).deleteOwnListing(owner, id), /ownership_unverified/);
+    assert.ok(calls.every(query => !/^(?:UPDATE|DELETE|INSERT)/.test(query.trim())));
+  }
 });
 
 test('favorite repository binds user and listing ids and refuses to favorite a missing listing', async () => {

@@ -847,7 +847,11 @@ test('ordinary students can delete only their own listing and media cleanup stay
   actor = { id: '22222222-2222-4222-8222-222222222222', role: 'student', school_id: 'school-a' };
   assert.equal((await handler(remove)).status, 404);
   actor = { id: '33333333-3333-4333-8333-333333333333', role: 'school_admin', school_id: 'school-a' };
-  assert.equal((await handler(remove)).status, 403);
+  assert.equal((await handler(remove)).status, 404, 'administrators cannot delete someone else through the owner route');
+  for (const role of ['council_member', 'school_admin']) {
+    actor = { id: userId, role, school_id: 'school-a' };
+    assert.equal((await handler(remove)).status, 200, 'every active school role can delete its own listing');
+  }
 });
 
 test('school administrators require fresh Yandex auth to delete another member listing', async () => {

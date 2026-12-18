@@ -508,6 +508,15 @@ try {
   await until("document.querySelector('#ruModerationStatus')?.textContent.includes('Объявление удалено')");
   assert.equal(await evaluate(`fetch('/api/v1/school/admin/overview').then(r => r.json())
     .then(d => d.listings.some(x => x.id === ${JSON.stringify(disposableListing)}))`), false);
+  const ownListing = await evaluate(`fetch('/api/v1/listings', {method:'POST',
+    headers:{'content-type':'application/json'}, body:JSON.stringify({title:'Собственное объявление администратора',
+      description:'Синтетическая проверка владельца', category:'Учёба'})}).then(r => r.json()).then(d => d.id)`);
+  assert.ok(ownListing);
+  await switchAccount('admin');
+  const ownCard = "[...document.querySelectorAll('.ru-own-listing')].find(c => c.textContent.includes('Собственное объявление администратора'))";
+  await until(`!!(${ownCard})?.querySelector('button')`);
+  await evaluate(`(${ownCard}).querySelector('button').click()`);
+  await until(`(${ownCard})?.textContent.includes('Объявление удалено')`);
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: promptAdapter.identifier });
   await switchAccount('second');
   await until("fetch('/api/v1/me/suspension').then(r => r.json()).then(d => d.suspended === false)");

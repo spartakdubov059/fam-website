@@ -1123,7 +1123,8 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor || actor.role !== 'student') return { status: 403, body: { ok: false, error: 'student_profile_required' } };
+      if (!actor?.id || !actor.school_id || !['student', 'council_member', 'school_admin'].includes(actor.role))
+        return { status: 403, body: { ok: false, error: 'school_profile_required' } };
       if (typeof repository?.deleteOwnListing !== 'function') return { status: 503, body: { ok: false, error: 'listing_delete_unavailable' } };
       try {
         const deleted = await repository.deleteOwnListing(actor.id, ownListingMatch[1]);

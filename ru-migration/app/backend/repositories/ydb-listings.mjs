@@ -1851,23 +1851,29 @@ export function createYdbListingsRepository(sql) {
         const listing = rows?.[0]?.[0];
         if (!listing || listing.user_id !== userId) return null;
 
+        // Never delete an object merely because a listing references its key.
+        // The key and its inventory record must both belong to the author.
+        let mediaCleanup = null;
+        if (listing.image_key) {
+          const parts = typeof listing.image_key === 'string' ? listing.image_key.split('/') : [];
+          if (parts.length !== 3 || parts[0] !== 'pending' || parts[1].toLowerCase() !== userId.toLowerCase()
+              || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/i.test(parts[2])) {
+            throw new Error('listing_media_ownership_unverified');
+          }
+          const mediaRows = await tx`SELECT user_id FROM fam_pending_media WHERE object_key = ${listing.image_key} LIMIT 1;`;
+          if (mediaRows?.[0]?.[0]?.user_id !== userId) throw new Error('listing_media_ownership_unverified');
+          const claimToken = randomUUID();
+          await tx`UPDATE fam_pending_media SET status = 'deleting', claim_token = ${claimToken},
+              claim_until = Unwrap(CurrentUtcTimestamp() + Interval('PT5M'))
+            WHERE object_key = ${listing.image_key} AND user_id = ${userId};`;
+          mediaCleanup = { object_key: listing.image_key, claim_token: claimToken };
+        }
+
         if (listing.is_event) {
           await tx`DELETE FROM fam_event_registrations WHERE event_id = ${listingId};`;
           await tx`DELETE FROM fam_event_occupancy WHERE event_id = ${listingId};`;
         }
         await tx`DELETE FROM fam_favorites WHERE listing_id = ${listingId};`;
-
-        let mediaCleanup = null;
-        if (listing.image_key) {
-          const mediaRows = await tx`SELECT status FROM fam_pending_media WHERE object_key = ${listing.image_key} LIMIT 1;`;
-          if (mediaRows?.[0]?.[0]) {
-            const claimToken = randomUUID();
-            await tx`UPDATE fam_pending_media SET status = 'deleting', claim_token = ${claimToken},
-                claim_until = Unwrap(CurrentUtcTimestamp() + Interval('PT5M'))
-              WHERE object_key = ${listing.image_key};`;
-            mediaCleanup = { object_key: listing.image_key, claim_token: claimToken };
-          }
-        }
 
         await tx`DELETE FROM fam_listings WHERE id = ${listingId} AND user_id = ${userId};`;
         return { id: listingId, media_cleanup: mediaCleanup };
