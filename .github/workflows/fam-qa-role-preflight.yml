@@ -4,6 +4,9 @@ on:
     paths:
       - "scripts/fam-qa-role-preflight.mjs"
       - "tests/security/fam-qa-role-preflight.test.mjs"
+      - "tests/edge/fam-agent-coder-bridge.test.ts"
+      - "supabase/functions/fam-agent-coder-bridge/**"
+      - "scripts/fam-governance-bridge.mjs"
       - ".github/workflows/fam-qa-role-preflight.yml"
   workflow_dispatch:
 permissions:
@@ -20,6 +23,13 @@ jobs:
         with:
           node-version: "22"
       - run: node --test tests/security/fam-qa-role-preflight.test.mjs
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
+        with:
+          deno-version: "2.5.6"
+      - name: Verify the actual bridge handler with synthetic RPC
+        run: >-
+          deno test --no-lock --allow-env=SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN
+          tests/edge/fam-agent-coder-bridge.test.ts
   live-role-check:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: regression
