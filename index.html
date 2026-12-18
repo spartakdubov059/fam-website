@@ -26,6 +26,11 @@
   <meta name="twitter:description" content="Школьная доска объявлений.">
   <meta name="twitter:image" content="https://famru.netlify.app/banner-1.jpg">
   <meta name="twitter:image:alt" content="Друзья «Волны» вместе проводят время; сообщество ближе, чем кажется">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./volna-192.png">
+  <meta name="apple-mobile-web-app-title" content="Волна">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <script defer src="./volna-install.js"></script>
   <link rel="icon" type="image/svg+xml" href="./volna-mark.svg">
 
   <script src="./supabase-cdn-fallback.js"></script>
@@ -1278,6 +1283,7 @@
     }
 </style>
 <link rel="stylesheet" href="./volna-brand.css">
+<link rel="stylesheet" href="./volna-install.css">
 </head>
 <body>
   <noscript>
@@ -1329,6 +1335,7 @@
       <div class="hero" id="bannerCarousel"></div>
       <div class="hero-dots" id="heroDots"></div>
     </div>
+    <button type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Установить Волну</button>
     <div class="search-pill">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
       <input type="search" id="searchInput" placeholder="Поиск по названию или описанию..." aria-label="Поиск по объявлениям">
@@ -1550,6 +1557,7 @@
       <details class="profile-box profile-disclosure profile-account-disclosure" id="profileAccountPanel">
         <summary><span class="profile-disclosure-title"><span class="profile-shortcut-icon">⚙️</span><span><b>Управление аккаунтом</b><small>Настройки профиля, безопасность и выход</small></span></span><span class="profile-disclosure-arrow">⌄</span></summary>
         <div class="profile-disclosure-body">
+          <button type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Установить Волну</button>
           <label class="hero-autoplay-setting"><input type="checkbox" id="heroAutoplayPauseSetting"> <span><b>Остановить автоматическую смену баннеров</b><small>Настройка действует только в этом браузере. Режим уменьшения движения также останавливает автопрокрутку.</small></span></label>
           <div class="profile-avatar-settings"><div class="avatar-preview avatar-preview-small" id="avatarSettingsPreview">?</div><div><b>Фото профиля</b><p>Аватары проходят автоматическую проверку перед обновлением.</p></div><label class="button button-secondary button-small" for="avatarInput">Изменить</label></div>
           <form id="accountEmailForm" style="margin-top:12px;"><div class="form-group"><label for="accountEmail">Электронная почта</label><input id="accountEmail" type="email" class="form-control" autocomplete="email" required></div><button type="submit" class="button button-secondary button-small">Изменить почту</button><div id="accountEmailStatus" role="status" style="font-size:11px;margin-top:6px;"></div></form>
@@ -5700,5 +5708,26 @@ window.onunhandledrejection = function() {
   });
 })();
 </script>
+<dialog id="volnaInstall" aria-labelledby="volnaInstallTitle">
+  <form method="dialog"><button aria-label="Закрыть" type="submit">×</button></form>
+  <button class="vi-back" hidden>‹ Назад к выбору устройства</button>
+  <div class="vi-picker">
+    <img src="./volna-192.png" width="52" height="52" alt="">
+    <h2 id="volnaInstallTitle">Установи Волну на своё устройство</h2>
+    <p>Выбери устройство — мы покажем, как добавить Волну и открывать её как приложение.</p>
+    <div class="vi-devices"></div>
+  </div>
+  <div class="vi-guide" hidden>
+    <h2 id="vi-device"></h2>
+    <div class="vi-art" aria-hidden="true">
+      <span class="vi-action"></span><span>→</span>
+      <span class="vi-screen"><img src="./volna-192.png" width="36" height="36" alt="">Волна</span>
+    </div>
+    <button type="button" class="button button-primary" hidden>Установить Волну</button>
+    <ol></ol>
+    <p>На устройстве появится иконка Волны. Нажимай на неё, чтобы открывать Волну как приложение.</p>
+    <button class="vi-done">Готово</button>
+  </div>
+</dialog>
 </body>
 </html>
