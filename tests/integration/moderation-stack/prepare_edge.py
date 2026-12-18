@@ -45,5 +45,13 @@ listing = old[old.index("create table if not exists private.listing_image_modera
 updated = new[new.index("create or replace function public.claim_listing_image_moderation_tasks"):new.index("revoke all on function public.enqueue_listing_image_moderation_task")]
 avatar = new[new.index("-- Private queue for avatars"):new.index("-- Retryable image-provider failures")]
 (root / "queue-fixture.sql").write_text(
-    "alter table public.profiles add column pending_avatar_request_id uuid;\\n"
-    + listing + updated + avatar)
+    "alter table public.profiles add column pending_avatar_request_id uuid;\n"
+    + listing + updated + avatar + """
+revoke all on function public.enqueue_listing_image_moderation_task(uuid,text,text,text,text,text,text,boolean,date,time without time zone,text,integer) from public,anon,authenticated;
+revoke all on function public.claim_listing_image_moderation_tasks(integer,integer) from public,anon,authenticated;
+revoke all on function public.finish_listing_image_moderation_task(uuid,text,text,text,integer,text,boolean) from public,anon,authenticated;
+grant execute on function public.enqueue_listing_image_moderation_task(uuid,text,text,text,text,text,text,boolean,date,time without time zone,text,integer) to service_role;
+grant execute on function public.claim_listing_image_moderation_tasks(integer,integer) to service_role;
+grant execute on function public.finish_listing_image_moderation_task(uuid,text,text,text,integer,text,boolean) to service_role;
+notify pgrst, 'reload schema';
+""")
