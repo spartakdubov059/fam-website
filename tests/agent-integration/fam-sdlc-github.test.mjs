@@ -16,7 +16,7 @@ const review = id => ({ id: 40+id, user: user(id), state: 'APPROVED', commit_id:
 
 function fixture(change = () => {}) {
   const d = structuredClone({ pr, repo, runs, workflows, commits: [{ sha, author: user(2), committer: user(2) }],
-    reviews: [review(1), review(3)], files: {}, permissions: { user3: { permission: 'write', user: user(3) } },
+    reviews: [review(1), review(3)], comments: [], files: {}, permissions: { user3: { permission: 'write', user: user(3) } },
     deployments: [{ id: 50, sha: merge, environment: 'production', created_at: '2026-12-18T01:00:00Z' }], statuses: [{ id: 51, state: 'success', created_at: '2026-12-18T02:00:00Z' }],
     post: [], postRuns: [] });
   change(d);
@@ -32,6 +32,7 @@ function fixture(change = () => {}) {
       { filename: 'scripts/fam-sdlc-github.mjs' }, { filename: 'tests/agent-integration/fam-sdlc-github.test.mjs' }
     ];
     else if (p === '/pulls/12/reviews') data = d.reviews;
+    else if (p === '/issues/12/comments') data = d.comments;
     else if (p === '/commits/' + sha + '/check-runs') data = { check_runs: d.runs };
     else if (p === '/commits/' + merge + '/check-runs') data = { check_runs: d.post };
     else if (p === '/actions/runs') data = { workflow_runs: path.includes(merge) ? d.postRuns : d.workflows };
@@ -66,6 +67,13 @@ test('authors, stale approvals and untrusted reviewers cannot approve', async ()
     d => { d.permissions.user3.permission = 'read'; },
     d => { d.reviews[0] = review(2); }
   ]) assert.equal((await observePullRequest(12, 'candidate', fixture(change))).decision, 'not_confirmed');
+});
+test('owner can explicitly authorize their PR without supplying independent review', async () => {
+  const command = body => ({ id: 70, user: user(1), body, updated_at: '2026-12-18T03:00:00Z' });
+  const change = d => { d.pr.user = user(1); d.reviews = [review(3)]; d.comments = [command('/approve ' + sha)]; };
+  assert.equal((await observePullRequest(12, 'candidate', fixture(change))).decision, 'candidate_confirmed');
+  assert.equal((await observePullRequest(12, 'candidate', fixture(d => { change(d); d.reviews = []; }))).decision, 'not_confirmed');
+  assert.equal((await observePullRequest(12, 'candidate', fixture(d => { change(d); d.comments = [command('/revoke ' + sha)]; }))).decision, 'not_confirmed');
 });
 test('missing resources, changed heads and incomplete author data fail closed', async () => {
   const absent = async () => { throw new Error('github_http_404'); };
