@@ -6,6 +6,8 @@ import { enqueueInspectorTask, fetchAgentMetrics, fetchQueueHealth, inspectQueue
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
+const ISSUE_PAGE_SIZE = 100;
+const MAX_ISSUE_PAGES = 10;
 const CORE_WORKFLOW = "fam-codex-developer.yml";
 const CODER_JOB = "Локальная модель готовит исправление";
 
@@ -262,8 +264,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   return lines.join("\n");
 }
 
-async function api(path, token, options = {}) {
-  const response = await fetch("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
+async function api(path, token, options = {}, fetchImpl = fetch) {
+  const response = await fetchImpl("https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY + path, {
     ...options,
     signal: AbortSignal.timeout(20_000),
     headers: {
@@ -281,31 +283,47 @@ async function api(path, token, options = {}) {
   return response.json();
 }
 
-async function publishIssue(report, token) {
-  const existing = await api("/issues?state=open&per_page=100", token);
-  if (!Array.isArray(existing) || existing.length === 100) {
-    throw new Error("Недостаточно данных для безопасного поиска уже созданного отчёта.");
+async function listOpenIssues(token, fetchImpl) {
+  const existing = [];
+  for (let page = 1; page <= MAX_ISSUE_PAGES; page += 1) {
+    const batch = await api(`/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}`, token, {}, fetchImpl);
+    if (!Array.isArray(batch)) throw new Error("GitHub вернул некорректный список задач.");
+    existing.push(...batch);
+    if (batch.length < ISSUE_PAGE_SIZE) return existing;
   }
-  const found = existing.find((issue) =>
-    !issue.pull_request && typeof issue.body === "string" &&
-    issue.body.includes(REPORT_MARKER)
-  );
+  throw new Error("Список открытых задач превысил безопасный предел поиска отчёта.");
+}
+
+export async function publishIssue(report, token, fetchImpl = fetch) {
+  const existing = await listOpenIssues(token, fetchImpl);
   const title = "FAM: контроль конфликтов, работоспособности и найма агентов";
+  const owner = (process.env.GITHUB_REPOSITORY || "").split("/")[0].toLowerCase();
+  if (!owner) throw new Error("Не указан владелец репозитория отчёта.");
+  // An unrelated issue can copy the marker. Only update a report created by
+  // the repository owner or GitHub Actions, and never choose between duplicates.
+  const matches = existing.filter((issue) =>
+    !issue.pull_request && issue.title === title && typeof issue.body === "string" &&
+    issue.body.includes(REPORT_MARKER) &&
+    [owner, "github-actions[bot]"].includes(String(issue.user?.login || "").toLowerCase()) &&
+    Number.isSafeInteger(issue.number) && issue.number > 0
+  );
+  if (matches.length > 1) throw new Error("Найдено несколько доверенных отчётов; обновление остановлено.");
+  const found = matches[0];
   if (found) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",
       body: JSON.stringify({ body: report }),
-    });
+    }, fetchImpl);
     return "Обновлена задача #" + found.number;
   }
   const created = await api("/issues", token, {
     method: "POST",
     body: JSON.stringify({ title, body: report }),
-  });
+  }, fetchImpl);
   return "Создана задача #" + created.number;
 }
 
-export async function main() {
+async function main() {
   const token = process.env.GH_TOKEN;
   if (!token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(process.env.GITHUB_REPOSITORY || "")) {
     throw new Error("Отсутствует токен GitHub Actions или корректное имя репозитория.");
@@ -433,11 +451,8 @@ export async function main() {
   }
   process.stdout.write("FAM governance: конфликтов " + disputes.length +
     ", предупреждений " + warnings.length + ", предложений " + proposals.length + "\n");
-  if (disputes.length || warnings.length || proposals.length) {
-    process.stdout.write(await publishIssue(report, token) + "\n");
-  } else {
-    process.stdout.write("Новых сигналов нет, отдельный issue не создаётся.\n");
-  }
+  // Keep the same daily report current even when no new signals are found.
+  process.stdout.write(await publishIssue(report, token) + "\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
