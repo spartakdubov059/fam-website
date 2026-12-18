@@ -54,5 +54,14 @@ revoke all on function public.finish_listing_image_moderation_task(uuid,text,tex
 grant execute on function public.enqueue_listing_image_moderation_task(uuid,text,text,text,text,text,text,boolean,date,time without time zone,text,integer) to service_role;
 grant execute on function public.claim_listing_image_moderation_tasks(integer,integer) to service_role;
 grant execute on function public.finish_listing_image_moderation_task(uuid,text,text,text,integer,text,boolean) to service_role;
+-- Test-only clock control for exercising lease reclamation without sleeping.
+create function public.test_make_listing_due(p_listing uuid) returns void
+language sql security definer set search_path=pg_catalog,public,private as $
+  update private.listing_image_moderation_queue set next_attempt_at=now()-interval '1 second',
+    locked_until=case when status='processing' then now()-interval '1 second' else null end
+  where listing_id=p_listing;
+$;
+revoke all on function public.test_make_listing_due(uuid) from public,anon,authenticated;
+grant execute on function public.test_make_listing_due(uuid) to service_role;
 notify pgrst, 'reload schema';
 """)
