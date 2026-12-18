@@ -166,6 +166,9 @@ export function prepareLinkedExportPlan(batch) {
         byCode.clear();
       }
     }
+    // A catalog-scoped export must produce every linked step and consume all receipts.
+    if (batch.scope_digest !== undefined && (plans.length !== 25 || byCode.size !== 0))
+      return fail('LINKED_PLAN_COVERAGE_REQUIRED');
     return { ok: true, code: 'LINKED_EXPORT_PLAN_READY', plans,
       source_manifest_digest: batch.manifest_digest, separate_exports: [...byCode.keys()].sort(),
       live_cutover_authorized: false };
