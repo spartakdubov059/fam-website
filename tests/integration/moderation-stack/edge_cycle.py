@@ -167,5 +167,40 @@ reports = decode(rpc("list_content_reports", {}, admin_token), "admin report que
 expect(len(reports) == 3, "missing reports")
 expect(decode(rpc("list_content_reports", {}, outsider_token), "other school queue") == [], "cross-school reports")
 expect(decode(rpc("resolve_content_report", {"p_id": listing_report, "p_state": "reviewed"}, admin_token), "review report") is True, "report decision")
-print("Local Edge listing, photo, idea, message, reports, outage, privacy and role checks passed")
+
+def worker():
+    return decode(request("POST", "/functions/v1/fam-listing-image-worker", anon,
+        {"limit": 1}, extra={"x-fam-agent-token": "synthetic-worker-only"}), "image worker")
+denied(request("POST", "/functions/v1/fam-listing-image-worker", anon, {"limit": 1}), "worker without token")
+queued = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
+    "p_user_id": author, "p_title": "Фото", "p_description": "Синтетическое объявление",
+    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a",
+    "p_image_path": path
+}), "enqueue listing photo")
+result = worker()
+expect(result.get("approved") == 1, "worker did not approve photo")
+rows = decode(request("GET", "/rest/v1/listings?id=eq." + queued["listing_id"], service), "worker listing")
+expect(rows[0]["photo_status"] == "approved" and rows[0]["image_url"], "photo state not approved")
+queued = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
+    "p_user_id": author, "p_title": "Фото", "p_description": "TEST_PROVIDER_520",
+    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a",
+    "p_image_path": path
+}), "enqueue failed provider")
+result = worker()
+expect(result.get("retry") == 1, "worker did not retry")
+rows = decode(request("GET", "/rest/v1/listings?id=eq." + queued["listing_id"], service), "retry listing")
+expect(rows[0]["status"] == "active" and rows[0]["photo_status"] == "pending" and not rows[0]["image_url"],
+    "retry photo must remain private")
+expect(worker().get("claimed") == 0, "empty or delayed queue should not be claimed")
+
+ok(request("POST", "/storage/v1/bucket", service, {"id": "avatars", "name": "avatars", "public": False}), "avatar bucket")
+avatar_path = author + "/avatar_" + author + "_" + str(uuid.uuid4()) + ".png"
+ok(request("POST", "/storage/v1/object/avatars-pending/" + avatar_path, service, image, content_type="image/png"), "avatar upload")
+signed = decode(request("POST", "/storage/v1/object/sign/avatars-pending/" + avatar_path, service, {"expiresIn": 300}), "avatar sign")["signedURL"]
+avatar_url = internal + (signed if signed.startswith("/storage/v1/") else "/storage/v1" + signed)
+avatar = submit({"kind": "avatar", "image_url": avatar_url})
+expect(avatar.get("status") == "pending", "avatar queue")
+expect(worker().get("avatar_approved") == 1, "avatar worker approval")
+print("Local Edge listing, photo, idea, message, reports, worker, outage, privacy and role checks passed")
+
 
