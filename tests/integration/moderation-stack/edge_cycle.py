@@ -43,7 +43,8 @@ def request(method, path, key, body=None, token=None, content_type="application/
 def ok(result, label):
     status, body = result
     if not 200 <= status < 300:
-        raise AssertionError(f"{label}: HTTP {status}")
+        detail = body[:400].decode("utf-8", "replace") if isinstance(body, bytes) else str(body)[:400]
+        raise AssertionError(f"{label}: HTTP {status} {detail}")
     return body
 
 def denied(result, label):
@@ -133,6 +134,36 @@ photo = submit({**listing, "image_url": url, "description": "TEST_PROVIDER_DOWN"
 expect(photo.get("ok") and photo.get("status") == "pending", "photo outage")
 denied(request("GET", "/storage/v1/object/public/listing-images-pending/" + path, anon), "pending photo public")
 ok(council("review_manual_listing", target_id=photo["listing"]["id"], decision="reject"), "reject pending photo")
+rejected_rows = decode(request("GET", "/rest/v1/listings?id=eq." + photo["listing"]["id"], anon, token=peer_token), "rejected photo listing")
+expect(len(rejected_rows) == 0, "rejected photo listing became public")
+
+# A synthetic photo that needs manual review becomes public only after the school admin approves it.
+manual_approve_path = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
+ok(request("POST", "/storage/v1/object/listing-images-pending/" + manual_approve_path, service, image, content_type="image/png"), "manual approval photo upload")
+manual_approve_signed = decode(request("POST", "/storage/v1/object/sign/listing-images-pending/" + manual_approve_path, service, {"expiresIn": 300}), "manual approval photo sign")["signedURL"]
+manual_approve_url = internal + (manual_approve_signed if manual_approve_signed.startswith("/storage/v1/") else "/storage/v1" + manual_approve_signed)
+manual_approve = submit({**listing, "image_url": manual_approve_url, "description": "TEST_PROVIDER_DOWN"})
+expect(manual_approve.get("ok") and manual_approve.get("status") == "pending", "manual approval photo was not held")
+manual_approve_id = manual_approve["listing"]["id"]
+denied(request("GET", "/storage/v1/object/public/listing-images-pending/" + manual_approve_path, anon), "manual review image publicly readable")
+expect(decode(request("GET", "/rest/v1/listings?id=eq." + manual_approve_id, anon, token=peer_token), "hidden manual photo") == [], "manual review listing visible before approval")
+ok(council("review_manual_listing", target_id=manual_approve_id, decision="approve"), "approve manual photo")
+approved_rows = decode(request("GET", "/rest/v1/listings?id=eq." + manual_approve_id, anon, token=peer_token), "approved manual photo listing")
+expect(len(approved_rows) == 1 and approved_rows[0].get("status") == "active", "approved manual listing not visible")
+public_image_url = approved_rows[0].get("image_url") or ""
+expect("/storage/v1/object/public/listings-images/listing_" + author + "_" in public_image_url, "approved manual photo URL missing")
+public_image_path = public_image_url.split("/storage/v1/object/public/listings-images/", 1)[1]
+denied(request("GET", "/storage/v1/object/public/listings-images/" + public_image_path, anon), "approved school photo leaked publicly")
+peer_signed = decode(request("POST", "/storage/v1/object/sign/listings-images/" + public_image_path, anon, {"expiresIn": 300}, token=peer_token), "same-school signed photo")
+peer_signed_url = peer_signed["signedURL"]
+if peer_signed_url.startswith("/object/sign/"):
+    peer_signed_url = internal + "/storage/v1" + peer_signed_url
+elif peer_signed_url.startswith("/storage/v1/"):
+    peer_signed_url = internal + peer_signed_url
+published_image = ok(request("GET", peer_signed_url.removeprefix(internal), anon) if peer_signed_url.startswith(internal) else request("GET", peer_signed_url, anon), "approved same-school photo fetch")
+expect(published_image == image, "approved manual photo bytes changed")
+denied(request("POST", "/storage/v1/object/sign/listings-images/" + public_image_path, anon, {"expiresIn": 300}, token=outsider_token), "cross-school photo signing")
+
 # A second rejected submission must not delete the first submission's staged file.
 submit({**listing, "image_url": url, "description": "Почта test@example.com"})
 ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + path, service), "staged file retained")
