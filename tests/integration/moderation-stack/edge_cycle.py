@@ -150,4 +150,17 @@ down = submit({"kind": "message", "body": "TEST_PROVIDER_DOWN", "receiver_id": p
 expect(not down.get("ok") and down.get("status") == "pending", "message outage")
 cross = invoke("submit-content", token, {"kind": "message", "body": "Добрый день", "receiver_id": outsider})
 denied(cross, "cross-school message")
-print("Local Edge listing, photo, idea, message, outage, privacy and role checks passed")
+
+def rpc(name, body, who):
+    return request("POST", "/rest/v1/rpc/" + name, anon, body, who)
+listing_report = decode(rpc("report_content", {"p_kind": "listing", "p_target": safe["listing"]["id"], "p_reason": "spam"}, peer_token), "report listing")
+decode(rpc("report_content", {"p_kind": "idea", "p_target": idea["idea"]["id"], "p_reason": "other"}, peer_token), "report idea")
+decode(rpc("report_content", {"p_kind": "message", "p_target": message["message"]["id"], "p_reason": "other"}, peer_token), "report message")
+denied(rpc("report_content", {"p_kind": "message", "p_target": message["message"]["id"], "p_reason": "other"}, outsider_token), "cross-school report")
+denied(rpc("list_content_reports", {}, token), "student report queue")
+reports = decode(rpc("list_content_reports", {}, admin_token), "admin report queue")
+expect(len(reports) == 3, "missing reports")
+expect(decode(rpc("list_content_reports", {}, outsider_token), "other school queue") == [], "cross-school reports")
+expect(decode(rpc("resolve_content_report", {"p_id": listing_report, "p_state": "reviewed"}, admin_token), "review report") is True, "report decision")
+print("Local Edge listing, photo, idea, message, reports, outage, privacy and role checks passed")
+
