@@ -20,6 +20,7 @@ for filename in ("index.ts", "dispute-reviewer.ts"):
 export async function fakeProviderFetch(url: string, options: RequestInit): Promise<Response> {
   const body = String(options.body ?? "");
   if (!url.startsWith("https://api.openai.com/")) throw new Error("unexpected provider");
+  if (body.includes("TEST_IMAGE_520") && body.includes("image_url")) return new Response("{}", { status: 520 });
   if (body.includes("TEST_PROVIDER_DOWN")) return new Response("{}", { status: 503 });
   if (body.includes("TEST_PROVIDER_520")) return new Response("{}", { status: 520 });
   if (body.includes("TEST_PROVIDER_LIMIT")) return new Response("{}", { status: 429 });
