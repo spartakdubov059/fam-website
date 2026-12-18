@@ -1,0 +1,28 @@
+name: FAM release evidence
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: "Exact 40-character candidate commit SHA"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Read exact candidate CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAM_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: node scripts/fam-github-release-evidence.mjs
