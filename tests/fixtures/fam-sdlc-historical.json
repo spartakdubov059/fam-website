@@ -1,0 +1,143 @@
+[
+  {
+    "pr": 270,
+    "case": "pages-fallback",
+    "criterion": "pages-stays-on-origin",
+    "risk": "standard",
+    "revision": "765fa27a4dc4d4ee265efd047f8cb4238bd15588",
+    "test": "tests/security/fam-domain-fallback.test.mjs",
+    "pattern": "standalone entry point",
+    "runner": "node",
+    "base_revision": "c19f1807881134fbda68b137ed03857a09056120"
+  },
+  {
+    "pr": 274,
+    "case": "pages-allowlist",
+    "criterion": "preview-assets-excluded",
+    "risk": "standard",
+    "revision": "420d99d9ccb187a3bcd09a5fa1dbabe0a941e4e2",
+    "test": "tests/security/fam-domain-sync.test.mjs",
+    "pattern": "stale Pages content fails",
+    "runner": "node",
+    "base_revision": "44af43186866e08174d85881aedd8e6a50203b45"
+  },
+  {
+    "pr": 275,
+    "case": "pages-retry",
+    "criterion": "retry-selects-own-artifact",
+    "risk": "standard",
+    "revision": "fd1a08e0f7464510575ad70e67f7837ca5f19270",
+    "test": "tests/security/fam-pages-release.test.mjs",
+    "pattern": "artifact is allowlisted",
+    "runner": "node",
+    "base_revision": "01a9f23831856853d5a51a2ccbb3d262c3ae1ae7"
+  },
+  {
+    "pr": 279,
+    "case": "season-end",
+    "criterion": "season-card-expires",
+    "risk": "standard",
+    "revision": "e360d2b327e4bda4f14603ec4939c8f780c02a67",
+    "test": "tests/holiday-preview/season-policy.test.cjs",
+    "pattern": "switch off at midnight",
+    "runner": "node",
+    "base_revision": "985a92198019211cbc5ab0b603da0b249528b965"
+  },
+  {
+    "pr": 280,
+    "case": "carousel-touch",
+    "criterion": "touch-resumes-with-pause-respected",
+    "risk": "standard",
+    "revision": "411d7a1828a068791bc94da68fde9204d7195da4",
+    "test": "tests/holiday-integration/winter-carousel.cjs",
+    "pattern": "",
+    "runner": "browser"
+  },
+  {
+    "pr": 288,
+    "case": "json-retry",
+    "criterion": "retry-uses-exact-schema",
+    "risk": "standard",
+    "revision": "da12154059e9811d35eb4e2ef3a20622a0560ecd",
+    "test": "tests/security/fam-qwen-focused-recovery.test.mjs",
+    "pattern": "JSON fallback repeats",
+    "runner": "node",
+    "base_revision": "c5e929eaf136adf9bc04786bbf3fe325bd0165fa"
+  },
+  {
+    "pr": 290,
+    "case": "queue-race",
+    "criterion": "concurrent-signals-create-one-task",
+    "risk": "critical",
+    "revision": "2468de287bf457b567fb5d11d47925a03bc17478",
+    "test": "tests/sql/inspector-enqueue-concurrency.py",
+    "pattern": "",
+    "runner": "postgres"
+  },
+  {
+    "pr": 295,
+    "case": "timestamp-zero",
+    "criterion": "zero-and-invalid-dates",
+    "risk": "standard",
+    "revision": "918fb858fb0ab15d10b40eb6882fa26815b48f2f",
+    "test": "tests/agent-benchmark/time-ago.test.mjs",
+    "pattern": "Unix epoch value zero",
+    "runner": "node",
+    "base_revision": "1f0f4f0efe0ec4963c0acc8112b8ac0cc1ed5cb2"
+  },
+  {
+    "pr": 298,
+    "case": "report-pagination",
+    "criterion": "find-unique-report-after-page-one",
+    "risk": "standard",
+    "revision": "abbf779ce91d9d999fb1936f5d03f361fcc72f6f",
+    "test": "tests/security/fam-agent-governance.test.mjs",
+    "pattern": "paginating past 100",
+    "runner": "node",
+    "base_revision": "6a906fabd8cce5969cca1e420580ed0d45268e59"
+  },
+  {
+    "pr": 299,
+    "case": "qwen-stage-count",
+    "criterion": "no-task-is-not-model-success",
+    "risk": "standard",
+    "revision": "7575105f97d0574d16c691036d831e5268f3497e",
+    "test": "tests/security/fam-agent-metrics.test.mjs",
+    "pattern": "metrics distinguish no-task",
+    "runner": "node",
+    "base_revision": "3eb5a48cd9d594c3767dc3bdd5c1e4d311a2ee92"
+  },
+  {
+    "pr": 300,
+    "case": "photo-label",
+    "criterion": "inherited-photo-label-correct",
+    "risk": "standard",
+    "revision": "6d35978477f971959b96b5750b0443d4b8f8c91d",
+    "test": "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs",
+    "pattern": "focused case",
+    "runner": "node",
+    "base_revision": "3eb5a48cd9d594c3767dc3bdd5c1e4d311a2ee92"
+  },
+  {
+    "pr": 303,
+    "case": "qa-role",
+    "criterion": "qa-token-denied-worker-access",
+    "risk": "critical",
+    "revision": "6fbe2a2233283a33e55826abd1b843a79d0c0463",
+    "test": "tests/security/fam-qa-role-preflight.test.mjs",
+    "pattern": "fails closed on missing",
+    "runner": "node",
+    "base_revision": "7575105f97d0574d16c691036d831e5268f3497e"
+  },
+  {
+    "pr": 305,
+    "case": "inspector-scope",
+    "criterion": "protected-paths-remain-denied",
+    "risk": "critical",
+    "revision": "60dfee4e6d0fa294eaa59a1b9f0c8c9b90362988",
+    "test": "tests/security/fam-inspector-governance-proposals.test.mjs",
+    "pattern": "infrastructure proposals are bounded",
+    "runner": "node",
+    "base_revision": "7575105f97d0574d16c691036d831e5268f3497e"
+  }
+]
