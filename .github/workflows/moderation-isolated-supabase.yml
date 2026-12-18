@@ -64,7 +64,7 @@ jobs:
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218230000_fence_listing_worker_leases.sql
           printf 'OPENAI_API_KEY=synthetic-local-only\nFAM_AGENT_WORKER_TOKEN=synthetic-worker-only\nFAM_STORAGE_PUBLIC_URL=https://test-project.supabase.co\n' > "$RUNNER_TEMP/fam-edge.env"
           cd "$RUNNER_TEMP/fam-moderation-isolated"
-          supabase functions serve --env-file "$RUNNER_TEMP/fam-edge.env" > "$RUNNER_TEMP/fam-edge.log" 2>&1 &
+          FAM_STORAGE_PUBLIC_URL=https://test-project.supabase.co supabase functions serve --env-file "$RUNNER_TEMP/fam-edge.env" > "$RUNNER_TEMP/fam-edge.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/fam-edge.pid"
           cd "$GITHUB_WORKSPACE"
           python3 tests/integration/moderation-stack/edge_cycle.py "$RUNNER_TEMP/fam-local.env"

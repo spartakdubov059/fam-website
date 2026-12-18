@@ -66,7 +66,7 @@ for attempt in range(90):
         test_config = decode(invoke("test-config", None, {}), "test config")
         internal = test_config["url"].rstrip("/")
         if test_config.get("public_url") != "https://test-project.supabase.co":
-            raise SystemExit("Canonical test storage URL was not supplied to Edge runtime")
+            raise SystemExit("Canonical test storage URL mismatch: " + repr(test_config.get("public_url")))
         break
     except (OSError, AssertionError, KeyError):
         time.sleep(2)
