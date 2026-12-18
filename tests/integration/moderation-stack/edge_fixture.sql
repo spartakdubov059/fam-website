@@ -35,3 +35,7 @@ create policy test_idea_visible on public.ideas for select to authenticated usin
  school_id=(select school_id from public.profiles where id=auth.uid())));
 create policy test_message_visible on public.messages for select to authenticated
  using (sender_id=auth.uid() or receiver_id=auth.uid());
+
+-- Columns selected by council-management when checking account restrictions.
+alter table public.account_suspensions add column id uuid default gen_random_uuid(),
+ add column school_id text, add column target_role text, add column duration_hours integer;
