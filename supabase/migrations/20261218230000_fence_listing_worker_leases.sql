@@ -40,7 +40,7 @@ begin
   update private.listing_image_moderation_queue set status=p_decision,locked_until=null,updated_at=now()
     where listing_id=p_listing and status='manual_review';
   return true;
-end $;
+end $$;
 
 create or replace function public.finish_listing_image_moderation_task(
   p_queue_id uuid,
