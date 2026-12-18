@@ -204,8 +204,26 @@ test("daily report refuses ambiguous trusted issues without writing", async () =
   }
 });
 
+test("Boss report is scheduled at 07:00 Moscow time", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  const docs = readFileSync(new URL("../../docs/FAM_AGENT_GOVERNANCE.md", import.meta.url), "utf8");
+  const schedule = workflow.match(/^  schedule:\s*\n((?:    .*\n)+)/m)?.[1];
+  assert.ok(schedule);
+  assert.deepEqual([...schedule.matchAll(/cron:\s*"([^"]+)"/g)].map(match => match[1]), ["0 4 * * *"]);
+  assert.match(docs, /04:00 UTC \(07:00 МСК\)/);
+});
+
 test("Boss persists the daily report even without new signals", () => {
   const script = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
   assert.match(script, /process\.stdout\.write\(await publishIssue\(report, token\)/);
   assert.doesNotMatch(script, /if \(disputes\.length \|\| warnings\.length \|\| proposals\.length\)\s*\{\s*process\.stdout\.write\(await publishIssue/);
+});
+
+test("queue completions do not imply verified fixes", () => {
+  const report = makeReport({ now: NOW, agentMetrics: [
+    { agent: "technical", total: 954, completed: 947, failed: 7, active: 0 },
+  ] });
+  assert.match(report, /завершено задач 947/);
+  assert.match(report, /Завершение задачи не подтверждает исправление/);
+  assert.doesNotMatch(report, /technical: всего 954, успешно 947/);
 });
