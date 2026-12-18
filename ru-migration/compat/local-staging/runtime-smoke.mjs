@@ -20,12 +20,16 @@ const close=server=>new Promise(resolve=>server.close(resolve));
 const pair=generateKeyPairSync('rsa',{modulusLength:2048});
 const jwk={...pair.publicKey.export({format:'jwk'}),kid:'synthetic',alg:'RS256',use:'sig'};
 const objects=new Map();
+let bucketChecks=0,bucketAvailable=true;
 const fixture=createServer(async(req,res)=>{
   try{
     if(req.url==='/keys'&&req.method==='GET'){
       res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({keys:[jwk]}));return;
     }
     const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+    if(req.method==='HEAD'&&/^\/synthetic-private\/?$/.test(pathname)&&req.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')){
+      bucketChecks++;res.writeHead(bucketAvailable?200:403);res.end();return;
+    }
     if(!pathname.startsWith('/synthetic-private/')||!req.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')){
       res.writeHead(403);res.end();return;
     }
@@ -88,6 +92,9 @@ try{
     return {status:response.status,bytes,json};
   };
   assert.equal((await request('/api/health')).status,200);
+  assert.equal(bucketChecks,1,'readiness must check the actual bucket');
+  assert.equal((await request('/api/health')).status,200);
+  assert.equal(bucketChecks,1,'readiness must cache the bucket check');
   assert.equal((await request('/api/v1/me')).status,401);
   assert.equal((await request('/api/v1/me',{token:jwt('student',generateKeyPairSync('rsa',{modulusLength:2048}).privateKey)})).status,401);
   assert.equal((await request('/api/v1/me',{subject:'student'})).status,200);
@@ -144,6 +151,11 @@ try{
       FAM_RU_S3_ACCESS_KEY_ID:'synthetic',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-only',
     },{authFetch});
     handler=createRequestHandler(yRuntime);
+    bucketAvailable=false;
+    const degraded=await fetch(yOrigin+'/api/health');
+    assert.equal(degraded.status,503);
+    assert.equal((await degraded.json()).services.objectStorage,false);
+    bucketAvailable=true;
     const start=await fetch(yOrigin+'/auth/yandex/start',{redirect:'manual'});
     assert.equal(start.status,302);
     const authorization=new URL(start.headers.get('location'));

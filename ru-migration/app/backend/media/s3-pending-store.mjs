@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
 import { createPendingImageStore } from './pending-images.mjs';
@@ -27,7 +27,7 @@ async function readBoundedBody(body, maxBytes) {
   return Buffer.concat(chunks, totalBytes);
 }
 
-export function createS3PendingImageStore(env = process.env, { send, get, remove, list, head, signUrl } = {}) {
+export function createS3PendingImageStore(env = process.env, { send, get, remove, list, head, signUrl, checkBucket } = {}) {
   const endpoint = env.FAM_RU_S3_ENDPOINT;
   const bucket = env.FAM_RU_S3_BUCKET;
   const accessKeyId = env.FAM_RU_S3_ACCESS_KEY_ID;
@@ -149,6 +149,15 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
   const store = createPendingImageStore({ sharp, bucket, putObject });
   return Object.freeze({
     ...store,
+    // A read-only authenticated bucket check. It does not prove write access
+    // or that the bucket policy is private.
+    async checkAvailability() {
+      try {
+        if (checkBucket) await checkBucket({ Bucket: bucket });
+        else await client.send(new HeadBucketCommand({ Bucket: bucket }), { abortSignal: AbortSignal.timeout(3000) });
+        return true;
+      } catch { return false; }
+    },
     putArchivedEventImage,
     listArchivedEventImageIds,
     createArchivedEventImageUrl,

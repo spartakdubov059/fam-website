@@ -269,3 +269,14 @@ test('S3 account inventory rejects incomplete or malformed pagination metadata',
     await store.close();
   }
 });
+
+test('bucket availability fails closed on an authenticated check failure', async () => {
+  let bucket;
+  const store = createS3PendingImageStore(env, { checkBucket: async input => { bucket = input.Bucket; } });
+  assert.equal(await store.checkAvailability(), true);
+  assert.equal(bucket, 'private-test');
+  store.close();
+  const unavailable = createS3PendingImageStore(env, { checkBucket: async () => { throw Error('unavailable'); } });
+  assert.equal(await unavailable.checkAvailability(), false);
+  unavailable.close();
+});

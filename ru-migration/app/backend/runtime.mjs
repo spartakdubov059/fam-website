@@ -31,10 +31,10 @@ import { createStepUpCookie } from './auth/step-up-cookie.mjs';
 import { initializeOptionalLocalModeration } from './services/optional-local-moderation.mjs';
 import { createLegacyLinkRuntime } from './services/legacy-link-runtime.mjs';
 
-export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, mediaConfigured }) {
+export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, mediaConfigured, mediaReady = false }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
   const databaseAvailable = databaseReady === true;
-  const objectStorageAvailable = mediaConfigured === true;
+  const objectStorageAvailable = mediaConfigured === true && mediaReady === true;
   return {
     mode: 'isolated-copy',
     ready: authConfigured && databaseAvailable && objectStorageAvailable,
@@ -44,7 +44,7 @@ export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, database
       : !databaseAvailable
         ? 'Russian backend database is not ready.'
         : !objectStorageAvailable
-          ? 'Russian object storage is not configured.'
+          ? (mediaConfigured ? 'Russian object storage is unavailable.' : 'Russian object storage is not configured.')
           : yandexConfigured
             ? 'Russian backend, database, and object storage are configured.'
             : 'Russian backend, database, and object storage are configured with OIDC bearer authentication.',
@@ -94,6 +94,25 @@ export function createYdbReadinessProbe(sql, { cacheMs = 5000, now = () => Date.
   };
 }
 
+// Bucket checks are read-only and coalesced to limit request volume.
+export function createMediaReadinessProbe(store, { cacheMs = 300_000, now = Date.now } = {}) {
+  if (!Number.isSafeInteger(cacheMs) || cacheMs < 1000 || cacheMs > 600_000 || typeof now !== 'function')
+    throw new TypeError('invalid media readiness probe configuration');
+  let checkedAt = 0, cached = null, inFlight = null;
+  return async () => {
+    if (!store || typeof store.checkAvailability !== 'function') return false;
+    const time = now();
+    if (cached !== null && time >= checkedAt && time - checkedAt < (cached ? cacheMs : Math.min(cacheMs, 15_000))) return cached;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try { cached = (await store.checkAvailability()) === true; } catch { cached = false; }
+      checkedAt = now();
+      return cached;
+    })();
+    try { return await inFlight; } finally { inFlight = null; }
+  };
+}
+
 export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch } = {}) {
   const databaseUrl = env.FAM_RU_DATABASE_URL;
   const issuer = env.FAM_RU_AUTH_ISSUER;
@@ -116,6 +135,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
     && env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY);
   const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
+  const probeMediaReadiness = createMediaReadinessProbe(pendingImages);
   const credentialsProvider = createYdbCredentials(env);
   const driver = new Driver(databaseUrl, { credentialsProvider });
   await driver.ready();
@@ -148,11 +168,17 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     return { ...health, queues: { ...health.queues, safe_agent_tasks: safeAgentTasks },
       content_read: health.content_read === false && safeAgentTasks.content_read === false };
   };
+  const getReadiness = async () => {
+    const [databaseReady, mediaReady] = await Promise.all([
+      probeYdbReadiness(), mediaConfigured ? probeMediaReadiness() : false,
+    ]);
+    return getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
+      databaseReady, mediaConfigured, mediaReady });
+  };
   const systemHealthTask = allowBackgroundJobsOnly
     ? createBackgroundSystemHealthTask({ databaseCheck: probeYdbReadiness, schemaCheck: schemaHealthCheck, queueHealthCheck })
     : createSystemHealthTaskHandler({
-      readinessCheck: async () => getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
-        databaseReady: await probeYdbReadiness(), mediaConfigured }),
+      readinessCheck: getReadiness,
       timerCheck: checkSystemdTimerHealth,
       schemaCheck: schemaHealthCheck,
       queueHealthCheck,
@@ -201,8 +227,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     mediaApi,
     legacyLinkApi: legacyLink?.handle || null,
     legacyLinkConfig: legacyLink?.publicConfig || null,
-    getReadiness: async () => getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
-      databaseReady: await probeYdbReadiness(), mediaConfigured }),
+    getReadiness,
     getBackgroundReadiness: async () => ({ database: await probeYdbReadiness(), objectStorageConfigured: mediaConfigured }),
     getRuBackgroundQueueHealth: async () => {
       const health = await repository.getRuBackgroundQueueHealth();
