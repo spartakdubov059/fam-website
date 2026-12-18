@@ -706,3 +706,12 @@ test("scheduled Boss dispatches one reserved owner task and reports validated ag
   });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test("queue completions do not imply verified fixes", () => {
+  const report = makeReport({ now: NOW, agentMetrics: [
+    { agent: "technical", total: 954, completed: 947, failed: 7, active: 0 },
+  ] });
+  assert.match(report, /завершено задач 947/);
+  assert.match(report, /Завершение задачи не подтверждает исправление/);
+  assert.doesNotMatch(report, /technical: всего 954, успешно 947/);
+});

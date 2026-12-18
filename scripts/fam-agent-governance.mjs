@@ -732,7 +732,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   lines.push("В штаб поступают только счётчики задач; тексты, ID и данные учеников не передаются.");
   lines.push("", "## Метрики работы агентов");
   if (!agentMetrics.length) lines.push("Агрегаты заданий недоступны; статистика не считается нулевой.");
-  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", успешно " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  for (const item of agentMetrics) lines.push("- " + clean(item.agent, 50) + ": всего " + item.total + ", завершено задач " + item.completed + ", ошибка " + item.failed + ", заблокировано " + item.blocked + ", отменено " + item.cancelled + ", активно " + item.active + ", ждут решения владельца " + item.awaiting_approval + ".");
+  lines.push("Завершение задачи не подтверждает исправление сайта. Генерация, QA и PR учитываются отдельно.");
   lines.push("Показатели выше собраны по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам. Индивидуальные отчёты сотрудников пока не подключены; эти числа не подтверждают выполнение обязанностей каждого сотрудника.");
   lines.push("", "## Девять утверждённых ролей — доступные подтверждения");
   lines.push("Область отчёта: FAM_CURRENT. Это обзор подключённых источников, а не доказательство, что каждый сотрудник получил отдельное поручение и передал свой структурированный отчёт Боссу.");
