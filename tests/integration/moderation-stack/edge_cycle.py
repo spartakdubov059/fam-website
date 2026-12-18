@@ -205,7 +205,8 @@ expect(rows[0]["status"] == "hidden" and rows[0]["photo_status"] == "pending" an
 
 # Verify the real RPC bridges uncertain photos to the manual queue.
 def service_rpc(name, payload):
-    return decode(request("POST", "/rest/v1/rpc/" + name, service, payload), name)
+    body = ok(request("POST", "/rest/v1/rpc/" + name, service, payload), name)
+    return json.loads(body) if body else None
 manual = service_rpc("enqueue_listing_image_moderation_task", {
     "p_user_id": author, "p_title": "Фото", "p_description": "Синтетическое объявление",
     "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": path
