@@ -21,6 +21,7 @@ export async function fakeProviderFetch(url: string, options: RequestInit): Prom
   const body = String(options.body ?? "");
   if (!url.startsWith("https://api.openai.com/")) throw new Error("unexpected provider");
   if (body.includes("TEST_PROVIDER_DOWN")) return new Response("{}", { status: 503 });
+  if (body.includes("TEST_PROVIDER_520")) return new Response("{}", { status: 520 });
   if (body.includes("TEST_PROVIDER_LIMIT")) return new Response("{}", { status: 429 });
   if (body.includes("TEST_PROVIDER_TIMEOUT")) throw new DOMException("synthetic", "TimeoutError");
   if (url.endsWith("/chat/completions") && body.includes("idea_to_review")) {
