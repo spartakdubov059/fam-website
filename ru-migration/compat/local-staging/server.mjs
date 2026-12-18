@@ -99,7 +99,9 @@ async function authenticateConfirmed(req) {
   const identity = authenticate(req), confirmed = stepUp.read(req, identity);
   return identity && confirmed ? { ...identity, step_up_confirmed_at: confirmed } : identity;
 }
-const listingsApi = guard(createListingsApi({ authenticate: authenticateConfirmed, resolveActor, repository, pendingImages: media, moderationAdvisor,
+// The disposable YDB VM can lag the host after sleep. Use the same clock for
+// challenge issuance, cookies and protected-action freshness checks.
+const listingsApi = guard(createListingsApi({ authenticate: authenticateConfirmed, resolveActor, repository, pendingImages: media, moderationAdvisor, now: syntheticNow,
   safetyKey: randomBytes(32).toString('hex'), verificationKey: randomBytes(32),
   stepUpCookie: stepUp, sendStepUpEmail: async ({ to, code }) => { mailbox.set(to, code); },
   sendRoleVerificationEmail: async ({ to, code }) => { mailbox.set(to, code); } }));

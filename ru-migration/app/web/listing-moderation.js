@@ -1,4 +1,4 @@
-import { requestWithEmailStepUp } from './step-up-email.js';
+import { requestWithEmailStepUp, stepUpFailureMessage } from './step-up-email.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STAFF_ROLES = new Set(['school_admin', 'council_member']);
@@ -69,15 +69,14 @@ export async function initializeListingModeration({ document = globalThis.docume
     }
     status.textContent = 'Проверяем возможность безопасного удаления аккаунта…';
     try {
-      const { response, result, stepUpError } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
+      const { response, result, stepUpError, retryAfterSeconds } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
         url: `/api/v1/school/accounts/${encodeURIComponent(account.id)}`, init: {
         method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ confirmation }),
       } });
       if (result?.error === 'fresh_authentication_required') {
-        status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Аккаунт не изменён.'
-          : 'Не удалось подтвердить действие по почте. Аккаунт не изменён.';
+        status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
         return;
       }
       if (!response.ok || result?.ok !== true) throw new Error('account_deletion_failed');
@@ -99,15 +98,14 @@ export async function initializeListingModeration({ document = globalThis.docume
     }
     status.textContent = 'Проверяем возможность удаления объявления…';
     try {
-      const { response, result, stepUpError } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
+      const { response, result, stepUpError, retryAfterSeconds } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
         url: `/api/v1/school/listings/${listing.id}`, init: {
           method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify({ confirmation }),
         } });
       if (result?.error === 'fresh_authentication_required') {
-        status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Объявление не изменено.'
-          : 'Не удалось подтвердить действие по почте. Объявление не изменено.';
+        status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
         return;
       }
       if (!response.ok || result?.ok !== true) throw new Error('listing_deletion_failed');
@@ -609,13 +607,12 @@ export async function initializeListingModeration({ document = globalThis.docume
         const response = await fetchImpl(options.url, options.init);
         return { response, result: await json(response), stepUpError: null };
       };
-      const { response, result, stepUpError } = await request({ fetchImpl, promptImpl, url: path,
+      const { response, result, stepUpError, retryAfterSeconds } = await request({ fetchImpl, promptImpl, url: path,
         init: { method: 'PATCH', credentials: 'same-origin', cache: 'no-store',
           headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) } });
       if (!response.ok) {
         if (result?.error === 'fresh_authentication_required') {
-          status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Изменений нет.'
-            : 'Не удалось подтвердить административное действие по почте. Изменений нет.';
+          status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
           return;
         }
         if (result?.error === 'already_suspended') { status.textContent = 'У этого аккаунта уже есть действующее ограничение.'; return; }

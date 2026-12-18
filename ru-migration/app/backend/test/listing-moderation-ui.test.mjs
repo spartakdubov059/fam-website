@@ -391,7 +391,7 @@ test('school suspension UI explains the email step-up flow and fails safely when
   const issue = calls.find(call => call.init.method === 'PATCH' && JSON.parse(call.init.body).action === 'issue');
   assert.equal(issue.url, `/api/v1/suspensions/${target}`);
   assert.deepEqual(JSON.parse(issue.init.body), { action: 'issue', duration_hours: 72, reason: reason.value });
-  assert.match(f.status.textContent, /Не удалось подтвердить административное действие по почте/);
+  assert.match(f.status.textContent, /Не удалось подтвердить действие по почте/);
   assert.equal(f.status.children.some(child => child.href), false);
   const activeCard = f.queue.children.find(card => card.children.some(child => child.textContent?.startsWith('Причина:')));
   const lift = activeCard.children.at(-1);

@@ -97,7 +97,9 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         catch { return { status: 503, body: { ok: false, error: 'step_up_verification_unavailable' } }; }
         return result.ok ? { status: 200, body: { ok: true, sent: true } }
           : { status: ['step_up_unavailable', 'email_delivery_unavailable', 'verified_email_required'].includes(result.code) ? 503 : 429,
-            body: { ok: false, error: result.code || 'step_up_verification_unavailable' } };
+            body: { ok: false, error: result.code || 'step_up_verification_unavailable',
+              ...(Number.isSafeInteger(result.retry_after_seconds) && result.retry_after_seconds > 0 && result.retry_after_seconds <= 3600
+                ? { retry_after_seconds: result.retry_after_seconds } : {}) } };
       }
       if (input?.action === 'verify') {
         if (!stepUpCookie?.issue) return { status: 503, body: { ok: false, error: 'step_up_unavailable' } };
