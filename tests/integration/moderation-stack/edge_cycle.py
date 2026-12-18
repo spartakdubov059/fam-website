@@ -115,6 +115,9 @@ own = submit({**listing, "description": "TEST_PROVIDER_DOWN"}, admin_token)
 denied(council("review_manual_listing", admin_token, target_id=own["listing"]["id"], decision="approve"), "self review")
 reject = submit({**listing, "description": "TEST_PROVIDER_LIMIT"})
 ok(council("review_manual_listing", target_id=reject["listing"]["id"], decision="reject"), "reject listing")
+for failure in ("TEST_PROVIDER_520", "TEST_PROVIDER_TIMEOUT"):
+    result = submit({**listing, "description": failure})
+    expect(result.get("ok") and result.get("status") == "pending", "provider failure must stay private")
 contact = submit({**listing, "description": "Почта test@example.com"})
 expect(not contact.get("ok"), "contact accepted")
 
@@ -129,6 +132,7 @@ url = internal + (signed if signed.startswith("/storage/v1/") else "/storage/v1"
 photo = submit({**listing, "image_url": url, "description": "TEST_PROVIDER_DOWN"})
 expect(photo.get("ok") and photo.get("status") == "pending", "photo outage")
 denied(request("GET", "/storage/v1/object/public/listing-images-pending/" + path, anon), "pending photo public")
+ok(council("review_manual_listing", target_id=photo["listing"]["id"], decision="reject"), "reject pending photo")
 # A second rejected submission must not delete the first submission's staged file.
 submit({**listing, "image_url": url, "description": "Почта test@example.com"})
 ok(request("GET", "/storage/v1/object/authenticated/listing-images-pending/" + path, service), "staged file retained")
