@@ -73,6 +73,22 @@ try {
   await until("document.querySelector('#ruHeroTrack .hero-img img')?.complete && document.querySelector('#ruHeroTrack .hero-img img')?.naturalWidth === 1200");
   assert.equal(await evaluate(`document.querySelectorAll('#ruHeroTrack img[src*="volna-banner-"]').length`), 11);
   assert.equal(await evaluate("fetch('/assets/volna-permanent.webp').then(r => r.ok)"), true);
+  // Category selection should take the user to results and honor reduced motion.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const categoryScroll = await evaluate(`(() => {
+    const original = Element.prototype.scrollIntoView, calls = [];
+    Element.prototype.scrollIntoView = function(options) { calls.push({id:this.id, options}); };
+    try {
+      document.querySelector('.cat-tile[data-ru-category="Учёба"]').click();
+      document.querySelector('#ruShowAllListings').click();
+      return calls;
+    } finally { Element.prototype.scrollIntoView = original; }
+  })()`);
+  assert.deepEqual(categoryScroll, [
+    {id:'publicListings',options:{behavior:'instant',block:'start'}},
+    {id:'publicListings',options:{behavior:'instant',block:'start'}}
+  ]);
+  await send('Emulation.setEmulatedMedia', { features: [] });
   // The original seasonal layer must stay decorative and use the mobile artwork.
   assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere[aria-hidden=true]')"), true);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).pointerEvents"), 'none');

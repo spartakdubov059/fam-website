@@ -145,6 +145,10 @@ window.onunhandledrejection = function() {
         </nav>
       </main><footer class="footer"><span class="footer-brand">Волна</span></footer>`;
 
+    const scrollToBoard = (target = document.getElementById('publicListings'), block = 'start') => {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      target?.scrollIntoView?.({ behavior: reduced ? 'instant' : 'smooth', block });
+    };
     const search = document.getElementById('ruSearchInput');
     let searchTimer;
     const searchBoard = () => {
@@ -158,7 +162,7 @@ window.onunhandledrejection = function() {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(searchBoard, 250);
     });
-    search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); searchBoard(); } });
+    search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); searchBoard(); scrollToBoard(); } });
     document.addEventListener('famru:board-state', event => {
       clearTimeout(searchTimer);
       search.value = event.detail.search;
@@ -172,23 +176,25 @@ window.onunhandledrejection = function() {
       document.querySelectorAll('.cat-tile').forEach(item => item.classList.remove('active'));
       if (!wasActive) tile.classList.add('active');
       searchBoard();
+      scrollToBoard(tile.dataset.ruCategory === 'Мероприятия' && !wasActive
+        ? document.getElementById('ruAfishaFeed') : document.getElementById('publicListings'));
     }));
     document.getElementById('ruShowAllListings').addEventListener('click', () => {
       search.value = '';
       document.querySelectorAll('.cat-tile').forEach(item => item.classList.remove('active'));
       searchBoard();
+      scrollToBoard();
     });
     document.getElementById('ruCreateListing').addEventListener('click', () => {
       const form = document.getElementById('ruListingForm');
       form.hidden = !form.hidden;
-      if (!form.hidden) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!form.hidden) scrollToBoard(form, 'center');
     });
     document.getElementById('ruPromoCreate').addEventListener('click', () => document.getElementById('ruCreateListing').click());
     document.querySelectorAll('[data-ru-promo-category]').forEach(button => button.addEventListener('click', () => {
       const tile = [...document.querySelectorAll('.cat-tile[data-ru-category]')].find(item => item.dataset.ruCategory === button.dataset.ruPromoCategory);
       tile?.click();
-      document.querySelector('.ru-discovery')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
-    document.getElementById('ruHeroCta').addEventListener('click', () => document.querySelector('.ru-discovery')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    document.getElementById('ruHeroCta').addEventListener('click', () => scrollToBoard(document.querySelector('.ru-discovery')));
     return;
 })();
