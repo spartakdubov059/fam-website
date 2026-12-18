@@ -23,6 +23,9 @@ export async function fakeProviderFetch(url: string, options: RequestInit): Prom
   if (body.includes("TEST_PROVIDER_DOWN")) return new Response("{}", { status: 503 });
   if (body.includes("TEST_PROVIDER_LIMIT")) return new Response("{}", { status: 429 });
   if (body.includes("TEST_PROVIDER_TIMEOUT")) throw new DOMException("synthetic", "TimeoutError");
+  if (url.endsWith("/chat/completions") && body.includes("idea_to_review")) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ decision: "approve", reason_code: "constructive_idea" }) } }] });
+  }
   if (url.endsWith("/moderations")) return Response.json({ results: [{ flagged: false, categories: {} }] });
   return new Response("{}", { status: 503 });
 }
