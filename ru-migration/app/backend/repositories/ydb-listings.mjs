@@ -2189,7 +2189,7 @@ export function createYdbListingsRepository(sql) {
         event_starts_at: row.event_starts_at ?? null,
       }));
       const openEvents = (openEventResult?.[0] ?? []).map(row => ({
-        id: row.id, title: row.title, body: row.body, kind: 'open_event',
+        id: row.id, listing_id: row.id, title: row.title, body: row.body, kind: 'open_event',
         published_at: row.published_at, event_starts_at: null,
         event_date: row.event_date || null, event_time: row.event_time || null,
       }));

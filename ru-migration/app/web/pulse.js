@@ -64,7 +64,7 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
         && (!item.event_date || (typeof item.event_date === 'string' && item.event_date >= today)))
         .slice(0, 6);
       featuredCards = events.map(event => ({ type: 'event', item: {
-        title: event.title,
+        title: event.title, listing_id: event.id,
         body: event.description,
         kind: 'open_event',
         event_starts_at: event.event_date && event.event_time
@@ -126,6 +126,18 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     card.setAttribute('data-sort-date', item.event_starts_at || item.published_at || '');
     const label = item.kind === 'important' ? 'Важно' : item.kind === 'open_event' ? 'Открытое мероприятие' : 'Новости школы';
     card.append(node(document, 'p', 'ru-pulse-kind', label), node(document, 'h3', '', item.title), node(document, 'p', 'ru-pulse-body', item.body));
+    if (item.kind === 'open_event' && typeof item.listing_id === 'string'
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.listing_id)) {
+      const find = node(document, 'button', 'ru-button', 'Найти на доске'); find.type = 'button';
+      find.addEventListener('click', () => {
+        const EventConstructor = document.defaultView?.CustomEvent || globalThis.CustomEvent;
+        if (typeof EventConstructor !== 'function') return;
+        document.querySelector?.('button[data-ru-view="board"]')?.click();
+        document.dispatchEvent?.(new EventConstructor('famru:board-query', { detail: { search: item.title.slice(0, 120), category: 'Все' } }));
+        document.getElementById('publicListings')?.scrollIntoView?.({ block: 'start' });
+      });
+      card.append(find);
+    }
     // Board events carry a calendar date and local time separately. Their
     // publication timestamp is not the event time.
     if (item.kind === 'open_event' && typeof item.event_date === 'string'

@@ -79,6 +79,20 @@ test('board event cards show the event date and local time', async () => {
   assert.equal(date.textContent, new Date('2027-01-15T12:00:00').toLocaleDateString('ru-RU') + ' · 14:30');
 });
 
+test('board event cards can navigate to the board search', async () => {
+  const f = fixture(); let clicked = false, query;
+  f.document.querySelector = () => ({ click() { clicked = true; } });
+  f.document.dispatchEvent = event => { if (event.type === 'famru:board-query') query = event.detail; };
+  await initializeSchoolPulse({ ...f, fetchImpl: async url => url === '/api/v1/me'
+    ? { ok: true, json: async () => ({ profile: { school_id: 'school-a', role: 'student' } }) }
+    : { ok: true, json: async () => ({ announcements: [{ title: 'Встреча', body: 'Описание',
+      kind: 'open_event', listing_id: '11111111-1111-4111-8111-111111111111' }], polls: [] }) } });
+  const button = f.root.children[2].children[0].children.find(node => node.tagName === 'button');
+  button.listeners.click();
+  assert.equal(clicked, true);
+  assert.deepEqual(query, { search: 'Встреча', category: 'Все' });
+});
+
 test('school feed is private for guests and publisher controls appear only for trusted school roles', async () => {
   const guest = fixture();
   await initializeSchoolPulse({ ...guest, fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
