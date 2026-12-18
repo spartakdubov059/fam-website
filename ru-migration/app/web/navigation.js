@@ -57,6 +57,11 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
   const initialView = buttons[activeIndex]?.getAttribute('data-ru-view');
   mainContent?.setAttribute('data-ru-active-view', VIEWS.has(initialView) ? initialView : 'board');
   navigation.setAttribute('data-active-index', String(Math.max(0, activeIndex)));
+  const homeLink = document.querySelector?.('a.logo[data-ru-view="board"]');
+  homeLink?.addEventListener?.('click', event => {
+    event.preventDefault();
+    buttons.find(button => button.getAttribute('data-ru-view') === 'board')?.click();
+  });
   for (const button of buttons) {
     const view = button.getAttribute('data-ru-view');
     if (!VIEWS.has(view)) continue;
@@ -102,6 +107,11 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
         if (target?.getAttribute('data-ru-board-view') === 'favorites') {
           target.setAttribute('data-ru-board-view', 'all');
           document.querySelector?.('#publicListings .ru-board-views button[data-view="all"]')?.click?.();
+        }
+        target = document.getElementById('boardSection');
+        if (typeof document.defaultView?.scrollTo === 'function') {
+          document.defaultView.scrollTo({ top: 0, behavior: motion?.matches ? 'instant' : 'smooth' });
+          target = null;
         }
       }
       if (view === 'favorites') {

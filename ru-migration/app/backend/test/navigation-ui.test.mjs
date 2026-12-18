@@ -133,3 +133,19 @@ test('dragging tabs selects the nearest view and cancellation preserves the curr
   source.listeners.pointercancel({ type: 'pointercancel', pointerId: 2 });
   assert.equal(f.buttons[2].getAttribute('aria-pressed'), 'true');
 });
+
+test('home link selects the board and returns to the top with reduced motion', () => {
+  const f = fixture();
+  const home = new Node('home');
+  const select = f.document.querySelector;
+  f.document.querySelector = selector => selector.startsWith('a.logo') ? home : select(selector);
+  const scrolls = [];
+  f.document.defaultView = { matchMedia: () => ({ matches: true }), scrollTo: options => scrolls.push(options) };
+  initializeNavigation({ document: f.document });
+  f.buttons[1].click();
+  let prevented = false;
+  home.listeners.click({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(f.buttons[0].getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(scrolls, [{ top: 0, behavior: 'instant' }]);
+});

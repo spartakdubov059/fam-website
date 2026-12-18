@@ -88,6 +88,16 @@ try {
     {id:'publicListings',options:{behavior:'instant',block:'start'}},
     {id:'publicListings',options:{behavior:'instant',block:'start'}}
   ]);
+  const homeScroll = await evaluate(`(() => {
+    const original = window.scrollTo, calls = [];
+    window.scrollTo = options => calls.push(options);
+    try {
+      document.querySelector('#ruTabbar [data-ru-view=profile]').click();
+      document.querySelector('a.logo[data-ru-view=board]').click();
+      return {calls, selected:document.querySelector('#ruTabbar [data-ru-view=board]').getAttribute('aria-pressed')};
+    } finally { window.scrollTo = original; }
+  })()`);
+  assert.deepEqual(homeScroll, {calls:[{top:0,behavior:'instant'}],selected:'true'});
   await send('Emulation.setEmulatedMedia', { features: [] });
   // The original seasonal layer must stay decorative and use the mobile artwork.
   assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere[aria-hidden=true]')"), true);
