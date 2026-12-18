@@ -275,6 +275,8 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-avatar-review-import.mjs
       - name: Rehearse infrastructure inspector signal lifecycle
         run: node ru-migration/compat/integration-synthetic-inspector.mjs
+      - name: Test complete catalog rehearsal entry point
+        run: node --test ru-migration/compat/synthetic-catalog-rehearsal.test.mjs
       - name: Test private independent QA handoff
         run: node --test ru-migration/compat/ru-agent-artifact.test.mjs ru-migration/compat/ru-agent-proposal.test.mjs ru-migration/compat/ru-agent-patch-review.test.mjs
       - name: Rehearse RU agent proposal with YDB and legal archive
