@@ -21,9 +21,10 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let currentUser = null;
   let currentPeer = null;
   let draftPeer = null;
+  const drafts = new Map();
   let messages = [];
   let busy = false;
-  let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0, refreshSequence = 0;
+  let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0, refreshSequence = 0, sessionGeneration = 0;
   let displayed = [], displayedPage = 0, displayedMore = false, displayedCursor = null;
   let messageView = null;
   let pollTimer = null, polling = false, failures = 0, suspended = false;
@@ -41,7 +42,9 @@ export async function initializeMessages({ document = globalThis.document, fetch
   }
   function clearPrivateView() {
     ++navigation;
+    ++sessionGeneration;
     currentUser = null; currentPeer = null; draftPeer = null; messageView = null; messages = []; displayed = [];
+    drafts.clear();
     inboxPage = displayedPage = 0; inboxHasMore = displayedMore = false;
     inboxCursor = displayedCursor = null;
     cancelPoll(); readRequests.clear(); list.replaceChildren(); form.hidden = true; back.hidden = true;
@@ -206,7 +209,12 @@ export async function initializeMessages({ document = globalThis.document, fetch
     if (!UUID.test(peer || '') || peer === currentUser) return;
     if (draftPeer !== peer) {
       const input = form.elements?.namedItem('body');
-      if (input) input.value = '';
+      if (input) {
+        if (draftPeer && input.value) drafts.set(draftPeer, input.value);
+        else if (draftPeer) drafts.delete(draftPeer);
+        input.value = drafts.get(peer) || '';
+        drafts.delete(peer);
+      }
       draftPeer = peer;
     }
     const generation = ++navigation;
@@ -319,20 +327,24 @@ export async function initializeMessages({ document = globalThis.document, fetch
     const input = form.elements.namedItem('body');
     const body = String(input?.value || '').trim();
     if (!body || body.length > 1000) return;
-    const peer = currentPeer, user = currentUser, generation = navigation;
+    const peer = currentPeer, user = currentUser, generation = navigation, session = sessionGeneration;
     const sameConversation = () => currentPeer === peer && currentUser === user && navigation === generation;
     busy = true;
     const button = form.querySelector('button[type="submit"]'); if (button) button.disabled = true;
     try {
       const sent = await json('/api/v1/messages', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ receiver_id: peer, body }) });
+      if (sent.response.ok && sent.result?.ok && currentUser === user && sessionGeneration === session) {
+        // A successful send may finish after navigation. Remove only the
+        // matching draft for this recipient, preserving any newer text.
+        if (String(drafts.get(peer) || '').trim() === body) drafts.delete(peer);
+        if (draftPeer === peer && String(input.value || '').trim() === body) input.value = '';
+      }
       if (!sameConversation()) return;
       if (!sent.response.ok || !sent.result?.ok) {
         status.textContent = sent.result?.status === 'pending' ? 'Сообщение не отправлено: проверка безопасности недоступна.' : 'Не удалось отправить сообщение. Попробуйте позже.';
         return;
       }
-      // Preserve text typed while the previous submission was in flight.
-      if (String(input.value || '').trim() === body) input.value = '';
       if (sent.result.status === 'pending') {
         const refreshed = await refresh();
         if (!sameConversation()) return;

@@ -212,6 +212,46 @@ test('a late send cannot erase or send a draft in another conversation', async (
   assert.deepEqual(sent, { receiver_id: first, body: 'Первый текст' });
   assert.equal(input.value, 'Черновик второго диалога');
   assert.equal(values.ruMessagesStatus.textContent, secondStatus);
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  assert.equal(input.value, '', 'the successfully sent draft is not restored');
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[1].listeners.click();
+  assert.equal(input.value, 'Черновик второго диалога');
+});
+
+test('unsent drafts stay with their own dialog and disappear when the session changes', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const first = '22222222-2222-4222-8222-222222222222';
+  const second = '44444444-4444-4444-8444-444444444444';
+  let user = owner;
+  const rows = [first, second].map((peer, i) => ({
+    id: '33333333-3333-4333-8333-33333333333' + i,
+    sender_id: peer, receiver_id: owner, body: 'Диалог ' + i, is_read: true,
+  }));
+  await initializeMessages({ document, fetchImpl: async url => ({
+    status: 200, ok: true, json: async () => url === '/api/v1/me'
+      ? { profile: { id: user } } : { messages: rows, has_more: false },
+  }) });
+  await values.ruOpenMessages.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  const input = values.ruMessageForm.elements.namedItem('body');
+  input.value = 'Черновик первого диалога';
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[1].listeners.click();
+  assert.equal(input.value, '');
+  input.value = 'Черновик второго диалога';
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  assert.equal(input.value, 'Черновик первого диалога');
+  user = '55555555-5555-4555-8555-555555555555';
+  await values.ruOpenMessages.listeners.click();
+  assert.equal(input.value, '');
+  user = owner;
+  await values.ruOpenMessages.listeners.click();
+  await values.ruMessageList.children[1].listeners.click();
+  assert.equal(input.value, '');
 });
 
 test('editing a draft during submission preserves the new text', async () => {
