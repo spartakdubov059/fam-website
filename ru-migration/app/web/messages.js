@@ -20,9 +20,10 @@ export async function initializeMessages({ document = globalThis.document, fetch
 
   let currentUser = null;
   let currentPeer = null;
+  let draftPeer = null;
   let messages = [];
   let busy = false;
-  let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0;
+  let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0, refreshSequence = 0;
   let displayed = [], displayedPage = 0, displayedMore = false, displayedCursor = null;
   let messageView = null;
   let pollTimer = null, polling = false, failures = 0, suspended = false;
@@ -40,7 +41,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   }
   function clearPrivateView() {
     ++navigation;
-    currentUser = null; currentPeer = null; messageView = null; messages = []; displayed = [];
+    currentUser = null; currentPeer = null; draftPeer = null; messageView = null; messages = []; displayed = [];
     inboxPage = displayedPage = 0; inboxHasMore = displayedMore = false;
     inboxCursor = displayedCursor = null;
     cancelPoll(); readRequests.clear(); list.replaceChildren(); form.hidden = true; back.hidden = true;
@@ -178,26 +179,36 @@ export async function initializeMessages({ document = globalThis.document, fetch
   }
 
   async function refresh() {
+    const request = ++refreshSequence;
+    let generation = navigation;
+    const current = () => request === refreshSequence && generation === navigation;
     try {
       const me = await json('/api/v1/me', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+      if (!current()) return false;
       if (me.response.status === 401) { clearPrivateView(); status.textContent = 'Войдите через Яндекс ID, чтобы читать сообщения.'; return false; }
       if (!me.response.ok || !UUID.test(me.result?.profile?.id || '')) throw new Error('profile_unavailable');
-      if (currentUser && currentUser !== me.result.profile.id) clearPrivateView();
+      if (currentUser && currentUser !== me.result.profile.id) { clearPrivateView(); generation = navigation; }
       currentUser = me.result.profile.id;
       const inbox = await json('/api/v1/messages', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+      if (!current()) return false;
       if (!inbox.response.ok || !Array.isArray(inbox.result?.messages)) throw new Error('messages_unavailable');
       messages = validMessages(inbox.result.messages);
       inboxPage = 0; inboxHasMore = inbox.result.has_more === true; inboxCursor = inbox.result.next_cursor || null;
       status.textContent = '';
       return true;
     } catch {
-      status.textContent = 'Не удалось загрузить сообщения. Попробуйте позже.';
+      if (current()) status.textContent = 'Не удалось загрузить сообщения. Попробуйте позже.';
       return false;
     }
   }
 
   async function showConversation(peer) {
     if (!UUID.test(peer || '') || peer === currentUser) return;
+    if (draftPeer !== peer) {
+      const input = form.elements?.namedItem('body');
+      if (input) input.value = '';
+      draftPeer = peer;
+    }
     const generation = ++navigation;
     cancelPoll(); failures = 0;
     currentPeer = peer;
@@ -308,23 +319,30 @@ export async function initializeMessages({ document = globalThis.document, fetch
     const input = form.elements.namedItem('body');
     const body = String(input?.value || '').trim();
     if (!body || body.length > 1000) return;
+    const peer = currentPeer, user = currentUser, generation = navigation;
+    const sameConversation = () => currentPeer === peer && currentUser === user && navigation === generation;
     busy = true;
     const button = form.querySelector('button[type="submit"]'); if (button) button.disabled = true;
     try {
       const sent = await json('/api/v1/messages', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ receiver_id: currentPeer, body }) });
+        headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ receiver_id: peer, body }) });
+      if (!sameConversation()) return;
       if (!sent.response.ok || !sent.result?.ok) {
         status.textContent = sent.result?.status === 'pending' ? 'Сообщение не отправлено: проверка безопасности недоступна.' : 'Не удалось отправить сообщение. Попробуйте позже.';
         return;
       }
-      input.value = '';
+      // Preserve text typed while the previous submission was in flight.
+      if (String(input.value || '').trim() === body) input.value = '';
       if (sent.result.status === 'pending') {
-        if (await refresh()) await showConversation(currentPeer);
-        status.textContent = 'Сообщение передано администратору школы на проверку. Получатель увидит его после одобрения.';
+        const refreshed = await refresh();
+        if (!sameConversation()) return;
+        if (refreshed) await showConversation(peer);
+        if (currentPeer === peer && currentUser === user && navigation === generation + (refreshed ? 1 : 0))
+          status.textContent = 'Сообщение передано администратору школы на проверку. Получатель увидит его после одобрения.';
         return;
       }
-      if (await refresh()) await showConversation(currentPeer);
-    } catch { status.textContent = 'Нет связи с сервером. Попробуйте ещё раз.'; }
+      if (await refresh() && sameConversation()) await showConversation(peer);
+    } catch { if (sameConversation()) status.textContent = 'Нет связи с сервером. Попробуйте ещё раз.'; }
     finally { busy = false; if (button) button.disabled = false; schedulePoll(); }
   });
 }

@@ -179,6 +179,88 @@ test('message awaiting school review is not presented as delivered to its recipi
   assert.match(values.ruMessagesStatus.textContent, /Получатель увидит его после одобрения/);
 });
 
+test('a late send cannot erase or send a draft in another conversation', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const first = '22222222-2222-4222-8222-222222222222';
+  const second = '44444444-4444-4444-8444-444444444444';
+  const rows = [first, second].map((peer, i) => ({
+    id: '33333333-3333-4333-8333-33333333333' + i,
+    sender_id: peer, receiver_id: owner, body: 'Диалог ' + i, is_read: true,
+  }));
+  let finishSend, sent;
+  const response = body => ({ status: 200, ok: true, json: async () => body });
+  await initializeMessages({ document, fetchImpl: async (url, options = {}) => {
+    if (options.method === 'POST') {
+      sent = JSON.parse(options.body);
+      return new Promise(resolve => { finishSend = () => resolve(response({ ok: true, status: 'pending' })); });
+    }
+    return response(url === '/api/v1/me' ? { profile: { id: owner } } : { messages: rows, has_more: false });
+  } });
+  await values.ruOpenMessages.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  const input = values.ruMessageForm.elements.namedItem('body');
+  input.value = 'Первый текст';
+  const sending = values.ruMessageForm.listeners.submit({ preventDefault() {} });
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[1].listeners.click();
+  assert.equal(input.value, '');
+  input.value = 'Черновик второго диалога';
+  const secondStatus = values.ruMessagesStatus.textContent;
+  finishSend();
+  await sending;
+  assert.deepEqual(sent, { receiver_id: first, body: 'Первый текст' });
+  assert.equal(input.value, 'Черновик второго диалога');
+  assert.equal(values.ruMessagesStatus.textContent, secondStatus);
+});
+
+test('editing a draft during submission preserves the new text', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const row = { id: '33333333-3333-4333-8333-333333333333', sender_id: peer,
+    receiver_id: owner, body: 'Диалог', is_read: true };
+  let finishSend;
+  const response = body => ({ status: 200, ok: true, json: async () => body });
+  await initializeMessages({ document, fetchImpl: async (url, options = {}) => {
+    if (options.method === 'POST') return new Promise(resolve => { finishSend = () => resolve(response({ ok: true })); });
+    return response(url === '/api/v1/me' ? { profile: { id: owner } } : { messages: [row], has_more: false });
+  } });
+  await values.ruOpenMessages.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  const input = values.ruMessageForm.elements.namedItem('body');
+  input.value = 'Отправляемый текст';
+  const sending = values.ruMessageForm.listeners.submit({ preventDefault() {} });
+  input.value = 'Новый черновик';
+  finishSend();
+  await sending;
+  assert.equal(input.value, 'Новый черновик');
+});
+
+test('a stale profile response cannot replace the newer inbox session', async () => {
+  const { document, values } = fixture();
+  const oldUser = '11111111-1111-4111-8111-111111111111';
+  const newUser = '44444444-4444-4444-8444-444444444444';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  let releaseOld, profiles = 0;
+  const response = body => ({ status: 200, ok: true, json: async () => body });
+  await initializeMessages({ document, fetchImpl: async url => {
+    if (url === '/api/v1/me') {
+      if (++profiles === 1) return new Promise(resolve => { releaseOld = () => resolve(response({ profile: { id: oldUser } })); });
+      return response({ profile: { id: newUser } });
+    }
+    return response({ messages: [{ id: '33333333-3333-4333-8333-333333333333',
+      sender_id: peer, receiver_id: newUser, body: 'Новый сеанс', is_read: true }], has_more: false });
+  } });
+  const oldRequest = values.ruOpenMessages.listeners.click();
+  await values.ruOpenMessages.listeners.click();
+  releaseOld();
+  await oldRequest;
+  assert.match(values.ruMessageList.children[0].textContent, /Новый сеанс/);
+  await values.ruMessageList.children[0].listeners.click();
+  assert.equal(values.ruMessageList.children[0].textContent, 'Новый сеанс');
+});
+
 test('older conversations and messages can be loaded without mixing peers', async () => {
   const { document, values } = fixture();
   const owner = '11111111-1111-4111-8111-111111111111', peer = '22222222-2222-4222-8222-222222222222';
