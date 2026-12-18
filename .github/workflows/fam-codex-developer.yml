@@ -14,6 +14,8 @@ on:
       - "tests/**"
       - "scripts/run-local-coder.mjs"
       - "scripts/local-model-http.mjs"
+      - "scripts/local-model-budget.mjs"
+      - "tests/security/local-model-budget.test.mjs"
       - "scripts/fam-agent-bridge.mjs"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "scripts/validate-local-agent-patch.mjs"
@@ -387,6 +389,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check scripts/run-local-coder.mjs
+          node --test tests/security/local-model-budget.test.mjs
           node --check scripts/fam-agent-bridge.mjs
           node --check scripts/validate-local-agent-patch.mjs
           node --check scripts/validate-local-agent-time-ago.mjs
