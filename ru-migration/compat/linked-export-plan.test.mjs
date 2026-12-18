@@ -9,18 +9,18 @@ function batch(exports = [], evidence = []) {
     exports, evidence, manifest_digest: hash(['fam-ru-coordinated-export-v3', null, evidence]) };
 }
 test('rejects missing scope, modified evidence and duplicate exports', () => {
-  assert.equal(prepareLinkedExportPlan(batch()).code, 'LINKED_EXPORT_MISSING');
+  assert.equal(prepareLinkedExportPlan(batch(), { requireCatalogScope: false }).code, 'LINKED_EXPORT_MISSING');
   const changed = batch([], [{ tables: ['public.listings'], digest: 'a'.repeat(64) }]);
   changed.evidence[0].digest = 'b'.repeat(64);
-  assert.equal(prepareLinkedExportPlan(changed).code, 'COORDINATED_MANIFEST_MISMATCH');
+  assert.equal(prepareLinkedExportPlan(changed, { requireCatalogScope: false }).code, 'COORDINATED_MANIFEST_MISMATCH');
   const exportResult = { ok: true, live_import_authorized: false, code: 'LISTING_SOURCE_EXPORTED' };
-  assert.equal(prepareLinkedExportPlan(batch([exportResult, exportResult])).code, 'INVALID_OR_DUPLICATE_EXPORT');
+  assert.equal(prepareLinkedExportPlan(batch([exportResult, exportResult]), { requireCatalogScope: false }).code, 'INVALID_OR_DUPLICATE_EXPORT');
 });
 test('requires evidence from the matching source and refuses live authorization', () => {
   const result = { ok: true, live_import_authorized: false, code: 'LISTING_SOURCE_EXPORTED',
     source_table: 'public.listings', source_digest: 'a'.repeat(64), mapping: { ok: true, live_import_authorized: false } };
-  assert.equal(prepareLinkedExportPlan(batch([result])).code, 'LINKED_EXPORT_EVIDENCE_MISMATCH');
-  assert.equal(prepareLinkedExportPlan({ ...batch(), live_import_authorized: true }).code, 'INVALID_COORDINATED_EXPORT');
+  assert.equal(prepareLinkedExportPlan(batch([result]), { requireCatalogScope: false }).code, 'LINKED_EXPORT_EVIDENCE_MISMATCH');
+  assert.equal(prepareLinkedExportPlan({ ...batch(), live_import_authorized: true }, { requireCatalogScope: false }).code, 'INVALID_COORDINATED_EXPORT');
 });
 
 test('catalog-scoped export cannot produce a ready plan without source coverage', () => {
@@ -34,4 +34,8 @@ test('catalog-scoped export cannot produce a ready plan without source coverage'
 
 test('strict catalog mode rejects a missing scope before processing exports', () => {
   assert.equal(prepareLinkedExportPlan(batch(), { requireCatalogScope: true }).code, 'CATALOG_SCOPE_REQUIRED');
+});
+
+test('default planning requires a catalog scope', () => {
+  assert.equal(prepareLinkedExportPlan(batch()).code, 'CATALOG_SCOPE_REQUIRED');
 });

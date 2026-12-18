@@ -409,11 +409,11 @@ try{
   assert.equal(batch.exports[18].mapping.receipts[0].idea_id,idea);
   // Deliberately reorder exports to prove that source identity, not array
   // position, determines the target step.
-  const prepared=prepareLinkedExportPlan({...batch,exports:[...batch.exports].reverse()});
+  const prepared=prepareLinkedExportPlan({...batch,exports:[...batch.exports].reverse()},{requireCatalogScope:false});
   assert.equal(prepared.ok,true,JSON.stringify(prepared));
   const tampered=batch.exports.map(item=>item.code==='MESSAGE_SOURCE_EXPORTED'
     ? {...item,mapping:{...item.mapping,rows:item.mapping.rows.map(row=>({...row,body:'Изменено после экспорта'}))}} : item);
-  assert.equal(prepareLinkedExportPlan({...batch,exports:tampered}).code,'LINKED_EXPORT_EVIDENCE_MISMATCH');
+  assert.equal(prepareLinkedExportPlan({...batch,exports:tampered},{requireCatalogScope:false}).code,'LINKED_EXPORT_EVIDENCE_MISMATCH');
   assert.equal(prepared.plans.length,16);
   assert.ok(prepared.separate_exports.includes('LEGACY_PROFILES_EXPORTED'));
   const plans=prepared.plans,runId='synthetic-linked-'+randomUUID();
