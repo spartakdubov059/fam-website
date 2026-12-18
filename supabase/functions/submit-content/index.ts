@@ -94,8 +94,8 @@ function pendingListingImagePath(imageUrl: string, userId: string): string | nul
     const prefix = "/storage/v1/object/sign/listing-images-pending/" + userId + "/";
     if (url.origin !== SUPABASE_URL || !url.pathname.startsWith(prefix) || !url.searchParams.has("token")) return null;
     const tail = decodeURIComponent(url.pathname.slice(prefix.length));
-    if (!tail || tail.includes("..") || tail.includes("/") || !tail.startsWith("listing_" + userId + "_")) return null;
-    if (!/\.(?:jpe?g|png|webp)$/i.test(tail)) return null;
+    // Match the canonical staged path accepted by the queue and worker.
+    if (!new RegExp("^listing_" + userId + "_[a-z0-9-]{1,50}\\.(?:jpg|png|webp)$").test(tail)) return null;
     return userId + "/" + tail;
   } catch {
     return null;
