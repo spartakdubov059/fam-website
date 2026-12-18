@@ -5,6 +5,13 @@ on:
       - scripts/fam-sdlc-*.mjs
       - tests/agent-integration/fam-sdlc-*.test.mjs
       - tests/fixtures/fam-sdlc-historical.json
+      - tests/moderation/listing-price-format.test.mjs
+      - scripts/fam-agent-report.mjs
+      - tests/security/fam-agent-report.test.mjs
+      - price-format.js
+      - README.md
+      - CHANGELOG.md
+      - docs/**
       - .github/workflows/fam-sdlc-observe.yml
 permissions:
   contents: read
@@ -15,8 +22,47 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: aa29365ae8ee354bd277309e7bdc2c5209de2733
+          path: trusted
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: '22'
-      - run: node --test tests/agent-integration/fam-sdlc-evidence.test.mjs
+      - name: Verify pinned tests and dependencies
+        run: |
+          set -eu
+          for file in \
+            tests/fixtures/fam-sdlc-historical.json \
+            scripts/fam-sdlc-evidence.mjs \
+            scripts/fam-sdlc-replay.mjs \
+            tests/moderation/listing-price-format.test.mjs \
+            tests/security/fam-agent-report.test.mjs \
+            index.html; do
+            cmp "candidate/$file" "trusted/$file" || { echo "Manual review required for $file"; exit 1; }
+          done
+          echo '95a8ba7d026fb7ab0e6e0265bcdfed4b866afc09f299fb4d4f95a52fe18b18aa  candidate/tests/agent-integration/fam-sdlc-scope.test.mjs' | sha256sum --check
+          echo 'cd5b1d9ecab3be35471156609faa3182e33dad4c4aca0daf58b197787de845e0  candidate/tests/agent-integration/fam-sdlc-github.test.mjs' | sha256sum --check
+          echo 'f35cea6c4b5916d0abcb50f77fffffad5c74247de90b4b039dc4a0e9b1e06ef5  candidate/tests/agent-integration/fam-sdlc-evidence.test.mjs' | sha256sum --check
+          cp candidate/tests/agent-integration/fam-sdlc-evidence.test.mjs trusted/tests/agent-integration/fam-sdlc-evidence.test.mjs
+          cp candidate/tests/agent-integration/fam-sdlc-github.test.mjs trusted/tests/agent-integration/fam-sdlc-github.test.mjs
+          cp candidate/scripts/fam-sdlc-github.mjs trusted/scripts/fam-sdlc-github.mjs
+          cp candidate/price-format.js trusted/price-format.js
+          cp candidate/scripts/fam-agent-report.mjs trusted/scripts/fam-agent-report.mjs
+          cp candidate/tests/agent-integration/fam-sdlc-scope.test.mjs trusted/tests/agent-integration/fam-sdlc-scope.test.mjs
+      - name: Run pinned contracts against candidate code
+        working-directory: trusted
+        run: |
+          node --test \
+            tests/agent-integration/fam-sdlc-evidence.test.mjs \
+            tests/agent-integration/fam-sdlc-github.test.mjs \
+            tests/agent-integration/fam-sdlc-scope.test.mjs \
+            tests/moderation/listing-price-format.test.mjs \
+            tests/security/fam-agent-report.test.mjs
+      - name: Check documentation whitespace
+        working-directory: candidate
+        run: git diff --check HEAD^1 HEAD -- '*.md'
