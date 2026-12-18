@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { constants, fstatSync, lstatSync, openSync, closeSync, readFileSync, writeFileSync, fsyncSync } from 'node:fs';
+import { constants, fstatSync, lstatSync, openSync, closeSync, readSync, writeFileSync, fsyncSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 
@@ -45,8 +45,17 @@ export function readRuAgentArtifact({ directory, taskId } = {}) {
     if (!uuid(taskId) || !isRuAgentArtifactDirectory(directory)) return null;
     fd = openSync(join(directory, taskId + '.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
-    if (!stat.isFile() || !ownedPrivate(stat) || stat.size > 130000) return null;
-    const artifact = JSON.parse(readFileSync(fd, 'utf8'));
+    if (!stat.isFile() || stat.nlink !== 1 || !ownedPrivate(stat) || stat.size > 130000) return null;
+    // Bound the read even if the file grows after fstat.
+    const buffer = Buffer.alloc(130001);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = readSync(fd, buffer, offset, buffer.length - offset, offset);
+      if (!count) break;
+      offset += count;
+    }
+    if (offset > 130000 || offset !== stat.size) return null;
+    const artifact = JSON.parse(buffer.toString('utf8', 0, offset));
     return valid(artifact) && artifact.taskId === taskId ? artifact : null;
   } catch { return null; }
   finally { if (fd !== undefined) closeSync(fd); }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { saveRuAgentArtifact, readRuAgentArtifact } from './ru-agent-artifact.mjs';
@@ -45,4 +45,16 @@ test('QA bridge requires protected transport and explicit endpoint', () => {
     'https://example.org/api/v1/internal/coder-task?x=1'])
     assert.throws(() => createRuQaBridge({ url, token }));
   assert.equal(typeof createRuQaBridge({ url: 'http://127.0.0.1:1234/api/v1/internal/coder-task', token }), 'function');
+});
+
+test('handoff rejects hard-linked artifacts', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ru-agent-hardlink-test-'));
+  const taskId = randomUUID(), patch = 'synthetic';
+  try {
+    assert.equal(saveRuAgentArtifact({ directory, taskId, claimToken: randomUUID(), revision: 'a'.repeat(40),
+      proposal: { patch, review: { patch_sha256: createHash('sha256').update(patch).digest('hex'),
+        paths: ['ru-migration/app/web/hero-carousel.js'] } } }), true);
+    linkSync(join(directory, taskId + '.json'), join(directory, 'linked'));
+    assert.equal(readRuAgentArtifact({ directory, taskId }), null);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
