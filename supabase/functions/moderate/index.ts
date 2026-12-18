@@ -248,6 +248,10 @@ serve(async (req: Request) => {
     }, 403, headers);
   }
 
+  const suppliedTrace = req.headers.get("x-fam-trace-id") ?? "";
+  const traceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(suppliedTrace)
+    ? suppliedTrace : crypto.randomUUID();
+  const started = Date.now();
   try {
     const payload = await req.json().catch(() => null);
     const value = typeof payload?.text === "string" ? payload.text.trim() : "";
@@ -424,7 +428,7 @@ serve(async (req: Request) => {
           reason = "Сервис проверки отклонил запрос. Материал не опубликован и ожидает ручной проверки.";
         }
 
-        console.warn("openai_moderation_provider_error", JSON.stringify({ status, diagnosticCode }));
+        console.warn("openai_moderation_provider_error", JSON.stringify({ trace_id: traceId, status, diagnostic_code: diagnosticCode, elapsed_ms: Date.now() - started }));
         return jsonResponse({
           action: "pending",
           degraded: true,
@@ -447,6 +451,7 @@ serve(async (req: Request) => {
       }
 
       console.info("openai_moderation_completed", JSON.stringify({
+        trace_id: traceId, elapsed_ms: Date.now() - started,
         flagged: moderationResult.flagged,
         request_id: response.headers.get("x-request-id") ?? null,
       }));
@@ -574,7 +579,7 @@ serve(async (req: Request) => {
 
   } catch (error) {
     const errorName = error instanceof Error ? error.name : "unknown";
-    console.warn("moderation_internal_error", errorName);
+    console.warn("moderation_internal_error", JSON.stringify({ trace_id: traceId, error_type: errorName, elapsed_ms: Date.now() - started }));
     return jsonResponse({
       action: "pending",
       degraded: true,
