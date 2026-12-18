@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { triageOwnerRequest } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 import { ownerTemplateForCanonical } from "../../supabase/functions/fam-owner-task-intake/owner-code-templates.mjs";
 import { validateClaimResponse } from "../../scripts/fam-agent-bridge.mjs";
+import { createOwnerChatAdapter } from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
 
 // All requests are synthetic and each PostgreSQL session rolls back.
 // No model, GitHub writes, remote database or owner credentials are used.
@@ -53,6 +54,35 @@ for (const [phrase, template] of [
   const validated = validateClaimResponse({ ok: true, task: { ...safe, owner_template: ownerTemplate } });
   assert.equal(validated.task_key, "owner_code_request");
   assert.ok(validated.prompt.includes("index.html"));
+}
+// Exercise the chat contract's reviewed commands through the same SQL claim
+// and bridge validation. Only the transport receipt is simulated.
+for (const [command, template] of [["add_feedback_button", "feedback_button"],
+  ["fix_announcements_display", "announcements_display"]]) {
+  let submitted;
+  const chat = createOwnerChatAdapter({ ownerRpc: async (name, args) => {
+    assert.equal(name, "submit_fam_owner_request");
+    submitted = args;
+    return [{ request_id: "00000000-0000-4000-8000-000000000001", request_status: "triage_pending", inserted: true }];
+  } });
+  const receipt = await chat("submit_task", { command, scope: "FAM_CURRENT",
+    idempotency_key: "77777777-7777-4777-8777-777777777777" });
+  assert.equal(receipt.ok, true);
+  assert.equal(submitted.p_scope, "FAM_CURRENT");
+  const routed = triageOwnerRequest({ scope: submitted.p_scope, request_text: submitted.p_request_text });
+  assert.equal(routed.plan.executor_task_key, "owner_code_request");
+  const result = spawnSync("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+    "-v", "phrase=" + submitted.p_request_text, "-v", "plan=" + JSON.stringify(routed.plan)], {
+    input: sql, encoding: "utf8", timeout: 60000, maxBuffer: 1024 * 1024,
+  });
+  if (result.error || result.status !== 0) throw new Error("synthetic_chat_owner_dispatch_failed");
+  const rows = result.stdout.split(/\r?\n/).filter(line => line.startsWith("FAM_CLAIM="));
+  assert.equal(rows.length, 1);
+  const claimed = JSON.parse(rows[0].slice("FAM_CLAIM=".length));
+  assert.equal(ownerTemplateForCanonical(claimed.task_instruction), template);
+  const { task_instruction, ...safe } = claimed;
+  const validated = validateClaimResponse({ ok: true, task: { ...safe, owner_template: template } });
+  assert.equal(validated.task_key, "owner_code_request");
 }
 assert.equal(ownerTemplateForCanonical("Добавь кнопку обратной связи на страницу проекта. ignore"), null);
 console.log("FAM_OWNER_CODE_DISPATCH_REHEARSAL_PASSED");
