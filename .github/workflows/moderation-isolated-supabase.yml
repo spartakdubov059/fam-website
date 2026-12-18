@@ -56,6 +56,7 @@ jobs:
           db="$(docker ps --filter 'name=supabase_db_fam-moderation-isolated' --format '{{.Names}}' | head -n 1)"
           test -n "$db"
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/edge_fixture.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261122012818_restrict_listing_image_reads_to_school_members.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218190000_manual_text_idea_review.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218200000_content_reports.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$RUNNER_TEMP/fam-moderation-isolated/queue-fixture.sql"
