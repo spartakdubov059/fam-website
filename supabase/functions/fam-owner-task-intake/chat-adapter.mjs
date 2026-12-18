@@ -6,6 +6,8 @@ const commands = Object.freeze({
   audit_accessibility: "Провести аудит доступности интерфейса",
   audit_client_resilience: "Провести аудит устойчивости загрузки объявлений",
   audit_frontend_runtime: "Провести аудит клиентских ошибок JavaScript",
+  add_feedback_button: "Добавь кнопку обратной связи на страницу проекта",
+  fix_announcements_display: "Исправь отображение блока объявлений на сайте",
 });
 const uuid = v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const v4 = v => uuid(v) && v[14] === "4";
@@ -15,7 +17,7 @@ const triageStates = new Set(["triage_pending","queued","pending","claimed","pla
 const taskStates = new Set(["queued","claimed","in_progress","awaiting_approval","completed","failed","blocked","cancelled","expired"]);
 const results = new Set(["no_patch","completion_unverified","patch_proposed","qa_passed","pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified","failed","blocked"]);
 const roles = new Set(["technical","quality","safety","legal","growth","orchestrator"]);
-const steps = new Set(["queue_fixed_qwen_audit","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
+const steps = new Set(["queue_fixed_qwen_audit","queue_owner_ui_change","legal_advisory","security_review","confirm_technical_issue","prepare_safe_preview_options","inspect_aggregate_operations","ask_owner_to_clarify_or_split_request"]);
 const legalTopics = new Set(["personal_data","access_control","external_processing","moderation","general_review"]);
 function legalProjection(value, plan, status) {
   if (status !== "plan_ready" || plan.lead_role !== "legal" || plan.next_step !== "legal_advisory" ||
