@@ -11,7 +11,7 @@ function node(document, tag, className, text = '') {
   return element;
 }
 
-export async function initializeNotifications({ document = globalThis.document, fetchImpl = globalThis.fetch, now = Date.now } = {}) {
+export async function initializeNotifications({ document = globalThis.document, fetchImpl = globalThis.fetch, now = Date.now, timers = globalThis } = {}) {
   let open = document?.getElementById('ruOpenNotifications');
   let panel = document?.getElementById('ruNotifications');
   let status = document?.getElementById('ruNotificationStatus');
@@ -48,6 +48,27 @@ export async function initializeNotifications({ document = globalThis.document, 
   let feed = [];
   let sequence = 0;
   let bulkBusy = false;
+  let profileId = null, timer = null, failures = 0, mutations = 0, suspended = false;
+  function cancelRefresh() {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+  }
+  function scheduleRefresh() {
+    cancelRefresh();
+    if (!profileId || document.hidden || suspended || mutations || typeof document.addEventListener !== 'function') return;
+    timer = timers.setTimeout(() => { timer = null; void refresh(true); }, Math.min(900000, 120000 * 2 ** failures));
+  }
+  async function mutate(action) {
+    mutations++; ++sequence; cancelRefresh();
+    try { return await action(); }
+    finally { mutations--; scheduleRefresh(); }
+  }
+  document.addEventListener?.('visibilitychange', () => { if (document.hidden) cancelRefresh(); else scheduleRefresh(); });
+  document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelRefresh(); });
+  document.defaultView?.addEventListener?.('pageshow', () => { suspended = false; scheduleRefresh(); });
+  function clearFeed() {
+    profileId = null; feed = []; badge.hidden = true; badge.textContent = ''; list.replaceChildren(); cancelRefresh();
+  }
 
   function render() {
     const unread = feed.filter(item => item.isRead !== true).length;
@@ -64,10 +85,10 @@ export async function initializeNotifications({ document = globalThis.document, 
       const actions = node(document, 'div', 'ru-notification-actions');
       if (!notification.isRead) {
         const mark = node(document, 'button', 'ru-button', 'Отметить прочитанным'); mark.type = 'button';
-        mark.addEventListener('click', () => { void markRead([notification]); }); actions.append(mark);
+        mark.addEventListener('click', () => { void mutate(() => markRead([notification])); }); actions.append(mark);
       } else actions.append(node(document, 'span', 'ru-note', '✓ Прочитано'));
       const dismiss = node(document, 'button', 'ru-button', 'Убрать'); dismiss.type = 'button';
-      dismiss.addEventListener('click', () => { void dismissNotification(notification); }); actions.append(dismiss);
+      dismiss.addEventListener('click', () => { void mutate(() => dismissNotification(notification)); }); actions.append(dismiss);
       item.append(actions); list.append(item);
     }
     if (!feed.length) status.textContent = 'Уведомлений пока нет. Новые события появятся здесь.';
@@ -123,14 +144,19 @@ export async function initializeNotifications({ document = globalThis.document, 
     } catch { return null; }
   };
 
-  async function refresh() {
+  async function refresh(silent = false) {
+    if (mutations) return;
+    cancelRefresh();
     const refreshId = ++sequence;
-    status.textContent = 'Загружаем уведомления…'; list.replaceChildren();
+    if (!silent) { status.textContent = 'Загружаем уведомления…'; list.replaceChildren(); }
     try {
       const me = await request('/api/v1/me');
-      if (me.response.status === 401) { feed = []; badge.hidden = true; status.textContent = 'Войдите через Яндекс ID, чтобы получать уведомления.'; return; }
+      if (refreshId !== sequence) return;
+      if (me.response.status === 401) { clearFeed(); status.textContent = 'Войдите через Яндекс ID, чтобы получать уведомления.'; return; }
       const profile = me.result?.profile;
       if (!me.response.ok || !UUID.test(profile?.id || '')) throw new Error('profile_unavailable');
+      if (profileId && profileId !== profile.id) clearFeed();
+      profileId = profile.id;
       const daysAgo = now() - 14 * 24 * 60 * 60 * 1000;
       const role = profile.role;
       const [inbox, listings, ideas, eventReviews, roleRequests, roleReview, deletionRequests, myDeletionRequests] = await Promise.all([
@@ -202,14 +228,15 @@ export async function initializeNotifications({ document = globalThis.document, 
       if (refreshId !== sequence) return;
       const readKeys = new Set(states.result.notification_keys.filter(key => typeof key === 'string'));
       const dismissed = new Set([...readKeys].filter(key => key.startsWith('dismissed:')).map(key => key.slice(10)));
-      feed = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
+      const updated = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
         isRead: item.kind === 'message' && item.is_read === true || readKeys.has(item.id) }));
-      render();
+      if (!silent || JSON.stringify(updated) !== JSON.stringify(feed)) { feed = updated; render(); }
+      failures = 0;
     } catch {
       if (refreshId !== sequence) return;
-      badge.hidden = true;
-      status.textContent = 'Не удалось загрузить уведомления. Попробуйте обновить страницу.';
-    }
+      failures = Math.min(failures + 1, 3);
+      if (!silent) { badge.hidden = true; status.textContent = 'Не удалось загрузить уведомления. Попробуйте обновить страницу.'; }
+    } finally { if (refreshId === sequence) scheduleRefresh(); }
   }
 
   open.addEventListener('click', async () => {
@@ -221,7 +248,7 @@ export async function initializeNotifications({ document = globalThis.document, 
   markAllButton?.addEventListener('click', async () => {
     if (bulkBusy || markAllButton.disabled) return;
     bulkBusy = true; markAllButton.disabled = true; clearButton && (clearButton.disabled = true);
-    try { await markRead([...feed]); }
+    try { await mutate(() => markRead([...feed])); }
     finally { bulkBusy = false; if (clearButton) clearButton.disabled = feed.length === 0;
       markAllButton.disabled = !feed.some(item => !item.isRead); }
   });
@@ -229,7 +256,7 @@ export async function initializeNotifications({ document = globalThis.document, 
     if (bulkBusy || clearButton.disabled) return;
     bulkBusy = true; clearButton.disabled = true; if (markAllButton) markAllButton.disabled = true;
     const selected = [...feed];
-    try {
+    await mutate(async () => { try {
       // Dismissing a message must also persist its read state in the conversation.
       if (!await markRead(selected.filter(item => item.kind === 'message'))) return;
       await saveKeys(selected.map(item => `dismissed:${item.id}`));
@@ -238,7 +265,7 @@ export async function initializeNotifications({ document = globalThis.document, 
     }
     catch { status.textContent = 'Не удалось убрать уведомления. Попробуйте ещё раз.'; }
     finally { bulkBusy = false; clearButton.disabled = feed.length === 0;
-      if (markAllButton) markAllButton.disabled = !feed.some(item => !item.isRead); }
+      if (markAllButton) markAllButton.disabled = !feed.some(item => !item.isRead); } });
   });
   await refresh();
 }

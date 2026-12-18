@@ -18,6 +18,35 @@ function fixture() {
   return { document: { getElementById: id => values[id] || null, createElement: tag => new FakeNode(tag) }, values };
 }
 
+test('notification badge refreshes while visible, backs off and clears on logout', async () => {
+  const { document, values } = fixture(), events = {};
+  document.addEventListener = (name, callback) => { events[name] = callback; };
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const id = '33333333-3333-4333-8333-333333333333';
+  let task, messages = [], offline = false, signedIn = true;
+  const timers = { setTimeout(fn, delay) { task = { fn, delay }; return 1; }, clearTimeout() { task = null; } };
+  await initializeNotifications({ document, timers, fetchImpl: async url => {
+    if (offline) throw Error('offline');
+    const body = url === '/api/v1/me' ? { profile: { id: owner, role: 'student' } }
+      : url === '/api/v1/messages' ? { messages } : url === '/api/v1/notification-reads' ? { notification_keys: [] } : {};
+    return { status: signedIn ? 200 : 401, ok: signedIn, json: async () => body };
+  } });
+  const tick = async () => { const callback = task.fn; task = null; callback(); await new Promise(resolve => setImmediate(resolve)); };
+  assert.equal(task.delay, 120000);
+  document.hidden = true; events.visibilitychange(); assert.equal(task, null);
+  document.hidden = false; events.visibilitychange();
+  messages = [{ id, sender_id: peer, receiver_id: owner, body: 'Новое', is_read: false }];
+  const oldBadge = Number(values.ruNotificationBadge.textContent);
+  await tick();
+  assert.equal(Number(values.ruNotificationBadge.textContent), oldBadge + 1);
+  offline = true; await tick(); assert.equal(task.delay, 240000);
+  offline = false; signedIn = false; await tick();
+  assert.equal(values.ruNotificationBadge.hidden, true);
+  assert.equal(values.ruNotificationList.children.length, 0);
+  assert.equal(task, null);
+});
+
 test('Russian fallback notification center combines the signed-in inbox and release notices, then persists read state', async () => {
   const { document, values } = fixture();
   const now = Date.parse('2026-01-02T00:00:00Z');
