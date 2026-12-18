@@ -1536,6 +1536,13 @@
         <div id="schoolAdminAccessStatus" class="profile-access-status" aria-live="polite"></div>
         <button type="button" class="button button-primary" data-action="apply-school-admin" id="schoolAdminApplyBtn" style="width:100%;">Отправить заявку</button>
       </div>
+      <details id="manualListingReviews" class="profile-box profile-disclosure hidden">
+        <summary><span class="profile-disclosure-title"><span><b>Проверка объявлений</b><small>Закрытая очередь школы</small></span></span><span class="profile-disclosure-arrow">⌄</span></summary>
+        <div class="profile-disclosure-body">
+          <button type="button" class="button button-secondary button-small" data-action="refresh-manual-listings">Обновить очередь</button>
+          <div id="manualListingReviewsList" aria-live="polite"></div>
+        </div>
+      </details>
       <details id="userSafetyReports" class="profile-box profile-disclosure hidden">
         <summary><span class="profile-disclosure-title"><span class="profile-shortcut-icon">🛡️</span><span><b>Отчёты безопасности</b><small>Сигналы о возможных нарушениях</small></span></span><span class="profile-disclosure-arrow">⌄</span></summary>
         <div class="profile-disclosure-body">
@@ -4361,6 +4368,68 @@ window.onunhandledrejection = function() {
     return source === "message" ? "сообщения" : source === "idea" ? "почта идей" : source === "listing" ? "объявления" : "фото";
   }
 
+  async function loadManualListingReviews() {
+    const box = $("manualListingReviews");
+    const list = $("manualListingReviewsList");
+    if (!box || !list) return;
+    box.classList.toggle("hidden", !user || profile?.role !== "school_admin");
+    if (!user || profile?.role !== "school_admin") { list.replaceChildren(); return; }
+    list.textContent = "Загружаем очередь…";
+    try {
+      const { data, error } = await sb.functions.invoke("council-management", { body: { action: "list_manual_listings" } });
+      if (error || !data?.ok) throw new Error("Не удалось загрузить очередь.");
+      const items = Array.isArray(data.items) ? data.items : [];
+      list.replaceChildren();
+      if (!items.length) { list.textContent = "Объявлений для проверки нет."; return; }
+      for (const item of items) {
+        const card = document.createElement("div");
+        card.className = "safety-report-card";
+        const title = document.createElement("b");
+        title.textContent = item.title || "Объявление";
+        const description = document.createElement("p");
+        description.textContent = (item.description || "") + " · " + (item.price_text || "");
+        card.append(title, description);
+        if (item.has_photo && item.photo_preview) {
+          const image = document.createElement("img");
+          image.src = item.photo_preview;
+          image.alt = "Фото на проверке";
+          image.style.maxWidth = "100%";
+          image.style.maxHeight = "240px";
+          card.append(image);
+        } else if (item.has_photo) {
+          const warning = document.createElement("p");
+          warning.textContent = "Фото временно недоступно для просмотра.";
+          card.append(warning);
+        }
+        for (const decision of ["approve", "reject"]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button-secondary button-small";
+          button.textContent = decision === "approve" ? "Одобрить" : "Отклонить";
+          button.dataset.action = "review-manual-listing";
+          button.dataset.id = item.listing_id;
+          button.dataset.decision = decision;
+          if (decision === "approve" && item.has_photo && !item.photo_preview) button.disabled = true;
+          card.append(button);
+        }
+        list.append(card);
+      }
+    } catch { list.textContent = "Очередь временно недоступна."; }
+  }
+
+  async function reviewManualListing(button) {
+    if (!button?.dataset.id || profile?.role !== "school_admin") return;
+    button.disabled = true;
+    try {
+      const { data, error } = await sb.functions.invoke("council-management", { body: {
+        action: "review_manual_listing", target_id: button.dataset.id, decision: button.dataset.decision
+      }});
+      if (error || !data?.ok) throw new Error("Не удалось подтвердить решение.");
+      notice("Решение сохранено.");
+    } catch (error) { notice(error.message || "Ошибка проверки."); }
+    finally { await loadManualListingReviews(); }
+  }
+
   async function loadUserSafetyReports() {
     const box = $("userSafetyReports");
     const list = $("userSafetyReportsList");
@@ -4951,6 +5020,7 @@ window.onunhandledrejection = function() {
       if (profile.role === "school_admin") {
         await loadCouncilAdminTools();
         await loadUserSafetyReports();
+        await loadManualListingReviews();
       }
       if (profile.role === "council_member") await loadCouncilDeletionRequestPanel();
       updateIdeaCounters(); renderIdeaFolderContent();
@@ -5462,6 +5532,8 @@ window.onunhandledrejection = function() {
     else if (action === 'clear-my-ideas') { window.clearMyIdeas(); }
     else if (action === 'apply-school-admin') { submitSchoolAdminRequest(); }
     else if (action === 'refresh-council-admin') { loadCouncilAdminTools(); loadUserSafetyReports(); }
+    else if (action === 'refresh-manual-listings') { loadManualListingReviews(); }
+    else if (action === 'review-manual-listing') { reviewManualListing(btn); }
     else if (action === 'refresh-safety-reports') { loadUserSafetyReports(); }
     else if (action === 'acknowledge-safety-report') { acknowledgeSafetyReport(btn); }
     else if (action === 'submit-account-deletion-request') { submitCouncilAccountDeletionRequest(); }
