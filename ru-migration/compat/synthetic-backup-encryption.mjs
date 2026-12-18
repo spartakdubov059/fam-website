@@ -2,7 +2,7 @@ import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 
 // Synthetic rehearsal only. The caller supplies and retains the key separately.
 const magic=Buffer.from('FAMRU-SYN-B1','ascii');
-const limits=Object.freeze({records:8*1024*1024,media:12*1024*1024});
+const limits=Object.freeze({records:8*1024*1024,media:12*1024*1024,bundle:28*1024*1024});
 const limitFor=purpose=>Object.hasOwn(limits,purpose)?limits[purpose]:0;
 const aad=purpose=>Buffer.concat([magic,Buffer.from(purpose,'ascii')]);
 const ivBytes=12,tagBytes=16;

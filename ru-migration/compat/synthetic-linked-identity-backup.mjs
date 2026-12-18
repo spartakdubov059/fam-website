@@ -17,7 +17,7 @@ function canonical(rows){
        ||!uuid.test(row.user_id)||typeof row.school_id!=='string'||!/^synthetic-[a-z0-9-]{1,60}$/.test(row.school_id)||row.issuer!==issuer
        ||typeof row.subject!=='string'||!/^9[0-9]{19}$/.test(row.subject)
        ||typeof row.profile_version!=='string'||!hex.test(row.profile_version)
-       ||!['student','school_admin'].includes(row.role)||users.has(row.user_id)||subjects.has(row.subject)) return null;
+       ||!['student','council_member','school_admin'].includes(row.role)||users.has(row.user_id)||subjects.has(row.subject)) return null;
     users.add(row.user_id);subjects.add(row.subject);
     result.push(Object.fromEntries(fields.map(k=>[k,row[k]])));
   }

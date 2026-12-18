@@ -1,3 +1,4 @@
+import {sealSyntheticCatalogBundle,decodeSyntheticCatalogBundle,restoreSyntheticCatalogBundle} from './synthetic-catalog-backup-bundle.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -483,6 +484,16 @@ try{
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
+        const bundleKey=randomBytes(32);
+        const bundle=await sealSyntheticCatalogBundle({sql,runId,plans:linked.plans,mediaStore,key:bundleKey});
+        assert.equal(bundle.ok,true,bundle.code);
+        assert.equal(decodeSyntheticCatalogBundle({...bundle,key:randomBytes(32)}).ok,false);
+        assert.equal(decodeSyntheticCatalogBundle({...bundle,key:bundleKey,sha256:'0'.repeat(64)}).code,'CATALOG_BUNDLE_DIGEST_MISMATCH');
+        const bundleRestore=await restoreSyntheticCatalogBundle({...bundle,key:bundleKey,sql:restoreSql,
+          runId:'synthetic-linked-'+randomUUID(),readObject:key=>restoreMediaStore.get(key),
+          async putIfAbsent(){throw Error('existing verified objects must not be overwritten');}});
+        assert.equal(bundleRestore.ok,true,JSON.stringify(bundleRestore));
+        assert.equal(bundleRestore.objects_created,0);
         const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);

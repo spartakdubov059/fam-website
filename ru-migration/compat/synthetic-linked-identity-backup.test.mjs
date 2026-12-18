@@ -27,3 +27,11 @@ test('read rejects broken links and invalid scope without writing',async()=>{
  assert.equal((await readSyntheticLinkedIdentities(sql,[row.user_id])).code,'SYNTHETIC_IDENTITY_LINK_CONFLICT_SUBJECT');
  assert.equal((await readSyntheticLinkedIdentities(sql,[row.user_id,row.user_id])).ok,false);
 });
+
+test('council membership survives an encrypted identity backup without granting a role',()=>{
+ const council={...row,role:'council_member'},key=randomBytes(32);
+ const backup=sealSyntheticLinkedIdentities([council],key);
+ assert.equal(backup.ok,true);
+ assert.deepEqual(openSyntheticLinkedIdentities(backup.bytes,key,backup.sha256).identities,[council]);
+ assert.equal(compareSyntheticLinkedIdentities([council],[row]).ok,false);
+});

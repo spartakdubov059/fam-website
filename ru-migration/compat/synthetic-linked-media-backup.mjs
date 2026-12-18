@@ -18,7 +18,14 @@ const validBytes=(bytes,ref)=>Buffer.isBuffer(bytes)&&bytes.length===ref.size&&b
 export function syntheticLinkedMediaManifest({recordBytes,recordSha256,profileExport,avatarQueue}={}){
   const linked=decodeSyntheticLinkedBackup(recordBytes,recordSha256);
   const profile=prepareProfileAvatarYdbImportPlan(profileExport);
-  const queue=prepareAvatarReviewImportPlan(avatarQueue);
+  const emptyQueue=linked.ok&&linked.plans[21]?.code==='AVATAR_QUEUE_LINKED_PLAN'
+    &&linked.plans[21].exported?.code==='AVATAR_QUEUE_EMPTY_REVIEWED'
+    &&linked.plans[21].exported.disposition==='no_rows_verified'
+    &&hex(linked.plans[21].exported.source_digest)
+    &&typeof linked.plans[21].exported.reviewed_by==='string'
+    &&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(linked.plans[21].exported.reviewed_by)
+    &&Array.isArray(linked.plans[21].rows)&&linked.plans[21].rows.length===0&&avatarQueue==null;
+  const queue=emptyQueue?{ok:true,integrityById:new Map()}:prepareAvatarReviewImportPlan(avatarQueue);
   if(!linked.ok||!profile.ok||!queue.ok)return fail('INVALID_LINKED_MEDIA_INPUT');
   try{
     const refs=[],seen=new Set();let total=0;

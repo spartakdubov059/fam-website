@@ -34,7 +34,7 @@ jobs:
       - name: Enforce immutable FAM RU workflow actions
         run: node --test ru-migration/compat/github-actions-security.test.mjs
       - name: Verify authenticated synthetic backup encryption
-        run: node --test ru-migration/compat/synthetic-backup-encryption.test.mjs
+        run: node --test ru-migration/compat/synthetic-backup-encryption.test.mjs ru-migration/compat/synthetic-catalog-backup-bundle.test.mjs ru-migration/compat/synthetic-linked-identity-backup.test.mjs
       - name: Verify reviewed source export coverage
         run: node --test ru-migration/compat/source-export-coverage.test.mjs ru-migration/compat/source-schema-shape.test.mjs ru-migration/compat/source-security-metadata.test.mjs
       - name: Test coordinated read-only source snapshots
