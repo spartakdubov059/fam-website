@@ -1,6 +1,6 @@
 // Integration fixture only: signed synthetic legacy proof and trusted synthetic
 // target sessions. No real OAuth, credentials, or live database connections.
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { generateKeyPairSync, createHash, sign } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createLegacySupabaseLinkProofVerifier } from '../app/backend/auth/legacy-supabase-link-proof.mjs';
 import { createYandexLinkProofVerifier } from '../app/backend/auth/yandex-link-proof.mjs';
@@ -45,7 +45,9 @@ export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, sch
   });
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   for (const user of users) {
-    const subject = subjects?.[user] ?? String(randomBytes(6).readUIntBE(0, 6));
+    // Stable synthetic identifiers allow a restore to prove identity continuity.
+    const syntheticNumber = BigInt('0x' + createHash('sha256').update('synthetic:' + user).digest('hex').slice(0, 16)) % (10n ** 19n);
+    const subject = subjects?.[user] ?? '9' + String(syntheticNumber).padStart(19, '0');
     if (!/^\d{1,40}$/.test(subject)) throw Error('invalid synthetic subject');
     const now = Math.floor(syntheticNow() / 1000);
     const request = { synthetic: true, identity: { issuer: 'https://login.yandex.ru', subject,

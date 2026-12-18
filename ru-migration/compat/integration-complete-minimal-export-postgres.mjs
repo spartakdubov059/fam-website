@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import pg from 'pg';
 import sharp from 'sharp';
 import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
@@ -33,6 +33,7 @@ import {legacyFeedbackReviewDigest} from './feedback-source-export.mjs';
 import {safetyIncidentReviewDigest} from './safety-incident-source-export.mjs';
 import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs';
 import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
+import {readSyntheticLinkedIdentities,sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities} from './synthetic-linked-identity-backup.mjs';
 
 
 if(process.env.FAM_RU_SYNTHETIC_POSTGRES!=='1')throw Error('Disposable PostgreSQL only');
@@ -405,6 +406,15 @@ try{
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
         'LINKED_COMMITTED_TARGET_MISMATCH');
       objects.set(queued.image_key,queuedBytes);
+      const identityScope=[owner,visitor,reviewer];
+      const identities=await readSyntheticLinkedIdentities(sql,identityScope);
+      assert.equal(identities.ok,true,identities.code);
+      const identityKey=randomBytes(32);
+      const identityBackup=sealSyntheticLinkedIdentities(identities.identities,identityKey);
+      assert.equal(identityBackup.ok,true,identityBackup.code);
+      const recoveredIdentities=openSyntheticLinkedIdentities(identityBackup.bytes,identityKey,identityBackup.sha256);
+      assert.equal(recoveredIdentities.ok,true,recoveredIdentities.code);
+      const restoredSubjects=Object.fromEntries(recoveredIdentities.identities.map(r=>[r.user_id,r.subject]));
       const backup=await backupSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore});
       assert.equal(backup.ok,true,backup.code);
       const restore=await restoreSyntheticLinkedBackup({sql,mediaStore,runId:'synthetic-linked-'+randomUUID(),
@@ -436,8 +446,14 @@ try{
         assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
         assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
-        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:[owner,visitor,reviewer]});
+        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:identityScope,subjects:restoredSubjects});
         await restoreSql`UPDATE fam_user_profiles SET role='school_admin' WHERE user_id=${reviewer};`;
+        const restoredIdentities=await readSyntheticLinkedIdentities(restoreSql,identityScope);
+        assert.equal(restoredIdentities.ok,true,restoredIdentities.code);
+        assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,restoredIdentities.identities).ok,true);
+        const changed=restoredIdentities.identities.map(r=>({...r}));
+        changed[0].subject='99999999999999999999';
+        assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
         const fresh=await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticLinkedBackup({sql:restoreSql,mediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);

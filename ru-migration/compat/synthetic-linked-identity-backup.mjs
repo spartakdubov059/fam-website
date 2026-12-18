@@ -1,0 +1,81 @@
+import {createHash,timingSafeEqual} from 'node:crypto';
+import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
+
+// Offline synthetic evidence only. This module never writes identities or grants roles.
+// A restored account must still pass the normal linking proof flow.
+const issuer='https://login.yandex.ru';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const hex=/^[0-9a-f]{64}$/;
+const fields=['user_id','school_id','issuer','subject','profile_version','role'];
+const fail=code=>({ok:false,code,live_cutover_authorized:false});
+const hash=b=>createHash('sha256').update(b).digest();
+function canonical(rows){
+  if(!Array.isArray(rows)||!rows.length||rows.length>10000) return null;
+  const users=new Set(),subjects=new Set(),result=[];
+  for(const row of rows){
+    if(!row||Object.keys(row).length!==fields.length||!fields.every(k=>Object.hasOwn(row,k))
+       ||!uuid.test(row.user_id)||typeof row.school_id!=='string'||!/^synthetic-[a-z0-9-]{1,60}$/.test(row.school_id)||row.issuer!==issuer
+       ||typeof row.subject!=='string'||!/^9[0-9]{19}$/.test(row.subject)
+       ||typeof row.profile_version!=='string'||!hex.test(row.profile_version)
+       ||!['student','school_admin'].includes(row.role)||users.has(row.user_id)||subjects.has(row.subject)) return null;
+    users.add(row.user_id);subjects.add(row.subject);
+    result.push(Object.fromEntries(fields.map(k=>[k,row[k]])));
+  }
+  return result.sort((a,b)=>a.user_id.localeCompare(b.user_id));
+}
+
+export async function readSyntheticLinkedIdentities(sql,users){
+  if(typeof sql!=='function'||!Array.isArray(users)||!users.length||users.length>10000
+      ||users.some(x=>typeof x!=='string'||!uuid.test(x))||new Set(users).size!==users.length)
+    return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
+  try{
+    const result=[];
+    for(const user of users){
+      const [rows]=await sql`SELECT p.user_id AS user_id,p.school_id AS school_id,p.issuer AS issuer,p.subject AS subject,p.role AS role,
+        l.profile_version AS profile_version,l.issuer AS link_issuer,l.subject AS link_subject,
+        s.profile_version AS staged_version,s.school_id AS staged_school,s.ready AS ready
+        FROM fam_user_profiles AS p
+        INNER JOIN fam_legacy_migration_links AS l ON p.user_id=l.user_id
+        INNER JOIN fam_legacy_migration_profiles AS s ON p.user_id=s.user_id
+        WHERE p.user_id=${user} LIMIT 2;`;
+      if(rows.length!==1) return fail('SYNTHETIC_IDENTITY_LINK_MISSING');
+      const r=rows[0];
+      if(r.issuer!==r.link_issuer||r.subject!==r.link_subject||r.profile_version!==r.staged_version
+          ||r.school_id!==r.staged_school||r.ready!==false)
+        return fail('SYNTHETIC_IDENTITY_LINK_CONFLICT_'+[
+          r.issuer!==r.link_issuer&&'ISSUER',r.subject!==r.link_subject&&'SUBJECT',
+          r.profile_version!==r.staged_version&&'VERSION',r.school_id!==r.staged_school&&'SCHOOL',
+          r.ready!==false&&'READY'].filter(Boolean).join('_'));
+      result.push(Object.fromEntries(fields.map(k=>[k,r[k]])));
+    }
+    const identities=canonical(result);
+    return identities?{ok:true,identities,live_cutover_authorized:false}:fail('INVALID_SYNTHETIC_IDENTITIES');
+  }catch{return fail('SYNTHETIC_IDENTITY_READ_FAILED');}
+}
+
+export function sealSyntheticLinkedIdentities(identities,key){
+  const normalized=canonical(identities);
+  if(!normalized)return fail('INVALID_SYNTHETIC_IDENTITIES');
+  const bytes=Buffer.from(JSON.stringify({version:1,identities:normalized}));
+  const sealed=sealSyntheticBackup(bytes,key);
+  return sealed.ok?{...sealed,sha256:hash(sealed.bytes).toString('hex')}:sealed;
+}
+export function openSyntheticLinkedIdentities(bytes,key,sha256){
+  if(!Buffer.isBuffer(bytes)||bytes.length>8*1024*1024+64||typeof sha256!=='string'||!hex.test(sha256))
+    return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');
+  if(!timingSafeEqual(hash(bytes),Buffer.from(sha256,'hex')))return fail('SYNTHETIC_IDENTITY_DIGEST_MISMATCH');
+  const opened=openSyntheticBackup(bytes,key);
+  if(!opened.ok)return opened;
+  try{
+    const env=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(opened.bytes));
+    if(!env||Object.keys(env).length!==2||env.version!==1)return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');
+    const identities=canonical(env.identities);
+    return identities?{ok:true,identities,live_cutover_authorized:false}:fail('INVALID_SYNTHETIC_IDENTITIES');
+  }catch{return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');}
+}
+export function compareSyntheticLinkedIdentities(expected,actual){
+  const a=canonical(expected),b=canonical(actual);
+  if(!a||!b)return fail('INVALID_SYNTHETIC_IDENTITIES');
+  return JSON.stringify(a)===JSON.stringify(b)
+    ?{ok:true,count:a.length,live_cutover_authorized:false}:fail('SYNTHETIC_IDENTITY_MISMATCH');
+}
