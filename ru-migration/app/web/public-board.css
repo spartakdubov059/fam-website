@@ -222,16 +222,13 @@ body {
   display:none !important;
 }
 @media (prefers-reduced-motion:no-preference) {
-  #mainContent { --ru-page-enter-x: 14px; }
-  #mainContent[data-ru-direction="back"] { --ru-page-enter-x: -14px; }
   #mainContent[data-ru-active-view="board"] > #boardSection,
   #mainContent[data-ru-active-view="messages"] > #ruMessages,
   #mainContent[data-ru-active-view="favorites"] > #ruAfishaFeed,
   #mainContent[data-ru-active-view="profile"] > :is(#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
-    animation:ruPageEnter .35s var(--ios-ease, cubic-bezier(.22,1,.36,1)) both;
+    animation:pageInRight .35s var(--ios-ease, cubic-bezier(.22,1,.36,1)) both;
   }
-  @keyframes ruPageEnter {
-    from { opacity:0; transform:translateX(var(--ru-page-enter-x)); }
-    to { opacity:1; transform:none; }
+  #mainContent[data-ru-direction="back"] > :is(#boardSection,#ruMessages,#ruAfishaFeed,#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
+    animation-name:pageInLeft;
   }
 }
