@@ -36,6 +36,15 @@ jobs:
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/permissive_fixture.sql
           docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218180000_lock_staged_moderation_media.sql
           python3 tests/integration/moderation-stack/storage_guard.py "$RUNNER_TEMP/fam-local.env"
+      - name: Test actual manual listing review migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="$(docker ps --filter 'name=supabase_db_fam-moderation-isolated' --format '{{.Names}}' | head -n 1)"
+          test -n "$db"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/listing_fixture.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218170000_private_listing_manual_review.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/listing_review.sql
       - name: Stop isolated stack
         if: always()
         shell: bash
