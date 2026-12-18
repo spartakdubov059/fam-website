@@ -12,7 +12,8 @@ import {legacySchoolAgentReportDigest} from './school-agent-report-migration.mjs
 import {createProfileAvatarYdbImporter} from './profile-avatar-ydb-import.mjs';
 import {createPostgresAccountDeletionRequestSnapshotReader,exportLegacyAccountDeletionRequests,legacyAccountDeletionRequestReviewDigest} from './account-deletion-request-source-export.mjs';
 import assert from 'node:assert/strict';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,randomUUID,randomBytes} from 'node:crypto';
+import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
 import {createServer} from 'node:http';
 import sharp from 'sharp';
 import {S3Client,PutObjectCommand} from '@aws-sdk/client-s3';
@@ -479,6 +480,18 @@ try{
     assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).ok,true);
     const backup=await backupSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans});
     assert.equal(backup.ok,true,JSON.stringify(backup));
+    // The ephemeral key is retained separately from the encrypted backup.
+    const backupKey=randomBytes(32);
+    const sealed=sealSyntheticBackup(backup.bytes,backupKey);
+    assert.equal(sealed.ok,true);
+    assert.equal(openSyntheticBackup(sealed.bytes,randomBytes(32)).code,'SYNTHETIC_ENVELOPE_AUTHENTICATION_FAILED');
+    const damagedEnvelope=Buffer.from(sealed.bytes);
+    damagedEnvelope[damagedEnvelope.length-1]^=1;
+    assert.equal(openSyntheticBackup(damagedEnvelope,backupKey).ok,false);
+    const opened=openSyntheticBackup(sealed.bytes,backupKey);
+    assert.equal(opened.ok,true);
+    assert.deepEqual(opened.bytes,backup.bytes);
+
     assert.equal(decodeSyntheticLinkedBackup(backup.bytes,'0'.repeat(64)).code,'LINKED_BACKUP_DIGEST_MISMATCH');
     const restored=decodeSyntheticLinkedBackup(backup.bytes,backup.sha256);
     assert.equal(restored.ok,true,JSON.stringify(restored));
@@ -577,10 +590,10 @@ try{
     assert.equal((await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:'0'.repeat(64)})).code,
       'LINKED_BACKUP_DIGEST_MISMATCH');
     assert.equal((await resumed`SELECT user_id FROM fam_favorites WHERE user_id=${visitor} AND listing_id=${listing};`)[0].length,0);
-    const interruptedRestore=await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256,
+    const interruptedRestore=await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:opened.bytes,sha256:backup.sha256,
       async afterImport(step){if(step==='favorites')throw Error('synthetic restore interrupted');}});
     assert.equal(interruptedRestore.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
-    const recovered=await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256});
+    const recovered=await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:opened.bytes,sha256:backup.sha256});
     assert.equal(recovered.ok,true,JSON.stringify(recovered));
     assert.equal((await restoreSyntheticLinkedBackup({mediaStore,sql:resumed,runId:recoveryRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
     assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).ok,true);
