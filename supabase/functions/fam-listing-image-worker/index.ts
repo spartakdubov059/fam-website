@@ -359,7 +359,7 @@ function safePendingAvatarPath(task) {
   const userId = String(task.user_id || "");
   const path = String(task.image_path || "");
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return false;
-  return new RegExp("^" + userId + "/avatar_" + userId + "_[a-z0-9-]{1,50}\\.(?:jpg|png|webp)$", "i").test(path);
+  return new RegExp("^" + userId + "/avatar_(?:" + userId + "_)?[a-z0-9-]{1,50}\\.(?:jpg|png|webp)$", "i").test(path);
 }
 
 async function createSignedAvatarUrl(path) {
