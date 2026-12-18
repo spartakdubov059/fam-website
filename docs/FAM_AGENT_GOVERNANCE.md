@@ -17,7 +17,7 @@
 - GitHub Actions: `.github/workflows/fam-agent-governance.yml`.
 - Действие: `scripts/fam-agent-governance.mjs` с модулем `scripts/fam-integration-coordinator.mjs`.
 - Тесты: `node --test tests/security/fam-agent-governance.test.mjs tests/security/fam-integration-coordinator.test.mjs`.
-- После ручного merge workflow выполняется ежедневно в 04:45 UTC (07:45 МСК), либо по `workflow_dispatch`.
+- После ручного merge workflow выполняется ежедневно в 04:00 UTC (07:00 МСК), либо по `workflow_dispatch`.
 - Каждый прогон сохраняет вывод в GitHub Actions Step Summary.
 - При обнаружении сигналов создаётся одна GitHub Issue с постоянным маркером либо обновляется уже существующая; отчёт не создаёт однотипные задачи каждый день.
 - При отсутствии сигналов новый Issue не создаётся. Старые задачи автоматически не закрываются.

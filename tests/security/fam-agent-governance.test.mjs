@@ -204,6 +204,15 @@ test("daily report refuses ambiguous trusted issues without writing", async () =
   }
 });
 
+test("Boss report is scheduled at 07:00 Moscow time", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  const docs = readFileSync(new URL("../../docs/FAM_AGENT_GOVERNANCE.md", import.meta.url), "utf8");
+  const schedule = workflow.match(/^  schedule:\s*\n((?:    .*\n)+)/m)?.[1];
+  assert.ok(schedule);
+  assert.deepEqual([...schedule.matchAll(/cron:\s*"([^"]+)"/g)].map(match => match[1]), ["0 4 * * *"]);
+  assert.match(docs, /04:00 UTC \(07:00 МСК\)/);
+});
+
 test("Boss persists the daily report even without new signals", () => {
   const script = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
   assert.match(script, /process\.stdout\.write\(await publishIssue\(report, token\)/);
