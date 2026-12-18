@@ -126,6 +126,11 @@ expect(not contact.get("ok"), "contact accepted")
 for bucket in ("listings-images",):
     ok(request("POST", "/storage/v1/bucket", service, {"id": bucket, "name": bucket, "public": False}), "bucket")
 image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=")
+def stage_image():
+    staged = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
+    ok(request("POST", "/storage/v1/object/listing-images-pending/" + staged, service, image, content_type="image/png"), "stage synthetic photo")
+    return staged
+
 path = author + "/listing_" + author + "_" + str(uuid.uuid4()) + ".png"
 ok(request("POST", "/storage/v1/object/listing-images-pending/" + path, service, image, content_type="image/png"), "upload")
 signed = decode(request("POST", "/storage/v1/object/sign/listing-images-pending/" + path, service, {"expiresIn": 300}), "sign")["signedURL"]
@@ -223,19 +228,21 @@ def worker():
     return decode(request("POST", "/functions/v1/fam-listing-image-worker", anon,
         {"limit": 1}, extra={"x-fam-agent-token": "synthetic-worker-only"}), "image worker")
 denied(request("POST", "/functions/v1/fam-listing-image-worker", anon, {"limit": 1}), "worker without token")
+worker_path = stage_image()
 queued = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
     "p_user_id": author, "p_title": "Фото", "p_description": "Синтетическое объявление",
     "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a",
-    "p_image_path": path
+    "p_image_path": worker_path
 }), "enqueue listing photo")
 result = worker()
 expect(result.get("approved") == 1, "worker did not approve photo")
 rows = decode(request("GET", "/rest/v1/listings?id=eq." + queued["listing_id"], service), "worker listing")
 expect(rows[0]["photo_status"] == "approved" and rows[0]["image_url"], "photo state not approved")
+retry_path = stage_image()
 queued = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
     "p_user_id": author, "p_title": "Фото", "p_description": "TEST_IMAGE_520",
     "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a",
-    "p_image_path": path
+    "p_image_path": retry_path
 }), "enqueue failed provider")
 result = worker()
 expect(result.get("retry") == 1, "worker did not retry")
@@ -245,9 +252,10 @@ expect(rows[0]["status"] == "active" and rows[0]["photo_status"] == "pending" an
 expect(worker().get("claimed") == 0, "empty or delayed queue should not be claimed")
 
 
+outage_path = stage_image()
 both_down = decode(request("POST", "/rest/v1/rpc/enqueue_listing_image_moderation_task", service, {
     "p_user_id": author, "p_title": "Фото", "p_description": "TEST_PROVIDER_520",
-    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": path
+    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": outage_path
 }), "enqueue unavailable provider")
 expect(worker().get("retry") == 1, "full provider outage must retry")
 rows = decode(request("GET", "/rest/v1/listings?id=eq." + both_down["listing_id"], service), "hidden listing")
@@ -258,9 +266,10 @@ expect(rows[0]["status"] == "hidden" and rows[0]["photo_status"] == "pending" an
 def service_rpc(name, payload):
     body = ok(request("POST", "/rest/v1/rpc/" + name, service, payload), name)
     return json.loads(body) if body else None
+manual_path = stage_image()
 manual = service_rpc("enqueue_listing_image_moderation_task", {
     "p_user_id": author, "p_title": "Фото", "p_description": "Синтетическое объявление",
-    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": path
+    "p_category": "Вещи", "p_price_text": "Бесплатно", "p_school_id": "school-a", "p_image_path": manual_path
 })
 claimed = service_rpc("claim_listing_image_moderation_tasks", {"p_limit": 1})
 expect(len(claimed) == 1, "manual photo claim")
