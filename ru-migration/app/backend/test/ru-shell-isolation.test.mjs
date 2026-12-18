@@ -102,6 +102,11 @@ test('Russian shell preserves every original animation keyframe exactly', () => 
   // The main site defines this animation in fam-holiday.css, outside index.html.
   assert.equal(russian.get('winterPickerIn'), 'from { opacity: 0; transform: translateY(-5px) scale(.98); } to { opacity: 1; transform: none; }');
   russian.delete('winterPickerIn');
+  // The original seasonal stylesheet defines these outside index.html.
+  assert.equal(russian.get('famLetterReveal'), 'from { opacity: .2; } to { opacity: 1; }');
+  assert.equal(russian.get('famLetterDrift'), 'from { opacity: .25; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); }');
+  russian.delete('famLetterReveal');
+  russian.delete('famLetterDrift');
   assert.deepEqual([...russian.entries()].sort(([a], [b]) => a.localeCompare(b)),
     [...original.entries()].sort(([a], [b]) => a.localeCompare(b)));
 });

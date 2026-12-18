@@ -10,7 +10,7 @@ function node(document, label, index) {
 export function heroDelayFor(slide, document) {
   if (!document.body?.classList?.contains('ru-winter-active')) return 4200;
   if (slide?.classList?.contains?.('hero-pulse-slide')) return 12000;
-  const quote = slide?.querySelector?.('.fam-campaign-copy strong');
+  const quote = slide?.querySelector?.('.winter-campaign-copy strong');
   if (!quote || document.body.dataset?.winterTime !== 'evening') return 7000;
   const characters = (quote.textContent || '').trim().length;
   return Math.max(12000, Math.min(20000, 10000 + Math.max(0, characters - 32) * 145));
@@ -45,7 +45,14 @@ export function initializeHeroCarousel({ document = globalThis.document, timerAp
     if (!slides.length) return;
     const origin = Number(slides[0].offsetLeft) || 0;
     const measured = slides.map(slide => Math.abs((Number(slide.offsetLeft) || 0) - origin - (Number(track.scrollLeft) || 0)));
-    active = measured.indexOf(Math.min(...measured));
+    const next = measured.indexOf(Math.min(...measured));
+    // Only change the active slide when it actually changes, so scrolling
+    // does not restart the seasonal lettering animation on every frame.
+    slides.forEach((slide, index) => {
+      if (index === next && !slide.classList?.contains?.('is-active')) slide.classList?.add?.('is-active');
+      else if (index !== next) slide.classList?.remove?.('is-active');
+    });
+    active = next;
     dotButtons.forEach((button, index) => {
       button.classList?.toggle?.('active', index === active);
       button.setAttribute('aria-pressed', String(index === active));

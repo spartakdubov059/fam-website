@@ -5,7 +5,10 @@ import { heroDelayFor, initializeHeroCarousel } from '../../web/hero-carousel.js
 class FakeNode {
   constructor({ offsetLeft = 0, alt = '' } = {}) {
     this.offsetLeft = offsetLeft; this.alt = alt; this.scrollLeft = 0;
-    this.children = []; this.attributes = {}; this.listeners = {}; this.classList = { toggle: () => {} };
+    this.children = []; this.attributes = {}; this.listeners = {};
+    const classes = new Set();
+    this.classList = { contains: name => classes.has(name), add: name => classes.add(name),
+      remove: name => classes.delete(name), toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) };
   }
   append(...items) { this.children.push(...items); }
   replaceChildren(...items) { this.children = items; }
@@ -64,7 +67,7 @@ test('winter slides allow time to read and ordinary slides retain their delay', 
   assert.equal(heroDelayFor(pulse, {}), 4200);
   assert.equal(heroDelayFor(pulse, winter), 12000);
   assert.equal(heroDelayFor({}, winter), 7000);
-  const quote = { querySelector: () => ({ textContent: 'а'.repeat(200) }) };
+  const quote = { querySelector: selector => selector === '.winter-campaign-copy strong' ? { textContent: 'а'.repeat(200) } : null };
   assert.equal(heroDelayFor(quote, winter), 20000);
 });
 
@@ -161,4 +164,20 @@ test('carousel scroll coordinates are relative to the first slide', () => {
   f.next.listeners.click();
   assert.equal(f.track.scrollLeft, 320);
   assert.equal(f.dots.children[1].getAttribute('aria-pressed'), 'true');
+});
+
+test('active slide follows scroll and remains stable during repeated scroll events', () => {
+  const f = fixture();
+  initializeHeroCarousel({ document: f.document, timerApi: f.timerApi });
+  assert.equal(f.track.children[0].classList.contains('is-active'), true);
+  f.next.listeners.click();
+  assert.equal(f.track.children[0].classList.contains('is-active'), false);
+  assert.equal(f.track.children[1].classList.contains('is-active'), true);
+  let additions = 0;
+  const active = f.track.children[1].classList;
+  active.add = () => { additions++; };
+  f.track.listeners.scroll();
+  assert.equal(additions, 0, 'unchanged slides must not restart animations');
+  f.previous.listeners.click();
+  assert.equal(f.track.children[1].classList.contains('is-active'), false);
 });

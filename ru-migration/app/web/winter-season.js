@@ -127,6 +127,8 @@ export function mountWinterSeason(document, window) {
     panel.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.winterChoice === next)));
     [...track.querySelectorAll(':scope > .hero-img')].forEach((slide, index) => {
       slide.querySelector('.winter-campaign')?.remove();
+      if (next === 'off') delete slide.dataset.campaignDesign;
+      else slide.dataset.campaignDesign = String(index % 4);
       slide.classList.toggle('winter-copy-right', next !== 'soviet' && index !== 1 && index !== 9 && !(next === 'evening' && index === 0));
       slide.classList.toggle('has-winter-campaign', next !== 'off' && Boolean(campaignAsset(next,index)));
       if (next === 'off' || !campaignAsset(next,index)) return;

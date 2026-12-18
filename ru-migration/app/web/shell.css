@@ -1140,3 +1140,20 @@ body.ru-winter-active[data-winter-mode="evening"] {
     to { opacity: 1; transform: none; }
   }
 }
+
+/* Seasonal banner lettering follows the active slide and respects motion preferences. */
+body[data-winter-mode="fairytale"] [data-campaign-design="1"] .winter-campaign-copy strong { font-family: "Palatino Linotype", Palatino, serif; font-style: italic; }
+body[data-winter-mode="fairytale"] [data-campaign-design="2"] .winter-campaign-copy strong { font-family: "Trebuchet MS", Arial, sans-serif; letter-spacing: -.04em; }
+body[data-winter-mode="fairytale"] [data-campaign-design="3"] .winter-campaign-copy strong { font-family: "Times New Roman", serif; font-style: italic; }
+body[data-winter-mode="soviet"] [data-campaign-design="1"] .winter-campaign-copy strong { font-family: "Trebuchet MS", Arial, sans-serif; font-weight: 900; }
+body[data-winter-mode="soviet"] [data-campaign-design="2"] .winter-campaign-copy strong { font-family: Georgia, serif; font-style: italic; }
+body[data-winter-mode="soviet"] [data-campaign-design="3"] .winter-campaign-copy strong { font-family: "Arial Narrow", Arial, sans-serif; text-transform: uppercase; }
+body[data-winter-mode="evening"] [data-campaign-design="1"] .winter-campaign-copy strong { font-family: "Palatino Linotype", Palatino, serif; font-style: italic; }
+body[data-winter-mode="evening"] [data-campaign-design="2"] .winter-campaign-copy strong { font-family: "Times New Roman", serif; font-style: normal; }
+@media (prefers-reduced-motion: no-preference) {
+  #ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong { animation: famLetterReveal .9s ease-out both; }
+  #ruHeroTrack .has-winter-campaign.is-active[data-campaign-design="1"] .winter-campaign-copy strong { animation-name: famLetterDrift; }
+  #ruHeroTrack .has-winter-campaign.is-active[data-campaign-design="3"] .winter-campaign-copy strong { animation-duration: 1.3s; }
+  @keyframes famLetterReveal { from { opacity: .2; } to { opacity: 1; } }
+  @keyframes famLetterDrift { from { opacity: .25; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+}
