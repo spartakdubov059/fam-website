@@ -14,3 +14,8 @@ returns boolean language sql as $$ select true $$;
 grant all on public.profiles, public.listings, public.account_suspensions,
   public.ideas, public.messages to service_role;
 grant execute on function public.consume_content_quota(uuid,text) to service_role;
+
+alter table public.profiles add column created_at timestamptz default now();
+create table public.council_admin_audit(school_id text, actor_id uuid, target_id uuid,
+  action text, details jsonb);
+grant all on public.council_admin_audit to service_role;
