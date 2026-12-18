@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { buildLegalConsultation } from './fam-legal-consultation.mjs';
 
 const WORKER_ID = 'fam-agent-qwen-coder-v1';
+const QA_ID = 'fam-ru-independent-qa-v1';
 const MAX_BODY_BYTES = 2048;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CODER_TASK_KEYS = new Set(['audit_frontend_runtime', 'audit_client_resilience', 'audit_accessibility', 'audit_agent_infrastructure']);
@@ -36,7 +37,7 @@ async function readBody(req) {
   catch { return { error: 'invalid_json', status: 400 }; }
 }
 
-export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {}) {
+export function createCoderTaskBridge({ queue, token, qaToken, legalDecisionArchive } = {}) {
   if (typeof queue?.claimSafeCoderTask !== 'function' || typeof queue?.finishSafeCoderTask !== 'function'
       || typeof queue?.releaseSafeCoderTask !== 'function'
       || typeof queue?.getAgentTaskQueueHealth !== 'function'
@@ -55,7 +56,13 @@ export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {
     if (req.method !== 'POST') return json(405, { ok: false, error: 'method_not_allowed' });
     if (req.headers.origin) return json(403, { ok: false, error: 'origin_not_allowed' });
     if (typeof token !== 'string' || Buffer.byteLength(token) < 32) return json(503, { ok: false, error: 'bridge_not_configured' });
-    if (!matchesSecret(req.headers['x-fam-agent-token'], token)) return json(401, { ok: false, error: 'unauthorized' });
+    const provided = req.headers['x-fam-agent-token'];
+    const coder = matchesSecret(provided, token);
+    // A shared credential cannot establish independent review authority.
+    const qaConfigured = typeof qaToken === 'string' && Buffer.byteLength(qaToken) >= 32
+      && !matchesSecret(qaToken, token);
+    const reviewer = qaConfigured && matchesSecret(provided, qaToken);
+    if (!coder && !reviewer) return json(401, { ok: false, error: 'unauthorized' });
     stage = 'request_body';
     let parsed;
     try { parsed = await readBody(req); }
@@ -67,6 +74,9 @@ export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {
     if (parsed.error) return json(parsed.status, { ok: false, error: parsed.error });
     const body = parsed.value;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { ok: false, error: 'invalid_body' });
+    const reviewStage = body.action === 'advance' && ['qa_passed', 'qa_failed'].includes(body.stage);
+    if ((reviewStage && (!reviewer || coder)) || (reviewer && !coder && !reviewStage))
+      return json(403, { ok: false, error: 'independent_review_required' });
     try {
       stage = 'action_validation';
       if (body.action === 'health' && Object.keys(body).length === 1) {
@@ -185,17 +195,19 @@ export function createCoderTaskBridge({ queue, token, legalDecisionArchive } = {
         return json(200, body.action === 'start' ? { ok: true, started: accepted === true }
           : { ok: true, renewed: accepted === true });
       }
-      if (body.action === 'advance' && [4, 7].includes(Object.keys(body).length)
+      if (body.action === 'advance' && [4, 5, 7].includes(Object.keys(body).length)
           && UUID.test(body.task_id || '') && UUID.test(body.claim_token || '')
           && ['model_generated', 'qa_passed', 'pr_created', 'qa_failed', 'model_no_patch', 'model_failed', 'model_blocked'].includes(body.stage)
           && ((body.stage === 'pr_created' && Object.keys(body).length === 7
               && Number.isSafeInteger(body.pr_number) && body.pr_number > 0 && body.pr_number < 100_000_000
               && body.pr_url === `https://github.com/spartakdubov059/fam-website/pull/${body.pr_number}`
               && typeof body.commit_sha === 'string' && /^[0-9a-f]{40}$/i.test(body.commit_sha))
-            || (body.stage !== 'pr_created' && Object.keys(body).length === 4))) {
+            || (['model_generated', 'qa_passed', 'qa_failed'].includes(body.stage)
+              && Object.keys(body).length === 5 && typeof body.patch_sha256 === 'string' && /^[a-f0-9]{64}$/.test(body.patch_sha256))
+            || (['model_no_patch', 'model_failed', 'model_blocked'].includes(body.stage) && Object.keys(body).length === 4))) {
         stage = 'advance';
         const advanced = await queue.advanceSafeCoderTask({ id: body.task_id, claimToken: body.claim_token,
-          workerId: WORKER_ID, stage: body.stage, prNumber: body.pr_number, prUrl: body.pr_url, commitSha: body.commit_sha });
+          workerId: WORKER_ID, ...(reviewStage ? { reviewerId: QA_ID } : {}), stage: body.stage, patchSha256: body.patch_sha256, prNumber: body.pr_number, prUrl: body.pr_url, commitSha: body.commit_sha });
         return json(200, { ok: true, advanced: advanced === true });
       }
       if (body.action === 'finish' && Object.keys(body).length === 4 && UUID.test(body.task_id || '')

@@ -1520,11 +1520,11 @@ try {
   assert.equal(await agentQueue.heartbeatSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token }), true);
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: lifecycleClaim.claim_token, stage: 'model_generated' }), true);
+    claimToken: lifecycleClaim.claim_token, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
   assert.equal(await agentQueue.heartbeatSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token }), true);
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: lifecycleClaim.claim_token, stage: 'qa_passed' }), true);
+    claimToken: lifecycleClaim.claim_token, stage: 'qa_passed', patchSha256: 'a'.repeat(64), reviewerId: 'fam-ru-independent-qa-v1' }), true);
   const lifecyclePrUrl = 'https://github.com/spartakdubov059/fam-website/pull/42';
   const lifecycleCommitSha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',

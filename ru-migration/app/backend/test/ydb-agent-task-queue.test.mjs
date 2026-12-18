@@ -225,10 +225,13 @@ test('coder task lifecycle enforces claim capability, bounded leases and ordered
   assert.equal(state.result_summary, 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.');
   assert.ok(calls[1].query.includes("Interval('PT30M')"));
   assert.equal(await queue.heartbeatSafeCoderTask({ id, workerId, claimToken }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated' }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), true);
-  assert.match(state.result_summary, /Исполнитель сообщил о прохождении проверок/);
-  assert.match(state.result_summary, /независимая QA не подтверждена/);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
+  await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), /coder task stage/);
+  await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: workerId }), /coder task stage/);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'b'.repeat(64) }), false);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'a'.repeat(64) }), true);
+  assert.match(state.result_summary, /Независимая проверка сообщила/);
+  assert.match(state.result_summary, /sha256:a{64}/);
   assert.doesNotMatch(state.result_summary, /Независимая QA прошла/);
   const prUrl = 'https://github.com/spartakdubov059/fam-website/pull/42';
   const commitSha = '0123456789abcdef0123456789abcdef01234567';
@@ -237,10 +240,11 @@ test('coder task lifecycle enforces claim capability, bounded leases and ordered
   assert.equal(state.pr_url, prUrl);
   assert.equal(state.pr_commit_sha, commitSha);
   assert.ok(state.result_summary.includes(`${prUrl} (${commitSha})`));
+  assert.ok(state.result_summary.includes('[sha256:' + 'a'.repeat(64) + ']'));
   assert.match(state.result_summary, /независимая проверка кода, CI и решение владельца ещё ожидаются/);
   assert.equal(state.status, 'awaiting_approval', 'a created PR is visible without an active worker lease');
   assert.equal(state.claimed_by, null, 'PR transition releases the worker lease');
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), false);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'a'.repeat(64) }), false);
   assert.ok(calls.filter(call => call.query.includes('coder_patch_request')).every(call =>
     call.query.includes('source IN (\'system\', \'scheduled_audit\')') && call.query.includes('approval_required = false')),
   'all lifecycle reads and writes stay within the approved internal queue scope');
@@ -269,14 +273,14 @@ test('coder QA failure can close a task before qa_passed is recorded', async () 
   });
   const queue = createYdbAgentTaskQueue(sql);
   assert.equal(await queue.startSafeCoderTask({ id, workerId, claimToken }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated' }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_failed' }), true);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_failed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'a'.repeat(64) }), true);
   assert.equal(state.status, 'blocked');
-  assert.match(state.result_summary, /Исполнитель сообщил, что его проверки не прошли/);
-  assert.match(state.result_summary, /до независимого разбора/);
+  assert.match(state.result_summary, /Независимая проверка не подтвердила/);
+  assert.match(state.result_summary, /до разбора/);
   assert.equal(state.claim_token, null, 'failed QA releases the worker lease');
   const qaUpdate = calls.find(call => call.query.includes('SET status = ?') && call.values[0] === 'blocked');
-  assert.ok(qaUpdate.values.includes('Модель подготовила предложение; независимая QA ещё не подтверждена.'),
+  assert.ok(qaUpdate.values.includes('Модель подготовила предложение; независимая QA ещё не подтверждена. [sha256:' + 'a'.repeat(64) + ']'),
     'the state transition is compare-and-set against the exact stage that was recorded');
 });
 

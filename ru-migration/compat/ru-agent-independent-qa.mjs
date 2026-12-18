@@ -15,7 +15,7 @@ export async function reviewRuAgentTask({ taskId, claimToken, expectedPatchSha25
   try {
     const result = runRuSandboxQa(sandbox);
     const response = await bridge({ action: 'advance', task_id: taskId, claim_token: claimToken,
-      stage: result.ok ? 'qa_passed' : 'qa_failed' });
+      stage: result.ok ? 'qa_passed' : 'qa_failed', patch_sha256: expectedPatchSha256 });
     if (response?.ok !== true || response.advanced !== true) return fail('QA_STATUS_NOT_CONFIRMED');
     return result;
   } catch {

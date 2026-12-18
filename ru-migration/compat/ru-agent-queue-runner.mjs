@@ -37,7 +37,7 @@ export async function runRuAgentQueueTask({ cwd, branch, revision, bridge, model
     // Saving must succeed before the queue can report a generated proposal.
     const saved = await saveProposal({ taskId: task.id, proposal });
     if (saved !== true) return fail('AGENT_ARTIFACT_NOT_SAVED');
-    const advanced = await bridge({ action: 'advance', ...lease, stage: 'model_generated' });
+    const advanced = await bridge({ action: 'advance', ...lease, stage: 'model_generated', patch_sha256: proposal.review.patch_sha256 });
     if (advanced?.ok !== true || advanced.advanced !== true) return fail('AGENT_ADVANCE_REJECTED');
     return { ok: true, code: 'AGENT_PROPOSAL_AWAITING_INDEPENDENT_QA',
       task_id: task.id, patch_sha256: proposal.review.patch_sha256, release_authorized: false };

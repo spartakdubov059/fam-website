@@ -221,12 +221,21 @@ test('coder bridge exposes bounded lease lifecycle actions only for the active c
     startSafeCoderTask: async input => { calls.push(['start', input]); return true; },
     heartbeatSafeCoderTask: async input => { calls.push(['heartbeat', input]); return true; },
     advanceSafeCoderTask: async input => { calls.push(['advance', input]); return true; } };
-  const bridge = createCoderTaskBridge({ queue, token });
+  const qaToken = 'independent-qa-token-with-at-least-32-bytes';
+  const bridge = createCoderTaskBridge({ queue, token, qaToken });
+  const qaRequest = body => request(body, { 'x-fam-agent-token': qaToken });
   const base = { task_id: id, claim_token: claimToken };
   assert.deepEqual(withoutDiagnostic(await bridge(request({ action: 'start', ...base }))).body, { ok: true, started: true });
   assert.deepEqual(withoutDiagnostic(await bridge(request({ action: 'heartbeat', ...base }))).body, { ok: true, renewed: true });
-  assert.deepEqual(withoutDiagnostic(await bridge(request({ action: 'advance', ...base, stage: 'qa_passed' }))).body,
+  assert.equal((await bridge(request({ action: 'advance', ...base, stage: 'qa_passed' }))).status, 403);
+  assert.equal((await bridge(request({ action: 'advance', ...base, stage: 'qa_failed' }))).status, 403);
+  assert.equal((await bridge(qaRequest({ action: 'start', ...base }))).status, 403);
+  assert.equal((await bridge(qaRequest({ action: 'advance', ...base, stage: 'model_generated' }))).status, 403);
+  assert.deepEqual(withoutDiagnostic(await bridge(qaRequest({ action: 'advance', ...base, stage: 'qa_passed', patch_sha256: 'a'.repeat(64) }))).body,
     { ok: true, advanced: true });
+  assert.equal(calls[2][1].reviewerId, 'fam-ru-independent-qa-v1');
+  const shared = createCoderTaskBridge({ queue, token, qaToken: token });
+  assert.equal((await shared(request({ action: 'advance', ...base, stage: 'qa_passed' }))).status, 403);
   assert.equal((await bridge(request({ action: 'advance', ...base, stage: 'pr_created' }))).status, 400);
   const prEvidence = { pr_number: 42, pr_url: 'https://github.com/spartakdubov059/fam-website/pull/42',
     commit_sha: '0123456789abcdef0123456789abcdef01234567' };

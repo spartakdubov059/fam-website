@@ -160,7 +160,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const agentTaskQueue = createYdbAgentTaskQueue(sql);
   const legalDecisionArchive = createYdbLegalDecisionArchive(sql);
   const coderTaskBridge = createCoderTaskBridge({ queue: agentTaskQueue, token: env.FAM_RU_CODER_WORKER_TOKEN,
-    legalDecisionArchive });
+    qaToken: env.FAM_RU_QA_WORKER_TOKEN, legalDecisionArchive });
   const queueHealthCheck = async () => {
     const [health, safeAgentTasks] = await Promise.all([
       repository.getRuBackgroundQueueHealth(), agentTaskQueue.getSafeTaskQueueHealth(),

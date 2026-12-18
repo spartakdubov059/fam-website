@@ -25,16 +25,17 @@ try {
   const enqueued = await queue.enqueueSafeCoderTask(slot);
   assert.equal(enqueued.created, true);
   const token = randomBytes(32).toString('hex');
-  const handler = createCoderTaskBridge({ queue, token, legalDecisionArchive: archive });
+  const qaToken = randomBytes(32).toString('hex');
+  const handler = createCoderTaskBridge({ queue, token, qaToken, legalDecisionArchive: archive });
   server = createServer(async (req, res) => {
     const result = await handler(req);
     res.writeHead(result.status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(result.body));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const bridge = async body => {
+  const bridge = async (body, credential = token) => {
     const response = await fetch('http://127.0.0.1:' + server.address().port, { method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fam-agent-token': token }, body: JSON.stringify(body) });
+      headers: { 'content-type': 'application/json', 'x-fam-agent-token': credential }, body: JSON.stringify(body) });
     return response.json();
   };
   const cwd = process.cwd();
@@ -54,9 +55,17 @@ try {
   const decisions = await archive.list('FAM_RU');
   assert.equal(decisions.ok, true);
   assert.ok(decisions.entries.length > 0);
-  const finished = await bridge({ action: 'finish', task_id: enqueued.id,
-    claim_token: rows[0].claim_token, result_code: 'model_blocked' });
-  assert.equal(finished.saved, true);
+  const review = { action: 'advance', task_id: enqueued.id, claim_token: rows[0].claim_token, stage: 'qa_failed', patch_sha256: saved.proposal.review.patch_sha256 };
+  const denied = await bridge(review);
+  assert.equal(denied.error, 'independent_review_required');
+  // Simulate the independent review outcome using its separate credential.
+  const mismatched = await bridge({ ...review, patch_sha256: '0'.repeat(64) }, qaToken);
+  assert.equal(mismatched.advanced, false);
+  const reviewed = await bridge(review, qaToken);
+  assert.equal(reviewed.advanced, true);
+  const event = (await sql`SELECT actor FROM fam_agent_task_events WHERE task_id=${enqueued.id}
+    AND event_type='blocked';`)[0];
+  assert.deepEqual(event, [{ actor: 'fam-ru-independent-qa-v1' }]);
   console.log('YDB_RU_AGENT_QUEUE_PASS: real queue, legal archive and HTTP bridge; synthetic model, no release');
 } finally {
   if (server) await new Promise(resolve => server.close(resolve));

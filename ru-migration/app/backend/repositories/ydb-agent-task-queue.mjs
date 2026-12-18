@@ -32,13 +32,13 @@ const PR_CHECK_SUFFIX = '. Проверка кода и разрешение в�
 const CODER_SUMMARY = Object.freeze({
   claimed: 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
   model_generated: 'Модель подготовила предложение; независимая QA ещё не подтверждена.',
-  qa_passed: 'Исполнитель сообщил о прохождении проверок; независимая QA не подтверждена, PR ещё не создан.',
+  qa_passed: 'Независимая проверка сообщила об успешном прогоне; выпуск ожидает согласования.',
 });
 const CODER_STAGES = Object.freeze({
   model_generated: { expected: CODER_SUMMARY.claimed, summary: CODER_SUMMARY.model_generated, renew: true },
   qa_passed: { expected: CODER_SUMMARY.model_generated, summary: CODER_SUMMARY.qa_passed, renew: true },
   pr_created: { expected: CODER_SUMMARY.qa_passed, summary: 'Исполнитель сообщил о созданном PR; независимая проверка кода, CI и решение владельца ещё ожидаются.', release: true },
-  qa_failed: { expected: [CODER_SUMMARY.model_generated, CODER_SUMMARY.qa_passed], summary: 'Исполнитель сообщил, что его проверки не прошли; изменение заблокировано до независимого разбора.', status: 'blocked' },
+  qa_failed: { expected: CODER_SUMMARY.model_generated, summary: 'Независимая проверка не подтвердила предложение; изменение заблокировано до разбора.', status: 'blocked' },
   model_no_patch: { expected: CODER_SUMMARY.claimed, summary: 'Локальная модель не предложила подтверждённое исправление.', status: 'completed' },
   model_failed: { expected: CODER_SUMMARY.claimed, summary: 'Локальный анализатор завершился с ошибкой.', status: 'failed' },
   model_blocked: { expected: CODER_SUMMARY.claimed, summary: 'Задание остановлено защитными ограничениями.', status: 'blocked' },
@@ -450,11 +450,16 @@ export function createYdbAgentTaskQueue(sql) {
       });
     },
 
-    async advanceSafeCoderTask({ id, workerId, claimToken, stage, prNumber, prUrl, commitSha } = {}) {
+    async advanceSafeCoderTask({ id, workerId, reviewerId, claimToken, stage, patchSha256, prNumber, prUrl, commitSha } = {}) {
       const transition = Object.hasOwn(CODER_STAGES, stage) ? CODER_STAGES[stage] : null;
+      const reviewStage = stage === 'qa_passed' || stage === 'qa_failed';
+      const bindsPatch = stage === 'model_generated' || reviewStage;
+      const validDigest = typeof patchSha256 === 'string' && /^[a-f0-9]{64}$/.test(patchSha256);
       const expectedPrUrl = Number.isSafeInteger(prNumber) && prNumber > 0 && prNumber <= 99_999_999
         ? `https://github.com/spartakdubov059/fam-website/pull/${prNumber}` : null;
       if (!UUID.test(id || '') || workerId !== CODER_WORKER_ID || !UUID.test(claimToken || '') || !transition
+          || (reviewStage ? reviewerId !== 'fam-ru-independent-qa-v1' : reviewerId !== undefined)
+          || (bindsPatch ? !validDigest : patchSha256 !== undefined)
           || (stage === 'pr_created' && (!expectedPrUrl || prUrl !== expectedPrUrl || !/^[0-9a-f]{40}$/i.test(commitSha || '')))
           || (stage !== 'pr_created' && (prNumber !== undefined || prUrl !== undefined || commitSha !== undefined))) {
         throw new TypeError('invalid coder task stage');
@@ -467,7 +472,14 @@ export function createYdbAgentTaskQueue(sql) {
             AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
         const task = rows?.[0]?.[0];
         const expectedSummaries = Array.isArray(transition.expected) ? transition.expected : [transition.expected];
-        if (task?.status !== 'in_progress' || !expectedSummaries.includes(task.result_summary)
+        const stamp = digest => ' [sha256:' + digest + ']';
+        const expectedState = reviewStage
+          ? expectedSummaries.some(summary => task?.result_summary === summary + stamp(patchSha256))
+          : stage === 'pr_created'
+            ? typeof task?.result_summary === 'string' && task.result_summary.startsWith(CODER_STAGES.qa_passed.summary)
+              && /^[a-f0-9]{64}$/.test(task.result_summary.slice(CODER_STAGES.qa_passed.summary.length).match(/^ \[sha256:([a-f0-9]{64})\]$/)?.[1] || '')
+            : expectedSummaries.includes(task?.result_summary);
+        if (task?.status !== 'in_progress' || !expectedState
             || task.claimed_by !== workerId || task.claim_token !== claimToken || task.lease_valid !== true) return false;
         const expectedSummary = task.result_summary;
         const status = transition.status || (stage === 'pr_created' ? 'awaiting_approval' : 'in_progress');
@@ -475,7 +487,8 @@ export function createYdbAgentTaskQueue(sql) {
         const finished = status === 'completed';
         const eventType = status === 'in_progress' ? 'progress' : status;
         const summary = stage === 'pr_created'
-          ? `${transition.summary} ${prUrl} (${commitSha.toLowerCase()}).` : transition.summary;
+          ? `${transition.summary} ${prUrl} (${commitSha.toLowerCase()}).` + task.result_summary.slice(CODER_STAGES.qa_passed.summary.length)
+          : transition.summary + (bindsPatch ? stamp(patchSha256) : '');
         if (stage === 'pr_created') {
           await tx`UPDATE fam_agent_tasks SET status = ${status}, result_summary = ${summary},
               pr_url = ${prUrl}, pr_commit_sha = ${commitSha.toLowerCase()},
@@ -520,7 +533,7 @@ export function createYdbAgentTaskQueue(sql) {
               AND lease_expires_at > CurrentUtcTimestamp();`;
         }
         await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
-          VALUES (${randomUUID()}, ${id}, ${eventType}, ${workerId}, ${summary}, CurrentUtcTimestamp());`;
+          VALUES (${randomUUID()}, ${id}, ${eventType}, ${reviewStage ? reviewerId : workerId}, ${summary}, CurrentUtcTimestamp());`;
         return true;
       });
     },
