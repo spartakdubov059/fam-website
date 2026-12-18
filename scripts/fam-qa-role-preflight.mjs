@@ -5,6 +5,9 @@ import { validateQueueHealthResponse } from "./fam-governance-bridge.mjs";
 
 const BRIDGE = "https://tfacqpljrvfpcrhdovbu.supabase.co/functions/v1/fam-agent-coder-bridge";
 
+/**
+ * @param {{workerToken?: string, qaToken?: string, fetchImpl?: typeof fetch}} [options]
+ */
 export async function checkBridgeRoles({ workerToken, qaToken, fetchImpl = fetch } = {}) {
   if (typeof workerToken !== "string" || workerToken.length < 12 ||
       typeof qaToken !== "string" || qaToken.length < 12 || workerToken === qaToken) {
