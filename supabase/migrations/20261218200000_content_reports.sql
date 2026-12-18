@@ -26,7 +26,8 @@ begin
    select user_id into author from public.listings where id=p_target and school_id=school
      and status='active' and moderation_status='approved';
  elsif p_kind='idea' then
-   select user_id into author from public.ideas where id=p_target and school_id=school and ai_status='approved';
+   select user_id into author from public.ideas where id=p_target and school_id=school and ai_status='approved'
+     and exists(select 1 from public.profiles p where p.id=actor and p.role in ('council_member','school_admin'));
  elsif p_kind='message' then
    select sender_id into author from public.messages where id=p_target and receiver_id=actor
      and exists(select 1 from public.profiles p where p.id=sender_id and p.school_id=school);
