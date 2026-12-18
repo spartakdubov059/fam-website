@@ -21,7 +21,7 @@ export function inspectStagedChanges(raw, { timeAgoValidated = false } = {}) {
       throw new Error("unsupported_staged_change");
     }
     paths.push(path);
-    if (path === "index.html" || path.startsWith("js/")) behavior = true;
+    if (path === "index.html" || path.startsWith("js/") || path === "scripts/fam-agent-governance.mjs") behavior = true;
     if (/^tests\/[A-Za-z0-9_./-]+\.test\.mjs$/.test(path) &&
         !/^tests\/(?:security|moderation|agent-benchmark)\//.test(path)) tests.push(path);
   }

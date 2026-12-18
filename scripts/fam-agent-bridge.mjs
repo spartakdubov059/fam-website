@@ -12,13 +12,13 @@ export const TASK_PROMPTS = Object.freeze({
   audit_accessibility:
     "Проведи узкий аудит доступности публичного интерфейса FAM: клавиатурная навигация, подписи элементов и фокус. Цель: найти подтверждённые дефекты доступности. Scope: только публичный интерфейс; не меняй Auth, безопасность, серверные функции или базу данных. Evidence: checkout и безопасные агрегаты. Acceptance: конкретное место в коде для каждого дефекта; при отсутствии доказательств верни no_patch. Требуемые проверки: git apply --check и независимые security/moderation тесты. Риск низкий, изменения требуют решения владельца. Секреты и личные данные запрещены; миграции и публикация запрещены.",
   audit_agent_infrastructure:
-    "Проведи узкую диагностику управляющей инфраструктуры FAM по фиксированному коду сигнала, без чтения журналов GitHub, payload задач и данных пользователей. Scope только: scripts/fam-agent-governance.mjs, scripts/fam-agent-bridge.mjs, .github/workflows/fam-agent-governance.yml, .github/workflows/fam-codex-developer.yml и tests/agent-integration/**. Цель: установить по checkout, есть ли конкретная техническая причина для сигнала и предложить минимальное исправление. Acceptance: если причина не подтверждается кодом — no_patch; если подтверждается — patch с тестами, без секретов, пользовательских данных, Auth/RLS, модерации или auto-merge. Требуемые проверки: git apply --check и полный независимый security/moderation набор. Любой patch инфраструктуры требует review и решения владельца.",
+    "Проведи узкую диагностику управляющей инфраструктуры FAM по фиксированному коду сигнала, без чтения журналов GitHub, payload задач и данных пользователей. Scope только scripts/fam-agent-governance.mjs и tests/agent-integration/*.test.mjs. Найди подтверждённую исходным кодом причину сигнала и предложи минимальный patch с исполняемым регрессионным тестом. Если причина не подтверждается, верни no_patch. Не меняй мост, workflow, права, Auth/RLS, модерацию или SQL. Обязательны git apply --check и независимые security/moderation тесты. PR только draft, решение владельца обязательно.",
 });
 
 export const TASK_CONTRACT = Object.freeze({
   version: 1,
   goal: "Проверить только заранее утверждённую техническую область без данных пользователей.",
-  scope: Object.freeze(["index.html", "css/**", "js/**", "docs/**", "tests/**", "scripts/fam-agent-governance.mjs", "scripts/fam-agent-bridge.mjs", ".github/workflows/fam-agent-governance.yml", ".github/workflows/fam-codex-developer.yml"]),
+  scope: Object.freeze(["index.html", "css/**", "js/**", "docs/**", "tests/**"]),
   evidence: "Только код из checkout и безопасные агрегаты: enum кодов событий, зона интерфейса, количество.",
   acceptance: Object.freeze([
     "Каждое утверждение о дефекте подтверждено конкретным местом в коде.",
@@ -34,6 +34,11 @@ export const TASK_CONTRACT = Object.freeze({
     "Нет секретов, личных данных учеников, произвольных payload или пользовательских сообщений.",
     "Нет auto-merge, публикации или миграций.",
   ]),
+});
+
+const GOVERNANCE_CONTRACT = Object.freeze({
+  ...TASK_CONTRACT,
+  scope: Object.freeze(["scripts/fam-agent-governance.mjs", "tests/agent-integration/*.test.mjs"]),
 });
 
 const EVENT_CODES = new Set([
@@ -85,15 +90,16 @@ export function validateClaimResponse(data) {
     !Number.isSafeInteger(task.occurrences) ||
     task.occurrences < 0 || task.occurrences > 1000
   ) throw new Error("Bridge returned an invalid task.");
+  const contract = task.task_key === "audit_agent_infrastructure" ? GOVERNANCE_CONTRACT : TASK_CONTRACT;
   return Object.freeze({
     id: task.id,
     task_key: task.task_key,
-    contract: TASK_CONTRACT,
+    contract,
     prompt: (task.task_key === "owner_code_request"
       ? "Выполни заранее разрешённое предложение для публичного интерфейса. " + OWNER_TEMPLATES[task.owner_template] + " Scope: index.html, css/**, js/**, assets/**, tests/**, docs/**. Не меняй Auth, RLS, модерацию, SQL, серверные функции или данные. Подтверди изменение тестами. Нет секретов, публикации или merge; требуется решение владельца."
       : TASK_PROMPTS[task.task_key]) +
       (task.qa_retry_hint ? " " + QA_HINTS[task.qa_retry_hint] : "") +
-      " Карточка задачи: " + JSON.stringify(TASK_CONTRACT) +
+      " Карточка задачи: " + JSON.stringify(contract) +
       ". Контекст: код события " + task.event_code +
       ", раздел " + task.page_area +
       ", агрегированное число событий " + task.occurrences + ".",

@@ -349,6 +349,8 @@ jobs:
 
       - name: Проверить базовую ревизию и разрешённые файлы
         id: safety
+        env:
+          FAM_TASK_KEY: ${{ needs.generate.outputs.fam_task_key }}
         run: |
           set -euo pipefail
           EXPECTED_BASE_SHA="$(cat "$RUNNER_TEMP/fam-agent/base.sha")"
@@ -371,6 +373,9 @@ jobs:
           for file in "${changed_files[@]}"; do
             case "$file" in
               index.html|css/*|js/*|assets/*|docs/*|tests/*) ;;
+              scripts/fam-agent-governance.mjs)
+                [[ "$FAM_TASK_KEY" == "audit_agent_infrastructure" ]] || exit 1
+                ;;
               *)
                 echo "::error::Запрещённый путь в patch: $file"
                 exit 1
@@ -381,7 +386,7 @@ jobs:
           has_tests=false
           for file in "${changed_files[@]}"; do
             case "$file" in
-              index.html|js/*) has_behavior_code=true ;;
+              index.html|js/*|scripts/fam-agent-governance.mjs) has_behavior_code=true ;;
               tests/*) has_tests=true ;;
             esac
           done
