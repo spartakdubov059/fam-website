@@ -17,9 +17,16 @@ export function extractPatchPaths(patch) {
   return [...new Set(paths)];
 }
 
-export function isAllowedAgentPath(path) {
+export function isAllowedAgentPath(path, taskKey = "") {
   if (typeof path !== "string" || !/^[A-Za-z0-9_./-]+$/.test(path) ||
       path.split("/").some(part => !part || part === "." || part === "..")) return false;
+  // Infrastructure proposals may change only the governance implementation and
+  // isolated regression tests. The bridge, workflows and permission controls
+  // remain outside the model's authority.
+  if (taskKey === "audit_agent_infrastructure") {
+    return path === "scripts/fam-agent-governance.mjs" ||
+      /^tests\/agent-integration\/[A-Za-z0-9_./-]+\.test\.mjs$/.test(path);
+  }
   if (path === "index.html") return true;
   if (/^assets\//.test(path)) {
     // Only inert raster images are permitted; SVG/HTML/JS assets can contain executable content.
@@ -108,11 +115,16 @@ export function requiresManualApproval(summary, patch) {
   return CRITICAL_CHANGE_PATTERNS.some((pattern) => pattern.test(changedText));
 }
 
-export function validateAgentPatch(patch, summary) {
+export function validateAgentPatch(patch, summary, taskKey = "") {
   const paths = extractPatchPaths(patch);
-  const rejected = paths.filter((path) => !isAllowedAgentPath(path));
+  const rejected = paths.filter((path) => !isAllowedAgentPath(path, taskKey));
   if (rejected.length) {
     throw new Error("Patch contains paths outside the FAM agent allowlist: " + rejected.join(", "));
+  }
+  if (taskKey === "audit_agent_infrastructure" &&
+      (!paths.includes("scripts/fam-agent-governance.mjs") ||
+       !paths.some(path => path.startsWith("tests/agent-integration/")))) {
+    throw new Error("Governance changes require an isolated regression test.");
   }
   return {
     paths,
@@ -127,7 +139,7 @@ if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).
   }
   const patch = readFileSync(patchPath, "utf8");
   const summary = JSON.parse(readFileSync(summaryPath, "utf8"));
-  const result = validateAgentPatch(patch, summary);
+  const result = validateAgentPatch(patch, summary, process.env.FAM_TASK_KEY || "");
   process.stdout.write(JSON.stringify(result) + "\n");
   if (process.env.GITHUB_OUTPUT) {
     const { appendFileSync } = await import("node:fs");
