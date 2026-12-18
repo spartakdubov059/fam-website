@@ -158,6 +158,8 @@ expect(public_image_url.startswith("https://test-project.supabase.co/storage/v1/
     "approved manual photo URL missing or not canonical HTTPS")
 public_image_path = public_image_url.split("/storage/v1/object/public/listings-images/", 1)[1]
 denied(request("GET", "/storage/v1/object/public/listings-images/" + public_image_path, anon), "approved school photo leaked publicly")
+published_image_service = ok(request("GET", "/storage/v1/object/authenticated/listings-images/" + public_image_path, service), "approved private photo exists")
+expect(published_image_service == image, "approved private photo bytes missing or changed")
 peer_signed = decode(request("POST", "/storage/v1/object/sign/listings-images/" + public_image_path, anon, {"expiresIn": 300}, token=peer_token), "same-school signed photo")
 peer_signed_url = peer_signed["signedURL"]
 if peer_signed_url.startswith("/object/sign/"):
