@@ -207,6 +207,7 @@ export function summarizeQwenRuns(runs = []) {
     successful: count((row) => row.status === "success"),
     failed: count((row) => ["failure", "timed_out", "startup_failure"].includes(row.status)),
     cancelled: count((row) => row.status === "cancelled"),
+    model_steps_observed: count((row) => ["success", "failure", "cancelled", "timed_out"].includes(row.model_outcome)),
     model_not_run: count((row) => !row.no_task && row.model_outcome === "not_run"),
     no_task: count((row) => row.no_task),
     legal_pending: count((row) => row.legal_status === "Юрист / advisory_review_pending"),
@@ -251,10 +252,12 @@ export function summarizeStaffCoverage({
     : partialSources
     ? make("inspector", "no_data", "часть источников не подключена или выборка неполна")
     : make("inspector", "checked_no_signal", "в подключённых источниках сигналов нет");
-  const developer = qwenMetrics?.runs > 0
-    ? make("qwen", "evidence_found", `запусков в выборке: ${qwenMetrics.runs}`)
+  const developer = qwenMetrics?.model_steps_observed > 0
+    ? make("qwen", "evidence_found", `наблюдались шаги модели: ${qwenMetrics.model_steps_observed}; результат учитывается отдельно`)
+    : qwenMetrics && qwenMetrics.model_not_run > 0
+    ? make("qwen", "partial", "часть запусков завершилась до шага модели; выполнение модели не подтверждено")
     : qwenMetrics
-    ? make("qwen", "checked_no_signal", "запусков в проверенной выборке нет")
+    ? make("qwen", "checked_no_signal", "в проверенной выборке шаг модели не запускался")
     : make("qwen", "no_data", "статистика запусков недоступна");
   const qa = qwenMetrics
     ? make("qa", qwenMetrics.qa_passed + (qwenMetrics.qa_job_failed || 0) > 0 ? "evidence_found" : "checked_no_signal",
