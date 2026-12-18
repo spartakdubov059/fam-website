@@ -3,7 +3,7 @@ import {backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup} from './s
 import {decodeSyntheticLinkedBackup,SYNTHETIC_CATALOG_STEP_COUNT} from './synthetic-linked-rehearsal.mjs';
 import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia} from './synthetic-linked-media-backup.mjs';
 import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
-import {readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence} from './synthetic-linked-identity-backup.mjs';
+import {readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence,compareSyntheticLinkedIdentities} from './synthetic-linked-identity-backup.mjs';
 
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -66,14 +66,40 @@ export function decodeSyntheticCatalogBundle({bytes,sha256,key}={}){
 // resumable. Records are imported only after all objects have been read back.
 export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,readObject,putIfAbsent,afterImport}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
-    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||typeof readObject!=='function'||typeof putIfAbsent!=='function')
+    ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||typeof readObject!=='function'||typeof putIfAbsent!=='function'
+    ||(afterImport!==undefined&&typeof afterImport!=='function'))
     return fail('INVALID_CATALOG_BUNDLE_RESTORE');
   const decoded=decodeSyntheticCatalogBundle({bytes,sha256,key});
   if(!decoded.ok)return decoded;
   const media=await restoreSyntheticLinkedMedia(decoded.media.bytes,decoded.media.sha256,decoded.mediaInput,{readObject,putIfAbsent});
   if(!media.ok)return media;
-  const records=await restoreSyntheticCatalogBackup({sql,runId,...decoded.records,afterImport,
+  const identitiesMatch=async()=>{
+    const actual=await readSyntheticCatalogIdentityEvidence(sql,decoded.mediaInput.profileExport);
+    return actual.ok&&compareSyntheticLinkedIdentities(decoded.identities,actual.identities).ok;
+  };
+  let identityBlocked=false,identityVerified=false;
+  const requireIdentities=async()=>{
+    if(identityVerified)return;
+    if(!await identitiesMatch()){
+      identityBlocked=true;
+      throw Error('synthetic_identity_verification_required');
+    }
+    identityVerified=true;
+  };
+  const records=await restoreSyntheticCatalogBackup({sql,runId,...decoded.records,
+    async beforeImport(step){
+      // Also guard resumed runs whose profile checkpoint already exists.
+      if(step!=='school_catalog'&&step!=='legacy_profiles')await requireIdentities();
+    },
+    async afterImport(step){
+      if(afterImport)await afterImport(step);
+      // Staging profiles never authorizes an account. Stop before importing
+      // dependent records until the normal proof-bound linking has succeeded.
+      if(step==='legacy_profiles')await requireIdentities();
+    },
     mediaStore:{get:readObject}});
+  if(identityBlocked||records.ok&&!await identitiesMatch())
+    return {...fail('CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION'),objects_created:media.created};
   return records.ok?{...records,objects_verified:media.verified,objects_created:media.created,identity_evidence:decoded.identities}
     :{...records,objects_created:media.created};
 }

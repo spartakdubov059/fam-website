@@ -104,8 +104,8 @@ export function openSyntheticLinkedIdentities(bytes,key,sha256){
   }catch{return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');}
 }
 export function compareSyntheticLinkedIdentities(expected,actual){
-  const a=canonical(expected),b=canonical(actual);
-  if(!a||!b)return fail('INVALID_SYNTHETIC_IDENTITIES');
-  return JSON.stringify(a)===JSON.stringify(b)
-    ?{ok:true,count:a.length,live_cutover_authorized:false}:fail('SYNTHETIC_IDENTITY_MISMATCH');
+  const a=validateSyntheticLinkedIdentityEvidence(expected),b=validateSyntheticLinkedIdentityEvidence(actual);
+  if(!a.ok||!b.ok)return fail('INVALID_SYNTHETIC_IDENTITIES');
+  return JSON.stringify(a.identities)===JSON.stringify(b.identities)
+    ?{ok:true,count:a.identities.length,live_cutover_authorized:false}:fail('SYNTHETIC_IDENTITY_MISMATCH');
 }

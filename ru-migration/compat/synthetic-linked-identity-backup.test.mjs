@@ -5,6 +5,12 @@ import {sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSynth
 const row={user_id:'11111111-1111-4111-8111-111111111111',school_id:'synthetic-school',
  issuer:'https://login.yandex.ru',subject:'90000000000000000001',profile_version:'a'.repeat(64),role:'student'};
 
+test('empty identity scopes compare equal only to another empty scope',()=>{
+ assert.equal(compareSyntheticLinkedIdentities([],[]).ok,true);
+ assert.equal(compareSyntheticLinkedIdentities([row],[]).ok,false);
+ assert.equal(compareSyntheticLinkedIdentities([],[row]).ok,false);
+});
+
 test('encrypted identity evidence preserves links and rejects tampering or wrong key',()=>{
  const key=randomBytes(32),backup=sealSyntheticLinkedIdentities([row],key);
  assert.equal(backup.ok,true);

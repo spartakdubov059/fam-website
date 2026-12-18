@@ -22,12 +22,12 @@ export async function backupSyntheticCatalogMigration(options = {}) {
   return backupSyntheticLinkedMigration(options);
 }
 
-export async function restoreSyntheticCatalogBackup({ sql, runId, bytes, sha256, mediaStore, afterImport } = {}) {
+export async function restoreSyntheticCatalogBackup({ sql, runId, bytes, sha256, mediaStore, beforeImport, afterImport } = {}) {
   const decoded = decodeSyntheticLinkedBackup(bytes, sha256);
   if (!decoded.ok) return decoded;
   if (decoded.plans.length !== SYNTHETIC_CATALOG_STEP_COUNT)
     return { ok: false, code: 'CATALOG_BACKUP_COVERAGE_REQUIRED', live_cutover_authorized: false };
-  return rehearseSyntheticLinkedMigration({ sql, runId, mediaStore, afterImport, plans: decoded.plans });
+  return rehearseSyntheticLinkedMigration({ sql, runId, mediaStore, beforeImport, afterImport, plans: decoded.plans });
 }
 
 // Keys and ciphertext digests must be stored separately by the operator.

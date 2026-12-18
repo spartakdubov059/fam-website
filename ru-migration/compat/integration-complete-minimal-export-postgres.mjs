@@ -512,6 +512,11 @@ try{
         assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
         assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
+        const unlinked=await restoreSyntheticCatalogBundle(bundleOptions);
+        assert.equal(unlinked.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
+        assert.equal(unlinked.live_cutover_authorized,false);
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0,
+          'dependent records must not be imported before identity proof');
         await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:identityScope,subjects:restoredSubjects,approvedRoles:{[reviewer]:'school_admin'}});
         const restoredIdentities=await readSyntheticLinkedIdentities(restoreSql,identityScope);
         assert.equal(restoredIdentities.ok,true,restoredIdentities.code);
