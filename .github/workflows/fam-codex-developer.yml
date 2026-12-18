@@ -39,9 +39,14 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
+    env:
+      # Each workflow attempt gets a unique lease owner. A stale run cannot act
+      # on the task after a later attempt has reclaimed it.
+      FAM_QWEN_WORKER_ID: fam-agent-qwen-coder-v1-${{ github.run_id }}-${{ github.run_attempt }}
     outputs:
       has_patch: ${{ steps.agent.outputs.has_patch }}
       fam_task_id: ${{ steps.coder-queue.outputs.task_id }}
+      fam_worker_id: ${{ steps.coder-queue.outputs.worker_id }}
     steps:
       - name: Получить исходники FAM без GitHub credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -290,6 +295,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      FAM_QWEN_WORKER_ID: ${{ needs.generate.outputs.fam_worker_id }}
     outputs:
       requires_approval: ${{ steps.safety.outputs.requires_approval }}
     steps:
@@ -515,6 +522,8 @@ jobs:
             node scripts/fam-agent-bridge.mjs advance
             export FAM_RESULT_STAGE="pr_created"
             export FAM_PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
+            export FAM_PR_URL="$PR_URL"
+            export FAM_COMMIT_SHA="$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)"
             node scripts/fam-agent-bridge.mjs advance
           fi
         if: success()

@@ -1,0 +1,57 @@
+name: FAM Qwen lifecycle PostgreSQL test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/fam-qwen-lifecycle-db.yml'
+      - 'supabase/migrations/*fam_qwen_lease_and_lifecycle.sql'
+      - 'supabase/migrations/*fam_qwen_qa_failure_stage.sql'
+      - 'supabase/migrations/*fam_qwen_run_scoped_worker_fence.sql'
+      - 'supabase/functions/fam-agent-coder-bridge/index.ts'
+      - 'scripts/fam-agent-bridge.mjs'
+      - '.github/workflows/fam-codex-developer.yml'
+      - 'tests/security/fam-agent-bridge.test.mjs'
+      - 'tests/security/fam-codex-developer-workflow.test.mjs'
+      - 'tests/sql/qwen-lifecycle-*.sql'
+      - 'tests/security/fam-qwen-lifecycle.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  qwen-lifecycle-db:
+    name: QA failure closes the task lease
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: qwen_lifecycle_test
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qwen_lifecycle_test"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: qwen_lifecycle_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Build disposable Qwen queue fixture
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/qwen-lifecycle-bootstrap.sql
+      - name: Apply lifecycle, QA failure and worker fencing migrations
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261203123000_fam_qwen_run_scoped_worker_fence.sql
+      - name: Verify failed QA is recorded before or after qa_passed
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/qwen-lifecycle-qa-failure-assert.sql
