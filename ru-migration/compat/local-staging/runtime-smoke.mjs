@@ -9,6 +9,8 @@ import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import sharp from 'sharp';
 import {createRuntime} from '../../app/backend/runtime.mjs';
+import {createDatabaseActorResolver} from '../../app/backend/auth/database-actor.mjs';
+import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
 
@@ -66,8 +68,15 @@ try{
   }
   const tokenFile=path.join(dir,'iam-token');
   await writeFile(tokenFile,'synthetic-local-token-only',{mode:0o600});
+  const credentialDriver=new Driver(endpoint,{credentialsProvider:createYdbCredentials({FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile}),
+    'ydb.sdk.enable_discovery':false});
+  try {
+    await credentialDriver.ready();
+    const actor=await createDatabaseActorResolver(query(credentialDriver))({issuer,subject:'student'});
+    assert.equal(actor?.id,student,'runtime credentials must read the synthetic profile');
+  } finally { await credentialDriver.close(); }
   runtime=await createRuntime({
-    FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,
+    FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,FAM_RU_YDB_LOCAL_NO_DISCOVERY:'1',
     FAM_RU_AUTH_ISSUER:issuer,FAM_RU_AUTH_AUDIENCE:'synthetic-app',FAM_RU_AUTH_JWKS_URL:issuer+'/keys',
     FAM_RU_S3_ENDPOINT:issuer,FAM_RU_S3_BUCKET:'synthetic-private',
     FAM_RU_S3_ACCESS_KEY_ID:'synthetic',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-only',
@@ -97,7 +106,10 @@ try{
   assert.equal(bucketChecks,1,'readiness must cache the bucket check');
   assert.equal((await request('/api/v1/me')).status,401);
   assert.equal((await request('/api/v1/me',{token:jwt('student',generateKeyPairSync('rsa',{modulusLength:2048}).privateKey)})).status,401);
-  assert.equal((await request('/api/v1/me',{subject:'student'})).status,200);
+  const seededActor=await createDatabaseActorResolver(sql)({issuer,subject:'student'});
+  assert.equal(seededActor?.id,student,'synthetic profile must be readable through the actor resolver');
+  const profileResponse=await request('/api/v1/me',{subject:'student'});
+  assert.equal(profileResponse.status,200,JSON.stringify(profileResponse.json));
   const image=await sharp({create:{width:8,height:8,channels:3,background:'#88aaff'}}).png().toBuffer();
   const upload=await request('/api/v1/media/pending',{subject:'student',method:'POST',body:image,type:'image/png'});
   assert.equal(upload.status,201,JSON.stringify(upload.json));
@@ -144,7 +156,7 @@ try{
       throw Error('unexpected provider endpoint');
     };
     yRuntime=await createRuntime({
-      FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,
+      FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,FAM_RU_YDB_LOCAL_NO_DISCOVERY:'1',
       FAM_RU_YANDEX_CLIENT_ID:'synthetic-client',FAM_RU_YANDEX_REDIRECT_URI:yOrigin+'/auth/yandex/callback',
       FAM_RU_SESSION_SECRET:'synthetic-session-secret-'.repeat(3),
       FAM_RU_S3_ENDPOINT:issuer,FAM_RU_S3_BUCKET:'synthetic-private',

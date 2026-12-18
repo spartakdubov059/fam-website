@@ -1,6 +1,6 @@
 import { Driver } from '@ydbjs/core';
 import { query, identifier, fragment, join } from '@ydbjs/query';
-import { createYdbCredentials } from './auth/ydb-credentials.mjs';
+import { createYdbCredentials, getYdbDiscoveryOptions } from './auth/ydb-credentials.mjs';
 import { createOidcBearerAuthenticator } from './auth/oidc-bearer.mjs';
 import { createDatabaseActorResolver } from './auth/database-actor.mjs';
 import { createSuspensionWriteGuard } from './auth/suspension-write-guard.mjs';
@@ -137,7 +137,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
   const probeMediaReadiness = createMediaReadinessProbe(pendingImages);
   const credentialsProvider = createYdbCredentials(env);
-  const driver = new Driver(databaseUrl, { credentialsProvider });
+  const driver = new Driver(databaseUrl, { credentialsProvider, ...getYdbDiscoveryOptions(env) });
   await driver.ready();
   const sql = query(driver);
   const probeYdbReadiness = createYdbReadinessProbe(sql);

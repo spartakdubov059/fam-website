@@ -4,6 +4,20 @@ import { isAbsolute } from 'node:path';
 import { CredentialsProvider } from '@ydbjs/auth';
 import { MetadataCredentialsProvider } from '@ydbjs/auth/metadata';
 
+// Local containers advertise their internal port during discovery. An
+// explicit loopback-only opt-in keeps separate rehearsals on their own port.
+export function getYdbDiscoveryOptions(env = {}) {
+  const flag = env.FAM_RU_YDB_LOCAL_NO_DISCOVERY;
+  if (flag === undefined || flag === '' || flag === '0') return {};
+  if (flag !== '1') throw new Error('invalid_ydb_discovery_configuration');
+  let url;
+  try { url = new URL(env.FAM_RU_DATABASE_URL); } catch { throw new Error('invalid_ydb_discovery_configuration'); }
+  if (url.protocol !== 'grpc:' || url.hostname !== '127.0.0.1' || !url.port || url.pathname !== '/local'
+      || url.username || url.password || url.search || url.hash)
+    throw new Error('local_ydb_discovery_requires_loopback');
+  return { 'ydb.sdk.enable_discovery': false };
+}
+
 // Optional mounted, rotated IAM token for a runtime outside Yandex Cloud.
 // The token is read afresh when requested and never logged or placed in an image.
 export function createYdbCredentials(env = {}) {

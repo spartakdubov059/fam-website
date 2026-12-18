@@ -3,7 +3,19 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, chmod, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createYdbCredentials } from '../auth/ydb-credentials.mjs';
+import { createYdbCredentials, getYdbDiscoveryOptions } from '../auth/ydb-credentials.mjs';
+
+test('discovery can only be disabled explicitly for a loopback local database', () => {
+  assert.deepEqual(getYdbDiscoveryOptions({}), {});
+  assert.deepEqual(getYdbDiscoveryOptions({ FAM_RU_YDB_LOCAL_NO_DISCOVERY: '1',
+    FAM_RU_DATABASE_URL: 'grpc://127.0.0.1:2137/local' }), { 'ydb.sdk.enable_discovery': false });
+  for (const url of ['grpc://example.test:2137/local', 'grpcs://127.0.0.1:2137/local',
+    'grpc://127.0.0.1:2137/production', 'grpc://user@127.0.0.1:2137/local',
+    'grpc://127.0.0.1:2137/local?other=1']) {
+    assert.throws(() => getYdbDiscoveryOptions({ FAM_RU_YDB_LOCAL_NO_DISCOVERY: '1', FAM_RU_DATABASE_URL: url }));
+  }
+  assert.throws(() => getYdbDiscoveryOptions({ FAM_RU_YDB_LOCAL_NO_DISCOVERY: 'yes' }));
+});
 
 test('external YDB credentials read rotated private tokens and reject unsafe files', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'volna-token-test-'));
