@@ -34,6 +34,12 @@ const CODER_SUMMARY = Object.freeze({
   model_generated: 'Модель подготовила предложение; независимая QA ещё не подтверждена.',
   qa_passed: 'Независимая проверка сообщила об успешном прогоне; выпуск ожидает согласования.',
 });
+function isActiveCoderSummary(value) {
+  if (value === CODER_SUMMARY.claimed) return true;
+  if (typeof value !== 'string') return false;
+  return [CODER_SUMMARY.model_generated, CODER_SUMMARY.qa_passed].some(summary =>
+    value.startsWith(summary) && /^ \[sha256:[a-f0-9]{64}\]$/.test(value.slice(summary.length)));
+}
 const CODER_STAGES = Object.freeze({
   model_generated: { expected: CODER_SUMMARY.claimed, summary: CODER_SUMMARY.model_generated, renew: true },
   qa_passed: { expected: CODER_SUMMARY.model_generated, summary: CODER_SUMMARY.qa_passed, renew: true },
@@ -435,7 +441,7 @@ export function createYdbAgentTaskQueue(sql) {
             AND task_type = 'coder_patch_request' AND approval_required = false
             AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
         const task = rows?.[0]?.[0];
-        if (task?.status !== 'in_progress' || !Object.values(CODER_SUMMARY).includes(task.result_summary)
+        if (task?.status !== 'in_progress' || !isActiveCoderSummary(task.result_summary)
             || task.claimed_by !== workerId || task.claim_token !== claimToken || task.lease_valid !== true) return false;
         await tx`UPDATE fam_agent_tasks SET lease_expires_at = CurrentUtcTimestamp() + Interval('PT30M'),
             updated_at = CurrentUtcTimestamp()

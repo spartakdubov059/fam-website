@@ -226,6 +226,7 @@ test('coder task lifecycle enforces claim capability, bounded leases and ordered
   assert.ok(calls[1].query.includes("Interval('PT30M')"));
   assert.equal(await queue.heartbeatSafeCoderTask({ id, workerId, claimToken }), true);
   assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
+  assert.equal(await queue.heartbeatSafeCoderTask({ id, workerId, claimToken }), true);
   await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), /coder task stage/);
   await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: workerId }), /coder task stage/);
   assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'b'.repeat(64) }), false);
