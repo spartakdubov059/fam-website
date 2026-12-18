@@ -1,0 +1,133 @@
+name: Isolated Qwen paired trial
+on:
+  pull_request:
+    paths:
+      - .github/workflows/fam-qwen-paired-trial.yml
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: trial
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 52f7b3feae5ecaf0db6fb2800dd567a39bb0d635
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cfb85af677262
+        with:
+          ref: 66fd8680e57eeb44c69e1f6d9d80a9f8ddf86c08
+          path: bounded-source
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Prepare pinned model and CPU server
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          available=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+          if (( available < 11500000 )); then echo "Insufficient disk"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/llama"
+          model="$RUNNER_TEMP/model/model.gguf"
+          curl --fail --location --retry 2 --max-time 1200 \
+            'https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf' -o "$model"
+          echo "eaeb705c72e5b7a55268f9f9a84b855ec3c1dd1b1f8c414cfc2d9ea52ad9eb23  $model" | sha256sum --check
+          git -C "$RUNNER_TEMP/llama" init -q
+          git -C "$RUNNER_TEMP/llama" fetch --depth 1 https://github.com/ggml-org/llama.cpp.git 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
+          git -C "$RUNNER_TEMP/llama" checkout --detach FETCH_HEAD
+          cmake -S "$RUNNER_TEMP/llama" -B "$RUNNER_TEMP/llama/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$RUNNER_TEMP/llama/build" --config Release --target llama-server -j 2
+      - name: Run paired task and independent checks
+        env:
+          FAM_TASK: 'Fix normalizeDescriptionForEditor in index.html. Decimal commas between digits must remain intact in listing descriptions, for example "цена 3,14 руб" must become "Цена 3,14 руб.". Preserve ordinary punctuation spacing and line formatting. Change only this function in index.html.'
+        run: |
+          set -euo pipefail
+          server="$RUNNER_TEMP/llama/build/bin/llama-server"
+          "$server" -m "$RUNNER_TEMP/model/model.gguf" --host 127.0.0.1 --port 8080 -c 16384 -t 4 -np 1 --reasoning off > "$RUNNER_TEMP/server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for i in $(seq 1 180); do
+            if curl -sf http://127.0.0.1:8080/health >/dev/null; then ready=true; break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [[ "$ready" != true ]]; then echo "Model server unavailable"; exit 1; fi
+          source="$GITHUB_WORKSPACE/source"
+          test="$GITHUB_WORKSPACE/trial/tests/agent-integration/fam-description-decimals.test.mjs"
+          if FAM_TEST_ROOT="$source" node --test "$test" > "$RUNNER_TEMP/baseline-test.log" 2>&1; then
+            echo "Baseline unexpectedly passes"; exit 1
+          fi
+          run_attempt() {
+            local label="$1" mode="$2" task="$3"
+            local tree="$RUNNER_TEMP/tree-$label" out="$RUNNER_TEMP/out-$label"
+            git -C "$source" worktree add --detach "$tree" HEAD
+            mkdir -p "$out"
+            if [[ "$mode" == bounded ]]; then
+              for file in scripts/run-local-coder.mjs scripts/local-model-http.mjs scripts/local-model-budget.mjs; do
+                cp "$GITHUB_WORKSPACE/bounded-source/$file" "$tree/$file"
+              done
+            fi
+            local started ended rc
+            started=$(date +%s%3N)
+            set +e
+            (cd "$tree" && timeout --kill-after=20s 25m env -i PATH="$PATH" HOME="$out" RUNNER_TEMP="$out" GITHUB_WORKSPACE="$tree" FAM_MODEL_ID=Qwen3.8-27B-IQ2_XS FAM_TASK="$task" node scripts/run-local-coder.mjs) > "$out/run.log" 2>&1
+            rc=$?
+            set -e
+            ended=$(date +%s%3N)
+            node - "$out/run.log" "$label" "$rc" "$((ended-started))" <<'NODE'
+          const fs=require('fs'); const [file,label,exit,ms]=process.argv.slice(2);
+          const log=fs.readFileSync(file,'utf8');const match=log.match(/FAM_INFERENCE_USAGE=(\{[^\n]+\})/);
+          let usage=null;try{usage=JSON.parse(match[1])}catch{}
+          console.log('FAM_TRIAL '+JSON.stringify({label,exit:Number(exit),elapsed_ms:Number(ms),usage}));
+          NODE
+            if [[ "$rc" != 0 || ! -s "$out/fam-agent.patch" ]]; then
+              echo "FAM_QA $label no_patch"; return 1
+            fi
+            local patch="$out/fam-agent.patch"
+            if [[ $(wc -c < "$patch") -gt 15000 ]]; then echo "FAM_QA $label oversized"; return 1; fi
+            local stat
+            stat=$(cd "$tree" && git apply --numstat "$patch") || return 1
+            if [[ ! "$stat" =~ ^[0-9]+$'\t'[0-9]+$'\t'index\.html$ ]]; then
+              echo "FAM_QA $label unexpected_paths"; return 1
+            fi
+            if ! (cd "$tree" && git apply --check "$patch" && git apply "$patch" && [[ -z "$(git diff --summary)" ]]); then
+              echo "FAM_QA $label invalid_patch"; return 1
+            fi
+            if ! (cd "$tree" && node --input-type=module <<'NODE'
+          import {execFileSync} from 'node:child_process';
+          import {readFileSync} from 'node:fs';
+          const old=execFileSync('git',['show','HEAD:index.html'],{encoding:'utf8'}), next=readFileSync('index.html','utf8');
+          const start='  function normalizeDescriptionForEditor(', end='  function makeDescriptionTemplate(';
+          function outside(s){const a=s.indexOf(start),b=s.indexOf(end,a);if(a<0||b<=a||s.indexOf(start,a+1)!==-1)throw Error('invalid boundaries');return s.slice(0,a)+s.slice(b)}
+          if(outside(old)!==outside(next))throw Error('changes outside requested function');
+          NODE
+            ); then echo "FAM_QA $label out_of_scope"; return 1; fi
+            if ! env -i PATH="$PATH" FAM_TEST_ROOT="$tree" node --test "$test" > "$out/qa.log" 2>&1; then
+              echo "FAM_QA $label tests_failed"; return 1
+            fi
+            echo "FAM_QA $label passed"
+            echo "FAM_PATCH_BEGIN $label"
+            base64 -w 0 "$patch"; echo
+            echo "FAM_PATCH_END $label"
+            return 0
+          }
+          if run_attempt baseline baseline "$FAM_TASK"; then echo "Baseline passed"; else echo "Baseline not verified"; fi
+          if run_attempt bounded bounded "$FAM_TASK"; then
+            echo "Bounded passed"
+          else
+            echo "Bounded not verified"
+            qa="$RUNNER_TEMP/out-bounded/qa.log"
+            if [[ -f "$qa" ]]; then
+              diagnostic=$(tail -c 1400 "$qa")
+              if run_attempt bounded-retry bounded "$FAM_TASK
+          Independent tests failed. Correct this specific failure:
+          $diagnostic"; then echo "Bounded retry passed"; else echo "Bounded retry not verified"; fi
+            fi
+          fi
