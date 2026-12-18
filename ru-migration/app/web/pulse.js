@@ -126,6 +126,17 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     card.setAttribute('data-sort-date', item.event_starts_at || item.published_at || '');
     const label = item.kind === 'important' ? 'Важно' : item.kind === 'open_event' ? 'Открытое мероприятие' : 'Новости школы';
     card.append(node(document, 'p', 'ru-pulse-kind', label), node(document, 'h3', '', item.title), node(document, 'p', 'ru-pulse-body', item.body));
+    // Board events carry a calendar date and local time separately. Their
+    // publication timestamp is not the event time.
+    if (item.kind === 'open_event' && typeof item.event_date === 'string'
+        && /^\d{4}-\d{2}-\d{2}$/.test(item.event_date)) {
+      const date = new Date(item.event_date + 'T12:00:00');
+      if (!Number.isNaN(date.getTime())) {
+        const time = typeof item.event_time === 'string' && /^\d{2}:\d{2}$/.test(item.event_time) ? ' · ' + item.event_time : '';
+        card.append(node(document, 'time', 'ru-pulse-date', date.toLocaleDateString('ru-RU') + time));
+      }
+      target.append(card); return;
+    }
     const dateValue = item.event_starts_at || item.published_at;
     if (typeof dateValue === 'string') {
       const date = new Date(dateValue);

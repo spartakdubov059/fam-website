@@ -69,6 +69,16 @@ test('school feed renders mixed cards in FAM priority order', async () => {
   ]);
 });
 
+test('board event cards show the event date and local time', async () => {
+  const f = fixture();
+  await initializeSchoolPulse({ ...f, fetchImpl: async url => url === '/api/v1/me'
+    ? { ok: true, json: async () => ({ profile: { school_id: 'school-a', role: 'student' } }) }
+    : { ok: true, json: async () => ({ announcements: [{ title: 'Встреча', body: 'Описание',
+      kind: 'open_event', published_at: '2026-12-01T10:00:00Z', event_date: '2027-01-15', event_time: '14:30' }], polls: [] }) } });
+  const date = f.root.children[2].children[0].children.find(node => node.tagName === 'time');
+  assert.equal(date.textContent, new Date('2027-01-15T12:00:00').toLocaleDateString('ru-RU') + ' · 14:30');
+});
+
 test('school feed is private for guests and publisher controls appear only for trusted school roles', async () => {
   const guest = fixture();
   await initializeSchoolPulse({ ...guest, fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
