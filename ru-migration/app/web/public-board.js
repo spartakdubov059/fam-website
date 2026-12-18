@@ -431,6 +431,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
   if (!root.firstChild) root.replaceChildren(element(document, 'p', 'ru-board-status', 'Загружаем объявления…'));
   const reload = changes => {
     const next = { ...board, ...changes };
+    if (changes.page === 0 && !changes.history) { next.history = [null]; next.before = null; }
     if (typeof globalThis.CustomEvent === 'function')
       document.dispatchEvent?.(new CustomEvent('famru:board-state', { detail: next }));
     void loadPublicBoard({ root, document, fetchImpl, location, confirmImpl,
@@ -438,7 +439,8 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
   };
   try {
     const params = new URLSearchParams();
-    if (board.page) params.set('page', String(board.page));
+    if (board.before) params.set('before', board.before);
+    else if (board.page) params.set('page', String(board.page));
     if (board.search) params.set('q', board.search);
     if (board.category !== 'Все') params.set('category', board.category);
     if (board.view !== 'all') params.set('view', board.view);
@@ -644,8 +646,14 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     previous.type = next.type = 'button';
     previous.disabled = board.page === 0;
     next.disabled = result.has_more !== true || board.page >= 10000;
-    previous.addEventListener('click', () => reload({ page: board.page - 1 }));
-    next.addEventListener('click', () => reload({ page: board.page + 1 }));
+    previous.addEventListener('click', () => {
+      const history = (board.history || [null]).slice(0, board.page);
+      reload({ page: board.page - 1, history, before: history.at(-1) || null });
+    });
+    next.addEventListener('click', () => {
+      const history = [...(board.history || [null]), result.next_cursor || null];
+      reload({ page: board.page + 1, history, before: result.next_cursor || null });
+    });
     pages.append(previous, element(document, 'span', '', `Страница ${board.page + 1}`), next);
     if (root._pulseUpdate) document.removeEventListener?.('famru:pulse-updated', root._pulseUpdate);
     root._pulseUpdate = updateResults;

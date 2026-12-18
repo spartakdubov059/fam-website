@@ -1960,15 +1960,18 @@ export function createYdbListingsRepository(sql) {
       const resultSets = await statement;
       return (resultSets?.[0] ?? []).map(publicListing);
     },
-    async listActiveListingsPage(schoolId, { page = 0, search = '', category = 'Все', favoriteUserId = null } = {}) {
+    async listActiveListingsPage(schoolId, { page = 0, search = '', category = 'Все', favoriteUserId = null, before = null } = {}) {
+      const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof schoolId !== 'string' || !schoolId.trim() || !Number.isSafeInteger(page) || page < 0 || page > 10000
           || typeof search !== 'string' || search.length > 120 || typeof category !== 'string'
           || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
-          || (favoriteUserId !== null && !UUID.test(favoriteUserId))) throw new TypeError('invalid listing page');
+          || (favoriteUserId !== null && !UUID.test(favoriteUserId))
+          || (before !== null && (!cursor || page !== 0))) throw new TypeError('invalid listing page');
       const term = search.trim();
       const offset = page * 100;
       const statement = sql`SELECT id, title, description, category, price_text, is_event,
-        event_date, event_time, event_type, max_seats, created_at, image_key, photo_status
+        event_date, event_time, event_type, max_seats, created_at, image_key, photo_status,
+        CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
         FROM fam_listings
         WHERE school_id = ${schoolId} AND status = 'active'
           AND (${category} = 'Все' AND is_event = false OR (${category} = 'Афиша' AND is_event = true)
@@ -1979,11 +1982,15 @@ export function createYdbListingsRepository(sql) {
             OR Unicode::Find(Unicode::ToLower(price_text), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL)
           AND (${favoriteUserId ?? ''} = '' OR id IN
             (SELECT listing_id FROM fam_favorites WHERE user_id = ${favoriteUserId ?? ''}))
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
         ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const result = await statement;
       const rows = result?.[0] ?? [];
-      return { listings: rows.slice(0, 100).map(publicListing), has_more: rows.length > 100 };
+      const hasMore = rows.length > 100, last = rows[99];
+      return { listings: rows.slice(0, 100).map(publicListing), has_more: hasMore,
+        next_cursor: hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null };
 
     },
 

@@ -17,7 +17,7 @@ try {
        max_seats,image_key,photo_status,status,created_at)
       VALUES (${id},'11111111-1111-4111-8111-111111111111','synthetic-staging-school',
         ${start + index === 104 ? 'Проверка Редкий Атлас' : 'Проверка Учебная книга'},'Синтетическое описание','Учёба','Бесплатно',
-        false,'','','',0,'','none','active',CurrentUtcTimestamp());`));
+        false,'','','',0,'','none','active',Unwrap(CAST(${'2026-01-01T12:00:00.123456Z'} AS Timestamp)));`));
   }
   const foreignId = randomUUID();
   await sql`INSERT INTO fam_listings
@@ -44,6 +44,23 @@ try {
   assert.equal(second.body.listings.length, 5);
   assert.equal(second.body.has_more, false);
   assert.equal(new Set([...first.body.listings, ...second.body.listings].map(row => row.id)).size, 105);
+  assert.match(first.body.next_cursor, /^\d+\.[0-9a-f-]{36}$/);
+  // A new record arriving between pages must not shift the remaining results.
+  const newer = randomUUID();
+  await sql`INSERT INTO fam_listings
+    (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,
+     max_seats,image_key,photo_status,status,created_at)
+    VALUES (${newer},'11111111-1111-4111-8111-111111111111','synthetic-staging-school',
+      'Проверка Новая запись','Синтетическое объявление','Учёба','Бесплатно',false,'','','',0,'','none','active',
+      Unwrap(CAST(${'2026-01-02T12:00:00.123456Z'} AS Timestamp))); `;
+  const continued = await get('?q=Проверка&category=Учёба&before=' + encodeURIComponent(first.body.next_cursor));
+  assert.equal(continued.status, 200);
+  assert.equal(continued.body.has_more, false);
+  assert.equal(new Set([...first.body.listings, ...continued.body.listings].map(row => row.id)).size, 105);
+  assert.ok(ids.every(id => [...first.body.listings, ...continued.body.listings].some(row => row.id === id)));
+  assert.equal(continued.body.listings.some(row => row.id === newer), false);
+  assert.equal((await get('?before=invalid')).status, 400);
+  assert.equal((await get('?before=' + encodeURIComponent(first.body.next_cursor) + '&page=1')).status, 400);
   const search = await get('?q=редкий атлас&category=Учёба');
   assert.equal(search.status, 200);
   assert.deepEqual(search.body.listings.map(row => row.id), [ids[104]]);

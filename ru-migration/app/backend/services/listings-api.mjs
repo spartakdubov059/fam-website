@@ -1284,21 +1284,21 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       }
       try {
         const params = new URL(req.url || '/', 'http://localhost').searchParams;
-        const allowed = new Set(['page', 'q', 'category', 'view']);
+        const allowed = new Set(['page', 'q', 'category', 'view', 'before']);
         if ([...params.keys()].some(key => !allowed.has(key) || params.getAll(key).length !== 1)) {
           return { status: 400, body: { ok: false, error: 'invalid_listing_page' } };
         }
         const rawPage = params.get('page') ?? '0', search = params.get('q') ?? '';
-        const category = params.get('category') ?? 'Все', view = params.get('view') ?? 'all';
+        const category = params.get('category') ?? 'Все', view = params.get('view') ?? 'all', before = params.get('before');
         if (!/^(0|[1-9]\d{0,4})$/.test(rawPage) || Number(rawPage) > 10000 || search.length > 120
             || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
-            || !['all','favorites'].includes(view)) {
+            || !['all','favorites'].includes(view) || (before !== null && (!parseMessageCursor(before) || Number(rawPage) !== 0))) {
           return { status: 400, body: { ok: false, error: 'invalid_listing_page' } };
         }
         if (typeof repository.listActiveListingsPage === 'function') {
           if (view === 'favorites' && !actor.id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
           const result = await repository.listActiveListingsPage(actor.school_id, {
-            page: Number(rawPage), search, category, favoriteUserId: view === 'favorites' ? actor.id : null,
+            page: Number(rawPage), search, category, before, favoriteUserId: view === 'favorites' ? actor.id : null,
           });
           return { status: 200, body: { ok: true, ...result } };
         }

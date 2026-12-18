@@ -1272,3 +1272,25 @@ test('incoming notification pages use a validated scoped cursor', async () => {
   assert.equal((await handler(request)).status, 400);
   assert.equal(calls.length, 1);
 });
+
+
+test('listing cursor is validated and scoped to the authenticated school', async () => {
+  const cursor = '1234567890123456.11111111-1111-4111-8111-111111111111';
+  const calls = [];
+  const handler = createListingsApi({
+    authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
+    resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
+    repository: { listActiveListings: async () => [], listActiveListingsPage: async (...args) => {
+      calls.push(args); return { listings: [], has_more: false, next_cursor: null };
+    } },
+  });
+  const request = req({}, 'GET');
+  request.url = '/api/v1/listings?before=' + cursor + '&q=книга';
+  assert.equal((await handler(request)).status, 200);
+  assert.deepEqual(calls, [['school-a', { page: 0, search: 'книга', category: 'Все', before: cursor, favoriteUserId: null }]]);
+  for (const suffix of ['before=invalid', 'before=' + cursor + '&page=1', 'before=' + cursor + '&before=' + cursor]) {
+    request.url = '/api/v1/listings?' + suffix;
+    assert.equal((await handler(request)).status, 400);
+  }
+  assert.equal(calls.length, 1);
+});

@@ -524,3 +524,32 @@ test('paged board requests the next page and searches the entire selected catego
   assert.equal(search.get('page'), null);
   assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Редкий атлас');
 });
+
+
+test('board uses cursor history for next, back and a new search', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const cursor = '1234567890123456.11111111-1111-4111-8111-111111111111';
+  const fetchImpl = async url => {
+    if (!url.startsWith('/api/v1/listings')) return { ok: false, status: 401, json: async () => ({}) };
+    const params = new URL(url, 'http://localhost').searchParams;
+    requests.push(params);
+    return { ok: true, json: async () => ({ ok: true, has_more: !params.has('before'),
+      next_cursor: params.has('before') ? null : cursor, listings: [
+        { id: 'listing-a', title: 'Книга', description: 'Синтетическое объявление', category: 'Учёба', is_event: false },
+      ] }) };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const controls = () => root.children[0].children.find(node => node.className === 'ru-board-pages').children;
+  await loadPublicBoard({ root, document, fetchImpl });
+  controls()[2].listeners.click(); await settle();
+  assert.equal(requests.at(-1).get('before'), cursor);
+  assert.equal(requests.at(-1).has('page'), false);
+  controls()[0].listeners.click(); await settle();
+  assert.equal(requests.at(-1).has('before'), false);
+  controls()[2].listeners.click(); await settle();
+  const toolbar = root.children[0];
+  toolbar.children[0].value = 'Атлас';
+  toolbar.children.find(node => node.textContent === 'Найти по всей доске').listeners.click(); await settle();
+  assert.equal(requests.at(-1).get('q'), 'Атлас');
+  assert.equal(requests.at(-1).has('before'), false);
+});
