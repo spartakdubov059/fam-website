@@ -280,3 +280,28 @@ test('bucket availability fails closed on an authenticated check failure', async
   assert.equal(await unavailable.checkAvailability(), false);
   unavailable.close();
 });
+
+test('account inventory includes archived event photos and deletes only valid object keys', async () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const pending = `pending/${userId}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
+  const archive = `legacy-event-images/${userId}/${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  const deleted = [];
+  const store = createS3PendingImageStore(env, {
+    list: async ({ Prefix }) => ({ IsTruncated: false, Contents: [{ Key: Prefix.startsWith('pending/') ? pending : archive }] }),
+    remove: async input => deleted.push(input.Key),
+  });
+  assert.deepEqual(await store.listAccountObjects(userId), [pending, archive]);
+  await assert.rejects(store.delete(archive), /invalid private image key/);
+  await assert.rejects(store.delete(archive, '22222222-2222-4222-8222-222222222222'), /invalid private image key/);
+  assert.equal(await store.delete(archive, userId), true);
+  assert.deepEqual(deleted, [archive]);
+  await assert.rejects(store.delete(archive + '/extra'), /invalid private image key/);
+  await store.close();
+});
+
+test('account inventory fails closed when archived photo listing is incomplete', async () => {
+  const store = createS3PendingImageStore(env, { list: async ({ Prefix }) => Prefix.startsWith('pending/')
+    ? { IsTruncated: false, Contents: [] } : { IsTruncated: true, Contents: [] } });
+  await assert.rejects(store.listAccountObjects('11111111-1111-4111-8111-111111111111'), /incomplete archived event image inventory/);
+  await store.close();
+});

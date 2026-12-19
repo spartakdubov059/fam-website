@@ -1,3 +1,4 @@
+import { isPrivateAccountMediaKey } from './account-media-keys.mjs';
 import { createHash } from 'node:crypto';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -170,9 +171,12 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
       if (!bytes.length || bytes.length > MAX_IMAGE_OBJECT_BYTES) throw new Error('invalid private image object');
       return bytes;
     },
-    async delete(key) {
-      const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-      if (typeof key !== 'string' || !new RegExp(`^pending/${uuid}/${uuid}\\.webp$`, 'i').test(key)) throw new TypeError('invalid private image key');
+    async delete(key, ownerId) {
+      // Archive deletion is reserved for an explicitly scoped account deletion.
+      if (!isPrivateAccountMediaKey(key, ownerId)
+          || (key.toLowerCase().startsWith('legacy-event-images/') && typeof ownerId !== 'string')) {
+        throw new TypeError('invalid private image key');
+      }
       await deleteObject({ Bucket: bucket, Key: key });
       return true;
     },
@@ -207,6 +211,13 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
       if (!Array.isArray(ownedKeys) || ownedKeys.length > 100_000) throw new TypeError('invalid account media inventory');
       const keyPattern = new RegExp(`^pending/${userId}/${uuid}\\.webp$`, 'i');
       const keys = new Set(await this.listUserObjects(userId));
+      // Archived event photos use a separate owner-scoped prefix.
+      // Fail before deleting anything if either inventory is incomplete.
+      for (const id of await listArchivedEventImageIds(userId)) {
+        const key = `legacy-event-images/${userId.toLowerCase()}/${id}`;
+        if (!isPrivateAccountMediaKey(key, userId)) throw new Error('unexpected account media key');
+        keys.add(key);
+      }
       for (const key of ownedKeys) {
         if (typeof key !== 'string' || !keyPattern.test(key)) throw new Error('unexpected account media key');
         keys.add(key);

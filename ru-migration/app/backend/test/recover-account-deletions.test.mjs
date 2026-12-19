@@ -52,3 +52,17 @@ test('manual recovery keeps the durable deletion job when object inventory is in
   assert.equal(deleted, false);
   assert.equal(finished, false, 'the durable job remains available for a later complete inventory retry');
 });
+
+test('recovery includes owner-scoped archived photos and refuses another owner', async () => {
+  const archive = `legacy-event-images/${userId}/${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  const deleted = [];
+  const repository = { listAccountMediaKeys: async () => [], claimIncompleteAccountDeletions: async () => [job],
+    finishAccountDeletion: async () => ({ ok: true }) };
+  const pendingImages = { listAccountObjects: async () => [key, archive], delete: async k => deleted.push(k) };
+  assert.deepEqual(await recoverIncompleteAccountDeletions({ repository, pendingImages }), { claimed: 1, completed: 1, failed: 0 });
+  assert.deepEqual(deleted, [key, archive]);
+  deleted.length = 0;
+  pendingImages.listAccountObjects = async () => [archive.replace(userId, '22222222-2222-4222-8222-222222222222')];
+  assert.deepEqual(await recoverIncompleteAccountDeletions({ repository, pendingImages }), { claimed: 1, completed: 0, failed: 1 });
+  assert.deepEqual(deleted, []);
+});
