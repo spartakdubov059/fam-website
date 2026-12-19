@@ -108,7 +108,7 @@ try {
   assert.deepEqual(await store.listAccountObjects(userId, []), [uploaded.key]);
   assert.equal(await store.delete(uploaded.key), true);
   assert.deepEqual(await store.listUserObjects(userId), []);
-  assert.deepEqual(requests.map(item => item.method), ['PUT', 'GET', 'GET', 'GET', 'DELETE', 'GET']);
+  assert.deepEqual(requests.map(item => item.method), ['PUT', 'GET', 'GET', 'GET', 'GET', 'DELETE', 'GET']);
   assert.ok(requests.every(item => item.authorization?.startsWith('AWS4-HMAC-SHA256 ')));
   assert.equal(requests.filter(item => item.method === 'PUT')[0].encryption, 'AES256');
 
@@ -208,6 +208,20 @@ try {
     assert.equal(createHash('sha256').update(actual.body).digest('hex'), item.sha256);
   }
   assert.equal(batchCalls, 4);
+  // Exercise the same signed HTTP inventory and deletion used by account cleanup.
+  const otherOwner = '22222222-2222-4222-8222-222222222222';
+  const otherKey = archivedTargetKey.replace(userId, otherOwner);
+  objects.set(otherKey, { body: archivedBytes, contentType: 'image/png' });
+  const inventory = await store.listAccountObjects(userId, []);
+  assert.ok(inventory.includes(archivedTargetKey));
+  assert.ok(resumedBatch.imported.every(item => inventory.includes(item.target_key)));
+  assert.ok(!inventory.includes(otherKey));
+  await assert.rejects(() => store.delete(otherKey, userId), /invalid private image key/);
+  await assert.rejects(() => store.delete(archivedTargetKey), /invalid private image key/);
+  for (const key of inventory) await store.delete(key, userId);
+  assert.deepEqual(await store.listAccountObjects(userId, []), []);
+  assert.ok(objects.has(otherKey), 'another account must retain its archived photo');
+  console.log('S3_SCOPED_ARCHIVED_ACCOUNT_CLEANUP_PASS');
   console.log('LEGACY_EVENT_IMAGE_BATCH_S3_INTERRUPTION_RESUME_PASS');
   console.log('ARCHIVED_EVENT_IMAGE_CONDITIONAL_REPLAY_PASS');
   console.log('S3_SYNTHETIC_HTTP_UPLOAD_READ_LIST_DELETE_PASS');
