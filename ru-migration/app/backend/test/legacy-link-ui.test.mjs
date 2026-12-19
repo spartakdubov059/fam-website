@@ -1,8 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {signInLegacy,signOutLegacy,validLinkPending,initializeLegacyLinkUi} from '../../web/legacy-link-ui.js';
+import {confirmTargetByEmail} from '../../web/legacy-account-link.js';
 
 const config={issuer:'https://synthetic.supabase.co/auth/v1',publicKey:'sb_publishable_synthetic'};
+test('linking can verify an existing email code without sending another',async()=>{
+  const actions=[];
+  await confirmTargetByEmail({readCode:async()=> '123456',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);actions.push(body);
+    return body.action==='send' ? Response.json({error:'verification_code_already_sent'},{status:429}) : Response.json({ok:true});
+  }});
+  assert.deepEqual(actions,[{action:'send'},{action:'verify',code:'123456'}]);
+  await assert.rejects(confirmTargetByEmail({readCode:async()=> '123456',
+    fetchImpl:async()=>Response.json({error:'email_delivery_unavailable'},{status:503})}));
+});
 test('source login sends credentials only to the configured source without browser storage',async()=>{
   const calls=[];
   const session=await signInLegacy(config,'synthetic@example.test','synthetic-password',async(url,init)=>{

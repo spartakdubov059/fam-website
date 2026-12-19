@@ -30,7 +30,11 @@ export async function finishLegacyAccountLink({ challengeId, obtainLegacyProof, 
 export async function confirmTargetByEmail({ fetchImpl = globalThis.fetch, readCode } = {}) {
   if (typeof readCode !== 'function') throw new Error('link_unavailable');
   const path = '/api/v1/me/step-up/email';
-  await post(fetchImpl, path, { action: 'send' });
+  const sent = await fetchImpl(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ action: 'send' }) });
+  let result; try { result = await sent.json(); } catch { result = null; }
+  // A code sent in another tab can be used without sending another email.
+  if ((!sent.ok || result?.ok !== true) && result?.error !== 'verification_code_already_sent') throw new Error('link_unavailable');
   const code = await readCode();
   if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw new Error('confirmation_cancelled');
   await post(fetchImpl, path, { action: 'verify', code: code.trim() });
