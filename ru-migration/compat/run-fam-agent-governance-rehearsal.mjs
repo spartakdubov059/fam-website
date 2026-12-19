@@ -31,6 +31,7 @@ const developer = executeDeveloperPatchEvidence({
 const qa = executeAgentQaEvidence({
   cwd,
   patchDigest: developer.ok ? developer.patch_digest : '0'.repeat(64),
+  approvedScope: developer.ok ? developer.approved_scope : undefined,
   testFiles: [
     'ru-migration/compat/fam-agent-team-governance.test.mjs',
     'ru-migration/compat/fam-agent-governance-rehearsal.test.mjs',
