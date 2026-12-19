@@ -2095,7 +2095,9 @@ window.onunhandledrejection = function() {
           .replace(/[ \t]+/g, " ")
           .replace(/\s+([,.;:!?])/g, "$1")
           .replace(/([!?])\1+/g, "$1")
-          .replace(/([,;:!?])(?=\S)/g, "$1 ")
+          .replace(/([,;:!?])(?=\S)/g, (match, mark, offset, line) =>
+            mark === "," && /\d/.test(line[offset - 1] || "") && /\d/.test(line[offset + 1] || "")
+              ? mark : mark + " ")
           .replace(/([!?])(?:\s*[!?])+/g, "$1")
           .trim();
         if (!text) return "";
