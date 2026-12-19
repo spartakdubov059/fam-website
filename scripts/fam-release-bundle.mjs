@@ -9,7 +9,7 @@ export const CORE_FILES = Object.freeze([
   "index.html", "school-pulse.js", "school-pulse.css",
   "manifest.webmanifest", "volna-192.png", "volna-512.png", "volna-install.js", "volna-install.css",
   "volna-brand.css", "volna-mark.svg",
-  "price-format.js", "supabase-cdn-fallback.js",
+  "price-format.js", "supabase-cdn-fallback.js", "fam-auth-network.js",
   "fam-holiday.css", "fam-ambient-world.css", "fam-holiday-config.js",
   "fam-holiday.js", "fam-ambient-world.js", "holiday-preview/season-policy.js",
   "fam-domain-health.json", "robots.txt", "sitemap.xml",
