@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -214,11 +215,20 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     const info = await stat(target);
     if (!info.isFile()) return sendJson(res, 404, { error: 'not_found' });
     const body = await readFile(target);
+    const extension = path.extname(target).toLowerCase();
+    // These URLs are stable across releases, so browsers must revalidate them.
+    const revalidate = ['.js', '.css', '.webmanifest'].includes(extension);
+    const etag = revalidate ? `"${createHash('sha256').update(body).digest('hex')}"` : null;
+    const suppliedTags = String(req.headers['if-none-match'] || '').split(',').map(tag => tag.trim().replace(/^W\//, ''));
+    if (etag && (suppliedTags.includes(etag) || suppliedTags.includes('*'))) {
+      res.writeHead(304, { etag, 'cache-control': 'no-cache', ...SECURITY_HEADERS });
+      return res.end();
+    }
     res.writeHead(200, {
       'content-type': mime.get(path.extname(target).toLowerCase()) || 'application/octet-stream',
       'content-length': body.length,
-      'cache-control': path.extname(target) === '.html' ? 'no-store'
-        : relative === 'sw.js' || relative === 'manifest.webmanifest' ? 'no-cache' : 'public, max-age=3600',
+      'cache-control': extension === '.html' ? 'no-store' : revalidate ? 'no-cache' : 'public, max-age=3600',
+      ...(etag ? { etag } : {}),
       ...SECURITY_HEADERS,
       'content-security-policy': legacyLinkConfig
         ? CONTENT_SECURITY_POLICY.replace("connect-src 'self'", `connect-src 'self' ${new URL(legacyLinkConfig.issuer).origin}`)

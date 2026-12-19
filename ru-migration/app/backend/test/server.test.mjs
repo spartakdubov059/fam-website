@@ -13,6 +13,26 @@ async function withServer(handler, run) {
   finally { await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }
 
+test('stable script and style URLs revalidate without downloading unchanged files', async () => {
+  await withServer({}, async origin => {
+    for (const path of ['/navigation.js', '/shell.css', '/sw.js', '/manifest.webmanifest']) {
+      const first = await fetch(origin + path);
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('cache-control'), 'no-cache');
+      const etag = first.headers.get('etag');
+      assert.match(etag, /^"[a-f0-9]{64}"$/);
+      const unchanged = await fetch(origin + path, { headers: { 'if-none-match': `W/${etag}` } });
+      assert.equal(unchanged.status, 304);
+      assert.equal(await unchanged.text(), '');
+      const changed = await fetch(origin + path, { headers: { 'if-none-match': '"old-release"' } });
+      assert.equal(changed.status, 200);
+      assert.equal(changed.headers.get('etag'), etag);
+    }
+    assert.equal((await fetch(origin)).headers.get('cache-control'), 'no-store');
+    assert.equal((await fetch(origin + '/api/v1/status', { headers: { 'if-none-match': '*' } })).headers.get('cache-control'), 'no-store');
+  });
+});
+
 test('legacy source config and CSP are exposed only for an explicitly configured link',async()=>{
   await withServer({},async origin=>{
     assert.equal((await fetch(origin+'/api/v1/account-link/config')).status,404);
