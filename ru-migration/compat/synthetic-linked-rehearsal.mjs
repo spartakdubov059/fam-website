@@ -203,6 +203,15 @@ function readOnlyReplayClient(sql) {
   return read;
 }
 
+// This dedicated synthetic archive must match the reviewed snapshot exactly.
+export async function verifySyntheticAgentArchiveInventory(sql,plan){
+  if(!Array.isArray(plan?.rows)||plan.rows.length>10000)return false;
+  const all=rows(await sql`SELECT source_id FROM fam_legacy_agent_event_archive LIMIT 10001;`);
+  const expected=new Set(plan.rows.map(row=>row.source_id));
+  return expected.size===plan.rows.length&&all.length===expected.size
+    &&all.every(row=>expected.delete(row.source_id))&&expected.size===0;
+}
+
 async function targetExists(sql,index,plan,runId){
   if(index===24){
     const found=rows(await sql`SELECT source_table FROM fam_linked_rehearsal_dispositions WHERE run_id=${runId} LIMIT 10;`);
@@ -236,13 +245,7 @@ async function targetExists(sql,index,plan,runId){
       if(rows(await sql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${entry.profile.id} LIMIT 2;`).length!==1)return false;
     return true;
   }
-  if(index===18){
-    // This dedicated archive belongs to the reviewed synthetic snapshot.
-    // Extra rows are as significant as missing rows, including for empty plans.
-    const all=rows(await sql`SELECT source_id FROM fam_legacy_agent_event_archive LIMIT 10001;`);
-    const expected=new Set(plan.rows.map(row=>row.source_id));
-    return all.length===expected.size&&all.every(row=>expected.delete(row.source_id))&&expected.size===0;
-  }
+  if(index===18)return verifySyntheticAgentArchiveInventory(sql,plan);
   if(index===17){
     const all=rows(await sql`SELECT id FROM fam_schools LIMIT 10001;`);
     const expected=new Set(plan.rows.map(row=>row.id));

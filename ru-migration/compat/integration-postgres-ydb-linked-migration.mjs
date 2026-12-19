@@ -1,4 +1,5 @@
 import {toYdbTimestamp} from './notification-read-ydb-import.mjs';
+import {verifySyntheticAgentArchiveInventory} from './synthetic-linked-rehearsal.mjs';
 import {createPostgresSubmissionQuotaSnapshotReader,exportLegacySubmissionQuotas} from './submission-quota-source-export.mjs';
 import {createPostgresAvatarQueueReader,exportLegacyAvatarQueue} from './avatar-queue-source-export.mjs';
 import {legacyAvatarQueueDigest} from './avatar-review-migration.mjs';
@@ -363,6 +364,16 @@ try{
   assert.equal(JSON.stringify(archivePlan).includes('synthetic private'),false);
   assert.equal((await archiveWriter.importBatch(archivePlan)).inserted,1);
   assert.equal((await archiveWriter.importBatch(archivePlan)).unchanged,1);
+  assert.equal(await verifySyntheticAgentArchiveInventory(sql,archivePlan),true);
+  // Only a disposable synthetic row is added and removed in this test.
+  const archiveRow=archivePlan.rows[0];
+  await sql`INSERT INTO fam_legacy_agent_event_archive
+    (source_id,task_id,event_type,actor_code,source_digest,created_at)
+    VALUES ('999999',${archiveRow.task_id},${archiveRow.event_type},${archiveRow.actor_code},
+      ${archiveRow.source_digest},Unwrap(CAST(${toYdbTimestamp(archiveRow.created_at)} AS Timestamp)));`;
+  assert.equal(await verifySyntheticAgentArchiveInventory(sql,archivePlan),false);
+  await sql`DELETE FROM fam_legacy_agent_event_archive WHERE source_id='999999';`;
+  assert.equal(await verifySyntheticAgentArchiveInventory(sql,archivePlan),true);
   const backup=encodeAgentEventBackup(archivePlan);
   assert.equal(backup.ok,true);
   // Only this disposable synthetic record is removed to simulate storage loss.
@@ -571,14 +582,6 @@ try{
       assert.equal((await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).created,0);
       console.log('SYNTHETIC_LINKED_MEDIA_RESTORE_PASS: listing, idea and both avatar objects; conflict and replay checked');
     }finally{s3.destroy();}
-    // An unexpected synthetic archive row must not be hidden by a successful replay.
-    const archiveRow=plans[18].rows[0];
-    await resumed`INSERT INTO fam_legacy_agent_event_archive
-      (source_id,task_id,event_type,actor_code,source_digest,created_at)
-      VALUES ('999999',${archiveRow.task_id},${archiveRow.event_type},${archiveRow.actor_code},
-        ${archiveRow.source_digest},Unwrap(CAST(${toYdbTimestamp(archiveRow.created_at)} AS Timestamp)));`;
-    assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans})).code,'LINKED_COMMITTED_TARGET_MISSING');
-    await resumed`DELETE FROM fam_legacy_agent_event_archive WHERE source_id='999999';`;
     const changed=structuredClone(plans);changed[2].rows[0].body='Изменённый текст';
     assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans:changed})).code,'LINKED_MANIFEST_MISMATCH');
     await resumed`UPDATE fam_event_occupancy SET taken=Unwrap(CAST(2 AS Uint32)) WHERE event_id=${event};`;

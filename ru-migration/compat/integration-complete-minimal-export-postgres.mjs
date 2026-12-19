@@ -1,5 +1,6 @@
 import {sealSyntheticCatalogBundle,decodeSyntheticCatalogBundle,restoreSyntheticCatalogBundle} from './synthetic-catalog-backup-bundle.mjs';
 import assert from 'node:assert/strict';
+import {toYdbTimestamp} from './notification-read-ydb-import.mjs';
 import {readFileSync} from 'node:fs';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import pg from 'pg';
@@ -395,6 +396,16 @@ try{
       await sql`UPDATE fam_legacy_agent_event_archive SET actor_code='redacted' WHERE source_id='7777777';`;
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,'LINKED_COMMITTED_TARGET_MISMATCH');
       await sql`UPDATE fam_legacy_agent_event_archive SET actor_code='system' WHERE source_id='7777777';`;
+      // A full-catalog replay must reject unexpected archive records as well.
+      const archiveRow=linked.plans[18].rows[0];
+      await sql`INSERT INTO fam_legacy_agent_event_archive
+        (source_id,task_id,event_type,actor_code,source_digest,created_at)
+        VALUES ('999999',${archiveRow.task_id},${archiveRow.event_type},${archiveRow.actor_code},
+          ${archiveRow.source_digest},Unwrap(CAST(${toYdbTimestamp(archiveRow.created_at)} AS Timestamp)));`;
+      assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
+        'LINKED_COMMITTED_TARGET_MISSING');
+      await sql`DELETE FROM fam_legacy_agent_event_archive WHERE source_id='999999';`;
+
       await sql`DELETE FROM fam_school_bootstrap_seals WHERE school_id=${school};`;
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,'LINKED_COMMITTED_TARGET_MISSING');
       assert.equal((await sql`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id=${school};`)[0].length,0);
