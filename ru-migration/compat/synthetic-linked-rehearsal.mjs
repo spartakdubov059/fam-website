@@ -237,9 +237,11 @@ async function targetExists(sql,index,plan,runId){
     return true;
   }
   if(index===18){
-    for(const row of plan.rows)
-      if(rows(await sql`SELECT source_id FROM fam_legacy_agent_event_archive WHERE source_id=${row.source_id} LIMIT 2;`).length!==1)return false;
-    return true;
+    // This dedicated archive belongs to the reviewed synthetic snapshot.
+    // Extra rows are as significant as missing rows, including for empty plans.
+    const all=rows(await sql`SELECT source_id FROM fam_legacy_agent_event_archive LIMIT 10001;`);
+    const expected=new Set(plan.rows.map(row=>row.source_id));
+    return all.length===expected.size&&all.every(row=>expected.delete(row.source_id))&&expected.size===0;
   }
   if(index===17){
     const all=rows(await sql`SELECT id FROM fam_schools LIMIT 10001;`);
