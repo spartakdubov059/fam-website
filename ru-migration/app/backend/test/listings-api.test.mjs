@@ -1211,11 +1211,19 @@ test('notification read state is always owned by the authenticated profile and b
   const handler = createListingsApi({ authenticate: async () => ({ subject: 'student' }), resolveActor: async () => actor,
     repository: { getActiveAccountSuspension: async () => null,
       listNotificationReadStates: async owner => { listedOwner = owner; return [{ notification_key: 'release:test' }]; },
+      lookupNotificationReadStates: async (owner, keys) => { assert.equal(owner, actor.id); return keys.filter(key => key === 'release:test').map(notification_key => ({ notification_key })); },
       saveNotificationReadStates: async (owner, keys) => { saved.push({ owner, keys }); return true; },
     } });
   const list = req({}, 'GET'); list.url = '/api/v1/notification-reads';
   assert.deepEqual(await handler(list), { status: 200, body: { ok: true, notification_keys: ['release:test'] } });
   assert.equal(listedOwner, actor.id);
+  const lookup = req({ lookup_keys: ['release:test', 'release:other'] }); lookup.url = list.url;
+  assert.deepEqual(await handler(lookup), { status: 200, body: { ok: true, notification_keys: ['release:test'] } });
+  const mixed = req({ lookup_keys: [], notification_keys: [] }); mixed.url = list.url;
+  assert.equal((await handler(mixed)).status, 400);
+  const invalidLookup = req({ lookup_keys: Array(101).fill('key') }); invalidLookup.url = list.url;
+  assert.equal((await handler(invalidLookup)).status, 400);
+
   const save = req({ notification_keys: ['school-listing:abc', 'dismissed:release:test', 'school-listing:abc'] });
   save.url = '/api/v1/notification-reads';
   assert.deepEqual(await handler(save), { status: 200, body: { ok: true } });

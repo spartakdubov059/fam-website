@@ -213,8 +213,13 @@ test('notification state queries and writes are scoped to one verified user', as
   assert.equal(states[0].notification_key, 'release:test');
   assert.ok(operations[0].values.includes('verified-user'));
   assert.match(operations[0].text, /ORDER BY notification_key LIMIT 10001/);
+  await repo.lookupNotificationReadStates('verified-user', ['release:test']);
+  assert.match(operations[1].text, /user_id = \? AND notification_key IN \?/);
+  assert.equal(operations[1].values[0], 'verified-user');
+  assert.deepEqual(await repo.lookupNotificationReadStates('verified-user', []), []);
+  await assert.rejects(repo.lookupNotificationReadStates('verified-user', Array(101).fill('key')), TypeError);
   await repo.saveNotificationReadStates('verified-user', ['release:test', 'dismissed:release:test']);
-  const writes = operations.slice(1);
+  const writes = operations.slice(2);
   assert.equal(writes.length, 2);
   assert.ok(writes.every(write => write.text.includes('UPSERT INTO fam_notification_reads') && write.values.includes('verified-user')));
   await assert.rejects(repo.saveNotificationReadStates('verified-user', Array(101).fill('key')), TypeError);

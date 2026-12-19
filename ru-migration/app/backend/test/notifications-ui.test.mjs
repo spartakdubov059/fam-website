@@ -77,7 +77,9 @@ test('Russian fallback notification center combines the signed-in inbox and rele
       { request_id: '77777777-7777-4777-8777-777777777777', status: 'approved', reviewed_at: '2025-12-01T12:00:00Z' },
     ] }) };
     if (url === '/api/v1/notification-reads' && options.method === 'POST') {
-      savedKeys.push(...JSON.parse(options.body).notification_keys);
+      const input = JSON.parse(options.body);
+      if (input.lookup_keys) return { status: 200, ok: true, json: async () => ({ notification_keys: [] }) };
+      savedKeys.push(...input.notification_keys);
       return { status: 200, ok: true, json: async () => ({ ok: true }) };
     }
     if (url === '/api/v1/notification-reads') return { status: 200, ok: true, json: async () => ({ ok: true, notification_keys: [] }) };
@@ -126,6 +128,7 @@ test('clearing does not hide unread messages when marking them fails', async () 
     const response = body => ({ ok: true, status: 200, json: async () => body });
     if (url === '/api/v1/me') return response({ ok: true, profile: { id: owner, role: 'student', school_id: 'school' } });
     if (url === '/api/v1/notifications/messages') return response({ ok: true, messages: [{ id, sender_id: peer, receiver_id: owner, body: 'Тест', is_read: false }] });
+    if (url === '/api/v1/notification-reads' && options.method === 'POST' && JSON.parse(options.body).lookup_keys) return response({ notification_keys: [] });
     if (options.method === 'POST') { writes.push(url); return { ok: false, status: 503, json: async () => ({}) }; }
     if (url === '/api/v1/notification-reads') return response({ ok: true, notification_keys: [] });
     return response({ ok: true });
@@ -208,4 +211,25 @@ test('school administrators receive pending idea notices without unreviewed text
   assert.ok(texts.includes('Идея ожидает проверки безопасности.'));
   assert.ok(texts.includes('Проверенная идея'));
   assert.ok(!texts.includes('Не показывать'));
+});
+
+test('notification state lookup uses only visible keys and rejects unexpected results', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  let lookup;
+  await initializeNotifications({ document, fetchImpl: async (url, options = {}) => {
+    const response = body => ({ ok: true, status: 200, json: async () => body });
+    if (url === '/api/v1/me') return response({ profile: { id: owner, role: 'student' } });
+    if (url === '/api/v1/notifications/messages') return response({ messages: [] });
+    if (url === '/api/v1/notifications/listings') return response({ listings: [] });
+    if (url === '/api/v1/role-requests') return response({ request: null });
+    if (url === '/api/v1/notification-reads') {
+      lookup = JSON.parse(options.body).lookup_keys;
+      return response({ notification_keys: ['another-account-key'] });
+    }
+    throw Error('unexpected request');
+  } });
+  assert.ok(lookup.length > 0 && lookup.length <= 100);
+  assert.ok(lookup.every(key => typeof key === 'string'));
+  assert.match(values.ruNotificationStatus.textContent, /Не удалось загрузить/);
 });

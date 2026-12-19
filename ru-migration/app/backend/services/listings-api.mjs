@@ -134,6 +134,20 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 16 * 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } }; chunks.push(chunk); }
         input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      if (input && Object.hasOwn(input, 'lookup_keys')) {
+        const keys = input.lookup_keys;
+        if (Object.hasOwn(input, 'notification_keys') || !Array.isArray(keys) || keys.length > 100
+            || keys.some(key => typeof key !== 'string' || key.length < 1 || key.length > 220 || /[\u0000-\u001f\u007f]/u.test(key)))
+          return { status: 400, body: { ok: false, error: 'invalid_notification_keys' } };
+        if (typeof repository?.lookupNotificationReadStates !== 'function')
+          return { status: 503, body: { ok: false, error: 'notification_state_unavailable' } };
+        try {
+          const rows = await repository.lookupNotificationReadStates(actor.id, [...new Set(keys)]);
+          if (!Array.isArray(rows) || rows.length > keys.length)
+            return { status: 503, body: { ok: false, error: 'notification_state_incomplete' } };
+          return { status: 200, body: { ok: true, notification_keys: rows.map(row => row.notification_key) } };
+        } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      }
       const keys = input?.notification_keys;
       if (!Array.isArray(keys) || keys.length > 100 || keys.some(key => typeof key !== 'string'
           || key.length < 1 || key.length > 220 || /[\u0000-\u001f\u007f]/u.test(key))) {

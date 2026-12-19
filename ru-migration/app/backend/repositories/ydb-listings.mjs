@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { Uint32, Uint64 } from '@ydbjs/value/primitive';
+import { Text, Uint32, Uint64 } from '@ydbjs/value/primitive';
+import { List } from '@ydbjs/value/list';
 import { isSchoolCatalogId, parseInitialAdminSchoolIds } from '../policies/school-catalog.mjs';
 import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
 import { parseMessageCursor, formatMessageCursor } from '../services/message-page-cursor.mjs';
@@ -2757,6 +2758,18 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       if (!userId) throw new TypeError('invalid notification state owner');
       const result = await sql`SELECT notification_key, read_at FROM fam_notification_reads
         WHERE user_id = ${userId} ORDER BY notification_key LIMIT 10001;`;
+      return result?.[0] ?? [];
+    },
+
+    async lookupNotificationReadStates(userId, notificationKeys) {
+      if (!userId || !Array.isArray(notificationKeys) || notificationKeys.length > 100
+          || notificationKeys.some(key => typeof key !== 'string' || key.length < 1 || key.length > 220 || /[\u0000-\u001f\u007f]/u.test(key))) {
+        throw new TypeError('invalid notification read states');
+      }
+      const keys = [...new Set(notificationKeys)];
+      if (!keys.length) return [];
+      const result = await sql`SELECT notification_key FROM fam_notification_reads
+        WHERE user_id = ${userId} AND notification_key IN ${new List(...keys.map(key => new Text(key)))};`;
       return result?.[0] ?? [];
     },
 

@@ -252,12 +252,22 @@ export async function initializeNotifications({ document = globalThis.document, 
         });
 
       const ordered = items.sort((a, b) => (Number.isFinite(b.time) ? b.time : 0) - (Number.isFinite(a.time) ? a.time : 0)).slice(0, 60 + olderMessages.length);
-      const states = await request('/api/v1/notification-reads');
-      if (!states.response.ok || !Array.isArray(states.result?.notification_keys) || states.result.notification_keys.length > 10_000) {
-        throw new Error('notification_state_incomplete');
+      // Look up only the visible entries and their dismissal markers. The
+      // account's full history may exceed the legacy list endpoint limit.
+      const keys = [...new Set(ordered.flatMap(item => [item.id, `dismissed:${item.id}`]))];
+      const readKeys = new Set();
+      for (let offset = 0; offset < keys.length; offset += 100) {
+        const batch = keys.slice(offset, offset + 100);
+        const states = await request('/api/v1/notification-reads', {
+          method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ lookup_keys: batch }),
+        });
+        if (!states.response.ok || !Array.isArray(states.result?.notification_keys)
+            || states.result.notification_keys.some(key => !batch.includes(key)))
+          throw new Error('notification_state_incomplete');
+        for (const key of states.result.notification_keys) readKeys.add(key);
       }
       if (refreshId !== sequence) return;
-      const readKeys = new Set(states.result.notification_keys.filter(key => typeof key === 'string'));
       const dismissed = new Set([...readKeys].filter(key => key.startsWith('dismissed:')).map(key => key.slice(10)));
       const updated = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
         isRead: item.kind === 'message' && item.is_read === true || readKeys.has(item.id) }));

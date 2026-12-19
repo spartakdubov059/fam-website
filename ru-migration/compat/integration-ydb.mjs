@@ -34,6 +34,16 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  // Lookup remains bounded even for accounts with more history than the list endpoint supports.
+  const notificationOwner = 'synthetic-notification-owner';
+  await repo.saveNotificationReadStates(notificationOwner, ['release:one', 'dismissed:release:one']);
+  await repo.saveNotificationReadStates('synthetic-other-owner', ['release:other']);
+  const notificationRows = await repo.lookupNotificationReadStates(notificationOwner,
+    ['release:one', 'dismissed:release:one', 'release:other', 'release:missing']);
+  assert.deepEqual(new Set(notificationRows.map(row => row.notification_key)),
+    new Set(['release:one', 'dismissed:release:one']));
+  assert.deepEqual(await repo.lookupNotificationReadStates(notificationOwner, []), []);
+
   const issueAccountSuspension = repo.issueAccountSuspension.bind(repo);
   repo.issueAccountSuspension = async input => {
     try { return await issueAccountSuspension(input); }
