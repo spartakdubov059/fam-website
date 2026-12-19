@@ -1,3 +1,5 @@
+import { mountArchivePhotos } from './archive-photo-loader.js';
+
 function node(document, tag, className, text = '') {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -114,10 +116,12 @@ export async function initializeProfileSettings({ document = globalThis.document
   archive.append(archiveStatus, archiveButton, gallery);
   section.append(archive);
 
+  let disposeArchivePhotos = () => {};
   archiveButton.addEventListener('click', async () => {
     if (archiveButton.disabled) return;
     archiveButton.disabled = true;
     archiveStatus.textContent = 'Загружаем список фотографий…';
+    disposeArchivePhotos();
     gallery.replaceChildren();
     try {
       const listing = await fetchImpl('/api/v1/me/archived-event-images', {
@@ -135,30 +139,9 @@ export async function initializeProfileSettings({ document = globalThis.document
         archiveStatus.textContent = 'В архиве пока нет доступных фотографий.';
         return;
       }
-      archiveStatus.textContent = 'Получаем временные ссылки…';
-      let shown = 0;
-      for (const item of listed.images) {
-        const signed = await fetchImpl(`/api/v1/me/archived-event-images/${item.id}`, {
-          method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
-        });
-        const data = await readJson(signed);
-        if (!signed.ok || !data?.ok || data.expires_in_seconds !== 60 || typeof data.url !== 'string') continue;
-        let url;
-        try { url = new URL(data.url); } catch { continue; }
-        if (url.protocol !== 'https:' || url.hostname !== 'storage.yandexcloud.net' || url.username || url.password || url.hash) continue;
-        const image = document.createElement('img');
-        image.className = 'ru-archive-photo';
-        image.src = url.href;
-        image.alt = 'Архивная фотография мероприятия';
-        image.loading = 'lazy';
-        image.decoding = 'async';
-        image.referrerPolicy = 'no-referrer';
-        gallery.append(image);
-        shown += 1;
-      }
-      archiveStatus.textContent = shown
-        ? `Показано фотографий: ${shown}. Если ссылка истекла, нажмите кнопку ещё раз.`
-        : 'Не удалось получить доступные фотографии. Попробуйте позже.';
+      archiveStatus.textContent = `Фотографий в архиве: ${listed.images.length}. Они загрузятся при просмотре.`;
+      disposeArchivePhotos = mountArchivePhotos({ items: listed.images, gallery, document, fetchImpl,
+        onError() { archiveStatus.textContent = 'Часть фотографий недоступна. Обновите архив, чтобы повторить.'; } });
     } catch (error) {
       archiveStatus.textContent = error instanceof Error && error.message === 'Войдите через Яндекс ID и повторите попытку.'
         ? error.message : 'Архив временно недоступен. Попробуйте позже.';

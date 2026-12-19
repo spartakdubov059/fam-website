@@ -123,13 +123,15 @@ test('owner can load their archived event photos using fresh short-lived Yandex 
   const gallery = section.children.find(item => item.className === 'ru-archive');
   const button = gallery.children.find(item => item.tagName === 'button');
   await button.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 3);
   assert.equal(calls[1].init.cache, 'no-store');
   assert.equal(calls[2].url, `/api/v1/me/archived-event-images/${id}`);
   const images = gallery.children.find(item => item.className === 'ru-archive-grid');
   assert.equal(images.children.length, 1);
   assert.equal(images.children[0].referrerPolicy, 'no-referrer');
-  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Показано фотографий: 1/);
+  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Фотографий в архиве: 1/);
+  assert.match(images.children[0].src, /^https:\/\/storage\.yandexcloud\.net\//);
 });
 
 test('archive gallery rejects a signed URL outside Yandex Object Storage', async () => {
@@ -143,6 +145,9 @@ test('archive gallery rejects a signed URL outside Yandex Object Storage', async
   } });
   const gallery = f.shell.children[0].children.find(item => item.className === 'ru-archive');
   await gallery.children.find(item => item.tagName === 'button').dispatch('click');
-  assert.equal(gallery.children.find(item => item.className === 'ru-archive-grid').children.length, 0);
-  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Не удалось получить доступные фотографии/);
+  await new Promise(resolve => setImmediate(resolve));
+  const images = gallery.children.find(item => item.className === 'ru-archive-grid').children;
+  assert.equal(images.length, 1);
+  assert.equal(images[0].src, undefined);
+  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Часть фотографий недоступна/);
 });
