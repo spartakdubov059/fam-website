@@ -106,6 +106,9 @@ export function createYdbLegacyAccountLinkRepository(sql, { verifyAuthorityRecei
           // account can become active in the target.
           const seal=rows(await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${p.school_id} LIMIT 2;`);
           if(seal.length!==1||seal[0].school_id!==p.school_id)return fail();
+          // A seal alone cannot establish that its school still exists.
+          const schools=rows(await tx`SELECT id FROM fam_schools WHERE id = ${p.school_id} LIMIT 2;`);
+          if(schools.length!==1||schools[0].id!==p.school_id)return fail();
           if(rows(await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`).length||
              rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${legacyUserId} LIMIT 1;`).length||
              rows(await tx`SELECT user_id FROM fam_legacy_migration_links WHERE user_id = ${legacyUserId} LIMIT 1;`).length||

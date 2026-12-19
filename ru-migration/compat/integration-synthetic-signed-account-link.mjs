@@ -35,15 +35,22 @@ function createToken() {
     iat: seconds, exp: seconds + 600, amr: [{ method: 'password', timestamp: seconds }] })}`;
   return `${payload}.${sign('sha256', Buffer.from(payload), { key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 }
-const driver = new Driver(process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local',
-  { 'ydb.sdk.enable_discovery': false });
-let server, linkRuntime;
+const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
+if (!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(endpoint)) throw Error('Disposable loopback YDB required');
+const driver = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
+let server, linkRuntime, createdSchool = false;
 try {
   await driver.ready();
   const sql = query(driver), repository = createYdbLegacyAccountLinkRepository(sql);
   const clock=(await sql`SELECT CurrentUtcTimestamp() AS server_time;`)[0][0];
   clockOffset=new Date(clock.server_time).getTime()-Date.now();
   assert.ok(Number.isFinite(clockOffset),'synthetic database clock required');
+  const existingSchool=(await sql`SELECT id FROM fam_schools WHERE id = 'lyceum_3';`)[0];
+  assert.ok(existingSchool.length<=1);
+  if(!existingSchool.length){
+    await sql`INSERT INTO fam_schools (id, name, city) VALUES ('lyceum_3', 'Synthetic school', NULL);`;
+    createdSchool=true;
+  }
   await sql`UPSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
   await sql`INSERT INTO fam_legacy_migration_profiles (user_id, profile_version, ready, link_eligible, school_id, role, active,
     first_name, last_name, class_name, person_type, staff_verification_status)
@@ -120,4 +127,4 @@ try {
   const linked = (await sql`SELECT user_id FROM fam_user_profiles WHERE issuer='https://login.yandex.ru' AND subject=${subject};`)[0];
   assert.deepEqual(linked.map(row => row.user_id), [userId]);
   console.log('YDB_SIGNED_ACCOUNT_LINK_PASS: HTTP origin, signed step-up and source login, atomic link and replay refusal');
-} finally { await linkRuntime?.close(); if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await driver.close(); }
+} finally { await linkRuntime?.close(); if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } try { if(createdSchool) await query(driver)`DELETE FROM fam_schools WHERE id = 'lyceum_3';`; } finally { await driver.close(); } }

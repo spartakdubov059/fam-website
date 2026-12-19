@@ -78,3 +78,25 @@ test('legacy link refuses staff categories and unreviewed staff status before wr
     assert.equal(calls.length,2);
   }
 });
+
+test('legacy linking rejects a seal whose school is missing from the catalog', async () => {
+  const staged = profile({ role: 'student' });
+  const mapped = mapLegacyProfileForMigration({ id: userId, school_id: staged.school_id, role: staged.role, active: true,
+    first_name: staged.first_name, last_name: staged.last_name, class_name: staged.class_name, city: null, avatar_url: null,
+    person_type: 'student', staff_position: null, staff_verification_status: 'not_required' }, { schoolIds: [staged.school_id] });
+  const version = legacyProfileStageDigest(mapped.profile, { linkEligible: true }), calls = [];
+  const sql = () => { throw Error('transaction required'); };
+  sql.begin = async callback => callback(async strings => {
+    const text = strings.join(' '); calls.push(text);
+    if (text.includes('FROM fam_legacy_migration_challenges')) return [[{ user_id: userId }]];
+    if (text.includes('FROM fam_legacy_migration_profiles')) return [[{ ...staged, profile_version: version, link_eligible: true }]];
+    if (text.includes('FROM fam_school_bootstrap_seals')) return [[{ school_id: staged.school_id }]];
+    if (text.includes('FROM fam_schools')) return [[]];
+    throw Error('no further queries permitted');
+  });
+  assert.deepEqual(await createYdbLegacyAccountLinkRepository(sql).linkVerifiedAccount({
+    challengeId, legacyUserId: userId, profileVersion: version, issuer, subject,
+  }), { ok: false, code: 'LINK_UNAVAILABLE' });
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(text => !/INSERT|UPDATE/.test(text)));
+});

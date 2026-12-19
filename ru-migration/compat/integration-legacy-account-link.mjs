@@ -10,13 +10,22 @@ import { createLegacyProfileStageRepository, createSyntheticProfileStageReposito
  stageLegacyProfileExport } from './synthetic-profile-stage-ydb.mjs';
 import {exportLegacyProfiles} from './legacy-profile-source-export.mjs';
 async function main(){
- const driver=new Driver('grpc://127.0.0.1:2136/local',{'ydb.sdk.enable_discovery':false});
+ let cleanupSchools;
+ const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT||'grpc://127.0.0.1:2136/local';
+ if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(endpoint))throw Error('Disposable loopback YDB required');
+ const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
  try{
   await driver.ready();
   const client=query(driver);
   const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
   sql.begin=client.begin.bind(client);
   const repository=createYdbLegacyAccountLinkRepository(sql);
+  const fixtureSchools=['lyceum_3','reviewed-school-id'];
+  const collisions=(await sql`SELECT id FROM fam_schools WHERE id IN (${fixtureSchools[0]}, ${fixtureSchools[1]});`)[0];
+  assert.equal(collisions.length,0,'synthetic school fixture collision');
+  // The seal must never be enough to authorize a missing catalogue entry.
+  await sql`INSERT INTO fam_schools (id,name,city) VALUES ('lyceum_3','Synthetic school',NULL);`;
+  cleanupSchools=async()=>{ for(const id of fixtureSchools) await sql`DELETE FROM fam_schools WHERE id=${id};`; };
   await sql`UPSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
   const issuer='https://login.yandex.ru',versions=new Map();
   const syntheticId=()=>`edededed-eded-4ded-8ded-edededed${randomBytes(2).toString('hex')}`;
@@ -120,7 +129,7 @@ async function main(){
   await stageIntegration(sql,repository,issuer,success,createDatabaseActorResolver);
   console.log('YDB_SYNTHETIC_LEGACY_EXTRA_GUARDS_PASS');
   console.log('YDB_SYNTHETIC_LEGACY_LINK_PASS: UUID preserved, replay and collisions blocked, one concurrent winner, full transaction rollback and retry');
- }finally{await driver.close();}
+ }finally{try{await cleanupSchools?.();}finally{await driver.close();}}
 }
 async function stageIntegration(sql,repository,issuer,success,createDatabaseActorResolver){
   const fail={ok:false,code:'LINK_UNAVAILABLE'};
@@ -215,6 +224,8 @@ async function stageIntegration(sql,repository,issuer,success,createDatabaseActo
   assert.deepEqual(await repository.linkVerifiedAccount(legacyInput),{ok:false,code:'LINK_UNAVAILABLE'});
   await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at)
     VALUES ('reviewed-school-id', CurrentUtcTimestamp());`;
+  assert.deepEqual(await repository.linkVerifiedAccount(legacyInput),fail,'seal without catalogue entry must not grant an account');
+  await sql`INSERT INTO fam_schools (id,name,city) VALUES ('reviewed-school-id','Synthetic reviewed school',NULL);`;
   const legacyResult=await repository.linkVerifiedAccount({challengeId:legacyChallenge,legacyUserId:legacyId,
     profileVersion:legacyProfile.profile_version,issuer,subject:legacySubject});
   assert.deepEqual(legacyResult,success);
