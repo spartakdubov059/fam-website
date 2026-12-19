@@ -78,7 +78,7 @@ for ((i=41;i<=57;i++)); do
   [[ ${#files[@]} == 1 && -f "${files[0]}" ]] || exit 1
   "${engine[@]}" exec "$container" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "${files[0]}")" >"$tmp/query.log" 2>&1 || { cat "$tmp/query.log" >&2; exit 1; }
 done
-for schema in legacy-account-link-schema synthetic-migration-checkpoint-schema; do
+for schema in legacy-account-link-schema synthetic-migration-checkpoint-schema legacy-agent-event-archive; do
   "${engine[@]}" exec "$container" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "ru-migration/compat/$schema.yql")" >"$tmp/query.log" 2>&1 || { cat "$tmp/query.log" >&2; exit 1; }
 done
 FAM_RU_LOCAL_SYNTHETIC=1 node ru-migration/compat/local-staging/server.mjs &
