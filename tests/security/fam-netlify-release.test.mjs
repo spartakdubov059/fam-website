@@ -17,6 +17,8 @@ test("Netlify publishing is optional, manual, and separately approved", () => {
   assert.match(netlifyWorkflow, /GitHub Pages publisher is independent/);
   assert.match(netlifyWorkflow, /inputs\.approve_netlify_publish == true/);
   const publishJob = netlifyWorkflow.slice(netlifyWorkflow.indexOf("  publish:"));
+  assert.ok(publishJob.includes("github.ref == 'refs/heads/main'"));
+  assert.match(publishJob, /--auth-proxy-production/);
   assert.match(publishJob, /NETLIFY_AUTH_TOKEN: \$\{\{ secrets\.NETLIFY_AUTH_TOKEN \}\}/);
 });
 
@@ -65,9 +67,17 @@ test("Netlify deploy contains only the public FAM app, never CI, Git or database
     assert.equal(existsSync(join(root, "dist", "assets", "fam-preview-items")), false);
     assert.equal(existsSync(join(root, "dist", "holiday-preview", "index.html")), false);
     assert.equal(existsSync(join(root, "dist", "holiday-preview", "concepts")), false);
+    assert.equal(existsSync(join(root, "dist", "_redirects")), false, "ordinary builds must not contain a live Auth proxy");
     const headers = readFileSync(join(root, "dist", "_headers"), "utf8");
     assert.match(headers, /Access-Control-Allow-Origin: https:\/\/spartakdubov059\.github\.io/);
     assert.match(headers, /Cache-Control: no-store/);
+    const production = buildFAMNetlifyRelease({root, authProxyProduction: true});
+    assert.ok(production.includes("_redirects"));
+    const rules = readFileSync(join(root, "dist", "_redirects"), "utf8").trim().split("\n");
+    assert.deepEqual(rules, ["settings", "signup", "token", "user", "logout"].map(path =>
+      "/wave-auth/" + path + " https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/" + path + " 200!"));
+    buildFAMNetlifyRelease({root});
+    assert.equal(existsSync(join(root, "dist", "_redirects")), false, "a preview rebuild removes previous live routes");
   } finally {
     rmSync(root, {recursive: true, force: true});
   }

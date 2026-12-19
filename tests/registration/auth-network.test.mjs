@@ -16,8 +16,8 @@ test("healthy direct Auth is preferred; Netlify receives no credentials", async 
     calls.push([String(url), init]);
     return String(url).endsWith("/settings") ? settings() : Response.json({ ok: true });
   });
-  await fetch(dp + "signup?redirect_to=example", post);
-  assert.deepEqual(calls.map(x => x[0]), [dp + "settings", dp + "signup?redirect_to=example"]);
+  await fetch(dp + "signup?redirect_to=https%3A%2F%2Ffamru.netlify.app%2F", post);
+  assert.deepEqual(calls.map(x => x[0]), [dp + "settings", dp + "signup?redirect_to=https%3A%2F%2Ffamru.netlify.app%2F"]);
   assert.equal(calls[1][1].body, post.body);
   assert.deepEqual(calls[1][1].headers, post.headers);
   assert.equal(calls[1][1].credentials, "omit");
@@ -34,8 +34,8 @@ test("verified Netlify fallback preserves request body, query and headers; other
     if (u === dp + "settings") throw new TypeError("network offline");
     return u === pp + "settings" ? settings() : Response.json({ ok: true });
   });
-  await fetch(dp + "signup?redirect_to=example", post);
-  assert.deepEqual(calls.map(x => x[0]), [dp + "settings", pp + "settings", pp + "signup?redirect_to=example"]);
+  await fetch(dp + "signup?redirect_to=https%3A%2F%2Ffamru.netlify.app%2F", post);
+  assert.deepEqual(calls.map(x => x[0]), [dp + "settings", pp + "settings", pp + "signup?redirect_to=https%3A%2F%2Ffamru.netlify.app%2F"]);
   assert.equal(calls[2][1].body, post.body);
   assert.deepEqual(calls[2][1].headers, post.headers);
   assert.equal(calls[2][1].redirect, "error");
@@ -136,4 +136,62 @@ test("errors translated without leaking server details", () => {
   assert.match(authErrorMessage({ code: "invalid_credentials" }, false), /Неверная/);
   assert.match(authErrorMessage({ code: "email_not_confirmed" }, false), /Подтвердите/);
   assert.doesNotMatch(authErrorMessage({ message: "private diagnostic" }, true), /private/);
+});
+
+test("stalled response body during direct probe is aborted, then signup uses proxy", async () => {
+  const calls = [];
+  let aborted = false;
+  const fetch = make(async (url, init) => {
+    const u = String(url); calls.push(u);
+    if (u === dp + "settings") {
+      init.signal.addEventListener("abort", () => { aborted = true; });
+      return new Response(new ReadableStream({ start() {} }), {headers: {"content-type": "application/json"}});
+    }
+    return u === pp + "settings" ? settings() : Response.json({ok:true});
+  }, {probeTimeoutMs: 20});
+  await fetch(dp + "signup", post);
+  assert.equal(aborted, true);
+  assert.deepEqual(calls, [dp + "settings", pp + "settings", pp + "signup"]);
+});
+
+test("stalled mutation response is timed out and never replayed", async () => {
+  const calls = [];
+  const fetch = make(async url => {
+    const u = String(url); calls.push(u);
+    if (u.endsWith("/settings")) return settings();
+    return new Response(new ReadableStream({start() {}}), {headers: {"content-type": "application/json"}});
+  }, {timeoutMs: 20});
+  await assert.rejects(fetch(dp + "signup", post), {name: "AbortError"});
+  assert.deepEqual(calls, [dp + "settings", dp + "signup"]);
+});
+
+test("verification URLs and unexpected query fields never reach Netlify", async () => {
+  const calls = [];
+  const fetch = make(async url => {
+    const u = String(url); calls.push(u);
+    if (u === dp + "settings") throw new TypeError("offline");
+    if (u === pp + "settings") return settings();
+    return Response.json({ok:true});
+  });
+  await fetch(dp + "signup", post);
+  await fetch(dp + "verify?token=synthetic-secret");
+  await fetch(dp + "user?token=synthetic-secret");
+  await fetch(dp + "signup?redirect_to=https://unexpected.example/", post);
+  await fetch(dp + "token?grant_type=password", post);
+  assert.deepEqual(calls, [dp + "settings", pp + "settings", pp + "signup",
+    dp + "verify?token=synthetic-secret", dp + "user?token=synthetic-secret",
+    dp + "signup?redirect_to=https://unexpected.example/", pp + "token?grant_type=password"]);
+});
+
+test("caller cancellation aborts body read promptly without replay", async () => {
+  const calls = [];
+  const controller = new AbortController();
+  const fetch = make(async url => {
+    const u = String(url); calls.push(u);
+    if (u.endsWith("/settings")) return settings();
+    setTimeout(() => controller.abort(), 5);
+    return new Response(new ReadableStream({start() {}}), {headers: {"content-type": "application/json"}});
+  }, {timeoutMs: 500});
+  await assert.rejects(fetch(dp + "signup", {...post, signal: controller.signal}), {name: "AbortError"});
+  assert.deepEqual(calls, [dp + "settings", dp + "signup"]);
 });

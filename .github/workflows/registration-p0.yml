@@ -6,6 +6,9 @@ on:
       - "fam-auth-network.js"
       - "netlify.toml"
       - "scripts/fam-release-bundle.mjs"
+      - "scripts/build-fam-netlify-release.mjs"
+      - "tests/security/fam-netlify-release.test.mjs"
+      - ".github/workflows/fam-netlify-production.yml"
       - "tests/registration/**"
       - ".github/workflows/registration-p0.yml"
   workflow_dispatch:
@@ -24,7 +27,7 @@ jobs:
         with:
           version: "2.79.0"
       - name: Check transport, release bundle and CSP
-        run: node --test tests/registration/auth-network.test.mjs tests/security/netlify-security-headers.test.mjs tests/security/fam-domain-auth-context.test.mjs tests/security/fam-pages-release.test.mjs
+        run: node --test tests/registration/auth-network.test.mjs tests/security/netlify-security-headers.test.mjs tests/security/fam-domain-auth-context.test.mjs tests/security/fam-pages-release.test.mjs tests/security/fam-netlify-release.test.mjs
       - name: Install pinned SDK outside the repository
         run: npm install --prefix "$RUNNER_TEMP/wave-auth-deps" --no-save --ignore-scripts @supabase/supabase-js@2.119.0
       - name: Exercise local Auth and application triggers

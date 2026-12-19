@@ -6,19 +6,57 @@
     routeTtlMs = 60000 }) {
     const direct = new URL("/auth/v1/", supabaseUrl);
     const proxy = new URL("/wave-auth/", proxyOrigin);
-    const proxyPaths = new Set(["settings", "signup", "token", "user", "logout", "verify", "recover", "resend", "otp"]);
+    // Only operations currently used by the app. In particular, verification
+    // URLs can carry one-time tokens and must never be routed through Netlify.
+    const proxyMethods = {
+      settings: ["GET", "HEAD"], signup: ["POST"], token: ["POST"],
+      user: ["GET", "HEAD", "PUT"], logout: ["POST"]
+    };
+    function canProxy(path, method, url) {
+      if (!Object.hasOwn(proxyMethods, path) || !proxyMethods[path].includes(method)) return false;
+      const params = [...url.searchParams];
+      if (!params.length) return true;
+      if (params.length !== 1) return false;
+      const [key, value] = params[0];
+      if (path === "token") return key === "grant_type" && ["password", "refresh_token"].includes(value);
+      if (path === "logout") return key === "scope" && ["global", "local", "others"].includes(value);
+      if (path === "signup" || path === "user") {
+        return key === "redirect_to" && ["https://famru.netlify.app/",
+          "https://spartakdubov059.github.io/fam-website/"].includes(value);
+      }
+      return false;
+    }
     const eligible = pageOrigin === "https://spartakdubov059.github.io" || pageOrigin === proxy.origin;
     let selected = null, expires = 0, selection = null, failed = null;
     async function boundedFetch(input, init = {}, limit = timeoutMs) {
       const controller = new AbortController();
       const signal = init.signal || (typeof Request !== "undefined" && input instanceof Request ? input.signal : null);
-      const abort = () => controller.abort();
+      // Keep the deadline active through the entire Auth response, not just
+      // its headers. Race an abort as well, so even a stalled body cannot
+      // leave the form disabled indefinitely.
+      let rejectAbort;
+      const aborted = new Promise((_, reject) => { rejectAbort = reject; });
+      const abort = () => {
+        controller.abort();
+        rejectAbort(new DOMException("Aborted", "AbortError"));
+      };
       if (signal?.aborted) abort();
       else signal?.addEventListener("abort", abort, { once: true });
       const timer = setTimeout(abort, limit);
-      try {
-        return await fetchImpl(input, { ...init, signal: controller.signal,
+      const request = async () => {
+        if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+        const response = await fetchImpl(input, { ...init, signal: controller.signal,
           credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" });
+        // Auth returns small JSON responses. Buffer while the deadline is
+        // active; preserve status and headers for the SDK.
+        if (response.body === null) return response;
+        const body = await response.arrayBuffer();
+        return new Response(body, {
+          status: response.status, statusText: response.statusText, headers: response.headers
+        });
+      };
+      try {
+        return await Promise.race([request(), aborted]);
       } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
     }
     const originalSignal = (input, init) => init?.signal ||
@@ -72,8 +110,10 @@
       const signal = originalSignal(input, init);
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       const method = String(init?.method || (typeof Request !== "undefined" && input instanceof Request ? input.method : "GET")).toUpperCase();
-      const safe = method === "GET" || method === "HEAD";
-      const route = eligible && proxyPaths.has(path) ? await choose() : direct;
+      const allowed = eligible && canProxy(path, method, url);
+      const safe = allowed && (path === "settings" || path === "user") &&
+        (method === "GET" || method === "HEAD");
+      const route = allowed ? await choose() : direct;
       const send = async destination => {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
         const target = new URL(destination.href);
@@ -90,7 +130,7 @@
         invalidate(route);
         // Never replay a mutation after an uncertain result, even if the
         // alternative route is healthy. Only reads may switch automatically.
-        if (!safe || !eligible || !proxyPaths.has(path)) throw error;
+        if (!safe) throw error;
         const alternate = route === direct ? proxy : direct;
         if (!await probe(alternate)) throw error;
         selected = alternate; expires = Date.now() + routeTtlMs; failed = null;
@@ -98,7 +138,7 @@
       }
       if (!unavailable(response)) return response;
       invalidate(route);
-      if (!safe || !eligible || !proxyPaths.has(path)) return response;
+      if (!safe) return response;
       const alternate = route === direct ? proxy : direct;
       if (!await probe(alternate)) return response;
       selected = alternate; expires = Date.now() + routeTtlMs; failed = null;
