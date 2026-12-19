@@ -12,6 +12,7 @@ if (!api || !key || !service || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(
 }
 test("synthetic signup, staff verification and login through an Auth rewrite", async () => {
   let signupPosts = 0;
+  let loseNextSignupResponse = false;
   const server = createServer(async (req, res) => {
     try {
       if (!req.url.startsWith("/wave-auth/")) { res.writeHead(404).end(); return; }
@@ -24,8 +25,18 @@ test("synthetic signup, staff verification and login through an Auth rewrite", a
       const upstream = await fetch(api + req.url.replace("/wave-auth/", "/auth/v1/"), {
         method: req.method, headers, ...(body.length ? { body: Buffer.concat(body) } : {})
       });
-      res.writeHead(upstream.status, Object.fromEntries(upstream.headers));
-      res.end(Buffer.from(await upstream.arrayBuffer()));
+      const responseBody = Buffer.from(await upstream.arrayBuffer());
+      // The upstream committed the account but the client never received its response.
+      if (loseNextSignupResponse && req.method === "POST" && req.url.startsWith("/wave-auth/signup")) {
+        loseNextSignupResponse = false;
+        res.destroy();
+        return;
+      }
+      const responseHeaders = Object.fromEntries(upstream.headers);
+      delete responseHeaders["content-encoding"];
+      delete responseHeaders["content-length"];
+      res.writeHead(upstream.status, responseHeaders);
+      res.end(responseBody);
     } catch { res.writeHead(502).end(); }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -33,7 +44,9 @@ test("synthetic signup, staff verification and login through an Auth rewrite", a
   try {
     for (const type of ["student", "school_staff", "parent"]) {
       const authFetch = transport.createAuthTransport({
-        fetchImpl: fetch, pageOrigin: "https://spartakdubov059.github.io",
+        fetchImpl: (url, init) => String(url) === api + "/auth/v1/settings"
+          ? Promise.reject(new TypeError("synthetic direct outage")) : fetch(url, init),
+        pageOrigin: "https://spartakdubov059.github.io",
         supabaseUrl: api, publishableKey: key, proxyOrigin
       });
       const client = createClient(api, key, {
@@ -76,6 +89,38 @@ test("synthetic signup, staff verification and login through an Auth rewrite", a
     const after = await admin.auth.admin.listUsers();
     assert.equal(after.data.users.length, before.data.users.length, "failed signup must roll back Auth user");
     assert.equal(signupPosts, 3);
+    const email = "lost-response-" + crypto.randomUUID() + "@example.test";
+    const password = "Synthetic-Test-Password-123!";
+    const data = { school_id: "lyceum_3", first_name: "Тест", last_name: "Пример",
+      person_type: "student", class_name: "8А" };
+    const makeClient = () => createClient(api, key, {
+      global: { fetch: transport.createAuthTransport({
+        fetchImpl: (url, init) => String(url) === api + "/auth/v1/settings"
+          ? Promise.reject(new TypeError("synthetic direct outage")) : fetch(url, init),
+        pageOrigin: "https://spartakdubov059.github.io", supabaseUrl: api,
+        publishableKey: key, proxyOrigin
+      }) }, auth: { persistSession: false, autoRefreshToken: false }
+    });
+    const lostClient = makeClient();
+    loseNextSignupResponse = true;
+    const lost = await lostClient.auth.signUp({ email, password, options: { data } });
+    assert.ok(lost.error, "client must report a lost response");
+    assert.equal(signupPosts, 4, "no hidden signup replay after loss");
+    // Simulate explicit retries from two independent tabs with the same email.
+    await Promise.all([makeClient(), makeClient()].map(c =>
+      c.auth.signUp({ email, password, options: { data } })));
+    assert.equal(signupPosts, 6);
+    const allUsers = await admin.auth.admin.listUsers();
+    assert.equal(allUsers.error, null);
+    const matches = allUsers.data.users.filter(user => user.email === email);
+    assert.equal(matches.length, 1, "same email must have exactly one Auth account after repeated registration");
+    const profiles = await admin.from("profiles").select("id").eq("id", matches[0].id);
+    assert.equal(profiles.error, null);
+    assert.equal(profiles.data.length, 1, "same Auth ID must have exactly one profile");
+    const recovered = await makeClient().auth.signInWithPassword({ email, password });
+    assert.equal(recovered.error, null);
+    assert.equal(recovered.data.user.id, matches[0].id);
+
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
