@@ -3,72 +3,137 @@ import assert from "node:assert/strict";
 import transport from "../../fam-auth-network.js";
 const { createAuthTransport, authErrorMessage } = transport;
 const direct = "https://example.supabase.co", proxy = "https://famru.netlify.app";
+const dp = direct + "/auth/v1/", pp = proxy + "/wave-auth/";
 const settings = () => Response.json({ external: {}, disable_signup: false });
-const make = fetchImpl => createAuthTransport({ fetchImpl,
-  pageOrigin: "https://spartakdubov059.github.io", supabaseUrl: direct, publishableKey: "synthetic" });
+const make = (fetchImpl, options = {}) => createAuthTransport({ fetchImpl,
+  pageOrigin: "https://spartakdubov059.github.io", supabaseUrl: direct,
+  publishableKey: "synthetic", ...options });
+const post = { method: "POST", headers: { apikey: "test", Authorization: "Bearer synthetic" }, body: "synthetic" };
 
-test("verified rewrite preserves query, body and headers; data stays direct", async () => {
+test("healthy direct Auth is preferred; Netlify receives no credentials", async () => {
   const calls = [];
   const fetch = make(async (url, init) => {
     calls.push([String(url), init]);
     return String(url).endsWith("/settings") ? settings() : Response.json({ ok: true });
   });
-  await fetch(direct + "/auth/v1/signup?redirect_to=example", {
-    method: "POST", headers: { apikey: "test" }, body: "synthetic"
+  await fetch(dp + "signup?redirect_to=example", post);
+  assert.deepEqual(calls.map(x => x[0]), [dp + "settings", dp + "signup?redirect_to=example"]);
+  assert.equal(calls[1][1].body, post.body);
+  assert.deepEqual(calls[1][1].headers, post.headers);
+  assert.equal(calls[1][1].credentials, "omit");
+  assert.equal(calls[1][1].cache, "no-store");
+  assert.equal(calls[1][1].redirect, "error");
+  assert.equal(calls[1][1].referrerPolicy, "no-referrer");
+});
+
+test("verified Netlify fallback preserves request body, query and headers; other APIs stay direct", async () => {
+  const calls = [];
+  const fetch = make(async (url, init) => {
+    const u = String(url);
+    calls.push([u, init]);
+    if (u === dp + "settings") throw new TypeError("network offline");
+    return u === pp + "settings" ? settings() : Response.json({ ok: true });
   });
-  assert.equal(calls[0][0], proxy + "/wave-auth/settings");
-  assert.equal(calls[1][0], proxy + "/wave-auth/signup?redirect_to=example");
-  assert.equal(calls[1][1].body, "synthetic");
-  assert.deepEqual(calls[1][1].headers, { apikey: "test" });
+  await fetch(dp + "signup?redirect_to=example", post);
+  assert.deepEqual(calls.map(x => x[0]), [dp + "settings", pp + "settings", pp + "signup?redirect_to=example"]);
+  assert.equal(calls[2][1].body, post.body);
+  assert.deepEqual(calls[2][1].headers, post.headers);
+  assert.equal(calls[2][1].redirect, "error");
   await fetch(direct + "/rest/v1/profiles");
-  assert.equal(calls[2][0], direct + "/rest/v1/profiles");
+  await fetch(dp + "admin/users", { method: "GET" });
   await fetch("https://other.example/auth/v1/signup");
-  assert.equal(calls[3][0], "https://other.example/auth/v1/signup");
+  assert.deepEqual(calls.slice(3).map(x => x[0]), [direct + "/rest/v1/profiles", dp + "admin/users", "https://other.example/auth/v1/signup"]);
 });
 
-test("unavailable or HTML proxy falls back before mutation", async () => {
-  for (const response of [() => new Response("<html></html>"), () => { throw new TypeError("offline"); }]) {
-    const calls = [];
-    const fetch = make(async url => {
-      calls.push(String(url));
-      return String(url).endsWith("/settings") ? response() : Response.json({ ok: true });
-    });
-    await fetch(direct + "/auth/v1/signup", { method: "POST" });
-    assert.deepEqual(calls, [proxy + "/wave-auth/settings", direct + "/auth/v1/signup"]);
-  }
-});
-
-test("uncertain signup is never replayed", async () => {
+test("neither route available: no mutation is sent", async () => {
   const calls = [];
   const fetch = make(async url => {
     calls.push(String(url));
-    if (String(url).endsWith("/settings")) return settings();
-    throw new TypeError("Failed to fetch");
+    return String(url).startsWith(dp) ? new Response("", {status:503}) : new Response("<html></html>");
   });
-  await assert.rejects(fetch(direct + "/auth/v1/signup", { method: "POST" }));
-  assert.equal(calls.length, 2);
-  assert.match(calls[1], /\/wave-auth\/signup$/);
+  await assert.rejects(fetch(dp + "signup", post), /Auth network unavailable/);
+  assert.deepEqual(calls, [dp + "settings", pp + "settings"]);
+});
+
+test("uncertain mutation never replays; a subsequent read can recover through Netlify", async () => {
+  const calls = [];
+  const fetch = make(async (url, init) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.endsWith("/settings")) return settings();
+    if (u === dp + "signup") throw new TypeError("Failed to fetch");
+    return Response.json({ ok: true });
+  });
+  await assert.rejects(fetch(dp + "signup", post));
+  assert.deepEqual(calls, [dp + "settings", dp + "signup"]);
+  await fetch(dp + "user");
+  assert.deepEqual(calls, [dp + "settings", dp + "signup", pp + "settings", pp + "user"]);
   assert.match(authErrorMessage(new TypeError("Failed to fetch"), true), /Проверьте почту/);
+});
+
+test("a read switches both ways when the selected route fails mid-session", async () => {
+  const calls = [];
+  let directOffline = false, proxyOffline = false;
+  const fetch = make(async url => {
+    const u = String(url);
+    calls.push(u);
+    if ((u.startsWith(dp) && directOffline) || (u.startsWith(pp) && proxyOffline)) throw new TypeError("offline");
+    return u.endsWith("/settings") ? settings() : Response.json({ ok: true });
+  });
+  await fetch(dp + "user");
+  directOffline = true;
+  await fetch(dp + "user");
+  directOffline = false; proxyOffline = true;
+  await fetch(dp + "user");
+  assert.deepEqual(calls, [dp + "settings", dp + "user", dp + "user", pp + "settings", pp + "user", pp + "user", dp + "settings", dp + "user"]);
+});
+
+test("HTTP 503 from a signup is not retried; 429 is respected", async () => {
+  for (const status of [503, 429]) {
+    const calls = [];
+    const fetch = make(async url => {
+      calls.push(String(url));
+      return String(url).endsWith("/settings") ? settings() : Response.json({}, {status});
+    });
+    const response = await fetch(dp + "signup", post);
+    assert.equal(response.status, status);
+    assert.deepEqual(calls, [dp + "settings", dp + "signup"]);
+  }
+});
+
+test("probe timeout falls back before signup, not after sending it", async () => {
+  const calls = [];
+  const fetch = make(async (url, init) => {
+    const u = String(url);
+    calls.push(u);
+    if (u === dp + "settings") return new Promise((_, reject) =>
+      init.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
+    return u === pp + "settings" ? settings() : Response.json({ ok: true });
+  }, { probeTimeoutMs: 5 });
+  await fetch(dp + "signup", post);
+  assert.deepEqual(calls, [dp + "settings", pp + "settings", pp + "signup"]);
+});
+
+test("unapproved preview origin never uses the production proxy", async () => {
+  const calls = [];
+  const fetch = make(async url => {
+    calls.push(String(url)); return Response.json({ ok: true });
+  }, { pageOrigin: "https://deploy-preview-315--famru.netlify.app" });
+  await fetch(dp + "user");
+  assert.deepEqual(calls, [dp + "user"]);
+});
+
+test("already aborted request sends nothing", async () => {
+  const calls = [];
+  const fetch = make(async url => { calls.push(String(url)); return settings(); });
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(fetch(dp + "signup", {...post, signal:controller.signal}), {name:"AbortError"});
+  assert.deepEqual(calls, []);
 });
 
 test("errors translated without leaking server details", () => {
   assert.match(authErrorMessage({ code: "invalid_credentials" }, false), /Неверная/);
   assert.match(authErrorMessage({ code: "email_not_confirmed" }, false), /Подтвердите/);
   assert.doesNotMatch(authErrorMessage({ message: "private diagnostic" }, true), /private/);
-});
-
-test("probe timeout falls back", async () => {
-  const calls = [];
-  const fetch = createAuthTransport({
-    pageOrigin: "https://spartakdubov059.github.io", supabaseUrl: direct,
-    publishableKey: "test", probeTimeoutMs: 5,
-    fetchImpl: async (url, init) => {
-      calls.push(String(url));
-      if (String(url).endsWith("/settings")) return new Promise((_, reject) =>
-        init.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
-      return Response.json({ ok: true });
-    }
-  });
-  await fetch(direct + "/auth/v1/signup", { method: "POST" });
-  assert.equal(calls[1], direct + "/auth/v1/signup");
 });
