@@ -1,0 +1,50 @@
+name: Registration P0 isolated
+on:
+  pull_request:
+    paths:
+      - "index.html"
+      - "fam-auth-network.js"
+      - "netlify.toml"
+      - "scripts/fam-release-bundle.mjs"
+      - "tests/registration/**"
+      - ".github/workflows/registration-p0.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Check transport, release bundle and CSP
+        run: node --test tests/registration/auth-network.test.mjs tests/security/netlify-security-headers.test.mjs tests/security/fam-domain-auth-context.test.mjs tests/security/fam-pages-release.test.mjs
+      - name: Install pinned SDK outside the repository
+        run: npm install --prefix "$RUNNER_TEMP/wave-auth-deps" --no-save --ignore-scripts @supabase/supabase-js@2.119.0
+      - name: Exercise local Auth and application triggers
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          mkdir -p "$RUNNER_TEMP/wave-auth"
+          cd "$RUNNER_TEMP/wave-auth"
+          supabase init > "$RUNNER_TEMP/wave-init.log" 2>&1
+          sed -i 's/^project_id = .*/project_id = "wave-auth"/' supabase/config.toml
+          trap 'supabase stop --no-backup > /dev/null 2>&1 || true' EXIT
+          if ! supabase start > "$RUNNER_TEMP/wave-start.log" 2>&1; then
+            echo "Local Supabase startup failed; no production connection was attempted."
+            exit 1
+          fi
+          supabase status -o env > "$RUNNER_TEMP/wave-auth.env" 2>/dev/null
+          set -a
+          source "$RUNNER_TEMP/wave-auth.env"
+          set +a
+          node "$root/tests/registration/prepare-local.mjs" | docker exec -i supabase_db_wave-auth psql -U postgres -d postgres -v ON_ERROR_STOP=1 > /dev/null
+          NODE_PATH="$RUNNER_TEMP/wave-auth-deps/node_modules" node --test "$root/tests/registration/local-auth.test.mjs"
+          rm -f "$RUNNER_TEMP/wave-auth.env"

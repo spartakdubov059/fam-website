@@ -36,7 +36,26 @@ const viewports = [360, 390, 768, 1024, 1440];
           return slide?.querySelector("img")?.dataset.famCampaignRendered === "evening" && slide.querySelector(".fam-campaign-copy small");
         }, index, { timeout: 8000 });
         // A selected source may still be awaiting native lazy loading. Measure decoded pixels.
-        await slide.evaluate(el => el.querySelector(":scope > img").decode());
+        // Force this audited image to load before decoding; scrollIntoView
+        // alone does not guarantee Chromium has started a lazy image request.
+        // Require the exact seasonal source, not a placeholder/fallback.
+        const image = slide.locator(":scope > img:not(.fam-holiday-banner-art)");
+        await image.evaluate(img => { img.loading = "eager"; });
+        const expectedSource = await image.getAttribute("src");
+        assert.match(expectedSource, /\/campaign\/evening-banner-(?:original|clean)-[1-6]\.webp$/, "wrong seasonal artwork");
+        try {
+          await page.waitForFunction(({ index, expectedSource }) => {
+            const img = document.querySelectorAll("#bannerCarousel > .hero-slide.hero-img")[index]?.querySelector(":scope > img:not(.fam-holiday-banner-art)");
+            return img?.getAttribute("src") === expectedSource && img.complete && img.naturalWidth > 0;
+          }, { index, expectedSource }, { timeout: 10000 });
+          await image.evaluate(async (img, source) => {
+            await img.decode();
+            if (img.getAttribute("src") !== source || !img.naturalWidth || !img.naturalHeight) throw new Error("Seasonal artwork changed or did not decode");
+          }, expectedSource);
+        } catch (error) {
+          const diagnostic = await image.evaluate(img => ({ src: img.getAttribute("src"), currentSrc: img.currentSrc, complete: img.complete, width: img.naturalWidth, height: img.naturalHeight, loading: img.loading }));
+          throw new Error(`Banner decode at ${width}px, slide ${index + 1}: ${JSON.stringify(diagnostic)}`, { cause: error });
+        }
         const measured = await slide.evaluate((el) => {
           const img = el.querySelector(":scope > img:not(.fam-holiday-banner-art)");
           const quote = el.querySelector(":scope > .fam-campaign-copy strong");
@@ -76,7 +95,7 @@ const viewports = [360, 390, 768, 1024, 1440];
         assert.ok(measured.authorInsideArt, `${width}px banner ${index + 1}: author clipped or outside the image frame: ${JSON.stringify(measured)}`);
         assert.ok(Number(measured.authorOpacity) >= .9, `${width}px banner ${index + 1}: author too faint`);
         results.push({ width, index: index + 1, image: path.basename(measured.name), quote: measured.quote.replaceAll("\n", " / "), author: measured.author, font: measured.quoteFont, objectFit: measured.objectFit });
-        if ([0, 5, 11].includes(index)) await slide.screenshot({ path: path.join(evidenceDir, `evening-${width}-${String(index + 1).padStart(2, "0")}.png`) });
+        if ([0, 5, 10].includes(index)) await slide.screenshot({ path: path.join(evidenceDir, `evening-${width}-${String(index + 1).padStart(2, "0")}.png`) });
       }
       await page.close();
     }

@@ -14,6 +14,18 @@ html = html.replace(
   `$1'${priceFormatterHash}' `
 );
 assert.ok(html.includes(priceFormatterHash), "injected price formatter must be authorized by its exact CSP hash");
+
+const authNetwork = await readFile(resolve(process.cwd(), "fam-auth-network.js"), "utf8");
+const authScript = '<script src="./fam-auth-network.js"></script>';
+assert.ok(html.includes(authScript), "Auth transport script must be present in the real entrypoint");
+html = html.replace(authScript, `<script>${authNetwork}</script>`);
+const authNetworkHash = `sha256-${createHash("sha256").update(authNetwork).digest("base64")}`;
+html = html.replace(
+  /(http-equiv="Content-Security-Policy" content="[^"]*script-src )/,
+  `$1'${authNetworkHash}' `
+);
+assert.ok(html.includes(authNetworkHash), "injected Auth transport must be authorized by its exact CSP hash");
+
 const listing = {
   id: "e65ad519-bcb1-4b6b-8514-5e1b2b82a1e9",
   user_id: "f5a84e7c-75ea-4b5c-94e4-2e3f9a8d5a1b",
