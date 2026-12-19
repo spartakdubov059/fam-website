@@ -24,3 +24,16 @@ test('no self-attested billing override, secrets, production or real data', () =
   assert.equal(local.code, 'LOCAL_SYNTHETIC_PREPARATION_ONLY'); assert.equal(local.local_preparation_allowed, true);
   assert.equal(local.cloud_deployment_authorized, false);
 });
+
+test('alternative providers cannot authorize deployment from free-tier claims', () => {
+  const cloudRu = assessCloudReleasePlan({ ...plan, provider: 'cloud-ru', resources: ['container-apps', 'object-storage'] });
+  assert.equal(cloudRu.cloud_deployment_authorized, false);
+  assert.ok(cloudRu.blockers.includes('provider_does_not_stop_at_free_tier_limit'));
+  assert.ok(cloudRu.blockers.includes('container-apps:compute_and_runtime'));
+  assert.equal(assessCloudReleasePlan({ ...plan, provider: 'cloud-ru' }).code, 'INVALID_RELEASE_PLAN');
+  const staticHost = assessCloudReleasePlan({ ...plan, provider: 'sourcecraft-sites', resources: ['static-hosting'] });
+  assert.equal(staticHost.cloud_deployment_authorized, false);
+  assert.ok(staticHost.blockers.includes('static_host_cannot_run_backend'));
+  assert.ok(staticHost.blockers.includes('repository_visibility_requires_account_verification'));
+  assert.ok(staticHost.blockers.includes('service_workers_unavailable'));
+});
