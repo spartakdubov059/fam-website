@@ -6,6 +6,7 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { createLegacySupabaseLinkProofVerifier } from '../app/backend/auth/legacy-supabase-link-proof.mjs';
 import { createYandexIdAuth } from '../app/backend/auth/yandex-id.mjs';
+import { createYdbSessionStore } from '../app/backend/auth/ydb-session-store.mjs';
 import { createStepUpCookie } from '../app/backend/auth/step-up-cookie.mjs';
 import { createRequestHandler } from '../app/backend/server.mjs';
 import { prepareSyntheticProfileBatch } from './synthetic-profile-stage-ydb.mjs';
@@ -56,7 +57,7 @@ try {
     first_name, last_name, class_name, person_type, staff_verification_status)
     VALUES (${userId}, ${version}, true, true, 'lyceum_3', 'student', true, 'Synthetic', 'Migration', '7А', 'student', 'not_required');`;
   const auth = createYandexIdAuth({ clientId: 'synthetic-client', redirectUri: 'https://fam.example/auth/yandex/callback',
-    sessionSecret: 'synthetic-session-secret-with-at-least-32-bytes', now:syntheticNow, fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
+    sessionStore: createYdbSessionStore(sql), sessionSecret: 'synthetic-session-secret-with-at-least-32-bytes', now:syntheticNow, fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
       ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) }
       : { ok: true, json: async () => ({ id: subject, client_id: 'synthetic-client' }) } });
   const stepUp = createStepUpCookie({ secret: 'synthetic-step-up-secret-with-at-least-32-bytes',now:syntheticNow });
@@ -67,6 +68,13 @@ try {
       headers: { cookie: start.headers['set-cookie'].split(';', 1)[0] } });
     return callback.headers['set-cookie'].find(value => value.startsWith('__Host-fam_ru_session=')).split(';', 1)[0];
   }
+  // The actual YDB store must reject a copied cookie immediately after logout.
+  const revokedSession = await session();
+  assert.ok(await auth.authenticate({ method: 'GET', headers: { cookie: revokedSession } }));
+  const logout = await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: revokedSession, origin: 'https://fam.example' } });
+  assert.equal(logout.status, 204);
+  assert.equal(await auth.authenticate({ method: 'GET', headers: { cookie: revokedSession } }), null);
   const initialSession = await session();
   const stepUpCookie = stepUp.issue(await auth.authenticate({ method: 'GET', headers: { cookie: initialSession } })).setCookie.split(';', 1)[0];
   const initialCookie = `${initialSession}; ${stepUpCookie}`;

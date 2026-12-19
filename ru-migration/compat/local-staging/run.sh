@@ -72,7 +72,7 @@ for ((i=1;i<=40;i++)); do
   cat "${files[0]}" >> "$tmp/base.yql"; printf '\n' >> "$tmp/base.yql"
 done
 "${engine[@]}" exec "$container" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "$tmp/base.yql")" >"$tmp/query.log" 2>&1 || { cat "$tmp/query.log" >&2; exit 1; }
-for ((i=41;i<=56;i++)); do
+for ((i=41;i<=57;i++)); do
   printf -v number '%02d' "$i"
   files=(ru-migration/app/backend/schema/"$number"_*.yql)
   [[ ${#files[@]} == 1 && -f "${files[0]}" ]] || exit 1

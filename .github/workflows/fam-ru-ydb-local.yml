@@ -208,6 +208,7 @@ jobs:
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/54_message_nullable_deleted_participants.yql)"
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/55_agent_idea_nullable_index_rebuild.yql)"
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/56_school_bootstrap_seals.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/57_auth_sessions.yql)"
       - name: Confirm nullable source columns in disposable YDB schema
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
@@ -237,6 +238,8 @@ jobs:
         run: node ru-migration/compat/integration-initial-school-admin-bootstrap.mjs
       - name: Exercise the private S3 adapter over local HTTP with synthetic data
         run: node ru-migration/compat/integration-s3-adapter.mjs
+      - name: Verify server-side session revocation in YDB
+        run: node ru-migration/compat/integration-ydb-session-store.mjs
       - name: Rehearse atomic legacy account linking on synthetic data
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/legacy-account-link-schema.yql)"

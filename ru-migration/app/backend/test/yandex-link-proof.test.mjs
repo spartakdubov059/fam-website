@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createYandexLinkProofVerifier } from '../auth/yandex-link-proof.mjs';
-import { createYandexIdAuth } from '../auth/yandex-id.mjs';
+import { createTestYandexAuth as createYandexIdAuth } from './helpers/yandex-test-auth.mjs';
 import { createLegacyAccountLinkService } from '../services/legacy-account-link.mjs';
 import { createStepUpCookie } from '../auth/step-up-cookie.mjs';
 

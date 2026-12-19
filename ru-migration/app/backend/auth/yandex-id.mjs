@@ -78,9 +78,10 @@ function cookie(name, value, { path, maxAge, secure }) {
   return `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
-export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetchImpl = globalThis.fetch, now = Date.now }) {
+export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessionStore, fetchImpl = globalThis.fetch, now = Date.now }) {
   if (typeof clientId !== 'string' || !clientId.trim() || typeof redirectUri !== 'string'
-      || typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32 || typeof fetchImpl !== 'function') {
+      || typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32 || typeof fetchImpl !== 'function'
+      || !['register', 'isActive', 'revoke'].every(method => typeof sessionStore?.[method] === 'function')) {
     throw new TypeError('complete Yandex ID auth configuration is required');
   }
   const callback = new URL(redirectUri);
@@ -106,6 +107,14 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
     if (req.method === 'POST' && url.pathname === '/auth/yandex/logout') {
       if (req.headers?.origin !== callback.origin) {
         return { status: 403, headers: { 'cache-control': 'no-store' }, body: { ok: false, error: 'invalid_origin' } };
+      }
+      const session = decodeSigned(getCookie(req, sessionCookieName), secret, nowSeconds());
+      if (session?.kind === 'session' && typeof session.sid === 'string') {
+        try {
+          if (await sessionStore.revoke(session.sid) !== true) throw new Error('revocation_failed');
+        } catch {
+          return { status: 503, headers: { 'cache-control': 'no-store' }, body: { ok: false, error: 'logout_unavailable' } };
+        }
       }
       return { status: 204, headers: { 'set-cookie': cookie(sessionCookieName, '', { path: '/', maxAge: 0, secure }), 'cache-control': 'no-store' }, body: null };
     }
@@ -161,8 +170,11 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
         const profile = await profileResponse.json();
         if (profile?.client_id !== clientId || typeof profile.id !== 'string' || !/^\d{1,40}$/.test(profile.id)) throw new Error('invalid_yandex_profile');
         const issued = nowSeconds();
+        const sid = randomBytes(32).toString('hex');
+        if (await sessionStore.register({ sid, issuer: YANDEX_ISSUER, subject: profile.id,
+          expiresAt: issued + SESSION_SECONDS }) !== true) throw new Error('session_registration_failed');
         const email = encryptEmail(profile.default_email || profile.email, secret);
-        const session = encodeSigned({ kind: 'session', iss: YANDEX_ISSUER, sub: profile.id,
+        const session = encodeSigned({ kind: 'session', sid, iss: YANDEX_ISSUER, sub: profile.id,
           ...(stateToken.linkChallenge?{linkChallenge:stateToken.linkChallenge}:{}),
           ...(email ? { email } : {}), iat: issued, exp: issued + SESSION_SECONDS }, secret);
         return { status: 303, headers: {
@@ -182,7 +194,11 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers?.origin !== callback.origin) return null;
     const session = decodeSigned(getCookie(req, sessionCookieName), secret, nowSeconds());
     if (!session || session.kind !== 'session' || session.iss !== YANDEX_ISSUER || typeof session.sub !== 'string'
-        || !Number.isInteger(session.iat) || session.iat > nowSeconds()) return null;
+        || typeof session.sid !== 'string' || !/^[0-9a-f]{64}$/.test(session.sid)
+        || !/^\d{1,40}$/.test(session.sub) || !Number.isInteger(session.iat) || session.iat > nowSeconds()) return null;
+    try {
+      if (await sessionStore.isActive({ sid: session.sid, issuer: session.iss, subject: session.sub }) !== true) return null;
+    } catch { return null; }
     const email = decryptEmail(session.email, secret);
     if(session.linkChallenge!==undefined&&typeof session.linkChallenge!=='string')return null;
     if(session.linkChallenge!==undefined&&!/^[a-f0-9]{64}$/.test(session.linkChallenge))return null;

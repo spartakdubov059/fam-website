@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createYandexIdAuth } from '../auth/yandex-id.mjs';
+import { createTestYandexAuth as createYandexIdAuth } from './helpers/yandex-test-auth.mjs';
 
 function cookiePair(header) { return header.split(';', 1)[0]; }
 function cookieValue(header) { return decodeURIComponent(cookiePair(header).split('=').slice(1).join('=')); }
@@ -164,4 +164,48 @@ test('Yandex auth requires HTTPS off localhost and a strong session secret', () 
     assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri,
       sessionSecret: 'test-session-secret-with-32-bytes-minimum' }));
   }
+});
+
+test('logout revokes the server session, including a copied cookie', async () => {
+  const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback',
+    sessionSecret: 'test-session-secret-with-32-bytes-minimum',
+    fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
+      ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) }
+      : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
+  const start = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const callback = await auth.handle(callbackRequest(new URL(start.headers.location).searchParams.get('state'), cookiePair(start.headers['set-cookie'])));
+  const copied = cookiePair(callback.headers['set-cookie'].find(value => value.startsWith('__Host-fam_ru_session=')));
+  assert.ok(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }));
+  assert.equal((await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: copied, origin: 'https://attacker.example' } })).status, 403);
+  assert.ok(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }));
+  assert.equal((await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: copied, origin: 'https://fam.example' } })).status, 204);
+  assert.equal(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }), null);
+});
+
+test('session store failures deny authentication and do not claim successful logout', async () => {
+  let available = true;
+  const store = {
+    async register() { return available; },
+    async isActive() { if (!available) throw Error('unavailable'); return true; },
+    async revoke() { if (!available) throw Error('unavailable'); return true; },
+  };
+  const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback',
+    sessionSecret: 'test-session-secret-with-32-bytes-minimum', sessionStore: store,
+    fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
+      ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) }
+      : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
+  const start = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const callback = await auth.handle(callbackRequest(new URL(start.headers.location).searchParams.get('state'), cookiePair(start.headers['set-cookie'])));
+  const copied = cookiePair(callback.headers['set-cookie'].find(value => value.startsWith('__Host-fam_ru_session=')));
+  available = false;
+  assert.equal(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }), null);
+  const logout = await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: copied, origin: 'https://fam.example' } });
+  assert.equal(logout.status, 503);
+  assert.equal(logout.headers['set-cookie'], undefined, 'allow retry after storage recovers');
+  const retry = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const rejected = await auth.handle(callbackRequest(new URL(retry.headers.location).searchParams.get('state'), cookiePair(retry.headers['set-cookie'])));
+  assert.equal(rejected.headers.location, '/?auth_error=authorization_failed');
 });

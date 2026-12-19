@@ -5,6 +5,7 @@ import { createOidcBearerAuthenticator } from './auth/oidc-bearer.mjs';
 import { createDatabaseActorResolver } from './auth/database-actor.mjs';
 import { createSuspensionWriteGuard } from './auth/suspension-write-guard.mjs';
 import { createYandexIdAuth } from './auth/yandex-id.mjs';
+import { createYdbSessionStore } from './auth/ydb-session-store.mjs';
 import { createYdbListingsRepository } from './repositories/ydb-listings.mjs';
 import { createYdbAgentTaskQueue } from './repositories/ydb-agent-task-queue.mjs';
 import { createListingsApi } from './services/listings-api.mjs';
@@ -124,14 +125,6 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const safetyKey = env.FAM_RU_SAFETY_HMAC_KEY || (yandexConfigured ? env.FAM_RU_SESSION_SECRET : null);
   const oidcConfigured = authConfig.valid && authConfig.oidcConfigured;
   if (!databaseUrl || (!yandexConfigured && !oidcConfigured && allowBackgroundJobsOnly !== true)) return null;
-  const yandexAuth = yandexConfigured ? createYandexIdAuth({
-    clientId: env.FAM_RU_YANDEX_CLIENT_ID,
-    redirectUri: env.FAM_RU_YANDEX_REDIRECT_URI,
-    sessionSecret: env.FAM_RU_SESSION_SECRET, fetchImpl: authFetch,
-  }) : null;
-  const authenticate = yandexAuth?.authenticate || (oidcConfigured
-    ? createOidcBearerAuthenticator({ issuer, audience, jwksUri, fetchImpl: authFetch })
-    : async () => null);
   const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
     && env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY);
   const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
@@ -140,6 +133,14 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const driver = new Driver(databaseUrl, { credentialsProvider, ...getYdbDiscoveryOptions(env) });
   await driver.ready();
   const sql = query(driver);
+  const yandexAuth = yandexConfigured ? createYandexIdAuth({
+    clientId: env.FAM_RU_YANDEX_CLIENT_ID,
+    redirectUri: env.FAM_RU_YANDEX_REDIRECT_URI,
+    sessionSecret: env.FAM_RU_SESSION_SECRET, fetchImpl: authFetch, sessionStore: createYdbSessionStore(sql),
+  }) : null;
+  const authenticate = yandexAuth?.authenticate || (oidcConfigured
+    ? createOidcBearerAuthenticator({ issuer, audience, jwksUri, fetchImpl: authFetch })
+    : async () => null);
   const probeYdbReadiness = createYdbReadinessProbe(sql);
   const schemaHealthCheck = createYdbSchemaHealthCheck(sql, { identifier, fragment, join });
   const resolveActor = createDatabaseActorResolver(sql);
