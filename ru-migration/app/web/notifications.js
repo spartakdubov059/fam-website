@@ -52,7 +52,7 @@ export async function initializeNotifications({ document = globalThis.document, 
   panel.append(olderButton);
   let sequence = 0;
   let bulkBusy = false;
-  let profileId = null, timer = null, failures = 0, mutations = 0, suspended = false;
+  let profileId = null, timer = null, failures = 0, mutations = 0, suspended = false, partial = false;
   function cancelRefresh() {
     if (timer !== null) timers.clearTimeout(timer);
     timer = null;
@@ -71,7 +71,7 @@ export async function initializeNotifications({ document = globalThis.document, 
   document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelRefresh(); });
   document.defaultView?.addEventListener?.('pageshow', () => { suspended = false; scheduleRefresh(); });
   function clearFeed() {
-    profileId = null; feed = []; olderMessages = []; latestMessages = []; messageCursor = null; olderLoaded = false;
+    profileId = null; partial = false; feed = []; olderMessages = []; latestMessages = []; messageCursor = null; olderLoaded = false;
     olderButton.hidden = true; badge.hidden = true; badge.textContent = ''; list.replaceChildren(); cancelRefresh();
   }
 
@@ -109,6 +109,7 @@ export async function initializeNotifications({ document = globalThis.document, 
     if (!feed.length) status.textContent = 'Уведомлений пока нет. Новые события появятся здесь.';
     else if (unread) status.textContent = `Непрочитанных уведомлений: ${unread}.`;
     else status.textContent = 'Новых уведомлений нет.';
+    if (partial) status.textContent += ' Часть уведомлений временно недоступна. Обновите список позже.';
   }
 
   async function saveKeys(keys) {
@@ -155,13 +156,6 @@ export async function initializeNotifications({ document = globalThis.document, 
     } catch { status.textContent = 'Не удалось убрать уведомление. Попробуйте ещё раз.'; }
   }
 
-  const optional = async (url, key) => {
-    try {
-      const result = await request(url);
-      return result.response.ok ? result.result?.[key] : null;
-    } catch { return null; }
-  };
-
   async function refresh(silent = false) {
     if (mutations) return;
     cancelRefresh();
@@ -177,6 +171,18 @@ export async function initializeNotifications({ document = globalThis.document, 
       profileId = profile.id;
       const daysAgo = now() - 14 * 24 * 60 * 60 * 1000;
       const role = profile.role;
+      let incomplete = false;
+      const optional = async (url, key) => {
+        try {
+          const result = await request(url);
+          if (!result.response.ok || !result.result || !Object.hasOwn(result.result, key)
+              || (key !== 'request' && !Array.isArray(result.result[key]))) {
+            incomplete = true;
+            return null;
+          }
+          return result.result[key];
+        } catch { incomplete = true; return null; }
+      };
       const [inbox, listings, ideas, eventReviews, roleRequests, roleReview, deletionRequests, myDeletionRequests] = await Promise.all([
         request('/api/v1/notifications/messages'), optional('/api/v1/notifications/listings', 'listings'),
         ['school_admin', 'council_member'].includes(role) ? optional('/api/v1/school/ideas', 'ideas') : Promise.resolve(null),
@@ -199,10 +205,12 @@ export async function initializeNotifications({ document = globalThis.document, 
         .slice(0, 8).forEach(row => add({ id: `school-listing:${row.id}`, kind: 'listing',
           title: row.is_event ? 'Новое мероприятие школы' : 'Новое объявление школы',
           text: row.title || 'Опубликован новый материал', time: Date.parse(row.created_at) }));
-      if (Array.isArray(ideas)) ideas.filter(row => row?.ai_status === 'approved'
+      if (Array.isArray(ideas)) ideas.filter(row => (row?.ai_status === 'approved'
+        || (role === 'school_admin' && row?.ai_status === 'pending'))
         && Number.isFinite(Date.parse(row.created_at || '')) && Date.parse(row.created_at) >= daysAgo)
-        .slice(0, 8).forEach(row => add({ id: `school-idea:${row.id}`, kind: 'idea', title: 'Новая идея ученика',
-          text: String(row.text || 'Предложена новая идея').slice(0, 110), time: Date.parse(row.created_at) }));
+        .slice(0, 8).forEach(row => add({ id: row.ai_status === 'pending' ? `school-idea-pending:${row.id}` : `school-idea:${row.id}`, kind: 'idea', title: 'Новая идея ученика',
+          text: row.ai_status === 'approved' ? String(row.text || 'Предложена новая идея').slice(0, 110)
+            : 'Идея ожидает проверки безопасности.', time: Date.parse(row.created_at) }));
       [...new Map([...olderMessages, ...latestMessages].map(row => [row?.id, row])).values()]
         .filter(message => message && UUID.test(message.id || '') && UUID.test(message.sender_id || '')
         && message.receiver_id === profile.id && typeof message.body === 'string')
@@ -253,8 +261,10 @@ export async function initializeNotifications({ document = globalThis.document, 
       const dismissed = new Set([...readKeys].filter(key => key.startsWith('dismissed:')).map(key => key.slice(10)));
       const updated = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
         isRead: item.kind === 'message' && item.is_read === true || readKeys.has(item.id) }));
-      if (!silent || JSON.stringify(updated) !== JSON.stringify(feed)) { feed = updated; render(); }
-      failures = 0;
+      const partialChanged = partial !== incomplete;
+      partial = incomplete;
+      if (!silent || partialChanged || JSON.stringify(updated) !== JSON.stringify(feed)) { feed = updated; render(); }
+      failures = partial ? Math.min(failures + 1, 3) : 0;
     } catch {
       if (refreshId !== sequence) return;
       failures = Math.min(failures + 1, 3);

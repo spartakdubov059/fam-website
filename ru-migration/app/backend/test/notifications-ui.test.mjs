@@ -29,7 +29,8 @@ test('notification badge refreshes while visible, backs off and clears on logout
   await initializeNotifications({ document, timers, fetchImpl: async url => {
     if (offline) throw Error('offline');
     const body = url === '/api/v1/me' ? { profile: { id: owner, role: 'student' } }
-      : url === '/api/v1/notifications/messages' ? { messages } : url === '/api/v1/notification-reads' ? { notification_keys: [] } : {};
+      : url === '/api/v1/notifications/messages' ? { messages } : url === '/api/v1/notification-reads' ? { notification_keys: [] }
+      : url === '/api/v1/notifications/listings' ? { listings: [] } : url === '/api/v1/role-requests' ? { request: null } : {};
     return { status: signedIn ? 200 : 401, ok: signedIn, json: async () => body };
   } });
   const tick = async () => { const callback = task.fn; task = null; callback(); await new Promise(resolve => setImmediate(resolve)); };
@@ -162,4 +163,49 @@ test('older notification messages load without losing the first page', async () 
   await button.listeners.click();
   assert.equal(button.hidden, true);
   assert.equal(values.ruNotificationList.children.filter(node => node.className?.includes('ru-message-dialog')).length, 4);
+});
+
+test('partial notification failures are visible and recover on refresh', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  let listingAvailable = false;
+  const fetchImpl = async url => {
+    const response = (body, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => body });
+    if (url === '/api/v1/me') return response({ profile: { id: owner, role: 'student' } });
+    if (url === '/api/v1/notifications/messages') return response({ messages: [] });
+    if (url === '/api/v1/notifications/listings') return listingAvailable ? response({ listings: [] }) : response({}, false);
+    if (url === '/api/v1/role-requests') return response({ request: null });
+    if (url === '/api/v1/notification-reads') return response({ notification_keys: [] });
+    throw Error('unexpected request');
+  };
+  await initializeNotifications({ document, fetchImpl });
+  assert.match(values.ruNotificationStatus.textContent, /Часть уведомлений временно недоступна/);
+  listingAvailable = true;
+  await values.ruNotificationRefresh.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(values.ruNotificationStatus.textContent, /Часть уведомлений/);
+});
+
+test('school administrators receive pending idea notices without unreviewed text', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const fetchImpl = async url => {
+    const response = body => ({ ok: true, status: 200, json: async () => body });
+    if (url === '/api/v1/me') return response({ profile: { id: owner, role: 'school_admin' } });
+    if (url === '/api/v1/notifications/messages') return response({ messages: [] });
+    if (url === '/api/v1/notifications/listings') return response({ listings: [] });
+    if (url === '/api/v1/school/ideas') return response({ ideas: [
+      { id: 'pending', ai_status: 'pending', text: 'Не показывать', created_at: '2026-01-01T00:00:00Z' },
+      { id: 'approved', ai_status: 'approved', text: 'Проверенная идея', created_at: '2026-01-01T00:00:00Z' },
+    ] });
+    if (url === '/api/v1/event-registrations/review') return response({ applications: [] });
+    if (url === '/api/v1/role-requests/review' || url === '/api/v1/deletion-requests/review') return response({ requests: [] });
+    if (url === '/api/v1/notification-reads') return response({ notification_keys: [] });
+    throw Error('unexpected request');
+  };
+  await initializeNotifications({ document, fetchImpl, now: () => Date.parse('2026-01-02T00:00:00Z') });
+  const texts = values.ruNotificationList.children.map(item => item.children[1]?.textContent);
+  assert.ok(texts.includes('Идея ожидает проверки безопасности.'));
+  assert.ok(texts.includes('Проверенная идея'));
+  assert.ok(!texts.includes('Не показывать'));
 });
