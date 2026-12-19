@@ -354,6 +354,34 @@ export async function initializeListingModeration({ document = globalThis.docume
         }
         queue.append(workflowPanel);
       };
+      const appendTargetPages = (panel, initial, path, appendTarget) => {
+        if (initial?.has_more !== true) return;
+        let after = initial.next_after;
+        if (!UUID.test(after || '')) {
+          panel.append(node(document, 'p', 'ru-note', 'Список загружен не полностью. Обновите список.')); return;
+        }
+        const seen = new Set((initial.targets || []).map(target => target?.id));
+        const more = node(document, 'button', 'ru-button', 'Загрузить следующих пользователей'); more.type = 'button';
+        const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+        more.addEventListener('click', async () => {
+          if (more.disabled || !after) return;
+          more.disabled = true; notice.textContent = '';
+          try {
+            const response = await fetchImpl(path + '?after=' + encodeURIComponent(after),
+              { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+            const result = await json(response);
+            if (!response.ok || result?.ok !== true || !Array.isArray(result.targets)
+                || (result.has_more === true && (!UUID.test(result.next_after || '') || result.next_after === after))) throw new Error('incomplete');
+            for (const target of result.targets) {
+              if (!target || !UUID.test(target.id || '') || seen.has(target.id)) continue;
+              seen.add(target.id); appendTarget(target);
+            }
+            after = result.has_more === true ? result.next_after : null; more.hidden = !after;
+          } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+          finally { more.disabled = false; }
+        });
+        panel.append(more, notice);
+      };
       if (me.profile.role === 'school_admin' && suspensionTargetsResponse.ok && suspensionTargetsResult?.ok && Array.isArray(suspensionTargetsResult.targets)) {
         const targets = suspensionTargetsResult.targets.filter(item => item && UUID.test(item.id) && ['student', 'council_member'].includes(item.role));
         if (targets.length) {
@@ -363,11 +391,13 @@ export async function initializeListingModeration({ document = globalThis.docume
           const form = document.createElement('form'); form.className = 'ru-suspension-form';
           const select = document.createElement('select'); select.required = true; select.setAttribute('aria-label', 'Аккаунт');
           const prompt = node(document, 'option', '', 'Выберите аккаунт'); prompt.value = ''; prompt.disabled = true; prompt.selected = true; select.append(prompt);
-          for (const target of targets) {
+          const appendOption = target => {
+            if (!['student', 'council_member'].includes(target.role)) return;
             const name = [target.first_name, target.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ');
             const option = node(document, 'option', '', `${name || 'Ученик'} · ${target.role === 'student' ? 'ученик' : 'Совет'}`);
             option.value = target.id; select.append(option);
-          }
+          };
+          for (const target of targets) appendOption(target);
           const duration = document.createElement('select'); duration.required = true; duration.setAttribute('aria-label', 'Срок ограничения');
           for (const [hours, label] of [[24, '24 часа'], [72, '3 дня'], [168, '7 дней']]) { const option = node(document, 'option', '', label); option.value = String(hours); duration.append(option); }
           const reason = document.createElement('textarea'); reason.required = true; reason.minLength = 15; reason.maxLength = 400; reason.placeholder = 'Причина (15–400 символов, без контактов)';
@@ -377,14 +407,16 @@ export async function initializeListingModeration({ document = globalThis.docume
           };
           const submit = actionButton(document, 'Установить ограничение', issueSuspension);
           form.addEventListener('submit', async event => { event.preventDefault(); await issueSuspension(); });
-          form.append(select, duration, reason, submit); panel.append(note, form); queue.append(panel);
+          form.append(select, duration, reason, submit); panel.append(note, form);
+          appendTargetPages(panel, suspensionTargetsResult, '/api/v1/suspensions/targets', appendOption); queue.append(panel);
         }
       }
       if (me.profile.role === 'school_admin' && roleManagementTargets.length) {
         const panel = node(document, 'section', 'ru-moderation-card');
         panel.append(node(document, 'h3', '', 'Управление полномочиями школы'));
         panel.append(node(document, 'p', '', 'После подтверждения полномочий аккаунт останется активным.'));
-        for (const target of roleManagementTargets) {
+        const appendRoleTarget = target => {
+          if (!['council_member', 'school_admin'].includes(target.role)) return;
           const row = node(document, 'div', 'ru-moderation-actions');
           const name = [target.first_name, target.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ');
           row.append(node(document, 'span', '', `${name || 'Пользователь'} · ${target.role === 'school_admin' ? 'администратор школы' : 'участник Совета'}${target.class_name ? ` · ${target.class_name}` : ''}`));
@@ -394,7 +426,9 @@ export async function initializeListingModeration({ document = globalThis.docume
             await patch(`/api/v1/role-management/${target.id}`, { action: 'revoke' });
           }));
           panel.append(row);
-        }
+        };
+        for (const target of roleManagementTargets) appendRoleTarget(target);
+        appendTargetPages(panel, roleManagementResult, '/api/v1/role-management/targets', appendRoleTarget);
         queue.append(panel);
       }
       const renderSafetyPanel = () => {

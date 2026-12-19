@@ -13,6 +13,27 @@ import { parseMessageCursor, formatMessageCursor } from './message-page-cursor.m
 
 const MAX_CONTENT_SUBMISSION_BYTES = 16 * 1024;
 
+const TARGET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function targetPageCursor(url) {
+  const params = new URL(url || '/', 'http://localhost').searchParams;
+  const after = params.get('after');
+  if ([...params.keys()].some(key => key !== 'after') || params.getAll('after').length > 1
+      || (after !== null && !TARGET_ID.test(after))) return { valid: false };
+  return { valid: true, after };
+}
+async function targetPage(url, list, schoolId, actorId) {
+  const cursor = targetPageCursor(url);
+  if (!cursor.valid) return { status: 400, body: { ok: false, error: 'invalid_target_cursor' } };
+  try {
+    const rows = await list(schoolId, actorId, ...(cursor.after === null ? [] : [cursor.after]));
+    if (!Array.isArray(rows) || rows.length > 101) throw new Error('incomplete_targets');
+    const hasMore = rows.length > 100;
+    const next = hasMore ? rows[99].id : null;
+    if (hasMore && !TARGET_ID.test(next || '')) throw new Error('invalid_target');
+    return { status: 200, body: { ok: true, targets: rows.slice(0, 100), has_more: hasMore, next_after: next } };
+  } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+}
+
 export function createListingsApi({ authenticate, resolveActor, repository, review, safetyKey, schools = null,
   pendingImages = null, now = Date.now, verificationKey, sendRoleVerificationEmail, emailVerification = null,
   stepUpCookie = null, sendStepUpEmail, stepUpEmailVerification = null, moderationAdvisor = null }) {
@@ -512,8 +533,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listSchoolRoleTargets !== 'function') return { status: 503, body: { ok: false, error: 'role_management_unavailable' } };
-      try { return { status: 200, body: { ok: true, targets: await repository.listSchoolRoleTargets(actor.school_id, actor.id) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      return targetPage(req.url, repository.listSchoolRoleTargets.bind(repository), actor.school_id, actor.id);
     }
     const roleManagementTarget = pathname.match(/^\/api\/v1\/role-management\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
     if (req.method === 'PATCH' && roleManagementTarget) {
@@ -556,8 +576,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listSuspensionTargets !== 'function') return { status: 503, body: { ok: false, error: 'suspensions_unavailable' } };
-      try { return { status: 200, body: { ok: true, targets: await repository.listSuspensionTargets(actor.school_id, actor.id) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      return targetPage(req.url, repository.listSuspensionTargets.bind(repository), actor.school_id, actor.id);
     }
     const suspensionAction = pathname.match(/^\/api\/v1\/suspensions\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
     if (req.method === 'PATCH' && suspensionAction) {

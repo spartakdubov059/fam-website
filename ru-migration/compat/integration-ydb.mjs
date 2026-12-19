@@ -73,6 +73,21 @@ try {
   assert.deepEqual(new Set([...workflowPage.slice(0, 50), ...workflowNext].map(row => row.id)), new Set(workflowIds));
   assert.ok([...workflowPage, ...workflowNext].every(row => row.is_own && !Object.hasOwn(row, 'user_id')));
 
+  // Both administrative target lists must reach users beyond the first hundred.
+  const targetSchool = 'synthetic-target-pages-' + randomUUID(), targetActor = randomUUID(), targetIds = [];
+  for (let i = 0; i < 103; i++) {
+    const id = randomUUID(); targetIds.push(id);
+    await sql`INSERT INTO fam_user_profiles (issuer, subject, user_id, school_id, role, active)
+      VALUES ('https://issuer.synthetic', ${id}, ${id}, ${targetSchool}, 'council_member', true);`;
+  }
+  for (const list of [repo.listSuspensionTargets, repo.listSchoolRoleTargets]) {
+    const first = await list(targetSchool, targetActor);
+    assert.equal(first.length, 101);
+    const second = await list(targetSchool, targetActor, first[99].id);
+    assert.deepEqual(new Set([...first.slice(0, 100), ...second].map(row => row.id)), new Set(targetIds));
+    assert.deepEqual(await list('synthetic-other-school', targetActor, first[99].id), []);
+  }
+
   const reviewSchool = 'synthetic-review-' + randomUUID();
   for (let i = 0; i < 3; i++) {
     await sql`INSERT INTO fam_pending_messages (id, sender_id, receiver_id, school_id, listing_id, body, created_at)

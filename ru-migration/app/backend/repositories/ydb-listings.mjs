@@ -429,12 +429,12 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       });
     },
 
-    async listSchoolRoleTargets(schoolId, actorId) {
-      if (!schoolId || !actorId) throw new TypeError('invalid school role target lookup');
+    async listSchoolRoleTargets(schoolId, actorId, after = null) {
+      if (!schoolId || !actorId || (after !== null && !UUID.test(after))) throw new TypeError('invalid school role target lookup');
       const statement = sql`SELECT user_id AS id, role, first_name, last_name, class_name
         FROM fam_user_profiles WHERE school_id = ${schoolId} AND active = true
           AND user_id != ${actorId} AND role IN ('council_member', 'school_admin')
-        ORDER BY role ASC, first_name ASC LIMIT 100;`;
+          AND user_id > ${after ?? ''} ORDER BY user_id ASC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
@@ -489,11 +489,11 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
-    async listSuspensionTargets(schoolId, actorId) {
-      if (!schoolId || !actorId) throw new TypeError('invalid suspension target lookup');
+    async listSuspensionTargets(schoolId, actorId, after = null) {
+      if (!schoolId || !actorId || (after !== null && !UUID.test(after))) throw new TypeError('invalid suspension target lookup');
       const statement = sql`SELECT user_id AS id, role, first_name, last_name, class_name
         FROM fam_user_profiles WHERE school_id = ${schoolId} AND active = true AND user_id != ${actorId}
-          AND role IN ('student', 'council_member') ORDER BY first_name ASC LIMIT 100;`;
+          AND role IN ('student', 'council_member') AND user_id > ${after ?? ''} ORDER BY user_id ASC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },

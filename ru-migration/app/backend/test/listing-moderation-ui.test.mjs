@@ -767,3 +767,25 @@ test('workflow loads further pages without offering partial bulk deletion', asyn
   assert.equal(panel.children.find(item => item.className === 'ru-moderation-pages' || item.tagName === 'div').children[0].children[0].textContent, 'Вторая');
   assert.ok(calls.includes('/api/v1/school/ideas/workflow?before=cursor'));
 });
+
+test('school administrators can load target pages for restrictions and role management', async () => {
+  const f = fixture();
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const reply = body => ({ ok: true, json: async () => body });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return reply({ ok: true, profile: { role: 'school_admin' } });
+    if (url === '/api/v1/suspensions/targets' || url === '/api/v1/role-management/targets')
+      return reply({ ok: true, targets: [{ id: first, role: 'council_member', first_name: 'Первый' }], has_more: true, next_after: first });
+    if (url.endsWith('?after=' + first))
+      return reply({ ok: true, targets: [{ id: second, role: 'council_member', first_name: 'Второй' }], has_more: false });
+    return reply({ ok: true, listings: [], ideas: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], users: [], audit: [], deletion_requests: [] });
+  } });
+  const panels = f.queue.children.filter(panel => panel.children.some(child => child.textContent === 'Загрузить следующих пользователей'));
+  assert.equal(panels.length, 2);
+  for (const panel of panels) {
+    const more = panel.children.find(child => child.textContent === 'Загрузить следующих пользователей');
+    await more.listeners.click(); assert.equal(more.hidden, true);
+  }
+  const rolePanel = panels.find(panel => panel.children[0].textContent === 'Управление полномочиями школы');
+  assert.ok(rolePanel.children.some(row => row.children[0]?.textContent?.includes('Второй')));
+});
