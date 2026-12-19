@@ -1,4 +1,8 @@
 name: Isolated Qwen single-line trial
+# Trial validator permits semicolons inside regex character classes.
+concurrency:
+  group: qwen-line-trial-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 on:
   pull_request:
     paths:
