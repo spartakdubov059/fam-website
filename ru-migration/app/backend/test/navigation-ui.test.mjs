@@ -36,8 +36,8 @@ function fixture() {
 }
 
 test('mobile navigation retains the original floating glass tab bar styling', () => {
-  assert.match(shellCss, /\.tabbar\s*\{[^}]*backdrop-filter:\s*blur\(36px\)/s);
-  assert.match(shellCss, /\.tabbar-indicator\s*\{[^}]*var\(--spring\)/s);
+  assert.match(shellCss, /\.tabbar\s*\{[^}]*backdrop-filter:\s*blur\(42px\)/s);
+  assert.match(shellCss, /\.tabbar-indicator\s*\{[^}]*transition:\s*translate\s*\.34s/s);
   assert.match(boardCss, /#mainContent:not\(\[data-ru-active-view="profile"\]\) > #ruIdeaHistory[^}]*display:\s*none\s*!important/s);
 });
 
