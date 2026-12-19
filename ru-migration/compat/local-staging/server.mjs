@@ -31,6 +31,7 @@ const accounts = Object.freeze({
   student: { id: '11111111-1111-4111-8111-111111111111', role: 'student', first: 'Тест', last: 'Ученик' },
   second: { id: '22222222-2222-4222-8222-222222222222', role: 'student', first: 'Второй', last: 'Ученик' },
   admin: { id: '33333333-3333-4333-8333-333333333333', role: 'school_admin', first: 'Тест', last: 'Администратор' },
+  council: { id: '44444444-4444-4444-8444-444444444444', role: 'council_member', first: 'Тест', last: 'Совет' },
 });
 // The runner creates a new disposable database and explicitly passes this marker.
 if (process.env.FAM_RU_LOCAL_SYNTHETIC !== '1') throw new Error('Use run.sh to start the disposable synthetic staging database');
@@ -176,7 +177,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
         'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="new">Новый пользователь</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
     }
     if (url.pathname === '/local-session' && req.method === 'POST') {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) { res.writeHead(413); return res.end(); } }

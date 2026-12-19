@@ -52,8 +52,16 @@ if(!pulse.announcements.some(x=>x.title==='Неделя чтения'))
 if(!pulse.polls.some(x=>x.question==='Какую выставку устроим?'))
   await post('/api/v1/pulse/polls',admin,{question:'Какую выставку устроим?',options:['Книги','Рисунки','Фотографии']});
 const ownIdeas=await get('/api/v1/me/ideas',student);
-if(!ownIdeas.ideas.some(x=>x.text==='Поставить полку для обмена книгами'))
-  await post('/api/v1/ideas',student,{text:'Поставить полку для обмена книгами',image_keys:[]});
+let demoIdea=ownIdeas.ideas.find(x=>x.text==='Поставить полку для обмена книгами');
+if(!demoIdea) demoIdea=await post('/api/v1/ideas',student,{text:'Поставить полку для обмена книгами',image_keys:[]});
+const reviewIdeas=await get('/api/v1/school/ideas',admin);
+if(reviewIdeas.ideas.some(x=>x.id===demoIdea.id && x.ai_status==='pending')){
+  const review=await request('/api/v1/school/ideas/'+demoIdea.id+'/moderation',{cookie:admin,method:'PATCH',body:{decision:'approve'}});
+  assert.equal(review.status,200,JSON.stringify(review.data));
+}
+const council=await login('council');
+const workflow=await get('/api/v1/school/ideas/workflow',council);
+assert.ok(workflow.ideas.some(x=>x.id===demoIdea.id));
 const messages=await get('/api/v1/messages',student);
 const pending=await get('/api/v1/messages/moderation',admin);
 const messageText='Привет! Встретимся в библиотеке?';

@@ -75,6 +75,26 @@ assert.equal(idea.status, 201, JSON.stringify(idea.body));
 const ownIdeas = await request('/api/v1/me/ideas', { cookie: student });
 assert.equal(ownIdeas.status, 200);
 assert.ok(ownIdeas.body.ideas.some(item => item.id === idea.body.id));
+const council = await login('council');
+assert.equal((await request('/api/v1/school/ideas', { cookie: student })).status, 403);
+const ideaReview = '/api/v1/school/ideas/' + idea.body.id + '/moderation';
+const adminIdeas = await request('/api/v1/school/ideas', { cookie: admin });
+assert.equal(adminIdeas.status, 200);
+const reviewIdea = adminIdeas.body.ideas.find(item => item.id === idea.body.id);
+assert.ok(reviewIdea);
+if (reviewIdea.ai_status === 'pending') {
+  assert.equal((await request(ideaReview, { cookie: council, method: 'PATCH', body: { decision: 'approve' } })).status, 403);
+  const approved = await request(ideaReview, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+}
+const councilWorkflow = await request('/api/v1/school/ideas/workflow', { cookie: council });
+assert.equal(councilWorkflow.status, 200);
+assert.ok(councilWorkflow.body.ideas.some(item => item.id === idea.body.id));
+const workflowPath = '/api/v1/school/ideas/workflow/' + idea.body.id + '/status';
+assert.equal((await request(workflowPath, { cookie: student, method: 'PATCH', body: { status: 'in_progress' } })).status, 403);
+assert.equal((await request(workflowPath, { cookie: council, method: 'PATCH', body: { status: 'in_progress' } })).status, 200);
+assert.equal((await request(workflowPath, { cookie: council, method: 'PATCH', body: { status: 'done' } })).status, 200);
+
 assert.equal((await request('/api/v1/pulse/polls', { cookie: student, method: 'POST', body: { question: 'Что читаем?', options: ['Сказки', 'Фантастика'] } })).status, 403);
 const poll = await request('/api/v1/pulse/polls', { cookie: admin, method: 'POST', body: { question: 'Что читаем?', options: ['Сказки', 'Фантастика'] } });
 assert.equal(poll.status, 201, JSON.stringify(poll.body));
