@@ -36,4 +36,11 @@ test('alternative providers cannot authorize deployment from free-tier claims', 
   assert.ok(staticHost.blockers.includes('static_host_cannot_run_backend'));
   assert.ok(staticHost.blockers.includes('repository_visibility_requires_account_verification'));
   assert.ok(staticHost.blockers.includes('service_workers_unavailable'));
+  const onreza = assessCloudReleasePlan({ ...plan, provider: 'onreza', resources: ['functions','managed-postgresql'] });
+  assert.equal(onreza.cloud_deployment_authorized, false);
+  assert.ok(onreza.blockers.includes('account_hobby_terms_and_zero_cost_unverified'));
+  assert.ok(onreza.blockers.includes('private_object_storage_unverified'));
+  assert.ok(onreza.blockers.includes('hobby_personal_data_agreement_unavailable'));
+  assert.ok(onreza.blockers.includes('ydb_runtime_requires_separate_postgresql_adapter'));
+  assert.equal(assessCloudReleasePlan({ ...plan, provider: 'onreza' }).code, 'INVALID_RELEASE_PLAN');
 });
