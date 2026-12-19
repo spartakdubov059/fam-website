@@ -43,7 +43,7 @@ jobs:
           git -C "$RUNNER_TEMP/llama" checkout --detach FETCH_HEAD
           cmake -S "$RUNNER_TEMP/llama" -B "$RUNNER_TEMP/llama/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build "$RUNNER_TEMP/llama/build" --config Release --target llama-server -j 2
-      - name: Retry once with focused context and independent checks
+      - name: Focused correction with one diagnostic retry
         run: |
           set -euo pipefail
           server="$RUNNER_TEMP/llama/build/bin/llama-server"
@@ -57,4 +57,4 @@ jobs:
             sleep 5
           done
           if [[ "$ready" != true ]]; then echo "Model server unavailable"; exit 1; fi
-          timeout --kill-after=20s 22m node "$GITHUB_WORKSPACE/trial/scripts/fam-qwen-focused-trial.mjs"
+          timeout --kill-after=20s 34m node "$GITHUB_WORKSPACE/trial/scripts/fam-qwen-focused-trial.mjs"
