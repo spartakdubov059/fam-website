@@ -455,8 +455,18 @@ try {
   await until(`(${ideaCard})?.textContent.includes('Текст одобрен школой.')`);
   await evaluate(`[...(${ideaCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить фото').click()`);
   await until(`(${ideaCard})?.textContent.includes('Фото одобрены')`);
+  // The council uses the rendered workflow controls after school approval.
+  await switchAccount('council');
+  const workflowCard = "[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('Школьный обмен настольными играми') && c.textContent.includes('Статус:'))";
+  await until(`!!(${workflowCard})?.querySelector('button')`);
+  assert.equal(await evaluate(`[...(${workflowCard}).querySelectorAll('button')].some(b => b.textContent === 'Одобрить текст')`), false);
+  await evaluate(`[...(${workflowCard}).querySelectorAll('button')].find(b => b.textContent === 'Взять в работу').click()`);
+  await until(`(${workflowCard})?.textContent.includes('Статус: В работе')`);
+  await evaluate(`[...(${workflowCard}).querySelectorAll('button')].find(b => b.textContent === 'Отметить выполненной').click()`);
+  await until(`(${workflowCard})?.textContent.includes('Статус: Выполнена')`);
+
   await switchAccount('student');
-  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-status')?.textContent === 'Отправлено школьной команде'");
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-status')?.textContent === 'Выполнено'");
   await evaluate("[...document.querySelectorAll('#ruIdeaHistory button')].find(b => b.textContent === 'Обновить статус идей').click()");
   await until("document.querySelector('#ruIdeaHistory .ru-idea-history-text')?.textContent === 'Школьный обмен настольными играми'");
 
