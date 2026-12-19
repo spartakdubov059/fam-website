@@ -45,12 +45,13 @@ try {
     try {
       replacement = String(JSON.parse(response?.choices?.[0]?.message?.content || '').replacement || '').trim();
       if (!replacement.startsWith('.replace(') || !replacement.endsWith(')') ||
-          replacement.length > 1000 || /[\r\n\u2028\u2029;`]/.test(replacement)) throw Error('Invalid line');
+          replacement.length > 1000 || /[\r\n\u2028\u2029`]/.test(replacement) ||
+          /;/.test(replacement.replace(/\[[^\]\r\n]*\]/g, ''))) throw Error('Invalid line');
       new Script('function f(text) { return text' + replacement + '; }');
-    } catch {
-      diagnostic = 'Return one syntactically valid .replace(...) call, without markdown or newlines.';
+    } catch (error) {
+      diagnostic = 'Return one syntactically valid .replace(...) call, without markdown or newlines. Validation error: ' + String(error.message).slice(0, 250);
       previous = replacement.slice(0, 1000);
-      console.log('FAM_LINE_ATTEMPT ' + JSON.stringify({ attempt, outcome }));
+      console.log('FAM_LINE_ATTEMPT ' + JSON.stringify({ attempt, outcome, replacement: previous, diagnostic }));
       continue;
     }
     writeFileSync(file, html.replace(old, '          ' + replacement));
