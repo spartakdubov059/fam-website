@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Uint32, Uint64 } from '@ydbjs/value/primitive';
+import { isSchoolCatalogId, parseInitialAdminSchoolIds } from '../policies/school-catalog.mjs';
 import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
 import { parseMessageCursor, formatMessageCursor } from '../services/message-page-cursor.mjs';
 
@@ -92,8 +93,9 @@ const isHourlyHalfHourSlot = value => {
 
 // The caller owns the connection and injects a @ydbjs/query tagged client.
 // Dynamic values are bound by the SDK, never concatenated into YQL.
-export function createYdbListingsRepository(sql) {
+export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parseInitialAdminSchoolIds() } = {}) {
   if (typeof sql !== 'function') throw new TypeError('YDB query client is required');
+  const allowedInitialAdminSchools = new Set(parseInitialAdminSchoolIds(JSON.stringify(initialAdminSchoolIds)));
   return {
     async listSchools() {
       const statement = sql`SELECT id, name, city FROM fam_schools ORDER BY name, id LIMIT 10001;`;
@@ -118,7 +120,7 @@ export function createYdbListingsRepository(sql) {
     },
     async bootstrapInitialSchoolAdmin({ issuer, subject, userId, schoolId, firstName, lastName }) {
       if (issuer !== 'https://login.yandex.ru' || typeof subject !== 'string' || !/^\d{1,32}$/.test(subject)
-          || !UUID.test(userId) || !['lyceum_3', 'gymnasium_4'].includes(schoolId)
+          || !UUID.test(userId) || !isSchoolCatalogId(schoolId) || !allowedInitialAdminSchools.has(schoolId)
           || typeof firstName !== 'string' || firstName.trim() !== firstName || firstName.length < 1 || firstName.length > 80
           || typeof lastName !== 'string' || lastName.trim() !== lastName || lastName.length < 1 || lastName.length > 80) {
         throw new TypeError('invalid initial school admin bootstrap');
@@ -127,6 +129,9 @@ export function createYdbListingsRepository(sql) {
         const seals = await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${schoolId} LIMIT 1;`;
         if (!Array.isArray(seals) || !Array.isArray(seals[0])) throw new Error('invalid school bootstrap seal query');
         if (seals?.[0]?.length) return { ok: false, code: 'school_bootstrap_sealed' };
+        const schools = await tx`SELECT id FROM fam_schools WHERE id = ${schoolId} LIMIT 2;`;
+        if (!Array.isArray(schools) || !Array.isArray(schools[0])) throw new Error('invalid school bootstrap catalogue query');
+        if (schools[0].length !== 1 || schools[0][0]?.id !== schoolId) return { ok: false, code: 'school_not_in_catalog' };
         const markerRows = await tx`SELECT school_id FROM fam_initial_school_admin_bootstrap WHERE school_id = ${schoolId} LIMIT 1;`;
         if (markerRows?.[0]?.length) return { ok: false, code: 'already_bootstrapped' };
         const identityRows = await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`;

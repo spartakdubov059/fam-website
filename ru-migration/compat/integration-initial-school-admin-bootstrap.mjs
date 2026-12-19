@@ -15,7 +15,9 @@ try {
     return statement;
   };
   sql.begin = client.begin.bind(client);
-  const repository = createYdbListingsRepository(sql);
+  const schoolId = 'synthetic-bootstrap-school';
+  const repository = createYdbListingsRepository(sql, { initialAdminSchoolIds: ['lyceum_3', schoolId, 'synthetic-missing-school'] });
+  await sql`INSERT INTO fam_schools (id, name, city) VALUES (${schoolId}, 'Синтетическая школа', NULL);`;
   // A migrated school remains sealed even without any current administrator.
   await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
   const existingAdmins = await sql`SELECT user_id FROM fam_user_profiles WHERE school_id = 'lyceum_3' AND role = 'school_admin';`;
@@ -29,10 +31,12 @@ try {
   assert.equal(forbidden[0].some(row => row.user_id === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'), false);
   const identities = [
     { issuer: 'https://login.yandex.ru', subject: '12345678901234567890',
-      userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', schoolId: 'gymnasium_4', firstName: 'Синтетический', lastName: 'Администратор' },
+      userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', schoolId, firstName: 'Синтетический', lastName: 'Администратор' },
     { issuer: 'https://login.yandex.ru', subject: '12345678901234567891',
-      userId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', schoolId: 'gymnasium_4', firstName: 'Второй', lastName: 'Кандидат' },
+      userId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', schoolId, firstName: 'Второй', lastName: 'Кандидат' },
   ];
+  assert.deepEqual(await repository.bootstrapInitialSchoolAdmin({ ...identities[0], schoolId: 'synthetic-missing-school' }),
+    { ok: false, code: 'school_not_in_catalog' });
   const attempts = await Promise.allSettled(identities.map(identity => repository.bootstrapInitialSchoolAdmin(identity)));
   const created = attempts.flatMap((attempt, index) => attempt.status === 'fulfilled' && attempt.value?.ok
     ? [{ identity: identities[index], result: attempt.value }] : []);

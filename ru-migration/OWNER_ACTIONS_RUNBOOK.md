@@ -78,3 +78,7 @@ Total output lines: 76
 Подробные основания и ограничения: [`VALIDATION_2026-12-04_ZERO_BUDGET_CLOUD_REVIEW.md`](./VALIDATION_2026-12-04_ZERO_BUDGET_CLOUD_REVIEW.md), [`legal/LEGAL_CUTOVER_READINESS_2026-11-27.md`](./legal/LEGAL_CUTOVER_READINESS_2026-11-27.md), [`compat/fam-cutover-readiness.mjs`](./compat/fam-cutover-readiness.mjs).
 
 Актуальные официальные сведения Yandex Cloud, проверенные 4 декабря 2026: [статусы платёжного аккаунта](https://yandex.cloud/ru/docs/billing/concepts/billing-account-statuses), [free tier и квоты](https://yandex.cloud/ru/docs/billing/concepts/serverless-free-tier), [бюджет не останавливает потребление](https://yandex.cloud/ru/docs/billing/concepts/budget).
+
+### Первичный администратор новой школы
+
+Команда первичной выдачи роли принимает только ID из списка, утверждённого оператором. Для новых школ список задаётся в `FAM_RU_INITIAL_ADMIN_SCHOOL_IDS` как JSON-массив строк. Без настройки используется прежний список двух проверочных ID. Школа должна существовать в каталоге. Импортированные школы запечатаны и не допускают первичную выдачу даже при наличии ID в списке. Для них требуется отдельная проверенная процедура назначения. Настройка сама по себе не подтверждает полномочия человека. Перед выдачей роли нужны согласование оператора и подтверждение личности. Команду по-прежнему необходимо отдельно включить одноразовым подтверждением.

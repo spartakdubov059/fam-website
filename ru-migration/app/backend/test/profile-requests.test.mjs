@@ -51,6 +51,7 @@ test('initial school admin bootstrap is one-time, school-scoped, and audited', a
   const calls = [];
   const tx = async (strings, ...values) => {
     const text = strings.join('?'); calls.push({ text, values });
+    if (text.includes('FROM fam_schools')) return [[{ id: values[0] }]];
     if (text.includes('fam_initial_school_admin_bootstrap')) return calls.filter(call => call.text.includes('fam_initial_school_admin_bootstrap')).length === 1 ? [[]] : [[{ school_id: 'gymnasium_4' }]];
     if (text.includes("role = 'school_admin'")) return [[]];
     if (text.includes('FROM fam_user_profiles') && text.includes('issuer =')) return [[]];
@@ -149,4 +150,22 @@ test('profile request status is scoped to the authenticated identity and exposes
   assert.match(query.text, /WHERE issuer = \? AND subject = \?/);
   assert.doesNotMatch(query.text, /first_name|last_name|class_name|SELECT \*/);
   await assert.rejects(repo.getSchoolProfileRequest('', 'student-subject'), TypeError);
+});
+
+test('bootstrap requires an operator allowlist and an existing unsealed catalogue entry', async () => {
+  const calls = [];
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?'); calls.push(text);
+    if (text.includes('fam_schools')) return [[]];
+    return [[]];
+  };
+  const sql = Object.assign(async () => [[]], { begin: async work => work(tx) });
+  const input = { issuer: 'https://login.yandex.ru', subject: '123456789',
+    userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', schoolId: 'source-school-203', firstName: 'Тест', lastName: 'Проверка' };
+  const repository = createYdbListingsRepository(sql, { initialAdminSchoolIds: [input.schoolId] });
+  assert.deepEqual(await repository.bootstrapInitialSchoolAdmin(input), { ok: false, code: 'school_not_in_catalog' });
+  assert.equal(calls.some(text => text.includes('INSERT')), false);
+  await assert.rejects(repository.bootstrapInitialSchoolAdmin({ ...input, schoolId: 'another-school' }), TypeError);
+  assert.throws(() => createYdbListingsRepository(sql, { initialAdminSchoolIds: ['bad' + String.fromCharCode(10) + 'value'] }), TypeError);
+  assert.throws(() => createYdbListingsRepository(sql, { initialAdminSchoolIds: ['duplicate', 'duplicate'] }), TypeError);
 });
