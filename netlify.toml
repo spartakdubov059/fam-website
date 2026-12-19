@@ -38,9 +38,63 @@
     Access-Control-Allow-Origin = "https://spartakdubov059.github.io"
     Cache-Control = "no-store"
 
-# Fixed upstream for Auth only. Supabase still validates every key, token and role.
+# Fixed, allowlisted Auth endpoints only; no wildcard or privileged admin routes.
 [[redirects]]
-  from = "/wave-auth/*"
-  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/:splat"
+  from = "/wave-auth/settings"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/settings"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/signup"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/signup"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/token"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/token"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/user"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/user"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/logout"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/logout"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/verify"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/verify"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/recover"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/recover"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/resend"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/resend"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/otp"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/otp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/wave-auth/health"
+  to = "https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/health"
   status = 200
   force = true
