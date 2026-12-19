@@ -17,7 +17,7 @@ function fixture({ withHero = false } = {}) {
   const root = new FakeNode('section');
   const track = new FakeNode('div'); const dots = new FakeNode('div');
   if (withHero) track.children = [new FakeNode('div'), new FakeNode('div')];
-  const document = { getElementById: id => id === 'ruPulse' ? root : id === 'ruHeroTrack' && withHero ? track : id === 'ruHeroDots' && withHero ? dots : null, createElement: tag => new FakeNode(tag) };
+  const document = { getElementById: id => id === 'ruPulse' ? root : id === 'bannerCarousel' && withHero ? track : id === 'ruHeroDots' && withHero ? dots : null, createElement: tag => new FakeNode(tag) };
   return { root, track, dots, document };
 }
 

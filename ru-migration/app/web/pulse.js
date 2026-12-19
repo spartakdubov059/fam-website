@@ -34,7 +34,7 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   };
 
   function publishFeaturedPulseCards() {
-    const track = document.getElementById('ruHeroTrack');
+    const track = document.getElementById('bannerCarousel');
     if (!track || typeof track.replaceChildren !== 'function') return;
     const slides = featuredCards.map(({ type, item }, index) => {
       const slide = node(document, 'div', `hero-slide hero-pulse-slide hero-pulse-${type} ru-pulse-generated`);

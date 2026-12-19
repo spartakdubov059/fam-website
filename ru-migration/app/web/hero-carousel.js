@@ -17,7 +17,7 @@ export function heroDelayFor(slide, document) {
 }
 
 export function initializeHeroCarousel({ document = globalThis.document, timerApi = globalThis } = {}) {
-  const track = document?.getElementById?.('ruHeroTrack');
+  const track = document?.getElementById?.('bannerCarousel');
   const dots = document?.getElementById?.('ruHeroDots');
   if (!track || !dots || !Array.isArray(track.children) && typeof track.children?.[Symbol.iterator] !== 'function') return;
   let slides = [...track.children];

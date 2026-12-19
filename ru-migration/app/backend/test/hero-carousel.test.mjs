@@ -39,7 +39,7 @@ function fixture() {
   };
   const eventListeners = {};
   const document = { createElement: () => new FakeNode(), getElementById: id => ({
-    ruHeroTrack: track, ruHeroDots: dots, ruHeroRotation: rotation, ruHeroPrevious: previous, ruHeroNext: next, mainContent,
+    bannerCarousel: track, ruHeroDots: dots, ruHeroRotation: rotation, ruHeroPrevious: previous, ruHeroNext: next, mainContent,
   })[id] || null, hidden: false, addEventListener: (name, fn) => { eventListeners[name] = fn; },
     defaultView: { matchMedia: () => ({ matches: false }) } };
   return { document, track, dots, rotation, previous, next, mainContent, timerApi, eventListeners };

@@ -21,7 +21,7 @@
 #volnaInstall li::before {counter-increment:step;content:counter(step);flex:0 0 28px;background:#91baff33;border-radius:50%;text-align:center;line-height:28px;color:#cde2ff}
 #volnaInstall small {margin:12px 0 0}
 #volnaInstall [hidden],.volna-install[hidden] {display:none!important}
-#ruHeroTrack > .install-slide {
+#bannerCarousel > .install-slide {
   padding:0; border:0; container-type:size; background:#123050 center 78%/cover no-repeat;
 }
 .install-slide[data-light=day] {background-image:url(assets/install-day.jpg)!important}

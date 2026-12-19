@@ -33,7 +33,7 @@ export function campaignAsset(mode, index) {
 export function mountWinterSeason(document, window) {
   if (!winterActive(new Date())) return () => {};
   const actions = document.querySelector('.header-actions');
-  const track = document.querySelector('#ruHeroTrack');
+  const track = document.querySelector('#bannerCarousel');
   const hero = document.querySelector('#boardSection');
   if (!actions || !track || !hero) return () => {};
   let disposeAtmosphere = mountWinterAtmosphere({ document, window });

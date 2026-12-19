@@ -8,7 +8,7 @@
   const android = /Android/.test(navigator.userAgent);
   let pending, installed = false, busy = false;
 
-  const track = document.querySelector('#ruHeroTrack');
+  const track = document.querySelector('#bannerCarousel');
   const profile = document.querySelector('#ruInstallProfile');
   const original = profile.innerHTML;
   const key = 'volna.install.preference.v1';

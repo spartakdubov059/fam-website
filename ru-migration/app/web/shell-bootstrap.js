@@ -98,7 +98,7 @@ window.onunhandledrejection = function() {
         </section>
         <section id="boardSection" class="hero-wrap ru-hero" role="region" aria-roledescription="карусель" aria-label="Баннеры Волны">
           <button id="ruHeroRotation" class="button button-secondary button-small hero-rotation-control" type="button" aria-label="Остановить автопрокрутку" aria-pressed="true">Пауза</button>
-          <div id="ruHeroTrack" class="hero" role="group" aria-roledescription="слайды" tabindex="0">
+          <div id="bannerCarousel" class="hero" role="group" aria-roledescription="слайды" tabindex="0">
             <div class="hero-slide hero-img"><img src="/assets/volna-banner-01.jpg" width="1200" height="675" alt="Зимний знак сообщества рядом с лицеем. Волна — свои рядом." fetchpriority="high"></div>
             <div class="hero-slide hero-img"><img src="/assets/volna-banner-02.jpg" width="1200" height="675" alt="Радиостудия лицея: микрофоны и пульт. Голос Лицея." loading="lazy"></div>
             <div class="hero-slide hero-img"><img src="/assets/volna-banner-03.jpg" width="1200" height="675" alt="Маршрут прогулки по Сочи и природе вокруг лицея." loading="lazy"></div>

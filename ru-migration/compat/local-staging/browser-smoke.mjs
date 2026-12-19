@@ -105,11 +105,11 @@ try {
   assert.equal(await evaluate('document.documentElement.clientWidth'), 390);
   assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
   assert.equal(await evaluate("document.querySelector('.logo-title')?.textContent"), 'Волна');
-  await until("document.querySelector('#ruHeroTrack .hero-img img')?.complete && document.querySelector('#ruHeroTrack .hero-img img')?.naturalWidth === 1200");
-  assert.equal(await evaluate(`document.querySelectorAll('#ruHeroTrack img[src*="volna-banner-"]').length`), 11);
-  await until("!!document.querySelector('#ruHeroTrack .install-slide')");
-  assert.equal(await evaluate("document.querySelector('#ruHeroTrack').children[1]?.classList.contains('install-slide')"), true);
-  await evaluate("document.querySelector('#ruHeroTrack .install-open').click()");
+  await until("document.querySelector('#bannerCarousel .hero-img img')?.complete && document.querySelector('#bannerCarousel .hero-img img')?.naturalWidth === 1200");
+  assert.equal(await evaluate(`document.querySelectorAll('#bannerCarousel img[src*="volna-banner-"]').length`), 11);
+  await until("!!document.querySelector('#bannerCarousel .install-slide')");
+  assert.equal(await evaluate("document.querySelector('#bannerCarousel').children[1]?.classList.contains('install-slide')"), true);
+  await evaluate("document.querySelector('#bannerCarousel .install-open').click()");
   assert.equal(await evaluate("document.querySelector('#volnaInstall').open"), true);
   assert.equal(await evaluate("document.querySelectorAll('#volnaInstall .vi-devices button').length"), 4);
   await evaluate("document.querySelector('#volnaInstall [data-device=phone]').click()");
@@ -164,15 +164,15 @@ try {
   assert.match(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).backgroundImage"), /winter-fairytale-mobile/);
   await until("!!document.querySelector('.winter-campaign img')");
   // The active seasonal title animates once as the carousel enters its slide.
-  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#ruHeroTrack').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
-  await until("!!document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')");
-  assert.equal(await evaluate("document.querySelectorAll('#ruHeroTrack .is-active').length"), 1);
-  assert.match(await evaluate("getComputedStyle(document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), /famLetter/);
+  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#bannerCarousel').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
+  await until("!!document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')");
+  assert.equal(await evaluate("document.querySelectorAll('#bannerCarousel .is-active').length"), 1);
+  assert.match(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), /famLetter/);
   assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 11);
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=soviet]').click()");
   await until("document.querySelector('.winter-campaign img')?.src.includes('soviet-banner')");
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=off]').click()");
-  assert.equal(await evaluate("document.querySelector('#ruHeroTrack').children[1]?.classList.contains('install-slide')"), true);
+  assert.equal(await evaluate("document.querySelector('#bannerCarousel').children[1]?.classList.contains('install-slide')"), true);
   assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 0);
   assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere')"), false);
   await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=evening]').click()");
@@ -188,9 +188,9 @@ try {
   }
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await until("document.querySelector('#ruHeroRotation')?.getAttribute('aria-pressed') === 'false'");
-  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#ruHeroTrack').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
-  await until("!!document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('#ruHeroTrack .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), 'none');
+  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#bannerCarousel').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
+  await until("!!document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), 'none');
   await evaluate("document.querySelector('#ruHeroDots button:first-child').click()");
   await until("document.querySelectorAll('#ruHeroDots button')[0]?.getAttribute('aria-pressed') === 'true'");
   await evaluate("document.querySelector('#ruHeroNext').click()");

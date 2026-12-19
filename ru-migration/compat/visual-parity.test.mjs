@@ -4,8 +4,17 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
 const rootHtml=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
-const rootStyle=rootHtml.match(/<style>([\s\S]*?)<\/style>/)?.[1];
 const ruStyle=readFileSync(new URL('../app/web/shell.css',import.meta.url),'utf8');
+const styleManifest=JSON.parse(readFileSync(new URL('./volna-style-source-manifest.json',import.meta.url),'utf8'));
+const rootStyle=ruStyle.match(/\/\* BEGIN PINNED SOURCE STYLE \*\/\n([\s\S]*?)\n\/\* END PINNED SOURCE STYLE \*\//)?.[1];
+test('RU source stylesheet matches the pinned current main revision',()=>{
+  assert.match(styleManifest.revision,/^[0-9a-f]{40}$/);
+  assert.match(styleManifest.index_blob,/^[0-9a-f]{40}$/);
+  assert.ok(rootStyle);
+  assert.equal(createHash('sha256').update(rootStyle).digest('hex'),styleManifest.style_sha256);
+  for(const name of ['famBannerDrift','famBannerLightSweep'])assert.ok(rootStyle.includes('@keyframes '+name));
+});
+
 const ruShell=readFileSync(new URL('../app/web/shell-bootstrap.js',import.meta.url),'utf8');
 
 function normalizedRule(css,selector){
@@ -57,7 +66,7 @@ function normalizedTopLevelRules(css){
       else if(css[end]==='}')depth--;
     }
     if(!selector.startsWith('@')&&selector&&!rules.has(selector)){
-      rules.set(selector,css.slice(ruleStart,end).replace(/\s+/g,' ').trim());
+      rules.set(selector,css.slice(ruleStart,end).replace(/\/\*[\s\S]*?\*\//g,'').replace(/\s+/g,' ').trim());
     }
     index=end-1;
     ruleStart=end;
