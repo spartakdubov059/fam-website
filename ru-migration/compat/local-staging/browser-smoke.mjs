@@ -303,6 +303,10 @@ try {
   await until(`(${eventCard})?.querySelector('.ru-event-action-status')?.textContent === 'Запись отменена.'`);
   assert.equal(await evaluate(`(${eventCard}).querySelector('.ru-event-register').textContent`), 'Записаться');
 
+  await until("!!document.querySelector('#bannerCarousel .hero-pulse-poll .pulse-card-overline')");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .hero-pulse-poll'), '::before').animationName"), 'famFeaturedGradient');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .hero-pulse-poll .pulse-card')).display"), 'flex');
+  assert.ok(await evaluate("!!document.querySelector('#bannerCarousel .hero-pulse-poll .pulse-option')"));
   await until("!!document.querySelector('.ru-pulse-poll .ru-pulse-vote')");
   await evaluate("[...document.querySelectorAll('.ru-pulse-vote')].find(b => b.textContent === 'Сказки').click()");
   await until("document.querySelector('.ru-pulse-poll')?.textContent.includes('Спасибо!')");

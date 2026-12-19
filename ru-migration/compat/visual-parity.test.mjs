@@ -12,6 +12,9 @@ test('RU source stylesheet matches the pinned current main revision',()=>{
   assert.match(styleManifest.index_blob,/^[0-9a-f]{40}$/);
   assert.ok(rootStyle);
   assert.equal(createHash('sha256').update(rootStyle).digest('hex'),styleManifest.style_sha256);
+  const pulseCss=readFileSync(new URL('../app/web/source-pulse.css',import.meta.url));
+  assert.equal(createHash('sha256').update(pulseCss).digest('hex'),styleManifest.pulse_css_sha256);
+  assert.match(styleManifest.pulse_css_blob,/^[0-9a-f]{40}$/);
   for(const name of ['famBannerDrift','famBannerLightSweep'])assert.ok(rootStyle.includes('@keyframes '+name));
 });
 

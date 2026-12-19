@@ -119,13 +119,26 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     }
   }
 
+  function featuredOverline(label, symbol, dateValue) {
+    const line = node(document, 'div', 'pulse-card-overline');
+    line.append(node(document, 'span', 'pulse-symbol', symbol), node(document, 'span', '', label.toLocaleUpperCase('ru-RU')));
+    if (typeof dateValue === 'string') {
+      const date = new Date(dateValue);
+      if (!Number.isNaN(date.getTime())) line.append(node(document, 'time', 'pulse-date', date.toLocaleString('ru-RU')));
+    }
+    return line;
+  }
+
   function renderAnnouncement(item, target = feed) {
     if (!item || typeof item.title !== 'string' || typeof item.body !== 'string') return;
-    const card = node(document, 'article', `ru-pulse-card ru-pulse-${item.kind === 'important' ? 'important' : item.kind === 'open_event' ? 'event' : 'news'}`);
+    const featured = target !== feed;
+    const card = node(document, 'article', featured ? 'pulse-card pulse-announcement' : `ru-pulse-card ru-pulse-${item.kind === 'important' ? 'important' : item.kind === 'open_event' ? 'event' : 'news'}`);
     card.setAttribute('data-search', `${item.title} ${item.body}`.toLocaleLowerCase('ru-RU'));
     card.setAttribute('data-sort-date', item.event_starts_at || item.published_at || '');
     const label = item.kind === 'important' ? 'Важно' : item.kind === 'open_event' ? 'Открытое мероприятие' : 'Новости школы';
-    card.append(node(document, 'p', 'ru-pulse-kind', label), node(document, 'h3', '', item.title), node(document, 'p', 'ru-pulse-body', item.body));
+    if (featured) card.append(featuredOverline(label, item.kind === 'open_event' ? '↗' : item.kind === 'important' ? '✦' : '◈', item.event_starts_at || item.event_date || item.published_at));
+    else card.append(node(document, 'p', 'ru-pulse-kind', label));
+    card.append(node(document, 'h3', '', item.title), node(document, 'p', 'ru-pulse-body', item.body));
     if (item.kind === 'open_event' && typeof item.listing_id === 'string'
         && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.listing_id)) {
       const find = node(document, 'button', 'ru-button', 'Найти на доске'); find.type = 'button';
@@ -136,10 +149,14 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
         document.dispatchEvent?.(new EventConstructor('famru:board-query', { detail: { search: item.title.slice(0, 120), category: 'Все' } }));
         document.getElementById('publicListings')?.scrollIntoView?.({ block: 'start' });
       });
-      card.append(find);
+      if (featured) {
+        const foot = node(document, 'div', 'pulse-open-foot');
+        foot.append(node(document, 'span', 'pulse-open-label', 'Открыто для школы'), find); card.append(foot);
+      } else card.append(find);
     }
     // Board events carry a calendar date and local time separately. Their
     // publication timestamp is not the event time.
+    if (featured) { target.append(card); return; }
     if (item.kind === 'open_event' && typeof item.event_date === 'string'
         && /^\d{4}-\d{2}-\d{2}$/.test(item.event_date)) {
       const date = new Date(item.event_date + 'T12:00:00');
@@ -159,10 +176,12 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
 
   function renderPoll(poll, target = feed) {
     if (!poll || typeof poll.id !== 'string' || typeof poll.question !== 'string' || !Array.isArray(poll.options)) return;
-    const card = node(document, 'article', 'ru-pulse-card ru-pulse-poll');
+    const featured = target !== feed;
+    const card = node(document, 'article', featured ? 'pulse-card pulse-poll' : 'ru-pulse-card ru-pulse-poll');
     card.setAttribute('data-search', poll.question.toLocaleLowerCase('ru-RU'));
     card.setAttribute('data-sort-date', poll.closes_at || poll.published_at || '');
-    card.append(node(document, 'p', 'ru-pulse-kind', 'Опрос'), node(document, 'h3', '', poll.question));
+    card.append(featured ? featuredOverline('Опрос', '✧', poll.closes_at) : node(document, 'p', 'ru-pulse-kind', 'Опрос'),
+      node(document, 'h3', '', poll.question));
     const closes = new Date(poll.closes_at);
     const closed = !Number.isFinite(closes.getTime()) || closes.getTime() <= Date.now();
     const totalVotes = Number.isSafeInteger(poll.total_votes) ? Math.max(0, poll.total_votes) : 0;
@@ -171,18 +190,19 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
       && poll.counts.every(count => Number.isSafeInteger(count) && count >= 0)
       && poll.counts.reduce((sum, count) => sum + count, 0) === totalVotes;
     const showResults = countsValid && (voted || closed) && totalVotes >= 5;
-    const options = node(document, 'div', 'ru-pulse-options');
+    const options = node(document, 'div', featured ? 'pulse-options' : 'ru-pulse-options');
     for (const [index, label] of poll.options.slice(0, 8).entries()) {
       if (typeof label !== 'string') continue;
-      const option = node(document, 'div', 'ru-pulse-option');
+      const option = node(document, 'div', featured && showResults ? 'pulse-result' : 'ru-pulse-option');
       const selected = voted && poll.my_vote === index;
       if (showResults) {
         const percent = totalVotes ? Math.round(100 * poll.counts[index] / totalVotes) : 0;
         option.append(node(document, 'span', selected ? 'ru-pulse-vote-label is-selected' : 'ru-pulse-vote-label',
           selected ? `Ваш выбор: ${label}` : label));
         option.append(node(document, 'span', 'ru-pulse-vote-count', `${percent}%`));
+        if (featured) { const fill = node(document, 'div', 'pulse-result-fill'); fill.style.width = percent + '%'; option.append(fill); }
       } else {
-        const vote = node(document, 'button', 'ru-pulse-vote', label); vote.type = 'button';
+        const vote = node(document, 'button', featured ? 'pulse-option' : 'ru-pulse-vote', label); vote.type = 'button';
         vote.disabled = closed || voted;
         vote.setAttribute('aria-pressed', String(selected));
         if (selected) vote.textContent = `Ваш выбор: ${label}`;
@@ -206,6 +226,11 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     const message = closed ? 'Опрос завершён'
       : voted ? (showResults ? 'Спасибо за голос!' : 'Спасибо! Итоги появятся после 5 голосов')
         : 'Один голос от одного участника';
+    if (featured) {
+      const foot = node(document, 'div', 'pulse-poll-foot');
+      foot.append(node(document, 'span', '', message), node(document, 'span', '', `Всего голосов: ${totalVotes}`));
+      card.append(foot); target.append(card); return;
+    }
     card.append(node(document, 'p', 'ru-pulse-poll-foot', message));
     if (Number.isSafeInteger(poll.total_votes)) card.append(node(document, 'p', 'ru-pulse-total', `Всего голосов: ${totalVotes}`));
     if (Number.isFinite(closes.getTime())) card.append(node(document, 'time', 'ru-pulse-date', `До ${closes.toLocaleString('ru-RU')}`));

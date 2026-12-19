@@ -214,7 +214,11 @@ test('featured school cards join the hero carousel and preserve poll voting hand
   assert.equal(f.track.children[0].className.includes('hero-pulse-important'), true);
   assert.equal(f.track.children[1].className.includes('hero-pulse-poll'), true);
   assert.equal(f.root.children[2].children.length, 2, 'featured cards remain available in the Afisha feed');
+  assert.equal(f.track.children[0].children[0].className, 'pulse-card pulse-announcement');
+  assert.equal(f.track.children[0].children[0].children[0].className, 'pulse-card-overline');
   const pollCard = f.track.children[1].children[0];
+  assert.equal(pollCard.className, 'pulse-card pulse-poll');
+  assert.equal(pollCard.children[2].className, 'pulse-options');
   await pollCard.children[2].children[0].children[0].listeners.click();
   assert.equal(voted, true, 'moving the card preserves its vote handler');
   assert.equal(f.track.children[1].children[0].children[2].children[0].children[0].disabled, true,
