@@ -108,6 +108,31 @@ export function decodeSyntheticLinkedMedia(bytes,expectedSha256,input){
   }catch{return fail('INVALID_LINKED_MEDIA_BACKUP_FORMAT');}
 }
 
+// Bind storage access to the already verified manifest. The caller must supply
+// an isolated store. This adapter does not discover credentials or endpoints.
+export function createSyntheticLinkedMediaAccess(input,store){
+  const manifest=syntheticLinkedMediaManifest(input);
+  if(!manifest.ok||typeof store?.get!=='function'||typeof store?.putVerifiedPrivateImage!=='function')
+    throw new TypeError('verified linked manifest and isolated private store required');
+  const refs=new Map(manifest.refs.map(ref=>[ref.key,ref]));
+  const requireRef=key=>{const ref=refs.get(key);if(!ref)throw new TypeError('unknown linked media key');return ref;};
+  return Object.freeze({
+    async readObject(key){
+      requireRef(key);
+      try{return await store.get(key);}
+      catch(error){
+        if(error?.$metadata?.httpStatusCode===404||['NoSuchKey','NotFound'].includes(error?.name))return null;
+        throw error;
+      }
+    },
+    async putIfAbsent(key,bytes){
+      const ref=requireRef(key);
+      if(!validBytes(bytes,ref))throw new TypeError('invalid linked media bytes');
+      return store.putVerifiedPrivateImage({key,bytes,sha256:ref.sha256});
+    },
+  });
+}
+
 // Never overwrite an existing object. Check every existing object before
 // writing, then verify every conditional write by reading it back. A failed
 // restore may have created objects; it is safe to retry with the same archive.

@@ -18,8 +18,7 @@ import {createHash,randomUUID,randomBytes} from 'node:crypto';
 import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
 import {createServer} from 'node:http';
 import sharp from 'sharp';
-import {S3Client,PutObjectCommand} from '@aws-sdk/client-s3';
-import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia} from './synthetic-linked-media-backup.mjs';
+import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia,createSyntheticLinkedMediaAccess} from './synthetic-linked-media-backup.mjs';
 import {createS3PendingImageStore} from '../app/backend/media/s3-pending-store.mjs';
 import pg from 'pg';
 import {Driver} from '@ydbjs/core';
@@ -542,7 +541,7 @@ try{
     assert.deepEqual(restored.plans,plans);
     const mediaInput={recordBytes:backup.bytes,recordSha256:backup.sha256,
       profileExport:avatarExport,avatarQueue:batch.exports[17].mapping};
-    const readObject=async key=>objects.has(key)?mediaStore.get(key):null;
+    const {readObject,putIfAbsent}=createSyntheticLinkedMediaAccess(mediaInput,mediaStore);
     const mediaBackup=await backupSyntheticLinkedMedia(mediaInput,{readObject});
     assert.equal(mediaBackup.ok,true,JSON.stringify(mediaBackup));
     const sealedMedia=sealSyntheticBackup(mediaBackup.bytes,backupKey,'media');
@@ -557,14 +556,6 @@ try{
     const [first,second]=decodedMedia.objects;
     // Only the disposable in-memory synthetic bucket is modified here.
     objects.delete(first.key);objects.set(second.key,Buffer.from('synthetic-corruption'));
-    const s3=new S3Client({endpoint:`http://127.0.0.1:${storage.address().port}`,region:'ru-central1',forcePathStyle:true,
-      credentials:{accessKeyId:'synthetic-access-key',secretAccessKey:'synthetic-secret-key'}});
-    const putIfAbsent=async(key,bytes)=>{
-      try{await s3.send(new PutObjectCommand({Bucket:'fam-synthetic-private',Key:key,Body:bytes,
-        ContentType:'image/webp',ServerSideEncryption:'AES256',IfNoneMatch:'*'}));return true;}
-      catch(error){if(error?.$metadata?.httpStatusCode===412)return false;throw error;}
-    };
-    try{
       assert.equal((await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).code,
         'LINKED_MEDIA_RESTORE_CONFLICT');
       assert.equal(objects.has(first.key),false,'conflicts must be detected before any writes');
@@ -581,7 +572,6 @@ try{
       assert.equal(restoredMedia.ok,true,JSON.stringify(restoredMedia));assert.equal(restoredMedia.created,3);
       assert.equal((await restoreSyntheticLinkedMedia(openedMedia.bytes,mediaBackup.sha256,mediaInput,{readObject,putIfAbsent})).created,0);
       console.log('SYNTHETIC_LINKED_MEDIA_RESTORE_PASS: listing, idea and both avatar objects; conflict and replay checked');
-    }finally{s3.destroy();}
     const changed=structuredClone(plans);changed[2].rows[0].body='Изменённый текст';
     assert.equal((await rehearseSyntheticLinkedMigration({mediaStore,sql:resumed,runId,plans:changed})).code,'LINKED_MANIFEST_MISMATCH');
     await resumed`UPDATE fam_event_occupancy SET taken=Unwrap(CAST(2 AS Uint32)) WHERE event_id=${event};`;

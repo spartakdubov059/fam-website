@@ -305,3 +305,30 @@ test('account inventory fails closed when archived photo listing is incomplete',
   await assert.rejects(store.listAccountObjects('11111111-1111-4111-8111-111111111111'), /incomplete archived event image inventory/);
   await store.close();
 });
+
+test('verified private image restore preserves bytes and refuses corrupt or conflicting objects', async () => {
+  const key = 'pending/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp';
+  const bytes = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#123456' } }).webp().toBuffer();
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let saved, request;
+  const store = createS3PendingImageStore(env, {
+    send: async input => {
+      request = input;
+      if (saved) throw Object.assign(new Error('exists'), { name: 'PreconditionFailed' });
+      saved = Buffer.from(input.Body);
+    },
+    get: async () => ({ ContentType: 'image/webp', ContentLength: saved.length, Body: Readable.from([saved]) }),
+  });
+  assert.equal(await store.putVerifiedPrivateImage({ key, bytes, sha256 }), true);
+  assert.equal(request.IfNoneMatch, '*'); assert.equal(request.ServerSideEncryption, 'AES256');
+  assert.deepEqual(saved, bytes);
+  assert.equal(await store.putVerifiedPrivateImage({ key, bytes, sha256 }), false);
+  await assert.rejects(store.putVerifiedPrivateImage({ key: '../bad', bytes, sha256 }), TypeError);
+  await assert.rejects(store.putVerifiedPrivateImage({ key, bytes, sha256: '0'.repeat(64) }), TypeError);
+  const corrupt = Buffer.from('not a valid webp image');
+  await assert.rejects(store.putVerifiedPrivateImage({ key, bytes: corrupt,
+    sha256: createHash('sha256').update(corrupt).digest('hex') }), TypeError);
+  saved = Buffer.from(bytes); saved[0] ^= 1;
+  await assert.rejects(store.putVerifiedPrivateImage({ key, bytes, sha256 }), /different bytes/);
+  store.close();
+});

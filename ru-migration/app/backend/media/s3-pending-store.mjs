@@ -148,8 +148,30 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
       ResponseContentDisposition: 'inline' }, 60);
   };
   const store = createPendingImageStore({ sharp, bucket, putObject });
+  const putVerifiedPrivateImage = async ({ key, bytes, sha256: expected } = {}) => {
+    const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+    if (typeof key !== 'string' || !new RegExp(`^pending/${uuid}/${uuid}\\.webp$`, 'i').test(key)
+        || !Buffer.isBuffer(bytes) || bytes.length < 12 || bytes.length > MAX_IMAGE_OBJECT_BYTES
+        || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) || sha256(bytes) !== expected) {
+      throw new TypeError('invalid verified private image');
+    }
+    // Restoration preserves the original WebP bytes. Decode before writing so
+    // a matching digest alone cannot admit a corrupt or oversized image.
+    try {
+      const image = sharp(bytes, { limitInputPixels: 20_000_000, failOn: 'error' });
+      const metadata = await image.metadata();
+      if (metadata.format !== 'webp' || !Number.isSafeInteger(metadata.width)
+          || !Number.isSafeInteger(metadata.height) || metadata.width < 1 || metadata.height < 1
+          || metadata.width * metadata.height > 20_000_000 || (metadata.pages ?? 1) !== 1) throw Error();
+      await image.raw().toBuffer();
+    } catch { throw new TypeError('invalid verified private image content'); }
+    const result = await putObject({ Bucket: bucket, Key: key, Body: Buffer.from(bytes),
+      ContentType: 'image/webp', ServerSideEncryption: 'AES256', IfNoneMatch: '*' });
+    return result.created;
+  };
   return Object.freeze({
     ...store,
+    putVerifiedPrivateImage,
     // A read-only authenticated bucket check. It does not prove write access
     // or that the bucket policy is private.
     async checkAvailability() {
