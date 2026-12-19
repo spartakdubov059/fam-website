@@ -1449,15 +1449,17 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       });
     },
 
-    async listPendingSchoolIdeas(schoolId, reviewerId, reviewerRole) {
-      if (!schoolId || !UUID.test(reviewerId || '') || !['school_admin', 'council_member'].includes(reviewerRole)) throw new TypeError('invalid idea review school');
-      const statement = reviewerRole === 'school_admin'
-        ? sql`SELECT id, school_id, user_id, text, image_status, ai_status, created_at
-          FROM fam_ideas WHERE school_id = ${schoolId} AND user_id != ${reviewerId} AND admin_status = 'new' AND ai_status != 'rejected'
-          ORDER BY created_at DESC LIMIT 50;`
-        : sql`SELECT id, school_id, user_id, text, image_status, ai_status, created_at
-          FROM fam_ideas WHERE school_id = ${schoolId} AND user_id != ${reviewerId} AND admin_status = 'new' AND ai_status = 'approved'
-          ORDER BY created_at DESC LIMIT 50;`;
+    async listPendingSchoolIdeas(schoolId, reviewerId, reviewerRole, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!schoolId || !UUID.test(reviewerId || '') || !['school_admin', 'council_member'].includes(reviewerRole)
+          || (before !== null && !cursor)) throw new TypeError('invalid idea review school or cursor');
+      const statement = sql`SELECT id, school_id, user_id, text, image_status, ai_status, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_ideas
+        WHERE school_id = ${schoolId} AND user_id != ${reviewerId} AND admin_status = 'new'
+          AND ai_status != 'rejected' AND (${reviewerRole} = 'school_admin' OR ai_status = 'approved')
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const ideas = (await statement)?.[0] ?? [];
       return Promise.all(ideas.map(async idea => {

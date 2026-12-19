@@ -151,7 +151,7 @@ test('school moderators can inspect and decide idea photos without rendering use
   let ideasPayload;
   await initializeListingModeration({ ...f, fetchImpl: async (url, init = {}) => {
     calls.push({ url, init });
-    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'council_member' } }) };
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'school_admin' } }) };
     if (url === '/api/v1/school/ideas') {
       ideasPayload = { ok: true, ideas: imageStatus === 'pending'
         ? [{ id, text: '<img src=x onerror=alert(1)>', image_keys: [key], image_status: imageStatus, ai_status: 'pending' }] : [] };
@@ -723,4 +723,27 @@ test('school administrators can load further message review pages and retry fail
   assert.equal(more.hidden, true);
   assert.ok(panel.children.find(item => item.className === 'ru-moderation-pages').children
     .some(item => item.children[1]?.textContent === 'Следующая'));
+});
+
+test('school idea review loads older pages and hides unapproved text from council', async () => {
+  const f = fixture();
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const idea = (id, text, ai_status) => ({ id, text, ai_status, image_status: 'none', image_keys: [] });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    const response = body => ({ ok: true, json: async () => body });
+    if (url === '/api/v1/me') return response({ ok: true, profile: { role: 'council_member' } });
+    if (url === '/api/v1/school/ideas') return response({ ok: true, ideas: [idea(first, 'Первая', 'approved')], has_more: true, next_cursor: 'cursor' });
+    if (url === '/api/v1/school/ideas?before=cursor') return response({ ok: true, has_more: false,
+      ideas: [idea(second, 'Следующая', 'approved'), idea(first, 'Скрытая', 'pending')] });
+    return response({ ok: true, listings: [], applications: [], requests: [], suspensions: [], ideas: [], reports: [] });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Школьные идеи и фотографии');
+  const more = panel.children.find(item => item.textContent === 'Загрузить следующие идеи');
+  assert.ok(more);
+  await more.listeners.click();
+  assert.equal(more.hidden, true);
+  const extra = panel.children.find(item => item.className === 'ru-moderation-pages');
+  assert.equal(extra.children.length, 1);
+  assert.equal(extra.children[0].children[0].textContent, 'Следующая');
 });

@@ -205,7 +205,14 @@ export async function initializeListingModeration({ document = globalThis.docume
         ideasPanel.append(node(document, 'h3', '', 'Школьные идеи и фотографии'));
         if (!schoolIdeasAvailable) ideasPanel.append(node(document, 'p', '', 'Не удалось загрузить предложения школы.'));
         else if (!schoolIdeas.length) ideasPanel.append(node(document, 'p', '', 'Новых предложений нет.'));
-        for (const idea of schoolIdeas) {
+        const seen = new Set();
+        const appendIdea = (target, idea) => {
+          if (!idea || !UUID.test(idea.id || '') || seen.has(idea.id) || typeof idea.text !== 'string'
+              || idea.text.length > 1000 || !['pending', 'approved'].includes(idea.ai_status)
+              || (me.profile.role !== 'school_admin' && idea.ai_status !== 'approved')
+              || !Array.isArray(idea.image_keys) || idea.image_keys.length > 3
+              || !['none', 'pending', 'approved', 'rejected'].includes(idea.image_status)) return;
+          seen.add(idea.id);
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'p', '', idea.text));
           card.append(node(document, 'p', 'ru-note', idea.ai_status === 'pending' ? 'Текст ожидает решения школы.'
@@ -237,7 +244,33 @@ export async function initializeListingModeration({ document = globalThis.docume
           } else if (idea.image_status === 'rejected') {
             card.append(node(document, 'p', '', 'Фото отклонены.'));
           }
-          ideasPanel.append(card);
+          target.append(card);
+        };
+        for (const idea of schoolIdeas) appendIdea(ideasPanel, idea);
+        let cursor = schoolIdeasResult?.has_more === true ? schoolIdeasResult.next_cursor : null;
+        if (typeof cursor === 'string' && cursor.length) {
+          const more = node(document, 'button', 'ru-button', 'Загрузить следующие идеи'); more.type = 'button';
+          const extra = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+          more.addEventListener('click', async () => {
+            if (more.disabled || !cursor) return;
+            more.disabled = true; notice.textContent = '';
+            try {
+              const response = await fetchImpl('/api/v1/school/ideas?before=' + encodeURIComponent(cursor),
+                { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.ideas)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || result.next_cursor === cursor))) throw new Error('incomplete');
+              for (const idea of result.ideas) appendIdea(extra, idea);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              more.hidden = !cursor;
+            } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+            finally { more.disabled = false; }
+          });
+          ideasPanel.append(extra, more, notice);
+        } else if (schoolIdeasResult?.has_more === true) {
+          ideasPanel.append(node(document, 'p', '', 'Список загружен не полностью. Обновите список.'));
         }
         queue.append(ideasPanel);
       };

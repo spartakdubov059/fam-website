@@ -812,9 +812,19 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!actor || !['school_admin', 'council_member'].includes(actor.role) || !actor.school_id) return { status: 403, body: { ok: false, error: 'forbidden' } };
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before))) return { status: 400, body: { ok: false, error: 'invalid_idea_cursor' } };
       if (typeof repository?.listPendingSchoolIdeas !== 'function') return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
-      try { return { status: 200, body: { ok: true, ideas: await repository.listPendingSchoolIdeas(actor.school_id, actor.id, actor.role) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      try {
+        const rows = await repository.listPendingSchoolIdeas(actor.school_id, actor.id, actor.role, ...(before === null ? [] : [before]));
+        if (!Array.isArray(rows) || rows.length > 51) throw new Error('incomplete_ideas');
+        const hasMore = rows.length > 50;
+        const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+        return { status: 200, body: { ok: true, ideas: rows.slice(0, 50).map(({ cursor_micros, ...row }) => row),
+          has_more: hasMore, next_cursor: nextCursor } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/school/ideas/workflow') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }

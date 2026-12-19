@@ -396,7 +396,10 @@ test('school idea review listing scopes pending text to admins and approved idea
   await repo.listPendingSchoolIdeas('school-a', reviewerId, 'school_admin');
   const adminQueue = calls.find(call => call.text.includes('FROM fam_ideas'));
   assert.match(adminQueue.text, /ai_status != 'rejected'/, 'school admins retain access to AI-pending ideas for adult review');
-  assert.doesNotMatch(adminQueue.text, /ai_status = 'approved'/);
+  assert.ok(adminQueue.values.includes('school_admin'));
+  assert.ok(councilQueue.values.includes('council_member'));
+  assert.match(adminQueue.text, /\? = 'school_admin' OR ai_status = 'approved'/);
+  await assert.rejects(repo.listPendingSchoolIdeas('school-a', reviewerId, 'school_admin', 'bad'), TypeError);
   await assert.rejects(repo.listPendingSchoolIdeas('school-a', reviewerId, 'student'), TypeError);
 });
 

@@ -1149,7 +1149,7 @@ test('idea image review queue and decisions are limited to authorized same-schoo
     repository: { getActiveAccountSuspension: async () => null, listPendingSchoolIdeas: async (schoolId, reviewerId, role) => { listedSchool = schoolId; listedReviewer = reviewerId; assert.equal(role, actor.role); return [{ id: 'idea-a', ai_status: 'approved', image_status: 'pending' }]; },
       reviewSchoolIdeaImages: async value => { reviewed = value; return value.schoolId === 'school-a'; } } });
   const list = req({}, 'GET'); list.url = '/api/v1/school/ideas';
-  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: 'idea-a', ai_status: 'approved', image_status: 'pending' }] } });
+  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: 'idea-a', ai_status: 'approved', image_status: 'pending' }], has_more: false, next_cursor: null } });
   assert.equal(listedSchool, 'school-a');
   assert.equal(listedReviewer, actor.id);
   const approve = req({ decision: 'approve' }, 'PATCH'); approve.url = '/api/v1/school/ideas/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/images';
@@ -1162,6 +1162,26 @@ test('idea image review queue and decisions are limited to authorized same-schoo
   assert.equal((await handler(crossSchoolApprove)).status, 404, 'the repository rejects cross-school reviews');
   actor = { id: 'student-a', school_id: 'school-a', role: 'student' };
   assert.equal((await handler(list)).status, 403);
+});
+
+test('idea review pagination validates cursors and preserves the reviewer scope', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const reviewer = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  let args;
+  const handler = createListingsApi({ authenticate: async () => ({ subject: 'staff' }),
+    resolveActor: async () => ({ id: reviewer, school_id: 'school-a', role: 'council_member' }),
+    repository: { getActiveAccountSuspension: async () => null, listPendingSchoolIdeas: async (...values) => {
+      args = values; return Array.from({ length: 51 }, () => ({ id, cursor_micros: '123', ai_status: 'approved' }));
+    } } });
+  const request = req({}, 'GET'); request.url = '/api/v1/school/ideas?before=123.' + id;
+  const result = await handler(request);
+  assert.deepEqual(args, ['school-a', reviewer, 'council_member', '123.' + id]);
+  assert.equal(result.body.ideas.length, 50);
+  assert.equal(result.body.has_more, true);
+  assert.equal(result.body.next_cursor, '123.' + id);
+  assert.equal(Object.hasOwn(result.body.ideas[0], 'cursor_micros'), false);
+  request.url = '/api/v1/school/ideas?before=bad';
+  assert.equal((await handler(request)).status, 400);
 });
 
 test('idea text moderation requires school staff and records a decision only through the scoped repository', async () => {

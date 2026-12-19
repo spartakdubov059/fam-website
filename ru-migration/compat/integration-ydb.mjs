@@ -36,6 +36,22 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  const ideaSchool = 'synthetic-ideas-' + randomUUID();
+  const ideaReviewer = randomUUID();
+  for (const status of ['approved', 'approved', 'pending', 'rejected']) {
+    await sql`INSERT INTO fam_ideas (id, user_id, school_id, text, image_status, ai_status, ai_summary, ai_reason, admin_status, created_at)
+      VALUES (${randomUUID()}, ${randomUUID()}, ${ideaSchool}, 'synthetic', 'none', ${status}, '', '', 'new', CurrentUtcTimestamp());`;
+  }
+  const adminIdeas = await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'school_admin');
+  const councilIdeas = await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'council_member');
+  assert.equal(adminIdeas.length, 3);
+  assert.equal(councilIdeas.length, 2);
+  assert.ok(councilIdeas.every(row => row.ai_status === 'approved' && !Object.hasOwn(row, 'user_id')));
+  const ideaCursor = formatMessageCursor(adminIdeas[0].cursor_micros, adminIdeas[0].id);
+  assert.deepEqual((await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'school_admin', ideaCursor)).map(row => row.id),
+    adminIdeas.slice(1).map(row => row.id));
+  assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-other-school', ideaReviewer, 'school_admin', ideaCursor), []);
+
   const reviewSchool = 'synthetic-review-' + randomUUID();
   for (let i = 0; i < 3; i++) {
     await sql`INSERT INTO fam_pending_messages (id, sender_id, receiver_id, school_id, listing_id, body, created_at)
