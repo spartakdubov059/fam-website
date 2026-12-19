@@ -8,6 +8,7 @@ import { assertRequiredFields, parseJson } from "./local-model-json.mjs";
 import { normalizeUnifiedDiffHunkCounts } from "./local-model-patch.mjs";
 import { isAllowedAgentPath } from "./validate-local-agent-patch.mjs";
 import { verifyModelEvidence } from "./local-model-evidence.mjs";
+import { exactEditSchema, generateExactEdit } from "./local-model-edit.mjs";
 
 const MODEL_URL =
   "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf";
@@ -37,6 +38,7 @@ function allowed(path) {
 }
 
 const inferenceBudget = createRequestBudget();
+const seenExactEdits = new Set();
 process.on("exit", () => {
   console.log("FAM_INFERENCE_USAGE=" + JSON.stringify(inferenceBudget.metrics()));
 });
@@ -446,6 +448,28 @@ function normalizeNarrowPatchResult(response) {
 }
 
 async function requestPatch(messages) {
+  if (!narrowTimeAgo && selected.length === 1) {
+    const path = selected[0];
+    const source = readFileSync(path, "utf8");
+    const generated = await generateExactEdit({
+      task, path, source, context: excerpts, seen: seenExactEdits,
+      request: (editMessages) => askModel(editMessages, exactEditSchema, 3000),
+    });
+    const line = generated.edit?.before.split(/\r?\n/).find((value) => value.trim());
+    const lineNumber = line ? source.slice(0, source.indexOf(generated.edit.before) +
+      generated.edit.before.indexOf(line)).split("\n").length : 0;
+    const evidence = lineNumber ? verifyModelEvidence(
+      [path + ":" + lineNumber + ": " + line], { [path]: source },
+    ) : [];
+    console.log("FAM_EXACT_EDIT=" + JSON.stringify({ reason: generated.reason, attempts: generated.attempts }));
+    return {
+      finding_status: generated.diff && evidence.length ? "issue_found" : "needs_research",
+      problem_summary: task, root_cause: String(generated.edit?.root_cause || ""),
+      evidence, unified_diff: evidence.length ? generated.diff : "",
+      summary: "Candidate requires independent QA and owner approval",
+      proposed_change: plan.plan, risk: "high", requires_approval: true, tests: [],
+    };
+  }
   const response = await askModel(
     messages,
     narrowTimeAgo ? narrowPatchSchema : patchSchema,
