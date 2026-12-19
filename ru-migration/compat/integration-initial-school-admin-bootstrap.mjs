@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { createYdbListingsRepository } from '../app/backend/repositories/ydb-listings.mjs';
@@ -6,6 +7,8 @@ import { createYdbListingsRepository } from '../app/backend/repositories/ydb-lis
 const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT ?? 'grpc://127.0.0.1:2136/local';
 if (!['grpc://127.0.0.1:2136/local', 'grpc://127.0.0.1:2236/local'].includes(endpoint)) throw Error('Disposable loopback YDB required');
 const driver = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
+const schoolId = 'synthetic-bootstrap-' + randomUUID();
+let cleanupSchool;
 try {
   await driver.ready();
   const client = query(driver);
@@ -15,9 +18,15 @@ try {
     return statement;
   };
   sql.begin = client.begin.bind(client);
-  const schoolId = 'synthetic-bootstrap-school';
   const repository = createYdbListingsRepository(sql, { initialAdminSchoolIds: ['lyceum_3', schoolId, 'synthetic-missing-school'] });
   await sql`INSERT INTO fam_schools (id, name, city) VALUES (${schoolId}, 'Синтетическая школа', NULL);`;
+  // Only remove rows belonging to the uniquely generated disposable fixture.
+  cleanupSchool = async () => {
+    await sql`DELETE FROM fam_school_admin_audit WHERE school_id = ${schoolId};`;
+    await sql`DELETE FROM fam_initial_school_admin_bootstrap WHERE school_id = ${schoolId};`;
+    await sql`DELETE FROM fam_user_profiles WHERE school_id = ${schoolId};`;
+    await sql`DELETE FROM fam_schools WHERE id = ${schoolId};`;
+  };
   // A migrated school remains sealed even without any current administrator.
   await sql`INSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES ('lyceum_3', CurrentUtcTimestamp());`;
   const existingAdmins = await sql`SELECT user_id FROM fam_user_profiles WHERE school_id = 'lyceum_3' AND role = 'school_admin';`;
@@ -58,5 +67,5 @@ try {
     'the bootstrap must create exactly one matching audit entry, independent of prior role-change audit rows');
   console.log('YDB_SYNTHETIC_INITIAL_ADMIN_BOOTSTRAP_PASS');
 } finally {
-  await driver.close();
+  try { await cleanupSchool?.(); } finally { await driver.close(); }
 }
