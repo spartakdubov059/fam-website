@@ -13,20 +13,38 @@ const CODER_EVENT_CODES = Object.freeze({
   notifications_load_failed: 'audit_client_resilience',
   database_request_failed: 'audit_client_resilience',
   auth_backend_failed: 'audit_client_resilience',
+  ci_workflow_failure: 'audit_agent_infrastructure',
+  worker_queue_failure: 'audit_agent_infrastructure',
+  worker_expired_lease: 'audit_agent_infrastructure',
+  qwen_repeated_failure: 'audit_agent_infrastructure',
+  qwen_stuck_run: 'audit_agent_infrastructure',
+  synthetic_ci_workflow_failure: 'audit_agent_infrastructure',
 });
+const INSPECTOR_SIGNAL_CODES = new Set([
+  'ci_workflow_failure', 'worker_queue_failure', 'worker_expired_lease',
+  'qwen_repeated_failure', 'qwen_stuck_run', 'synthetic_ci_workflow_failure',
+]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WORKER_ID = 'fam-ru-safe-worker-v1';
 const CODER_WORKER_ID = 'fam-agent-qwen-coder-v1';
+const PR_CHECK_PREFIX = 'Четыре обязательные проверки GitHub успешны для ';
+const PR_CHECK_SUFFIX = '. Проверка кода и разрешение владельца ожидаются.';
 const CODER_SUMMARY = Object.freeze({
   claimed: 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
   model_generated: 'Модель подготовила предложение; независимая QA ещё не подтверждена.',
-  qa_passed: 'Независимая QA прошла; PR ещё не создан.',
+  qa_passed: 'Независимая проверка сообщила об успешном прогоне; выпуск ожидает согласования.',
 });
+function isActiveCoderSummary(value) {
+  if (value === CODER_SUMMARY.claimed) return true;
+  if (typeof value !== 'string') return false;
+  return [CODER_SUMMARY.model_generated, CODER_SUMMARY.qa_passed].some(summary =>
+    value.startsWith(summary) && /^ \[sha256:[a-f0-9]{64}\]$/.test(value.slice(summary.length)));
+}
 const CODER_STAGES = Object.freeze({
   model_generated: { expected: CODER_SUMMARY.claimed, summary: CODER_SUMMARY.model_generated, renew: true },
   qa_passed: { expected: CODER_SUMMARY.model_generated, summary: CODER_SUMMARY.qa_passed, renew: true },
-  pr_created: { expected: CODER_SUMMARY.qa_passed, summary: 'PR создан после независимой QA; ожидает решения владельца.', release: true },
-  qa_failed: { expected: CODER_SUMMARY.qa_passed, summary: 'Независимая QA не прошла; изменение не считается выполненным.', status: 'blocked' },
+  pr_created: { expected: CODER_SUMMARY.qa_passed, summary: 'Исполнитель сообщил о созданном PR; независимая проверка кода, CI и решение владельца ещё ожидаются.', release: true },
+  qa_failed: { expected: CODER_SUMMARY.model_generated, summary: 'Независимая проверка не подтвердила предложение; изменение заблокировано до разбора.', status: 'blocked' },
   model_no_patch: { expected: CODER_SUMMARY.claimed, summary: 'Локальная модель не предложила подтверждённое исправление.', status: 'completed' },
   model_failed: { expected: CODER_SUMMARY.claimed, summary: 'Локальный анализатор завершился с ошибкой.', status: 'failed' },
   model_blocked: { expected: CODER_SUMMARY.claimed, summary: 'Задание остановлено защитными ограничениями.', status: 'blocked' },
@@ -59,6 +77,115 @@ function isUtcTaskSlot(taskType, value) {
 export function createYdbAgentTaskQueue(sql) {
   if (typeof sql !== 'function') throw new TypeError('YDB query client is required');
   return Object.freeze({
+    async listRuPrCheckCandidates() {
+      // Exclude evidence for the current revision before applying LIMIT. Otherwise
+      // old verified tasks can permanently hide newer pending tasks.
+      const rows = await sql`SELECT t.id AS id, t.pr_url AS pr_url, t.pr_commit_sha AS pr_commit_sha
+        FROM (SELECT id, pr_url, pr_commit_sha, updated_at,
+          ${PR_CHECK_PREFIX} || pr_commit_sha || ${PR_CHECK_SUFFIX} AS check_summary
+          FROM fam_agent_tasks WHERE agent_key = 'technical' AND task_type = 'coder_patch_request'
+            AND status = 'awaiting_approval' AND source IN ('system', 'scheduled_audit')) AS t
+        LEFT ONLY JOIN (SELECT task_id, summary FROM fam_agent_task_events
+          WHERE actor = 'fam-ru-pr-checker-v1' AND event_type = 'progress') AS e
+          ON t.id = e.task_id AND t.check_summary = e.summary
+        ORDER BY t.updated_at ASC, t.id ASC LIMIT 20;`;
+      const candidates = (rows?.[0] ?? []).flatMap(row => {
+        const match = /^https:\/\/github\.com\/spartakdubov059\/fam-website\/pull\/(\d{1,8})$/.exec(row.pr_url || '');
+        return UUID.test(row.id || '') && match && /^[0-9a-f]{40}$/.test(row.pr_commit_sha || '')
+          ? [{ id: row.id, number: Number(match[1]), sha: row.pr_commit_sha }] : [];
+      });
+      const pending = [];
+      for (const candidate of candidates) {
+        const eventId = deterministicId('ru_pr_checks', `${candidate.id}:${candidate.sha}`);
+        const events = await sql`SELECT id FROM fam_agent_task_events WHERE id = ${eventId} LIMIT 1;`;
+        if (!events?.[0]?.[0]) pending.push(candidate);
+        if (pending.length === 3) break;
+      }
+      return pending;
+    },
+    async recordRuPrChecks({ id, number, sha } = {}) {
+      if (!UUID.test(id || '') || !Number.isSafeInteger(number) || number < 1 || number > 99_999_999
+          || !/^[0-9a-f]{40}$/.test(sha || '')) throw new TypeError('invalid PR evidence');
+      const eventId = deterministicId('ru_pr_checks', `${id}:${sha}`);
+      const url = `https://github.com/spartakdubov059/fam-website/pull/${number}`;
+      return sql.begin(async tx => {
+        const rows = await tx`SELECT status, pr_url, pr_commit_sha FROM fam_agent_tasks WHERE id = ${id}
+          AND agent_key = 'technical' AND task_type = 'coder_patch_request'
+          AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
+        const task = rows?.[0]?.[0];
+        if (task?.status !== 'awaiting_approval' || task.pr_url !== url || task.pr_commit_sha !== sha) return false;
+        const existing = await tx`SELECT id FROM fam_agent_task_events WHERE id = ${eventId} LIMIT 1;`;
+        if (existing?.[0]?.[0]) return true;
+        await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+          VALUES (${eventId}, ${id}, 'progress', 'fam-ru-pr-checker-v1',
+            ${`${PR_CHECK_PREFIX}${sha}${PR_CHECK_SUFFIX}`}, CurrentUtcTimestamp());`;
+        return true;
+      });
+    },
+    async enqueueInspectorSignal({ signalCode, eventId, occurrences } = {}) {
+      if (!INSPECTOR_SIGNAL_CODES.has(signalCode)
+          || typeof eventId !== 'string'
+          || !/^[a-z0-9:_-]{3,100}$/.test(eventId)
+          || !Number.isSafeInteger(occurrences)
+          || occurrences < 1
+          || occurrences > 1000) {
+        throw new TypeError('invalid inspector signal');
+      }
+      const signature = signalCode === 'synthetic_ci_workflow_failure' && eventId.startsWith('runtime_smoke:')
+        ? `${signalCode}:runtime_smoke` : signalCode;
+      return sql.begin({ idempotent: true }, async tx => {
+        const existing = await tx`SELECT outcome FROM fam_agent_inspector_signals WHERE event_id = ${eventId} LIMIT 1;`;
+        if (existing?.[0]?.[0]) return { ok: true, task_created: false, reason: 'duplicate_event' };
+
+        const cooldown = await tx`SELECT event_id FROM fam_agent_inspector_signals
+          WHERE signature = ${signature} AND outcome = 'queued'
+            AND created_at > CurrentUtcTimestamp() - Interval('P7D') LIMIT 1;`;
+        if (cooldown?.[0]?.[0]) {
+          await tx`INSERT INTO fam_agent_inspector_signals
+            (event_id, signal_code, signature, outcome, task_id, created_at)
+            VALUES (${eventId}, ${signalCode}, ${signature}, 'deduped', CAST(NULL AS Utf8?), CurrentUtcTimestamp());`;
+          return { ok: true, task_created: false, reason: 'signal_cooldown' };
+        }
+
+        const active = await tx`SELECT id FROM fam_agent_tasks
+          WHERE agent_key = 'technical' AND task_type = 'coder_patch_request'
+            AND status IN ('queued', 'claimed', 'in_progress') LIMIT 1;`;
+        if (active?.[0]?.[0]) {
+          await tx`INSERT INTO fam_agent_inspector_signals
+            (event_id, signal_code, signature, outcome, task_id, created_at)
+            VALUES (${eventId}, ${signalCode}, ${signature}, 'active_task', CAST(NULL AS Utf8?), CurrentUtcTimestamp());`;
+          return { ok: true, task_created: false, reason: 'coder_task_already_active' };
+        }
+
+        const taskId = randomUUID();
+        const priority = ['worker_queue_failure', 'worker_expired_lease'].includes(signalCode) ? 'high' : 'normal';
+        const payloadJson = JSON.stringify({
+          task_key: 'audit_agent_infrastructure',
+          event_code: signalCode,
+          page_area: 'agent_infrastructure',
+          occurrences,
+        });
+        await tx`INSERT INTO fam_agent_tasks
+          (id, agent_key, task_type, title, description, priority, status, source, approval_required,
+            payload_json, result_summary, attempt_count, max_attempts, available_at, claim_token,
+            claimed_by, claimed_at, lease_expires_at, started_at, finished_at, created_at, updated_at)
+          VALUES (${taskId}, 'technical', 'coder_patch_request',
+            'Проверка подтверждённого сигнала инфраструктуры агентов',
+            'Проверить узкую область управляющей инфраструктуры по коду сигнала. Не читать журналы, пользовательские данные или секреты.',
+            ${priority}, 'queued', 'scheduled_audit', false, ${payloadJson}, NULL,
+            Unwrap(CAST(0 AS Uint32)), Unwrap(CAST(2 AS Uint32)), CurrentUtcTimestamp(), NULL,
+            NULL, NULL, NULL, NULL, NULL, CurrentUtcTimestamp(), CurrentUtcTimestamp());`;
+        await tx`INSERT INTO fam_agent_inspector_signals
+          (event_id, signal_code, signature, outcome, task_id, created_at)
+          VALUES (${eventId}, ${signalCode}, ${signature}, 'queued', ${taskId}, CurrentUtcTimestamp());`;
+        await tx`INSERT INTO fam_agent_task_events
+          (id, task_id, event_type, actor, summary, created_at)
+          VALUES (${randomUUID()}, ${taskId}, 'created', 'fam-agent-inspector',
+            'INSPECTOR поставил ограниченную техническую проверку в очередь.', CurrentUtcTimestamp());`;
+        return { ok: true, task_created: true, task_id: taskId, reason: 'queued' };
+      });
+    },
+
     async enqueueSafeTask(taskType, slot) {
       const task = Object.hasOwn(TASKS, taskType) ? TASKS[taskType] : null;
       if (!task || !isUtcTaskSlot(taskType, slot)) throw new TypeError('invalid safe agent task');
@@ -222,7 +349,7 @@ export function createYdbAgentTaskQueue(sql) {
         const valid = task && typeof task === 'object' && !Array.isArray(task)
           && Object.keys(task).sort().join(',') === 'event_code,occurrences,page_area,task_key'
           && Object.entries(CODER_EVENT_CODES).some(([eventCode, taskKey]) => eventCode === task.event_code && taskKey === task.task_key)
-          && ['auth', 'listings', 'notifications', 'database', 'other'].includes(task.page_area)
+          && ['auth', 'listings', 'notifications', 'database', 'other', 'agent_infrastructure'].includes(task.page_area)
           && Number.isInteger(task.occurrences) && task.occurrences >= 0 && task.occurrences <= 1000;
         if (!valid || row.available !== true && row.lease_expired !== true) return null;
         const claimToken = randomUUID();
@@ -271,6 +398,37 @@ export function createYdbAgentTaskQueue(sql) {
       });
     },
 
+    async releaseSafeCoderTask({ id, workerId, claimToken } = {}) {
+      if (!UUID.test(id || '') || workerId !== 'fam-agent-qwen-coder-v1' || !UUID.test(claimToken || '')) {
+        throw new TypeError('invalid coder task release');
+      }
+      return sql.begin(async tx => {
+        const rows = await tx`SELECT status, claimed_by, claim_token, attempt_count,
+            lease_expires_at > CurrentUtcTimestamp() AS lease_valid
+          FROM fam_agent_tasks WHERE id = ${id} AND agent_key = 'technical'
+            AND task_type = 'coder_patch_request' AND approval_required = false
+            AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
+        const task = rows?.[0]?.[0];
+        if (task?.status !== 'claimed' || task.claimed_by !== workerId || task.claim_token !== claimToken
+            || task.lease_valid !== true || Number(task.attempt_count) < 1) return false;
+        const summary = 'Задача возвращена в очередь: журнал юридической рекомендации временно недоступен.';
+        await tx`UPDATE fam_agent_tasks SET status = 'queued', result_summary = ${summary},
+            attempt_count = Unwrap(CAST(Unwrap(CAST(attempt_count AS Uint32)) - Unwrap(CAST(1 AS Uint32)) AS Uint32)),
+            claimed_by = CAST(NULL AS Utf8?), claim_token = CAST(NULL AS Utf8?),
+            claimed_at = CAST(NULL AS Timestamp?), lease_expires_at = CAST(NULL AS Timestamp?),
+            started_at = CAST(NULL AS Timestamp?), finished_at = CAST(NULL AS Timestamp?),
+            available_at = CurrentUtcTimestamp(), updated_at = CurrentUtcTimestamp()
+          WHERE id = ${id} AND agent_key = 'technical' AND task_type = 'coder_patch_request'
+            AND approval_required = false AND source IN ('system', 'scheduled_audit')
+            AND status = 'claimed' AND claimed_by = ${workerId} AND claim_token = ${claimToken}
+            AND attempt_count > 0 AND lease_expires_at > CurrentUtcTimestamp();`;
+        await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+          VALUES (${randomUUID()}, ${id}, 'retry_scheduled', ${workerId},
+            'Задача возвращена в очередь без запуска модели после сбоя архива юридической рекомендации.', CurrentUtcTimestamp());`;
+        return true;
+      });
+    },
+
     async heartbeatSafeCoderTask({ id, workerId, claimToken, leaseSeconds = 1800 } = {}) {
       if (!UUID.test(id || '') || workerId !== CODER_WORKER_ID || !UUID.test(claimToken || '')
           || leaseSeconds !== 1800) {
@@ -283,7 +441,7 @@ export function createYdbAgentTaskQueue(sql) {
             AND task_type = 'coder_patch_request' AND approval_required = false
             AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
         const task = rows?.[0]?.[0];
-        if (task?.status !== 'in_progress' || !Object.values(CODER_SUMMARY).includes(task.result_summary)
+        if (task?.status !== 'in_progress' || !isActiveCoderSummary(task.result_summary)
             || task.claimed_by !== workerId || task.claim_token !== claimToken || task.lease_valid !== true) return false;
         await tx`UPDATE fam_agent_tasks SET lease_expires_at = CurrentUtcTimestamp() + Interval('PT30M'),
             updated_at = CurrentUtcTimestamp()
@@ -298,11 +456,20 @@ export function createYdbAgentTaskQueue(sql) {
       });
     },
 
-    async advanceSafeCoderTask({ id, workerId, claimToken, stage, prNumber } = {}) {
+    async advanceSafeCoderTask({ id, workerId, reviewerId, claimToken, stage, patchSha256, prNumber, prUrl, commitSha } = {}) {
       const transition = Object.hasOwn(CODER_STAGES, stage) ? CODER_STAGES[stage] : null;
+      const reviewStage = stage === 'qa_passed' || stage === 'qa_failed';
+      const bindsPatch = stage === 'model_generated' || reviewStage;
+      const validDigest = typeof patchSha256 === 'string' && /^[a-f0-9]{64}$/.test(patchSha256);
+      const expectedPrUrl = Number.isSafeInteger(prNumber) && prNumber > 0 && prNumber <= 99_999_999
+        ? `https://github.com/spartakdubov059/fam-website/pull/${prNumber}` : null;
       if (!UUID.test(id || '') || workerId !== CODER_WORKER_ID || !UUID.test(claimToken || '') || !transition
-          || (stage === 'pr_created' && (!Number.isSafeInteger(prNumber) || prNumber < 1 || prNumber > 99_999_999))
-          || (stage !== 'pr_created' && prNumber !== undefined)) throw new TypeError('invalid coder task stage');
+          || (reviewStage ? reviewerId !== 'fam-ru-independent-qa-v1' : reviewerId !== undefined)
+          || (bindsPatch ? !validDigest : patchSha256 !== undefined)
+          || (stage === 'pr_created' && (!expectedPrUrl || prUrl !== expectedPrUrl || !/^[0-9a-f]{40}$/i.test(commitSha || '')))
+          || (stage !== 'pr_created' && (prNumber !== undefined || prUrl !== undefined || commitSha !== undefined))) {
+        throw new TypeError('invalid coder task stage');
+      }
       return sql.begin(async tx => {
         const rows = await tx`SELECT status, result_summary, claimed_by, claim_token,
             lease_expires_at > CurrentUtcTimestamp() AS lease_valid
@@ -310,14 +477,36 @@ export function createYdbAgentTaskQueue(sql) {
             AND task_type = 'coder_patch_request' AND approval_required = false
             AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
         const task = rows?.[0]?.[0];
-        if (task?.status !== 'in_progress' || task.result_summary !== transition.expected
+        const expectedSummaries = Array.isArray(transition.expected) ? transition.expected : [transition.expected];
+        const stamp = digest => ' [sha256:' + digest + ']';
+        const expectedState = reviewStage
+          ? expectedSummaries.some(summary => task?.result_summary === summary + stamp(patchSha256))
+          : stage === 'pr_created'
+            ? typeof task?.result_summary === 'string' && task.result_summary.startsWith(CODER_STAGES.qa_passed.summary)
+              && /^[a-f0-9]{64}$/.test(task.result_summary.slice(CODER_STAGES.qa_passed.summary.length).match(/^ \[sha256:([a-f0-9]{64})\]$/)?.[1] || '')
+            : expectedSummaries.includes(task?.result_summary);
+        if (task?.status !== 'in_progress' || !expectedState
             || task.claimed_by !== workerId || task.claim_token !== claimToken || task.lease_valid !== true) return false;
-        const status = transition.status || 'in_progress';
+        const expectedSummary = task.result_summary;
+        const status = transition.status || (stage === 'pr_created' ? 'awaiting_approval' : 'in_progress');
         const release = Boolean(transition.status || transition.release);
         const finished = status === 'completed';
         const eventType = status === 'in_progress' ? 'progress' : status;
-        const summary = stage === 'pr_created' ? `${transition.summary} №${prNumber}.` : transition.summary;
-        if (release) {
+        const summary = stage === 'pr_created'
+          ? `${transition.summary} ${prUrl} (${commitSha.toLowerCase()}).` + task.result_summary.slice(CODER_STAGES.qa_passed.summary.length)
+          : transition.summary + (bindsPatch ? stamp(patchSha256) : '');
+        if (stage === 'pr_created') {
+          await tx`UPDATE fam_agent_tasks SET status = ${status}, result_summary = ${summary},
+              pr_url = ${prUrl}, pr_commit_sha = ${commitSha.toLowerCase()},
+              finished_at = CAST(NULL AS Timestamp?), lease_expires_at = CAST(NULL AS Timestamp?),
+              claimed_by = CAST(NULL AS Utf8?), claim_token = CAST(NULL AS Utf8?),
+              claimed_at = CAST(NULL AS Timestamp?), updated_at = CurrentUtcTimestamp()
+            WHERE id = ${id} AND claimed_by = ${workerId} AND claim_token = ${claimToken}
+              AND agent_key = 'technical' AND task_type = 'coder_patch_request' AND approval_required = false
+              AND source IN ('system', 'scheduled_audit')
+              AND status = 'in_progress' AND result_summary = ${expectedSummary}
+              AND lease_expires_at > CurrentUtcTimestamp();`;
+        } else if (release) {
           if (finished) {
             await tx`UPDATE fam_agent_tasks SET status = ${status}, result_summary = ${summary},
                 finished_at = CurrentUtcTimestamp(), lease_expires_at = CAST(NULL AS Timestamp?),
@@ -326,7 +515,7 @@ export function createYdbAgentTaskQueue(sql) {
               WHERE id = ${id} AND claimed_by = ${workerId} AND claim_token = ${claimToken}
                 AND agent_key = 'technical' AND task_type = 'coder_patch_request' AND approval_required = false
                 AND source IN ('system', 'scheduled_audit')
-                AND status = 'in_progress' AND result_summary = ${transition.expected}
+                AND status = 'in_progress' AND result_summary = ${expectedSummary}
                 AND lease_expires_at > CurrentUtcTimestamp();`;
           } else {
             await tx`UPDATE fam_agent_tasks SET status = ${status}, result_summary = ${summary},
@@ -336,7 +525,7 @@ export function createYdbAgentTaskQueue(sql) {
               WHERE id = ${id} AND claimed_by = ${workerId} AND claim_token = ${claimToken}
                 AND agent_key = 'technical' AND task_type = 'coder_patch_request' AND approval_required = false
                 AND source IN ('system', 'scheduled_audit')
-                AND status = 'in_progress' AND result_summary = ${transition.expected}
+                AND status = 'in_progress' AND result_summary = ${expectedSummary}
                 AND lease_expires_at > CurrentUtcTimestamp();`;
           }
         } else {
@@ -346,11 +535,11 @@ export function createYdbAgentTaskQueue(sql) {
             WHERE id = ${id} AND claimed_by = ${workerId} AND claim_token = ${claimToken}
               AND agent_key = 'technical' AND task_type = 'coder_patch_request' AND approval_required = false
               AND source IN ('system', 'scheduled_audit')
-              AND status = 'in_progress' AND result_summary = ${transition.expected}
+              AND status = 'in_progress' AND result_summary = ${expectedSummary}
               AND lease_expires_at > CurrentUtcTimestamp();`;
         }
         await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
-          VALUES (${randomUUID()}, ${id}, ${eventType}, ${workerId}, ${summary}, CurrentUtcTimestamp());`;
+          VALUES (${randomUUID()}, ${id}, ${eventType}, ${reviewStage ? reviewerId : workerId}, ${summary}, CurrentUtcTimestamp());`;
         return true;
       });
     },
@@ -448,7 +637,7 @@ export function createYdbAgentTaskQueue(sql) {
           AND lease_expires_at <= CurrentUtcTimestamp();`,
         sql`SELECT MIN(created_at) AS oldest_queued_at FROM fam_agent_tasks WHERE status = 'queued';`,
       ]);
-      const counts = { queued: 0, claimed: 0, in_progress: 0 };
+      const counts = { queued: 0, claimed: 0, in_progress: 0, awaiting_approval: 0 };
       for (const row of statuses?.[0] ?? []) {
         if (!Object.hasOwn(counts, row.status) && !['failed', 'blocked', 'completed', 'cancelled'].includes(row.status)) {
           throw new TypeError('invalid agent task status');
@@ -471,6 +660,7 @@ export function createYdbAgentTaskQueue(sql) {
         queued: counts.queued,
         claimed: counts.claimed,
         in_progress: counts.in_progress,
+        awaiting_approval: counts.awaiting_approval,
         failed_last_24h: failedLast24,
         expired_leases: expiredLeases,
         oldest_queued_minutes: Number.isFinite(oldestMs) ? Math.max(0, Math.floor((Date.now() - oldestMs) / 60_000)) : 0,
@@ -483,9 +673,9 @@ export function createYdbAgentTaskQueue(sql) {
 
     async getAgentTaskMetrics() {
       const agents = new Set(['orchestrator', 'technical', 'database', 'moderation', 'safety', 'quality', 'growth']);
-      const statuses = new Set(['queued', 'claimed', 'in_progress', 'blocked', 'completed', 'failed', 'cancelled']);
+      const statuses = new Set(['queued', 'claimed', 'in_progress', 'awaiting_approval', 'blocked', 'completed', 'failed', 'cancelled']);
       const rows = await sql`SELECT agent_key, status, COUNT(*) AS count FROM fam_agent_tasks
-        GROUP BY agent_key, status ORDER BY agent_key, status LIMIT 50;`;
+        GROUP BY agent_key, status ORDER BY agent_key, status LIMIT 56;`;
       const metrics = [];
       for (const row of rows?.[0] ?? []) {
         const count = Number(row.count);
@@ -495,7 +685,7 @@ export function createYdbAgentTaskQueue(sql) {
         }
         metrics.push({ agent_key: row.agent_key, status: row.status, count });
       }
-      if (metrics.length > 49) throw new TypeError('invalid agent task metrics');
+      if (metrics.length > 56) throw new TypeError('invalid agent task metrics');
       return metrics;
     },
 

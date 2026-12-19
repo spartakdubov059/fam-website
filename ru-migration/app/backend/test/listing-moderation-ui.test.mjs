@@ -33,6 +33,36 @@ function fixture() {
   return { document: { getElementById: id => elements[id], createElement: tag => new FakeNode(tag) }, panel, status, queue };
 }
 
+test('school listing removal is available to administrators and requires confirmation and step-up', async () => {
+  const f = fixture(), calls = [];
+  const listingId = '22222222-2222-4222-8222-222222222222';
+  let removed = false;
+  const reply = (body, status = 200) => ({ ok: status === 200, status, json: async () => body });
+  await initializeListingModeration({ ...f, confirmImpl: () => true,
+    promptImpl: message => message.includes('шестизначный') ? '123456' : 'УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ',
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url, init });
+      if (url === '/api/v1/me') return reply({ ok: true, profile: { id: '11111111-1111-4111-8111-111111111111', role: 'school_admin' } });
+      if (url === '/api/v1/school/admin/overview') return reply({ ok: true, users: [], audit: [], deletion_requests: [], suspensions: [],
+        listings: removed ? [] : [{ id: listingId, title: '<Объявление>', status: 'active' }] });
+      if (url === `/api/v1/school/listings/${listingId}`) {
+        assert.equal(init.method, 'DELETE');
+        if (!calls.some(call => call.url === '/api/v1/me/step-up/email' && JSON.parse(call.init.body).action === 'verify'))
+          return reply({ error: 'fresh_authentication_required' }, 403);
+        removed = true; return reply({ ok: true, image_cleanup: 'queued' });
+      }
+      if (url === '/api/v1/me/step-up/email') return reply({ ok: true });
+      return reply({ ok: true, listings: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], ideas: [] });
+    } });
+  const overview = f.queue.children.find(item => item.children[0]?.textContent === 'Обзор школы');
+  const panel = overview.children.find(item => item.children[0]?.textContent === 'Объявления школы');
+  const button = panel.children.find(item => item.tagName === 'article').children.find(item => item.tagName === 'button');
+  await button.listeners.click();
+  assert.equal(removed, true);
+  assert.equal(calls.filter(call => call.url === `/api/v1/school/listings/${listingId}`).length, 2);
+  assert.match(f.status.textContent, /Очистка фотографии ожидает/);
+});
+
 test('school moderators review same-school pending photos and publish only after photo approval', async () => {
   const f = fixture();
   const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -96,7 +126,7 @@ test('school admin bulk idea cleanup uses source-authorized role and exact confi
     fetchImpl: async (url, init = {}) => {
       calls.push({ url, init });
       if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'school_admin' } }) };
-      if (url === '/api/v1/school/ideas/workflow') return { ok: true, json: async () => ({ ok: true, ideas: present
+      if (url === '/api/v1/school/ideas/workflow') return { ok: true, json: async () => ({ ok: true, has_more: false, ideas: present
         ? [{ id, text: 'Идея участника', admin_status: 'in_progress', is_own: false }] : [] }) };
       if (url === `/api/v1/ideas/${id}` && init.method === 'DELETE') {
         present = false;
@@ -121,7 +151,7 @@ test('school moderators can inspect and decide idea photos without rendering use
   let ideasPayload;
   await initializeListingModeration({ ...f, fetchImpl: async (url, init = {}) => {
     calls.push({ url, init });
-    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'council_member' } }) };
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'school_admin' } }) };
     if (url === '/api/v1/school/ideas') {
       ideasPayload = { ok: true, ideas: imageStatus === 'pending'
         ? [{ id, text: '<img src=x onerror=alert(1)>', image_keys: [key], image_status: imageStatus, ai_status: 'pending' }] : [] };
@@ -361,7 +391,7 @@ test('school suspension UI explains the email step-up flow and fails safely when
   const issue = calls.find(call => call.init.method === 'PATCH' && JSON.parse(call.init.body).action === 'issue');
   assert.equal(issue.url, `/api/v1/suspensions/${target}`);
   assert.deepEqual(JSON.parse(issue.init.body), { action: 'issue', duration_hours: 72, reason: reason.value });
-  assert.match(f.status.textContent, /Не удалось подтвердить административное действие по почте/);
+  assert.match(f.status.textContent, /Не удалось подтвердить действие по почте/);
   assert.equal(f.status.children.some(child => child.href), false);
   const activeCard = f.queue.children.find(card => card.children.some(child => child.textContent?.startsWith('Причина:')));
   const lift = activeCard.children.at(-1);
@@ -663,4 +693,99 @@ test('school administrator approval requires the exact browser confirmation befo
   const patch = calls.find(call => call.url === `/api/v1/deletion-requests/${requestId}` && call.init.method === 'PATCH');
   assert.deepEqual(JSON.parse(patch.init.body), { decision: 'approve', confirmation: 'УДАЛИТЬ АККАУНТ УЧАСТНИКА' });
   assert.equal(f.document.getElementById('ruDeletionReviewQueue').children.length, 0);
+});
+
+test('school administrators can load further message review pages and retry failures', async () => {
+  const f = fixture();
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const second = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const sender = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  let attempts = 0;
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    const response = body => ({ ok: true, json: async () => body });
+    if (url === '/api/v1/me') return response({ ok: true, profile: { role: 'school_admin' } });
+    if (url === '/api/v1/messages/moderation') return response({ ok: true, has_more: true, next_cursor: 'cursor',
+      messages: [{ id: first, sender_id: sender, body: 'Первая' }] });
+    if (url.startsWith('/api/v1/messages/moderation?after=')) {
+      if (++attempts === 1) return { ok: false, json: async () => null };
+      return response({ ok: true, has_more: false, messages: [{ id: second, sender_id: sender, body: 'Следующая' }] });
+    }
+    const arrays = { listings: [], applications: [], requests: [], suspensions: [], targets: [], reports: [], ideas: [],
+      users: [], audit: [], deletion_requests: [] };
+    return response({ ok: true, ...arrays });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Сообщения на школьной проверке');
+  const more = panel.children.find(item => item.textContent === 'Загрузить следующие сообщения');
+  assert.ok(more);
+  await more.listeners.click();
+  assert.equal(more.hidden, false);
+  await more.listeners.click();
+  assert.equal(more.hidden, true);
+  assert.ok(panel.children.find(item => item.className === 'ru-moderation-pages').children
+    .some(item => item.children[1]?.textContent === 'Следующая'));
+});
+
+test('school idea review loads older pages and hides unapproved text from council', async () => {
+  const f = fixture();
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const idea = (id, text, ai_status) => ({ id, text, ai_status, image_status: 'none', image_keys: [] });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    const response = body => ({ ok: true, json: async () => body });
+    if (url === '/api/v1/me') return response({ ok: true, profile: { role: 'council_member' } });
+    if (url === '/api/v1/school/ideas') return response({ ok: true, ideas: [idea(first, 'Первая', 'approved')], has_more: true, next_cursor: 'cursor' });
+    if (url === '/api/v1/school/ideas?before=cursor') return response({ ok: true, has_more: false,
+      ideas: [idea(second, 'Следующая', 'approved'), idea(first, 'Скрытая', 'pending')] });
+    return response({ ok: true, listings: [], applications: [], requests: [], suspensions: [], ideas: [], reports: [] });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Школьные идеи и фотографии');
+  const more = panel.children.find(item => item.textContent === 'Загрузить следующие идеи');
+  assert.ok(more);
+  await more.listeners.click();
+  assert.equal(more.hidden, true);
+  const extra = panel.children.find(item => item.className === 'ru-moderation-pages');
+  assert.equal(extra.children.length, 1);
+  assert.equal(extra.children[0].children[0].textContent, 'Следующая');
+});
+
+test('workflow loads further pages without offering partial bulk deletion', async () => {
+  const f = fixture(); const calls = [];
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const reply = body => ({ ok: true, json: async () => body });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    calls.push(url);
+    if (url === '/api/v1/me') return reply({ ok: true, profile: { role: 'school_admin' } });
+    if (url === '/api/v1/school/ideas/workflow') return reply({ ok: true, has_more: true, next_cursor: 'cursor', ideas: [{ id: first, text: 'Первая', admin_status: 'done', is_own: false }] });
+    if (url === '/api/v1/school/ideas/workflow?before=cursor') return reply({ ok: true, has_more: false, ideas: [{ id: second, text: 'Вторая', admin_status: 'new', is_own: true }] });
+    return reply({ ok: true, listings: [], ideas: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], users: [], audit: [], deletion_requests: [] });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Работа с одобренными идеями');
+  assert.equal(panel.children.some(item => item.textContent.startsWith('Очистить:')), false);
+  const more = panel.children.find(item => item.textContent === 'Загрузить следующие статусы');
+  await more.listeners.click();
+  assert.equal(more.hidden, true);
+  assert.equal(panel.children.find(item => item.className === 'ru-moderation-pages' || item.tagName === 'div').children[0].children[0].textContent, 'Вторая');
+  assert.ok(calls.includes('/api/v1/school/ideas/workflow?before=cursor'));
+});
+
+test('school administrators can load target pages for restrictions and role management', async () => {
+  const f = fixture();
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const reply = body => ({ ok: true, json: async () => body });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return reply({ ok: true, profile: { role: 'school_admin' } });
+    if (url === '/api/v1/suspensions/targets' || url === '/api/v1/role-management/targets')
+      return reply({ ok: true, targets: [{ id: first, role: 'council_member', first_name: 'Первый' }], has_more: true, next_after: first });
+    if (url.endsWith('?after=' + first))
+      return reply({ ok: true, targets: [{ id: second, role: 'council_member', first_name: 'Второй' }], has_more: false });
+    return reply({ ok: true, listings: [], ideas: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], users: [], audit: [], deletion_requests: [] });
+  } });
+  const panels = f.queue.children.filter(panel => panel.children.some(child => child.textContent === 'Загрузить следующих пользователей'));
+  assert.equal(panels.length, 2);
+  for (const panel of panels) {
+    const more = panel.children.find(child => child.textContent === 'Загрузить следующих пользователей');
+    await more.listeners.click(); assert.equal(more.hidden, true);
+  }
+  const rolePanel = panels.find(panel => panel.children[0].textContent === 'Управление полномочиями школы');
+  assert.ok(rolePanel.children.some(row => row.children[0]?.textContent?.includes('Второй')));
 });

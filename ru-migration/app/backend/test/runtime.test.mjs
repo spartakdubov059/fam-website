@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkYdbReadiness, createRuntime, createYdbReadinessProbe, getAuthConfiguration, getRuntimeReadiness } from '../runtime.mjs';
+import { checkYdbReadiness, createRuntime, createYdbReadinessProbe, createMediaReadinessProbe, getAuthConfiguration, getRuntimeReadiness } from '../runtime.mjs';
 
 test('auth configuration accepts exactly one complete supported mode', () => {
   assert.deepEqual(getAuthConfiguration({
@@ -42,6 +42,7 @@ test('runtime readiness requires auth, YDB and object storage for the complete R
     oidcConfigured: true,
     databaseReady: true,
     mediaConfigured: true,
+    mediaReady: true,
   }), {
     mode: 'isolated-copy',
     ready: true,
@@ -72,7 +73,7 @@ test('runtime readiness remains false when neither supported auth mode is config
 
 test('runtime readiness is false when YDB is unavailable', () => {
   const readiness = getRuntimeReadiness({ yandexConfigured: true, oidcConfigured: false,
-    databaseReady: false, mediaConfigured: true });
+    databaseReady: false, mediaConfigured: true, mediaReady: true });
   assert.equal(readiness.ready, false);
   assert.deepEqual(readiness.services, { auth: true, database: false, objectStorage: true });
   assert.equal(readiness.message, 'Russian backend database is not ready.');
@@ -105,4 +106,29 @@ test('YDB readiness coalesces simultaneous checks and caches results briefly', a
   assert.equal(calls, 2);
   release([[{ ready: 1 }]]);
   assert.equal(await refreshed, true);
+});
+
+test('configured storage must respond before readiness becomes true', () => {
+  const state = getRuntimeReadiness({ yandexConfigured: true, databaseReady: true, mediaConfigured: true });
+  assert.equal(state.ready, false);
+  assert.equal(state.services.objectStorage, false);
+  assert.equal(state.message, 'Russian object storage is unavailable.');
+});
+
+test('media probe coalesces checks, caches failures and retries after expiry', async () => {
+  let time = 10_000, calls = 0, finish;
+  const store = { checkAvailability() { calls++; return new Promise(resolve => { finish = resolve; }); } };
+  const probe = createMediaReadinessProbe(store, { cacheMs: 1000, now: () => time });
+  const a = probe(), b = probe();
+  assert.equal(calls, 1);
+  finish(false);
+  assert.deepEqual(await Promise.all([a, b]), [false, false]);
+  assert.equal(await probe(), false);
+  time += 1000;
+  const c = probe();
+  finish(true);
+  assert.equal(await c, true);
+  assert.equal(calls, 2);
+  assert.equal(await createMediaReadinessProbe(null)(), false);
+  assert.equal(await createMediaReadinessProbe({ checkAvailability() { throw Error('unavailable'); } })(), false);
 });

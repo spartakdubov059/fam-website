@@ -1,5 +1,5 @@
 import './profile-settings.js';
-import { requestWithEmailStepUp } from './step-up-email.js';
+import { requestWithEmailStepUp, stepUpFailureMessage } from './step-up-email.js';
 
 const CONFIRMATION = 'УДАЛИТЬ МОЙ АККАУНТ';
 
@@ -58,7 +58,7 @@ export async function initializeAccountWorkflow({ document = globalThis.document
       status.textContent = 'Браузер не поддерживает подтверждение удаления. Аккаунт не изменён.';
       return;
     }
-    if (!confirmAction('Удалить аккаунт FAM и перечисленные выше данные без возможности восстановления?')) return;
+    if (!confirmAction('Удалить аккаунт Волны и перечисленные выше данные без возможности восстановления?')) return;
     if (promptAction('Для продолжения введите точно: УДАЛИТЬ МОЙ АККАУНТ') !== CONFIRMATION) {
       status.textContent = 'Фраза не совпала. Аккаунт не изменён.';
       return;
@@ -66,7 +66,7 @@ export async function initializeAccountWorkflow({ document = globalThis.document
     button.disabled = true;
     status.textContent = 'Проверяем возможность безопасного удаления данных аккаунта…';
     try {
-      const { response, result, stepUpError } = await requestWithEmailStepUp({ fetchImpl, promptImpl: promptAction,
+      const { response, result, stepUpError, retryAfterSeconds } = await requestWithEmailStepUp({ fetchImpl, promptImpl: promptAction,
         url: '/api/v1/me/account', init: {
         method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -74,8 +74,7 @@ export async function initializeAccountWorkflow({ document = globalThis.document
       } });
       if (!response.ok || !result?.ok || !result.deleted) {
         if (result?.error === 'fresh_authentication_required') {
-          status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Аккаунт не изменён.'
-            : 'Не удалось подтвердить действие по почте. Аккаунт не изменён.';
+          status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
           return;
         }
         if (result?.error === 'last_school_admin') {

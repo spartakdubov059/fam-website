@@ -1,0 +1,641 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
+// Optional Chromium UI smoke against the local synthetic server only.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+const executable = process.env.FAM_RU_CHROMIUM;
+if (!executable) throw new Error('Set FAM_RU_CHROMIUM to a Chromium executable');
+const profile = await mkdtemp(join(tmpdir(), 'famru-chromium-'));
+const chromeArgs = ['--headless', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profile}`];
+if (process.env.FAM_RU_CHROMIUM_NO_SANDBOX === '1') chromeArgs.push('--no-sandbox');
+const chrome = spawn(executable, [...chromeArgs, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+let chromeError = '';
+chrome.stderr.on('data', chunk => { chromeError = (chromeError + chunk.toString()).slice(-4000); });
+chrome.on('error', error => { chromeError = error.message; });
+let socket;
+try {
+  let pages;
+  for (let i = 0; i < 300; i++) {
+    if (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid)
+      throw new Error('Chromium exited before debugging started: ' + chromeError);
+    try {
+      const port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
+      // Chromium can create the file before writing the port.
+      if (Number.isInteger(port) && port > 0 && port <= 65535) {
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
+        const candidate = await response.json();
+        if (response.ok && candidate.some(page => page.type === 'page' && page.webSocketDebuggerUrl)) {
+          pages = candidate;
+          break;
+        }
+      }
+    } catch { /* The file or HTTP listener may not be ready yet. */ }
+    await delay(100);
+  }
+  if (!pages) throw new Error('Chromium debugging endpoint did not start: ' + chromeError);
+  socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let id = 0;
+  const pending = new Map(), exceptions = [];
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+    const request = pending.get(message.id);
+    if (request) { pending.delete(message.id); message.error ? request.reject(new Error(message.error.message)) : request.resolve(message.result); }
+  };
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const key = ++id; pending.set(key, { resolve, reject }); socket.send(JSON.stringify({ id: key, method, params, sessionId }));
+  });
+  const evaluate = async expression => {
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return result.result.value;
+  };
+  async function until(expression) {
+    for (let i = 0; i < 300; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
+    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, stepUp:window.stepUpDiagnostics, ready:document.readyState})`), exceptions);
+    throw new Error(`Browser condition timed out: ${expression}`);
+  }
+  await send('Runtime.enable'); await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send('Page.navigate', { url: origin });
+  await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
+  // Exercise the real viewport observer without contacting external storage.
+  const archiveVisibility = await evaluate(`(async () => {
+    const { mountArchivePhotos } = await import('/archive-photo-loader.js');
+    const host = document.createElement('div');
+    Object.assign(host.style, { position:'fixed', top:'200vh', left:'0', width:'80px', zIndex:'9999' });
+    document.body.append(host);
+    let requests = 0, assigned = 0, dispose;
+    try {
+      dispose = mountArchivePhotos({
+        items:[{id:'a'.repeat(20)+'-'+'b'.repeat(64)+'.jpg'}], gallery:host,
+        document:{createElement(tag) {
+          const image = document.createElement(tag);
+          Object.defineProperty(image, 'src', {set() { assigned++; }});
+          return image;
+        }},
+        fetchImpl:async () => {
+          requests++;
+          return {ok:true,json:async()=>({ok:true,expires_in_seconds:60,
+            url:'https://storage.yandexcloud.net/synthetic/photo?signature=test'})};
+        }
+      });
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      await wait(300);
+      const before = requests;
+      host.style.top = '10px';
+      for (let i=0; i<50 && !assigned; i++) await wait(100);
+      return {before, requests, assigned};
+    } finally { dispose?.(); host.remove(); }
+  })()`);
+  assert.deepEqual(archiveVisibility, {before:0, requests:1, assigned:1});
+  if (process.env.FAM_RU_BROWSER_ARCHIVE_ONLY === '1') {
+    console.log('LOCAL_BROWSER_ARCHIVE_PASS: viewport loading and signed URL validation');
+  } else {
+
+
+  await until("!!navigator.serviceWorker?.controller");
+  assert.equal(await evaluate("fetch('/manifest.webmanifest').then(r=>r.json()).then(m=>m.display==='standalone' && m.icons.length===2)"),true);
+  assert.equal(await evaluate("caches.open('volna-public-offline-v1').then(c=>c.keys()).then(keys=>keys.length===1 && new URL(keys[0].url).pathname==='/offline.html')"),true);
+  assert.equal(await evaluate('document.documentElement.clientWidth'), 390);
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
+  assert.equal(await evaluate("document.querySelector('.logo-title')?.textContent"), 'Волна');
+  await until("document.querySelector('#bannerCarousel .hero-img img')?.complete && document.querySelector('#bannerCarousel .hero-img img')?.naturalWidth === 1200");
+  assert.equal(await evaluate(`document.querySelectorAll('#bannerCarousel img[src*="volna-banner-"]').length`), 11);
+  await until("!!document.querySelector('#bannerCarousel .install-slide')");
+  assert.equal(await evaluate("document.querySelector('#bannerCarousel').children[1]?.classList.contains('install-slide')"), true);
+  await evaluate("document.querySelector('#bannerCarousel .install-open').click()");
+  assert.equal(await evaluate("document.querySelector('#volnaInstall').open"), true);
+  assert.equal(await evaluate("document.querySelectorAll('#volnaInstall .vi-devices button').length"), 4);
+  await evaluate("document.querySelector('#volnaInstall [data-device=phone]').click()");
+  assert.equal(await evaluate("document.querySelector('#volnaInstall .vi-guide ol').children.length"), 5);
+  await evaluate("document.querySelector('#volnaInstall .vi-back').click(); document.querySelector('#volnaInstall form button').click()");
+  assert.equal(await evaluate("document.querySelector('#volnaInstall').open"), false);
+  assert.equal(await evaluate("fetch('/assets/volna-permanent.webp').then(r => r.ok)"), true);
+  // Category selection should take the user to results and honor reduced motion.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const categoryScroll = await evaluate(`(() => {
+    const original = Element.prototype.scrollIntoView, calls = [];
+    Element.prototype.scrollIntoView = function(options) { calls.push({id:this.id, options}); };
+    try {
+      document.querySelector('.cat-tile[data-ru-category="Учёба"]').click();
+      document.querySelector('#ruShowAllListings').click();
+      return calls;
+    } finally { Element.prototype.scrollIntoView = original; }
+  })()`);
+  assert.deepEqual(categoryScroll, [
+    {id:'publicListings',options:{behavior:'instant',block:'start'}},
+    {id:'publicListings',options:{behavior:'instant',block:'start'}}
+  ]);
+  const homeScroll = await evaluate(`(() => {
+    const original = window.scrollTo, calls = [];
+    window.scrollTo = options => calls.push(options);
+    try {
+      document.querySelector('#ruTabbar [data-ru-view=profile]').click();
+      document.querySelector('a.logo[data-ru-view=board]').click();
+      return {calls, selected:document.querySelector('#ruTabbar [data-ru-view=board]').getAttribute('aria-pressed')};
+    } finally { window.scrollTo = original; }
+  })()`);
+  assert.deepEqual(homeScroll, {calls:[{top:0,behavior:'instant'},{top:0,behavior:'instant'}],selected:'true'});
+  // Tab navigation presents separate screens and the header opens the chat tab.
+  const screens = await evaluate(`(() => {
+    const visible = id => getComputedStyle(document.getElementById(id)).display !== 'none';
+    document.querySelector('#ruOpenMessages').click();
+    const messages = {board:visible('boardSection'), chat:visible('ruMessages'),
+      selected:document.querySelector('#ruTabbar [data-ru-view=messages]').getAttribute('aria-pressed')};
+    document.querySelector('#ruTabbar [data-ru-view=favorites]').click();
+    const favorites = {board:visible('boardSection'), feed:visible('ruAfishaFeed'), chat:visible('ruMessages')};
+    document.querySelector('#ruTabbar [data-ru-view=profile]').click();
+    const profile = {board:visible('boardSection'), feed:visible('ruAfishaFeed')};
+    document.querySelector('#ruTabbar [data-ru-view=board]').click();
+    return {messages,favorites,profile,board:visible('boardSection')};
+  })()`);
+  assert.deepEqual(screens,{messages:{board:false,chat:true,selected:'true'},
+    favorites:{board:false,feed:true,chat:false},profile:{board:false,feed:false},board:true});
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  // The original seasonal layer must stay decorative and use the mobile artwork.
+  assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere[aria-hidden=true]')"), true);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).pointerEvents"), 'none');
+  assert.match(await evaluate("getComputedStyle(document.querySelector('.ru-winter-atmosphere')).backgroundImage"), /winter-fairytale-mobile/);
+  await until("!!document.querySelector('.winter-campaign img')");
+  // The active seasonal title animates once as the carousel enters its slide.
+  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#bannerCarousel').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
+  await until("!!document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')");
+  assert.equal(await evaluate("document.querySelectorAll('#bannerCarousel .is-active').length"), 1);
+  assert.match(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), /famLetter/);
+  assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 11);
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=soviet]').click()");
+  await until("document.querySelector('.winter-campaign img')?.src.includes('soviet-banner')");
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=off]').click()");
+  assert.equal(await evaluate("document.querySelector('#bannerCarousel').children[1]?.classList.contains('install-slide')"), true);
+  assert.equal(await evaluate("document.querySelectorAll('.winter-campaign').length"), 0);
+  assert.equal(await evaluate("!!document.querySelector('.ru-winter-atmosphere')"), false);
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=evening]').click()");
+  await until("document.querySelector('.winter-campaign img')?.src.includes('evening-banner')");
+  await until("!!document.querySelector('.ru-winter-atmosphere .fam-ambient-world--evening .fam-ambient-branch')?.naturalWidth");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.fam-ambient-world')).pointerEvents"), 'none');
+  await evaluate("document.querySelector('.winter-mode-toggle').click(); document.querySelector('[data-winter-choice=fairytale]').click()");
+  await evaluate("document.querySelector('.winter-countdown button').click()");
+  assert.equal(await evaluate("document.querySelector('.winter-countdown button').getAttribute('aria-expanded')"), 'true');
+  if (process.env.FAM_RU_SCREENSHOT_PATH) {
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    await writeFile(process.env.FAM_RU_SCREENSHOT_PATH, Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+  }
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await until("document.querySelector('#ruHeroRotation')?.getAttribute('aria-pressed') === 'false'");
+  await evaluate("document.querySelector('#ruHeroDots').children[[...document.querySelector('#bannerCarousel').children].findIndex(s => s.classList.contains('has-winter-campaign'))].click()");
+  await until("!!document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .has-winter-campaign.is-active .winter-campaign-copy strong')).animationName"), 'none');
+  await evaluate("document.querySelector('#ruHeroDots button:first-child').click()");
+  await until("document.querySelectorAll('#ruHeroDots button')[0]?.getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#ruHeroNext').click()");
+  await until("document.querySelectorAll('#ruHeroDots button')[1]?.getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#ruHeroPrevious').click()");
+  await until("document.querySelectorAll('#ruHeroDots button')[0]?.getAttribute('aria-pressed') === 'true'");
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  const tabs = await evaluate(`['board','favorites'].map(view => {
+    const r = document.querySelector('#ruTabbar [data-ru-view=' + view + ']').getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  })`);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...tabs[0], id: 1 }] });
+  await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...tabs[1], id: 1 }] });
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until("document.querySelector('#ruTabbar [data-ru-view=favorites]').getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await send('Page.navigate', { url: origin + '/auth/yandex/start' });
+  await until("!!document.querySelector('button[value=student]')");
+  await evaluate("document.querySelector('button[value=student]').click()");
+  await until("location.pathname === '/' && document.readyState === 'complete'");
+  const me = await evaluate("fetch('/api/v1/me').then(r => r.status)");
+  assert.equal(me, 200);
+  await until("!!document.querySelector('#ruLogout') && !document.querySelector('#ruLogout').hidden");
+  const switchAccount = async account => {
+    const ok = await evaluate(`fetch('/local-session', {method:'POST',
+      body:new URLSearchParams({account:${JSON.stringify(account)}})}).then(r => r.ok)`);
+    assert.equal(ok, true);
+    await send('Page.navigate', { url: origin });
+    await until("document.readyState === 'complete' && !!document.querySelector('#mainContent')");
+  };
+  // Seed the same local-only API, then exercise the rendered controls as a student.
+  const seeded = await evaluate(`(async () => {
+    const login = async account => {
+      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
+      if (!r.ok) throw Error('login');
+    };
+    const post = async (path, body, method='POST') => {
+      const r = await fetch(path, {method, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+      if (!r.ok) throw Error(path + ':' + r.status);
+      return r.json();
+    };
+    await login('admin');
+    const listing = await post('/api/v1/listings', {title:'Учебный атлас', description:'Синтетический атлас для обмена', category:'Учёба'});
+    await post('/api/v1/listings/' + listing.id + '/moderation', {decision:'approve'}, 'PATCH');
+    const event = await post('/api/v1/listings', {title:'Встреча в библиотеке', description:'Синтетическое мероприятие',
+      category:'Мероприятия', event_type:'limited', max_seats:5, event_date:'2099-12-01', event_time:'15:00'});
+    await post('/api/v1/listings/' + event.id + '/moderation', {decision:'approve'}, 'PATCH');
+    const poll = await post('/api/v1/pulse/polls', {question:'Что читаем вместе?', options:['Сказки','Фантастика']});
+    await login('second');
+    const message = await post('/api/v1/messages', {receiver_id:'11111111-1111-4111-8111-111111111111', body:'Здравствуйте, атлас свободен?'});
+    if (message.status === 'pending') {
+      await login('admin');
+      await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
+    }
+    await login('student');
+    return {listing:listing.id, poll:poll.id};
+  })()`);
+  assert.ok(seeded.listing && seeded.poll);
+  await send('Page.navigate', { url: origin });
+  await until("!!document.querySelector('#ruBoardCategoryAfisha')");
+  await until("!!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
+  // The discovery search and tiles must query the server, including pages
+  // absent from the current browser view.
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.__boardRequests = [];
+    window.fetch = (...args) => { window.__boardRequests.push(String(args[0])); return original(...args); };
+    const search = document.getElementById('ruSearchInput');
+    search.value = 'Учебный атлас'; search.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await until("window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('q') === 'Учебный атлас')");
+  await evaluate("document.querySelector('.cat-tile[data-ru-category=Учёба]').click()");
+  await until("window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('category') === 'Учёба')");
+  // The event tile must issue one search with the current discovery text.
+  // A second click on the hidden board filter previously replaced that text.
+  const eventTileRequests = await evaluate(`(async () => {
+    const start = window.__boardRequests.length;
+    document.querySelector('.cat-tile[data-ru-category="Мероприятия"]').click();
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return window.__boardRequests.slice(start).filter(url => url.startsWith('/api/v1/listings'))
+      .map(url => { const p = new URL(url, location.origin).searchParams; return [p.get('category'), p.get('q')]; });
+  })()`);
+  assert.deepEqual(eventTileRequests, [['Афиша', 'Учебный атлас']]);
+  await evaluate("window.__previousBoardControls = document.querySelector('#publicListings .ru-board-controls'); document.getElementById('ruShowAllListings').click()");
+  await until("document.getElementById('ruSearchInput').value === '' && !document.querySelector('.cat-tile.active')");
+  await until("window.__boardRequests.includes('/api/v1/listings') && document.querySelector('#publicListings .ru-board-controls') !== window.__previousBoardControls && !!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
+  await evaluate(`(() => {
+    const search = document.querySelector('#publicListings input[type=search]');
+    search.value = 'Учебный атлас'; search.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  assert.equal(await evaluate("[...document.querySelectorAll('#publicListings .ru-listing-card')].filter(c => !c.hidden).length"), 1);
+  await evaluate("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle').click()");
+  await until("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
+  await evaluate(`(() => {
+    const search = document.querySelector('#publicListings input[type=search]');
+    search.value = ''; search.dispatchEvent(new Event('input', {bubbles:true}));
+    document.querySelector('#ruTabbar button[data-ru-view=favorites]').click();
+  })()`);
+  await until("!!document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle[aria-pressed=true]')");
+  await evaluate(`(() => {
+    const search = document.getElementById('ruSearchInput');
+    search.value = 'Встреча в библиотеке'; search.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await until("document.getElementById('publicListings').getAttribute('data-ru-board-view') === 'all' && window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('q') === 'Встреча в библиотеке' && !new URL(url, location.origin).searchParams.has('view'))");
+  await evaluate("document.getElementById('ruShowAllListings').click()");
+  await evaluate("document.querySelector('#ruTabbar button[data-ru-view=board]').click()");
+  await until("document.querySelector('#publicListings')?.getAttribute('data-ru-board-view') === 'all' && document.querySelector('#publicListings button[data-view=all]')?.getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
+  await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
+  await until("!![...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c => c.textContent.includes('Встреча в библиотеке'))");
+  const eventCard = "[...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c => c.textContent.includes('Встреча в библиотеке'))";
+  await until(`!!(${eventCard})?.querySelector('.ru-event-register')`);
+  await evaluate(`(${eventCard}).querySelector('.ru-event-capacity-check').click()`);
+  await until(`(${eventCard})?.querySelector('.ru-listing-event-occupancy')?.textContent.includes('Свободно: 5 из 5')`).catch(async error => { console.error('Event capacity diagnostic', await evaluate(`(${eventCard})?.innerText`)); throw error; });
+  await evaluate(`(${eventCard}).querySelector('.ru-event-register').click()`);
+  await until(`(${eventCard})?.querySelector('.ru-event-register')?.textContent === 'Вы записаны'`);
+  await evaluate(`(${eventCard}).querySelector('.ru-event-cancel').click()`);
+  await until(`(${eventCard})?.querySelector('.ru-event-action-status')?.textContent === 'Запись отменена.'`);
+  assert.equal(await evaluate(`(${eventCard}).querySelector('.ru-event-register').textContent`), 'Записаться');
+
+  await until("!!document.querySelector('#bannerCarousel .hero-pulse-poll .pulse-card-overline')");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .hero-pulse-poll'), '::before').animationName"), 'famFeaturedGradient');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#bannerCarousel .hero-pulse-poll .pulse-card')).display"), 'flex');
+  assert.ok(await evaluate("!!document.querySelector('#bannerCarousel .hero-pulse-poll .pulse-option')"));
+  await until("!!document.querySelector('.ru-pulse-poll .ru-pulse-vote')");
+  await evaluate("[...document.querySelectorAll('.ru-pulse-vote')].find(b => b.textContent === 'Сказки').click()");
+  await until("document.querySelector('.ru-pulse-poll')?.textContent.includes('Спасибо!')");
+  assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-poll').length"), 1);
+  // Accelerate only the chat polling delay in this synthetic browser session.
+  await evaluate(`(() => {
+    const original = window.setTimeout;
+    window.restoreChatTimer = () => { window.setTimeout = original; };
+    window.setTimeout = function(callback, delay, ...args) {
+      return original.call(window, callback, delay === 30000 ? 1000 : delay, ...args);
+    };
+    document.querySelector('#ruOpenMessages').click();
+  })()`);
+  await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+  await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
+  try { await until("!!document.querySelector('.ru-message-bubble') && !document.querySelector('#ruMessageForm').hidden"); }
+  catch (error) {
+    console.error(await evaluate("({status:document.querySelector('#ruMessagesStatus')?.textContent, list:document.querySelector('#ruMessageList')?.textContent, formHidden:document.querySelector('#ruMessageForm')?.hidden})"));
+    throw error;
+  }
+  assert.equal(await evaluate("document.querySelector('.ru-message-bubble').textContent"), 'Здравствуйте, атлас свободен?');
+  await evaluate(`(async () => {
+    document.querySelector('#ruMessageForm [name="body"]').value = 'Черновик';
+    const login = async account => {
+      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
+      if (!r.ok) throw Error('login');
+    };
+    const post = async (path, body, method='POST') => {
+      const r = await fetch(path, {method, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+      if (!r.ok) throw Error(path + ':' + r.status);
+      return r.json();
+    };
+    await login('second');
+    const message = await post('/api/v1/messages', {receiver_id:'11111111-1111-4111-8111-111111111111', body:'Новое сообщение в открытом диалоге'});
+    if (message.status === 'pending') {
+      await login('admin');
+      await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
+    }
+    await login('student');
+  })()`);
+  await until("[...document.querySelectorAll('.ru-message-bubble')].some(n => n.textContent === 'Новое сообщение в открытом диалоге')");
+  assert.equal(await evaluate("document.querySelector('#ruMessageForm [name=body]').value"), 'Черновик');
+  await evaluate("window.restoreChatTimer()");
+  await evaluate("document.querySelector('#ruMessagesBack').click()");
+  await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+  await evaluate("document.querySelector('#ruOpenNotifications').click()");
+  await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotificationStatus').textContent");
+  await until("!!document.querySelector('#ruNotifications .ru-notification-actions button:last-child')");
+  await until("[...document.querySelectorAll('#ruNotifications button')].some(b=>b.textContent === 'Открыть чат')");
+  await evaluate("[...document.querySelectorAll('#ruNotifications button')].find(b=>b.textContent === 'Открыть чат').click()");
+  await until("document.querySelector('#ruNotifications').hidden && !!document.querySelector('.ru-message-bubble') && !document.querySelector('#ruMessageForm').hidden");
+  await evaluate("document.querySelector('#ruOpenNotifications').click()");
+  await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotifications .ru-message-dialog p')");
+  const dismissedText = await evaluate("document.querySelector('#ruNotifications .ru-message-dialog p').textContent");
+  await evaluate("document.querySelector('#ruNotifications .ru-notification-actions button:last-child').click()");
+  await until(`![...document.querySelectorAll('#ruNotifications .ru-message-dialog p')].some(n => n.textContent === ${JSON.stringify(dismissedText)})`);
+  await evaluate("document.querySelector('#ruNotificationRefresh').click()");
+  await until("!!document.querySelector('#ruNotifications .ru-message-dialog p')");
+  assert.equal(await evaluate(`[...document.querySelectorAll('#ruNotifications .ru-message-dialog p')].some(n => n.textContent === ${JSON.stringify(dismissedText)})`), false);
+  await until("!!document.querySelector('#ruNotificationMarkAll')");
+  if (await evaluate("!document.querySelector('#ruNotificationMarkAll').disabled")) {
+    await evaluate("document.querySelector('#ruNotificationMarkAll').click()");
+    await until("document.querySelector('#ruNotificationMarkAll').disabled && document.querySelector('#ruNotificationBadge').hidden");
+  }
+  await send('Page.navigate', { url: origin + '/local-link' });
+  await until("!!document.querySelector('#login') && document.readyState === 'complete'");
+  await evaluate("document.querySelector('#login').click()");
+  await until("!document.querySelector('#link').disabled");
+  await evaluate("document.querySelector('#link').click()");
+  await until("!document.querySelector('#code-form').hidden");
+  const mail = await evaluate("fetch('/local-mail').then(r => r.text())");
+  const code = /\d{6}/.exec(mail)?.[0]; assert.ok(code);
+  await evaluate(`document.querySelector('#code').value=${JSON.stringify(code)}; document.querySelector('#code-form').requestSubmit()`);
+  await until("!document.querySelector('#consent-form').hidden");
+  await evaluate("document.querySelector('#consent').checked=true; document.querySelector('#consent-form').requestSubmit()");
+  await until("!document.querySelector('#source-form').hidden");
+  await evaluate("document.querySelector('#password').value='synthetic-only'; document.querySelector('#source-form').requestSubmit()");
+  await until("document.querySelector('#status').textContent.includes('Тестовый аккаунт связан')");
+  const linkedId = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile.id)");
+  assert.equal(linkedId, 'edededed-eded-4ded-8ded-edededed4444');
+  await evaluate("fetch('/local-session', {method:'POST', body:new URLSearchParams({account:'admin'})}).then(r => r.ok)");
+  await send('Page.navigate', { url: origin });
+  await until("!!document.querySelector('#ruBoardCategoryAfisha') && !!document.querySelector('.ru-pulse-form')");
+  await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
+  await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
+  assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-form').length"), 2);
+
+  // Submit a real browser-generated image through the listing form. Review
+  // the image separately before publishing, and verify pending media stays private.
+  await switchAccount('student');
+  await until("!!document.querySelector('#ruListingForm') && !document.querySelector('#ruListingForm').hidden");
+  await evaluate(`(async () => {
+    const form = document.querySelector('#ruListingForm');
+    form.elements.title.value = 'Синтетическая карта';
+    form.elements.description.value = 'Учебная карта для обмена';
+    form.elements.category.value = 'Учёба';
+    const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+    const context = canvas.getContext('2d'); context.fillStyle = '#3278ad'; context.fillRect(0, 0, 32, 32);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'synthetic.png', {type:'image/png'}));
+    form.elements.photo.files = transfer.files; form.requestSubmit();
+  })()`);
+  await until("document.querySelector('#ruSubmitStatus')?.textContent.includes('отправлено')");
+  const photoListing = await evaluate("fetch('/api/v1/me/listings').then(r => r.json()).then(d => d.listings.find(l => l.title === 'Синтетическая карта'))");
+  assert.ok(photoListing?.id); assert.equal(photoListing.photo_status, 'pending');
+  await switchAccount('second');
+  assert.equal(await evaluate(`fetch('/api/v1/listings/${photoListing.id}/photo').then(r => r.status)`), 403);
+  await switchAccount('admin');
+  const moderationCard = "#ruModerationQueue .ru-moderation-card";
+  await until(`[...document.querySelectorAll(${JSON.stringify(moderationCard)})].some(c => c.querySelector('h3')?.textContent === 'Синтетическая карта')`);
+  const card = `[...document.querySelectorAll(${JSON.stringify(moderationCard)})].find(c => c.querySelector('h3')?.textContent === 'Синтетическая карта')`;
+  await evaluate(`(${card})?.scrollIntoView(); if ((${card})?.querySelector('img')) (${card}).querySelector('img').loading = 'eager'`);
+  try { await until(`(${card})?.querySelector('img')?.complete && (${card})?.querySelector('img')?.naturalWidth > 0`); }
+  catch (error) {
+    console.error('Review image diagnostic', await evaluate(`({card:!!(${card}), image:(${card})?.querySelector('img')?.getAttribute('src'), width:(${card})?.querySelector('img')?.naturalWidth})`));
+    throw error;
+  }
+  await evaluate(`[...(${card}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить фото').click()`);
+  await until(`[...(${card})?.querySelectorAll('button') || []].some(b => b.textContent === 'Опубликовать')`);
+  await evaluate(`[...(${card}).querySelectorAll('button')].find(b => b.textContent === 'Опубликовать').click()`);
+  await until(`!(${card})`);
+  await switchAccount('second');
+  await until(`!!document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')`);
+  await evaluate(`(() => { const image = document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]'); image.scrollIntoView(); image.loading = 'eager'; })()`);
+  await until(`document.querySelector('img[src="/api/v1/listings/${photoListing.id}/photo"]')?.naturalWidth > 0`);
+
+  // Submit a school idea with a private image through the actual form.
+  await switchAccount('student');
+  await until("!!document.querySelector('#ruIdeaForm') && !document.querySelector('#ruIdeaHistory').hidden");
+  await evaluate(`(async () => {
+    const form = document.querySelector('#ruIdeaForm');
+    form.elements.idea.value = 'Школьный обмен настольными играми';
+    const canvas = document.createElement('canvas'); canvas.width = 24; canvas.height = 24;
+    const context = canvas.getContext('2d'); context.fillStyle = '#438655'; context.fillRect(0, 0, 24, 24);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'idea.png', {type:'image/png'}));
+    form.elements.idea_images.files = transfer.files; form.requestSubmit();
+  })()`);
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-text')?.textContent === 'Школьный обмен настольными играми'");
+  const idea = await evaluate("fetch('/api/v1/me/ideas').then(r => r.json()).then(d => d.ideas.find(i => i.text === 'Школьный обмен настольными играми'))");
+  assert.ok(idea?.id); assert.equal(idea.image_status, 'pending');
+  await switchAccount('second');
+  assert.equal(await evaluate(`fetch('/api/v1/ideas/${idea.id}/images/0').then(r => r.status)`), 404);
+  await switchAccount('admin');
+  const ideaCard = `[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('Школьный обмен настольными играми'))`;
+  await until(`!!(${ideaCard})?.querySelector('img')`);
+  await evaluate(`(${ideaCard}).scrollIntoView(); (${ideaCard}).querySelector('img').loading = 'eager'`);
+  await until(`(${ideaCard})?.querySelector('img')?.naturalWidth > 0`);
+  await evaluate(`[...(${ideaCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить текст').click()`);
+  await until(`(${ideaCard})?.textContent.includes('Текст одобрен школой.')`);
+  await evaluate(`[...(${ideaCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить фото').click()`);
+  await until(`(${ideaCard})?.textContent.includes('Фото одобрены')`);
+  // The council uses the rendered workflow controls after school approval.
+  await switchAccount('council');
+  const workflowCard = "[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('Школьный обмен настольными играми') && c.textContent.includes('Статус:'))";
+  await until(`!!(${workflowCard})?.querySelector('button')`);
+  assert.equal(await evaluate(`[...(${workflowCard}).querySelectorAll('button')].some(b => b.textContent === 'Одобрить текст')`), false);
+  await evaluate(`[...(${workflowCard}).querySelectorAll('button')].find(b => b.textContent === 'Взять в работу').click()`);
+  await until(`(${workflowCard})?.textContent.includes('Статус: В работе')`);
+  await evaluate(`[...(${workflowCard}).querySelectorAll('button')].find(b => b.textContent === 'Отметить выполненной').click()`);
+  await until(`(${workflowCard})?.textContent.includes('Статус: Выполнена')`);
+
+  await switchAccount('student');
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-status')?.textContent === 'Выполнено'");
+  await evaluate("[...document.querySelectorAll('#ruIdeaHistory button')].find(b => b.textContent === 'Обновить статус идей').click()");
+  await until("document.querySelector('#ruIdeaHistory .ru-idea-history-text')?.textContent === 'Школьный обмен настольными играми'");
+
+  // A new identity must complete email verification and school approval.
+  await switchAccount('new');
+  await until("!!document.querySelector('#ruProfileRequestForm')");
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.status)"), 403);
+  await evaluate(`(() => {
+    const form = document.querySelector('#ruProfileRequestForm');
+    form.elements.first_name.value = 'Тестовый'; form.elements.last_name.value = 'Участник';
+    form.elements.class_name.value = '8А'; form.requestSubmit();
+  })()`);
+  await until("!document.querySelector('#ruProfileRequestForm [name=email_verification_code]').parentElement.hidden");
+  const registrationMail = await evaluate("fetch('/local-mail').then(r => r.text())");
+  const registrationCode = /\d{6}/.exec(registrationMail)?.[0]; assert.ok(registrationCode);
+  await evaluate("document.querySelector('#ruProfileRequestForm [name=email_verification_code]').value='000000'; document.querySelector('#ruProfileRequestForm').requestSubmit()");
+  await until("document.querySelector('#ruProfileRequestForm [role=status]')?.textContent.includes('Код не подошёл')");
+  await evaluate(`document.querySelector('#ruProfileRequestForm [name=email_verification_code]').value=${JSON.stringify(registrationCode)};
+    document.querySelector('#ruProfileRequestForm').requestSubmit()`);
+  await until("!document.querySelector('#ruProfileRequestForm') && !![...document.querySelectorAll('h2')].find(h => h.textContent === 'Заявка на проверке')");
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.status)"), 403, 'pending request cannot access a profile');
+  await switchAccount('admin');
+  await until("[...document.querySelectorAll('#ruModerationQueue button')].some(b => b.textContent === 'Одобрить профиль')");
+  await evaluate("[...document.querySelectorAll('#ruModerationQueue button')].find(b => b.textContent === 'Одобрить профиль').click()");
+  await until("fetch('/api/v1/profile-requests/review').then(r => r.json()).then(d => d.requests.length === 0)");
+  await switchAccount('new');
+  await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.first_name === 'Тестовый')");
+  const registered = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile)");
+  assert.equal(registered.role, 'student'); assert.equal(registered.class_name, '8А');
+  // Verify the complete school-role request through the rendered forms and
+  // independent administrator review, without changing any real identity.
+  const roleSection = "document.querySelector('[aria-label=\"Заявка на роль школьного Совета\"]')";
+  await until(`!!(${roleSection})?.querySelector('button')`).catch(async error => { console.error('Role section missing'); throw error; });
+  const roleState = await evaluate("fetch('/api/v1/role-requests').then(r => r.json())");
+  if (!roleState.email_verified) {
+    await until(`(${roleSection})?.textContent.includes('подтвердите почту Яндекс ID') && ![...(${roleSection}).querySelectorAll('button')].find(b => b.textContent === 'Отправить код на почту Яндекс ID').disabled`);
+    await evaluate(`[...(${roleSection}).querySelectorAll('button')].find(b => b.textContent === 'Отправить код на почту Яндекс ID').click()`);
+    await until(`!(${roleSection}).querySelector('input[name=email_verification_code]').form.hidden`);
+    const roleMail = await evaluate("fetch('/local-mail').then(r => r.text())");
+    const roleCode = /\d{6}/.exec(roleMail)?.[0]; assert.ok(roleCode);
+    await evaluate(`(() => { const input = (${roleSection}).querySelector('input[name=email_verification_code]'); input.value = ${JSON.stringify(roleCode)}; input.form.requestSubmit(); })()`);
+  }
+  await until(`!(${roleSection}).querySelector('select').form.hidden`);
+  await evaluate(`(${roleSection}).querySelector('select').form.requestSubmit()`);
+  await until(`(${roleSection}).textContent.includes('ожидает решения')`);
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile.role)"), 'student');
+  await switchAccount('admin');
+  const roleCard = "[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('Запрос: Участник Ученического совета'))";
+  await until(`!!(${roleCard})?.querySelector('button')`);
+  await evaluate(`[...(${roleCard}).querySelectorAll('button')].find(b => b.textContent === 'Начать рассмотрение').click()`);
+  await until(`[...(${roleCard})?.querySelectorAll('button') || []].some(b => b.textContent === 'Одобрить роль')`);
+  await evaluate(`[...(${roleCard}).querySelectorAll('button')].find(b => b.textContent === 'Одобрить роль').click()`);
+  await until(`!(${roleCard})`);
+  await switchAccount('new');
+  await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.role === 'council_member')");
+  // A profile photo remains private until a school reviewer approves it.
+  await switchAccount('student');
+  await until("!!document.querySelector('#ruAvatarWorkflow form')");
+  await evaluate(`(async () => {
+    const form = document.querySelector('#ruAvatarWorkflow form');
+    const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+    const context = canvas.getContext('2d'); context.fillStyle = '#7155a3'; context.fillRect(0, 0, 32, 32);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'avatar.png', {type:'image/png'}));
+    form.elements.avatar.files = transfer.files; form.requestSubmit();
+  })()`);
+  await until("document.querySelector('#ruAvatarWorkflow [role=status]')?.textContent.includes('Фото отправлено')");
+  assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => !!d.profile.avatar_url)"), false);
+  await switchAccount('admin');
+  await until("!!document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article')");
+  await evaluate("(() => { const card = document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article'); const image = card.querySelector('img'); image.loading = 'eager'; image.scrollIntoView(); })()");
+  await until("document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article img')?.naturalWidth > 0");
+  await evaluate("document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article button').click()");
+  await until("!document.querySelector('#ruAvatarReviewQueue .ru-avatar-review-list article')");
+  await switchAccount('student');
+  await until("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile?.avatar_url?.startsWith('/api/v1/avatars/'))");
+  const avatarUrl = await evaluate("fetch('/api/v1/me').then(r => r.json()).then(d => d.profile.avatar_url)");
+  assert.equal(await evaluate(`fetch(${JSON.stringify(avatarUrl)}).then(r => r.status)`), 200);
+  await switchAccount('second');
+  assert.notEqual(await evaluate(`fetch(${JSON.stringify(avatarUrl)}).then(r => r.status)`), 200);
+  // Exercise the administrator's real restriction form with the local mailbox.
+  const promptAdapter = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const original = window.fetch.bind(window); let code = '';
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (args[0] === '/api/v1/me/step-up/email') {
+        const result = await response.clone().json().catch(() => ({}));
+        (window.stepUpDiagnostics ||= []).push({action:JSON.parse(args[1]?.body || '{}').action, status:response.status, error:result.error});
+      }
+      if (args[0] === '/api/v1/me/step-up/email' && JSON.parse(args[1]?.body || '{}').action === 'send' && response.ok) {
+        code = (await (await original('/local-mail')).text()).match(/\\d{6}/)?.[0] || '';
+      }
+      return response;
+    };
+    window.prompt = message => message.includes('УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ') ? 'УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ' : code;
+    window.confirm = () => true;
+  })()` });
+  await switchAccount('admin');
+  await until("!!document.querySelector('.ru-suspension-form')");
+  await evaluate(`(() => {
+    const form = document.querySelector('.ru-suspension-form');
+    form.querySelector('select').value = '22222222-2222-4222-8222-222222222222';
+    form.querySelector('textarea').value = 'Синтетическая проверка ограничения';
+    [...form.querySelectorAll('button')].find(b => b.textContent === 'Установить ограничение').click();
+  })()`);
+  const suspensionCard = "[...document.querySelectorAll('#ruModerationQueue article')].find(c => c.textContent.includes('22222222-2222-4222-8222-222222222222'))";
+  await until(`!!(${suspensionCard})?.querySelector('button')`);
+  await switchAccount('second');
+  await until("document.body.textContent.includes('Для аккаунта действует временное ограничение')");
+  assert.equal(await evaluate(`fetch('/api/v1/me', {method:'PATCH', headers:{'content-type':'application/json'},
+    body:JSON.stringify({first_name:'Тест',last_name:'Ученик',person_type:'student',class_name:'8А',staff_position:''})}).then(r => r.status)`), 403);
+  await switchAccount('admin');
+  await until(`!!(${suspensionCard})?.querySelector('button')`);
+  await evaluate(`(${suspensionCard}).querySelector('button').click()`);
+  await until(`!(${suspensionCard})`);
+  const disposableListing = await evaluate(`fetch('/api/v1/listings', {method:'POST',
+    headers:{'content-type':'application/json'}, body:JSON.stringify({title:'Проверка удаления объявления',
+      description:'Синтетическое объявление для проверки', category:'Учёба'})}).then(r => r.json()).then(d => d.id)`);
+  assert.ok(disposableListing);
+  await switchAccount('admin');
+  const listingCard = "[...document.querySelectorAll('.ru-school-account-card')].find(c => c.textContent.includes('Проверка удаления объявления'))";
+  await until(`!!(${listingCard})?.querySelector('button')`);
+  await evaluate(`(${listingCard}).querySelector('button').click()`);
+  await until("document.querySelector('#ruModerationStatus')?.textContent.includes('Объявление удалено')");
+  assert.equal(await evaluate(`fetch('/api/v1/school/admin/overview').then(r => r.json())
+    .then(d => d.listings.some(x => x.id === ${JSON.stringify(disposableListing)}))`), false);
+  const ownListing = await evaluate(`fetch('/api/v1/listings', {method:'POST',
+    headers:{'content-type':'application/json'}, body:JSON.stringify({title:'Собственное объявление администратора',
+      description:'Синтетическая проверка владельца', category:'Учёба'})}).then(r => r.json()).then(d => d.id)`);
+  assert.ok(ownListing);
+  await switchAccount('admin');
+  const ownCard = "[...document.querySelectorAll('.ru-own-listing')].find(c => c.textContent.includes('Собственное объявление администратора'))";
+  await until(`!!(${ownCard})?.querySelector('button')`);
+  await evaluate(`(${ownCard}).querySelector('button').click()`);
+  await until(`(${ownCard})?.textContent.includes('Объявление удалено')`);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: promptAdapter.identifier });
+  await switchAccount('second');
+  await until("fetch('/api/v1/me/suspension').then(r => r.json()).then(d => d.suspended === false)");
+  assert.deepEqual(exceptions, []);
+  // Chromium applies network emulation per target, including the worker.
+  const targets=await send('Target.getTargets');
+  const worker=targets.targetInfos.find(t=>t.type==='service_worker'&&t.url===origin+'/sw.js');
+  assert.ok(worker,'active service worker target required');
+  const attached=await send('Target.attachToTarget',{targetId:worker.targetId,flatten:true});
+  await send('Network.enable',{},attached.sessionId);
+  await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0},attached.sessionId);
+  await send('Network.enable');
+  await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await send('Page.navigate',{url:origin+'/'});
+  await until("document.body?.textContent.includes('Нет подключения')");
+  await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role review, private avatars, suspension and lifting, photos and ideas');
+  }
+} finally {
+  socket?.close();
+  if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
+  await rm(profile, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+}

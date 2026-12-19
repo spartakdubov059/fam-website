@@ -35,6 +35,39 @@ function createFakeDocument() {
   };
 }
 
+test('a delayed empty board cannot replace a newer populated board', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  let release, waiting;
+  const started = new Promise(resolve => { waiting = resolve; });
+  const first = loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
+    waiting();
+    return new Promise(resolve => { release = () => resolve({ ok: false, status: 401 }); });
+  } });
+  await started;
+  await loadPublicBoard({ root, document, fetchImpl: async url => url === '/api/v1/listings'
+    ? { ok: true, json: async () => ({ ok: true, listings: [{ id: 'listing-new', title: 'Новое объявление',
+      description: 'Синтетическое описание', category: 'Учёба', price_text: 'Бесплатно', is_event: false }] }) }
+    : { ok: false, status: 401 } });
+  const current = root.children;
+  release(); await first;
+  assert.equal(root.children, current);
+  assert.ok(boardCard(root));
+});
+
+test('empty board stops waiting for an unresponsive session check', async () => {
+  const root = new FakeNode('section');
+  let signal;
+  await loadPublicBoard({ root, document: createFakeDocument(), personalDataTimeoutMs: 10,
+    fetchImpl: async (url, options) => {
+      if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
+      signal = options.signal;
+      return new Promise(() => {});
+    } });
+  assert.equal(signal.aborted, true);
+  assert.match(root.children[0].textContent, /Не удалось проверить доступ/);
+});
+
 test('school board request includes the same-origin session and writes listing data as text', async () => {
   const root = new FakeNode('section');
   let options;
@@ -45,7 +78,7 @@ test('school board request includes the same-origin session and writes listing d
   assert.equal(options.url, '/api/v1/listings');
   assert.equal(options.init.credentials, 'same-origin');
   assert.equal(options.init.cache, 'no-store');
-  const title = boardCard(root).children[1];
+  const title = boardCard(root).children.find(node => node.className === 'l-body').children[0];
   assert.equal(title.textContent, '<script>alert(1)</script>');
   assert.equal(title.children.length, 0, 'untrusted listing title is never parsed as markup');
 });
@@ -59,7 +92,7 @@ test('listing details open an accessible modal with safe text and only the appro
       is_event: true, event_date: '2026-12-01', event_time: '18:30', photo_url: '/api/v1/listings/listing-safe/photo' }] }) }
     : { ok: false, status: 401, json: async () => ({}) } });
   const card = boardCard(root);
-  const detailsButton = card.children.find(node => node.className === 'l-details-btn');
+  const detailsButton = card.children.find(node => node.className === 'l-body').children.find(node => node.className === 'l-details-btn');
   const dialog = root.children.find(node => node.tagName === 'dialog');
   assert.ok(detailsButton);
   assert.equal(dialog.getAttribute('aria-modal'), 'true');
@@ -458,4 +491,65 @@ test('limited event checks live seat availability only when requested', async ()
   assert.equal(occupancyRequest.options.credentials, 'same-origin');
   assert.equal(occupancyRequest.options.cache, 'no-store');
   assert.equal(status.textContent, 'Свободно: 5 из 8 мест.');
+});
+
+test('paged board requests the next page and searches the entire selected category', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      requests.push(url);
+      const params = new URL(url, 'http://localhost').searchParams;
+      const second = params.get('page') === '1', searched = params.get('q') === 'Редкий атлас';
+      return { ok: true, json: async () => ({ ok: true, has_more: !second && !searched, listings: [
+        { id: 'listing-a', title: searched ? 'Редкий атлас' : second ? 'Вторая страница' : 'Первая страница',
+          description: 'Синтетическое объявление', category: 'Учёба', is_event: false },
+      ] }) };
+    }
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await loadPublicBoard({ root, document, fetchImpl });
+  let toolbar = root.children[0];
+  const next = toolbar.children.find(node => node.className === 'ru-board-pages').children[2];
+  assert.equal(next.disabled, false);
+  next.listeners.click(); await settle();
+  assert.equal(new URL(requests.at(-1), 'http://localhost').searchParams.get('page'), '1');
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Вторая страница');
+  toolbar = root.children[0];
+  toolbar.children[0].value = 'Редкий атлас';
+  toolbar.children.find(node => node.textContent === 'Найти по всей доске').listeners.click();
+  await settle();
+  const search = new URL(requests.at(-1), 'http://localhost').searchParams;
+  assert.equal(search.get('q'), 'Редкий атлас');
+  assert.equal(search.get('page'), null);
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Редкий атлас');
+});
+
+
+test('board uses cursor history for next, back and a new search', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const cursor = '1234567890123456.11111111-1111-4111-8111-111111111111';
+  const fetchImpl = async url => {
+    if (!url.startsWith('/api/v1/listings')) return { ok: false, status: 401, json: async () => ({}) };
+    const params = new URL(url, 'http://localhost').searchParams;
+    requests.push(params);
+    return { ok: true, json: async () => ({ ok: true, has_more: !params.has('before'),
+      next_cursor: params.has('before') ? null : cursor, listings: [
+        { id: 'listing-a', title: 'Книга', description: 'Синтетическое объявление', category: 'Учёба', is_event: false },
+      ] }) };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const controls = () => root.children[0].children.find(node => node.className === 'ru-board-pages').children;
+  await loadPublicBoard({ root, document, fetchImpl });
+  controls()[2].listeners.click(); await settle();
+  assert.equal(requests.at(-1).get('before'), cursor);
+  assert.equal(requests.at(-1).has('page'), false);
+  controls()[0].listeners.click(); await settle();
+  assert.equal(requests.at(-1).has('before'), false);
+  controls()[2].listeners.click(); await settle();
+  const toolbar = root.children[0];
+  toolbar.children[0].value = 'Атлас';
+  toolbar.children.find(node => node.textContent === 'Найти по всей доске').listeners.click(); await settle();
+  assert.equal(requests.at(-1).get('q'), 'Атлас');
+  assert.equal(requests.at(-1).has('before'), false);
 });

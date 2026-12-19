@@ -40,9 +40,9 @@ test('empty and oversized input is rejected', async () => {
   assert.equal((await reviewText('a'.repeat(10001))).reason_code, 'invalid_text');
 });
 
-test('idea fallback approves only unflagged text and preserves the source high-risk manual-review path', () => {
+test('idea fallback requires human review and preserves the high-risk manual-review path', () => {
   assert.deepEqual(reviewIdeaText('Нужен школьный книжный обмен'),
-    { action: 'ok', reason_code: 'safe_local_fallback', local_flag: null });
+    { action: 'pending', reason_code: 'review_unavailable', local_flag: null });
   assert.deepEqual(reviewIdeaText('В адрес ученика поступили угрозы.'),
     { action: 'pending', reason_code: 'serious_hate_or_threat', local_flag: 'serious_hate_or_threat' });
   assert.deepEqual(reviewIdeaText('Продажа вейпов у школы.'),

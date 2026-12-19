@@ -138,6 +138,8 @@ async function getProductionHandler() {
         authApi: runtime?.authApi,
         mediaApi: runtime?.mediaApi,
         coderTaskBridge: runtime?.coderTaskBridge,
+        legacyLinkApi: runtime?.legacyLinkApi,
+        legacyLinkConfig: runtime?.legacyLinkConfig,
         getReadiness: runtime?.getReadiness,
       }) });
     })().catch(error => { productionHandler = null; throw error; });

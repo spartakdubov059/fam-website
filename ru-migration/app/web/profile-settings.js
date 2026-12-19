@@ -1,3 +1,5 @@
+import { mountArchivePhotos } from './archive-photo-loader.js';
+
 function node(document, tag, className, text = '') {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -48,7 +50,7 @@ export async function initializeProfileSettings({ document = globalThis.document
   section.setAttribute('aria-label', 'Настройки профиля');
   section.append(node(document, 'h2', '', 'Мой профиль'));
   section.append(node(document, 'p', 'ru-note', 'Укажите имя и сведения о себе. Изменения относятся только к вашему аккаунту.'));
-  section.append(node(document, 'p', 'ru-note', 'Почта аккаунта управляется в Яндекс ID. FAM использует адрес из Яндекс ID для кодов подтверждения, но не сохраняет его в школьном профиле.'));
+  section.append(node(document, 'p', 'ru-note', 'Почта аккаунта управляется в Яндекс ID. Волна использует адрес из Яндекс ID для кодов подтверждения, но не сохраняет его в школьном профиле.'));
   const identitySettings = node(document, 'a', 'ru-auth-link', 'Управлять аккаунтом Яндекс ID');
   identitySettings.href = 'https://id.yandex.ru/';
   identitySettings.target = '_blank';
@@ -100,6 +102,51 @@ export async function initializeProfileSettings({ document = globalThis.document
   form.append(first.label, last.label, person.label, schoolClass.label, staffPosition.label, verification, status, save);
   section.append(form);
   if (typeof listingForm.before === 'function') listingForm.before(section); else shell.append(section);
+
+  const archive = node(document, 'section', 'ru-archive');
+  archive.setAttribute('aria-label', 'Архив фотографий мероприятий');
+  archive.append(node(document, 'h3', '', 'Архив фотографий мероприятий'));
+  archive.append(node(document, 'p', 'ru-note', 'Здесь доступны только ваши архивные фотографии. Ссылки обновляются при каждой загрузке и действуют недолго.'));
+  const archiveStatus = node(document, 'p', 'ru-note', 'Нажмите «Загрузить архив», чтобы проверить наличие фотографий.');
+  archiveStatus.setAttribute('role', 'status');
+  archiveStatus.setAttribute('aria-live', 'polite');
+  const archiveButton = node(document, 'button', 'ru-button', 'Загрузить архив');
+  archiveButton.type = 'button';
+  const gallery = node(document, 'div', 'ru-archive-grid');
+  archive.append(archiveStatus, archiveButton, gallery);
+  section.append(archive);
+
+  let disposeArchivePhotos = () => {};
+  archiveButton.addEventListener('click', async () => {
+    if (archiveButton.disabled) return;
+    archiveButton.disabled = true;
+    archiveStatus.textContent = 'Загружаем список фотографий…';
+    disposeArchivePhotos();
+    gallery.replaceChildren();
+    try {
+      const listing = await fetchImpl('/api/v1/me/archived-event-images', {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
+      });
+      const listed = await readJson(listing);
+      if (listing.status === 401) throw new Error('Войдите через Яндекс ID и повторите попытку.');
+      if (!listing.ok || !listed?.ok || !Array.isArray(listed.images)
+        || listed.images.some(item => !item || typeof item.id !== 'string'
+          || !/^[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif)$/i.test(item.id)
+          || item.url !== `/api/v1/me/archived-event-images/${item.id}`)) {
+        throw new Error('Не удалось получить список архива. Попробуйте позже.');
+      }
+      if (!listed.images.length) {
+        archiveStatus.textContent = 'В архиве пока нет доступных фотографий.';
+        return;
+      }
+      archiveStatus.textContent = `Фотографий в архиве: ${listed.images.length}. Они загрузятся при просмотре.`;
+      disposeArchivePhotos = mountArchivePhotos({ items: listed.images, gallery, document, fetchImpl,
+        onError() { archiveStatus.textContent = 'Часть фотографий недоступна. Обновите архив, чтобы повторить.'; } });
+    } catch (error) {
+      archiveStatus.textContent = error instanceof Error && error.message === 'Войдите через Яндекс ID и повторите попытку.'
+        ? error.message : 'Архив временно недоступен. Попробуйте позже.';
+    } finally { archiveButton.disabled = false; }
+  });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();

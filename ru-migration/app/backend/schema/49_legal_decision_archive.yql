@@ -1,0 +1,16 @@
+-- Tamper-evident append-only journal for generated LEGAL advisory records.
+-- Entries contain no student records, task payloads, prompts, credentials,
+-- legal opinions, or release approvals. Runtime exposes insert/read only.
+CREATE TABLE fam_legal_decision_archive (
+  scope Utf8 NOT NULL,
+  sequence Uint64 NOT NULL,
+  entry_digest Utf8 NOT NULL,
+  previous_digest Utf8?,
+  branch Utf8 NOT NULL,
+  revision Utf8 NOT NULL,
+  status Utf8 NOT NULL,
+  decision_digest Utf8 NOT NULL,
+  decision_json Utf8 NOT NULL,
+  created_at Timestamp NOT NULL,
+  PRIMARY KEY (scope, sequence)
+);

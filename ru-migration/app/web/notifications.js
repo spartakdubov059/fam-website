@@ -1,7 +1,7 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RELEASES = Object.freeze([
-  { id: 'release:fam-ru-copy-2026-11', title: 'Российская версия FAM', text: 'Основные школьные сценарии перенесены в отдельную российскую копию.', time: Date.parse('2026-11-17T00:00:00Z') },
-  { id: 'release:fam-ru-private-media-2026-11', title: 'Российская версия FAM', text: 'Фото школьных идей, объявлений и профилей проходят ручную проверку сотрудниками своей школы.', time: Date.parse('2026-11-17T00:00:00Z') },
+  { id: 'release:fam-ru-copy-2026-11', title: 'Волна', text: 'Основные школьные сценарии перенесены в отдельную российскую копию.', time: Date.parse('2026-11-17T00:00:00Z') },
+  { id: 'release:fam-ru-private-media-2026-11', title: 'Волна', text: 'Фото школьных идей, объявлений и профилей проходят ручную проверку сотрудниками своей школы.', time: Date.parse('2026-11-17T00:00:00Z') },
 ]);
 
 function node(document, tag, className, text = '') {
@@ -11,7 +11,7 @@ function node(document, tag, className, text = '') {
   return element;
 }
 
-export async function initializeNotifications({ document = globalThis.document, fetchImpl = globalThis.fetch, now = Date.now } = {}) {
+export async function initializeNotifications({ document = globalThis.document, fetchImpl = globalThis.fetch, now = Date.now, timers = globalThis } = {}) {
   let open = document?.getElementById('ruOpenNotifications');
   let panel = document?.getElementById('ruNotifications');
   let status = document?.getElementById('ruNotificationStatus');
@@ -19,6 +19,7 @@ export async function initializeNotifications({ document = globalThis.document, 
   let badge = document?.getElementById('ruNotificationBadge');
   let refreshButton = document?.getElementById('ruNotificationRefresh');
   let clearButton = document?.getElementById('ruNotificationClear');
+  let markAllButton = document?.getElementById('ruNotificationMarkAll');
   if (!open || !panel || !status || !list || !badge || !refreshButton) {
     const messagesButton = document?.getElementById('ruOpenMessages');
     const shell = messagesButton?.parentElement;
@@ -31,7 +32,8 @@ export async function initializeNotifications({ document = globalThis.document, 
     const heading = node(document, 'div', 'ru-messages-heading'); heading.append(node(document, 'h2', '', 'Уведомления'));
     refreshButton = node(document, 'button', 'ru-button', 'Обновить'); refreshButton.id = 'ruNotificationRefresh'; refreshButton.type = 'button';
     clearButton = node(document, 'button', 'ru-button', 'Убрать все'); clearButton.id = 'ruNotificationClear'; clearButton.type = 'button';
-    heading.append(refreshButton, clearButton);
+    markAllButton = node(document, 'button', 'ru-button', 'Отметить всё прочитанным'); markAllButton.id = 'ruNotificationMarkAll'; markAllButton.type = 'button';
+    heading.append(refreshButton, markAllButton, clearButton);
     status = node(document, 'p', 'ru-note', ''); status.id = 'ruNotificationStatus'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     list = node(document, 'div', 'ru-message-list'); list.id = 'ruNotificationList'; list.setAttribute('aria-live', 'polite');
     panel.append(heading, status, list);
@@ -44,10 +46,39 @@ export async function initializeNotifications({ document = globalThis.document, 
     return { response, result: await response.json().catch(() => null) };
   };
   let feed = [];
+  let olderMessages = [], latestMessages = [], messageCursor = null, olderLoaded = false, loadingOlder = false;
+  const olderButton = node(document, 'button', 'ru-button', 'Старые сообщения');
+  olderButton.type = 'button'; olderButton.hidden = true;
+  panel.append(olderButton);
   let sequence = 0;
+  let bulkBusy = false;
+  let profileId = null, timer = null, failures = 0, mutations = 0, suspended = false, partial = false;
+  function cancelRefresh() {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+  }
+  function scheduleRefresh() {
+    cancelRefresh();
+    if (!profileId || document.hidden || suspended || mutations || typeof document.addEventListener !== 'function') return;
+    timer = timers.setTimeout(() => { timer = null; void refresh(true); }, Math.min(900000, 120000 * 2 ** failures));
+  }
+  async function mutate(action) {
+    mutations++; ++sequence; cancelRefresh();
+    try { return await action(); }
+    finally { mutations--; scheduleRefresh(); }
+  }
+  document.addEventListener?.('visibilitychange', () => { if (document.hidden) cancelRefresh(); else scheduleRefresh(); });
+  document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelRefresh(); });
+  document.defaultView?.addEventListener?.('pageshow', () => { suspended = false; scheduleRefresh(); });
+  function clearFeed() {
+    profileId = null; partial = false; feed = []; olderMessages = []; latestMessages = []; messageCursor = null; olderLoaded = false;
+    olderButton.hidden = true; badge.hidden = true; badge.textContent = ''; list.replaceChildren(); cancelRefresh();
+  }
 
   function render() {
     const unread = feed.filter(item => item.isRead !== true).length;
+    if (markAllButton) markAllButton.disabled = bulkBusy || unread === 0;
+    if (clearButton) clearButton.disabled = bulkBusy || feed.length === 0;
     badge.textContent = unread > 9 ? '9+' : String(unread);
     badge.hidden = unread === 0;
     list.replaceChildren();
@@ -57,26 +88,40 @@ export async function initializeNotifications({ document = globalThis.document, 
       item.append(node(document, 'p', 'ru-note', notification.text));
       if (Number.isFinite(notification.time)) item.append(node(document, 'small', 'ru-note', new Date(notification.time).toLocaleString('ru-RU')));
       const actions = node(document, 'div', 'ru-notification-actions');
+      if (notification.kind === 'message' && UUID.test(notification.senderId || '')) {
+        const chat = node(document, 'button', 'ru-button', 'Открыть чат'); chat.type = 'button';
+        chat.addEventListener('click', () => {
+          const EventConstructor = document.defaultView?.CustomEvent || globalThis.CustomEvent;
+          if (typeof EventConstructor !== 'function' || typeof document.dispatchEvent !== 'function') return;
+          panel.hidden = true; open.setAttribute('aria-expanded', 'false');
+          document.dispatchEvent(new EventConstructor('famru:open-message', { detail: { peerId: notification.senderId } }));
+        });
+        actions.append(chat);
+      }
       if (!notification.isRead) {
         const mark = node(document, 'button', 'ru-button', 'Отметить прочитанным'); mark.type = 'button';
-        mark.addEventListener('click', () => { void markRead([notification]); }); actions.append(mark);
+        mark.addEventListener('click', () => { void mutate(() => markRead([notification])); }); actions.append(mark);
       } else actions.append(node(document, 'span', 'ru-note', '✓ Прочитано'));
       const dismiss = node(document, 'button', 'ru-button', 'Убрать'); dismiss.type = 'button';
-      dismiss.addEventListener('click', () => { void dismissNotification(notification); }); actions.append(dismiss);
+      dismiss.addEventListener('click', () => { void mutate(() => dismissNotification(notification)); }); actions.append(dismiss);
       item.append(actions); list.append(item);
     }
     if (!feed.length) status.textContent = 'Уведомлений пока нет. Новые события появятся здесь.';
     else if (unread) status.textContent = `Непрочитанных уведомлений: ${unread}.`;
     else status.textContent = 'Новых уведомлений нет.';
+    if (partial) status.textContent += ' Часть уведомлений временно недоступна. Обновите список позже.';
   }
 
   async function saveKeys(keys) {
     if (!keys.length) return;
+    const unique = [...new Set(keys)];
+    for (let offset = 0; offset < unique.length; offset += 100) {
     const result = await request('/api/v1/notification-reads', {
       method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ notification_keys: [...new Set(keys)] }),
+      body: JSON.stringify({ notification_keys: unique.slice(offset, offset + 100) }),
     });
     if (!result.response.ok || result.result?.ok !== true) throw new Error('notification_state_save_failed');
+    }
   }
 
   async function markRead(items) {
@@ -84,9 +129,9 @@ export async function initializeNotifications({ document = globalThis.document, 
     if (!selected.length) return true;
     try {
       const messageIds = selected.filter(item => item.kind === 'message' && item.recordId).map(item => item.recordId);
-      if (messageIds.length) {
+      for (let offset = 0; offset < messageIds.length; offset += 100) {
         const read = await request('/api/v1/messages/read', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ message_ids: [...new Set(messageIds)] }) });
+          body: JSON.stringify({ message_ids: [...new Set(messageIds)].slice(offset, offset + 100) }) });
         if (!read.response.ok || read.result?.ok !== true) throw new Error('message_read_failed');
       }
       await saveKeys(selected.map(item => item.id));
@@ -111,25 +156,35 @@ export async function initializeNotifications({ document = globalThis.document, 
     } catch { status.textContent = 'Не удалось убрать уведомление. Попробуйте ещё раз.'; }
   }
 
-  const optional = async (url, key) => {
-    try {
-      const result = await request(url);
-      return result.response.ok ? result.result?.[key] : null;
-    } catch { return null; }
-  };
-
-  async function refresh({ markOnOpen = false } = {}) {
+  async function refresh(silent = false) {
+    if (mutations) return;
+    cancelRefresh();
     const refreshId = ++sequence;
-    status.textContent = 'Загружаем уведомления…'; list.replaceChildren();
+    if (!silent) { status.textContent = 'Загружаем уведомления…'; list.replaceChildren(); }
     try {
       const me = await request('/api/v1/me');
-      if (me.response.status === 401) { feed = []; badge.hidden = true; status.textContent = 'Войдите через Яндекс ID, чтобы получать уведомления.'; return; }
+      if (refreshId !== sequence) return;
+      if (me.response.status === 401) { clearFeed(); status.textContent = 'Войдите через Яндекс ID, чтобы получать уведомления.'; return; }
       const profile = me.result?.profile;
       if (!me.response.ok || !UUID.test(profile?.id || '')) throw new Error('profile_unavailable');
+      if (profileId && profileId !== profile.id) clearFeed();
+      profileId = profile.id;
       const daysAgo = now() - 14 * 24 * 60 * 60 * 1000;
       const role = profile.role;
+      let incomplete = false;
+      const optional = async (url, key) => {
+        try {
+          const result = await request(url);
+          if (!result.response.ok || !result.result || !Object.hasOwn(result.result, key)
+              || (key !== 'request' && !Array.isArray(result.result[key]))) {
+            incomplete = true;
+            return null;
+          }
+          return result.result[key];
+        } catch { incomplete = true; return null; }
+      };
       const [inbox, listings, ideas, eventReviews, roleRequests, roleReview, deletionRequests, myDeletionRequests] = await Promise.all([
-        request('/api/v1/messages'), optional('/api/v1/notifications/listings', 'listings'),
+        request('/api/v1/notifications/messages'), optional('/api/v1/notifications/listings', 'listings'),
         ['school_admin', 'council_member'].includes(role) ? optional('/api/v1/school/ideas', 'ideas') : Promise.resolve(null),
         ['school_admin', 'council_member'].includes(role) ? optional('/api/v1/event-registrations/review', 'applications') : Promise.resolve(null),
         role === 'student' ? optional('/api/v1/role-requests', 'request') : Promise.resolve(null),
@@ -139,6 +194,10 @@ export async function initializeNotifications({ document = globalThis.document, 
       ]);
       if (refreshId !== sequence) return;
       if (!inbox.response.ok || !Array.isArray(inbox.result?.messages)) throw new Error('messages_unavailable');
+      latestMessages = inbox.result.messages.slice(0, 50);
+      if (!olderLoaded) messageCursor = inbox.result.has_more === true && typeof inbox.result.next_cursor === 'string'
+        ? inbox.result.next_cursor : null;
+      olderButton.hidden = !messageCursor;
       const items = RELEASES.map(item => ({ ...item, kind: 'release' }));
       const add = item => { if (item && typeof item.id === 'string' && item.id.length <= 210) items.push(item); };
       if (Array.isArray(listings)) listings.filter(row => row && typeof row.id === 'string'
@@ -146,14 +205,17 @@ export async function initializeNotifications({ document = globalThis.document, 
         .slice(0, 8).forEach(row => add({ id: `school-listing:${row.id}`, kind: 'listing',
           title: row.is_event ? 'Новое мероприятие школы' : 'Новое объявление школы',
           text: row.title || 'Опубликован новый материал', time: Date.parse(row.created_at) }));
-      if (Array.isArray(ideas)) ideas.filter(row => row?.ai_status === 'approved'
+      if (Array.isArray(ideas)) ideas.filter(row => (row?.ai_status === 'approved'
+        || (role === 'school_admin' && row?.ai_status === 'pending'))
         && Number.isFinite(Date.parse(row.created_at || '')) && Date.parse(row.created_at) >= daysAgo)
-        .slice(0, 8).forEach(row => add({ id: `school-idea:${row.id}`, kind: 'idea', title: 'Новая идея ученика',
-          text: String(row.text || 'Предложена новая идея').slice(0, 110), time: Date.parse(row.created_at) }));
-      inbox.result.messages.filter(message => message && UUID.test(message.id || '') && UUID.test(message.sender_id || '')
+        .slice(0, 8).forEach(row => add({ id: row.ai_status === 'pending' ? `school-idea-pending:${row.id}` : `school-idea:${row.id}`, kind: 'idea', title: 'Новая идея ученика',
+          text: row.ai_status === 'approved' ? String(row.text || 'Предложена новая идея').slice(0, 110)
+            : 'Идея ожидает проверки безопасности.', time: Date.parse(row.created_at) }));
+      [...new Map([...olderMessages, ...latestMessages].map(row => [row?.id, row])).values()]
+        .filter(message => message && UUID.test(message.id || '') && UUID.test(message.sender_id || '')
         && message.receiver_id === profile.id && typeof message.body === 'string')
-        .sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || '')).slice(0, 50)
-        .forEach(message => add({ id: `message:${message.id}`, recordId: message.id, kind: 'message', is_read: message.is_read === true,
+        .sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''))
+        .forEach(message => add({ id: `message:${message.id}`, recordId: message.id, senderId: message.sender_id, kind: 'message', is_read: message.is_read === true,
           title: message.is_read ? 'Сообщение' : 'Новое сообщение', text: message.body.slice(0, 100),
           time: Date.parse(message.created_at || '') }));
       if (Array.isArray(eventReviews)) eventReviews.slice(0, 20).forEach(row => add({
@@ -189,34 +251,82 @@ export async function initializeNotifications({ document = globalThis.document, 
             time: Date.parse(row.reviewed_at || row.created_at || '') });
         });
 
-      const ordered = items.sort((a, b) => (Number.isFinite(b.time) ? b.time : 0) - (Number.isFinite(a.time) ? a.time : 0)).slice(0, 60);
-      const states = await request('/api/v1/notification-reads');
-      if (!states.response.ok || !Array.isArray(states.result?.notification_keys) || states.result.notification_keys.length > 10_000) {
-        throw new Error('notification_state_incomplete');
+      const ordered = items.sort((a, b) => (Number.isFinite(b.time) ? b.time : 0) - (Number.isFinite(a.time) ? a.time : 0)).slice(0, 60 + olderMessages.length);
+      // Look up only the visible entries and their dismissal markers. The
+      // account's full history may exceed the legacy list endpoint limit.
+      const keys = [...new Set(ordered.flatMap(item => [item.id, `dismissed:${item.id}`]))];
+      const readKeys = new Set();
+      for (let offset = 0; offset < keys.length; offset += 100) {
+        const batch = keys.slice(offset, offset + 100);
+        const states = await request('/api/v1/notification-reads', {
+          method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ lookup_keys: batch }),
+        });
+        if (!states.response.ok || !Array.isArray(states.result?.notification_keys)
+            || states.result.notification_keys.some(key => !batch.includes(key)))
+          throw new Error('notification_state_incomplete');
+        for (const key of states.result.notification_keys) readKeys.add(key);
       }
       if (refreshId !== sequence) return;
-      const readKeys = new Set(states.result.notification_keys.filter(key => typeof key === 'string'));
       const dismissed = new Set([...readKeys].filter(key => key.startsWith('dismissed:')).map(key => key.slice(10)));
-      feed = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
+      const updated = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
         isRead: item.kind === 'message' && item.is_read === true || readKeys.has(item.id) }));
-      render();
-      if (markOnOpen) await markRead(feed.filter(item => !item.isRead));
+      const partialChanged = partial !== incomplete;
+      partial = incomplete;
+      if (!silent || partialChanged || JSON.stringify(updated) !== JSON.stringify(feed)) { feed = updated; render(); }
+      failures = partial ? Math.min(failures + 1, 3) : 0;
     } catch {
       if (refreshId !== sequence) return;
-      badge.hidden = true;
-      status.textContent = 'Не удалось загрузить уведомления. Попробуйте обновить страницу.';
-    }
+      failures = Math.min(failures + 1, 3);
+      if (!silent) { badge.hidden = true; status.textContent = 'Не удалось загрузить уведомления. Попробуйте обновить страницу.'; }
+    } finally { if (refreshId === sequence) scheduleRefresh(); }
   }
 
   open.addEventListener('click', async () => {
     panel.hidden = !panel.hidden;
     open.setAttribute('aria-expanded', String(!panel.hidden));
-    if (!panel.hidden) await refresh({ markOnOpen: true });
+    if (!panel.hidden) await refresh();
   });
   refreshButton.addEventListener('click', () => { void refresh(); });
+  olderButton.addEventListener('click', async () => {
+    if (!profileId || !messageCursor || loadingOlder) return;
+    const owner = profileId, cursor = messageCursor;
+    loadingOlder = true; olderButton.disabled = true;
+    try {
+      const result = await request('/api/v1/notifications/messages?before=' + encodeURIComponent(cursor));
+      if (profileId !== owner) return;
+      if (!result.response.ok || !Array.isArray(result.result?.messages)
+          || (result.result.has_more === true && (typeof result.result.next_cursor !== 'string' || result.result.next_cursor === cursor)))
+        throw Error('older_messages_unavailable');
+      olderMessages = [...new Map([...olderMessages, ...latestMessages, ...result.result.messages]
+        .filter(row => row?.receiver_id === owner).map(row => [row.id, row])).values()];
+      olderLoaded = true;
+      messageCursor = result.result.has_more === true ? result.result.next_cursor : null;
+      await refresh(true);
+    } catch { if (profileId === owner) status.textContent = 'Не удалось загрузить старые сообщения. Повторите попытку.'; }
+    finally { loadingOlder = false; olderButton.disabled = false; }
+  });
+  markAllButton?.addEventListener('click', async () => {
+    if (bulkBusy || markAllButton.disabled) return;
+    bulkBusy = true; markAllButton.disabled = true; clearButton && (clearButton.disabled = true);
+    try { await mutate(() => markRead([...feed])); }
+    finally { bulkBusy = false; if (clearButton) clearButton.disabled = feed.length === 0;
+      markAllButton.disabled = !feed.some(item => !item.isRead); }
+  });
   clearButton?.addEventListener('click', async () => {
-    try { await saveKeys(feed.map(item => `dismissed:${item.id}`)); feed = []; render(); }
+    if (bulkBusy || clearButton.disabled) return;
+    bulkBusy = true; clearButton.disabled = true; if (markAllButton) markAllButton.disabled = true;
+    const selected = [...feed];
+    await mutate(async () => { try {
+      // Dismissing a message must also persist its read state in the conversation.
+      if (!await markRead(selected.filter(item => item.kind === 'message'))) return;
+      await saveKeys(selected.map(item => `dismissed:${item.id}`));
+      const dismissed = new Set(selected.map(item => item.id));
+      feed = feed.filter(item => !dismissed.has(item.id)); render();
+    }
     catch { status.textContent = 'Не удалось убрать уведомления. Попробуйте ещё раз.'; }
+    finally { bulkBusy = false; clearButton.disabled = feed.length === 0;
+      if (markAllButton) markAllButton.disabled = !feed.some(item => !item.isRead); } });
   });
   await refresh();
 }

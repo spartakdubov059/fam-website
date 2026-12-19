@@ -75,7 +75,7 @@ export async function initializeListingSubmission({ document = globalThis.docume
       if (response.status === 403 && result?.error === 'profile_unavailable') {
         if (login) login.hidden = true;
         if (logout) logout.hidden = false;
-        status.textContent = 'Вход выполнен. Чтобы пользоваться FAM этой школы, отправьте заявку на профиль.';
+        status.textContent = 'Вход выполнен. Чтобы пользоваться Волной этой школы, отправьте заявку на профиль.';
         await createProfileRequestForm(document, status, fetchImpl, location);
         attachYandexLogout({ logout, fetchImpl, location, status });
       }
@@ -86,7 +86,9 @@ export async function initializeListingSubmission({ document = globalThis.docume
     status.textContent = 'Объявление и фото будут отправлены на проверку вашей школы.';
     initializeEventFields(document, form, result.profile.role);
     createProfileIdentityForm(document, form, result.profile, fetchImpl);
-    if (result.profile.role === 'student') await createSchoolRoleRequestForm(document, form, fetchImpl);
+    // Role status loads independently. Do not delay listing handlers while
+    // that request is in flight after revealing the listing form.
+    if (result.profile.role === 'student') void createSchoolRoleRequestForm(document, form, fetchImpl);
     ideaForm = createIdeaForm(document, form);
     if (login) login.hidden = true;
     if (logout) logout.hidden = false;
@@ -132,6 +134,7 @@ export async function initializeListingSubmission({ document = globalThis.docume
         : result.status === 'pending'
           ? 'Предложение сохранено и ждёт проверки безопасности.'
           : 'Предложение отправлено школьной команде.';
+      document.dispatchEvent?.(new Event('ru:idea-submitted'));
     } catch (error) {
       ideaStatus.textContent = error?.message === 'rejected'
           ? 'Предложение не принято. Уберите личные данные и попробуйте снова.'
@@ -462,7 +465,10 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
           section.remove();
           await createProfileRequestForm(document, status, fetchImpl, location);
         } else if (previousRequest.status === 'approved') {
-          note.textContent = 'Заявка одобрена. Профиль появится после обновления страницы.';
+          const profileResponse = await fetchImpl('/api/v1/me', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+          const profile = await readJson(profileResponse);
+          if (profileResponse.ok && profile?.profile?.id) { location?.reload?.(); return; }
+          note.textContent = 'Заявка одобрена, но профиль пока недоступен. Проверьте статус позже.';
         } else {
           note.textContent = 'Заявка всё ещё ожидает решения школы.';
         }
@@ -567,8 +573,9 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
       });
       const reply = await readJson(response);
       if (!response.ok || !reply?.ok) throw new Error(reply?.error || 'request_failed');
-      form.hidden = true;
-      status.textContent = 'Заявка отправлена администратору школы. Доступ откроется после одобрения; затем обновите страницу.';
+      section.remove();
+      status.textContent = 'Заявка отправлена администратору школы. Доступ откроется после одобрения.';
+      await createProfileRequestForm(document, status, fetchImpl, location);
     } catch (error) {
       result.textContent = error?.message === 'email_verification_unavailable'
         ? 'Не удалось отправить код. Подтверждение почты временно недоступно.'

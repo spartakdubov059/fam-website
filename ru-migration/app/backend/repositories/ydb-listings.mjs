@@ -1,32 +1,67 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { Uint32, Uint64 } from '@ydbjs/value/primitive';
+import { Text, Uint32, Uint64 } from '@ydbjs/value/primitive';
+import { List } from '@ydbjs/value/list';
+import { isSchoolCatalogId, parseInitialAdminSchoolIds } from '../policies/school-catalog.mjs';
 import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
+import { projectSchoolPollResults } from '../policies/school-poll-results.mjs';
+import { parseMessageCursor, formatMessageCursor } from '../services/message-page-cursor.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function consumeSubmissionQuota(tx, userId, action, limit, windowMs = 3_600_000) {
-  const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
-  const rows = await tx`SELECT submission_count FROM fam_submission_quotas
-    WHERE user_id = ${userId} AND action = ${action} AND window_start = ${windowStart} LIMIT 1;`;
-  const current = Number(rows?.[0]?.[0]?.submission_count ?? 0);
-  if (!Number.isSafeInteger(current) || current < 0 || current >= limit) {
-    return false;
-  }
-  await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-    VALUES (${userId}, ${action}, ${windowStart}, Unwrap(CAST(${current + 1} AS Uint32)));`;
-  return true;
+function publicListing(row) {
+  return {
+    id: row.id, title: row.title, description: row.description, category: row.category,
+    price_text: row.price_text, is_event: row.is_event, event_date: row.event_date || null,
+    event_time: row.event_time || null, event_type: row.event_type || null, max_seats: row.max_seats,
+    created_at: row.created_at,
+    photo_url: row.image_key && row.photo_status === 'approved' ? `/api/v1/listings/${row.id}/photo` : null,
+  };
 }
 
-async function consumeRollingSubmissionQuota(tx, userId, action, limit) {
-  const rows = await tx`SELECT submission_count FROM fam_submission_quotas
-    WHERE user_id = ${userId} AND action = ${action}
-      AND window_start > CurrentUtcTimestamp() - Interval('PT1M')
-    ORDER BY window_start DESC LIMIT 1;`;
-  const current = Number(rows?.[0]?.[0]?.submission_count ?? 0);
-  if (!Number.isSafeInteger(current) || current < 0 || current >= limit) return false;
-  await tx`DELETE FROM fam_submission_quotas WHERE user_id = ${userId} AND action = ${action};`;
-  await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
-    VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(${current + 1} AS Uint32)));`;
+async function consumeSubmissionQuota(tx, userId, action, limit, windowMs = 3_600_000) {
+  if (![60_000, 3_600_000].includes(windowMs)) throw new TypeError('unsupported submission quota window');
+  const rows = windowMs === 60_000
+    ? await tx`SELECT window_start, submission_count FROM fam_submission_quotas
+        WHERE user_id = ${userId} AND action = ${action}
+          AND window_start > CurrentUtcTimestamp() - Interval('PT1M')
+        ORDER BY window_start ASC;`
+    : await tx`SELECT window_start, submission_count FROM fam_submission_quotas
+        WHERE user_id = ${userId} AND action = ${action}
+          AND window_start > CurrentUtcTimestamp() - Interval('PT1H')
+        ORDER BY window_start ASC;`;
+  const activeRows = rows?.[0] ?? [];
+  let current = 0;
+  let earliestWindowStart = null;
+  for (const row of activeRows) {
+    const count = Number(row?.submission_count);
+    if (!Number.isSafeInteger(count) || count < 0) return false;
+    current += count;
+    const timestamp = row.window_start instanceof Date ? row.window_start.getTime()
+      : typeof row.window_start === 'string' ? Date.parse(row.window_start) : NaN;
+    if (!Number.isFinite(timestamp)) throw new Error('invalid submission quota timestamp');
+    if (!earliestWindowStart || timestamp < earliestWindowStart.timestamp) {
+      earliestWindowStart = { value: row.window_start, timestamp };
+    }
+  }
+  if (!Number.isSafeInteger(current) || current >= limit) return false;
+  if (earliestWindowStart) {
+    // Keep the message counter alive until a full quiet minute has elapsed,
+    // matching the source message_limits behavior. For hourly quotas, preserve
+    // the earliest active start so folding old buckets cannot reset the limit.
+    await tx`DELETE FROM fam_submission_quotas WHERE user_id = ${userId} AND action = ${action};`;
+    if (windowMs === 60_000) {
+      await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+        VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(${current + 1} AS Uint32)));`;
+    } else {
+      const start = earliestWindowStart.value instanceof Date
+        ? earliestWindowStart.value.toISOString() : earliestWindowStart.value;
+      await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+        VALUES (${userId}, ${action}, Unwrap(CAST(${start} AS Timestamp)), Unwrap(CAST(${current + 1} AS Uint32)));`;
+    }
+  } else {
+    await tx`UPSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+      VALUES (${userId}, ${action}, CurrentUtcTimestamp(), Unwrap(CAST(1 AS Uint32)));`;
+  }
   return true;
 }
 
@@ -60,17 +95,45 @@ const isHourlyHalfHourSlot = value => {
 
 // The caller owns the connection and injects a @ydbjs/query tagged client.
 // Dynamic values are bound by the SDK, never concatenated into YQL.
-export function createYdbListingsRepository(sql) {
+export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parseInitialAdminSchoolIds() } = {}) {
   if (typeof sql !== 'function') throw new TypeError('YDB query client is required');
+  const allowedInitialAdminSchools = new Set(parseInitialAdminSchoolIds(JSON.stringify(initialAdminSchoolIds)));
   return {
+    async listSchools() {
+      const statement = sql`SELECT id, name, city FROM fam_schools ORDER BY name, id LIMIT 10001;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 10000 || rows.some(row => typeof row?.id !== 'string' || typeof row?.name !== 'string'
+          || !(row.city === null || typeof row.city === 'string'))) throw new Error('invalid school catalogue result');
+      return rows.map(({ id, name, city }) => ({ id, name, city }));
+    },
+    async getSchoolById(schoolId) {
+      if (typeof schoolId !== 'string' || !schoolId || schoolId.length > 128) return null;
+      const statement = sql`SELECT id, name, city FROM fam_schools WHERE id = ${schoolId} LIMIT 2;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 1) throw new Error('invalid school catalogue lookup');
+      const row = rows[0];
+      if (!row) return null;
+      if (row.id !== schoolId || typeof row.name !== 'string' || !(row.city === null || typeof row.city === 'string')) {
+        throw new Error('invalid school catalogue row');
+      }
+      return { id: row.id, name: row.name, city: row.city };
+    },
     async bootstrapInitialSchoolAdmin({ issuer, subject, userId, schoolId, firstName, lastName }) {
       if (issuer !== 'https://login.yandex.ru' || typeof subject !== 'string' || !/^\d{1,32}$/.test(subject)
-          || !UUID.test(userId) || !['lyceum_3', 'gymnasium_4'].includes(schoolId)
+          || !UUID.test(userId) || !isSchoolCatalogId(schoolId) || !allowedInitialAdminSchools.has(schoolId)
           || typeof firstName !== 'string' || firstName.trim() !== firstName || firstName.length < 1 || firstName.length > 80
           || typeof lastName !== 'string' || lastName.trim() !== lastName || lastName.length < 1 || lastName.length > 80) {
         throw new TypeError('invalid initial school admin bootstrap');
       }
       return sql.begin(async tx => {
+        const seals = await tx`SELECT school_id FROM fam_school_bootstrap_seals WHERE school_id = ${schoolId} LIMIT 1;`;
+        if (!Array.isArray(seals) || !Array.isArray(seals[0])) throw new Error('invalid school bootstrap seal query');
+        if (seals?.[0]?.length) return { ok: false, code: 'school_bootstrap_sealed' };
+        const schools = await tx`SELECT id FROM fam_schools WHERE id = ${schoolId} LIMIT 2;`;
+        if (!Array.isArray(schools) || !Array.isArray(schools[0])) throw new Error('invalid school bootstrap catalogue query');
+        if (schools[0].length !== 1 || schools[0][0]?.id !== schoolId) return { ok: false, code: 'school_not_in_catalog' };
         const markerRows = await tx`SELECT school_id FROM fam_initial_school_admin_bootstrap WHERE school_id = ${schoolId} LIMIT 1;`;
         if (markerRows?.[0]?.length) return { ok: false, code: 'already_bootstrapped' };
         const identityRows = await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} LIMIT 1;`;
@@ -367,12 +430,12 @@ export function createYdbListingsRepository(sql) {
       });
     },
 
-    async listSchoolRoleTargets(schoolId, actorId) {
-      if (!schoolId || !actorId) throw new TypeError('invalid school role target lookup');
+    async listSchoolRoleTargets(schoolId, actorId, after = null) {
+      if (!schoolId || !actorId || (after !== null && !UUID.test(after))) throw new TypeError('invalid school role target lookup');
       const statement = sql`SELECT user_id AS id, role, first_name, last_name, class_name
         FROM fam_user_profiles WHERE school_id = ${schoolId} AND active = true
           AND user_id != ${actorId} AND role IN ('council_member', 'school_admin')
-        ORDER BY role ASC, first_name ASC LIMIT 100;`;
+          AND user_id > ${after ?? ''} ORDER BY user_id ASC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
@@ -427,11 +490,11 @@ export function createYdbListingsRepository(sql) {
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
-    async listSuspensionTargets(schoolId, actorId) {
-      if (!schoolId || !actorId) throw new TypeError('invalid suspension target lookup');
+    async listSuspensionTargets(schoolId, actorId, after = null) {
+      if (!schoolId || !actorId || (after !== null && !UUID.test(after))) throw new TypeError('invalid suspension target lookup');
       const statement = sql`SELECT user_id AS id, role, first_name, last_name, class_name
         FROM fam_user_profiles WHERE school_id = ${schoolId} AND active = true AND user_id != ${actorId}
-          AND role IN ('student', 'council_member') ORDER BY first_name ASC LIMIT 100;`;
+          AND role IN ('student', 'council_member') AND user_id > ${after ?? ''} ORDER BY user_id ASC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
@@ -460,15 +523,15 @@ export function createYdbListingsRepository(sql) {
         if (durationHours === 24) {
           await tx`INSERT INTO fam_account_suspensions
             (school_id, target_id, suspension_id, target_role, duration_hours, reason, status, issued_by, created_at, expires_at, lifted_by, lifted_at)
-            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(24 AS Uint32)), ${reason}, 'active', ${actorId}, CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT24H')), NULL, NULL);`;
+            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(24 AS Uint32)), ${reason}, 'active', Unwrap(CAST(${actorId} AS Utf8)), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT24H')), NULL, NULL);`;
         } else if (durationHours === 72) {
           await tx`INSERT INTO fam_account_suspensions
             (school_id, target_id, suspension_id, target_role, duration_hours, reason, status, issued_by, created_at, expires_at, lifted_by, lifted_at)
-            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(72 AS Uint32)), ${reason}, 'active', ${actorId}, CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT72H')), NULL, NULL);`;
+            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(72 AS Uint32)), ${reason}, 'active', Unwrap(CAST(${actorId} AS Utf8)), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT72H')), NULL, NULL);`;
         } else {
           await tx`INSERT INTO fam_account_suspensions
             (school_id, target_id, suspension_id, target_role, duration_hours, reason, status, issued_by, created_at, expires_at, lifted_by, lifted_at)
-            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(168 AS Uint32)), ${reason}, 'active', ${actorId}, CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT168H')), NULL, NULL);`;
+            VALUES (${schoolId}, ${targetId}, ${suspensionId}, ${target.role}, Unwrap(CAST(168 AS Uint32)), ${reason}, 'active', Unwrap(CAST(${actorId} AS Utf8)), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('PT168H')), NULL, NULL);`;
         }
         const inserted = await tx`SELECT suspension_id, target_id, target_role, duration_hours, reason, status, created_at, expires_at
           FROM fam_account_suspensions WHERE target_id = ${targetId} AND suspension_id = ${suspensionId} LIMIT 1;`;
@@ -1387,15 +1450,17 @@ export function createYdbListingsRepository(sql) {
       });
     },
 
-    async listPendingSchoolIdeas(schoolId, reviewerId, reviewerRole) {
-      if (!schoolId || !UUID.test(reviewerId || '') || !['school_admin', 'council_member'].includes(reviewerRole)) throw new TypeError('invalid idea review school');
-      const statement = reviewerRole === 'school_admin'
-        ? sql`SELECT id, school_id, user_id, text, image_status, ai_status, created_at
-          FROM fam_ideas WHERE school_id = ${schoolId} AND user_id != ${reviewerId} AND admin_status = 'new' AND ai_status != 'rejected'
-          ORDER BY created_at DESC LIMIT 50;`
-        : sql`SELECT id, school_id, user_id, text, image_status, ai_status, created_at
-          FROM fam_ideas WHERE school_id = ${schoolId} AND user_id != ${reviewerId} AND admin_status = 'new' AND ai_status = 'approved'
-          ORDER BY created_at DESC LIMIT 50;`;
+    async listPendingSchoolIdeas(schoolId, reviewerId, reviewerRole, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!schoolId || !UUID.test(reviewerId || '') || !['school_admin', 'council_member'].includes(reviewerRole)
+          || (before !== null && !cursor)) throw new TypeError('invalid idea review school or cursor');
+      const statement = sql`SELECT id, school_id, user_id, text, image_status, ai_status, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_ideas
+        WHERE school_id = ${schoolId} AND user_id != ${reviewerId} AND admin_status = 'new'
+          AND ai_status != 'rejected' AND (${reviewerRole} = 'school_admin' OR ai_status = 'approved')
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const ideas = (await statement)?.[0] ?? [];
       return Promise.all(ideas.map(async idea => {
@@ -1407,11 +1472,15 @@ export function createYdbListingsRepository(sql) {
       }));
     },
 
-    async listSchoolIdeaWorkflow(schoolId, reviewerId) {
-      if (typeof schoolId !== 'string' || !schoolId || !UUID.test(reviewerId || '')) throw new TypeError('invalid idea workflow school');
-      const statement = sql`SELECT id, text, admin_status, created_at, user_id = ${reviewerId} AS is_own
+    async listSchoolIdeaWorkflow(schoolId, reviewerId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof schoolId !== 'string' || !schoolId || !UUID.test(reviewerId || '') || (before !== null && !cursor)) throw new TypeError('invalid idea workflow school or cursor');
+      const statement = sql`SELECT id, text, admin_status, created_at, user_id = ${reviewerId} AS is_own,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
         FROM fam_ideas WHERE school_id = ${schoolId} AND ai_status = 'approved'
-        ORDER BY created_at DESC LIMIT 200;`;
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
@@ -1438,18 +1507,30 @@ export function createYdbListingsRepository(sql) {
     },
 
     async listOwnIdeas(userId, schoolId) {
-      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid own idea lookup');
-      const statement = sql`SELECT id, text, image_status, ai_status, admin_status, created_at
-        FROM fam_ideas WHERE user_id = ${userId} AND school_id = ${schoolId}
-        ORDER BY created_at DESC LIMIT 50;`;
+      return (await this.listOwnIdeasPage(userId, schoolId)).ideas;
+    },
+
+    async listOwnIdeasPage(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!UUID.test(userId || '') || typeof schoolId !== 'string' || !schoolId || (before !== null && !cursor))
+        throw new TypeError('invalid own idea lookup');
+      const statement = sql`SELECT id, text, image_status, ai_status, admin_status, created_at,
+        CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_ideas
+        WHERE user_id = ${userId} AND school_id = ${schoolId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      const ideas = (await statement)?.[0] ?? [];
-      return Promise.all(ideas.map(async idea => {
+      const rows = (await statement)?.[0] ?? [];
+      const hasMore = rows.length > 50, last = rows[49];
+      const nextCursor = hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null;
+      const ideas = await Promise.all(rows.slice(0, 50).map(async ({ cursor_micros, ...idea }) => {
         const images = await sql`SELECT image_index FROM fam_idea_images
           WHERE idea_id = ${idea.id} AND user_id = ${userId} AND school_id = ${schoolId}
           ORDER BY image_index ASC LIMIT 3;`;
         return { ...idea, image_count: (images?.[0] ?? []).length };
       }));
+      return { ideas, has_more: hasMore, next_cursor: nextCursor };
     },
 
     async getSchoolIdeaDeletionContext({ ideaId, schoolId }) {
@@ -1585,7 +1666,7 @@ export function createYdbListingsRepository(sql) {
       const id = randomUUID();
       return sql.begin(async tx => {
         if (!await messageContextIsValid(tx, record)) return { ok: false, code: 'recipient_unavailable' };
-        if (!await consumeRollingSubmissionQuota(tx, record.sender_id, 'message', 8)) {
+        if (!await consumeSubmissionQuota(tx, record.sender_id, 'message', 8, 60_000)) {
           return { ok: false, code: 'rate_limited' };
         }
         await tx`INSERT INTO fam_messages (id, sender_id, receiver_id, school_id, listing_id, body, is_read, created_at)
@@ -1603,7 +1684,7 @@ export function createYdbListingsRepository(sql) {
         if (!await messageContextIsValid(tx, record)) {
           const error = new Error('recipient unavailable'); error.code = 'recipient_unavailable'; throw error;
         }
-        if (!await consumeRollingSubmissionQuota(tx, record.sender_id, 'message', 8)) {
+        if (!await consumeSubmissionQuota(tx, record.sender_id, 'message', 8, 60_000)) {
           const error = new Error('message rate limit'); error.code = 'rate_limited'; throw error;
         }
         await tx`INSERT INTO fam_pending_messages (id, sender_id, receiver_id, school_id, listing_id, body, created_at)
@@ -1612,14 +1693,31 @@ export function createYdbListingsRepository(sql) {
       });
     },
 
-    async listPendingMessages(schoolId) {
-      if (!schoolId) throw new TypeError('invalid pending message school');
+    async getPendingModerationText({ kind, id, schoolId }) {
+      if (!['listing', 'message'].includes(kind) || !id || !schoolId) throw new TypeError('invalid moderation subject');
+      if (kind === 'listing') {
+        const found = (await sql`SELECT title, description, price_text FROM fam_listings
+          WHERE id = ${id} AND school_id = ${schoolId} AND status = 'pending' LIMIT 1;`)[0];
+        return found?.length === 1 ? [found[0].title, found[0].description, found[0].price_text || ''].join('\n') : null;
+      }
+      const found = (await sql`SELECT body FROM fam_pending_messages WHERE id = ${id} AND school_id = ${schoolId}
+        AND created_at >= CurrentUtcTimestamp() - Interval('P30D') LIMIT 1;`)[0];
+      return found?.length === 1 ? found[0].body : null;
+    },
+
+    async listPendingMessages(schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!schoolId || (before !== null && !cursor)) throw new TypeError('invalid pending message school or cursor');
       const cleanup = sql`DELETE FROM fam_pending_messages WHERE school_id = ${schoolId}
         AND created_at < CurrentUtcTimestamp() - Interval('P30D');`;
       if (typeof cleanup?.on === 'function') cleanup.on('error', () => {});
       await cleanup;
-      const statement = sql`SELECT id, sender_id, body, created_at FROM fam_pending_messages
-        WHERE school_id = ${schoolId} ORDER BY created_at ASC LIMIT 50;`;
+      const statement = sql`SELECT id, sender_id, body, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_pending_messages
+        WHERE school_id = ${schoolId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) > CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id > ${cursor?.id ?? ''}))
+        ORDER BY created_at ASC, id ASC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },
@@ -1665,6 +1763,46 @@ export function createYdbListingsRepository(sql) {
       return sets?.[0] ?? [];
     },
 
+    async listRecentIncomingNotificationMessages(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId)
+        throw new TypeError('invalid notification owner');
+      if (before !== null && !cursor) throw new TypeError('invalid notification cursor');
+      const statement = sql`SELECT id, sender_id, receiver_id, body, is_read, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_messages
+        WHERE school_id = ${schoolId} AND receiver_id = ${userId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      return (await statement)?.[0] ?? [];
+    },
+
+    async listMessagesPage(userId, schoolId, { page = 0, peerId = null, before = null } = {}) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId
+          || !Number.isSafeInteger(page) || page < 0 || page > 10000
+          || (before !== null && (!cursor || page !== 0))
+          || (peerId !== null && (typeof peerId !== 'string' || !UUID.test(peerId) || peerId === userId)))
+        throw new TypeError('invalid message page');
+      const peer = peerId ?? '', offset = page * 100;
+      const statement = sql`SELECT id, sender_id, receiver_id, listing_id, body, is_read, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_messages
+        WHERE school_id = ${schoolId} AND (sender_id = ${userId} OR receiver_id = ${userId})
+          AND (${peer} = '' OR (sender_id = ${userId} AND receiver_id = ${peer})
+            OR (sender_id = ${peer} AND receiver_id = ${userId}))
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0] ?? [];
+      const hasMore = rows.length > 100;
+      const last = rows[99];
+      const nextCursor = hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null;
+      return { messages: rows.slice(0, 100).map(({ cursor_micros, ...row }) => row),
+        has_more: hasMore, next_cursor: nextCursor };
+    },
+
     async markMessageRead(userId, schoolId, messageId) {
       if (!userId || !schoolId || !messageId) throw new TypeError('invalid message owner');
       const update = sql`UPDATE fam_messages SET is_read = true WHERE id = ${messageId}
@@ -1704,12 +1842,12 @@ export function createYdbListingsRepository(sql) {
       return (resultSets?.[0] ?? []).map(row => row.listing_id);
     },
 
-    async setFavorite(userId, listingId, favorite) {
-      if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !listingId || typeof favorite !== 'boolean') {
+    async setFavorite(userId, listingId, favorite, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !listingId || typeof favorite !== 'boolean' || typeof schoolId !== 'string' || !schoolId.trim()) {
         throw new TypeError('invalid favorite request');
       }
       if (favorite) {
-        const active = sql`SELECT id FROM fam_listings WHERE id = ${listingId} AND status = 'active' LIMIT 1;`;
+        const active = sql`SELECT id FROM fam_listings WHERE id = ${listingId} AND school_id = ${schoolId} AND status = 'active' LIMIT 1;`;
         if (typeof active?.on === 'function') active.on('error', () => {});
         const rows = await active;
         if (!(rows?.[0] ?? []).length) return false;
@@ -1725,38 +1863,70 @@ export function createYdbListingsRepository(sql) {
       return true;
     },
 
-    async listOwnActiveListingIds(userId) {
-      if (typeof userId !== 'string' || !userId) throw new TypeError('invalid listing owner');
-      const statement = sql`SELECT id FROM fam_listings WHERE user_id = ${userId} AND status = 'active'
-        ORDER BY created_at DESC LIMIT 100;`;
+    async listOwnActiveListingIds(userId, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid listing owner scope');
+      const statement = sql`SELECT id FROM fam_listings WHERE user_id = ${userId} AND school_id = ${schoolId}
+        AND status = 'active' ORDER BY created_at DESC, id DESC LIMIT 10001;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      return ((await statement)?.[0] ?? []).map(row => row.id);
+      const rows = (await statement)?.[0] ?? [];
+      if (rows.length > 10000) throw Error('own_listing_id_limit');
+      return rows.map(row => row.id);
     },
 
-    async listOwnListingSummaries(userId) {
-      if (typeof userId !== 'string' || !userId) throw new TypeError('invalid listing owner');
+    async listOwnListingSummaries(userId, schoolId) {
+      return (await this.listOwnListingSummariesPage(userId, schoolId)).listings;
+    },
+
+    async listOwnListingSummariesPage(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId || (before !== null && !cursor))
+        throw new TypeError('invalid listing owner scope');
       const statement = sql`SELECT id, title, description, category, price_text, is_event,
-        event_date, event_time, event_type, max_seats, status, photo_status, created_at
-        FROM fam_listings WHERE user_id = ${userId}
-        ORDER BY created_at DESC LIMIT 100;`;
+        event_date, event_time, event_type, max_seats, status, photo_status, created_at,
+        CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_listings
+        WHERE user_id = ${userId} AND school_id = ${schoolId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      return ((await statement)?.[0] ?? []).map(row => ({
-        id: row.id, title: row.title, description: row.description, category: row.category,
-        price_text: row.price_text, is_event: Boolean(row.is_event), event_date: row.event_date || null,
-        event_time: row.event_time || null, event_type: row.event_type || null,
-        max_seats: Number(row.max_seats || 0), status: row.status,
-        photo_status: row.photo_status || 'none', created_at: row.created_at,
-      }));
+      const rows = (await statement)?.[0] ?? [];
+      const hasMore = rows.length > 100, last = rows[99];
+      return { has_more: hasMore, next_cursor: hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null,
+        listings: rows.slice(0, 100).map(row => ({
+          id: row.id, title: row.title, description: row.description, category: row.category,
+          price_text: row.price_text, is_event: Boolean(row.is_event), event_date: row.event_date || null,
+          event_time: row.event_time || null, event_type: row.event_type || null,
+          max_seats: Number(row.max_seats || 0), status: row.status,
+          photo_status: row.photo_status || 'none', created_at: row.created_at,
+        })) };
     },
 
-    async deleteOwnListing(userId, listingId) {
-      if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !UUID.test(listingId)) {
+    async deleteOwnListing(userId, listingId, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId || typeof listingId !== 'string' || !UUID.test(listingId)) {
         throw new TypeError('invalid own listing deletion');
       }
       return sql.begin(async tx => {
-        const rows = await tx`SELECT user_id, is_event, image_key FROM fam_listings WHERE id = ${listingId} LIMIT 1;`;
+        const rows = await tx`SELECT user_id, is_event, image_key FROM fam_listings WHERE id = ${listingId} AND school_id = ${schoolId} LIMIT 1;`;
         const listing = rows?.[0]?.[0];
         if (!listing || listing.user_id !== userId) return null;
+
+        // Never delete an object merely because a listing references its key.
+        // The key and its inventory record must both belong to the author.
+        let mediaCleanup = null;
+        if (listing.image_key) {
+          const parts = typeof listing.image_key === 'string' ? listing.image_key.split('/') : [];
+          if (parts.length !== 3 || parts[0] !== 'pending' || parts[1].toLowerCase() !== userId.toLowerCase()
+              || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/i.test(parts[2])) {
+            throw new Error('listing_media_ownership_unverified');
+          }
+          const mediaRows = await tx`SELECT user_id FROM fam_pending_media WHERE object_key = ${listing.image_key} LIMIT 1;`;
+          if (mediaRows?.[0]?.[0]?.user_id !== userId) throw new Error('listing_media_ownership_unverified');
+          const claimToken = randomUUID();
+          await tx`UPDATE fam_pending_media SET status = 'deleting', claim_token = ${claimToken},
+              claim_until = Unwrap(CurrentUtcTimestamp() + Interval('PT5M'))
+            WHERE object_key = ${listing.image_key} AND user_id = ${userId};`;
+          mediaCleanup = { object_key: listing.image_key, claim_token: claimToken };
+        }
 
         if (listing.is_event) {
           await tx`DELETE FROM fam_event_registrations WHERE event_id = ${listingId};`;
@@ -1764,19 +1934,7 @@ export function createYdbListingsRepository(sql) {
         }
         await tx`DELETE FROM fam_favorites WHERE listing_id = ${listingId};`;
 
-        let mediaCleanup = null;
-        if (listing.image_key) {
-          const mediaRows = await tx`SELECT status FROM fam_pending_media WHERE object_key = ${listing.image_key} LIMIT 1;`;
-          if (mediaRows?.[0]?.[0]) {
-            const claimToken = randomUUID();
-            await tx`UPDATE fam_pending_media SET status = 'deleting', claim_token = ${claimToken},
-                claim_until = Unwrap(CurrentUtcTimestamp() + Interval('PT5M'))
-              WHERE object_key = ${listing.image_key};`;
-            mediaCleanup = { object_key: listing.image_key, claim_token: claimToken };
-          }
-        }
-
-        await tx`DELETE FROM fam_listings WHERE id = ${listingId} AND user_id = ${userId};`;
+        await tx`DELETE FROM fam_listings WHERE id = ${listingId} AND user_id = ${userId} AND school_id = ${schoolId};`;
         return { id: listingId, media_cleanup: mediaCleanup };
       });
     },
@@ -1844,20 +2002,40 @@ export function createYdbListingsRepository(sql) {
         LIMIT 100;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const resultSets = await statement;
-      return (resultSets?.[0] ?? []).map(row => ({
-        id: row.id,
-        title: row.title,
-        description: row.description,
-        category: row.category,
-        price_text: row.price_text,
-        is_event: row.is_event,
-        event_date: row.event_date || null,
-        event_time: row.event_time || null,
-        event_type: row.event_type || null,
-        max_seats: row.max_seats,
-        created_at: row.created_at,
-        photo_url: row.image_key && row.photo_status === 'approved' ? `/api/v1/listings/${row.id}/photo` : null,
-      }));
+      return (resultSets?.[0] ?? []).map(publicListing);
+    },
+    async listActiveListingsPage(schoolId, { page = 0, search = '', category = 'Все', favoriteUserId = null, before = null } = {}) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof schoolId !== 'string' || !schoolId.trim() || !Number.isSafeInteger(page) || page < 0 || page > 10000
+          || typeof search !== 'string' || search.length > 120 || typeof category !== 'string'
+          || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
+          || (favoriteUserId !== null && !UUID.test(favoriteUserId))
+          || (before !== null && (!cursor || page !== 0))) throw new TypeError('invalid listing page');
+      const term = search.trim();
+      const offset = page * 100;
+      const statement = sql`SELECT id, title, description, category, price_text, is_event,
+        event_date, event_time, event_type, max_seats, created_at, image_key, photo_status,
+        CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
+        FROM fam_listings
+        WHERE school_id = ${schoolId} AND status = 'active'
+          AND (${category} = 'Все' AND is_event = false OR (${category} = 'Афиша' AND is_event = true)
+            OR (${category} != 'Афиша' AND category = ${category} AND is_event = false))
+          AND (${term} = '' OR Unicode::Find(Unicode::ToLower(title), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
+            OR Unicode::Find(Unicode::ToLower(description), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
+            OR Unicode::Find(Unicode::ToLower(category), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
+            OR Unicode::Find(Unicode::ToLower(price_text), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL)
+          AND (${favoriteUserId ?? ''} = '' OR id IN
+            (SELECT listing_id FROM fam_favorites WHERE user_id = ${favoriteUserId ?? ''}))
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const result = await statement;
+      const rows = result?.[0] ?? [];
+      const hasMore = rows.length > 100, last = rows[99];
+      return { listings: rows.slice(0, 100).map(publicListing), has_more: hasMore,
+        next_cursor: hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null };
+
     },
 
     async listRecentSchoolNotificationListings(schoolId, userId) {
@@ -1918,9 +2096,9 @@ export function createYdbListingsRepository(sql) {
 
     async getPublicEventOccupancy(eventId, schoolId) {
       if (!eventId || typeof schoolId !== 'string' || !schoolId.trim()) throw new TypeError('event and school scope are required');
-      const statement = sql`SELECT o.taken FROM fam_event_occupancy AS o
-        INNER JOIN fam_listings AS l ON l.id = o.event_id
-        WHERE o.event_id = ${eventId} AND l.school_id = ${schoolId} AND l.is_event = true AND l.status = 'active' LIMIT 1;`;
+      const statement = sql`SELECT o.taken AS taken FROM fam_listings AS l
+        LEFT JOIN fam_event_occupancy AS o ON o.event_id = l.id
+        WHERE l.id = ${eventId} AND l.school_id = ${schoolId} AND l.is_event = true AND l.status = 'active' LIMIT 1;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const rows = await statement;
       const row = rows?.[0]?.[0];
@@ -2067,7 +2245,7 @@ export function createYdbListingsRepository(sql) {
         event_starts_at: row.event_starts_at ?? null,
       }));
       const openEvents = (openEventResult?.[0] ?? []).map(row => ({
-        id: row.id, title: row.title, body: row.body, kind: 'open_event',
+        id: row.id, listing_id: row.id, title: row.title, body: row.body, kind: 'open_event',
         published_at: row.published_at, event_starts_at: null,
         event_date: row.event_date || null, event_time: row.event_time || null,
       }));
@@ -2090,12 +2268,9 @@ export function createYdbListingsRepository(sql) {
         if (typeof myVoteQuery?.on === 'function') myVoteQuery.on('error', () => {});
         const [voteResult, myVoteResult] = await Promise.all([voteQuery, myVoteQuery]);
         const rows = voteResult?.[0] ?? [];
-        const totalVotes = rows.reduce((sum, row) => sum + Number(row.votes ?? 0), 0);
-        const counts = totalVotes >= 5 ? options.map((_, index) => {
-          const row = rows.find(item => Number(item.choice_index) === index);
-          return Number(row?.votes ?? 0);
-        }) : null;
         const myVote = myVoteResult?.[0]?.[0]?.choice_index;
+        const { totalVotes, counts } = projectSchoolPollResults({ rows, optionCount: options.length,
+          myVote, closesAt: poll.closes_at });
         polls.push({ ...poll, options, options_json: undefined, total_votes: totalVotes,
           my_vote: myVote === undefined ? null : Number(myVote), counts });
       }
@@ -2137,12 +2312,12 @@ export function createYdbListingsRepository(sql) {
         if (Number(countRows?.[0]?.[0]?.count ?? 0) >= 4) return { ok: false, code: 'daily_announcement_limit' };
         if (kind === 'open_event') {
           await tx`INSERT INTO fam_school_announcements
-            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at)
-            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, Unwrap(CAST(${eventStartsAt} AS Timestamp)), CurrentUtcTimestamp(), Unwrap(CAST(${eventStartsAt} AS Timestamp) + Interval('PT12H')));`;
+            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at, created_at)
+            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, Unwrap(CAST(${eventStartsAt} AS Timestamp)), CurrentUtcTimestamp(), Unwrap(CAST(${eventStartsAt} AS Timestamp) + Interval('PT12H')), CurrentUtcTimestamp());`;
         } else {
           await tx`INSERT INTO fam_school_announcements
-            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at)
-            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, CAST(NULL AS Timestamp?), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('P14D')));`;
+            (announcement_id, school_id, author_id, title, body, kind, event_starts_at, published_at, expires_at, created_at)
+            VALUES (${announcementId}, ${schoolId}, ${authorId}, ${title}, ${body}, ${kind}, CAST(NULL AS Timestamp?), CurrentUtcTimestamp(), Unwrap(CurrentUtcTimestamp() + Interval('P14D')), CurrentUtcTimestamp());`;
         }
         return { ok: true, id: announcementId };
       });
@@ -2227,7 +2402,8 @@ export function createYdbListingsRepository(sql) {
     },
 
     async createSchoolAgentIdea({ id, schoolId, date, rule, count }) {
-      if (!id || !schoolId || !date || !rule || !Number.isInteger(count) || count <= 0) throw new TypeError('invalid school agent idea');
+      if (!id || !schoolId || !date || !rule || !Number.isInteger(count) || count < 0
+          || (count === 0 && rule.key !== 'board_empty')) throw new TypeError('invalid school agent idea');
       return sql.begin(async tx => {
         const prior = await tx`SELECT id FROM fam_agent_ideas WHERE school_id = ${schoolId} AND report_date = ${date} AND agent_rule_key = ${rule.key} LIMIT 1;`;
         if (prior?.[0]?.length) return false;
@@ -2240,22 +2416,28 @@ export function createYdbListingsRepository(sql) {
 
     async getGlobalAgentDailyMetrics() {
       const count = async statement => Number((await statement)?.[0]?.[0]?.count ?? 0);
-      const [activeListings, newListings, unreviewedSafety, deletionRequests, activeSuspensions,
-        pendingIdeas, approvedIdeas, rejectedIdeas] = await Promise.all([
+      const [activeListings, newListings, unreviewedSafety, highUnreviewedSafety, deletionRequests, activeSuspensions,
+        pendingIdeas, approvedIdeas, rejectedIdeas, queuedTasks, completedTasks, blockedTasks, failedTasks] = await Promise.all([
         count(sql`SELECT COUNT(*) AS count FROM fam_listings WHERE status = 'active';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_listings WHERE created_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
         count(sql`SELECT COUNT(*) AS count FROM fam_safety_incidents WHERE reviewed_at IS NULL;`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_safety_incidents WHERE reviewed_at IS NULL AND severity = 'high';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_account_deletion_requests WHERE status IN ('pending', 'processing');`),
         count(sql`SELECT COUNT(*) AS count FROM fam_account_suspensions WHERE status = 'active' AND expires_at > CurrentUtcTimestamp();`),
         count(sql`SELECT COUNT(*) AS count FROM fam_agent_ideas WHERE status = 'pending';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_agent_ideas WHERE status = 'approved';`),
         count(sql`SELECT COUNT(*) AS count FROM fam_agent_ideas WHERE status = 'rejected';`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'queued';`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'completed' AND finished_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'blocked' AND updated_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
+        count(sql`SELECT COUNT(*) AS count FROM fam_agent_tasks WHERE status = 'failed' AND updated_at >= CurrentUtcTimestamp() - Interval('PT24H');`),
       ]);
       return {
         listings: { active: activeListings, new_24h: newListings },
-        safety: { unreviewed: unreviewedSafety },
+        safety: { unreviewed: unreviewedSafety, high_unreviewed: highUnreviewedSafety },
         account_requests: { deletion_pending: deletionRequests, active_suspensions: activeSuspensions },
         ideas: { pending: pendingIdeas, approved: approvedIdeas, rejected: rejectedIdeas },
+        tasks: { queued: queuedTasks, completed_24h: completedTasks, blocked_24h: blockedTasks, failed_24h: failedTasks },
       };
     },
 
@@ -2585,6 +2767,18 @@ export function createYdbListingsRepository(sql) {
       if (!userId) throw new TypeError('invalid notification state owner');
       const result = await sql`SELECT notification_key, read_at FROM fam_notification_reads
         WHERE user_id = ${userId} ORDER BY notification_key LIMIT 10001;`;
+      return result?.[0] ?? [];
+    },
+
+    async lookupNotificationReadStates(userId, notificationKeys) {
+      if (!userId || !Array.isArray(notificationKeys) || notificationKeys.length > 100
+          || notificationKeys.some(key => typeof key !== 'string' || key.length < 1 || key.length > 220 || /[\u0000-\u001f\u007f]/u.test(key))) {
+        throw new TypeError('invalid notification read states');
+      }
+      const keys = [...new Set(notificationKeys)];
+      if (!keys.length) return [];
+      const result = await sql`SELECT notification_key FROM fam_notification_reads
+        WHERE user_id = ${userId} AND notification_key IN ${new List(...keys.map(key => new Text(key)))};`;
       return result?.[0] ?? [];
     },
 

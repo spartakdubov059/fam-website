@@ -1,0 +1,209 @@
+{
+  "revision": "6a906fabd8cce5969cca1e420580ed0d45268e59",
+  "files": {
+    "evening-banner-clean-1.webp": {
+      "git_blob": "ac75443bb4410077f7421afb39233df22bff0765",
+      "source": "holiday-preview/assets/campaign/evening-banner-clean-1.webp"
+    },
+    "evening-banner-clean-2.webp": {
+      "git_blob": "539dac0c9b402d294db2811919e28a35adcc2154",
+      "source": "holiday-preview/assets/campaign/evening-banner-clean-2.webp"
+    },
+    "evening-banner-clean-3.webp": {
+      "git_blob": "30487e2d409f7b7f8c445161b417d422e15ca97e",
+      "source": "holiday-preview/assets/campaign/evening-banner-clean-3.webp"
+    },
+    "evening-banner-clean-4.webp": {
+      "git_blob": "34645c468ed33a7c852dd4f11581c5fc6d503d31",
+      "source": "holiday-preview/assets/campaign/evening-banner-clean-4.webp"
+    },
+    "evening-banner-clean-5.webp": {
+      "git_blob": "7635e034a95a5b4e24c730e8b98b43f582c630dd",
+      "source": "holiday-preview/assets/campaign/evening-banner-clean-5.webp"
+    },
+    "evening-banner-clean-6.webp": {
+      "git_blob": "9ca29f6a46f4fb03e9e577ce306f278ca970598a",
+      "source": "holiday-preview/assets/campaign/evening-banner-clean-6.webp"
+    },
+    "evening-banner-original-1.webp": {
+      "git_blob": "f9328afc14246930dc4c34756ff6a44e7190ef53",
+      "source": "holiday-preview/assets/campaign/evening-banner-original-1.webp"
+    },
+    "evening-banner-original-2.webp": {
+      "git_blob": "6ef12cf6023c260f6a73e30125f302c52de697fc",
+      "source": "holiday-preview/assets/campaign/evening-banner-original-2.webp"
+    },
+    "evening-banner-original-3.webp": {
+      "git_blob": "438cc902aabff9b337caecdf5e5aabfa9c2e1f29",
+      "source": "holiday-preview/assets/campaign/evening-banner-original-3.webp"
+    },
+    "evening-banner-original-4.webp": {
+      "git_blob": "cfe9b4c412524277464f2e17b0f02f7b4c5eafd4",
+      "source": "holiday-preview/assets/campaign/evening-banner-original-4.webp"
+    },
+    "evening-banner-original-5.webp": {
+      "git_blob": "d6e7ca7284932f958ee90638886ece18cc6276c6",
+      "source": "holiday-preview/assets/campaign/evening-banner-original-5.webp"
+    },
+    "evening-banner-original-6.webp": {
+      "git_blob": "f918f5ab739afba28ee742dcc7de87eddcf1db6f",
+      "source": "holiday-preview/assets/campaign/evening-banner-original-6.webp"
+    },
+    "evening-day-mobile.webp": {
+      "git_blob": "1fc92c0693836b47d847e1c08f3872f3aeca291c",
+      "source": "holiday-preview/assets/time-of-day/evening-day-mobile.webp"
+    },
+    "evening-day-tablet.webp": {
+      "git_blob": "763d68f6a379d9c341c74d552993e7ca475008b1",
+      "source": "holiday-preview/assets/time-of-day/evening-day-tablet.webp"
+    },
+    "evening-day-wide.webp": {
+      "git_blob": "3d7a312d62ac77d6bf0e26acd4f58eb93b9669ff",
+      "source": "holiday-preview/assets/time-of-day/evening-day-wide.webp"
+    },
+    "evening-mobile.webp": {
+      "git_blob": "8e6b571b16973f7c4c67b6c5ed688ce34bf7ad14",
+      "source": "holiday-preview/assets/evening-mobile.webp"
+    },
+    "evening-tablet.webp": {
+      "git_blob": "326ae80b246eb21f2f237d675f9d21ca4c158acb",
+      "source": "holiday-preview/assets/evening-tablet.webp"
+    },
+    "evening-wide-new.webp": {
+      "git_blob": "46eed639c596e09d434e3a691387ecd6dec698a7",
+      "source": "holiday-preview/assets/evening-wide-new.webp"
+    },
+    "fairytale-banner-clean-1.webp": {
+      "git_blob": "b8b8b79308cdb18484b1fece7231e2c4770f0a51",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-clean-1.webp"
+    },
+    "fairytale-banner-clean-2.webp": {
+      "git_blob": "aff3b64286b3845b051c4b62fc172a49daeb7229",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-clean-2.webp"
+    },
+    "fairytale-banner-clean-3.webp": {
+      "git_blob": "50892804f56acf6b0a7d3aacf2ff6d3c163ff138",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-clean-3.webp"
+    },
+    "fairytale-banner-clean-4.webp": {
+      "git_blob": "124618701b0e2c4a7cea02583c1f692619b2933a",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-clean-4.webp"
+    },
+    "fairytale-banner-clean-5.webp": {
+      "git_blob": "36d74d55fdd344364ca0063bd07f4bb3e8f6e215",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-clean-5.webp"
+    },
+    "fairytale-banner-clean-6.webp": {
+      "git_blob": "bcc58f20e0c038d79ddcdfeb186b60a78efa4e3a",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-clean-6.webp"
+    },
+    "fairytale-banner-original-1.webp": {
+      "git_blob": "60cefac6727c426e5befcdfa15f9fc6830424fce",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-original-1.webp"
+    },
+    "fairytale-banner-original-2.webp": {
+      "git_blob": "3d17a6b1093bc6c66e0d0079f5796f3160ac62ce",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-original-2.webp"
+    },
+    "fairytale-banner-original-3.webp": {
+      "git_blob": "578922c64dfd8a238b6263b767c198bbaa446340",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-original-3.webp"
+    },
+    "fairytale-banner-original-4.webp": {
+      "git_blob": "3e22a32af429541bf09df32e0a3e33e89d8aa343",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-original-4.webp"
+    },
+    "fairytale-banner-original-5.webp": {
+      "git_blob": "3f4c7b75c9282c24f9368bb34964b14a18e66813",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-original-5.webp"
+    },
+    "fairytale-banner-original-6.webp": {
+      "git_blob": "39fdc966f44b65b56f7ecfdfc58fd589de039f36",
+      "source": "holiday-preview/assets/campaign/fairytale-banner-original-6.webp"
+    },
+    "fairytale-diorama.webp": {
+      "git_blob": "9805e41cb72978b22902ea296bdfbbbaa2b0eb22",
+      "source": "holiday-preview/assets/fairytale-diorama.webp"
+    },
+    "soviet-banner-clean-1.webp": {
+      "git_blob": "b5b8d556aa4db648c893a2ee22fe79f065f4a81b",
+      "source": "holiday-preview/assets/campaign/soviet-banner-clean-1.webp"
+    },
+    "soviet-banner-clean-2.webp": {
+      "git_blob": "b5fc97b37769488fb0ddad4daa37c6482d8a04a6",
+      "source": "holiday-preview/assets/campaign/soviet-banner-clean-2.webp"
+    },
+    "soviet-banner-clean-3.webp": {
+      "git_blob": "99d0ec94daf6ae205eb3265985404b127216d529",
+      "source": "holiday-preview/assets/campaign/soviet-banner-clean-3.webp"
+    },
+    "soviet-banner-clean-4.webp": {
+      "git_blob": "d63c57f340c329ce43a614f51cced6096a553c3e",
+      "source": "holiday-preview/assets/campaign/soviet-banner-clean-4.webp"
+    },
+    "soviet-banner-clean-5.webp": {
+      "git_blob": "80b1a46b0a1d6b30192f65b750f5c6fe15320e08",
+      "source": "holiday-preview/assets/campaign/soviet-banner-clean-5.webp"
+    },
+    "soviet-banner-clean-6.webp": {
+      "git_blob": "38848d74bc2147bec054dbbb6f2e594aa9efdc83",
+      "source": "holiday-preview/assets/campaign/soviet-banner-clean-6.webp"
+    },
+    "soviet-banner-original-1.webp": {
+      "git_blob": "f2dc9d3a236fd86d2a015dbf6e0fe7b96d5604e6",
+      "source": "holiday-preview/assets/campaign/soviet-banner-original-1.webp"
+    },
+    "soviet-banner-original-2.webp": {
+      "git_blob": "de34260e71ce7d0ff42f78867d0bdd3bd47fdb6f",
+      "source": "holiday-preview/assets/campaign/soviet-banner-original-2.webp"
+    },
+    "soviet-banner-original-3.webp": {
+      "git_blob": "0e4985c3ebd3ab8442f8d548cb815332185d9efa",
+      "source": "holiday-preview/assets/campaign/soviet-banner-original-3.webp"
+    },
+    "soviet-banner-original-4.webp": {
+      "git_blob": "3b119653e828f730952f6b8150aba29436dc8734",
+      "source": "holiday-preview/assets/campaign/soviet-banner-original-4.webp"
+    },
+    "soviet-banner-original-5.webp": {
+      "git_blob": "dd3ce08b6c5c5b681714d5957accd72635af281f",
+      "source": "holiday-preview/assets/campaign/soviet-banner-original-5.webp"
+    },
+    "soviet-banner-original-6.webp": {
+      "git_blob": "b8b1746a78592f6653b40c1419692eab27ad9a8c",
+      "source": "holiday-preview/assets/campaign/soviet-banner-original-6.webp"
+    },
+    "soviet-day-mobile.webp": {
+      "git_blob": "44ee525ae880c5d1e145413afa7d9109ca73f183",
+      "source": "holiday-preview/assets/time-of-day/soviet-day-mobile.webp"
+    },
+    "soviet-day-tablet.webp": {
+      "git_blob": "83ee30f81b461a7b72175333b0ab0e99e66dd1b2",
+      "source": "holiday-preview/assets/time-of-day/soviet-day-tablet.webp"
+    },
+    "soviet-day-wide.webp": {
+      "git_blob": "11d97ee2865e1c02ac0665df04eabe74f49d5765",
+      "source": "holiday-preview/assets/time-of-day/soviet-day-wide.webp"
+    },
+    "soviet-mobile.webp": {
+      "git_blob": "716de591e544e151612f678e2632fabee8aa5081",
+      "source": "holiday-preview/assets/soviet-mobile.webp"
+    },
+    "soviet-street.webp": {
+      "git_blob": "d96ef1f0b21f97dbc2073678d516b565c0ee44d2",
+      "source": "holiday-preview/assets/soviet-street.webp"
+    },
+    "soviet-tablet.webp": {
+      "git_blob": "3180baa4dfc240f9f6ebf8a1e4dc4faa43cd96c5",
+      "source": "holiday-preview/assets/soviet-tablet.webp"
+    },
+    "soviet-wide-new.webp": {
+      "git_blob": "a5892e9259061bcf322c1c62c9b2b44fc81b6fe8",
+      "source": "holiday-preview/assets/soviet-wide-new.webp"
+    },
+    "winter-evening.webp": {
+      "git_blob": "7fa1855e44ee9f716bdc95ead51e430fbd676ade",
+      "source": "holiday-preview/assets/winter-evening.webp"
+    }
+  }
+}

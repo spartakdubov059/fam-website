@@ -1,3 +1,4 @@
+import { isSchoolCatalogId, parseInitialAdminSchoolIds } from './policies/school-catalog.mjs';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
@@ -52,23 +53,24 @@ const prompt = createInterface({ input: stdin, output: stdout });
 let driver;
 try {
   console.log('This creates the first school administrator in one Russian FAM school. It cannot be repeated for that school.');
-  const schoolId = (await prompt.question('School ID (lyceum_3 or gymnasium_4): ')).trim();
+  const initialAdminSchoolIds = parseInitialAdminSchoolIds(process.env.FAM_RU_INITIAL_ADMIN_SCHOOL_IDS);
+  const schoolId = (await prompt.question('Approved school ID: ')).trim();
   const firstName = (await prompt.question('First name: ')).trim();
   const lastName = (await prompt.question('Last name: ')).trim();
   prompt.close();
-  const accessToken = await readHidden('Temporary Yandex OAuth access token (input hidden): ');
-  const identity = await resolveYandexIdentityFromAccessToken({ accessToken, clientId });
-  if (!['lyceum_3', 'gymnasium_4'].includes(schoolId)
+  if (!isSchoolCatalogId(schoolId) || !initialAdminSchoolIds.includes(schoolId)
       || !firstName || firstName.length > 80 || !lastName || lastName.length > 80) {
     throw new Error('invalid_operator_input');
   }
+  const accessToken = await readHidden('Temporary Yandex OAuth access token (input hidden): ');
+  const identity = await resolveYandexIdentityFromAccessToken({ accessToken, clientId });
   driver = new Driver(databaseUrl, { credentialsProvider: new MetadataCredentialsProvider(
     process.env.FAM_RU_YDB_METADATA_URL
       ? { endpoint: process.env.FAM_RU_YDB_METADATA_URL, flavor: 'Google' }
       : {},
   ) });
   await driver.ready();
-  const repository = createYdbListingsRepository(query(driver));
+  const repository = createYdbListingsRepository(query(driver), { initialAdminSchoolIds });
   const result = await repository.bootstrapInitialSchoolAdmin({
     ...identity, userId: randomUUID(), schoolId, firstName, lastName,
   });

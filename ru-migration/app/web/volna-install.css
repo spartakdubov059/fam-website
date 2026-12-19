@@ -1,0 +1,76 @@
+.volna-install:not([hidden]) {
+  display:flex; align-items:center; gap:7px; padding:9px 14px; margin:4px auto 12px;
+  border-radius:24px; border:1px solid var(--border); background:rgba(20,40,73,.84); backdrop-filter:blur(12px);
+  color:#fff; font:600 13px/1.5 system-ui; cursor:pointer;
+}
+#ruInstallProfile { margin-left:0 }
+#volnaInstall {
+  width:min(390px,92vw); max-height:90dvh; margin:auto; padding:24px; border-radius:28px;
+  background:linear-gradient(145deg,rgba(38,59,96,.96),rgba(15,20,34,.97));
+  color:#f5f6ff; border:1px solid #ffffff40; box-shadow:0 22px 65px #0005;
+  backdrop-filter:blur(20px); font:15px/1.45 system-ui; text-align:left;
+}
+#volnaInstall::backdrop {background:#06122688; backdrop-filter:blur(5px)}
+#volnaInstall form {float:right}
+#volnaInstall form button {width:40px;height:40px;background:#ffffff1a;border:0;border-radius:50%;font-size:25px;color:inherit;cursor:pointer}
+#volnaInstall img {border-radius:15px}
+#volnaInstall h2 {margin:10px 0 2px;font:700 23px/1.2 system-ui}
+#volnaInstall p,#volnaInstall small {display:block;color:#c3d6fa;font-size:13px;margin:5px 0 16px}
+#volnaInstall ol {list-style:none;padding:0;counter-reset:step;margin:18px 0}
+#volnaInstall li {display:flex;gap:11px;align-items:center;margin:12px 0}
+#volnaInstall li::before {counter-increment:step;content:counter(step);flex:0 0 28px;background:#91baff33;border-radius:50%;text-align:center;line-height:28px;color:#cde2ff}
+#volnaInstall small {margin:12px 0 0}
+#volnaInstall [hidden],.volna-install[hidden] {display:none!important}
+#bannerCarousel > .install-slide {
+  padding:0; border:0; container-type:size; background:#123050 center 78%/cover no-repeat;
+}
+.install-slide[data-light=day] {background-image:url(assets/install-day.jpg)!important}
+.install-slide[data-light=sunset] {background-image:url(assets/install-sunset.jpg)!important}
+.install-slide[data-light=night] {background-image:url(assets/install-night.jpg)!important}
+.install-open {
+  position:absolute; inset:0; width:100%; height:100%; padding:0 6%; cursor:pointer;
+  background:linear-gradient(105deg,#051938ef,#0b315d99 48%,transparent 89%),radial-gradient(ellipse at 70% 0%,#ffe4ba38,transparent 58%);
+  display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+  gap:min(2.1cqw,3.68cqh); color:white; text-align:left; font:500 min(4cqw,7.0cqh)/1.23 system-ui; border:0;
+}
+.install-open strong {font:750 min(8.6cqw,15.05cqh)/1 system-ui; letter-spacing:-.055em}
+.install-open > span:nth-child(3) {max-width:60%;text-shadow:0 1px 5px #061634}
+.install-open b,.install-logo,.install-dismiss {
+  background:linear-gradient(145deg,#ffffff4a,#aad5ff22);border:1px solid #ffffff73;
+  box-shadow:inset 0 1px 1px #fff5,0 5px 16px #04244433;backdrop-filter:blur(12px);
+}
+.install-open b {padding:min(2.3cqw,4.02cqh) min(4cqw,7.0cqh);border-radius:40px;font-size:min(3.85cqw,6.74cqh);background-color:#16376690}
+.install-logo {width:min(13cqw,22.75cqh);height:min(8cqw,14.0cqh);display:grid;place-items:center;border-radius:min(3cqw,5.25cqh)}
+.install-dismiss {position:absolute;right:3%;top:5%;width:36px;height:36px;color:white;font:22px system-ui;border-radius:50%;cursor:pointer;background-color:#10264480}
+.install-already {display:block;margin:10px auto 0;padding:10px 15px;color:#cde2ff;background:none;border:0;font:600 14px system-ui;cursor:pointer}
+#volnaInstall {width:min(440px,94vw);padding:clamp(14px,4vw,22px);max-height:94dvh;overflow:auto;overscroll-behavior:contain}
+#volnaInstall button {cursor:pointer}
+#volnaInstall .vi-devices button,#volnaInstall .vi-done {
+ display:flex;align-items:center;gap:12px;width:100%;margin-top:9px;padding:14px;
+ font:600 16px system-ui;color:white;border:1px solid #d5ebff40;border-radius:17px;
+ background:linear-gradient(120deg,#c1daff20,#77a6ff0b);box-shadow:inset 0 1px #fff1;
+}
+#volnaInstall .vi-devices span {margin-left:auto;font-size:21px}
+#volnaInstall .vi-devices button:first-child,#volnaInstall .vi-done {background:linear-gradient(115deg,#3978bd99,#477de44a);border-color:#9fd7ff88}
+#volnaInstall .vi-done {justify-content:center;padding:11px}
+#volnaInstall .vi-back {height:40px;padding:0;background:none;color:#cce3ff;font:600 14px system-ui;border:none}
+#volnaInstall .vi-art {display:flex;align-items:center;justify-content:center;gap:8%;background:linear-gradient(105deg,#05183dd9,#0f285442),url(assets/install-day.jpg) center 67%/cover;border-radius:18px;padding:8px;margin:12px 0}
+#volnaInstall .vi-action,#volnaInstall .vi-screen {display:grid;justify-items:center;gap:3px;font:600 12px system-ui}
+#volnaInstall .vi-screen {border:2px solid #ffffff99;box-shadow:0 3px 12px #0005;border-radius:13px;background:#10295792;padding:8px 11px;font-size:10px}
+#volnaInstall .vi-screen.wide {width:102px;padding:4px}
+#volnaInstall .vi-screen img {border-radius:9px}
+#volnaInstall .vi-guide ol {margin:12px 0}
+#volnaInstall .vi-guide li {font-size:14px;margin:9px 0}
+#volnaInstall .vi-guide p {font-size:14px;margin-bottom:10px}
+#volnaInstall .vi-guide .button {width:100%}
+@media(prefers-reduced-motion:no-preference){
+ #volnaInstall .vi-devices button {transition:background-color .2s}
+ #volnaInstall .vi-devices button:hover {background-color:#528ada50}
+ #volnaInstall .vi-guide,#volnaInstall .vi-picker {animation:vi-enter .18s ease-out}
+ @keyframes vi-enter {from{opacity:.4;transform:translateY(4px)}}
+}
+
+.install-logo img {width:85%;height:85%;object-fit:contain}
+#ruInstallSettings {text-align:left}
+#mainContent:not([data-ru-active-view="profile"]) > #ruInstallSettings {display:none!important}
+#mainContent:not([data-ru-active-view="board"]) > .volna-install {display:none!important}

@@ -226,3 +226,24 @@ test('direct school-admin deletion deactivates only the eligible same-school acc
   assert.deepEqual(calls.map(call => call[0]), ['begin', 'list', 'delete', 'finish']);
   assert.equal(calls[3][1].claimToken, 'claim-a');
 });
+
+test('confirmed deletion removes archived photos and rejects foreign archive keys before any deletion', async () => {
+  const archive = `legacy-event-images/${actor.id}/${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  for (const foreign of [false, true]) {
+    const deleted = [];
+    let finished = false, restored = false;
+    const handler = api({ repository: {
+      beginAccountDeletion: async () => ({ ok: true, claim_token: 'claim-a' }),
+      finishAccountDeletion: async () => { finished = true; return { ok: true }; },
+      restoreAccountAfterDeletionFailure: async () => { restored = true; },
+    }, pendingImages: {
+      listAccountObjects: async () => [key, foreign ? archive.replace(actor.id, '22222222-2222-4222-8222-222222222222') : archive],
+      delete: async k => deleted.push(k),
+    } });
+    const result = await handler(request());
+    assert.equal(result.status, foreign ? 503 : 200);
+    assert.deepEqual(deleted, foreign ? [] : [key, archive]);
+    assert.equal(finished, !foreign);
+    assert.equal(restored, foreign);
+  }
+});

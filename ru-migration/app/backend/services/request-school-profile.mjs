@@ -1,9 +1,12 @@
-import { getSchool, isSchoolClassName } from '../policies/school-catalog.mjs';
+import { isSchoolClassName } from '../policies/school-catalog.mjs';
 
 export async function requestSchoolProfile({ identity, input, repository }) {
   if (!identity || typeof identity.issuer !== 'string' || typeof identity.subject !== 'string'
       || !identity.issuer || !identity.subject) return { ok: false, code: 'unauthenticated' };
-  const school = getSchool(input?.school_id);
+  if (typeof repository?.getSchoolById !== 'function') return { ok: false, code: 'database_unavailable' };
+  let school;
+  try { school = await repository.getSchoolById(input?.school_id); }
+  catch { return { ok: false, code: 'database_unavailable' }; }
   const firstName = typeof input?.first_name === 'string' ? input.first_name.trim() : '';
   const lastName = typeof input?.last_name === 'string' ? input.last_name.trim() : '';
   const personType = input?.person_type ?? 'student';

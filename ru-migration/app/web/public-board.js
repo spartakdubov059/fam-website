@@ -4,6 +4,7 @@ const MAX_PUBLIC_LISTINGS = 100;
 const BOARD_CATEGORIES = ['Все', 'Вещи', 'Услуги', 'Творчество', 'Учёба', 'Афиша'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let messagesInitialized = false;
+const boardLoads = new WeakMap();
 
 function formatVisibleCount(count) {
   const lastTwo = count % 100;
@@ -398,7 +399,9 @@ function addEventRegistrationControls({ card, listing, document, fetchImpl, sess
   card.append(actions, status);
 }
 
-export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000 }) {
+export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000, board = { page: 0, search: '', category: 'Все', view: 'all' } }) {
+  // Event cards may have been moved into the pulse by an earlier board load.
+  for (const card of document.querySelectorAll?.('#ruPulse > [data-ru-board-event]') || []) card.remove();
   if (!root || !document || typeof fetchImpl !== 'function') throw new TypeError('public board dependencies are required');
   if (document.getElementById && !document.getElementById('ruOpenMessages')) {
     const open = element(document, 'button', 'ru-button', 'Личные сообщения');
@@ -423,24 +426,52 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     messagesInitialized = true;
     void initializeMessages({ document, fetchImpl, location });
   }
-  root.replaceChildren(element(document, 'p', 'ru-board-status', 'Загружаем объявления…'));
+  const generation = (boardLoads.get(root) ?? 0) + 1;
+  boardLoads.set(root, generation);
+  if (!root.firstChild) root.replaceChildren(element(document, 'p', 'ru-board-status', 'Загружаем объявления…'));
+  const reload = changes => {
+    const next = { ...board, ...changes };
+    if (changes.page === 0 && !changes.history) { next.history = [null]; next.before = null; }
+    if (typeof globalThis.CustomEvent === 'function')
+      document.dispatchEvent?.(new CustomEvent('famru:board-state', { detail: next }));
+    void loadPublicBoard({ root, document, fetchImpl, location, confirmImpl,
+      personalDataTimeoutMs, board: next });
+  };
   try {
-    const response = await fetchImpl('/api/v1/listings', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+    const params = new URLSearchParams();
+    if (board.before) params.set('before', board.before);
+    else if (board.page) params.set('page', String(board.page));
+    if (board.search) params.set('q', board.search);
+    if (board.category !== 'Все') params.set('category', board.category);
+    if (board.view !== 'all') params.set('view', board.view);
+    const response = await fetchImpl('/api/v1/listings' + (params.size ? '?' + params : ''), { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
     if (!response.ok) throw new Error('listing_read_unavailable');
     const result = await response.json();
+    if (boardLoads.get(root) !== generation) return;
     if (!result?.ok || !Array.isArray(result.listings) || result.listings.length > MAX_PUBLIC_LISTINGS) throw new Error('invalid_listing_response');
     const events = result.listings.some(listing => listing?.is_event === true);
-    if (result.listings.length === 0) {
-      const favorites = await loadMyFavorites(fetchImpl);
-      const status = element(document, 'p', 'ru-board-status', favorites.state === 'guest'
+    if (result.listings.length === 0 && !board.search && board.category === 'Все' && board.view === 'all' && board.page === 0) {
+      const controller = new AbortController();
+      let timer;
+      const favorites = await Promise.race([
+        loadMyFavorites(fetchImpl, controller.signal),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), personalDataTimeoutMs); }),
+      ]);
+      clearTimeout(timer);
+      if (favorites === null) controller.abort();
+      if (boardLoads.get(root) !== generation) return;
+      const status = element(document, 'p', 'ru-board-status', favorites?.state === 'guest'
         ? 'Войдите, чтобы смотреть объявления своей школы.'
+        : !favorites || favorites.state === 'unavailable'
+          ? 'Не удалось проверить доступ к доске. Попробуйте обновить страницу.'
         : 'Пока нет опубликованных объявлений. Новые объявления появятся после проверки администрацией школы.');
-      if (favorites.state === 'guest') {
+      if (favorites?.state === 'guest') {
         const login = element(document, 'a', 'ru-board-login', 'Войти через Яндекс ID');
         login.href = '/auth/yandex/start';
         root.replaceChildren(status, login);
-      } else root.replaceChildren(status);
-      return;
+        return;
+      }
+      if (typeof result.has_more !== 'boolean') { root.replaceChildren(status); return; }
     }
     const personalDataController = new AbortController();
     let personalDataTimer;
@@ -455,6 +486,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     const personalState = await Promise.race([personalData, timedOut]);
     clearTimeout(personalDataTimer);
     if (personalState === null) personalDataController.abort();
+    if (boardLoads.get(root) !== generation) return;
     const [favorites, ownListingIds, session] = personalState ?? [
       { state: 'unavailable', ids: new Set() }, new Set(),
       { state: 'unavailable', registrations: new Map() },
@@ -466,8 +498,9 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       if (!listing || typeof listing.id !== 'string' || typeof listing.title !== 'string'
           || typeof listing.description !== 'string' || typeof listing.category !== 'string') continue;
       const card = element(document, 'article', 'ru-listing-card');
+      if (listing.is_event === true) card.setAttribute('data-ru-board-event', 'true');
       card.append(element(document, 'p', 'ru-listing-category', listing.category));
-      card.append(element(document, 'h2', 'ru-listing-title', listing.title));
+      const imageWrap = element(document, 'div', 'l-imgwrap');
       if (listing.photo_url === `/api/v1/listings/${listing.id}/photo`) {
         const photo = document.createElement('img');
         photo.className = 'ru-listing-photo';
@@ -475,15 +508,22 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
         photo.alt = `Фото: ${listing.title}`;
         photo.loading = 'lazy';
         photo.referrerPolicy = 'no-referrer';
-        card.append(photo);
+        imageWrap.append(photo);
+      } else {
+        imageWrap.append(element(document, 'div', 'card-placeholder'));
       }
-      card.append(element(document, 'p', 'ru-listing-description', listing.description));
-      card.append(element(document, 'p', 'ru-listing-price', typeof listing.price_text === 'string' ? listing.price_text : ''));
+      imageWrap.append(element(document, 'span', 'l-badge', listing.category));
+      card.append(imageWrap);
+      const body = element(document, 'div', 'l-body');
+      body.append(element(document, 'h2', 'ru-listing-title l-title', listing.title));
+      body.append(element(document, 'p', 'ru-listing-description l-description', listing.description));
+      body.append(element(document, 'p', 'ru-listing-price l-price', typeof listing.price_text === 'string' ? listing.price_text : ''));
       const detailsButton = element(document, 'button', 'l-details-btn', 'Подробнее');
       detailsButton.type = 'button';
       detailsButton.setAttribute('aria-label', `Подробнее об объявлении ${listing.title}`);
       detailsButton.addEventListener('click', event => details.open(listing, event.currentTarget || detailsButton));
-      card.append(detailsButton);
+      body.append(detailsButton);
+      card.append(body);
       addOwnListingDeleteControl({ card, listing, document, fetchImpl, ownListingIds, confirmImpl });
       addFavoriteControl({ card, listing, document, fetchImpl, favorites, location, onChange: () => updateResults() });
       addListingContactForm({ card, listing, document, fetchImpl, favorites, location });
@@ -493,19 +533,21 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       }
       cards.push({ card, listing });
     }
-    if (cards.length === 0) throw new Error('invalid_listing_response');
+    if (result.listings.length && cards.length === 0) throw new Error('invalid_listing_response');
 
     const toolbar = element(document, 'div', 'ru-board-controls');
     const search = document.createElement('input');
-    search.type = 'search'; search.maxLength = 120; search.placeholder = 'Поиск по объявлениям';
+    search.type = 'search'; search.maxLength = 120; search.placeholder = 'Поиск по объявлениям'; search.value = board.search;
     search.setAttribute('aria-label', 'Поиск по объявлениям');
     const filters = element(document, 'div', 'ru-board-categories');
     filters.setAttribute('role', 'group'); filters.setAttribute('aria-label', 'Категории объявлений');
     const views = element(document, 'div', 'ru-board-views');
     views.setAttribute('role', 'group'); views.setAttribute('aria-label', 'Раздел доски');
     const count = element(document, 'p', 'ru-board-count', ''); count.setAttribute('role', 'status'); count.setAttribute('aria-live', 'polite');
-    let category = 'Все';
-    let boardView = root.getAttribute?.('data-ru-board-view') === 'favorites' ? 'favorites' : 'all';
+    if (root.getAttribute?.('data-ru-board-view') === 'favorites' && board.view !== 'favorites'
+        && typeof result.has_more === 'boolean') { reload({ view: 'favorites', page: 0 }); return; }
+    let category = board.category;
+    let boardView = root.getAttribute?.('data-ru-board-view') === 'favorites' ? 'favorites' : board.view;
     const filterButtons = new Map();
     const viewButtons = new Map();
     updateResults = () => {
@@ -525,7 +567,8 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       const afishaActive = category === 'Афиша' && boardView !== 'favorites';
       const pulseRoot = document.getElementById?.('ruPulse');
       pulseRoot?.setAttribute?.('data-afisha-active', String(afishaActive));
-      const pulseHeading = pulseRoot?.children?.find?.(child => child?.tagName === 'H2');
+      const pulseChildren = Array.from(pulseRoot?.children || []);
+      const pulseHeading = pulseChildren.find(child => child?.tagName === 'H2');
       if (pulseHeading) pulseHeading.textContent = afishaActive ? 'Афиша' : 'Новости и опросы школы';
       const eventCards = cards.filter(({ listing }) => listing.is_event === true);
       const eventDate = listing => {
@@ -543,11 +586,11 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
         card.hidden = !afishaActive || Boolean(query && !searchable.includes(query));
         if (!card.hidden) visible++;
       }
-      const pulseFeed = pulseRoot?.children?.find?.(child => child?.className === 'ru-pulse-feed');
+      const pulseFeed = pulseChildren.find(child => child?.className === 'ru-pulse-feed');
       if (pulseRoot && pulseFeed && eventCards.length) {
-        const currentPulseCards = [...pulseFeed.children].filter(child => pulseCards.includes(child));
-        pulseFeed.replaceChildren(...currentPulseCards);
-        pulseRoot.replaceChildren(pulseHeading, pulseFeed, ...afishaOrder.map(item => item.card));
+        const orderedCards = new Set(afishaOrder.map(item => item.card));
+        const persistentChildren = pulseChildren.filter(child => !orderedCards.has(child));
+        pulseRoot.replaceChildren(...persistentChildren, ...afishaOrder.map(item => item.card));
         for (const card of pulseCards) {
           card.hidden = !afishaActive || Boolean(query && !String(card.getAttribute?.('data-search') || '').toLocaleLowerCase('ru').includes(query));
         }
@@ -568,7 +611,10 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     for (const [name, label] of [['all', 'Все объявления'], ['favorites', 'Избранное']]) {
       const button = element(document, 'button', 'ru-board-category', label);
       button.type = 'button'; button.setAttribute('data-view', name); button.setAttribute('aria-pressed', String(name === boardView));
-      button.addEventListener('click', () => { boardView = name; root.setAttribute?.('data-ru-board-view', name); updateResults(); });
+      button.addEventListener('click', () => {
+        boardView = name; root.setAttribute?.('data-ru-board-view', name); updateResults();
+        if (typeof result.has_more === 'boolean') reload({ view: name, page: 0, search: search.value.trim() });
+      });
       viewButtons.set(name, button); views.append(button);
     }
     const categories = [...BOARD_CATEGORIES];
@@ -582,25 +628,61 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       button.type = 'button';
       if (name === 'Афиша') button.id = 'ruBoardCategoryAfisha';
       button.setAttribute('aria-pressed', String(name === category));
-      button.addEventListener('click', () => { category = name; updateResults(); });
+      button.addEventListener('click', () => {
+        category = name; updateResults();
+        if (typeof result.has_more === 'boolean') reload({ category: name, page: 0, search: search.value.trim() });
+      });
       filterButtons.set(name, button); filters.append(button);
     }
     search.addEventListener('input', updateResults);
+    const submit = element(document, 'button', 'ru-board-category', 'Найти по всей доске');
+    submit.type = 'button';
+    const submitSearch = () => reload({ search: search.value.trim(), category, view: boardView, page: 0 });
+    submit.addEventListener('click', submitSearch);
+    search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); submitSearch(); } });
+    const pages = element(document, 'div', 'ru-board-pages');
+    const previous = element(document, 'button', 'ru-board-category', 'Назад');
+    const next = element(document, 'button', 'ru-board-category', 'Далее');
+    previous.type = next.type = 'button';
+    previous.disabled = board.page === 0;
+    next.disabled = result.has_more !== true || board.page >= 10000;
+    previous.addEventListener('click', () => {
+      const history = (board.history || [null]).slice(0, board.page);
+      reload({ page: board.page - 1, history, before: history.at(-1) || null });
+    });
+    next.addEventListener('click', () => {
+      const history = [...(board.history || [null]), result.next_cursor || null];
+      reload({ page: board.page + 1, history, before: result.next_cursor || null });
+    });
+    pages.append(previous, element(document, 'span', '', `Страница ${board.page + 1}`), next);
+    if (root._pulseUpdate) document.removeEventListener?.('famru:pulse-updated', root._pulseUpdate);
+    root._pulseUpdate = updateResults;
     document.addEventListener?.('famru:pulse-updated', updateResults);
-    toolbar.append(search, views, filters, count);
+    toolbar.append(search, submit, views, filters, count, pages);
     root.replaceChildren(toolbar, ...cards.map(item => item.card), details.dialog);
     updateResults();
   } catch {
+    if (boardLoads.get(root) !== generation) return;
     const error = element(document, 'p', 'ru-board-status', 'Не удалось загрузить объявления. Проверьте подключение и попробуйте ещё раз.');
     error.setAttribute('role', 'status');
     const retry = element(document, 'button', 'ru-board-retry', 'Повторить');
     retry.type = 'button';
-    retry.addEventListener('click', () => { void loadPublicBoard({ root, document, fetchImpl }); });
+    retry.addEventListener('click', () => reload({}));
     root.replaceChildren(error, retry);
   }
 }
 
 if (globalThis.document) {
   const root = globalThis.document.getElementById('publicListings');
-  if (root) void loadPublicBoard({ root });
+  if (root) {
+    // The discovery controls query the whole school board, including pages
+    // that have not yet been loaded into the browser.
+    document.addEventListener('famru:board-query', event => {
+      const { search, category } = event.detail || {};
+      if (typeof search !== 'string' || search.length > 120 || !BOARD_CATEGORIES.includes(category)) return;
+      root.setAttribute('data-ru-board-view', 'all');
+      void loadPublicBoard({ root, board: { page: 0, search, category, view: 'all' } });
+    });
+    void loadPublicBoard({ root });
+  }
 }

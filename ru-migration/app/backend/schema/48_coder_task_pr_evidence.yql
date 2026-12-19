@@ -1,0 +1,3 @@
+-- Keep exact, reviewable PR evidence on coder tasks awaiting owner approval.
+ALTER TABLE fam_agent_tasks ADD COLUMN pr_url Utf8?;
+ALTER TABLE fam_agent_tasks ADD COLUMN pr_commit_sha Utf8?;

@@ -14,7 +14,7 @@ test('Yandex Cloud Functions CommonJS entrypoint loads the ES module handler', a
       'an unconfigured isolated copy must fail closed without preventing module loading');
   } else {
     assert.match(response.headers['content-type'], /text\/html/);
-    assert.match(response.body, /FAM/);
+    assert.match(response.body, /<title>Волна — Свои рядом<\/title>/);
   }
 });
 
@@ -29,7 +29,7 @@ test('Yandex function adapter serves the existing static Russian frontend with s
   assert.equal(response.headers['x-frame-options'], 'DENY');
   assert.equal(response.headers['permissions-policy'], 'camera=(), microphone=(), geolocation=()');
   assert.equal(response.headers['strict-transport-security'], 'max-age=31536000');
-  assert.match(response.body, /FAM/);
+  assert.match(response.body, /<title>Волна — Свои рядом<\/title>/);
 });
 
 test('Yandex function adapter routes readiness requests and preserves query parameters', async () => {

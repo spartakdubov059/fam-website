@@ -4,15 +4,15 @@ import { submitIdea } from '../services/submit-idea.mjs';
 
 const actor = { id: 'synthetic-user', school_id: 'synthetic-school', role: 'student' };
 
-test('benign idea uses the free local fallback and enters the existing school review for its authenticated profile', async () => {
+test('benign idea awaits human review without a provider and preserves its authenticated profile', async () => {
   let saved;
   const result = await submitIdea({ actor, input: { text: 'Нужен школьный книжный обмен', user_id: 'forged' },
     repository: { createIdea: async value => { saved = value; return { id: 'synthetic-idea' }; } } });
   assert.equal(result.ok, true);
-  assert.equal(result.status, 'approved');
+  assert.equal(result.status, 'pending');
   assert.equal(saved.user_id, actor.id);
   assert.equal(saved.school_id, actor.school_id);
-  assert.equal(saved.ai_status, 'approved');
+  assert.equal(saved.ai_status, 'pending');
   assert.equal(saved.admin_status, 'new');
 });
 

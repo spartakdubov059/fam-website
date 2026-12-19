@@ -54,3 +54,25 @@ test('own listing history does not create delete links from malformed server ids
   const card = firstCard(section);
   assert.equal(card.children.some(child => child.className === 'ru-own-listing-actions'), false);
 });
+
+test('own listing history loads subsequent pages and clears cards when the account changes', async () => {
+  const section = new Element('section');
+  const document = { getElementById: () => section, createElement: tag => new Element(tag) };
+  const cursor = '123456.11111111-1111-4111-8111-111111111111';
+  let count = 0;
+  await initializeOwnListings({ document, fetchImpl: async url => {
+    count++;
+    if (count === 1) return { ok: true, status: 200, json: async () => ({ ok: true, owner_id: 'a', has_more: true,
+      next_cursor: cursor, listings: [{ id: 'one', title: 'Первое', status: 'active' }] }) };
+    assert.equal(url, '/api/v1/me/listings?before=' + encodeURIComponent(cursor));
+    return { ok: true, status: 200, json: async () => ({ ok: true, owner_id: count === 2 ? 'a' : 'b',
+      has_more: count === 2, next_cursor: cursor, listings: [{ id: 'two', title: 'Второе', status: 'pending' }] }) };
+  } });
+  const grid = section.children.find(child => child.className === 'ru-own-listings-grid');
+  const more = section.children.find(child => child.className === 'ru-own-listing-more');
+  await more.listeners.click();
+  assert.equal(grid.children.length, 2);
+  await more.listeners.click();
+  assert.equal(grid.children.length, 0);
+  assert.equal(more.hidden, true);
+});

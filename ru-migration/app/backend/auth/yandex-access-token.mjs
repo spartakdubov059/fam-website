@@ -9,6 +9,7 @@ export async function resolveYandexIdentityFromAccessToken({ accessToken, client
   try {
     response = await fetchImpl(USERINFO_URL, {
       headers: { accept: 'application/json', authorization: `OAuth ${accessToken}` },
+      redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
   } catch {

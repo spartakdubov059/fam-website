@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { createListingsApi } from '../services/listings-api.mjs';
+
+test('message pages require an authenticated school scope and reject invalid parameters', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({ subject: 'synthetic' }),
+    resolveActor: async () => ({ id: owner, school_id: 'school-a' }),
+    repository: { listMessagesPage: async (...args) => { calls.push(args); return { messages: [], has_more: false }; } } });
+  const get = url => handler({ method: 'GET', url });
+  assert.equal((await get('/api/v1/messages?page=1&peer=' + peer)).status, 200);
+  assert.deepEqual(calls, [[owner, 'school-a', { page: 1, peerId: peer, before: null }]]);
+  const cursor = '1767225600000000.' + peer;
+  assert.equal((await get('/api/v1/messages?before=' + cursor)).status, 200);
+  assert.equal(calls[1][2].before, cursor);
+  for (const query of ['page=-1', 'page=01', 'page=10001', 'page=1&page=2', 'peer=' + owner, 'peer=invalid', 'other=1',
+    'before=invalid', 'before=' + cursor + '&page=1', 'before=' + cursor + '&before=' + cursor])
+    assert.equal((await get('/api/v1/messages?' + query)).status, 400, query);
+  assert.equal(calls.length, 2);
+});
 import { createRoleEmailVerification } from '../services/role-email-verification.mjs';
 function req(body = {}, method = 'POST') {
   const request = Readable.from(method === 'GET' ? [] : [Buffer.from(JSON.stringify(body))]);
@@ -77,6 +96,11 @@ test('school safety reports are administrator-only and acknowledgement is school
   const list = req({}, 'GET'); list.url = '/api/v1/school/admin/safety-reports';
   assert.equal((await handler(list)).status, 200);
   assert.equal(selectedSchool, 'school-a');
+  const invalidCursor = req({}, 'GET'); invalidCursor.url = '/api/v1/messages/moderation?after=bad';
+  assert.equal((await handler(invalidCursor)).status, 400);
+  const duplicateCursor = req({}, 'GET'); duplicateCursor.url = '/api/v1/messages/moderation?after=bad&after=bad';
+  assert.equal((await handler(duplicateCursor)).status, 400);
+
   actor = { id: 'council-a', school_id: 'school-a', role: 'council_member' };
   assert.equal((await handler(list)).status, 403);
   actor = { id: 'admin-a', school_id: 'school-a', role: 'school_admin' };
@@ -138,6 +162,24 @@ test('manual message review queue and decision are limited to the same school ad
   assert.deepEqual(decision, { messageId, schoolId: 'school-a', reviewerId: 'admin-a', decision: 'approve' });
   const invalid = req({ decision: 'publish' }, 'PATCH'); invalid.url = patch.url;
   assert.equal((await handler(invalid)).status, 400);
+});
+
+test('message review pages return a bounded cursor and retain school scope', async () => {
+  const school = 'school-a';
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const cursor = '123.' + id;
+  let args;
+  const handler = createListingsApi({ authenticate: async () => ({ subject: 'admin' }),
+    resolveActor: async () => ({ id: 'admin-a', school_id: school, role: 'school_admin' }),
+    repository: { getActiveAccountSuspension: async () => null,
+      listPendingMessages: async (...values) => { args = values; return Array.from({ length: 51 }, () => ({ id, cursor_micros: '123', body: 'test' })); } } });
+  const request = req({}, 'GET'); request.url = '/api/v1/messages/moderation?after=' + cursor;
+  const result = await handler(request);
+  assert.deepEqual(args, [school, cursor]);
+  assert.equal(result.body.messages.length, 50);
+  assert.equal(result.body.has_more, true);
+  assert.equal(result.body.next_cursor, cursor);
+  assert.equal(Object.hasOwn(result.body.messages[0], 'cursor_micros'), false);
 });
 
 test('school administrator overview is private to the active administrator and bounded to their school', async () => {
@@ -585,7 +627,8 @@ test('unprovisioned Yandex identities can request a participant profile but cann
   const handler = createListingsApi({ authenticate: async () => ({ issuer: 'https://login.yandex.ru', subject: 'verified-subject' }),
     resolveActor: async () => null,
     emailVerification: { available: true, isVerified: async () => true },
-    repository: { getActiveAccountSuspension: async () => null, createSchoolProfileRequest: async record => { saved = record; return { ok: true, status: 'pending', request_id: 'synthetic-request' }; } } });
+    repository: { getActiveAccountSuspension: async () => null, getSchoolById: async id => id === 'lyceum_3' ? { id, name: 'Лицей № 3' } : null,
+      createSchoolProfileRequest: async record => { saved = record; return { ok: true, status: 'pending', request_id: 'synthetic-request' }; } } });
   const request = req({ school_id: 'lyceum_3', first_name: 'Аня', last_name: 'Иванова', class_name: '8а', role: 'school_admin', user_id: 'forged' });
   request.url = '/api/v1/profile-requests';
   const response = await handler(request);
@@ -596,7 +639,8 @@ test('unprovisioned Yandex identities can request a participant profile but cann
   let writes = 0;
   const denied = createListingsApi({ authenticate: async () => ({ issuer: 'https://login.yandex.ru', subject: 'verified-subject' }),
     emailVerification: { available: true, isVerified: async () => true },
-    repository: { getActiveAccountSuspension: async () => null, createSchoolProfileRequest: async () => { writes++; return { ok: true, status: 'pending' }; } } });
+    repository: { getActiveAccountSuspension: async () => null, getSchoolById: async () => null,
+      createSchoolProfileRequest: async () => { writes++; return { ok: true, status: 'pending' }; } } });
   const invalid = req({ school_id: 'unlisted-school', first_name: 'Аня', last_name: 'Иванова', class_name: '8А' }); invalid.url = '/api/v1/profile-requests';
   assert.equal((await denied(invalid)).status, 400);
   assert.equal(writes, 0);
@@ -607,6 +651,7 @@ test('school profile creation requires verified email and unprovisioned identity
   let isVerified = false; let writes = 0; let sent; let verified;
   const repository = {
     getActiveAccountSuspension: async () => null,
+    getSchoolById: async id => id === 'lyceum_3' ? { id, name: 'Лицей № 3' } : null,
     startRoleEmailVerification: async values => { sent = values; return { ok: true }; },
     clearRoleEmailChallenge: async () => true,
     verifyRoleEmailVerification: async values => { verified = values; isVerified = true; return { ok: true, verified: true }; },
@@ -693,6 +738,18 @@ test('school catalog is a minimal public projection and needs no auth', async ()
   ] } });
 });
 
+test('school catalog uses the YDB directory and fails closed when it is unavailable', async () => {
+  const liveCatalogue = [{ id: 'source-school-203', name: 'Школа из YDB', city: 'Москва', internal: 'hidden' }];
+  const handler = createListingsApi({ authenticate: async () => null,
+    repository: { listSchools: async () => liveCatalogue } });
+  const request = req({}, 'GET'); request.url = '/api/v1/schools';
+  assert.deepEqual(await handler(request), { status: 200, body: { ok: true,
+    schools: [{ id: 'source-school-203', name: 'Школа из YDB' }] } });
+  const unavailable = createListingsApi({ authenticate: async () => null,
+    repository: { listSchools: async () => { throw new Error('database unavailable'); } } });
+  assert.deepEqual(await unavailable(request), { status: 503, body: { ok: false, error: 'school_catalog_unavailable' } });
+});
+
 test('profile endpoint authenticates and returns the database profile, never token roles', async () => {
   const handler = createListingsApi({ authenticate: async () => ({ subject: 'oidc-sub', role: 'admin' }),
     resolveActor: async () => ({ id: 'synthetic-user', school_id: 'synthetic-school', role: 'student' }), repository: { getActiveAccountSuspension: async () => null,} });
@@ -777,7 +834,7 @@ test('favorite writes use only the authenticated actor and return 404 for non-ac
     repository: { getActiveAccountSuspension: async () => null, setFavorite: async (...args) => { call = args; return args[1] === '11111111-1111-4111-8111-111111111111'; } } });
   const request = req({ user_id: 'forged-user' }, 'PUT'); request.url = '/api/v1/listings/11111111-1111-4111-8111-111111111111/favorite';
   const response = await handler(request);
-  assert.deepEqual(call, ['synthetic-user', '11111111-1111-4111-8111-111111111111', true]);
+  assert.deepEqual(call, ['synthetic-user', '11111111-1111-4111-8111-111111111111', true, 'synthetic-school']);
   assert.equal(response.status, 200);
   const missing = req({}, 'PUT'); missing.url = '/api/v1/listings/22222222-2222-4222-8222-222222222222/favorite';
   assert.equal((await handler(missing)).status, 404);
@@ -813,7 +870,11 @@ test('ordinary students can delete only their own listing and media cleanup stay
   actor = { id: '22222222-2222-4222-8222-222222222222', role: 'student', school_id: 'school-a' };
   assert.equal((await handler(remove)).status, 404);
   actor = { id: '33333333-3333-4333-8333-333333333333', role: 'school_admin', school_id: 'school-a' };
-  assert.equal((await handler(remove)).status, 403);
+  assert.equal((await handler(remove)).status, 404, 'administrators cannot delete someone else through the owner route');
+  for (const role of ['council_member', 'school_admin']) {
+    actor = { id: userId, role, school_id: 'school-a' };
+    assert.equal((await handler(remove)).status, 200, 'every active school role can delete its own listing');
+  }
 });
 
 test('school administrators require fresh Yandex auth to delete another member listing', async () => {
@@ -1088,7 +1149,7 @@ test('idea image review queue and decisions are limited to authorized same-schoo
     repository: { getActiveAccountSuspension: async () => null, listPendingSchoolIdeas: async (schoolId, reviewerId, role) => { listedSchool = schoolId; listedReviewer = reviewerId; assert.equal(role, actor.role); return [{ id: 'idea-a', ai_status: 'approved', image_status: 'pending' }]; },
       reviewSchoolIdeaImages: async value => { reviewed = value; return value.schoolId === 'school-a'; } } });
   const list = req({}, 'GET'); list.url = '/api/v1/school/ideas';
-  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: 'idea-a', ai_status: 'approved', image_status: 'pending' }] } });
+  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: 'idea-a', ai_status: 'approved', image_status: 'pending' }], has_more: false, next_cursor: null } });
   assert.equal(listedSchool, 'school-a');
   assert.equal(listedReviewer, actor.id);
   const approve = req({ decision: 'approve' }, 'PATCH'); approve.url = '/api/v1/school/ideas/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/images';
@@ -1101,6 +1162,26 @@ test('idea image review queue and decisions are limited to authorized same-schoo
   assert.equal((await handler(crossSchoolApprove)).status, 404, 'the repository rejects cross-school reviews');
   actor = { id: 'student-a', school_id: 'school-a', role: 'student' };
   assert.equal((await handler(list)).status, 403);
+});
+
+test('idea review pagination validates cursors and preserves the reviewer scope', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const reviewer = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  let args;
+  const handler = createListingsApi({ authenticate: async () => ({ subject: 'staff' }),
+    resolveActor: async () => ({ id: reviewer, school_id: 'school-a', role: 'council_member' }),
+    repository: { getActiveAccountSuspension: async () => null, listPendingSchoolIdeas: async (...values) => {
+      args = values; return Array.from({ length: 51 }, () => ({ id, cursor_micros: '123', ai_status: 'approved' }));
+    } } });
+  const request = req({}, 'GET'); request.url = '/api/v1/school/ideas?before=123.' + id;
+  const result = await handler(request);
+  assert.deepEqual(args, ['school-a', reviewer, 'council_member', '123.' + id]);
+  assert.equal(result.body.ideas.length, 50);
+  assert.equal(result.body.has_more, true);
+  assert.equal(result.body.next_cursor, '123.' + id);
+  assert.equal(Object.hasOwn(result.body.ideas[0], 'cursor_micros'), false);
+  request.url = '/api/v1/school/ideas?before=bad';
+  assert.equal((await handler(request)).status, 400);
 });
 
 test('idea text moderation requires school staff and records a decision only through the scoped repository', async () => {
@@ -1126,7 +1207,7 @@ test('school idea workflow is same-school staff only and accepts only bounded li
       listSchoolIdeaWorkflow: async schoolId => [{ id: ideaId, school_id: schoolId, admin_status: 'new' }],
       updateSchoolIdeaWorkflow: async value => { update = value; return value.schoolId === 'school-a'; } } });
   const list = req({}, 'GET'); list.url = '/api/v1/school/ideas/workflow';
-  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: ideaId, school_id: 'school-a', admin_status: 'new' }] } });
+  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: ideaId, school_id: 'school-a', admin_status: 'new' }], has_more: false, next_cursor: null } });
   const patch = status => { const request = req({ status }, 'PATCH'); request.url = `/api/v1/school/ideas/workflow/${ideaId}/status`; return request; };
   assert.deepEqual(await handler(patch('in_progress')), { status: 200, body: { ok: true, admin_status: 'in_progress' } });
   assert.deepEqual(update, { ideaId, schoolId: 'school-a', reviewerId: 'staff-a', status: 'in_progress' });
@@ -1173,11 +1254,19 @@ test('notification read state is always owned by the authenticated profile and b
   const handler = createListingsApi({ authenticate: async () => ({ subject: 'student' }), resolveActor: async () => actor,
     repository: { getActiveAccountSuspension: async () => null,
       listNotificationReadStates: async owner => { listedOwner = owner; return [{ notification_key: 'release:test' }]; },
+      lookupNotificationReadStates: async (owner, keys) => { assert.equal(owner, actor.id); return keys.filter(key => key === 'release:test').map(notification_key => ({ notification_key })); },
       saveNotificationReadStates: async (owner, keys) => { saved.push({ owner, keys }); return true; },
     } });
   const list = req({}, 'GET'); list.url = '/api/v1/notification-reads';
   assert.deepEqual(await handler(list), { status: 200, body: { ok: true, notification_keys: ['release:test'] } });
   assert.equal(listedOwner, actor.id);
+  const lookup = req({ lookup_keys: ['release:test', 'release:other'] }); lookup.url = list.url;
+  assert.deepEqual(await handler(lookup), { status: 200, body: { ok: true, notification_keys: ['release:test'] } });
+  const mixed = req({ lookup_keys: [], notification_keys: [] }); mixed.url = list.url;
+  assert.equal((await handler(mixed)).status, 400);
+  const invalidLookup = req({ lookup_keys: Array(101).fill('key') }); invalidLookup.url = list.url;
+  assert.equal((await handler(invalidLookup)).status, 400);
+
   const save = req({ notification_keys: ['school-listing:abc', 'dismissed:release:test', 'school-listing:abc'] });
   save.url = '/api/v1/notification-reads';
   assert.deepEqual(await handler(save), { status: 200, body: { ok: true } });
@@ -1186,4 +1275,90 @@ test('notification read state is always owned by the authenticated profile and b
   assert.equal((await handler(invalid)).status, 400);
   const oversized = req({ notification_keys: Array.from({ length: 101 }, (_, i) => `key:${i}`) }); oversized.url = save.url;
   assert.equal((await handler(oversized)).status, 400);
+});
+
+test('message notifications only expose incoming messages for the authenticated school account', async () => {
+  const request = req({}, 'GET'); request.url = '/api/v1/notifications/messages';
+  let scope;
+  const handler = createListingsApi({ authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
+    resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
+    repository: { listRecentIncomingNotificationMessages: async (...args) => {
+      scope = args;
+      return [{ id: 'incoming', sender_id: 'peer', receiver_id: 'student-a', body: 'x'.repeat(150),
+        is_read: false, school_id: 'private', listing_id: 'private' },
+      { id: 'outgoing', sender_id: 'student-a', receiver_id: 'peer', body: 'private' }];
+    } } });
+  const result = await handler(request);
+  assert.deepEqual(scope, ['student-a', 'school-a']);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.messages.length, 1);
+  assert.equal(result.body.messages[0].body.length, 100);
+  assert.equal(Object.hasOwn(result.body.messages[0], 'school_id'), false);
+  assert.equal(Object.hasOwn(result.body.messages[0], 'listing_id'), false);
+  const guest = createListingsApi({ authenticate: async () => null });
+  assert.equal((await guest(request)).status, 401);
+});
+
+test('incoming notification pages use a validated scoped cursor', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const cursor = '1234567890123456.' + id;
+  const calls = [];
+  const handler = createListingsApi({
+    authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
+    resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
+    repository: { listRecentIncomingNotificationMessages: async (...args) => {
+      calls.push(args);
+      return Array.from({ length: 51 }, () => ({ id, cursor_micros: '1234567890123456',
+        receiver_id: 'student-a', sender_id: 'peer', body: 'Тест' }));
+    } },
+  });
+  const request = req({}, 'GET');
+  request.url = '/api/v1/notifications/messages?before=' + cursor;
+  const page = await handler(request);
+  assert.deepEqual(calls, [['student-a', 'school-a', cursor]]);
+  assert.equal(page.body.messages.length, 50);
+  assert.equal(page.body.has_more, true);
+  assert.equal(page.body.next_cursor, cursor);
+  request.url += '&before=invalid';
+  assert.equal((await handler(request)).status, 400);
+  assert.equal(calls.length, 1);
+});
+
+
+test('listing cursor is validated and scoped to the authenticated school', async () => {
+  const cursor = '1234567890123456.11111111-1111-4111-8111-111111111111';
+  const calls = [];
+  const handler = createListingsApi({
+    authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
+    resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
+    repository: { listActiveListings: async () => [], listActiveListingsPage: async (...args) => {
+      calls.push(args); return { listings: [], has_more: false, next_cursor: null };
+    } },
+  });
+  const request = req({}, 'GET');
+  request.url = '/api/v1/listings?before=' + cursor + '&q=книга';
+  assert.equal((await handler(request)).status, 200);
+  assert.deepEqual(calls, [['school-a', { page: 0, search: 'книга', category: 'Все', before: cursor, favoriteUserId: null }]]);
+  for (const suffix of ['before=invalid', 'before=' + cursor + '&page=1', 'before=' + cursor + '&before=' + cursor]) {
+    request.url = '/api/v1/listings?' + suffix;
+    assert.equal((await handler(request)).status, 400);
+  }
+  assert.equal(calls.length, 1);
+});
+
+test('school idea workflow pages are bounded and reject malformed cursors', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const cursor = '1234567890123456.' + id;
+  let received;
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => ({ id, school_id: 'school-a', role: 'school_admin' }),
+    repository: { getActiveAccountSuspension: async () => null, listSchoolIdeaWorkflow: async (...args) => {
+      received = args; return Array.from({ length: 51 }, () => ({ id, cursor_micros: '1234567890123456', text: 'synthetic' }));
+    } } });
+  const request = before => { const r = req({}, 'GET'); r.url = '/api/v1/school/ideas/workflow?before=' + before; return r; };
+  const page = await handler(request(cursor));
+  assert.deepEqual(received, ['school-a', id, cursor]);
+  assert.equal(page.body.ideas.length, 50); assert.equal(page.body.next_cursor, cursor);
+  assert.equal(page.body.has_more, true); assert.equal('cursor_micros' in page.body.ideas[0], false);
+  assert.equal((await handler(request('invalid'))).status, 400);
+  assert.equal((await handler(request(cursor + '&before=' + cursor))).status, 400);
 });

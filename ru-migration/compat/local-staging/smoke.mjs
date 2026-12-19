@@ -1,0 +1,160 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
+// Run only against the disposable loopback staging server started by run.sh.
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+async function request(path, { cookie, method = 'GET', body, type, withOrigin = true } = {}) {
+  const headers = {};
+  if (cookie) headers.cookie = cookie;
+  if (withOrigin && method !== 'GET') headers.origin = origin;
+  if (type) headers['content-type'] = type;
+  else if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(origin + path, { method, headers, body: body === undefined ? undefined : type ? body : JSON.stringify(body), redirect: 'manual' });
+  const data = await response.text();
+  let parsed; try { parsed = JSON.parse(data); } catch { parsed = data; }
+  return { status: response.status, headers: response.headers, body: parsed };
+}
+async function login(account) {
+  const result = await request('/local-session', { method: 'POST', type: 'application/x-www-form-urlencoded', body: `account=${account}` });
+  assert.equal(result.status, 303);
+  return result.headers.get('set-cookie').split(';')[0];
+}
+assert.equal((await request('/')).status, 200);
+assert.equal((await request('/api/v1/me')).status, 401);
+assert.equal((await request('/local-session', { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'account=admin', withOrigin: false })).status, 403);
+const student = await login('student'), second = await login('second'), admin = await login('admin');
+assert.equal((await request('/api/v1/me', { cookie: student })).status, 200);
+const newcomer = await login('new');
+const verificationPath = '/api/v1/profile-requests/email-verification';
+assert.equal((await request(verificationPath, { cookie: newcomer, method: 'POST', body: { action: 'send' } })).status, 202);
+const mailbox = await request('/local-mail', { cookie: newcomer });
+assert.equal(mailbox.status, 200);
+const code = /\d{6}/.exec(mailbox.body)?.[0];
+assert.ok(code);
+assert.equal((await request(verificationPath, { cookie: newcomer, method: 'POST', body: { action: 'verify', code } })).status, 200);
+const profile = await request('/api/v1/profile-requests', { cookie: newcomer, method: 'POST', body: { school_id: 'synthetic-staging-school', first_name: 'Тест', last_name: 'Новый', class_name: '8А' } });
+assert.equal(profile.status, 202, JSON.stringify(profile.body));
+assert.equal((await request('/api/v1/profile-requests/review', { cookie: student })).status, 403);
+assert.equal((await request('/api/v1/profile-requests/review', { cookie: admin })).status, 200);
+assert.equal((await request(`/api/v1/profile-requests/${profile.body.request_id}`, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+assert.equal((await request('/api/v1/me', { cookie: newcomer })).status, 200);
+const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#88aaff' } }).png().toBuffer();
+const upload = await request('/api/v1/media/pending', { cookie: student, method: 'POST', type: 'image/png', body: image });
+assert.equal(upload.status, 201, JSON.stringify(upload.body));
+const listing = await request('/api/v1/listings', { cookie: student, method: 'POST', body: { title: 'Тестовый учебник', description: 'Синтетическое объявление для стенда', category: 'Учёба', image_key: upload.body.key } });
+assert.equal(listing.status, 201, JSON.stringify(listing.body));
+const reviewPath = `/api/v1/listings/${listing.body.id}/moderation`;
+assert.equal((await request(reviewPath, { cookie: student, method: 'PATCH', body: { decision: 'approve' } })).status, 403);
+assert.equal((await request(reviewPath, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+const feed = await request('/api/v1/listings', { cookie: second });
+assert.equal(feed.status, 200);
+assert.ok(feed.body.listings.some(item => item.id === listing.body.id));
+assert.equal((await request(`/api/v1/listings/${listing.body.id}/favorite`, { cookie: second, method: 'PUT' })).status, 200);
+const message = await request('/api/v1/messages', { cookie: student, method: 'POST', body: { receiver_id: '22222222-2222-4222-8222-222222222222', body: 'Здравствуйте, учебник свободен?' } });
+assert.equal(message.status, 201, JSON.stringify(message.body));
+if (message.body.status === 'pending') {
+  const pending = await request('/api/v1/messages/moderation', { cookie: admin });
+  assert.equal(pending.status, 200);
+  assert.ok(pending.body.messages.some(item => item.id === message.body.id));
+  assert.equal((await request('/api/v1/messages/moderation', { cookie: second })).status, 403);
+  assert.equal((await request(`/api/v1/messages/moderation/${message.body.id}`, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+} else assert.equal(message.body.status, 'approved');
+const inbox = await request('/api/v1/messages', { cookie: second });
+assert.equal(inbox.status, 200);
+assert.ok(inbox.body.messages.some(item => item.id === message.body.id));
+assert.ok(!(await request('/api/v1/messages', { cookie: admin })).body.messages.some(item => item.id === message.body.id));
+const receivedNotices = await request('/api/v1/notifications/messages', { cookie: second });
+assert.equal(receivedNotices.status, 200);
+assert.ok(receivedNotices.body.messages.some(item => item.id === message.body.id));
+const sentNotices = await request('/api/v1/notifications/messages', { cookie: student });
+assert.equal(sentNotices.status, 200);
+assert.ok(!sentNotices.body.messages.some(item => item.id === message.body.id));
+assert.equal((await request('/api/v1/notifications/messages')).status, 401);
+const idea = await request('/api/v1/ideas', { cookie: student, method: 'POST', body: { text: 'Добавить полку для обмена учебниками', image_keys: [] } });
+assert.equal(idea.status, 201, JSON.stringify(idea.body));
+const ownIdeas = await request('/api/v1/me/ideas', { cookie: student });
+assert.equal(ownIdeas.status, 200);
+assert.ok(ownIdeas.body.ideas.some(item => item.id === idea.body.id));
+const council = await login('council');
+assert.equal((await request('/api/v1/school/ideas', { cookie: student })).status, 403);
+const ideaReview = '/api/v1/school/ideas/' + idea.body.id + '/moderation';
+const adminIdeas = await request('/api/v1/school/ideas', { cookie: admin });
+assert.equal(adminIdeas.status, 200);
+const reviewIdea = adminIdeas.body.ideas.find(item => item.id === idea.body.id);
+assert.ok(reviewIdea);
+if (reviewIdea.ai_status === 'pending') {
+  assert.equal((await request(ideaReview, { cookie: council, method: 'PATCH', body: { decision: 'approve' } })).status, 403);
+  const approved = await request(ideaReview, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+}
+const councilWorkflow = await request('/api/v1/school/ideas/workflow', { cookie: council });
+assert.equal(councilWorkflow.status, 200);
+assert.ok(councilWorkflow.body.ideas.some(item => item.id === idea.body.id));
+const workflowPath = '/api/v1/school/ideas/workflow/' + idea.body.id + '/status';
+assert.equal((await request(workflowPath, { cookie: student, method: 'PATCH', body: { status: 'in_progress' } })).status, 403);
+assert.equal((await request(workflowPath, { cookie: council, method: 'PATCH', body: { status: 'in_progress' } })).status, 200);
+assert.equal((await request(workflowPath, { cookie: council, method: 'PATCH', body: { status: 'done' } })).status, 200);
+
+assert.equal((await request('/api/v1/pulse/polls', { cookie: student, method: 'POST', body: { question: 'Что читаем?', options: ['Сказки', 'Фантастика'] } })).status, 403);
+const poll = await request('/api/v1/pulse/polls', { cookie: admin, method: 'POST', body: { question: 'Что читаем?', options: ['Сказки', 'Фантастика'] } });
+assert.equal(poll.status, 201, JSON.stringify(poll.body));
+const votePath = `/api/v1/pulse/polls/${poll.body.id}/votes`;
+assert.equal((await request(votePath, { cookie: student, method: 'POST', body: { choice_index: 1 } })).status, 201);
+assert.equal((await request(votePath, { cookie: student, method: 'POST', body: { choice_index: 0 } })).status, 409);
+const pulse = await request('/api/v1/pulse', { cookie: student });
+assert.equal(pulse.status, 200);
+assert.ok(pulse.body.polls.some(item => item.id === poll.body.id));
+const announcement = await request('/api/v1/pulse/announcements', { cookie: admin, method: 'POST', body: { title: 'Встреча читателей', body: 'Обсуждаем книги в библиотеке', kind: 'news' } });
+assert.equal(announcement.status, 201, JSON.stringify(announcement.body));
+const event = await request('/api/v1/listings', { cookie: admin, method: 'POST', body: {
+  title: 'Встреча в библиотеке', description: 'Обсудим прочитанные книги', category: 'Мероприятия',
+  event_type: 'limited', max_seats: 1, event_date: '2099-12-01', event_time: '15:00',
+} });
+assert.equal(event.status, 201, JSON.stringify(event.body));
+assert.equal((await request(`/api/v1/listings/${event.body.id}/moderation`, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+const registrationPath = `/api/v1/listings/${event.body.id}/registrations`;
+assert.equal((await request(registrationPath, { cookie: student, method: 'POST' })).status, 201);
+assert.equal((await request(registrationPath, { cookie: second, method: 'POST' })).status, 409);
+const registrations = await request('/api/v1/event-registrations', { cookie: student });
+assert.equal(registrations.status, 200);
+assert.ok(registrations.body.registrations.some(item => item.event_id === event.body.id));
+const applicants = await request(registrationPath, { cookie: admin });
+assert.equal(applicants.status, 200, JSON.stringify(applicants.body));
+assert.ok(applicants.body.applicants.some(item => item.user_id === '11111111-1111-4111-8111-111111111111'));
+const privateApplicants = await request(registrationPath, { cookie: second });
+assert.equal(privateApplicants.status, 200);
+assert.deepEqual(privateApplicants.body.applicants, []);
+assert.equal((await request(registrationPath + '/me', { cookie: student, method: 'DELETE' })).status, 200);
+assert.equal((await request(registrationPath, { cookie: second, method: 'POST' })).status, 201);
+const requestEvent = await request('/api/v1/listings', { cookie: admin, method: 'POST', body: {
+  title: 'Встреча по заявкам', description: 'Синтетическая встреча по заявкам', category: 'Мероприятия',
+  event_type: 'request', max_seats: 0, event_date: '2099-12-02', event_time: '15:00',
+} });
+assert.equal(requestEvent.status, 201, JSON.stringify(requestEvent.body));
+assert.equal((await request(`/api/v1/listings/${requestEvent.body.id}/moderation`, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+const requestPath = `/api/v1/listings/${requestEvent.body.id}/registrations`;
+const application = await request(requestPath, { cookie: student, method: 'POST' });
+assert.equal(application.status, 201, JSON.stringify(application.body));
+assert.equal(application.body.registration.status, 'pending');
+const reviewApplication = requestPath + '/11111111-1111-4111-8111-111111111111';
+assert.equal((await request(reviewApplication, { cookie: second, method: 'PATCH', body: { decision: 'approve' } })).status, 404);
+const approvedApplication = await request(reviewApplication, { cookie: admin, method: 'PATCH', body: { decision: 'approve' } });
+assert.equal(approvedApplication.status, 200, JSON.stringify(approvedApplication.body));
+assert.equal(approvedApplication.body.status, 'confirmed');
+
+const notifications = await request('/api/v1/notifications/listings', { cookie: second });
+assert.equal(notifications.status, 200);
+assert.ok(notifications.body.listings.some(item => item.id === listing.body.id));
+assert.ok(notifications.body.listings.every(item => !Object.hasOwn(item, 'user_id') && !Object.hasOwn(item, 'school_id')));
+const readKeys = ['school-listing:' + listing.body.id, 'release:synthetic'];
+assert.equal((await request('/api/v1/notification-reads', { cookie: second, method: 'POST', body: { notification_keys: readKeys } })).status, 200);
+const readState = await request('/api/v1/notification-reads', { cookie: second });
+assert.deepEqual(new Set(readState.body.notification_keys), new Set(readKeys));
+const otherReadState = await request('/api/v1/notification-reads', { cookie: student });
+assert.deepEqual(otherReadState.body.notification_keys, []);
+assert.equal((await request('/api/v1/notification-reads', { method: 'POST', body: { notification_keys: readKeys } })).status, 401);
+assert.equal((await request('/api/v1/school/admin/overview', { cookie: student })).status, 403);
+assert.equal((await request('/api/v1/school/admin/overview', { cookie: admin })).status, 200);
+assert.equal((await request('/auth/yandex/logout', { cookie: student, method: 'POST' })).status, 200);
+assert.equal((await request('/api/v1/me', { cookie: student })).status, 401);
+console.log('LOCAL_STAGING_SMOKE_PASS: synthetic sessions, media, listings, moderation, favorites, messages, ideas, polls, events, notifications, admin permissions and logout');

@@ -1,0 +1,206 @@
+{
+  "catalog": "VALIDATION_2026-12-03_LIVE_SOURCE_CATALOG.md",
+  "scope": "Historical application-table catalog only; not live completeness",
+  "tables": [
+    {
+      "table": "public.listings",
+      "state": "exporter",
+      "artifact": "listing-source-export.mjs",
+      "gate": "Media reconciliation required when present"
+    },
+    {
+      "table": "public.favorites",
+      "state": "exporter",
+      "artifact": "favorite-source-export.mjs",
+      "gate": "Requires linked users and listings"
+    },
+    {
+      "table": "public.messages",
+      "state": "review_required",
+      "artifact": "message-source-export.mjs",
+      "gate": "Per-row content review and linked participants"
+    },
+    {
+      "table": "public.profiles",
+      "state": "link_gated",
+      "artifact": "legacy-profile-source-export.mjs",
+      "gate": "Proof-bound account linking; no bulk credential migration"
+    },
+    {
+      "table": "public.school_accounts",
+      "state": "review_required",
+      "artifact": "school-accounts-disposition.mjs",
+      "gate": "Per-row exclusion or independently verified restricted archive; no role mapping"
+    },
+    {
+      "table": "public.events",
+      "state": "review_required",
+      "artifact": "legacy-event-source-export.mjs",
+      "gate": "Organizer and media crosswalk and reviewed source required"
+    },
+    {
+      "table": "public.schools",
+      "state": "exporter",
+      "artifact": "school-catalog-source-export.mjs",
+      "gate": "Public catalog only"
+    },
+    {
+      "table": "public.message_limits",
+      "state": "exporter",
+      "artifact": "submission-quota-source-export.mjs",
+      "gate": "Combined with content rate limits"
+    },
+    {
+      "table": "public.event_registrations",
+      "state": "exporter",
+      "artifact": "event-registration-source-export.mjs",
+      "gate": "Linked listing events and users required"
+    },
+    {
+      "table": "public.ideas",
+      "state": "exporter",
+      "artifact": "idea-source-export.mjs",
+      "gate": "Private media requires separate reconciliation"
+    },
+    {
+      "table": "public.feedbacks",
+      "state": "review_required",
+      "artifact": "feedback-source-export.mjs",
+      "gate": "Content review manifest required"
+    },
+    {
+      "table": "public.event_occupancy",
+      "state": "exporter",
+      "artifact": "event-registration-source-export.mjs",
+      "gate": "Reconcile derived occupancy with source counts"
+    },
+    {
+      "table": "private.content_rate_limits",
+      "state": "exporter",
+      "artifact": "submission-quota-source-export.mjs",
+      "gate": "Combined with message limits"
+    },
+    {
+      "table": "public.school_admin_requests",
+      "state": "exporter",
+      "artifact": "school-role-request-source-export.mjs",
+      "gate": "No automatic privilege grants"
+    },
+    {
+      "table": "public.council_admin_audit",
+      "state": "exporter",
+      "artifact": "school-admin-audit-source-export.mjs",
+      "gate": "Minimized audit only; no role grants"
+    },
+    {
+      "table": "public.account_deletion_requests",
+      "state": "review_required",
+      "artifact": "account-deletion-request-source-export.mjs",
+      "gate": "Reconcile deletion intent and legal retention"
+    },
+    {
+      "table": "public.fam_safety_incidents",
+      "state": "review_required",
+      "artifact": "safety-incident-source-export.mjs",
+      "gate": "Per-row digest review, school links and 90-day retention"
+    },
+    {
+      "table": "public.account_suspensions",
+      "state": "review_required",
+      "artifact": "suspension-source-export.mjs",
+      "gate": "Review audit and preserve active restrictions"
+    },
+    {
+      "table": "private.fam_agent_ideas",
+      "state": "review_required",
+      "artifact": "agent-idea-source-export.mjs",
+      "gate": "Per-row digest review, school links and no automatic tasks"
+    },
+    {
+      "table": "private.fam_agent_tasks",
+      "state": "restart",
+      "artifact": null,
+      "gate": "Reconcile old tasks; do not copy leases or permissions"
+    },
+    {
+      "table": "private.fam_agent_task_events",
+      "state": "review_required",
+      "artifact": "legacy-agent-event-archive.mjs",
+      "gate": "Restricted archive with per-row decisions"
+    },
+    {
+      "table": "private.fam_agent_daily_reports",
+      "state": "exporter",
+      "artifact": "agent-daily-report-source-export.mjs",
+      "gate": "Aggregate fields only"
+    },
+    {
+      "table": "private.fam_agent_school_daily_reports",
+      "state": "review_required",
+      "artifact": "school-agent-report-source-export.mjs",
+      "gate": "Small-group disclosure review required"
+    },
+    {
+      "table": "public.notification_reads",
+      "state": "exporter",
+      "artifact": "notification-read-source-export.mjs",
+      "gate": "Preserve actual read markers"
+    },
+    {
+      "table": "private.fam_site_error_counts",
+      "state": "restart",
+      "artifact": null,
+      "gate": "Rebuild allowlisted aggregates; no raw logs"
+    },
+    {
+      "table": "private.listing_image_moderation_queue",
+      "state": "review_required",
+      "artifact": "listing-source-export.mjs",
+      "gate": "Private media and fresh moderation required"
+    },
+    {
+      "table": "private.avatar_image_moderation_queue",
+      "state": "review_required",
+      "artifact": "avatar-queue-source-export.mjs",
+      "gate": "Digest-bound review and private avatar reconciliation"
+    },
+    {
+      "table": "public.fam_school_announcements",
+      "state": "exporter",
+      "artifact": "school-pulse-source-export.mjs",
+      "gate": "Preserve publication and expiry"
+    },
+    {
+      "table": "public.fam_school_polls",
+      "state": "exporter",
+      "artifact": "school-pulse-source-export.mjs",
+      "gate": "Preserve closed polls"
+    },
+    {
+      "table": "public.fam_school_poll_votes",
+      "state": "exporter",
+      "artifact": "school-pulse-source-export.mjs",
+      "gate": "Private voter links required"
+    },
+    {
+      "table": "private.idea_image_moderation_queue",
+      "state": "review_required",
+      "artifact": "idea-queue-source-export.mjs",
+      "gate": "Reconcile private images and reviewed queue receipts; do not replay worker state"
+    },
+    {
+      "table": "private.fam_agent_inspector_signals",
+      "state": "restart",
+      "artifact": null,
+      "gate": "Rebuild deduplication from reviewed event history"
+    }
+  ],
+  "supplemental": [
+    {
+      "table": "public.school_accounts",
+      "state": "review_required",
+      "artifact": "school-accounts-disposition.mjs",
+      "gate": "Later metadata found this table; no automatic role or identity import"
+    }
+  ]
+}
