@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-yQsGpzeS/PX7vUa401zWcUlkNpRM/a/fhCKdg1UgfJs=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-D9b3lXAmv78IdzJMu+XmXEa3wwY26mZDXVs95UoZQRk=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Волна — Свои рядом</title>
@@ -34,6 +34,7 @@
   <link rel="icon" type="image/svg+xml" href="./volna-mark.svg">
 
   <script src="./supabase-cdn-fallback.js"></script>
+  <script src="./fam-auth-network.js"></script>
   <script id="famSupabaseSdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
   <script src="price-format.js"></script>
   <script src="./school-pulse.js"></script>
@@ -1638,9 +1639,9 @@
       </div>
       <div class="form-group"><label for="authEmail">Почта</label><input type="email" id="authEmail" class="form-control" required maxlength="100"></div>
       <div class="form-group"><label for="authPassword">Пароль</label><input type="password" id="authPassword" class="form-control" required maxlength="128" autocomplete="current-password"></div>
-      <button type="submit" class="button button-primary" style="width:100%;">Войти</button>
+      <button type="submit" id="authSubmit" class="button button-primary" style="width:100%;">Войти</button>
       <div style="text-align:center; margin-top:10px;"><button type="button" id="switchAuthBtn" style="background:none; border:none; color:var(--violet); font-size:12px; font-weight:700;">Создать аккаунт</button></div>
-      <div id="authMsg" style="text-align:center; color:var(--danger); margin-top:8px; font-size:12px;"></div>
+      <div id="authMsg" role="alert" aria-live="polite" style="text-align:center; color:var(--danger); margin-top:8px; font-size:12px;"></div>
     </form>
   </div>
 </div>
@@ -1779,7 +1780,11 @@ window.onunhandledrejection = function() {
 
   const SUPABASE_URL = FAM_SUPABASE_URL;
   const SUPABASE_KEY = FAM_SUPABASE_PUBLISHABLE_KEY;
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const authFetch = FamAuthNetwork.createAuthTransport({
+    fetchImpl: window.fetch.bind(window), pageOrigin: window.location.origin,
+    supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_KEY
+  });
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: authFetch } });
 
   let user = null, profile = null;
   let listings = [], regs = [], occupancy = [], ideas = [], favorites = [];
@@ -5124,6 +5129,8 @@ window.onunhandledrejection = function() {
   $("switchAuthBtn").onclick = () => {
     const isRegistration = $("authTitle").textContent !== "Регистрация";
     $("authTitle").textContent = isRegistration ? "Регистрация" : "Вход";
+    $("authSubmit").textContent = isRegistration ? "Создать аккаунт" : "Войти";
+    $("authMsg").textContent = "";
     const passwordField = $("authPassword");
     passwordField.autocomplete = isRegistration ? "new-password" : "current-password";
     if (isRegistration) passwordField.setAttribute("minlength", "8");
@@ -5145,8 +5152,14 @@ window.onunhandledrejection = function() {
   ["authPersonType","profilePersonType","gatePersonType"].forEach(id => { const field = $(id); if (field) field.addEventListener("change", () => syncPersonTypeFields(id.replace("PersonType", ""), true)); });
   syncPersonTypeFields("auth", false);
 
+  let authSubmitting = false;
   $("authForm").onsubmit = async e => {
     e.preventDefault();
+    if (authSubmitting) return;
+    authSubmitting = true;
+    $("authSubmit").disabled = true;
+    $("switchAuthBtn").disabled = true;
+    $("authMsg").textContent = "";
     let email = $("authEmail").value, pass = $("authPassword").value;
     let isReg = $("authTitle").textContent === "Регистрация";
     let school = $("authSchool").value;
@@ -5198,8 +5211,12 @@ window.onunhandledrejection = function() {
       if (Number(err?.status) >= 500 || err?.name === "AuthRetryableFetchError" || err instanceof TypeError) {
         reportFamSiteError("auth_backend_failed", "auth");
       }
-      $("authMsg").textContent = err.message;
+      $("authMsg").textContent = FamAuthNetwork.authErrorMessage(err, isReg);
       $("authPassword").value = "";
+    } finally {
+      authSubmitting = false;
+      $("authSubmit").disabled = false;
+      $("switchAuthBtn").disabled = false;
     }
   };
 
