@@ -366,16 +366,47 @@ export async function initializeListingModeration({ document = globalThis.docume
         reviewPanel.append(node(document, 'h3', '', 'Сообщения на школьной проверке'));
         if (!pendingMessagesAvailable) reviewPanel.append(node(document, 'p', '', 'Не удалось загрузить сообщения на проверку.'));
         if (!pendingMessages.length && pendingMessagesAvailable) reviewPanel.append(node(document, 'p', '', 'Сообщений на проверке нет.'));
-        for (const message of pendingMessages) {
+        const seen = new Set();
+        const appendMessage = (target, message, adviceAvailable) => {
+          if (!message || !UUID.test(message.id || '') || !UUID.test(message.sender_id || '')
+              || typeof message.body !== 'string' || !message.body.length || message.body.length > 1000
+              || seen.has(message.id)) return;
+          seen.add(message.id);
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'p', '', `Отправитель · ${message.sender_id.slice(-6).toUpperCase()}`));
           card.append(node(document, 'p', '', message.body));
-          if (pendingMessagesResult.advice_available === true) appendLocalAdvice(document, card, fetchImpl, 'message', message.id);
+          if (adviceAvailable) appendLocalAdvice(document, card, fetchImpl, 'message', message.id);
           if (typeof message.created_at === 'string') card.append(node(document, 'p', '', `Получено: ${new Date(message.created_at).toLocaleString('ru-RU')}`));
           const actions = node(document, 'div', 'ru-moderation-actions');
           actions.append(actionButton(document, 'Одобрить и доставить', () => patch(`/api/v1/messages/moderation/${message.id}`, { decision: 'approve' })));
           actions.append(actionButton(document, 'Отклонить', () => patch(`/api/v1/messages/moderation/${message.id}`, { decision: 'reject' })));
-          card.append(actions); reviewPanel.append(card);
+          card.append(actions); target.append(card);
+        };
+        for (const message of pendingMessages) appendMessage(reviewPanel, message, pendingMessagesResult.advice_available === true);
+        let cursor = pendingMessagesResult?.has_more === true ? pendingMessagesResult.next_cursor : null;
+        if (typeof cursor === 'string' && cursor.length) {
+          const more = node(document, 'button', 'ru-button', 'Загрузить следующие сообщения'); more.type = 'button';
+          const extra = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+          more.addEventListener('click', async () => {
+            if (more.disabled || !cursor) return;
+            more.disabled = true; notice.textContent = '';
+            try {
+              const response = await fetchImpl('/api/v1/messages/moderation?after=' + encodeURIComponent(cursor),
+                { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.messages)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || result.next_cursor === cursor))) throw new Error('incomplete');
+              for (const message of result.messages) appendMessage(extra, message, result.advice_available === true);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              more.hidden = !cursor;
+            } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+            finally { more.disabled = false; }
+          });
+          reviewPanel.append(extra, more, notice);
+        } else if (pendingMessagesResult?.has_more === true) {
+          reviewPanel.append(node(document, 'p', '', 'Очередь загружена не полностью. Обновите список.'));
         }
         queue.append(reviewPanel);
       };

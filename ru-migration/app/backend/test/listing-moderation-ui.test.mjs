@@ -694,3 +694,33 @@ test('school administrator approval requires the exact browser confirmation befo
   assert.deepEqual(JSON.parse(patch.init.body), { decision: 'approve', confirmation: 'УДАЛИТЬ АККАУНТ УЧАСТНИКА' });
   assert.equal(f.document.getElementById('ruDeletionReviewQueue').children.length, 0);
 });
+
+test('school administrators can load further message review pages and retry failures', async () => {
+  const f = fixture();
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const second = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const sender = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  let attempts = 0;
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    const response = body => ({ ok: true, json: async () => body });
+    if (url === '/api/v1/me') return response({ ok: true, profile: { role: 'school_admin' } });
+    if (url === '/api/v1/messages/moderation') return response({ ok: true, has_more: true, next_cursor: 'cursor',
+      messages: [{ id: first, sender_id: sender, body: 'Первая' }] });
+    if (url.startsWith('/api/v1/messages/moderation?after=')) {
+      if (++attempts === 1) return { ok: false, json: async () => null };
+      return response({ ok: true, has_more: false, messages: [{ id: second, sender_id: sender, body: 'Следующая' }] });
+    }
+    const arrays = { listings: [], applications: [], requests: [], suspensions: [], targets: [], reports: [], ideas: [],
+      users: [], audit: [], deletion_requests: [] };
+    return response({ ok: true, ...arrays });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Сообщения на школьной проверке');
+  const more = panel.children.find(item => item.textContent === 'Загрузить следующие сообщения');
+  assert.ok(more);
+  await more.listeners.click();
+  assert.equal(more.hidden, false);
+  await more.listeners.click();
+  assert.equal(more.hidden, true);
+  assert.ok(panel.children.find(item => item.className === 'ru-moderation-pages').children
+    .some(item => item.children[1]?.textContent === 'Следующая'));
+});

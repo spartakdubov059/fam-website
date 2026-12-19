@@ -96,6 +96,11 @@ test('school safety reports are administrator-only and acknowledgement is school
   const list = req({}, 'GET'); list.url = '/api/v1/school/admin/safety-reports';
   assert.equal((await handler(list)).status, 200);
   assert.equal(selectedSchool, 'school-a');
+  const invalidCursor = req({}, 'GET'); invalidCursor.url = '/api/v1/messages/moderation?after=bad';
+  assert.equal((await handler(invalidCursor)).status, 400);
+  const duplicateCursor = req({}, 'GET'); duplicateCursor.url = '/api/v1/messages/moderation?after=bad&after=bad';
+  assert.equal((await handler(duplicateCursor)).status, 400);
+
   actor = { id: 'council-a', school_id: 'school-a', role: 'council_member' };
   assert.equal((await handler(list)).status, 403);
   actor = { id: 'admin-a', school_id: 'school-a', role: 'school_admin' };
@@ -157,6 +162,24 @@ test('manual message review queue and decision are limited to the same school ad
   assert.deepEqual(decision, { messageId, schoolId: 'school-a', reviewerId: 'admin-a', decision: 'approve' });
   const invalid = req({ decision: 'publish' }, 'PATCH'); invalid.url = patch.url;
   assert.equal((await handler(invalid)).status, 400);
+});
+
+test('message review pages return a bounded cursor and retain school scope', async () => {
+  const school = 'school-a';
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const cursor = '123.' + id;
+  let args;
+  const handler = createListingsApi({ authenticate: async () => ({ subject: 'admin' }),
+    resolveActor: async () => ({ id: 'admin-a', school_id: school, role: 'school_admin' }),
+    repository: { getActiveAccountSuspension: async () => null,
+      listPendingMessages: async (...values) => { args = values; return Array.from({ length: 51 }, () => ({ id, cursor_micros: '123', body: 'test' })); } } });
+  const request = req({}, 'GET'); request.url = '/api/v1/messages/moderation?after=' + cursor;
+  const result = await handler(request);
+  assert.deepEqual(args, [school, cursor]);
+  assert.equal(result.body.messages.length, 50);
+  assert.equal(result.body.has_more, true);
+  assert.equal(result.body.next_cursor, cursor);
+  assert.equal(Object.hasOwn(result.body.messages[0], 'cursor_micros'), false);
 });
 
 test('school administrator overview is private to the active administrator and bounded to their school', async () => {

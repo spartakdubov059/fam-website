@@ -1698,14 +1698,19 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return found?.length === 1 ? found[0].body : null;
     },
 
-    async listPendingMessages(schoolId) {
-      if (!schoolId) throw new TypeError('invalid pending message school');
+    async listPendingMessages(schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!schoolId || (before !== null && !cursor)) throw new TypeError('invalid pending message school or cursor');
       const cleanup = sql`DELETE FROM fam_pending_messages WHERE school_id = ${schoolId}
         AND created_at < CurrentUtcTimestamp() - Interval('P30D');`;
       if (typeof cleanup?.on === 'function') cleanup.on('error', () => {});
       await cleanup;
-      const statement = sql`SELECT id, sender_id, body, created_at FROM fam_pending_messages
-        WHERE school_id = ${schoolId} ORDER BY created_at ASC LIMIT 50;`;
+      const statement = sql`SELECT id, sender_id, body, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_pending_messages
+        WHERE school_id = ${schoolId}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) > CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id > ${cursor?.id ?? ''}))
+        ORDER BY created_at ASC, id ASC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },

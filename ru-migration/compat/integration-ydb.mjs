@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { formatMessageCursor } from '../app/backend/services/message-page-cursor.mjs';
 import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { Driver } from '@ydbjs/core';
@@ -34,6 +36,18 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  const reviewSchool = 'synthetic-review-' + randomUUID();
+  for (let i = 0; i < 3; i++) {
+    await sql`INSERT INTO fam_pending_messages (id, sender_id, receiver_id, school_id, listing_id, body, created_at)
+      VALUES (${randomUUID()}, 'synthetic-sender', 'synthetic-receiver', ${reviewSchool}, '', 'synthetic', CurrentUtcTimestamp());`;
+  }
+  const reviewRows = await repo.listPendingMessages(reviewSchool);
+  assert.equal(reviewRows.length, 3);
+  const reviewCursor = formatMessageCursor(reviewRows[0].cursor_micros, reviewRows[0].id);
+  const nextReviewRows = await repo.listPendingMessages(reviewSchool, reviewCursor);
+  assert.deepEqual(nextReviewRows.map(row => row.id), reviewRows.slice(1).map(row => row.id));
+  assert.deepEqual(await repo.listPendingMessages('synthetic-other-school', reviewCursor), []);
+
   // Lookup remains bounded even for accounts with more history than the list endpoint supports.
   const notificationOwner = 'synthetic-notification-owner';
   await repo.saveNotificationReadStates(notificationOwner, ['release:one', 'dismissed:release:one']);

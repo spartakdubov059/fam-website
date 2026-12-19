@@ -1067,10 +1067,21 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (req.method === 'GET') {
+        const params = new URL(req.url || '/', 'http://localhost').searchParams;
+        const before = params.get('after');
+        if ([...params.keys()].some(key => key !== 'after') || params.getAll('after').length > 1
+            || (before !== null && !parseMessageCursor(before)))
+          return { status: 400, body: { ok: false, error: 'invalid_review_cursor' } };
         if (typeof repository?.listPendingMessages !== 'function') return { status: 503, body: { ok: false, error: 'message_review_unavailable' } };
-        try { return { status: 200, body: { ok: true, messages: await repository.listPendingMessages(actor.school_id),
-          ...(moderationAdvisor ? { advice_available: true } : {}) } }; }
-        catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+        try {
+          const rows = await repository.listPendingMessages(actor.school_id, ...(before === null ? [] : [before]));
+          if (!Array.isArray(rows) || rows.length > 51) throw new Error('incomplete_review_queue');
+          const hasMore = rows.length > 50;
+          const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+          const messages = rows.slice(0, 50).map(({ cursor_micros, ...row }) => row);
+          return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor,
+            ...(moderationAdvisor ? { advice_available: true } : {}) } };
+        } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
       }
       let input;
       try {
