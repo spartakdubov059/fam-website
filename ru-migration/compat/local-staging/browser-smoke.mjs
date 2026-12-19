@@ -64,6 +64,41 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: origin });
   await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
+  // Exercise the real viewport observer without contacting external storage.
+  const archiveVisibility = await evaluate(`(async () => {
+    const { mountArchivePhotos } = await import('/archive-photo-loader.js');
+    const host = document.createElement('div');
+    Object.assign(host.style, { position:'fixed', top:'200vh', left:'0', width:'80px', zIndex:'9999' });
+    document.body.append(host);
+    let requests = 0, assigned = 0, dispose;
+    try {
+      dispose = mountArchivePhotos({
+        items:[{id:'a'.repeat(20)+'-'+'b'.repeat(64)+'.jpg'}], gallery:host,
+        document:{createElement(tag) {
+          const image = document.createElement(tag);
+          Object.defineProperty(image, 'src', {set() { assigned++; }});
+          return image;
+        }},
+        fetchImpl:async () => {
+          requests++;
+          return {ok:true,json:async()=>({ok:true,expires_in_seconds:60,
+            url:'https://storage.yandexcloud.net/synthetic/photo?signature=test'})};
+        }
+      });
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      await wait(300);
+      const before = requests;
+      host.style.top = '10px';
+      for (let i=0; i<50 && !assigned; i++) await wait(100);
+      return {before, requests, assigned};
+    } finally { dispose?.(); host.remove(); }
+  })()`);
+  assert.deepEqual(archiveVisibility, {before:0, requests:1, assigned:1});
+  if (process.env.FAM_RU_BROWSER_ARCHIVE_ONLY === '1') {
+    console.log('LOCAL_BROWSER_ARCHIVE_PASS: viewport loading and signed URL validation');
+  } else {
+
+
   await until("!!navigator.serviceWorker?.controller");
   assert.equal(await evaluate("fetch('/manifest.webmanifest').then(r=>r.json()).then(m=>m.display==='standalone' && m.icons.length===2)"),true);
   assert.equal(await evaluate("caches.open('volna-public-offline-v1').then(c=>c.keys()).then(keys=>keys.length===1 && new URL(keys[0].url).pathname==='/offline.html')"),true);
@@ -574,6 +609,7 @@ try {
   await until("document.body?.textContent.includes('Нет подключения')");
   await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   console.log('LOCAL_BROWSER_SMOKE_PASS: mobile navigation, polls, messages, notifications, account linking, registration, role review, private avatars, suspension and lifting, photos and ideas');
+  }
 } finally {
   socket?.close();
   if (chrome.exitCode === null && chrome.signalCode === null && chrome.pid) { chrome.kill(); await new Promise(resolve => chrome.once('exit', resolve)); }
