@@ -3,6 +3,7 @@ import { Text, Uint32, Uint64 } from '@ydbjs/value/primitive';
 import { List } from '@ydbjs/value/list';
 import { isSchoolCatalogId, parseInitialAdminSchoolIds } from '../policies/school-catalog.mjs';
 import { sanitizeSafetyEvidenceExcerpt } from '../policies/safety-signal.mjs';
+import { projectSchoolPollResults } from '../policies/school-poll-results.mjs';
 import { parseMessageCursor, formatMessageCursor } from '../services/message-page-cursor.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -2267,12 +2268,9 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         if (typeof myVoteQuery?.on === 'function') myVoteQuery.on('error', () => {});
         const [voteResult, myVoteResult] = await Promise.all([voteQuery, myVoteQuery]);
         const rows = voteResult?.[0] ?? [];
-        const totalVotes = rows.reduce((sum, row) => sum + Number(row.votes ?? 0), 0);
-        const counts = totalVotes >= 5 ? options.map((_, index) => {
-          const row = rows.find(item => Number(item.choice_index) === index);
-          return Number(row?.votes ?? 0);
-        }) : null;
         const myVote = myVoteResult?.[0]?.[0]?.choice_index;
+        const { totalVotes, counts } = projectSchoolPollResults({ rows, optionCount: options.length,
+          myVote, closesAt: poll.closes_at });
         polls.push({ ...poll, options, options_json: undefined, total_votes: totalVotes,
           my_vote: myVote === undefined ? null : Number(myVote), counts });
       }

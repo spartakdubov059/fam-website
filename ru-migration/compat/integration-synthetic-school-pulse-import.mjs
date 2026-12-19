@@ -4,6 +4,7 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { exportLegacySchoolPulse } from './school-pulse-source-export.mjs';
 import { createSchoolPulseYdbImporter } from './school-pulse-ydb-import.mjs';
+import { createYdbListingsRepository } from '../app/backend/repositories/ydb-listings.mjs';
 
 // Disposable-YDB rehearsal only. All identities and content are synthetic.
 const schoolId=`synthetic-pulse-import-${randomUUID()}`;
@@ -41,7 +42,9 @@ const conflictExport=await exportPulse({announcements:[{...goodInput.announcemen
 assert.equal(conflictExport.ok,true,JSON.stringify(conflictExport));
 const conflictMapped=conflictExport.mapping;
 
-const driver=new Driver('grpc://127.0.0.1:2136/local');
+const port=Number(process.env.FAM_RU_SYNTHETIC_YDB_PORT || 2136);
+if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('invalid synthetic YDB port');
+const driver=new Driver(`grpc://127.0.0.1:${port}/local`);
 let sql,connected=false,reserved=false;
 try{
   await driver.ready();connected=true;
@@ -88,6 +91,23 @@ try{
     ok:true,code:'SCHOOL_PULSE_BATCH_IMPORTED',inserted:{announcements:0,polls:0,votes:0},
     unchanged:{announcements:1,polls:1,votes:1},live_import_authorized:false,
   });
+
+  // Verify the actual API repository projection with a sufficiently large poll.
+  await sql.begin(async tx => {
+    for (let i=0;i<4;i++) {
+      const id=randomUUID();
+      await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
+        VALUES (${issuer},${id},${id},${schoolId},'student',true);`;
+      await tx`INSERT INTO fam_school_poll_votes (poll_id,voter_id,school_id,choice_index,created_at)
+        VALUES (${pollId},${id},${schoolId},1,CurrentUtcTimestamp());`;
+    }
+  });
+  const repository=createYdbListingsRepository(sql);
+  const authorPoll=(await repository.listSchoolPulse(schoolId,authorId)).polls.find(p=>p.id===pollId);
+  const voterPoll=(await repository.listSchoolPulse(schoolId,voterId)).polls.find(p=>p.id===pollId);
+  assert.equal(authorPoll.total_votes,5);
+  assert.equal(authorPoll.counts,null,'non-voters must not receive the distribution');
+  assert.deepEqual(voterPoll.counts,[0,5],'a voter can see the aggregate');
 
   const conflictAnnouncementId=randomUUID();
   assert.equal((await sql`SELECT announcement_id FROM fam_school_announcements WHERE announcement_id=${conflictAnnouncementId};`)[0].length,0,
