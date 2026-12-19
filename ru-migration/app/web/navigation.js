@@ -154,9 +154,6 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       }
     });
   }
-  (document.querySelectorAll?.('[data-ru-category="Мероприятия"]') || []).forEach(button => button.addEventListener('click', () => {
-    document.getElementById('ruBoardCategoryAfisha')?.click?.();
-  }));
 }
 
 if (globalThis.document) initializeNavigation();

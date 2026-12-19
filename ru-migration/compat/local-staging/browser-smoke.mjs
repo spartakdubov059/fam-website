@@ -266,6 +266,16 @@ try {
   await until("window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('q') === 'Учебный атлас')");
   await evaluate("document.querySelector('.cat-tile[data-ru-category=Учёба]').click()");
   await until("window.__boardRequests.some(url => url.includes('/api/v1/listings?') && new URL(url, location.origin).searchParams.get('category') === 'Учёба')");
+  // The event tile must issue one search with the current discovery text.
+  // A second click on the hidden board filter previously replaced that text.
+  const eventTileRequests = await evaluate(`(async () => {
+    const start = window.__boardRequests.length;
+    document.querySelector('.cat-tile[data-ru-category="Мероприятия"]').click();
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return window.__boardRequests.slice(start).filter(url => url.startsWith('/api/v1/listings'))
+      .map(url => { const p = new URL(url, location.origin).searchParams; return [p.get('category'), p.get('q')]; });
+  })()`);
+  assert.deepEqual(eventTileRequests, [['Афиша', 'Учебный атлас']]);
   await evaluate("window.__previousBoardControls = document.querySelector('#publicListings .ru-board-controls'); document.getElementById('ruShowAllListings').click()");
   await until("document.getElementById('ruSearchInput').value === '' && !document.querySelector('.cat-tile.active')");
   await until("window.__boardRequests.includes('/api/v1/listings') && document.querySelector('#publicListings .ru-board-controls') !== window.__previousBoardControls && !!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
