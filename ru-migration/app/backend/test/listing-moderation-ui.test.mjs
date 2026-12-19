@@ -126,7 +126,7 @@ test('school admin bulk idea cleanup uses source-authorized role and exact confi
     fetchImpl: async (url, init = {}) => {
       calls.push({ url, init });
       if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'school_admin' } }) };
-      if (url === '/api/v1/school/ideas/workflow') return { ok: true, json: async () => ({ ok: true, ideas: present
+      if (url === '/api/v1/school/ideas/workflow') return { ok: true, json: async () => ({ ok: true, has_more: false, ideas: present
         ? [{ id, text: 'Идея участника', admin_status: 'in_progress', is_own: false }] : [] }) };
       if (url === `/api/v1/ideas/${id}` && init.method === 'DELETE') {
         present = false;
@@ -746,4 +746,24 @@ test('school idea review loads older pages and hides unapproved text from counci
   const extra = panel.children.find(item => item.className === 'ru-moderation-pages');
   assert.equal(extra.children.length, 1);
   assert.equal(extra.children[0].children[0].textContent, 'Следующая');
+});
+
+test('workflow loads further pages without offering partial bulk deletion', async () => {
+  const f = fixture(); const calls = [];
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const reply = body => ({ ok: true, json: async () => body });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    calls.push(url);
+    if (url === '/api/v1/me') return reply({ ok: true, profile: { role: 'school_admin' } });
+    if (url === '/api/v1/school/ideas/workflow') return reply({ ok: true, has_more: true, next_cursor: 'cursor', ideas: [{ id: first, text: 'Первая', admin_status: 'done', is_own: false }] });
+    if (url === '/api/v1/school/ideas/workflow?before=cursor') return reply({ ok: true, has_more: false, ideas: [{ id: second, text: 'Вторая', admin_status: 'new', is_own: true }] });
+    return reply({ ok: true, listings: [], ideas: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], users: [], audit: [], deletion_requests: [] });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Работа с одобренными идеями');
+  assert.equal(panel.children.some(item => item.textContent.startsWith('Очистить:')), false);
+  const more = panel.children.find(item => item.textContent === 'Загрузить следующие статусы');
+  await more.listeners.click();
+  assert.equal(more.hidden, true);
+  assert.equal(panel.children.find(item => item.className === 'ru-moderation-pages' || item.tagName === 'div').children[0].children[0].textContent, 'Вторая');
+  assert.ok(calls.includes('/api/v1/school/ideas/workflow?before=cursor'));
 });

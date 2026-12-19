@@ -1471,11 +1471,15 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       }));
     },
 
-    async listSchoolIdeaWorkflow(schoolId, reviewerId) {
-      if (typeof schoolId !== 'string' || !schoolId || !UUID.test(reviewerId || '')) throw new TypeError('invalid idea workflow school');
-      const statement = sql`SELECT id, text, admin_status, created_at, user_id = ${reviewerId} AS is_own
+    async listSchoolIdeaWorkflow(schoolId, reviewerId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof schoolId !== 'string' || !schoolId || !UUID.test(reviewerId || '') || (before !== null && !cursor)) throw new TypeError('invalid idea workflow school or cursor');
+      const statement = sql`SELECT id, text, admin_status, created_at, user_id = ${reviewerId} AS is_own,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
         FROM fam_ideas WHERE school_id = ${schoolId} AND ai_status = 'approved'
-        ORDER BY created_at DESC LIMIT 200;`;
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
     },

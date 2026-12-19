@@ -1207,7 +1207,7 @@ test('school idea workflow is same-school staff only and accepts only bounded li
       listSchoolIdeaWorkflow: async schoolId => [{ id: ideaId, school_id: schoolId, admin_status: 'new' }],
       updateSchoolIdeaWorkflow: async value => { update = value; return value.schoolId === 'school-a'; } } });
   const list = req({}, 'GET'); list.url = '/api/v1/school/ideas/workflow';
-  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: ideaId, school_id: 'school-a', admin_status: 'new' }] } });
+  assert.deepEqual(await handler(list), { status: 200, body: { ok: true, ideas: [{ id: ideaId, school_id: 'school-a', admin_status: 'new' }], has_more: false, next_cursor: null } });
   const patch = status => { const request = req({ status }, 'PATCH'); request.url = `/api/v1/school/ideas/workflow/${ideaId}/status`; return request; };
   assert.deepEqual(await handler(patch('in_progress')), { status: 200, body: { ok: true, admin_status: 'in_progress' } });
   assert.deepEqual(update, { ideaId, schoolId: 'school-a', reviewerId: 'staff-a', status: 'in_progress' });
@@ -1344,4 +1344,21 @@ test('listing cursor is validated and scoped to the authenticated school', async
     assert.equal((await handler(request)).status, 400);
   }
   assert.equal(calls.length, 1);
+});
+
+test('school idea workflow pages are bounded and reject malformed cursors', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const cursor = '1234567890123456.' + id;
+  let received;
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => ({ id, school_id: 'school-a', role: 'school_admin' }),
+    repository: { getActiveAccountSuspension: async () => null, listSchoolIdeaWorkflow: async (...args) => {
+      received = args; return Array.from({ length: 51 }, () => ({ id, cursor_micros: '1234567890123456', text: 'synthetic' }));
+    } } });
+  const request = before => { const r = req({}, 'GET'); r.url = '/api/v1/school/ideas/workflow?before=' + before; return r; };
+  const page = await handler(request(cursor));
+  assert.deepEqual(received, ['school-a', id, cursor]);
+  assert.equal(page.body.ideas.length, 50); assert.equal(page.body.next_cursor, cursor);
+  assert.equal(page.body.has_more, true); assert.equal('cursor_micros' in page.body.ideas[0], false);
+  assert.equal((await handler(request('invalid'))).status, 400);
+  assert.equal((await handler(request(cursor + '&before=' + cursor))).status, 400);
 });

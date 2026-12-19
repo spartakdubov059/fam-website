@@ -51,6 +51,27 @@ try {
   assert.deepEqual((await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'school_admin', ideaCursor)).map(row => row.id),
     adminIdeas.slice(1).map(row => row.id));
   assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-other-school', ideaReviewer, 'school_admin', ideaCursor), []);
+  const workflowRows = await repo.listSchoolIdeaWorkflow(ideaSchool, ideaReviewer);
+  assert.equal(workflowRows.length, 2, 'workflow only includes approved ideas');
+  assert.ok(workflowRows.every(row => typeof row.is_own === 'boolean' && !Object.hasOwn(row, 'user_id')));
+  const workflowCursor = formatMessageCursor(workflowRows[0].cursor_micros, workflowRows[0].id);
+  assert.deepEqual((await repo.listSchoolIdeaWorkflow(ideaSchool, ideaReviewer, workflowCursor)).map(row => row.id),
+    workflowRows.slice(1).map(row => row.id));
+  assert.deepEqual(await repo.listSchoolIdeaWorkflow('synthetic-other-school', ideaReviewer, workflowCursor), []);
+  // The ID tie-breaker must recover every row when a page ends within one timestamp.
+  const workflowSchool = 'synthetic-workflow-' + randomUUID();
+  const workflowStamp = new Date('2026-01-01T00:00:00Z'), workflowIds = [];
+  for (let i = 0; i < 53; i++) {
+    const id = randomUUID(); workflowIds.push(id);
+    await sql`INSERT INTO fam_ideas (id, user_id, school_id, text, image_status, ai_status, ai_summary, ai_reason, admin_status, created_at)
+      VALUES (${id}, ${ideaReviewer}, ${workflowSchool}, 'synthetic', 'none', 'approved', '', '', 'new', ${workflowStamp});`;
+  }
+  const workflowPage = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer);
+  assert.equal(workflowPage.length, 51);
+  const workflowNext = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer,
+    formatMessageCursor(workflowPage[49].cursor_micros, workflowPage[49].id));
+  assert.deepEqual(new Set([...workflowPage.slice(0, 50), ...workflowNext].map(row => row.id)), new Set(workflowIds));
+  assert.ok([...workflowPage, ...workflowNext].every(row => row.is_own && !Object.hasOwn(row, 'user_id')));
 
   const reviewSchool = 'synthetic-review-' + randomUUID();
   for (let i = 0; i < 3; i++) {

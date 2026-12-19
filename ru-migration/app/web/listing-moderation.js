@@ -279,7 +279,7 @@ export async function initializeListingModeration({ document = globalThis.docume
         workflowPanel.append(node(document, 'h3', '', 'Работа с одобренными идеями'));
         if (!ideaWorkflowAvailable) workflowPanel.append(node(document, 'p', '', 'Не удалось загрузить статусы идей школы.'));
         else if (!workflowIdeas.length) workflowPanel.append(node(document, 'p', '', 'Одобренных идей пока нет.'));
-        if (ideaWorkflowAvailable && me.profile.role === 'school_admin') {
+        if (ideaWorkflowAvailable && schoolIdeaWorkflowResult.has_more === false && me.profile.role === 'school_admin') {
           const folderNames = { in_progress: 'идеи в работе', done: 'выполненные идеи', rejected: 'отклонённые идеи' };
           for (const [folder, label] of Object.entries(folderNames)) {
             const matches = workflowIdeas.filter(item => item.admin_status === folder);
@@ -309,7 +309,12 @@ export async function initializeListingModeration({ document = globalThis.docume
             }));
           }
         }
-        for (const idea of workflowIdeas) {
+        const seen = new Set();
+        const appendWorkflowIdea = (target, idea) => {
+          if (!idea || !UUID.test(idea.id || '') || seen.has(idea.id) || typeof idea.text !== 'string'
+              || idea.text.length > 1000 || typeof idea.is_own !== 'boolean'
+              || !['new', 'in_progress', 'done', 'rejected'].includes(idea.admin_status)) return;
+          seen.add(idea.id);
           const card = node(document, 'article', 'ru-moderation-card');
           const labels = { new: 'Новая', in_progress: 'В работе', done: 'Выполнена', rejected: 'Отклонена' };
           card.append(node(document, 'p', '', idea.text), node(document, 'p', 'ru-note', `Статус: ${labels[idea.admin_status]}`));
@@ -319,7 +324,33 @@ export async function initializeListingModeration({ document = globalThis.docume
           if (idea.admin_status === 'in_progress') actions.append(actionButton(document, 'Отметить выполненной', () => patch(`/api/v1/school/ideas/workflow/${idea.id}/status`, { status: 'done' })));
           if (me.profile.role === 'school_admin' || idea.is_own) actions.append(actionButton(document, 'Удалить идею', () => removeSchoolIdea(idea)));
           if (actions.children.length) card.append(actions);
-          workflowPanel.append(card);
+          target.append(card);
+        };
+        for (const idea of workflowIdeas) appendWorkflowIdea(workflowPanel, idea);
+        let cursor = schoolIdeaWorkflowResult?.has_more === true ? schoolIdeaWorkflowResult.next_cursor : null;
+        if (typeof cursor === 'string' && cursor.length) {
+          const more = node(document, 'button', 'ru-button', 'Загрузить следующие статусы'); more.type = 'button';
+          const extra = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+          more.addEventListener('click', async () => {
+            if (more.disabled || !cursor) return;
+            more.disabled = true; notice.textContent = '';
+            try {
+              const response = await fetchImpl('/api/v1/school/ideas/workflow?before=' + encodeURIComponent(cursor),
+                { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.ideas)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || result.next_cursor === cursor))) throw new Error('incomplete');
+              for (const idea of result.ideas) appendWorkflowIdea(extra, idea);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              more.hidden = !cursor;
+            } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+            finally { more.disabled = false; }
+          });
+          workflowPanel.append(extra, more, notice);
+        } else if (schoolIdeaWorkflowResult?.has_more === true) {
+          workflowPanel.append(node(document, 'p', 'ru-note', 'Список загружен не полностью. Обновите список.'));
         }
         queue.append(workflowPanel);
       };
