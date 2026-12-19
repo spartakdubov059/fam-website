@@ -24,14 +24,22 @@ async function run(){
  const moderator=randomUUID(),outsider=randomUUID();
  const ownerSubject=String(randomBytes(6).readUIntBE(0,6));
  const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
- const driver=new Driver('grpc://127.0.0.1:2136/local',{'ydb.sdk.enable_discovery':false});
- let dir,store;
+ const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT||'grpc://127.0.0.1:2136/local';
+ if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(endpoint))throw Error('Disposable loopback YDB required');
+ const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
+ let dir,store,createdSchool=false;
  try{
   await driver.ready();
   const client=query(driver);
   const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
   sql.begin=client.begin.bind(client);
   const repo=createYdbListingsRepository(sql),resolveActor=createDatabaseActorResolver(sql);
+  const existingSchool=(await sql`SELECT id FROM fam_schools WHERE id = ${school};`)[0];
+  assert.ok(existingSchool.length<=1);
+  if(!existingSchool.length){
+   await sql`INSERT INTO fam_schools (id,name,city) VALUES (${school},'Synthetic school',NULL);`;
+   createdSchool=true;
+  }
   await sql`UPSERT INTO fam_school_bootstrap_seals (school_id, sealed_at) VALUES (${school}, CurrentUtcTimestamp());`;
   for(const [id,scope,role] of [[owner,school,'student'],[moderator,school,'school_admin'],[outsider,other,'school_admin']]){
    assert.equal((await sql`SELECT user_id FROM fam_user_profiles WHERE user_id = ${id};`)[0].length,0);
@@ -176,7 +184,10 @@ async function run(){
   console.log('YDB_SYNTHETIC_AVATAR_REHEARSAL_PASS: private copy, verified legacy UUID link before media registration, fresh review, corruption refusal, no auto-approval, school and owner access');
  }finally{
   store?.close();
-  try{if(dir)await rm(dir,{recursive:true,force:true});}finally{await driver.close();}
+  try{
+   if(createdSchool)await query(driver)`DELETE FROM fam_schools WHERE id = 'lyceum_3';`;
+   if(dir)await rm(dir,{recursive:true,force:true});
+  }finally{await driver.close();}
  }
 }
 await run();
