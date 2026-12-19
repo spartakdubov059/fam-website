@@ -75,6 +75,10 @@ export function evaluateFamCutoverReadiness(input, options = {}) {
       blockers.push(`wrong evidence kind for ${key}`);
     } else if (!compareDigest(receipt)) {
       blockers.push(`undigested ${key}`);
+    } else if (receipt.subject_sha256 !== input.owner_authorization?.subject_sha256) {
+      // Every technical receipt must describe the same release as the
+      // operator authorization and the legal evidence.
+      blockers.push(`release mismatch for ${key}`);
     }
   }
   const owner = input.owner_authorization;

@@ -8,8 +8,10 @@ const sha = value => createHash('sha256').update(value).digest('hex');
 const observed = '2026-11-27T00:00:00.000Z';
 const evaluationAt = '2026-11-27T12:00:00.000Z';
 const receipt = (kind, name) => {
-  const subject_sha256 = sha(`subject:${name}`);
-  return { kind, subject_sha256, evidence_sha256: sha(`evidence:${name}`), observed_at: observed, producer: 'independent-test-reporter' };
+  const subject_sha256 = sha('approved-cutover-subject');
+  const producer = 'independent-test-reporter';
+  const evidence_sha256 = sha(JSON.stringify({ kind, subject_sha256, observed_at: observed, producer }));
+  return { kind, subject_sha256, evidence_sha256, observed_at: observed, producer };
 };
 const ready = () => ({
   target_mode: 'real-cutover',
@@ -84,3 +86,15 @@ for (const [label, mutate] of [
     assert.equal(result.live_cutover_authorized, false);
   });
 }
+
+test('validly digested evidence for another release is rejected', () => {
+  const input = ready();
+  const r = input.security_evidence;
+  r.subject_sha256 = sha('another release');
+  r.evidence_sha256 = sha(JSON.stringify({
+    kind: r.kind, subject_sha256: r.subject_sha256, observed_at: r.observed_at, producer: r.producer,
+  }));
+  const result = evaluateFamCutoverReadiness(input, { evaluation_at: evaluationAt });
+  assert.ok(result.blockers.includes('release mismatch for security_evidence'));
+  assert.equal(result.live_cutover_authorized, false);
+});
