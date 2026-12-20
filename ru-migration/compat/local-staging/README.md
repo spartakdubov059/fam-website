@@ -24,6 +24,25 @@ FAM_RU_PODMAN_ROSETTA=1 FAM_RU_PODMAN_CONNECTION=имя_подключения b
 Если YDB завершается с кодом 139, проверьте поддержку Rosetta у машины
 Podman. Настройка процесса не меняет конфигурацию уже созданной машины.
 
+На Apple Silicon при необходимости создайте отдельную машину с Rosetta.
+Сначала проверьте свободное место. Команды создают локальную виртуальную
+машину и скачивают образы. Имя должно быть свободным.
+
+```bash
+export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
+podman machine init --provider applehv --disk-size 12 --memory 4096 --cpus 4 famru-demo-rosetta
+podman machine inspect famru-demo-rosetta --format '{{.Rosetta}}'
+podman machine start famru-demo-rosetta
+FAM_RU_PODMAN_ROSETTA=1 FAM_RU_PODMAN_CONNECTION=famru-demo-rosetta bash ru-migration/compat/local-staging/run-demo.sh
+```
+
+Если проверка показывает `false`, запускать YDB в этой машине не следует.
+При предложении изменить подключение по умолчанию можно ответить `n`.
+После работы остановите стенд через Ctrl+C. Машину можно остановить командой
+`podman machine stop famru-demo-rosetta`. Адрес доступен только на этом
+компьютере. Стенд не предназначен для постоянного размещения.
+
+
 При запуске штатного серверного runtime с локальной YDB на нестандартном
 порту задайте `FAM_RU_YDB_LOCAL_NO_DISCOVERY=1`. Режим разрешён только
 для `grpc://127.0.0.1:<порт>/local` и удерживает соединение на выбранном
