@@ -1,0 +1,82 @@
+name: Staff and runtime compatibility
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/staff-runtime-compat.yml'
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Assemble pinned runtime candidate in a disposable worktree
+        env:
+          RUNTIME_SHA: 7cd34f717527b779f2e443ccc2ea4f2db2b7e3bc
+        run: |
+          set -euo pipefail
+          git fetch origin "$RUNTIME_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$RUNTIME_SHA"
+          # The reviewed combined candidate already contains the runtime
+          # repair. Avoid re-merging its original, independently based branch.
+          # Compare every runtime file with the exact previously tested tree.
+          integrated=f4be86f7d428acda88e5fadbebe9259a12b95cb7
+          runtime_files=(
+            .github/workflows/fam-codex-developer.yml
+            .github/workflows/llama-runtime-guard.yml
+            docs/LLAMA_RUNTIME_GUARD.md
+            scripts/fam-verify-proposed-tests.mjs
+            tests/security/fam-codex-developer-workflow.test.mjs
+            tests/security/fam-llama-runtime-cache.test.mjs
+            tests/security/fam-verify-proposed-tests.test.mjs
+          )
+          if git diff --quiet "$integrated" HEAD -- "${runtime_files[@]}"; then
+            git worktree add --detach "$RUNNER_TEMP/staff-runtime" HEAD
+            echo "Verified integrated runtime tree"
+          else
+            tree=$(git merge-tree --write-tree HEAD "$RUNTIME_SHA")
+            commit=$(printf 'Disposable compatibility check\n' | git -c user.name=CI -c user.email=ci@example.invalid commit-tree "$tree" -p HEAD -p "$RUNTIME_SHA")
+            git worktree add --detach "$RUNNER_TEMP/staff-runtime" "$commit"
+            echo "Combined tree: $tree"
+          fi
+      - name: Check runtime isolation and staff contracts
+        working-directory: ${{ runner.temp }}/staff-runtime
+        run: |
+          set -euo pipefail
+          node --test tests/security/fam-llama-runtime-cache.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-staff-full-report-replay.test.mjs tests/security/fam-legal-task-preflight.test.mjs tests/security/fam-agent-coder-retry-recovery.test.mjs tests/security/fam-owner-lifecycle-contract.test.mjs tests/security/fam-qwen-lifecycle.test.mjs tests/security/fam-staff-scenario-rehearsal.test.mjs
+      - name: Replay fencing and QA transitions on synthetic PostgreSQL
+        working-directory: ${{ runner.temp }}/staff-runtime
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f tests/fixtures/fam-qwen-attempt-fencing/setup.sql \
+            -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
+            -f supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql \
+            -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
+            -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
+            -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
+            -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
+            -f tests/fixtures/fam-qwen-attempt-fencing/assertions.sql | tee "$RUNNER_TEMP/fencing.log"
+          grep -q QWEN_ATTEMPT_FENCING_OK "$RUNNER_TEMP/fencing.log"
+          grep -q QWEN_QA_FAILURE_OK "$RUNNER_TEMP/fencing.log"

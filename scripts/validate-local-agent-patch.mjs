@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 
 export function extractPatchPaths(patch) {
+  // A permitted filename must never become a symlink, executable or submodule.
+  // The trusted workflow expects regular files when it applies the patch.
+  if (/^(?:old mode|new mode)\s|^(?:new file mode|deleted file mode) (?!100644\s*$)|^index [^\n]*\s(?:120000|160000|100755)\s*$/m.test(patch)) {
+    throw new Error("Non-regular file modes are not accepted by the FAM agent.");
+  }
   const paths = [];
   for (const match of patch.matchAll(/^diff --git a\/(.+?) b\/(.+?)\s*$/gm)) {
     if (match[1] !== match[2]) {
@@ -13,7 +18,8 @@ export function extractPatchPaths(patch) {
 }
 
 export function isAllowedAgentPath(path) {
-  if (path.startsWith("/") || path.split("/").includes("..")) return false;
+  if (typeof path !== "string" || !/^[A-Za-z0-9_./-]+$/.test(path) ||
+      path.split("/").some(part => !part || part === "." || part === "..")) return false;
   if (path === "index.html") return true;
   if (/^assets\//.test(path)) {
     // Only inert raster images are permitted; SVG/HTML/JS assets can contain executable content.
@@ -23,13 +29,7 @@ export function isAllowedAgentPath(path) {
   return path.startsWith("css/") ||
     path.startsWith("js/") ||
     path.startsWith("docs/") ||
-    path.startsWith("tests/") ||
-    [
-      "scripts/fam-agent-governance.mjs",
-      "scripts/fam-agent-bridge.mjs",
-      ".github/workflows/fam-agent-governance.yml",
-      ".github/workflows/fam-codex-developer.yml",
-    ].includes(path);
+    path.startsWith("tests/");
 }
 
 const CRITICAL_CHANGE_PATTERNS = [

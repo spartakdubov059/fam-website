@@ -1,0 +1,156 @@
+name: FAM Qwen isolated coding proof
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - ".github/workflows/fam-qwen-isolated-coding-proof.yml"
+permissions:
+  contents: read
+concurrency:
+  group: qwen-isolated-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner && contains(github.event.pull_request.labels.*.name, 'qwen-live-proof')
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" != "synchronize" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "$BEFORE" || -z "$AFTER" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE"
+          if git diff --quiet "$BEFORE" "$AFTER" -- .github/workflows/fam-qwen-isolated-coding-proof.yml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  generate:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Restore pinned model if available
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf
+          key: fam-qwen38-27b-iq2xs-v1
+      - name: Verify model weights
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fam-model"
+          MODEL="$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf"
+          SHA=eaeb705c72e5b7a55268f9f9a84b855ec3c1dd1b1f8c414cfc2d9ea52ad9eb23
+          if ! test -s "$MODEL" || ! echo "$SHA  $MODEL" | sha256sum --check --status; then
+            curl --fail --location --retry 3 --retry-delay 5 \
+              "https://huggingface.co/sammyblues/Qwen3.8-27B-IQ2_XS-GGUF/resolve/0466a972ecb7e0711efd814b6f2e3856b4b4027b/Qwen3.8-27B-64L-IQ2_XS.gguf" --output "$MODEL"
+          fi
+          echo "$SHA  $MODEL" | sha256sum --check --status
+      - name: Build pinned CPU inference server
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" fetch --depth 1 origin 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DGGML_OPENMP=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j 4
+      - name: Generate one site-fix candidate without credentials
+        run: |
+          set -euo pipefail
+          SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+          MODEL="$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf"
+          env -i PATH="$PATH" "$SERVER" -m "$MODEL" --host 127.0.0.1 --port 8080 -c 16384 -t 4 -np 1 --temp 0.1 --reasoning off > "$RUNNER_TEMP/llama.log" 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          READY=false
+          for i in $(seq 1 180); do
+            if curl --silent --fail http://127.0.0.1:8080/health >/dev/null; then READY=true; break; fi
+            kill -0 "$PID" 2>/dev/null || exit 1
+            sleep 5
+          done
+          test "$READY" = true
+          mkdir -p "$RUNNER_TEMP/proof"
+          env -i PATH="$PATH" HOME="$HOME" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            RUNNER_TEMP="$RUNNER_TEMP/proof" FAM_MODEL_ID=Qwen3.8-27B-IQ2_XS \
+            FAM_TASK="Исправь только функцию listingPhotoStatusText в index.html. Для неизвестных статусов, включая имена свойств Object.prototype, результат должен быть пустой строкой. Для известных статусов сохрани текущие подписи. Подготовь точечное исправление. Векторы проверки должны включать toString, constructor и pending." \
+            node scripts/run-local-coder.mjs
+      - name: Upload candidate only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-qwen-candidate
+          path: |
+            ${{ runner.temp }}/proof/fam-agent/fam-agent.patch
+            ${{ runner.temp }}/proof/fam-agent/summary.json
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: isolated-qwen-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Independently verify the site-fix candidate
+        run: |
+          set -euo pipefail
+          PATCH="$RUNNER_TEMP/candidate/fam-agent.patch"
+          SUMMARY="$RUNNER_TEMP/candidate/summary.json"
+          if ! test -s "$PATCH" || ! test -s "$SUMMARY"; then
+            echo "candidate_missing"
+            exit 1
+          fi
+          node scripts/validate-local-agent-patch.mjs "$PATCH" "$SUMMARY" >/dev/null
+          git apply --index "$PATCH"
+          git diff --cached --check
+          git diff --cached --name-only | python3 -c 'import re,sys; p=sys.stdin.read().splitlines(); assert len(p)==2 and "index.html" in p and any(re.fullmatch(r"tests/agent-generated/fam-[a-f0-9]{20}\.test\.mjs", x) for x in p)'
+          env -i PATH="$PATH" HOME="$HOME" node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { execFileSync } from "node:child_process";
+          import { locateFocusedFunction } from "./scripts/local-model-focused-patch.mjs";
+          const before = execFileSync("git", ["show", "HEAD:index.html"], { encoding: "utf8" });
+          const after = readFileSync("index.html", "utf8");
+          const original = locateFocusedFunction(before, "listingPhotoStatusText");
+          const candidate = locateFocusedFunction(after, "listingPhotoStatusText");
+          if (!original || !candidate) throw new Error("focused_function_missing");
+          const outside = r => [...r.lines.slice(0,r.start), "[FUNCTION]", ...r.lines.slice(r.end+1)].join("\n");
+          if (outside(original) !== outside(candidate)) throw new Error("change_outside_function");
+          JS
+          node scripts/fam-refresh-inline-csp.mjs
+          node scripts/fam-run-isolated-tests.mjs tests/integration/listing-photo-status-contract.test.mjs tests/security/*.test.mjs tests/moderation/*.test.mjs
+          env -i PATH="$PATH" HOME="$HOME" node scripts/fam-verify-proposed-tests.mjs --isolated
+          echo "Site defect candidate passed independent tests. No deployment or merge performed." >> "$GITHUB_STEP_SUMMARY"

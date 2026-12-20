@@ -1,0 +1,93 @@
+{
+  "mode": "isolated_contract_rehearsal",
+  "model_executed": false,
+  "external_queue_used": false,
+  "events": [
+    {
+      "scenario": "confirmed_signal",
+      "first": "задание создано; Qwen workflow запущен по ограниченной резервации",
+      "duplicate": "новое задание не создано; запуск не зарезервирован",
+      "dispatches": 1,
+      "queue_entries": 1,
+      "dispatch_is_simulated": true
+    },
+    {
+      "scenario": "bounded_fix",
+      "legal_status": "advisory_review_pending",
+      "legal_release_authority": false,
+      "proposal_origin": "deterministic_fixture_not_qwen",
+      "qa": {
+        "path_valid": true,
+        "patch_applied": true,
+        "tests_passed": true,
+        "requires_owner": true
+      },
+      "owner_approved": false,
+      "merged": false
+    },
+    {
+      "scenario": "bad_fix",
+      "qa": {
+        "path_valid": true,
+        "patch_applied": true,
+        "tests_passed": false,
+        "requires_owner": true
+      },
+      "forbidden": {
+        "path_valid": false,
+        "patch_applied": false,
+        "tests_passed": false,
+        "requires_owner": true
+      },
+      "merged": false
+    },
+    {
+      "scenario": "boss_report",
+      "roles": [
+        {
+          "role": "Босс",
+          "status": "report_generated"
+        },
+        {
+          "role": "Проверяющий",
+          "status": "evidence_found"
+        },
+        {
+          "role": "Юрист",
+          "status": "no_data"
+        },
+        {
+          "role": "Разработчик (Qwen)",
+          "status": "no_data"
+        },
+        {
+          "role": "Испытатель (QA)",
+          "status": "no_data"
+        },
+        {
+          "role": "Связной",
+          "status": "partial"
+        },
+        {
+          "role": "Советник",
+          "status": "evidence_found"
+        },
+        {
+          "role": "Надзиратель",
+          "status": "no_data"
+        },
+        {
+          "role": "Советник по развитию",
+          "status": "no_data"
+        }
+      ],
+      "conflict_groups": 1,
+      "recruitment_proposals": 1,
+      "ru_status": "advisory_review_pending",
+      "current_status": "no_trigger_detected_not_legal_approval",
+      "product_status": "no_data",
+      "source_data": "synthetic",
+      "production_verified": false
+    }
+  ]
+}

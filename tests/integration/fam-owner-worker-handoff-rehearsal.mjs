@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
+import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+
+// Only the disposable CI database. One transaction is rolled back on success
+// and on connection loss. No model or external service is contacted.
+if (process.env.FAM_DISPOSABLE_DB_TEST !== "1" ||
+    !["localhost", "127.0.0.1"].includes(process.env.PGHOST) ||
+    process.env.PGDATABASE !== "postgres") throw new Error("disposable_database_required");
+
+const child = spawn("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"], {stdio:["pipe","pipe","pipe"]});
+let pending = null, sequence = 0, closed = false;
+const timer = setTimeout(() => child.kill(), 60000);
+let diagnostics = "";
+child.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk.toString()).slice(-16384); });
+let lastRpc = "none";
+createInterface({input:child.stdout}).on("line", line => {
+  if (!pending) return;
+  if (line === pending.marker) {
+    const current = pending; pending = null;
+    try { current.resolve(current.value === undefined ? null : JSON.parse(current.value)); }
+    catch { current.reject(new Error("invalid_disposable_response")); }
+  } else if (line.startsWith("FAM_RESULT=")) {
+    pending.value = line.slice("FAM_RESULT=".length);
+  }
+});
+function fail() {
+  closed = true;
+  if (pending) { pending.reject(new Error("disposable_session_failed")); pending = null; }
+}
+child.on("error", fail);
+child.on("exit", fail);
+function query(sql) {
+  if (closed || pending) return Promise.reject(new Error("invalid_disposable_session"));
+  return new Promise((resolve,reject) => {
+    const marker = "__FAM_DONE_" + (++sequence) + "__";
+    pending = {marker,resolve,reject};
+    child.stdin.write(sql + "\n\\echo " + marker + "\n");
+  });
+}
+const quote = value => value == null ? "null" : "'" + String(value).replaceAll("'", "''") + "'";
+const json = value => quote(JSON.stringify(value)) + "::jsonb";
+const result = expression => "select 'FAM_RESULT=' || coalesce((" + expression + ")::text,'null');";
+async function rpc(name, args) {
+  lastRpc = name;
+  const role = "reset role; set local role service_role; ";
+  let expression;
+  switch (name) {
+    case "claim_fam_owner_request_triage":
+      expression = "select coalesce(jsonb_agg(t),'[]'::jsonb) from public.claim_fam_owner_request_triage(" +
+        quote(args.p_worker_id) + "," + Number(args.p_limit) + "," + Number(args.p_lease_seconds) + ") t";
+      break;
+    case "finish_fam_owner_request_triage":
+      expression = "select to_json(public.finish_fam_owner_request_triage(" +
+        [quote(args.p_request_id)+"::uuid",quote(args.p_worker_id),quote(args.p_lease_token)+"::uuid",
+          quote(args.p_status),json(args.p_plan)].join(",") + "))";
+      break;
+    case "get_fam_development_advisor_snapshots":
+      expression = "select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_development_advisor_snapshots(7) t";
+      break;
+    case "finish_fam_owner_development_advisory":
+      expression = "select to_json(public.finish_fam_owner_development_advisory(" +
+        [quote(args.p_request_id)+"::uuid",quote(args.p_worker_id),quote(args.p_lease_token)+"::uuid",
+          json(args.p_plan),json(args.p_evidence)].join(",") + "))";
+      break;
+    default: throw new Error("unexpected_disposable_rpc");
+  }
+  return query(role + result(expression));
+}
+try {
+  await query("begin; set local standard_conforming_strings=on; " +
+    "insert into private.fam_owner_authorizations(user_id,enabled) values " +
+    "('11111111-1111-4111-8111-111111111111',true) on conflict(user_id) do update set enabled=true;");
+  for (const [phrase, role, field] of [
+    ["Покажи состояние штаба", "orchestrator", "operations_snapshot"],
+    ["Проверь, почему сайт не работает", "safety", "technical_snapshot"],
+    ["Проверь юридический регламент", "legal", "legal_advisory"],
+    ["Оцени интерфейс платформы", "growth", "development_advisory"],
+    ["Проверь безопасность очереди", "safety", "security_snapshot"],
+  ]) {
+    const id = await query("reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+      "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; " +
+      result("select to_json(request_id) from public.submit_fam_owner_request(" +
+        quote(randomUUID()) + "::uuid,'FAM_CURRENT'," + quote(phrase) + ")"));
+    assert.equal(typeof id, "string");
+    await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
+    const outcome = await processOwnerTriage(rpc);
+    if (outcome.unsaved) {
+      // Only fixed codes leave the test. PostgreSQL messages can include values.
+      const state = diagnostics.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1] || "unknown";
+      const category = diagnostics.includes("queue snapshot unavailable") ? "queue_snapshot" :
+        diagnostics.includes("permission denied") ? "permission" :
+        diagnostics.includes("invalid advisor evidence") ? "advisor_contract" : "other";
+      const missing = diagnostics.match(/function ([a-z_][a-z0-9_.]{0,80})\(/i)?.[1];
+      const identifier = missing && /^(?:pg_catalog|public|private)\.[a-z_][a-z0-9_]*$/i.test(missing) ? missing : "none";
+      throw new Error("worker_handoff_failed:" + role + ":" + lastRpc + ":" + state + ":" + category + ":" + identifier);
+    }
+    assert.deepEqual(outcome, {claimed:1,plans:1,dispatched:0,clarification:0,unsaved:0});
+    const plan = await query("reset role; " + result("select plan from private.fam_owner_request_triage where request_id=" +
+      quote(id) + "::uuid and status='plan_ready'"));
+    assert.equal(plan.lead_role, role);
+    assert.equal(plan[field]?.role, role);
+    if (role === "orchestrator") {
+      assert.equal(plan.operations_snapshot.state, "observed");
+      assert.deepEqual(plan.operations_snapshot.staff.map(row => row.role).sort(),
+        ["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"].sort());
+      assert.ok(plan.operations_snapshot.staff.every(row => Number.isSafeInteger(row.plans_7d)));
+    }
+    if (field === "security_snapshot") {
+      assert.equal(typeof plan.security_snapshot.protected_rpc_permissions, "boolean");
+      assert.equal(typeof plan.security_snapshot.private_tables_rls_enabled, "boolean");
+      assert.equal(typeof plan.security_snapshot.private_tables_no_client_grants, "boolean");
+    }
+    if (field === "technical_snapshot") {
+      assert.equal(plan.technical_snapshot.request_issue_verified, false);
+      assert.ok(["unobserved","stale","healthy","issue","repeated_issue"].includes(plan.technical_snapshot.state));
+    }
+    if (role === "legal" || role === "growth") assert.equal(plan[field].release_authority, false);
+    if (role === "legal") assert.equal(plan[field].status, "human_review_pending");
+    if (role === "growth") {
+      assert.equal(plan[field].state, "confirmed");
+      assert.deepEqual(plan[field].proposal_keys, ["review_listing_discovery", "review_idea_feedback_loop"]);
+    }
+  }
+  // An unrecognized request must finish as clarification without creating a coder task.
+  const countTasks = () => query("reset role; " + result("select count(*) from private.fam_agent_tasks"));
+  const tasksBefore = await countTasks();
+  const key = randomUUID();
+  const submit = "reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+    "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; ";
+  const request = "Сделай что-нибудь полезное";
+  const submitSql = submit + result("select to_json(request_id) from public.submit_fam_owner_request(" +
+    quote(key) + "::uuid,'FAM_CURRENT'," + quote(request) + ")");
+  const first = await query(submitSql);
+  const repeated = await query(submitSql);
+  assert.equal(first, repeated);
+  await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
+  assert.deepEqual(await processOwnerTriage(rpc),
+    {claimed:1,plans:0,dispatched:0,clarification:1,unsaved:0});
+  const clarification = await query("reset role; " + result(
+    "select jsonb_build_object('status',status,'next_step',plan->>'next_step') from private.fam_owner_request_triage where request_id=" +
+    quote(first) + "::uuid"));
+  assert.deepEqual(clarification, {status:"needs_clarification",next_step:"ask_owner_to_clarify_or_split_request"});
+  assert.equal(await countTasks(), tasksBefore);
+  await query("rollback;");
+  console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
+} finally {
+  clearTimeout(timer);
+  child.stdin.end();
+}
