@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {makeSyntheticSecurityReview} from './synthetic-security-review-fixture.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 
 function fixture(){
@@ -20,10 +21,13 @@ test('security review binds canonical metadata without returning definitions',as
   assert.equal(JSON.stringify(snapshot).includes('private literal'),false);
   assert.deepEqual(snapshot.categories.policies.map(([name])=>name),['synthetic.a','synthetic.b']);
   assert.equal((await verifySourceSecurityReview(f.pool,null)).code,'SOURCE_SECURITY_REVIEW_REQUIRED');
-  const review={decision:'approved',digest:snapshot.digest};
-  assert.equal((await verifySourceSecurityReview(f.pool,review)).ok,true);
+  const {review,verification}=makeSyntheticSecurityReview(snapshot.digest);
+  assert.equal((await verifySourceSecurityReview(f.pool,review)).code,'SOURCE_SECURITY_REVIEW_REQUIRED');
+  assert.equal((await verifySourceSecurityReview(f.pool,review,{...verification,attestations:[]})).code,'SOURCE_SECURITY_REVIEW_UNVERIFIED');
+  assert.equal((await verifySourceSecurityReview(f.pool,{...review,digest:'b'.repeat(64)},verification)).code,'SOURCE_SECURITY_REVIEW_UNVERIFIED');
+  assert.equal((await verifySourceSecurityReview(f.pool,review,verification)).ok,true);
   f.change();
-  assert.equal((await verifySourceSecurityReview(f.pool,review)).code,'SOURCE_SECURITY_REVIEW_MISMATCH');
+  assert.equal((await verifySourceSecurityReview(f.pool,review,verification)).code,'SOURCE_SECURITY_REVIEW_MISMATCH');
 });
 test('failed metadata query rolls back without returning its error text',async()=>{
   let rolledBack=false,released=false;

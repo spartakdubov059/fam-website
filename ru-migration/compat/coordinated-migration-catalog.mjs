@@ -49,7 +49,7 @@ export async function inspectMigrationSourceCatalog(pool){
 // Jobs are trusted, reviewed adapters keyed by the catalog artifact (or restart:<table>).
 // Every source is assigned once. Missing restart adapters and unresolved entries block
 // the entire export. This does not authorize live access or perform a cutover.
-export async function exportCompleteMigrationSources({pool,adapters,schemaSecurityReview,maxDurationMs=60000}={}){
+export async function exportCompleteMigrationSources({pool,adapters,schemaSecurityReview,schemaSecurityVerification,maxDurationMs=60000}={}){
   if(!adapters||typeof adapters!=='object'||Array.isArray(adapters))return fail('INVALID_MIGRATION_ADAPTERS');
   if(MIGRATION_SOURCE_CATALOG.some(row=>row.state==='unresolved'||!row.job))return fail('MIGRATION_CATALOG_UNRESOLVED');
   const groups=new Map();
@@ -72,6 +72,6 @@ export async function exportCompleteMigrationSources({pool,adapters,schemaSecuri
       if(!catalogCheck.ok)return catalogCheck;
       const shape=await inspectSourceSchemaShape(scopedPool);
       if(!shape.ok)return shape;
-      return verifySourceSecurityReview(scopedPool,schemaSecurityReview);
+      return verifySourceSecurityReview(scopedPool,schemaSecurityReview,schemaSecurityVerification);
     }});
 }

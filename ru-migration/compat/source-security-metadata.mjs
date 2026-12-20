@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {statementDigest,verifyCutoverAttestation} from './cutover-attestation.mjs';
 
 const tables="c.relkind IN ('r','p')";
 const tableScope="(n.nspname IN ('public','private') OR (n.nspname='auth' AND c.relname='users'))";
@@ -85,11 +86,20 @@ export async function inspectSourceSecurityMetadata(pool){
   finally{if(begun)try{await client.query('ROLLBACK');}catch{};try{client?.release();}catch{}}
 }
 
-// A matching digest binds a separately reviewed snapshot. It does not prove
-// reviewer identity or authorize live migration.
-export async function verifySourceSecurityReview(pool,review){
-  if(!review||review.decision!=='approved'||typeof review.digest!=='string'||!/^[a-f0-9]{64}$/.test(review.digest))
+// The caller supplies trust separately from the review. A digest alone cannot
+// establish the reviewer's identity or authorize reading application rows.
+export async function verifySourceSecurityReview(pool,review,verification){
+  const hex=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+  if(!review||typeof review!=='object'||Array.isArray(review)
+    ||Object.keys(review).length!==4||!['decision','digest','release_sha256','reviewed_at'].every(k=>Object.hasOwn(review,k))
+    ||review.decision!=='approved'||!hex(review.digest)||!hex(review.release_sha256)
+    ||typeof review.reviewed_at!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(review.reviewed_at)
+    ||review.release_sha256!==verification?.release_sha256)
     return fail('SOURCE_SECURITY_REVIEW_REQUIRED');
+  const signature=verifyCutoverAttestation({purpose:'source_schema_security',role:'security_reviewer',
+    release_sha256:review.release_sha256,statement_sha256:statementDigest(review),
+    observed_at:review.reviewed_at},verification);
+  if(!signature.ok||typeof review.reviewed_at!=='string')return fail('SOURCE_SECURITY_REVIEW_UNVERIFIED');
   const current=await inspectSourceSecurityMetadata(pool);
   if(!current.ok)return current;
   if(current.digest!==review.digest)return fail('SOURCE_SECURITY_REVIEW_MISMATCH');
