@@ -5,6 +5,13 @@ const MAX_FILE = 2 * 1024 * 1024;
 const SOURCE = /\.(?:[cm]?[jt]sx?|sql|ya?ml|html|css|json|md)$/i;
 export const isTest = path => /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path) ||
   /(?:^|\/)tests\/sql\/[^/]+\.sql$/i.test(path);
+// Some CI-run Deno suites have no .test suffix. Include only files in
+// tests/ that actually declare a Deno test; a filename alone is insufficient.
+export function testPaths(files) {
+  return [...files].filter(([path, source]) => isTest(path) ||
+    /(?:^|\/)tests\/.+\.[cm]?[jt]sx?$/i.test(path) && /\bDeno\.test\s*\(/.test(source))
+    .map(([path]) => path).sort();
+}
 const git = (args, input) => execFileSync('git', args, { input, maxBuffer: 128 * 1024 * 1024, stdio: ['pipe','pipe','pipe'] });
 export function loadSnapshot(revision) {
   const sha = git(['rev-parse','--verify','--end-of-options',revision+'^{commit}']).toString().trim();
@@ -93,7 +100,7 @@ export function references(path, source, files, { constantReferences=true }={}) 
 export function buildIndex(files, options={}) {
   const graph = new Map();
   for (const [path,source] of files) graph.set(path,references(path,source,files,options));
-  return { files, graph, tests:[...files.keys()].filter(isTest).sort() };
+  return { files, graph, tests:testPaths(files) };
 }
 const stop = new Set('a an the and or to of in on for is it its with when can this that be as at by from'.split(' '));
 function words(s) {
@@ -132,7 +139,7 @@ export function legacyRank(index,query) {
   return [...scores].map(([path,score])=>({path,score})).sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path));
 }
 export function prepareLexical(files) {
-  const index={files,tests:[...files.keys()].filter(isTest).sort()};
+  const index={files,tests:testPaths(files)};
   index.documents=testDocuments(index);
   return index;
 }

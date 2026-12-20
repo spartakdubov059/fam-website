@@ -60,3 +60,16 @@ test('bounded constant URL hints are labelled and never executed',()=>{
   assert.ok(!result.suggestions.some(x=>x.path==='tests/unsafe.test.mjs' && x.kind!=='unmatched'));
   assert.ok(!result.suggestions.some(x=>x.path==='tests/ambiguous.test.mjs' && x.kind!=='unmatched'));
 });
+
+test("explicit Deno suites without test suffix remain discoverable", async () => {
+  const { testPaths, prepareSearch, searchRelated } = await import("../../scripts/experiments/test-link-search.mjs");
+  const files = new Map([
+    ["src/worker.ts", "export const work = 1;"],
+    ["tests/edge/worker-rehearsal.ts", 'Deno.test("worker", async () => import("../../src/worker.ts?isolated"));'],
+    ["tests/edge/helper.ts", 'import "../../src/worker.ts";'],
+    ["src/other.ts", 'Deno.test("not a test suite", () => {});'],
+  ]);
+  assert.deepEqual(testPaths(files), ["tests/edge/worker-rehearsal.ts"]);
+  const found = searchRelated(prepareSearch(files), "src/worker.ts");
+  assert.equal(found.static_links[0]?.path, "tests/edge/worker-rehearsal.ts");
+});
