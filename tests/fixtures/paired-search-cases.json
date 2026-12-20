@@ -1,0 +1,58 @@
+[
+  {
+    "id": "pair-1",
+    "revision": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
+    "file": "scripts/fam-sdlc-evidence.mjs",
+    "test": "tests/agent-integration/fam-sdlc-evidence.test.mjs",
+    "query": "verify development evidence stages against exact revision"
+  },
+  {
+    "id": "pair-2",
+    "revision": "199c2528adf83b3ebcc2028af35bcf27e9589e7d",
+    "file": "scripts/build-fam-pages-release.mjs",
+    "test": "tests/security/fam-pages-release.test.mjs",
+    "query": "publish the approved seasonal layout in the static release"
+  },
+  {
+    "id": "pair-3",
+    "revision": "91684df090e49a3465a62963cab42deab5354c59",
+    "file": "supabase/functions/fam-listing-image-worker/index.ts",
+    "test": "tests/security/first-global-update.test.mjs",
+    "query": "preserve idea photo moderation queue processing"
+  },
+  {
+    "id": "pair-4",
+    "revision": "8e758592ddd7c24bfb60523c2040431a0a4c882d",
+    "file": "supabase/functions/school-admin-access/access-controls.js",
+    "test": "tests/security/school-admin-access.test.mjs",
+    "query": "restrict school administration access by role"
+  },
+  {
+    "id": "pair-5",
+    "revision": "2572b15428468cf3d18479ae1d73636bf4abd0a1",
+    "file": "supabase/functions/submit-content/index.ts",
+    "test": "tests/security/trusted-photo-review.test.mjs",
+    "query": "publish trusted school role avatars directly"
+  },
+  {
+    "id": "pair-6",
+    "revision": "6ae3b2fb4fd175d6d52bfeeab2eb6611fce6fd51",
+    "file": "scripts/run-local-coder.mjs",
+    "test": "tests/security/fam-local-agent.test.mjs",
+    "query": "run local developer with isolated model and bounded task"
+  },
+  {
+    "id": "pair-7",
+    "revision": "772e588c3086a6f7a1528502bcf85a1d6e3f79e0",
+    "file": "scripts/fam-agent-governance.mjs",
+    "test": "tests/security/fam-agent-governance.test.mjs",
+    "query": "control tower governance and daily report"
+  },
+  {
+    "id": "pair-8",
+    "revision": "44af43186866e08174d85881aedd8e6a50203b45",
+    "file": "scripts/build-fam-netlify-release.mjs",
+    "test": "tests/security/fam-netlify-release.test.mjs",
+    "query": "prepare approved static publishing bundle"
+  }
+]
