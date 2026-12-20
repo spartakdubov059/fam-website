@@ -333,7 +333,9 @@ try {
     const original = window.setTimeout;
     window.restoreChatTimer = () => { window.setTimeout = original; };
     window.setTimeout = function(callback, delay, ...args) {
-      return original.call(window, callback, delay === 30000 ? 1000 : delay, ...args);
+      if (delay !== 30000) return original.call(window, callback, delay, ...args);
+      const run = () => window.chatTestPaused ? original.call(window, run, 1000) : callback(...args);
+      return original.call(window, run, 1000);
     };
     document.querySelector('#ruOpenMessages').click();
   })()`);
@@ -346,6 +348,7 @@ try {
   }
   assert.equal(await evaluate("document.querySelector('.ru-message-bubble').textContent"), 'Здравствуйте, атлас свободен?');
   await evaluate(`(async () => {
+    window.chatTestPaused = true;
     document.querySelector('#ruMessageForm [name="body"]').value = 'Черновик';
     const login = async account => {
       const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
@@ -363,6 +366,7 @@ try {
       await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
     }
     await login('student');
+    window.chatTestPaused = false;
   })()`);
   await until("[...document.querySelectorAll('.ru-message-bubble')].some(n => n.textContent === 'Новое сообщение в открытом диалоге')");
   assert.equal(await evaluate("document.querySelector('#ruMessageForm [name=body]').value"), 'Черновик');
