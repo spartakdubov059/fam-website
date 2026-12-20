@@ -22,6 +22,12 @@ on:
       - "scripts/render-fam-agent-report.mjs"
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
+    inputs:
+      confirm_experimental_qwen:
+        description: "Подтверждаю один ручной эксперимент Qwen"
+        type: boolean
+        required: true
+        default: false
   schedule:
     # Check the protected queue hourly. Claim/preflight skips model setup when
     # no eligible task exists; SQL still enforces leases and attempt limits.
@@ -37,7 +43,11 @@ concurrency:
 jobs:
   generate:
     name: Локальная модель готовит исправление
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push' || github.actor == 'spartakdubov059' || github.actor == 'github-actions[bot]')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.FAM_QWEN_AUTONOMY_APPROVED == 'true' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'spartakdubov059' &&
+        inputs.confirm_experimental_qwen == true))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
