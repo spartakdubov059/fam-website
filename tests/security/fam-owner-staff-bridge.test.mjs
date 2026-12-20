@@ -42,7 +42,7 @@ test("worker reports failed persistence without claiming dispatch", async () => 
       scope: "FAM_CURRENT", request_text: "Провести аудит доступности интерфейса" }];
     assert.equal(body.p_status, "task_queued");
     return false;
-  });
+  }, "fam-agent-worker-v1", { experimentalQwenApproved: true });
   assert.deepEqual(calls, ["claim_fam_owner_request_triage", "finish_fam_owner_request_triage"]);
   assert.equal(result.dispatched, 0);
   assert.equal(result.unsaved, 1);
@@ -125,4 +125,19 @@ test("compound owner instructions require clarification before dispatch", () => 
     assert.equal(result.plan.executor_task_key,null);
   }
   assert.equal(triageOwnerRequest({scope:"FAM_CURRENT",request_text:"Проведи аудит доступности интерфейса"}).status,"task_queued");
+});
+
+test("owner worker never queues Qwen without separate approval", async () => {
+  const calls = [];
+  const result = await processOwnerTriage(async (name, body) => {
+    calls.push(name);
+    if (name.startsWith("claim")) return [{ request_id: base.id, lease_token: base.id,
+      scope: "FAM_CURRENT", request_text: "Провести аудит доступности интерфейса" }];
+    assert.equal(body.p_status, "needs_clarification");
+    assert.equal(body.p_plan.executor_task_key, null);
+    return true;
+  });
+  assert.equal(result.dispatched, 0);
+  assert.equal(result.clarification, 1);
+  assert.deepEqual(calls, ["claim_fam_owner_request_triage", "finish_fam_owner_request_triage"]);
 });

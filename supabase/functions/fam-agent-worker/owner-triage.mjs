@@ -162,7 +162,7 @@ export function triageOwnerRequest(request) {
 }
 
 /** Claims at most three requests and persists an allowlisted plan with the same lease token. */
-export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") {
+export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", { experimentalQwenApproved = false } = {}) {
   if (typeof rpc !== "function" || workerId !== "fam-agent-worker-v1") {
     throw new Error("owner_triage_worker_invalid");
   }
@@ -174,7 +174,7 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
   if (!Array.isArray(rows) || rows.length > 3) throw new Error("invalid_owner_triage_response");
   let plans = 0;
   let dispatched = 0;
-  let clarification = 0;
+  let clarificationCount = 0;
   let unsaved = 0;
   for (const row of rows) {
     if (!row || typeof row.request_id !== "string" || typeof row.lease_token !== "string") {
@@ -182,7 +182,12 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
       continue;
     }
     try {
-      const result = triageOwnerRequest({ request_text: row.request_text, scope: row.scope });
+      const proposed = triageOwnerRequest({ request_text: row.request_text, scope: row.scope });
+      // Routing a request is not authorization to send it to the model queue.
+      // The deployed worker does not opt in. A separately authorized experiment
+      // can exercise the route in an isolated test.
+      const result = proposed.status === "task_queued" && experimentalQwenApproved !== true
+        ? clarification("no_allowlisted_route", "medium") : proposed;
       const finish = {
         p_request_id: row.request_id,
         p_worker_id: workerId,
@@ -213,7 +218,7 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
       if (saved === true) {
         if (result.status === "plan_ready") plans++;
         else if (result.status === "task_queued") dispatched++;
-        else clarification++;
+        else clarificationCount++;
       } else {
         unsaved++;
       }
@@ -221,5 +226,5 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1") 
       unsaved++;
     }
   }
-  return Object.freeze({ claimed: rows.length, plans, dispatched, clarification, unsaved });
+  return Object.freeze({ claimed: rows.length, plans, dispatched, clarification: clarificationCount, unsaved });
 }

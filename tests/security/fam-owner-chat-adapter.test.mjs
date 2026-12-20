@@ -79,7 +79,7 @@ test("two chat adapters share the existing RPC contract and real Boss routing, w
     assert.equal(name,"finish_fam_owner_request_triage");assert.equal(p.p_request_id,id);
     assert.equal(p.p_status,"task_queued");assert.equal(p.p_plan.executor_task_key,"audit_accessibility");
     plan=p.p_plan;calls++;return true;
-  });
+  }, "fam-agent-worker-v1", { experimentalQwenApproved: true });
   assert.equal(result.dispatched,1);assert.equal(calls,1);
   const a=await alice("get_boss_report",{request_id:id}),b=await chatGPT("get_task",{request_id:id});
   assert.deepEqual(a,b);assert.equal(a.task_id,task);assert.equal(a.task_status,"queued");assert.equal(a.release_authorized,false);
@@ -219,7 +219,7 @@ test("reviewed code commands reach Boss triage without forwarding free text",asy
       assert.equal(name,"finish_fam_owner_request_triage");
       assert.equal(p.p_status,"task_queued");assert.equal(p.p_plan.executor_task_key,"owner_code_request");
       plan=p.p_plan;return true;
-    });
+    }, "fam-agent-worker-v1", { experimentalQwenApproved: true });
     assert.equal(result.dispatched,1);
     const status=await call("get_task",{request_id:id});
     assert.equal(status.next_step,"queue_owner_ui_change");assert.equal(status.release_authorized,false);
