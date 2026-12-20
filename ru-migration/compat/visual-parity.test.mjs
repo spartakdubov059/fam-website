@@ -2,11 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {compareInterfaceInventory,interfaceSourceEntries} from './audit-interface-source.mjs';
 
 const rootHtml=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
 const ruStyle=readFileSync(new URL('../app/web/shell.css',import.meta.url),'utf8');
 const styleManifest=JSON.parse(readFileSync(new URL('./volna-style-source-manifest.json',import.meta.url),'utf8'));
 const rootStyle=ruStyle.match(/\/\* BEGIN PINNED SOURCE STYLE \*\/\n([\s\S]*?)\n\/\* END PINNED SOURCE STYLE \*\//)?.[1];
+
+test('interface source audit checks copied assets and reports changed or missing source',()=>{
+  const entries=interfaceSourceEntries();
+  const pinned=new Map(entries.map(item=>[item.source,item.git_blob]));
+  const readTarget=path=>readFileSync(new URL('../app/web/'+path,import.meta.url));
+  assert.deepEqual(compareInterfaceInventory(entries,pinned,readTarget).findings,[]);
+  const sample=entries.find(item=>item.mode==='copy');
+  const changed=new Map(pinned);
+  changed.set(sample.source,'0'.repeat(40));
+  const findings=compareInterfaceInventory([sample],changed,()=>Buffer.from('changed')).findings;
+  assert.deepEqual(findings.map(item=>item.reason),['source_changed','copy_changed']);
+  assert.deepEqual(compareInterfaceInventory([sample],new Map(),()=>{throw Error('missing');})
+    .findings.map(item=>item.reason),['source_missing','target_missing']);
+});
 test('RU source stylesheet matches the pinned current main revision',()=>{
   assert.match(styleManifest.revision,/^[0-9a-f]{40}$/);
   assert.match(styleManifest.index_blob,/^[0-9a-f]{40}$/);
