@@ -1,5 +1,7 @@
 import { mountArchivePhotos } from './archive-photo-loader.js';
 
+const lifecycles = new WeakMap();
+
 function node(document, tag, className, text = '') {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -14,9 +16,33 @@ export async function initializeProfileSettings({ document = globalThis.document
   const listingForm = document.getElementById('ruListingForm');
   const shell = listingForm?.parentElement;
   if (!shell) return;
+  let lifecycle = lifecycles.get(listingForm);
+  if (!lifecycle) {
+    lifecycle = { generation: 0, suspended: false, section: null, dispose: () => {}, options: null };
+    lifecycles.set(listingForm, lifecycle);
+    const view = document.defaultView;
+    view?.addEventListener?.('pagehide', () => {
+      lifecycle.suspended = true;
+      lifecycle.generation++;
+      lifecycle.dispose();
+      lifecycle.section?.remove();
+      lifecycle.section = null;
+    });
+    view?.addEventListener?.('pageshow', () => {
+      if (!lifecycle.suspended) return;
+      lifecycle.suspended = false;
+      void initializeProfileSettings(lifecycle.options);
+    });
+  }
+  lifecycle.options = { document, fetchImpl };
+  const generation = ++lifecycle.generation;
+  const current = () => !lifecycle.suspended && generation === lifecycle.generation;
+  if (!current()) return;
+
 
   const showUnavailable = message => {
     const section = node(document, 'section', 'ru-account-workflow');
+    lifecycle.section = section;
     section.id = 'ruProfileSettings';
     section.setAttribute('aria-label', 'Настройки профиля');
     section.append(node(document, 'h2', '', 'Профиль временно недоступен'));
@@ -34,9 +60,11 @@ export async function initializeProfileSettings({ document = globalThis.document
     response = await fetchImpl('/api/v1/me', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
     data = await readJson(response);
   } catch {
+    if (!current()) return;
     showUnavailable('Не удалось загрузить профиль. Данные аккаунта не считаются удалёнными. Проверьте соединение и попробуйте позже.');
     return;
   }
+  if (!current()) return;
   if (!response.ok || !data?.ok || !data.profile?.id) {
     if (response.status !== 401) showUnavailable(response.status === 403
       ? 'Сервис не смог подтвердить профиль. Данные аккаунта не считаются удалёнными; попробуйте позже или обратитесь к администратору школы.'
@@ -46,6 +74,7 @@ export async function initializeProfileSettings({ document = globalThis.document
 
   const profile = data.profile;
   const section = node(document, 'section', 'ru-account-workflow');
+  lifecycle.section = section;
   section.id = 'ruProfileSettings';
   section.setAttribute('aria-label', 'Настройки профиля');
   section.append(node(document, 'h2', '', 'Мой профиль'));
@@ -117,8 +146,9 @@ export async function initializeProfileSettings({ document = globalThis.document
   section.append(archive);
 
   let disposeArchivePhotos = () => {};
+  lifecycle.dispose = () => disposeArchivePhotos();
   archiveButton.addEventListener('click', async () => {
-    if (archiveButton.disabled) return;
+    if (!current() || archiveButton.disabled) return;
     archiveButton.disabled = true;
     archiveStatus.textContent = 'Загружаем список фотографий…';
     disposeArchivePhotos();
@@ -128,6 +158,7 @@ export async function initializeProfileSettings({ document = globalThis.document
         method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
       });
       const listed = await readJson(listing);
+      if (!current()) return;
       if (listing.status === 401) throw new Error('Войдите через Яндекс ID и повторите попытку.');
       if (!listing.ok || !listed?.ok || !Array.isArray(listed.images)
         || listed.images.some(item => !item || typeof item.id !== 'string'
@@ -141,8 +172,9 @@ export async function initializeProfileSettings({ document = globalThis.document
       }
       archiveStatus.textContent = `Фотографий в архиве: ${listed.images.length}. Они загрузятся при просмотре.`;
       disposeArchivePhotos = mountArchivePhotos({ items: listed.images, gallery, document, fetchImpl,
-        onError() { archiveStatus.textContent = 'Часть фотографий недоступна. Обновите архив, чтобы повторить.'; } });
+        onError() { if (current()) archiveStatus.textContent = 'Часть фотографий недоступна. Обновите архив, чтобы повторить.'; } });
     } catch (error) {
+      if (!current()) return;
       archiveStatus.textContent = error instanceof Error && error.message === 'Войдите через Яндекс ID и повторите попытку.'
         ? error.message : 'Архив временно недоступен. Попробуйте позже.';
     } finally { archiveButton.disabled = false; }
@@ -150,7 +182,7 @@ export async function initializeProfileSettings({ document = globalThis.document
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (save.disabled) return;
+    if (!current() || save.disabled) return;
     save.disabled = true; status.textContent = 'Сохраняем изменения…';
     const personType = person.input.value;
     const payload = {
@@ -166,6 +198,7 @@ export async function initializeProfileSettings({ document = globalThis.document
         headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(payload),
       });
       const updated = await readJson(result);
+      if (!current()) return;
       if (result.status === 401) status.textContent = 'Сеанс завершён. Войдите через Яндекс ID и повторите попытку.';
       else if (result.status === 400 && updated?.error === 'invalid_profile_identity') status.textContent = 'Проверьте имя, фамилию, класс и должность.';
       else if (!result.ok || !updated?.ok) status.textContent = 'Не удалось сохранить профиль. Попробуйте позже.';
@@ -176,7 +209,7 @@ export async function initializeProfileSettings({ document = globalThis.document
         updateVerification();
         status.textContent = 'Профиль сохранён.';
       }
-    } catch { status.textContent = 'Нет связи с сервером. Изменения не подтверждены.'; }
+    } catch { if (!current()) return; status.textContent = 'Нет связи с сервером. Изменения не подтверждены.'; }
     finally { save.disabled = false; }
   });
 }

@@ -151,3 +151,39 @@ test('archive gallery rejects a signed URL outside Yandex Object Storage', async
   assert.equal(images[0].src, undefined);
   assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Часть фотографий недоступна/);
 });
+
+test('back navigation removes profile and ignores a late response from the previous session', async () => {
+  const f = fixture(), events = {};
+  f.document.defaultView = { addEventListener: (name, fn) => { events[name] = fn; } };
+  let release, calls = 0;
+  const fetchImpl = async () => {
+    if (++calls === 1) return new Promise(resolve => { release = resolve; });
+    return { status: 401, ok: false, json: async () => ({}) };
+  };
+  const initial = initializeProfileSettings({ ...f, fetchImpl });
+  events.pagehide();
+  release({ ok: true, json: async () => ({ ok: true, profile: { id: 'old', first_name: 'Private' } }) });
+  await initial;
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.deepEqual(f.shell.children, [f.listingForm]);
+});
+
+test('back navigation removes the rendered profile before rechecking identity', async () => {
+  const f = fixture(), events = {};
+  f.document.defaultView = { addEventListener: (name, fn) => { events[name] = fn; } };
+  let calls = 0;
+  const fetchImpl = async () => ++calls === 1
+    ? { ok: true, json: async () => ({ ok: true, profile: { id: 'old', first_name: 'Private' } }) }
+    : { status: 401, ok: false, json: async () => ({}) };
+  await initializeProfileSettings({ ...f, fetchImpl });
+  const section = f.shell.children[0];
+  section.remove = () => { f.shell.children.splice(f.shell.children.indexOf(section), 1); };
+  events.pagehide();
+  assert.deepEqual(f.shell.children, [f.listingForm]);
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.deepEqual(f.shell.children, [f.listingForm]);
+});
