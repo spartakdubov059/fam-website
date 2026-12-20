@@ -76,3 +76,28 @@ test('own listing history loads subsequent pages and clears cards when the accou
   assert.equal(grid.children.length, 0);
   assert.equal(more.hidden, true);
 });
+
+test('back navigation clears private listings and verifies the session again, ignoring stale responses', async () => {
+  const section = new Element('section'), events = {};
+  const document = { getElementById: () => section, createElement: tag => new Element(tag),
+    defaultView: { addEventListener: (name, fn) => { events[name] = fn; } } };
+  let release, calls = 0;
+  const fetchImpl = async () => {
+    calls++;
+    if (calls === 1) return new Promise(resolve => { release = resolve; });
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  const initial = initializeOwnListings({ document, fetchImpl });
+  events.pagehide();
+  assert.equal(section.hidden, true);
+  assert.deepEqual(section.children, []);
+  release({ ok: true, status: 200, json: async () => ({ ok: true,
+    listings: [{ id: 'one', title: 'Private old account', status: 'pending' }] }) });
+  await initial;
+  assert.deepEqual(section.children, []);
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(section.hidden, true);
+  assert.equal(firstCard(section), undefined);
+});
