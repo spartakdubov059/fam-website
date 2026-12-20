@@ -720,7 +720,7 @@ export function formatDailyReportTiming({ now = Date.now(), scheduled = false, l
     "\nСводка данных продукта: " + freshness + (source ? " (" + source + ")" : "") + ".\n";
 }
 
-export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, moderationSummary = null, moderationLink = "not_configured", staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
+export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, moderationSummary = null, moderationLink = "not_configured", staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, unreviewedPulls = null, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
     "# FAM — штаб контроля агентов",
@@ -730,6 +730,13 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     "",
     "## ARBITER — конфликты изменений",
   ];
+  if (Array.isArray(unreviewedPulls)) {
+    const unknown = [...new Set(unreviewedPulls.filter(n => Number.isSafeInteger(n) && n > 0))].sort((a,b) => a-b);
+    if (unknown.length) lines.push("Списки файлов не подтверждены у PR: " +
+      unknown.slice(0, 20).map(n => "#" + n).join(", ") +
+      (unknown.length > 20 ? "; ещё " + (unknown.length - 20) : "") +
+      ". Пересечения с ними не проверены.");
+  }
   if (!disputes.length) lines.push("Пересечений изменяемых кодовых файлов не обнаружено в проверенной выборке.");
   for (const d of disputes.slice(0, 15)) {
     lines.push("- PR " + d.prs.map((n) => "#" + n).join(" ↔ ") + ": " +
@@ -1157,7 +1164,7 @@ export async function main() {
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
-    limited,
+    limited, unreviewedPulls: pulls.filter(p => p.files === null).map(p => p.number),
   }) + "\n" + formatDailyReportTiming({ scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
     latestReportDate: developmentAdvisor?.latest_report_date }) +
     "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth, qwenEvidence.details) +

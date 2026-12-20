@@ -815,3 +815,11 @@ test("large PR pagination has a shared request budget and preserves unknown cove
   assert.ok(evidence.pulls.some(pr => pr.files?.length === 201));
   assert.equal(evidence.limited, true);
 });
+
+test("report identifies PRs whose file lists could not be verified", () => {
+  const report = makeReport({limited: true, unreviewedPulls: [335, 276, 335, "<script>", -1]});
+  assert.match(report, /Списки файлов не подтверждены у PR: #276, #335/);
+  assert.match(report, /Пересечения с ними не проверены/);
+  assert.doesNotMatch(report, /<script>/);
+  assert.doesNotMatch(makeReport({unreviewedPulls: []}), /Списки файлов не подтверждены/);
+});
