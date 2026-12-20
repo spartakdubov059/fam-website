@@ -307,6 +307,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
       for (const item of rows) {
         const card = node(document, 'article', 'ru-message-dialog');
         card.append(node(document, 'p', 'ru-messages-status', 'Ожидает проверки · ' + item.body));
+        card.append(node(document, 'small', 'ru-note', 'Номер сообщения: ' + item.id));
         const chat = node(document, 'button', 'ru-message-dialog', 'Открыть диалог');
         chat.type = 'button';
         chat.addEventListener('click', async () => {
@@ -324,6 +325,8 @@ export async function initializeMessages({ document = globalThis.document, fetch
         more.addEventListener('click', () => { if (!more.disabled) { more.disabled = true; void showPending(result.result.next_cursor, rows); } });
         list.append(more);
       }
+      const results = node(document, 'button', 'ru-message-dialog', 'Результаты проверки');
+      results.type = 'button'; results.addEventListener('click', () => { void showReviewResults(); }); list.append(results);
       const reload = node(document, 'button', 'ru-message-dialog', 'Обновить статус');
       reload.type = 'button'; reload.addEventListener('click', () => { void showPending(); }); list.append(reload);
     } catch {
@@ -331,6 +334,42 @@ export async function initializeMessages({ document = globalThis.document, fetch
         status.textContent = 'Не удалось загрузить сообщения на проверке.';
         const retry = node(document, 'button', 'ru-message-dialog', 'Повторить');
         retry.type = 'button'; retry.addEventListener('click', () => { void showPending(); }); list.append(retry);
+      }
+    }
+  }
+
+  async function showReviewResults(before = null, previous = []) {
+    const generation = ++navigation;
+    cancelPoll(); currentPeer = null; currentListing = ''; messageView = 'review-results'; displayed = [];
+    back.hidden = false; form.hidden = true; list.replaceChildren();
+    status.textContent = 'Загружаем результаты проверки…';
+    try {
+      const url = '/api/v1/messages/review-results' + (before ? '?before=' + encodeURIComponent(before) : '');
+      const result = await json(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (generation !== navigation) return;
+      if (result.response.status === 401 || (result.response.ok && result.result?.owner_id !== currentUser)) {
+        clearPrivateView(); status.textContent = 'Сеанс изменился. Откройте сообщения заново.'; return;
+      }
+      if (!result.response.ok || !Array.isArray(result.result?.results) || typeof result.result.has_more !== 'boolean') throw Error();
+      const rows = [...previous, ...result.result.results.filter(item => UUID.test(item?.message_id || ''))];
+      for (const row of rows) {
+        const date = Date.parse(row.created_at || '');
+        const label = Number.isFinite(date) ? new Date(date).toLocaleString('ru-RU') : '';
+        list.append(node(document, 'article', 'ru-message-dialog', 'Отклонено · ' + label + ' · ' + row.message_id));
+      }
+      status.textContent = rows.length ? 'Отклонённые сообщения не доставлены получателю.' : 'Отклонённых сообщений нет.';
+      if (result.result.has_more && result.result.next_cursor) {
+        const more = node(document, 'button', 'ru-message-dialog', 'Показать ещё');
+        more.type = 'button'; more.addEventListener('click', () => { if (!more.disabled) { more.disabled = true; void showReviewResults(result.result.next_cursor, rows); } });
+        list.append(more);
+      }
+      const pending = node(document, 'button', 'ru-message-dialog', 'Сообщения на проверке');
+      pending.type = 'button'; pending.addEventListener('click', () => { void showPending(); }); list.append(pending);
+    } catch {
+      if (generation === navigation) {
+        status.textContent = 'Не удалось загрузить результаты проверки.';
+        const retry = node(document, 'button', 'ru-message-dialog', 'Повторить');
+        retry.type = 'button'; retry.addEventListener('click', () => { void showReviewResults(); }); list.append(retry);
       }
     }
   }

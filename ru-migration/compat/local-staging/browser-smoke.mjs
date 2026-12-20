@@ -700,12 +700,23 @@ try {
       const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
       if (!r.ok) throw Error('login');
     };
+    const own = await (await fetch('/api/v1/messages/pending')).json();
+    const id = own.messages.find(m => m.body === 'Вопрос из карточки объявления')?.id;
+    if (!id) throw Error('pending message missing');
     await login('admin');
     const other = await (await fetch('/api/v1/messages/pending')).json();
+    const decision = await fetch('/api/v1/messages/moderation/' + id, {method:'PATCH',
+      headers:{'content-type':'application/json'}, body:JSON.stringify({decision:'reject'})});
+    if (!decision.ok) throw Error('reject failed: ' + decision.status);
+    const otherResults = await (await fetch('/api/v1/messages/review-results')).json();
     await login('second');
-    return other.messages.some(m => m.body === 'Вопрос из карточки объявления');
+    return {visible:other.messages.some(m => m.body === 'Вопрос из карточки объявления'),
+      resultVisible:otherResults.results.some(r => r.message_id === id), id};
   })()`);
-  assert.equal(privacy, false, 'pending text is visible only to its sender');
+  assert.equal(privacy.visible, false, 'pending text is visible only to its sender');
+  assert.equal(privacy.resultVisible, false, 'review outcome is visible only to its sender');
+  await evaluate("[...document.querySelectorAll('#ruMessageList button')].find(b=>b.textContent === 'Результаты проверки').click()");
+  await until(`document.querySelector('#ruMessageList').textContent.includes(${JSON.stringify(privacy.id)})`);
   await evaluate("document.querySelector('#ruMessagesBack').click()");
   await evaluate("document.querySelector('#ruOpenMessages').click()");
   await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Первое объявление теста'))");

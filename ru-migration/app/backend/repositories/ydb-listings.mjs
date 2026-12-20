@@ -1020,6 +1020,8 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         await tx`DELETE FROM fam_ideas WHERE user_id = ${userId};`;
         await tx`DELETE FROM fam_messages WHERE sender_id = ${userId} OR receiver_id = ${userId};`;
         await tx`DELETE FROM fam_pending_messages WHERE sender_id = ${userId} OR receiver_id = ${userId};`;
+        await tx`DELETE FROM fam_school_content_audit WHERE entity_type = 'message'
+          AND details = ${JSON.stringify({ sender_id: userId })};`;
         await tx`DELETE FROM fam_profile_requests WHERE issuer = ${issuer} AND subject = ${subject};`;
         await tx`DELETE FROM fam_school_role_requests WHERE issuer = ${issuer} AND subject = ${subject};`;
         await tx`UPDATE fam_school_role_requests SET reviewed_by = NULL WHERE reviewed_by = ${userId};`;
@@ -1740,6 +1742,13 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         await tx`DELETE FROM fam_pending_messages WHERE id = ${messageId} AND school_id = ${schoolId};`;
         await tx`INSERT INTO fam_school_admin_audit (event_id, school_id, actor_id, target_id, action, previous_role, created_at)
           VALUES (${randomUUID()}, ${schoolId}, ${reviewerId}, ${pending.sender_id}, ${decision === 'approve' ? 'message_approved' : 'message_rejected'}, '', CurrentUtcTimestamp());`;
+        if (decision === 'reject') {
+          // Keep the outcome without retaining rejected message content.
+          await tx`INSERT INTO fam_school_content_audit
+            (event_id, school_id, actor_id, entity_id, entity_type, action, details, created_at)
+            VALUES (${randomUUID()}, ${schoolId}, ${reviewerId}, ${messageId}, 'message',
+              'message_rejected', ${JSON.stringify({ sender_id: pending.sender_id })}, CurrentUtcTimestamp());`;
+        }
         return true;
       });
     },
@@ -1776,6 +1785,23 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         ORDER BY created_at DESC, id DESC LIMIT 51;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       return (await statement)?.[0] ?? [];
+    },
+
+    async listOwnMessageReviewResults(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId
+          || (before !== null && !cursor)) throw new TypeError('invalid review owner or cursor');
+      const statement = sql`SELECT event_id, entity_id, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_school_content_audit
+        WHERE school_id = ${schoolId} AND entity_type = 'message' AND action = 'message_rejected'
+          AND details = ${JSON.stringify({ sender_id: userId })}
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND event_id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, event_id DESC LIMIT 101;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0] ?? [], hasMore = rows.length > 100, last = rows[99];
+      return { results: rows.slice(0, 100).map(row => ({ message_id: row.entity_id, created_at: row.created_at })),
+        has_more: hasMore, next_cursor: hasMore ? formatMessageCursor(last.cursor_micros, last.event_id) : null };
     },
 
     async listOwnPendingMessagesPage(userId, schoolId, before = null) {

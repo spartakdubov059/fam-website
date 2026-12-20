@@ -1400,3 +1400,17 @@ test('pending messages require the sender session and reject unscoped cursors', 
   const guest = createListingsApi({ authenticate: async () => null });
   assert.equal((await guest({ method: 'GET', url: '/api/v1/messages/pending' })).status, 401);
 });
+
+test('message review results are scoped to the authenticated sender', async () => {
+  const actor = { id: '11111111-1111-4111-8111-111111111111', school_id: 'school-a' }, calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => actor,
+    repository: { listOwnMessageReviewResults: async (...args) => { calls.push(args); return { results: [], has_more: false }; } } });
+  const get = url => handler({ method: 'GET', url });
+  const response = await get('/api/v1/messages/review-results');
+  assert.equal(response.body.owner_id, actor.id);
+  assert.deepEqual(calls, [[actor.id, actor.school_id, null]]);
+  for (const query of ['sender_id=other', 'before=bad', 'before=bad&before=bad'])
+    assert.equal((await get('/api/v1/messages/review-results?' + query)).status, 400);
+  const guest = createListingsApi({ authenticate: async () => null });
+  assert.equal((await guest({ method: 'GET', url: '/api/v1/messages/review-results' })).status, 401);
+});
