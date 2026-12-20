@@ -28,6 +28,22 @@ for (let i = 0; i < 2; i++) {
 const refreshed = await (await call(admin)).text();
 assert.ok(refreshed.includes('created') && refreshed.includes('claimed') && refreshed.includes('completed'));
 assert.ok(!refreshed.includes('payload_json') && !refreshed.includes('result_summary'));
+// The local school report uses real scoped repositories and persists a review.
+const formPost = (action, body = '') => fetch(origin + '/local-staff?action=' + action, {
+  method: 'POST', headers: { cookie: admin, origin, 'content-type': 'application/x-www-form-urlencoded' }, body,
+});
+const report = await formPost('school-report');
+assert.equal(report.status, 200);
+const reportHtml = await report.text();
+assert.ok(reportHtml.includes('Школьная сводка обновлена.'));
+const proposal = /name="id" value="([a-f0-9]{64})"/.exec(reportHtml)?.[1];
+assert.ok(proposal, 'empty synthetic school should produce a board review proposal');
+const repeat = await formPost('school-report');
+assert.equal(repeat.status, 200);
+assert.ok((await repeat.text()).includes(proposal), 'refresh must reuse the same proposal');
+assert.equal((await formPost('review', new URLSearchParams({ id: proposal, decision: 'approve' }))).status, 200);
+assert.equal((await formPost('review', new URLSearchParams({ id: proposal, decision: 'approve' }))).status, 409);
+assert.equal((await formPost('review', 'id=bad&decision=approve')).status, 400);
 const driver = new Driver(`grpc://127.0.0.1:${ydbPort}/local`, { 'ydb.sdk.enable_discovery': false });
 try {
   await driver.ready();

@@ -136,7 +136,7 @@ const linker = createLegacyAccountLinkService({ repository: linkRepository, veri
   verifyYandexProof: verifyTargetProof, now: syntheticNow });
 const linkApi = createLegacyLinkHttp({ origin, issuer: createLegacyLinkChallengeIssuer({
   authenticateTarget: authenticateConfirmed, repository: linkRepository, now: syntheticNow }), linker });
-const staffDemo = createLocalStaffDemo({ sql, authenticate: authenticateAny, resolveActor, repository, now: syntheticNow });
+const staffDemo = createLocalStaffDemo({ sql, authenticate: authenticateAny, resolveActor, repository, schoolId: school, now: syntheticNow });
 const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({ mode: 'local-synthetic', ready: false,
   services: { database: true, auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
 const server = createServer(async (req, res) => {
