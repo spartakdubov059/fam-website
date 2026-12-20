@@ -78,6 +78,33 @@ test('invalid scope and revision never reach the model; unsafe patches never adv
   assert.throws(() => createLocalRuModel(), /LOCAL_MODEL_NOT_ENABLED/);
 });
 
+test('one bounded correction can repair an in-scope patch, but cannot bypass review', async t => {
+  const f = fixture(t);
+  const malformed = f.patch.replace('-export const value = 1;', '-export const missing = 1;');
+  const calls = [];
+  const repaired = await prepareRuAgentProposal({ ...f, model: async input => {
+    calls.push(input);
+    return calls.length === 1 ? malformed : f.patch;
+  } });
+  assert.equal(repaired.ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].correction, undefined);
+  assert.deepEqual(calls[1].correction, { reason: 'PATCH_NOT_APPLICABLE', previous_patch: malformed });
+  assert.equal(repaired.independent_qa_required, true);
+  assert.equal(f.git('status', '--porcelain'), '');
+
+  let attempts = 0;
+  const exhausted = await prepareRuAgentProposal({ ...f, model: async () => { attempts++; return malformed; } });
+  assert.equal(exhausted.code, 'PATCH_NOT_APPLICABLE');
+  assert.equal(attempts, 2);
+  attempts = 0;
+  const forbidden = await prepareRuAgentProposal({ ...f, model: async () => {
+    attempts++; return f.patch.replaceAll('hero-carousel.js', 'auth.js');
+  } });
+  assert.equal(forbidden.ok, false);
+  assert.equal(attempts, 1, 'scope violations must never trigger automatic correction');
+});
+
 test('queue runner saves reviewed proposal before reporting generation and never approves QA', async t => {
   const f = fixture(t);
   const id = '12345678-1234-4234-8234-123456789012';
