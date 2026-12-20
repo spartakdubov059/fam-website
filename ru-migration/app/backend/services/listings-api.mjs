@@ -1089,6 +1089,23 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return updated ? { status: 200, body: { ok: true, is_read: true } } : { status: 404, body: { ok: false, error: 'message_not_found' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
+    if (req.method === 'GET' && pathname === '/api/v1/messages/pending') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_pending_cursor' } };
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.listOwnPendingMessagesPage !== 'function')
+        return { status: 503, body: { ok: false, error: 'pending_messages_unavailable' } };
+      try {
+        const page = await repository.listOwnPendingMessagesPage(actor.id, actor.school_id, before);
+        return { status: 200, body: { ok: true, ...page, owner_id: actor.id } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/messages') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };

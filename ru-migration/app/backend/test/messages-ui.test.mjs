@@ -382,3 +382,28 @@ test('dialogs with the same person stay separate by listing, including drafts an
   await values.ruMessageList.children[0].listeners.click();
   assert.equal(input.value, 'Черновик первого');
 });
+
+test('pending messages are private, paginated and cleared when the session changes', async () => {
+  const { document, values } = fixture();
+  values.ruPendingMessages = new FakeNode('button');
+  const owner = '11111111-1111-4111-8111-111111111111', peer = '22222222-2222-4222-8222-222222222222';
+  const cursor = '1767225600000000.33333333-3333-4333-8333-333333333333';
+  let session = owner;
+  await initializeMessages({ document, fetchImpl: async url => {
+    const body = url === '/api/v1/me' ? { profile: { id: session } }
+      : url.startsWith('/api/v1/messages/pending') ? { owner_id: session, has_more: !url.includes('before='),
+        next_cursor: cursor, messages: [{ id: '33333333-3333-4333-8333-333333333333',
+          sender_id: owner, receiver_id: peer, listing_id: '', body: 'Личное' }] }
+      : { messages: [], has_more: false };
+    return { status: 200, ok: true, json: async () => body };
+  } });
+  await values.ruPendingMessages.listeners.click();
+  const card = values.ruMessageList.children[0];
+  assert.match(card.children[0].textContent, /Личное/);
+  const more = values.ruMessageList.children[1];
+  session = peer;
+  more.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(values.ruMessageList.children.length, 0);
+  assert.match(values.ruMessagesStatus.textContent, /Сеанс изменился/);
+});

@@ -693,6 +693,19 @@ try {
   await until(`!!(${contactCard})?.querySelector('.ru-contact-open:not([hidden])')`);
   await evaluate(`(${contactCard}).querySelector('.ru-contact-open').click()`);
   await until("document.querySelector('#ruMessagesStatus').textContent.includes('ожидает проверки')");
+  await evaluate("document.querySelector('#ruPendingMessages').click()");
+  await until("document.querySelector('#ruMessageList').textContent.includes('Вопрос из карточки объявления')");
+  const privacy = await evaluate(`(async () => {
+    const login = async account => {
+      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
+      if (!r.ok) throw Error('login');
+    };
+    await login('admin');
+    const other = await (await fetch('/api/v1/messages/pending')).json();
+    await login('second');
+    return other.messages.some(m => m.body === 'Вопрос из карточки объявления');
+  })()`);
+  assert.equal(privacy, false, 'pending text is visible only to its sender');
   await evaluate("document.querySelector('#ruMessagesBack').click()");
   await evaluate("document.querySelector('#ruOpenMessages').click()");
   await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Первое объявление теста'))");

@@ -1386,3 +1386,17 @@ test('school idea workflow pages are bounded and reject malformed cursors', asyn
   assert.equal((await handler(request('invalid'))).status, 400);
   assert.equal((await handler(request(cursor + '&before=' + cursor))).status, 400);
 });
+
+test('pending messages require the sender session and reject unscoped cursors', async () => {
+  const actor = { id: '11111111-1111-4111-8111-111111111111', school_id: 'school-a' }, calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => actor,
+    repository: { listOwnPendingMessagesPage: async (...args) => { calls.push(args); return { messages: [], has_more: false }; } } });
+  const get = url => handler({ method: 'GET', url });
+  const response = await get('/api/v1/messages/pending');
+  assert.equal(response.body.owner_id, actor.id);
+  assert.deepEqual(calls, [[actor.id, actor.school_id, null]]);
+  for (const query of ['sender_id=other', 'before=bad', 'before=bad&before=bad'])
+    assert.equal((await get('/api/v1/messages/pending?' + query)).status, 400);
+  const guest = createListingsApi({ authenticate: async () => null });
+  assert.equal((await guest({ method: 'GET', url: '/api/v1/messages/pending' })).status, 401);
+});

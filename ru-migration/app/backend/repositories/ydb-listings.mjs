@@ -1778,6 +1778,24 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return (await statement)?.[0] ?? [];
     },
 
+    async listOwnPendingMessagesPage(userId, schoolId, before = null) {
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId
+          || (before !== null && !cursor)) throw new TypeError('invalid pending message owner or cursor');
+      const statement = sql`SELECT id, sender_id, receiver_id, listing_id, body, created_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_pending_messages
+        WHERE school_id = ${schoolId} AND sender_id = ${userId}
+          AND created_at >= CurrentUtcTimestamp() - Interval('P30D')
+          AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
+        ORDER BY created_at DESC, id DESC LIMIT 101;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0] ?? [];
+      const hasMore = rows.length > 100, last = rows[99];
+      return { messages: rows.slice(0, 100).map(({ cursor_micros, ...row }) => row),
+        has_more: hasMore, next_cursor: hasMore ? formatMessageCursor(last.cursor_micros, last.id) : null };
+    },
+
     async listMessagesPage(userId, schoolId, { page = 0, peerId = null, before = null, listingId = null } = {}) {
       const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId

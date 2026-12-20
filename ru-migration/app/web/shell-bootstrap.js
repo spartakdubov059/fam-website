@@ -68,7 +68,7 @@ window.onunhandledrejection = function() {
           <button class="ru-button" type="submit">Отправить на проверку</button>
         </form>
         <section id="ruMessages" class="ru-messages" hidden aria-label="Сообщения">
-          <div class="ru-messages-heading"><h2>Сообщения</h2><button id="ruMessagesBack" class="ru-button" type="button" hidden>К диалогам</button></div>
+          <div class="ru-messages-heading"><h2>Сообщения</h2><button id="ruMessagesBack" class="ru-button" type="button" hidden>К диалогам</button><button id="ruPendingMessages" class="ru-button" type="button">На проверке</button></div>
           <p id="ruMessagesStatus" class="ru-note" role="status" aria-live="polite"></p>
           <div id="ruMessageList" class="ru-message-list" aria-live="polite"></div>
           <form id="ruMessageForm" class="ru-message-form" hidden>

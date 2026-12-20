@@ -16,6 +16,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   const list = document?.getElementById('ruMessageList');
   const form = document?.getElementById('ruMessageForm');
   const back = document?.getElementById('ruMessagesBack');
+  const pendingButton = document?.getElementById('ruPendingMessages');
   if (!open || !panel || !status || !list || !form || !back || typeof fetchImpl !== 'function') return;
 
   let currentUser = null;
@@ -31,7 +32,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let pollTimer = null, polling = false, failures = 0, suspended = false;
   const readRequests = new Set();
   const canPoll = () => typeof document.addEventListener === 'function' && !document.hidden
-    && !suspended && !panel.hidden && !!currentUser && !!messageView && !busy;
+    && !suspended && !panel.hidden && !!currentUser && ['inbox', 'conversation'].includes(messageView) && !busy;
   function cancelPoll() {
     if (pollTimer !== null) timers.clearTimeout(pollTimer);
     pollTimer = null;
@@ -284,6 +285,60 @@ export async function initializeMessages({ document = globalThis.document, fetch
     status.textContent = 'Диалог защищён школьными ограничениями доступа; отправка проходит проверку безопасности.';
     schedulePoll();
   }
+
+  async function showPending(before = null, previous = []) {
+    const generation = ++navigation;
+    cancelPoll(); currentPeer = null; currentListing = ''; messageView = 'pending'; displayed = [];
+    back.hidden = false; form.hidden = true; list.replaceChildren();
+    status.textContent = 'Загружаем ваши сообщения на проверке…';
+    try {
+      const url = '/api/v1/messages/pending' + (before ? '?before=' + encodeURIComponent(before) : '');
+      const result = await json(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (generation !== navigation) return;
+      if (result.response.status === 401) { clearPrivateView(); status.textContent = 'Войдите заново.'; return; }
+      if (!result.response.ok || !Array.isArray(result.result?.messages) || typeof result.result.has_more !== 'boolean') throw Error();
+      if (result.result.owner_id !== currentUser) {
+        clearPrivateView(); status.textContent = 'Сеанс изменился. Откройте сообщения заново.'; return;
+      }
+      const own = result.result.messages.filter(item => item && UUID.test(item.id || '')
+        && item.sender_id === currentUser && UUID.test(item.receiver_id || '')
+        && listingOf(item) !== null && typeof item.body === 'string');
+      const rows = merge(previous, own);
+      for (const item of rows) {
+        const card = node(document, 'article', 'ru-message-dialog');
+        card.append(node(document, 'p', 'ru-messages-status', 'Ожидает проверки · ' + item.body));
+        const chat = node(document, 'button', 'ru-message-dialog', 'Открыть диалог');
+        chat.type = 'button';
+        chat.addEventListener('click', async () => {
+          await showConversation(item.receiver_id, listingOf(item));
+          if (currentPeer === item.receiver_id && currentListing === listingOf(item)
+              && !displayed.some(message => message.id === item.id))
+            status.textContent = 'Сообщение ожидает проверки. Получатель увидит его после одобрения.';
+        });
+        card.append(chat); list.append(card);
+      }
+      status.textContent = rows.length ? 'Эти сообщения видны только вам до одобрения.' : 'Сообщений на проверке нет.';
+      if (result.result.has_more && result.result.next_cursor) {
+        const more = node(document, 'button', 'ru-message-dialog', 'Показать ещё');
+        more.type = 'button';
+        more.addEventListener('click', () => { if (!more.disabled) { more.disabled = true; void showPending(result.result.next_cursor, rows); } });
+        list.append(more);
+      }
+      const reload = node(document, 'button', 'ru-message-dialog', 'Обновить статус');
+      reload.type = 'button'; reload.addEventListener('click', () => { void showPending(); }); list.append(reload);
+    } catch {
+      if (generation === navigation) {
+        status.textContent = 'Не удалось загрузить сообщения на проверке.';
+        const retry = node(document, 'button', 'ru-message-dialog', 'Повторить');
+        retry.type = 'button'; retry.addEventListener('click', () => { void showPending(); }); list.append(retry);
+      }
+    }
+  }
+
+  pendingButton?.addEventListener('click', async () => {
+    panel.hidden = false; open.setAttribute('aria-expanded', 'true');
+    if (await refresh()) await showPending();
+  });
 
   async function showArchivedMessage(messageId) {
     ++navigation;
