@@ -103,9 +103,15 @@ export function createYdbAgentTaskQueue(sql) {
       }
       return pending;
     },
-    async recordRuPrChecks({ id, number, sha } = {}) {
+    async recordRuPrChecks({ id, number, sha } = {}, observation = null) {
       if (!UUID.test(id || '') || !Number.isSafeInteger(number) || number < 1 || number > 99_999_999
           || !/^[0-9a-f]{40}$/.test(sha || '')) throw new TypeError('invalid PR evidence');
+      if (observation !== null && (observation.revision !== sha || observation.checks !== 'verified'
+          || !['verified', 'not_verified'].includes(observation.independent_review)
+          || !['verified', 'not_verified'].includes(observation.owner_approval)
+          || (observation.owner_approval === 'verified' && observation.independent_review !== 'verified')
+          || observation.release !== 'not_verified' || observation.release_authorized !== false))
+        throw new TypeError('invalid PR observation');
       const eventId = deterministicId('ru_pr_checks', `${id}:${sha}`);
       const url = `https://github.com/spartakdubov059/fam-website/pull/${number}`;
       return sql.begin(async tx => {
@@ -119,6 +125,12 @@ export function createYdbAgentTaskQueue(sql) {
         await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
           VALUES (${eventId}, ${id}, 'progress', 'fam-ru-pr-checker-v1',
             ${`${PR_CHECK_PREFIX}${sha}${PR_CHECK_SUFFIX}`}, CurrentUtcTimestamp());`;
+        if (observation) {
+          const observationId = deterministicId('ru_pr_observation', `${id}:${sha}`);
+          const summary = `Наблюдение ${sha}: CI подтверждён; независимая проверка — ${observation.independent_review}; разрешение владельца — ${observation.owner_approval}; выпуск не подтверждён.`;
+          await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+            VALUES (${observationId}, ${id}, 'progress', 'fam-ru-observer-v1', ${summary}, CurrentUtcTimestamp());`;
+        }
         return true;
       });
     },

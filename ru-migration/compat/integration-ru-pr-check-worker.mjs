@@ -4,7 +4,7 @@ import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { createYdbAgentTaskQueue } from '../app/backend/repositories/ydb-agent-task-queue.mjs';
 import { createRuPrCheckWorker } from '../app/backend/services/ru-pr-check-worker.mjs';
-import { createRuPrCheckVerifier } from '../app/backend/services/ru-pr-check-evidence.mjs';
+import { REQUIRED_RU_WORKFLOWS, createRuPrCheckVerifier } from '../app/backend/services/ru-pr-check-evidence.mjs';
 
 // Disposable loopback YDB only.
 const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
@@ -24,16 +24,18 @@ try {
       'https://github.com/spartakdubov059/fam-website/pull/167', ${sha});`;
   const queue = createYdbAgentTaskQueue(sql);
   const run = createRuPrCheckWorker({ queue, verify: async ({ number, sha }) => ({
-    ok: true, reason: 'checks_passed', number, sha, codeReview: 'not_verified',
-    checks: Array.from({ length: 4 }, () => ({ passed: true })),
+    ok: true, reason: 'checks_passed', number, sha, codeReview: 'not_verified', ownerApproval: 'not_verified',
+    checks: REQUIRED_RU_WORKFLOWS.map(({ name }) => ({ name, passed: true })),
   }) });
   assert.equal((await run()).passed, 1);
   assert.equal((await run()).passed, 0);
   const tasks = await sql`SELECT status FROM fam_agent_tasks WHERE id = ${id};`;
   assert.equal(tasks[0][0].status, 'awaiting_approval');
   const events = await sql`SELECT actor FROM fam_agent_task_events WHERE task_id = ${id};`;
-  assert.equal(events[0].length, 1);
-  assert.equal(events[0][0].actor, 'fam-ru-pr-checker-v1');
+  assert.equal(events[0].length, 2);
+  assert.deepEqual(events[0].map(e => e.actor).sort(), ['fam-ru-observer-v1', 'fam-ru-pr-checker-v1']);
+  const [observed] = await sql`SELECT summary FROM fam_agent_task_events WHERE task_id=${id} AND actor='fam-ru-observer-v1';`;
+  assert.ok(observed[0].summary.includes(sha) && observed[0].summary.includes('выпуск не подтверждён'));
   assert.equal(await queue.recordRuPrChecks({ id, number: 167, sha: 'b'.repeat(40) }), false);
   // Previously checked older tasks must not hide a new task behind the query limit.
   for (let index = 0; index < 21; index++) {
@@ -82,7 +84,7 @@ try {
     assert.equal(result.approval_changed, false);
     assert.equal((await liveWorker()).passed, 0);
     assert.equal((await sql`SELECT status FROM fam_agent_tasks WHERE id = ${liveId};`)[0][0].status, 'awaiting_approval');
-    assert.equal((await sql`SELECT actor FROM fam_agent_task_events WHERE task_id = ${liveId};`)[0][0].actor, 'fam-ru-pr-checker-v1');
+    assert.equal((await sql`SELECT actor FROM fam_agent_task_events WHERE task_id = ${liveId} AND actor='fam-ru-pr-checker-v1';`)[0][0].actor, 'fam-ru-pr-checker-v1');
     console.log('YDB_LIVE_READ_ONLY_PR_CHECK_PASS');
   }
   console.log('YDB_RU_PR_CHECK_WORKER_PASS');

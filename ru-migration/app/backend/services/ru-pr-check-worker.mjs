@@ -1,3 +1,4 @@
+import { buildRuPrObservation } from './ru-pr-observation.mjs';
 export function createRuPrCheckWorker({ queue, verify } = {}) {
   if (typeof queue?.listRuPrCheckCandidates !== 'function' || typeof queue?.recordRuPrChecks !== 'function'
       || typeof verify !== 'function') throw new TypeError('PR checker dependencies required');
@@ -11,11 +12,9 @@ export function createRuPrCheckWorker({ queue, verify } = {}) {
       try {
         const result = await verify({ number: candidate.number, sha: candidate.sha });
         if (!result.ok) { pending++; continue; }
-        if (result.number !== candidate.number || result.sha !== candidate.sha
-            || result.reason !== 'checks_passed' || !['not_verified', 'verified'].includes(result.codeReview)
-            || !Array.isArray(result.checks) || result.checks.length !== 4
-            || result.checks.some(c => c.passed !== true)) { unavailable++; continue; }
-        if (await queue.recordRuPrChecks(candidate)) passed++;
+        const observation = buildRuPrObservation(candidate, result);
+        if (!observation) { unavailable++; continue; }
+        if (await queue.recordRuPrChecks(candidate, observation)) passed++;
         else pending++;
       } catch { unavailable++; }
     }
