@@ -1768,7 +1768,7 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId)
         throw new TypeError('invalid notification owner');
       if (before !== null && !cursor) throw new TypeError('invalid notification cursor');
-      const statement = sql`SELECT id, sender_id, receiver_id, body, is_read, created_at,
+      const statement = sql`SELECT id, sender_id, receiver_id, listing_id, body, is_read, created_at,
           CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros FROM fam_messages
         WHERE school_id = ${schoolId} AND receiver_id = ${userId}
           AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
@@ -1778,11 +1778,12 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return (await statement)?.[0] ?? [];
     },
 
-    async listMessagesPage(userId, schoolId, { page = 0, peerId = null, before = null } = {}) {
+    async listMessagesPage(userId, schoolId, { page = 0, peerId = null, before = null, listingId = null } = {}) {
       const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId
           || !Number.isSafeInteger(page) || page < 0 || page > 10000
           || (before !== null && (!cursor || page !== 0))
+          || (listingId !== null && (!peerId || (listingId !== '' && !UUID.test(listingId))))
           || (peerId !== null && (typeof peerId !== 'string' || !UUID.test(peerId) || peerId === userId)))
         throw new TypeError('invalid message page');
       const peer = peerId ?? '', offset = page * 100;
@@ -1791,6 +1792,7 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         WHERE school_id = ${schoolId} AND (sender_id = ${userId} OR receiver_id = ${userId})
           AND (${peer} = '' OR (sender_id = ${userId} AND receiver_id = ${peer})
             OR (sender_id = ${peer} AND receiver_id = ${userId}))
+          AND (${listingId === null} OR listing_id = ${listingId ?? ''})
           AND (${cursor === null} OR CAST(created_at AS Uint64) < CAST(${cursor?.micros ?? '0'} AS Uint64)
             OR (CAST(created_at AS Uint64) = CAST(${cursor?.micros ?? '0'} AS Uint64) AND id < ${cursor?.id ?? ''}))
         ORDER BY created_at DESC, id DESC LIMIT 101 OFFSET Unwrap(CAST(${offset} AS Uint64));`;

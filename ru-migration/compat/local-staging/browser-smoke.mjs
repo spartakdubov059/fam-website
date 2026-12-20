@@ -651,6 +651,39 @@ try {
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: promptAdapter.identifier });
   await switchAccount('second');
   await until("fetch('/api/v1/me/suspension').then(r => r.json()).then(d => d.suspended === false)");
+  // Two listings from the same author must remain separate through YDB, UI and replies.
+  const scoped = await evaluate(`(async () => {
+    const login = async account => {
+      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
+      if (!r.ok) throw Error('login');
+    };
+    const post = async (path, body, method='POST') => {
+      const r = await fetch(path, {method, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+      if (!r.ok) throw Error(path + ':' + r.status);
+      return r.json();
+    };
+    for (const [id, body] of [[${JSON.stringify(seeded.listing)}, 'Первое объявление теста'],
+                               [${JSON.stringify(seeded.event)}, 'Второе объявление теста']]) {
+      await login('second');
+      const message = await post('/api/v1/listings/' + id + '/contact', {body});
+      if (message.status === 'pending') {
+        await login('admin');
+        await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
+      }
+    }
+    await login('second');
+    const peer = '33333333-3333-4333-8333-333333333333';
+    const get = async id => (await fetch('/api/v1/messages?peer=' + peer + '&listing=' + id)).json();
+    return [await get(${JSON.stringify(seeded.listing)}), await get(${JSON.stringify(seeded.event)}), await get('none')];
+  })()`);
+  assert.ok(scoped[0].messages.some(m => m.body === 'Первое объявление теста'));
+  assert.ok(scoped[1].messages.some(m => m.body === 'Второе объявление теста'));
+  assert.ok(scoped[0].messages.every(m => m.listing_id === seeded.listing));
+  assert.ok(scoped[1].messages.every(m => m.listing_id === seeded.event));
+  assert.ok(scoped[2].messages.every(m => !m.listing_id));
+  await evaluate("document.querySelector('#ruOpenMessages').click()");
+  await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Первое объявление теста'))");
+  await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Второе объявление теста'))");
   assert.deepEqual(exceptions, []);
   // Chromium applies network emulation per target, including the worker.
   const targets=await send('Target.getTargets');

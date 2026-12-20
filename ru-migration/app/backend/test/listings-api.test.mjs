@@ -36,7 +36,13 @@ test('message pages require an authenticated school scope and reject invalid par
   for (const query of ['page=-1', 'page=01', 'page=10001', 'page=1&page=2', 'peer=' + owner, 'peer=invalid', 'other=1',
     'before=invalid', 'before=' + cursor + '&page=1', 'before=' + cursor + '&before=' + cursor])
     assert.equal((await get('/api/v1/messages?' + query)).status, 400, query);
-  assert.equal(calls.length, 2);
+  assert.equal((await get('/api/v1/messages?peer=' + peer + '&listing=none')).status, 200);
+  assert.equal(calls[2][2].listingId, '');
+  assert.equal((await get('/api/v1/messages?peer=' + peer + '&listing=' + owner)).status, 200);
+  assert.equal(calls[3][2].listingId, owner);
+  for (const query of ['listing=none', 'peer=' + peer + '&listing=bad', 'peer=' + peer + '&listing=none&listing=none'])
+    assert.equal((await get('/api/v1/messages?' + query)).status, 400, query);
+  assert.equal(calls.length, 4);
 });
 import { createRoleEmailVerification } from '../services/role-email-verification.mjs';
 function req(body = {}, method = 'POST') {
@@ -1311,7 +1317,7 @@ test('message notifications only expose incoming messages for the authenticated 
   assert.equal(result.body.messages.length, 1);
   assert.equal(result.body.messages[0].body.length, 100);
   assert.equal(Object.hasOwn(result.body.messages[0], 'school_id'), false);
-  assert.equal(Object.hasOwn(result.body.messages[0], 'listing_id'), false);
+  assert.equal(result.body.messages[0].listing_id, null);
   const guest = createListingsApi({ authenticate: async () => null });
   assert.equal((await guest(request)).status, 401);
 });

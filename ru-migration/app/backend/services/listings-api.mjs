@@ -199,7 +199,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         const hasMore = rows.length > 50;
         const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
         const messages = rows.slice(0, 50).filter(row => row?.receiver_id === actor.id).map(row => ({
-          id: row.id, sender_id: row.sender_id, receiver_id: row.receiver_id,
+          id: row.id, sender_id: row.sender_id, receiver_id: row.receiver_id, listing_id: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.listing_id || '') ? row.listing_id : null,
           body: typeof row.body === 'string' ? row.body.slice(0, 100) : '',
           is_read: row.is_read === true, created_at: row.created_at,
         }));
@@ -1095,16 +1095,17 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
       if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       const params = new URL(req.url || '/', 'http://localhost').searchParams;
-      const page = params.get('page') ?? '0', peer = params.get('peer'), before = params.get('before');
-      if ([...params.keys()].some(key => !['page', 'peer', 'before'].includes(key))
-          || params.getAll('page').length > 1 || params.getAll('peer').length > 1 || params.getAll('before').length > 1
+      const page = params.get('page') ?? '0', peer = params.get('peer'), before = params.get('before'), listing = params.get('listing');
+      if ([...params.keys()].some(key => !['page', 'peer', 'before', 'listing'].includes(key))
+          || params.getAll('page').length > 1 || params.getAll('peer').length > 1 || params.getAll('before').length > 1 || params.getAll('listing').length > 1
           || !/^(0|[1-9]\d{0,4})$/.test(page) || Number(page) > 10000
+          || (listing !== null && (!peer || (listing !== 'none' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(listing))))
           || (before !== null && (!parseMessageCursor(before) || Number(page) !== 0))
           || (peer !== null && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(peer) || peer === actor.id)))
         return { status: 400, body: { ok: false, error: 'invalid_message_page' } };
       if (typeof repository?.listMessagesPage === 'function') {
         try {
-          const result = await repository.listMessagesPage(actor.id, actor.school_id, { page: Number(page), peerId: peer, before });
+          const result = await repository.listMessagesPage(actor.id, actor.school_id, { page: Number(page), peerId: peer, before, ...(listing !== null ? { listingId: listing === 'none' ? '' : listing } : {}) });
           return { status: 200, body: { ok: true, ...result } };
         } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
       }

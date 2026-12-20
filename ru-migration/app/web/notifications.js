@@ -107,7 +107,7 @@ export async function initializeNotifications({ document = globalThis.document, 
           const EventConstructor = document.defaultView?.CustomEvent || globalThis.CustomEvent;
           if (typeof EventConstructor !== 'function' || typeof document.dispatchEvent !== 'function') return;
           panel.hidden = true; open.setAttribute('aria-expanded', 'false');
-          document.dispatchEvent(new EventConstructor('famru:open-message', { detail: { peerId: notification.senderId } }));
+          document.dispatchEvent(new EventConstructor('famru:open-message', { detail: { peerId: notification.senderId, listingId: notification.listingId || '' } }));
         });
         actions.append(chat);
       }
@@ -228,7 +228,7 @@ export async function initializeNotifications({ document = globalThis.document, 
         .filter(message => message && UUID.test(message.id || '') && UUID.test(message.sender_id || '')
         && message.receiver_id === profile.id && typeof message.body === 'string')
         .sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''))
-        .forEach(message => add({ id: `message:${message.id}`, recordId: message.id, senderId: message.sender_id, kind: 'message', is_read: message.is_read === true,
+        .forEach(message => add({ id: `message:${message.id}`, recordId: message.id, senderId: message.sender_id, listingId: message.listing_id, kind: 'message', is_read: message.is_read === true,
           title: message.is_read ? 'Сообщение' : 'Новое сообщение', text: message.body.slice(0, 100),
           time: Date.parse(message.created_at || '') }));
       if (Array.isArray(eventReviews)) eventReviews.slice(0, 20).forEach(row => add({

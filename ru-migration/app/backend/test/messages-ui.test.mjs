@@ -327,7 +327,7 @@ test('older conversations and messages can be loaded without mixing peers', asyn
   await values.ruMessageList.children.at(-1).listeners.click();
   assert.equal(values.ruMessageList.children.length, 2);
   assert.ok(calls.includes('/api/v1/messages?before=' + cursor));
-  assert.ok(calls.includes('/api/v1/messages?peer=' + peer + '&before=' + cursor));
+  assert.ok(calls.includes('/api/v1/messages?peer=' + peer + '&listing=none&before=' + cursor));
 });
 
 test('notification opens the authenticated conversation even outside the inbox page', async () => {
@@ -350,4 +350,35 @@ test('notification opens the authenticated conversation even outside the inbox p
   assert.equal(values.ruMessages.hidden, false);
   assert.ok(calls.some(url => url.includes('peer=' + peer)));
   assert.equal(values.ruMessageList.children[0].textContent, 'Из уведомления');
+});
+
+test('dialogs with the same person stay separate by listing, including drafts and replies', async () => {
+  const { document, values } = fixture();
+  const owner = '11111111-1111-4111-8111-111111111111', peer = '22222222-2222-4222-8222-222222222222';
+  const first = '55555555-5555-4555-8555-555555555555', second = '66666666-6666-4666-8666-666666666666';
+  const rows = [first, second].map((listing_id, i) => ({
+    id: '33333333-3333-4333-8333-00000000000' + i, sender_id: peer, receiver_id: owner,
+    listing_id, body: 'Объявление ' + i, is_read: true,
+  }));
+  let sent;
+  await initializeMessages({ document, fetchImpl: async (url, options = {}) => {
+    if (options.method === 'POST') sent = JSON.parse(options.body);
+    return { status: 200, ok: true, json: async () => url === '/api/v1/me'
+      ? { profile: { id: owner } } : { ok: true, status: 'pending', messages: rows, has_more: false } };
+  } });
+  await values.ruOpenMessages.listeners.click();
+  assert.equal(values.ruMessageList.children.length, 2);
+  await values.ruMessageList.children[0].listeners.click();
+  assert.deepEqual(values.ruMessageList.children.map(n => n.textContent), ['Объявление 0']);
+  const input = values.ruMessageForm.elements.namedItem('body'); input.value = 'Черновик первого';
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[1].listeners.click();
+  assert.equal(input.value, '');
+  assert.deepEqual(values.ruMessageList.children.map(n => n.textContent), ['Объявление 1']);
+  input.value = 'Ответ второму';
+  await values.ruMessageForm.listeners.submit({ preventDefault() {} });
+  assert.deepEqual(sent, { receiver_id: peer, body: 'Ответ второму', listing_id: second });
+  values.ruMessagesBack.listeners.click();
+  await values.ruMessageList.children[0].listeners.click();
+  assert.equal(input.value, 'Черновик первого');
 });
