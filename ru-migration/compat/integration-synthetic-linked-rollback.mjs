@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { mapLegacyListings } from './listing-migration.mjs';
@@ -109,6 +109,17 @@ try {
   assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${secondListing.id};`)[0].length, 0);
   assert.equal((await importSyntheticRollbackBatches({ ...batchArgs, expectedDigest: 'a'.repeat(64) })).code, 'INVALID_BATCH_SCOPE');
   assert.equal((await importSyntheticRollbackBatches(batchArgs)).code, 'SYNTHETIC_BATCHES_IMPORTED');
+  const firstChild = 'synthetic-rollback-' + createHash('sha256')
+    .update(JSON.stringify([batchArgs.runId, 4])).digest('hex');
+  const savedChild = (await sql`SELECT plan_digest,ownership_json,ownership_digest,state
+    FROM fam_synthetic_rollback_journal WHERE run_id=${firstChild};`)[0][0];
+  assert.ok(savedChild);
+  await sql`DELETE FROM fam_synthetic_rollback_journal WHERE run_id=${firstChild};`;
+  assert.equal((await rollbackSyntheticBatches(batchArgs)).code, 'BATCH_CHILD_JOURNAL_MISSING');
+  assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${listingId};`)[0].length, 1);
+  await sql`INSERT INTO fam_synthetic_rollback_journal (run_id,plan_digest,ownership_json,ownership_digest,state)
+    VALUES (${firstChild},${savedChild.plan_digest},${savedChild.ownership_json},${savedChild.ownership_digest},${savedChild.state});`;
+  // Continue the existing interrupted-rollback checks after explicit fixture repair.
   await sql`UPDATE fam_messages SET body='Изменено' WHERE id=${messageId};`;
   assert.equal((await rollbackSyntheticBatches(batchArgs)).code, 'ROLLBACK_TARGET_CHANGED');
   assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${listingId};`)[0].length, 1);

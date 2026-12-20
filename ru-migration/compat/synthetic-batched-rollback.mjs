@@ -71,11 +71,16 @@ async function readParent(tx, runId, digest, manifest) {
     || row.ownership_digest !== seal(runId, digest, manifest)) return null;
   return row.state;
 }
-function guardedSql(sql, runId, digest, manifest) {
+function guardedSql(sql, runId, digest, manifest, index) {
   const guarded = (...args) => sql(...args);
   guarded.begin = callback => sql.begin(async tx => {
-    if (await readParent(tx, runId, digest, manifest) !== 'batch_importing') throw Error('batch_not_importing');
-    return callback(tx);
+    const state = await readParent(tx, runId, digest, manifest);
+    if (state !== `batch_importing_${index}`) throw Error('batch_not_importing');
+    const result = await callback(tx);
+    if (result?.code === 'SYNTHETIC_ROLLBACK_SCOPE_IMPORTED') {
+      await tx`UPDATE fam_synthetic_rollback_journal SET state=${'batch_importing_' + (index + 1)} WHERE run_id=${runId};`;
+    }
+    return result;
   });
   return guarded;
 }
@@ -94,15 +99,27 @@ export async function importSyntheticRollbackBatches({ sql, runId, plans, expect
         const profile = rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id=${user} LIMIT 2;`);
         if (profile.length !== 1 || profile[0].school_id !== school) return false;
       }
-      if (existing.length) return await readParent(tx, runId, expectedDigest, manifest) === 'batch_importing';
+      if (existing.length) {
+        const state = await readParent(tx, runId, expectedDigest, manifest);
+        return typeof state === 'string' && /^batch_importing_\d+$/.test(state);
+      }
       await tx`INSERT INTO fam_synthetic_rollback_journal (run_id,plan_digest,ownership_json,ownership_digest,state)
-        VALUES (${runId},${expectedDigest},${JSON.stringify(manifest)},${seal(runId, expectedDigest, manifest)},'batch_importing');`;
+        VALUES (${runId},${expectedDigest},${JSON.stringify(manifest)},${seal(runId, expectedDigest, manifest)},'batch_importing_0');`;
       return true;
     });
     if (!initialized) return fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH');
     for (const [index, chunk] of chunks.entries()) {
-      const args = { sql: guardedSql(sql, runId, expectedDigest, manifest), runId: chunk.runId,
+      const progress = await sql.begin(tx => readParent(tx, runId, expectedDigest, manifest));
+      const match = typeof progress === 'string' && /^batch_importing_(\d+)$/.exec(progress);
+      if (!match || Number(match[1]) > chunks.length) return fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH');
+      const args = { sql: guardedSql(sql, runId, expectedDigest, manifest, index), runId: chunk.runId,
         plans: chunk.plans, expectedDigest: chunk.digest };
+      if (index < Number(match[1])) {
+        const verified = await rollbackSyntheticScope({ ...args, sql, verifyOnly: true });
+        if (verified.code !== 'SYNTHETIC_SCOPE_VERIFIED') return { ...fail('BATCH_TARGET_CHANGED'), index };
+        continue;
+      }
+      if (index !== Number(match[1])) return fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH');
       const imported = await importSyntheticRollbackScope(args);
       if (imported.code === 'ROLLBACK_RUN_ALREADY_EXISTS') {
         const verified = await rollbackSyntheticScope({ ...args, sql, verifyOnly: true });
@@ -123,25 +140,31 @@ export async function rollbackSyntheticBatches({ sql, runId, plans, expectedDige
   try {
     const state = await sql.begin(async tx => {
       const current = await readParent(tx, runId, expectedDigest, manifest);
-      if (current === 'batch_importing') {
-        await tx`UPDATE fam_synthetic_rollback_journal SET state='batch_rolling_back' WHERE run_id=${runId};`;
-        return 'batch_rolling_back';
+      const match = typeof current === 'string' && /^batch_importing_(\d+)$/.exec(current);
+      if (match && Number(match[1]) <= chunks.length) {
+        const next = 'batch_rolling_back_' + match[1];
+        await tx`UPDATE fam_synthetic_rollback_journal SET state=${next} WHERE run_id=${runId};`;
+        return next;
       }
       return current;
     });
     if (state === 'batch_rolled_back') return { ok: true, code: 'SYNTHETIC_BATCHES_ALREADY_ROLLED_BACK', live_cutover_authorized: false };
-    if (state !== 'batch_rolling_back') return fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH');
+    const rolling = typeof state === 'string' && /^batch_rolling_back_(\d+)$/.exec(state);
+    if (!rolling || Number(rolling[1]) > chunks.length) return fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH');
     for (let index = chunks.length - 1; index >= 0; index--) {
       const chunk = chunks[index];
       const journal = rows(await sql`SELECT plan_digest,state FROM fam_synthetic_rollback_journal WHERE run_id=${chunk.runId} LIMIT 2;`);
-      if (!journal.length) continue; // An interrupted import never committed this child.
+      if (!journal.length) {
+        if (index < Number(rolling[1])) return { ...fail('BATCH_CHILD_JOURNAL_MISSING'), index };
+        continue; // This child never committed.
+      }
       if (journal.length !== 1 || journal[0].plan_digest !== chunk.digest) return { ...fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH'), index };
       const result = await rollbackSyntheticScope({ sql, runId: chunk.runId, plans: chunk.plans, expectedDigest: chunk.digest });
       if (!result.ok) return { ...fail(result.code), index };
       await afterScope(index);
     }
     await sql.begin(async tx => {
-      if (await readParent(tx, runId, expectedDigest, manifest) !== 'batch_rolling_back') throw Error('batch_state_changed');
+      if (await readParent(tx, runId, expectedDigest, manifest) !== state) throw Error('batch_state_changed');
       await tx`UPDATE fam_synthetic_rollback_journal SET state='batch_rolled_back' WHERE run_id=${runId};`;
     });
     return { ok: true, code: 'SYNTHETIC_BATCHES_ROLLED_BACK', live_cutover_authorized: false };
