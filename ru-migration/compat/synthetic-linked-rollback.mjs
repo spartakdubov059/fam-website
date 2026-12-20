@@ -20,7 +20,8 @@ function valid(plans, runId, expectedDigest) {
     && typeof expectedDigest === 'string' && /^[a-f0-9]{64}$/.test(expectedDigest)
     && Array.isArray(plans) && plans.length === 4 && plans.every(p => p?.ok === true
       && p.live_import_authorized === false && Array.isArray(p.listings ?? p.rows)
-      && (p.listings ?? p.rows).length > 0 && (p.listings ?? p.rows).length <= 100)
+      && (p.listings ?? p.rows).length <= 100)
+    && plans.some(p => (p.listings ?? p.rows).length > 0)
     && ['LISTING_MAPPING_READY', 'LISTING_MEDIA_MAPPING_READY'].includes(plans[0].code) && Array.isArray(plans[0].listings)
     && (plans[0].code !== 'LISTING_MEDIA_MAPPING_READY' || Array.isArray(plans[0].listing_media))
     && plans[0].listings.every(r => r.is_event === false
@@ -93,6 +94,7 @@ export async function importSyntheticRollbackScope({ sql, runId, plans, expected
         ownership.push(flags);
       }
       for (let i = 0; i < plans.length; i++) {
+        if (!(plans[i].listings ?? plans[i].rows).length) continue;
         const result = await factories[i](bound(tx)).importBatch(plans[i]);
         if (!result.ok || result.inserted !== ownership[i].filter(Boolean).length) throw Error('import_failed:' + i + ':' + result.code);
       }
@@ -109,9 +111,9 @@ export async function importSyntheticRollbackScope({ sql, runId, plans, expected
   } catch { return fail('SYNTHETIC_SCOPE_IMPORT_ROLLED_BACK'); }
 }
 
-export async function rollbackSyntheticScope({ sql, runId, plans, expectedDigest, beforeCommit = async () => {} } = {}) {
+export async function rollbackSyntheticScope({ sql, runId, plans, expectedDigest, beforeCommit = async () => {}, verifyOnly = false } = {}) {
   try { plans = structuredClone(plans); } catch { return fail('INVALID_ROLLBACK_SCOPE'); }
-  if (typeof sql?.begin !== 'function' || typeof beforeCommit !== 'function'
+  if (typeof sql?.begin !== 'function' || typeof beforeCommit !== 'function' || typeof verifyOnly !== 'boolean'
       || !valid(plans, runId, expectedDigest)) return fail('INVALID_ROLLBACK_SCOPE');
   try {
     return await sql.begin(async tx => {
@@ -130,6 +132,7 @@ export async function rollbackSyntheticScope({ sql, runId, plans, expectedDigest
       // Reuse the complete field comparisons from each importer without allowing
       // any repair or insertion. A changed or missing row blocks the whole rollback.
       for (let i = 0; i < plans.length; i++) {
+        if (!(plans[i].listings ?? plans[i].rows).length) continue;
         const result = await factories[i](bound(tx, true)).importBatch(plans[i]);
         if (!result.ok || result.inserted !== 0 || result.unchanged !== ownership[i].length)
           return fail('ROLLBACK_TARGET_CHANGED');
@@ -140,6 +143,7 @@ export async function rollbackSyntheticScope({ sql, runId, plans, expectedDigest
           || !await mediaReferencesSafe(tx, { image_key: item.key, listing_id: item.listing_id }))
           return fail('ROLLBACK_MEDIA_CHANGED');
       }
+      if (verifyOnly) return { ok: true, code: 'SYNTHETIC_SCOPE_VERIFIED', live_cutover_authorized: false };
       // Never remove a listing acquired by another workflow after import.
       const favorites = plans[1].rows, messages = plans[2].rows;
       for (const [index, listing] of plans[0].listings.entries()) {
