@@ -1050,7 +1050,29 @@ try {
     'a student from another school cannot register for the event');
   assert.equal(await repo.getEventOccupancy(limitedEvent.id), 1, 'a rejected cross-school registration does not consume a seat');
   await assert.rejects(repo.registerForEvent(limitedEvent.id, '22222222-2222-4222-8222-222222222222', 'synthetic-school'), error => error.code === 'no_seats_available');
-  assert.equal(await repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111'), true);
+  assert.equal(await repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'other-school'), false);
+  assert.equal(await repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'), true);
+  // Exercise the real keyset boundary on a separate synthetic school.
+  const pageSchool = 'synthetic-event-pages', pageUser = 'synthetic-page-user';
+  const pageIds = Array.from({ length: 101 }, () => randomUUID());
+  const listingValues = join(pageIds.map(id => fragment`(${id},${pageUser},${pageSchool},'Тест','Тест',
+    'Мероприятия','Бесплатно',true,'2099-12-31','12:00','open',Unwrap(CAST(0 AS Uint32)),
+    '','none','active',CurrentUtcTimestamp())`), ',');
+  await sql`INSERT INTO fam_listings (id,user_id,school_id,title,description,category,price_text,is_event,
+    event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at) VALUES ${listingValues};`;
+  const registrationValues = join(pageIds.map(id => fragment`(${id},${pageUser},${pageSchool},'confirmed',CurrentUtcTimestamp())`), ',');
+  await sql`INSERT INTO fam_event_registrations (event_id,user_id,school_id,status,created_at) VALUES ${registrationValues};`;
+  const firstPage = await repo.listEventRegistrations(pageUser, pageSchool);
+  assert.equal(firstPage.registrations.length, 100);
+  assert.equal(firstPage.has_more, true);
+  const lastPage = await repo.listEventRegistrations(pageUser, pageSchool, firstPage.next_cursor);
+  assert.equal(lastPage.registrations.length, 1);
+  assert.equal(lastPage.has_more, false);
+  assert.deepEqual(new Set([...firstPage.registrations, ...lastPage.registrations].map(row => row.event_id)), new Set(pageIds));
+  assert.deepEqual((await repo.listEventRegistrations(pageUser, 'other-school')).registrations, []);
+  const scopedRegistrations = await repo.listEventRegistrations('11111111-1111-4111-8111-111111111111', 'synthetic-school');
+  assert.ok(scopedRegistrations.registrations.some(row => row.event_id === limitedEvent.id));
+  assert.deepEqual((await repo.listEventRegistrations('11111111-1111-4111-8111-111111111111', 'other-school')).registrations, []);
   assert.equal(await repo.getEventOccupancy(limitedEvent.id), 0);
   assert.deepEqual((await listingsApi(apiRequest('GET', '/api/v1/event-registrations', 'synthetic-registrant'))).body.registrations
     .filter(row => row.event_id === limitedEvent.id).map(row => row.status), ['cancelled']);
@@ -1063,7 +1085,7 @@ try {
   assert.equal(reRegistration.status, 'confirmed', 'a cancelled registration can be created again');
   assert.equal(await repo.getEventOccupancy(limitedEvent.id), 1);
   const cancelRegisterRace = await Promise.allSettled([
-    repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111'),
+    repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'),
     repo.registerForEvent(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'),
   ]);
   assert.equal(cancelRegisterRace.filter(result => result.status === 'fulfilled').length, 1,

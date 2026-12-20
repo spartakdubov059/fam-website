@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { createListingsApi } from '../services/listings-api.mjs';
 
+test('event registration pages and cancellation use the authenticated school', async () => {
+  const id = '11111111-1111-4111-8111-111111111111', calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({}),
+    resolveActor: async () => ({ id: 'user-a', school_id: 'school-a' }),
+    repository: {
+      listEventRegistrations: async (...args) => { calls.push(args); return { registrations: [], has_more: false, next_cursor: null }; },
+      cancelEventRegistration: async (...args) => { calls.push(args); return true; },
+    } });
+  const get = url => handler({ method: 'GET', url });
+  assert.equal((await get('/api/v1/event-registrations?before=' + id)).status, 200);
+  assert.deepEqual(calls[0], ['user-a', 'school-a', id]);
+  for (const suffix of ['?before=bad', '?before=' + id + '&before=' + id, '?other=x'])
+    assert.equal((await get('/api/v1/event-registrations' + suffix)).status, 400);
+  assert.equal((await handler({ method: 'DELETE', url: '/api/v1/listings/' + id + '/registrations/me' })).status, 200);
+  assert.deepEqual(calls[1], [id, 'user-a', 'school-a']);
+});
+
 test('opening a notification listing rechecks the current school and handles removed listings', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
   let actor = { id, school_id: 'school-a' }, listing = { id, title: 'Тест' };

@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPublicBoard } from '../../web/public-board.js';
+import { loadPublicBoard, loadMyEventRegistrations } from '../../web/public-board.js';
+
+test('event registration state loads all pages and fails closed on a repeated cursor', async () => {
+  const first = '11111111-1111-4111-8111-111111111111';
+  const second = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  const reply = body => ({ ok: true, json: async () => body });
+  const state = await loadMyEventRegistrations(async url => {
+    calls.push(url);
+    return url.includes('?') ? reply({ ok: true, registrations: [{ event_id: second, status: 'confirmed' }], has_more: false })
+      : reply({ ok: true, registrations: [{ event_id: first, status: 'pending' }], has_more: true, next_cursor: first });
+  });
+  assert.deepEqual(calls, ['/api/v1/event-registrations', '/api/v1/event-registrations?before=' + first]);
+  assert.equal(state.state, 'authenticated');
+  assert.equal(state.registrations.get(second).status, 'confirmed');
+  const invalid = await loadMyEventRegistrations(async () => reply({ ok: true,
+    registrations: [{ event_id: first, status: 'pending' }], has_more: true, next_cursor: first }));
+  assert.equal(invalid.state, 'unavailable');
+  assert.equal(invalid.registrations.size, 0);
+});
 
 class FakeNode {
   constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ''; this.hidden = false; this.open = false; }

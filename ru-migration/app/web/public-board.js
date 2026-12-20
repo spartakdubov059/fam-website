@@ -22,18 +22,30 @@ function element(document, tag, className, text) {
   return node;
 }
 
-async function loadMyEventRegistrations(fetchImpl, signal) {
+export async function loadMyEventRegistrations(fetchImpl, signal) {
   try {
-    const response = await fetchImpl('/api/v1/event-registrations', {
-      method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, signal,
-    });
-    if (response.status === 401) return { state: 'guest', registrations: new Map() };
-    if (!response.ok) return { state: 'unavailable', registrations: new Map() };
-    const result = await response.json();
-    if (!result?.ok || !Array.isArray(result.registrations)) return { state: 'unavailable', registrations: new Map() };
-    return { state: 'authenticated', registrations: new Map(result.registrations
-      .filter(row => row && typeof row.event_id === 'string' && typeof row.status === 'string')
-      .map(row => [row.event_id, row])) };
+    const registrations = new Map(), cursors = new Set();
+    let before = null;
+    for (let page = 0; page < 1000; page++) {
+      const response = await fetchImpl('/api/v1/event-registrations' + (before ? '?before=' + encodeURIComponent(before) : ''), {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, signal,
+      });
+      if (response.status === 401 && page === 0) return { state: 'guest', registrations: new Map() };
+      if (!response.ok) break;
+      const result = await response.json();
+      if (!result?.ok || !Array.isArray(result.registrations)) break;
+      for (const row of result.registrations) {
+        if (!row || !UUID.test(row.event_id || '') || typeof row.status !== 'string' || registrations.has(row.event_id))
+          throw Error('invalid registration page');
+        registrations.set(row.event_id, row);
+      }
+      if (result.has_more !== true) return { state: 'authenticated', registrations };
+      if (!UUID.test(result.next_cursor || '') || cursors.has(result.next_cursor)
+          || result.registrations.at(-1)?.event_id !== result.next_cursor) break;
+      before = result.next_cursor;
+      cursors.add(before);
+    }
+    return { state: 'unavailable', registrations: new Map() };
   } catch {
     return { state: 'unavailable', registrations: new Map() };
   }

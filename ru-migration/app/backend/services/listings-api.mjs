@@ -955,11 +955,16 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/event-registrations') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_registration_cursor' } };
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
-      try { return { status: 200, body: { ok: true, registrations: await repository.listEventRegistrations(actor.id) } }; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      try { return { status: 200, body: { ok: true, ...await repository.listEventRegistrations(actor.id, actor.school_id, before) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/event-registrations/review') {
@@ -1016,9 +1021,9 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       try {
-        const cancelled = await repository.cancelEventRegistration(eventCancellationMatch[1], actor.id);
+        const cancelled = await repository.cancelEventRegistration(eventCancellationMatch[1], actor.id, actor.school_id);
         return cancelled ? { status: 200, body: { ok: true, status: 'cancelled' } }
           : { status: 404, body: { ok: false, error: 'registration_unavailable' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }

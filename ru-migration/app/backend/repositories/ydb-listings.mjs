@@ -2174,17 +2174,21 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       const row = rows?.[0]?.[0];
       return row ? Number(row.taken ?? 0) : null;
     },
-    async listEventRegistrations(userId) {
-      if (!userId) throw new TypeError('invalid event registrant');
+    async listEventRegistrations(userId, schoolId, before = null) {
+      if (!userId || !schoolId || (before !== null && !UUID.test(before))) throw new TypeError('invalid event registrant');
       const statement = sql`SELECT r.event_id AS event_id, r.user_id AS user_id, r.status AS status,
           r.created_at AS created_at, l.title AS event_title, l.event_date AS event_date,
           l.event_time AS event_time, l.event_type AS event_type
         FROM fam_event_registrations AS r
-        INNER JOIN fam_listings AS l ON l.id = r.event_id
-        WHERE r.user_id = ${userId}
-        ORDER BY r.created_at DESC LIMIT 100;`;
+        INNER JOIN fam_listings AS l ON l.id = r.event_id AND l.school_id = r.school_id
+        WHERE r.user_id = ${userId} AND r.school_id = ${schoolId}
+          AND (${before === null} OR r.event_id < ${before ?? ''})
+        ORDER BY r.event_id DESC LIMIT 101;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
-      return (await statement)?.[0] ?? [];
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 101) throw new Error('incomplete event registrations');
+      return { registrations: rows.slice(0, 100), has_more: rows.length > 100,
+        next_cursor: rows.length > 100 ? rows[99].event_id : null };
     },
 
     async listEventApplicants(eventId, schoolId, viewerId) {
@@ -2278,15 +2282,15 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return outcome.registration;
     },
 
-    async cancelEventRegistration(eventId, userId) {
-      if (!eventId || !userId) throw new TypeError('invalid event registration');
+    async cancelEventRegistration(eventId, userId, schoolId) {
+      if (!eventId || !userId || !schoolId) throw new TypeError('invalid event registration');
       return sql.begin(async tx => {
         const currentResult = await tx`SELECT status FROM fam_event_registrations
-          WHERE event_id = ${eventId} AND user_id = ${userId} LIMIT 1;`;
+          WHERE event_id = ${eventId} AND user_id = ${userId} AND school_id = ${schoolId} LIMIT 1;`;
         const current = currentResult?.[0]?.[0];
         if (!current || !['pending', 'confirmed'].includes(current.status)) return false;
         await tx`UPDATE fam_event_registrations SET status = 'cancelled'
-          WHERE event_id = ${eventId} AND user_id = ${userId};`;
+          WHERE event_id = ${eventId} AND user_id = ${userId} AND school_id = ${schoolId};`;
         const occupancyResult = await tx`SELECT taken FROM fam_event_occupancy WHERE event_id = ${eventId} LIMIT 1;`;
         const taken = Number(occupancyResult?.[0]?.[0]?.taken ?? 0);
         await tx`UPSERT INTO fam_event_occupancy (event_id, taken)

@@ -1497,7 +1497,7 @@ test('event cancellation and organizer review surface YDB serialization conflict
     } });
     return createYdbListingsRepository(sql);
   };
-  assert.equal(await makeRepo('confirmed').cancelEventRegistration('event-id', 'student-id'), true);
+  assert.equal(await makeRepo('confirmed').cancelEventRegistration('event-id', 'student-id', 'school-a'), true);
   assert.equal(await makeRepo('pending').moderateEventRegistration(
     'event-id', 'student-id', 'organizer', 'school-a', 'rejected'), true);
   assert.deepEqual(options, []);
