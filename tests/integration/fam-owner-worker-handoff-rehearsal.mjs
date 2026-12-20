@@ -49,7 +49,7 @@ async function rpc(name, args) {
   let expression;
   switch (name) {
     case "claim_fam_owner_request_triage":
-      expression = "select coalesce(json_agg(t),'[]'::json) from public.claim_fam_owner_request_triage(" +
+      expression = "select coalesce(jsonb_agg(t),'[]'::jsonb) from public.claim_fam_owner_request_triage(" +
         quote(args.p_worker_id) + "," + Number(args.p_limit) + "," + Number(args.p_lease_seconds) + ") t";
       break;
     case "finish_fam_owner_request_triage":
@@ -58,7 +58,7 @@ async function rpc(name, args) {
           quote(args.p_status),json(args.p_plan)].join(",") + "))";
       break;
     case "get_fam_development_advisor_snapshots":
-      expression = "select coalesce(json_agg(t),'[]'::json) from public.get_fam_development_advisor_snapshots(7) t";
+      expression = "select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_development_advisor_snapshots(7) t";
       break;
     case "finish_fam_owner_development_advisory":
       expression = "select to_json(public.finish_fam_owner_development_advisory(" +
