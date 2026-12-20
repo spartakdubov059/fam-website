@@ -99,3 +99,27 @@ export async function rehearseSyntheticLinkedAccounts({ sql, pool, exported, sch
       throw Error('synthetic linked identity mismatch');
   }
 }
+
+// The recovery adapter accepts only an independently supplied synthetic
+// subject map and explicit privileged-role approvals. Backup claims alone
+// cannot create a subject mapping or approve a role.
+export function createSyntheticRecoveryLinker({sql,pool,exported,school,subjects,approvedRoles={}}={}) {
+  if(typeof sql!=='function'||!pool||!exported||typeof school!=='string'||!school.startsWith('synthetic-')
+    ||!subjects||typeof subjects!=='object'||!approvedRoles||typeof approvedRoles!=='object')
+    throw Error('invalid synthetic recovery configuration');
+  return async function linkVerifiedSyntheticIdentities(missing) {
+    if(!Array.isArray(missing)||!missing.length||missing.length>10000)throw Error('invalid synthetic recovery scope');
+    const users=new Set(), targets=new Set();
+    for(const row of missing) {
+      const expectedSubject=Object.hasOwn(subjects,row?.user_id??'')?subjects[row.user_id]:null;
+      const approvedRole=Object.hasOwn(approvedRoles,row?.user_id??'')?approvedRoles[row.user_id]:'student';
+      if(!row||row.school_id!==school||row.issuer!=='https://login.yandex.ru'||row.active!==true
+        ||typeof row.user_id!=='string'||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.user_id))
+        ||typeof expectedSubject!=='string'||!/^9[0-9]{19}$/.test(expectedSubject)||row.subject!==expectedSubject
+        ||!['student','council_member','school_admin'].includes(approvedRole)||row.role!==approvedRole
+        ||users.has(row.user_id)||targets.has(expectedSubject))throw Error('synthetic recovery authority mismatch');
+      users.add(row.user_id);targets.add(expectedSubject);
+    }
+    await rehearseSyntheticLinkedAccounts({sql,pool,exported,school,users:[...users],subjects,approvedRoles});
+  };
+}

@@ -39,7 +39,7 @@ import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 import {legacyFeedbackReviewDigest} from './feedback-source-export.mjs';
 import {safetyIncidentReviewDigest} from './safety-incident-source-export.mjs';
 import {createSafetyIncidentYdbImporter} from './safety-incident-ydb-import.mjs';
-import {rehearseSyntheticLinkedAccounts} from './synthetic-linked-accounts.mjs';
+import {rehearseSyntheticLinkedAccounts,createSyntheticRecoveryLinker} from './synthetic-linked-accounts.mjs';
 import {readSyntheticLinkedIdentities,sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities} from './synthetic-linked-identity-backup.mjs';
 import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia} from './synthetic-linked-media-backup.mjs';
 
@@ -345,8 +345,12 @@ try{
       sql.begin=client.begin.bind(client);
       const schoolResult=await createSchoolCatalogYdbImporter(sql).importBatch(schools.mapping);
       assert.equal(schoolResult.ok,true,JSON.stringify(schoolResult));
-      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:[owner,visitor,reviewer],
-        approvedRoles:{[reviewer]:'school_admin'}});
+      // Independent synthetic identity-provider fixture, established before backup.
+      const identityScope=[owner,visitor,reviewer];
+      const providerSubjects=Object.fromEntries(identityScope.map(user=>[user,'9'+String(
+        BigInt('0x'+createHash('sha256').update('synthetic:'+user).digest('hex').slice(0,16))%(10n**19n)).padStart(19,'0')]));
+      await rehearseSyntheticLinkedAccounts({sql,pool,exported:exported('public.profiles'),school,users:identityScope,
+        subjects:providerSubjects,approvedRoles:{[reviewer]:'school_admin'}});
       const batches=[
         [createListingYdbImporter(sql),exported('public.listings').mapping],
         [createFavoriteYdbImporter(sql),exported('public.favorites').mapping],
@@ -482,7 +486,6 @@ try{
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
         'LINKED_COMMITTED_TARGET_MISMATCH');
       objects.set(queued.image_key,queuedBytes);
-      const identityScope=[owner,visitor,reviewer];
       const identities=await readSyntheticLinkedIdentities(sql,identityScope);
       assert.equal(identities.ok,true,identities.code);
       // A disabled target must not compare equal to the backed-up active identity.
@@ -497,7 +500,7 @@ try{
       assert.equal(identityBackup.ok,true,identityBackup.code);
       const recoveredIdentities=openSyntheticLinkedIdentities(identityBackup.bytes,identityKey,identityBackup.sha256);
       assert.equal(recoveredIdentities.ok,true,recoveredIdentities.code);
-      const restoredSubjects=Object.fromEntries(recoveredIdentities.identities.map(r=>[r.user_id,r.subject]));
+      assert.deepEqual(Object.fromEntries(recoveredIdentities.identities.map(r=>[r.user_id,r.subject])),providerSubjects);
       const catalogKey=randomBytes(32);
       const sealedCatalog=await sealSyntheticCatalogBackup({sql,runId,plans:linked.plans,mediaStore,key:catalogKey});
       assert.equal(sealedCatalog.ok,true,sealedCatalog.code);
@@ -594,9 +597,10 @@ try{
         assert.deepEqual(requestedIds,[...identityScope].sort());
         assert.equal(unproven.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
+        const linkRecovery=createSyntheticRecoveryLinker({sql:restoreSql,pool,exported:exported('public.profiles'),
+          school,subjects:providerSubjects,approvedRoles:{[reviewer]:'school_admin'}});
         const interruptedLink=await restoreSyntheticCatalogBundle({...bundleOptions,async linkVerifiedSyntheticIdentities(missing){
-          await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,
-            users:missing.map(row=>row.user_id),subjects:restoredSubjects,approvedRoles:{[reviewer]:'school_admin'}});
+          await linkRecovery(missing);
           throw Error('synthetic interruption after independently verified links');
         }});
         assert.equal(interruptedLink.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
