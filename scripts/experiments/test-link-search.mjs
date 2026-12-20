@@ -7,7 +7,25 @@ export const isTest = path => /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path) ||
   /(?:^|\/)tests\/sql\/[^/]+\.sql$/i.test(path);
 // Some CI-run Deno suites have no .test suffix. Include only files in
 // tests/ that actually declare a Deno test; a filename alone is insufficient.
+function isSqlSuite(path) {
+  return /(?:^|\/)tests\/sql\/[^/]+\.sql$/i.test(path);
+}
+// SQL setup files are often executed before assertions in another file.
+// Lack of a recognized assertion is uncertainty, not proof of no coverage.
+function hasSqlAssertion(source) {
+  const sql = source.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  return /\braise\s+exception\b|\bassert\s*\(|\bselect\s+(?:ok|is|isnt|cmp_ok|throws_ok|lives_ok|results_eq)\s*\(|\\(?:quit|q)\s+[1-9][0-9]*\b/i.test(sql);
+}
+export function uncertainSqlPaths(files) {
+  return [...files].filter(([path, source]) => isSqlSuite(path) && !hasSqlAssertion(source))
+    .map(([path]) => path).sort();
+}
 export function testPaths(files) {
+  return [...files].filter(([path, source]) => (isSqlSuite(path) ? hasSqlAssertion(source) : isTest(path)) ||
+    /(?:^|\/)tests\/.+\.[cm]?[jt]sx?$/i.test(path) && /\bDeno\.test\s*\(/.test(source))
+    .map(([path]) => path).sort();
+}
+function legacyTestPaths(files) {
   return [...files].filter(([path, source]) => isTest(path) ||
     /(?:^|\/)tests\/.+\.[cm]?[jt]sx?$/i.test(path) && /\bDeno\.test\s*\(/.test(source))
     .map(([path]) => path).sort();
@@ -139,7 +157,7 @@ export function legacyRank(index,query) {
   return [...scores].map(([path,score])=>({path,score})).sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path));
 }
 export function prepareLexical(files) {
-  const index={files,tests:testPaths(files)};
+  const index={files,tests:legacyTestPaths(files)};
   index.documents=testDocuments(index);
   return index;
 }
@@ -171,6 +189,7 @@ export function searchRelated(index,target,query='',limit=3) {
   const all=lexical.map(r=>({...r,...relationship(index,r.path,target)}));
   const ranked=[...all].sort((a,b)=>strength[b.kind]-strength[a.kind]||b.score-a.score||a.path.localeCompare(b.path));
   return { suggestions:ranked.slice(0,limit),
+    uncertain_sql:uncertainSqlPaths(index.files).map(path=>({path,reason:"no_recognized_assertion"})),
     static_links:ranked.filter(x=>x.kind==='direct_static'||x.kind==='indirect_static'),
     unmatched_tests:all.filter(x=>x.kind==='unmatched'||x.kind==='possible_literal'||x.kind==='possible_constant_url'||x.kind==='declared_constant_url').map(x=>({path:x.path,reason:
       x.kind==='declared_constant_url'?'declared_and_constant_url_heuristic':x.kind==='possible_constant_url'?'constant_url_heuristic':x.kind==='possible_literal'?'literal_only':index.graph.get(x.path)?.dynamic?'dynamic_reference':'no_static_path'})),

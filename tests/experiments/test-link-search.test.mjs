@@ -73,3 +73,19 @@ test("explicit Deno suites without test suffix remain discoverable", async () =>
   const found = searchRelated(prepareSearch(files), "src/worker.ts");
   assert.equal(found.static_links[0]?.path, "tests/edge/worker-rehearsal.ts");
 });
+
+test('SQL setup is visible as uncertain and cannot outrank assertion suites', async () => {
+  const { testPaths, uncertainSqlPaths } = await import('../../scripts/experiments/test-link-search.mjs');
+  const files = new Map([
+    ['src/queue.sql', 'create table queue(id int);'],
+    ['tests/sql/queue-bootstrap.sql', '-- raise exception is described here\ncreate table queue(id int);'],
+    ['tests/sql/queue-assert.sql', "do $$ begin if false then raise exception 'failed'; end if; end $$;"],
+    ['tests/sql/queue-tap.sql', 'select ok(true);'],
+    ['tests/sql/queue-psql.sql', 'if failure then\n\\quit 1'],
+    ['tests/sql/ambiguous.sql', 'select count(*) from queue;'],
+  ]);
+  assert.deepEqual(testPaths(files), ['tests/sql/queue-assert.sql', 'tests/sql/queue-psql.sql', 'tests/sql/queue-tap.sql']);
+  assert.deepEqual(uncertainSqlPaths(files), ['tests/sql/ambiguous.sql', 'tests/sql/queue-bootstrap.sql']);
+  assert.deepEqual(searchRelated(prepareSearch(files), 'src/queue.sql').uncertain_sql.map(x => x.path),
+    ['tests/sql/ambiguous.sql', 'tests/sql/queue-bootstrap.sql']);
+});
