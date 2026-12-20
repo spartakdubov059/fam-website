@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Волна RU — локальные сценарии</title>
+  <link rel="stylesheet" href="/local-tools.css">
+</head>
+<body>
+  <main>
+    <a href="/">← На главную Волны</a>
+    <h1>Тестовые сценарии</h1>
+    <p>Локальный стенд с искусственными аккаунтами. Выберите роль, чтобы открыть сайт с её правами.</p>
+    <section>
+      <h2>Проверить сайт</h2>
+      <form method="post" action="/local-session">
+        <input type="hidden" name="return_to" value="/">
+        <button name="account" value="student">Ученик</button>
+        <button name="account" value="second">Второй ученик</button>
+        <button name="account" value="council">Ученический совет</button>
+        <button name="account" value="admin">Администратор</button>
+      </form>
+    </section>
+    <section>
+      <h2>Штаб и модерация</h2>
+      <form method="post" action="/local-session">
+        <input type="hidden" name="return_to" value="/local-staff">
+        <button name="account" value="admin">Открыть панель штаба</button>
+      </form>
+      <p>Для модерации войдите администратором и откройте соответствующий раздел сайта.</p>
+    </section>
+    <section>
+      <h2>Перенос аккаунта</h2>
+      <p><a href="/local-link">Проверить связывание тестовых аккаунтов</a></p>
+      <p><a href="/local-mail">Открыть тестовую почту текущего аккаунта</a></p>
+    </section>
+  </main>
+</body>
+</html>

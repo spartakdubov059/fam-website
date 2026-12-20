@@ -25,6 +25,7 @@ for ((i=1;i<=180;i++)); do
     elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == browser ]]; then
       node ru-migration/compat/local-staging/browser-smoke.mjs
     else
+      node ru-migration/compat/local-staging/tools-smoke.mjs
       node ru-migration/compat/local-staging/smoke.mjs
       node ru-migration/compat/local-staging/pagination-smoke.mjs
       node ru-migration/compat/local-staging/staff-smoke.mjs
