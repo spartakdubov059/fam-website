@@ -24,6 +24,7 @@ import { httpPort as port, ydbPort } from './staging-config.mjs';
 import { createYandexIdAuth } from '../../app/backend/auth/yandex-id.mjs';
 import { createYdbSessionStore } from '../../app/backend/auth/ydb-session-store.mjs';
 import { createSyntheticYandexProvider } from './synthetic-yandex-provider.mjs';
+import { createLocalStaffDemo } from './staff-demo.mjs';
 
 const origin = `http://127.0.0.1:${port}`;
 const issuer = 'https://local-staging.invalid';
@@ -135,6 +136,7 @@ const linker = createLegacyAccountLinkService({ repository: linkRepository, veri
   verifyYandexProof: verifyTargetProof, now: syntheticNow });
 const linkApi = createLegacyLinkHttp({ origin, issuer: createLegacyLinkChallengeIssuer({
   authenticateTarget: authenticateConfirmed, repository: linkRepository, now: syntheticNow }), linker });
+const staffDemo = createLocalStaffDemo({ sql, authenticate: authenticateAny, resolveActor, repository, now: syntheticNow });
 const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({ mode: 'local-synthetic', ready: false,
   services: { database: true, auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
 const server = createServer(async (req, res) => {
@@ -146,6 +148,7 @@ const server = createServer(async (req, res) => {
       return res.end(runId);
     }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin !== origin) { res.writeHead(403); return res.end(); }
+    if (url.pathname === '/local-staff') return await staffDemo(req, res);
     if (req.method === 'GET' && ['/local-link', '/local-link-demo.js'].includes(url.pathname)) {
       const file = url.pathname === '/local-link' ? 'link-demo.html' : 'link-demo.js';
       const content = await readFile(new URL(file, import.meta.url));
@@ -234,7 +237,7 @@ const server = createServer(async (req, res) => {
         'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
       const extra = [...demoIdentities].map(([subject, label]) =>
         `<button name="account" value="${subject}">Тестовый аккаунт №${label}</button>`).join(' ');
-      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><p><a href="/local-oauth/start">Войти через тестовый Яндекс ID</a></p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button> ' + extra + '</form><form method="post" action="/local-identities"><button>Создать ещё один тестовый аккаунт</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><p><a href="/local-oauth/start">Войти через тестовый Яндекс ID</a></p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button> ' + extra + '</form><form method="post" action="/local-identities"><button>Создать ещё один тестовый аккаунт</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p><p><a href="/local-staff">Проверка штаба (администратор)</a></p></html>');
     }
     if (url.pathname === '/local-identities' && req.method === 'POST') {
       if (demoIdentities.size >= 20) { res.writeHead(409); return res.end('Достигнут лимит тестовых аккаунтов'); }

@@ -577,14 +577,16 @@ export function createYdbAgentTaskQueue(sql) {
       });
     },
 
-    async claimSafeTasks(limit = 3) {
+    async claimSafeTasks(limit = 3, { onlyId = null } = {}) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 5) throw new TypeError('invalid safe agent task limit');
+      if (onlyId !== null && (typeof onlyId !== 'string' || !UUID.test(onlyId))) throw new TypeError('invalid safe agent task scope');
       return sql.begin(async tx => {
         const rows = await tx`SELECT id, agent_key, task_type, approval_required, status, attempt_count, max_attempts,
             CASE WHEN available_at <= CurrentUtcTimestamp() THEN true ELSE false END AS available,
             CASE WHEN lease_expires_at IS NULL OR lease_expires_at <= CurrentUtcTimestamp() THEN true ELSE false END AS lease_expired
           FROM fam_agent_tasks
           WHERE approval_required = false AND task_type IN ('queue_health_check', 'daily_report_digest', 'system_health_check', 'site_error_digest')
+            AND (${onlyId === null} OR id = ${onlyId ?? ''})
             AND attempt_count < max_attempts
             AND ((status IN ('queued', 'failed') AND available_at <= CurrentUtcTimestamp())
               OR (status IN ('claimed', 'in_progress') AND lease_expires_at <= CurrentUtcTimestamp()))
