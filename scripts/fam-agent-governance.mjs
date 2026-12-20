@@ -3,6 +3,7 @@ import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-
 import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates, legalDiagnosticLabel } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
+import { fetchStaffWorkflowHealth, renderStaffWorkflowHealth } from "./fam-staff-workflow-health.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1086,11 +1087,14 @@ export async function main() {
     limited,
     deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink, staffHandoffs,
   });
+  const staffWorkflowHealth = await fetchStaffWorkflowHealth(path => api(path, token), process.env.GITHUB_REPOSITORY);
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
     limited,
-  }) + "\n## Фактический запуск работника\n" +
+  }) + "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth) +
+    "\nСостояние workflow не подтверждает выполнение поручения или исправление.\n" +
+    "\n## Фактический запуск работника\n" +
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
       "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
       "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
