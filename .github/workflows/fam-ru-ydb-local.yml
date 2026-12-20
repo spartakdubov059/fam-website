@@ -39,6 +39,8 @@ jobs:
         run: node --test ru-migration/compat/source-export-coverage.test.mjs ru-migration/compat/source-schema-shape.test.mjs ru-migration/compat/source-security-metadata.test.mjs
       - name: Test coordinated read-only source snapshots
         run: node --test ru-migration/compat/coordinated-source-snapshot.test.mjs ru-migration/compat/coordinated-source-exports.test.mjs
+      - name: Test scoped read-only source storage
+        run: node --test ru-migration/compat/legacy-storage-object-reader.test.mjs ru-migration/compat/coordinated-migration-catalog.test.mjs
       - name: Verify pinned Волна winter artwork
         run: node --test ru-migration/compat/volna-winter-assets.test.mjs ru-migration/compat/volna-winter-campaign-assets.test.mjs
       - name: Test school pulse import validation and timestamp conversion

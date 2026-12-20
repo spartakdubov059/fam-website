@@ -25,14 +25,27 @@ import {createPostgresAgentEventArchiveReader,prepareAgentEventArchive} from './
 import {createPostgresSchoolCatalogPageReader,createPostgresSchoolAgentReportReader} from './postgres-catalog-report-readers.mjs';
 import {createPostgresRestartSourceReader,reviewRestartSource} from './restart-source-disposition.mjs';
 import {exportCompleteMigrationSources} from './coordinated-migration-catalog.mjs';
+import {createLegacyStorageObjectReader} from './legacy-storage-object-reader.mjs';
 
 // Each adapter is bound to the supplied scoped pool, never to a connection string.
 // Context contains independently prepared identity links, review decisions and
 // private media handlers. Missing inputs fail in the underlying exporter.
-export function createLegacySourceAdapters(context={}){
+export function createLegacySourceAdapters(context={}, {storage}={}){
   const adapters={};
+  // Storage access is opt-in. The caller must separately supply the isolated
+  // destination store and review decisions in the relevant job contexts.
+  const media=storage===undefined?null:{
+    readSourceObject:createLegacyStorageObjectReader(storage),
+    sourceOrigin:new URL(storage.sourceOrigin).origin,
+  };
+  const mediaJobs=new Set(['listing-source-export.mjs','idea-source-export.mjs','avatar-queue-source-export.mjs']);
   const snapshot=(name,reader,run)=>{
-    adapters[name]=pool=>run({...context[name],snapshotReader:reader(pool)});
+    adapters[name]=pool=>{
+      const options={...context[name],...(media&&mediaJobs.has(name)?media:{})};
+      if(media&&name==='legacy-profile-source-export.mjs'&&options.avatarMedia)
+        options.avatarMedia={...options.avatarMedia,...media};
+      return run({...options,snapshotReader:reader(pool)});
+    };
   };
   snapshot('account-deletion-request-source-export.mjs',createPostgresAccountDeletionRequestSnapshotReader,exportLegacyAccountDeletionRequests);
   snapshot('agent-idea-source-export.mjs',createPostgresAgentIdeaReader,exportLegacyAgentIdeas);
@@ -72,6 +85,6 @@ export function createLegacySourceAdapters(context={}){
   return Object.freeze(adapters);
 }
 
-export function exportLegacyMigrationSources({pool,context,schemaSecurityReview,maxDurationMs=60000}={}){
-  return exportCompleteMigrationSources({pool,adapters:createLegacySourceAdapters(context),schemaSecurityReview,maxDurationMs});
+export function exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,maxDurationMs=60000}={}){
+  return exportCompleteMigrationSources({pool,adapters:createLegacySourceAdapters(context,{storage}),schemaSecurityReview,maxDurationMs});
 }
