@@ -5,6 +5,31 @@ const MAX_FILE = 2 * 1024 * 1024;
 const SOURCE = /\.(?:[cm]?[jt]sx?|sql|ya?ml|html|css|json|md)$/i;
 export const isTest = path => /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path) ||
   /(?:^|\/)tests\/sql\/[^/]+\.sql$/i.test(path);
+// Some CI-run Deno suites have no .test suffix. Include only files in
+// tests/ that actually declare a Deno test; a filename alone is insufficient.
+function isSqlSuite(path) {
+  return /(?:^|\/)tests\/sql\/[^/]+\.sql$/i.test(path);
+}
+// SQL setup files are often executed before assertions in another file.
+// Lack of a recognized assertion is uncertainty, not proof of no coverage.
+function hasSqlAssertion(source) {
+  const sql = source.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  return /\braise\s+exception\b|\bassert\s*\(|\bselect\s+(?:ok|is|isnt|cmp_ok|throws_ok|lives_ok|results_eq)\s*\(|\\(?:quit|q)\s+[1-9][0-9]*\b/i.test(sql);
+}
+export function uncertainSqlPaths(files) {
+  return [...files].filter(([path, source]) => isSqlSuite(path) && !hasSqlAssertion(source))
+    .map(([path]) => path).sort();
+}
+export function testPaths(files) {
+  return [...files].filter(([path, source]) => (isSqlSuite(path) ? hasSqlAssertion(source) : isTest(path)) ||
+    /(?:^|\/)tests\/.+\.[cm]?[jt]sx?$/i.test(path) && /\bDeno\.test\s*\(/.test(source))
+    .map(([path]) => path).sort();
+}
+function legacyTestPaths(files) {
+  return [...files].filter(([path, source]) => isTest(path) ||
+    /(?:^|\/)tests\/.+\.[cm]?[jt]sx?$/i.test(path) && /\bDeno\.test\s*\(/.test(source))
+    .map(([path]) => path).sort();
+}
 const git = (args, input) => execFileSync('git', args, { input, maxBuffer: 128 * 1024 * 1024, stdio: ['pipe','pipe','pipe'] });
 export function loadSnapshot(revision) {
   const sha = git(['rev-parse','--verify','--end-of-options',revision+'^{commit}']).toString().trim();
@@ -35,16 +60,39 @@ function resolveReference(from, value, files) {
   const found = choices.filter(p=>files.has(p));
   return found.length === 1 ? found[0] : null;
 }
-export function references(path, source, files) {
+// Resolve only a small, non-executing subset of constant URL expressions.
+function constantUrls(source) {
+  const values=new Map(), duplicate=new Set();
+  for (const m of source.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(["'])([^"'\n\\]*)\2\s*;/g)) {
+    if (values.has(m[1])) duplicate.add(m[1]);
+    values.set(m[1],m[3]);
+  }
+  for (const name of duplicate) values.delete(name);
+  const results=[];
+  for (const m of source.matchAll(/\bnew\s+URL\s*\(\s*([^,\n]{1,240})\s*,\s*import\.meta\.url\s*\)/g)) {
+    const parts=m[1].split(/\s*\+\s*/);
+    if (parts.length<2 || parts.length>5) continue;
+    const resolved=parts.map(part=>{
+      const literal=part.match(/^(["'])([^"'\\]*)\1$/);
+      return literal ? literal[2] : values.get(part);
+    });
+    if (resolved.every(v=>v!==undefined)) results.push(resolved.join(''));
+  }
+  return results;
+}
+export function references(path, source, files, { constantReferences=true }={}) {
   const edges = new Map(), unresolved = [];
   const add = (value,kind) => {
-    const target = resolveReference(path,value,files);
+    // A literal module cache-buster does not change the local source file.
+    // Reject arbitrary queries, fragments and dynamic expressions as before.
+    const reference = kind === 'import' ? value.replace(/\?[A-Za-z0-9_-]{1,64}$/, '') : value;
+    const target = resolveReference(path,reference,files);
     if (!target) {
       if (value.startsWith('.') && kind !== 'literal') unresolved.push(value);
       return;
     }
     if (target === path) return;
-    const strength = {import:3,url:3,literal:1};
+    const strength = {import:4,url:4,declared_constant_url:5,constant_url:2,literal:1};
     if ((strength[edges.get(target)] || 0) < strength[kind]) edges.set(target,kind);
   };
   // Explicit module imports and import.meta.url references are stronger than string literals.
@@ -58,12 +106,19 @@ export function references(path, source, files) {
     if (kind === 'literal' && !/[/.]/.test(m[1])) continue;
     add(m[1],kind);
   }
+  if (constantReferences) {
+    const declared=source.match(/^\s*\/\/\s*FAM_TARGET:\s*([^\s]+)\s*$/m)?.[1];
+    for (const value of constantUrls(source)) {
+      const target=resolveReference(path,value,files);
+      if (target) add(value, declared===target ? 'declared_constant_url' : 'constant_url');
+    }
+  }
   return { edges, unresolved:[...new Set(unresolved)], dynamic:/\b(?:new\s+URL|import|require)\s*\([^\n)]*\+/.test(source) };
 }
-export function buildIndex(files) {
+export function buildIndex(files, options={}) {
   const graph = new Map();
-  for (const [path,source] of files) graph.set(path,references(path,source,files));
-  return { files, graph, tests:[...files.keys()].filter(isTest).sort() };
+  for (const [path,source] of files) graph.set(path,references(path,source,files,options));
+  return { files, graph, tests:testPaths(files) };
 }
 const stop = new Set('a an the and or to of in on for is it its with when can this that be as at by from'.split(' '));
 function words(s) {
@@ -102,17 +157,18 @@ export function legacyRank(index,query) {
   return [...scores].map(([path,score])=>({path,score})).sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path));
 }
 export function prepareLexical(files) {
-  const index={files,tests:[...files.keys()].filter(isTest).sort()};
+  const index={files,tests:legacyTestPaths(files)};
   index.documents=testDocuments(index);
   return index;
 }
-export function prepareSearch(files) {
-  const index=buildIndex(files);
+export function prepareSearch(files, options={}) {
+  const index=buildIndex(files,options);
   index.documents=testDocuments(index);
   return index;
 }
 function relationship(index,test,target) {
   const entry=index.graph.get(test), direct=entry?.edges.get(target);
+  if (direct==='declared_constant_url') return {kind:'declared_constant_url',via:[]};
   if (direct==='import' || direct==='url') return {kind:'direct_static',via:[]};
   const via=[];
   for (const [next,kind] of entry?.edges || []) {
@@ -121,6 +177,7 @@ function relationship(index,test,target) {
     if (second==='import' || second==='url') via.push(next);
   }
   if (via.length) return {kind:'indirect_static',via:via.sort()};
+  if (direct==='constant_url') return {kind:'possible_constant_url',via:[]};
   if (direct==='literal') return {kind:'possible_literal',via:[]};
   return {kind:'unmatched',via:[]};
 }
@@ -128,13 +185,14 @@ export function searchRelated(index,target,query='',limit=3) {
   if (!index.files.has(target)) throw Error('target_not_in_snapshot');
   if (!Number.isSafeInteger(limit)||limit<1||limit>20) throw Error('invalid_limit');
   const lexical=legacyRank(index,query+' '+target);
-  const strength={direct_static:3,indirect_static:2,possible_literal:1,unmatched:0};
+  const strength={declared_constant_url:5,direct_static:3,indirect_static:2,possible_constant_url:1,possible_literal:1,unmatched:0};
   const all=lexical.map(r=>({...r,...relationship(index,r.path,target)}));
   const ranked=[...all].sort((a,b)=>strength[b.kind]-strength[a.kind]||b.score-a.score||a.path.localeCompare(b.path));
   return { suggestions:ranked.slice(0,limit),
+    uncertain_sql:uncertainSqlPaths(index.files).map(path=>({path,reason:"no_recognized_assertion"})),
     static_links:ranked.filter(x=>x.kind==='direct_static'||x.kind==='indirect_static'),
-    unmatched_tests:all.filter(x=>x.kind==='unmatched'||x.kind==='possible_literal').map(x=>({path:x.path,reason:
-      x.kind==='possible_literal'?'literal_only':index.graph.get(x.path)?.dynamic?'dynamic_reference':'no_static_path'})),
+    unmatched_tests:all.filter(x=>x.kind==='unmatched'||x.kind==='possible_literal'||x.kind==='possible_constant_url'||x.kind==='declared_constant_url').map(x=>({path:x.path,reason:
+      x.kind==='declared_constant_url'?'declared_and_constant_url_heuristic':x.kind==='possible_constant_url'?'constant_url_heuristic':x.kind==='possible_literal'?'literal_only':index.graph.get(x.path)?.dynamic?'dynamic_reference':'no_static_path'})),
     unresolved_references:[...index.graph].filter(([,v])=>v.unresolved.length||v.dynamic)
       .map(([path,v])=>({path,unresolved_count:v.unresolved.length,dynamic:v.dynamic})) };
 }

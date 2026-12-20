@@ -1,0 +1,30 @@
+name: Paired search experiment
+on:
+  pull_request:
+    paths:
+      - 'scripts/experiments/paired-search*.mjs'
+      - 'tests/experiments/paired-search.test.mjs'
+      - 'tests/fixtures/paired-search-cases.json'
+      - 'docs/PAIRED_SEARCH_EXPERIMENT.md'
+      - '.github/workflows/paired-search-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Fetch frozen snapshots
+        run: |
+          node -e 'for (const c of require("./tests/fixtures/paired-search-cases.json")) { if (!/^[a-f0-9]{40}$/.test(c.revision)) process.exit(1); console.log(c.revision) }' | while read -r sha; do
+            git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$sha" || exit 1
+          done
+      - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs
+      - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
