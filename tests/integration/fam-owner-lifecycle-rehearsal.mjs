@@ -10,7 +10,13 @@ if (process.env.FAM_DISPOSABLE_DB_TEST !== "1" ||
   throw new Error("disposable_database_required");
 }
 
-const head = "a".repeat(40), merge = "b".repeat(40);
+// This candidate was independently replayed by the prerequisite QA job.
+ // The GitHub PR and merge below remain synthetic; no remote writes occur.
+const head = process.env.FAM_REPLAY_QA_COMMIT || "";
+if (process.env.GITHUB_ACTIONS !== "true" ||
+    process.env.FAM_REPLAY_QA_SHA !== "38de1e72e69369dd09a474fec94e3dbd843ad788c8080f1b4db0bf4e3ce4188d" ||
+    !/^[0-9a-f]{40}$/.test(head)) throw new Error("independent_replay_evidence_required");
+const merge = "b".repeat(40);
 const owner = "synthetic-owner", repository = "spartakdubov059/fam-website";
 const task = { task_id: "00000000-0000-4000-8000-000000000001", pr_number: 4242, head_sha: head };
 const pr = { number: 4242, head: { sha: head }, base: { ref: "main", repo: { full_name: repository } },
@@ -70,7 +76,7 @@ function literal(value) {
 function record(event) {
   const args = [literal(event.stage), literal(event.approval_kind), literal(event.merge_sha),
     literal(event.run_id), literal(event.safety_run_id), literal(event.publication_run_id)];
-  return "select 1 / case when public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,repeat('a',40)," +
+  return "select 1 / case when public.record_fam_owner_pr_observation(:'task_id'::uuid,4242,:'candidate_head'," +
     args.join(",") + ") then 1 else 0 end;";
 }
 const sql = `
@@ -99,7 +105,7 @@ select public.start_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-
 select public.advance_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','model_generated',null);
 select public.advance_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','qa_passed',null);
 select public.advance_fam_agent_coder_task(:'task_id'::uuid,'fam-agent-qwen-coder-v1-1001-1','pr_created',4242,
-  'https://github.com/spartakdubov059/fam-website/pull/4242',repeat('a',40));
+  'https://github.com/spartakdubov059/fam-website/pull/4242',:'candidate_head');
 select 1 / case when not public.record_fam_owner_pr_observation(
   :'task_id'::uuid,4242,repeat('c',40),'owner_approved','review',null,null) then 1 else 0 end;
 ${writes.map(record).join("\n")}
@@ -116,7 +122,7 @@ select 1 / case when count(*)=3 then 1 else 0 end from private.fam_agent_task_ev
 where task_id=:'task_id'::uuid and actor='fam-governance-github-evidence-v1';
 rollback;
 `;
-const result = spawnSync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1"], {
+const result = spawnSync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "candidate_head=" + head], {
   input: sql, encoding: "utf8", timeout: 60000, maxBuffer: 1024 * 1024,
 });
 if (result.error || result.status !== 0) {

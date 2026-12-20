@@ -174,7 +174,7 @@ jobs:
           grep -q FAM_OWNER_PR_EVIDENCE_PASSED /tmp/fam-owner-evidence.log
           # The subsequent legacy replay deliberately leaves synthetic rows behind.
           FAM_DISPOSABLE_DB_TEST=1 node tests/integration/fam-owner-code-dispatch-rehearsal.mjs
-          FAM_DISPOSABLE_DB_TEST=1 node tests/integration/fam-owner-lifecycle-rehearsal.mjs
+          FAM_REPLAY_QA_SHA='${{ needs.qwen-evidence.outputs.patch_sha }}' FAM_REPLAY_QA_COMMIT='${{ needs.qwen-evidence.outputs.candidate_commit }}' FAM_DISPOSABLE_DB_TEST=1 node tests/integration/fam-owner-lifecycle-rehearsal.mjs
           FAM_DISPOSABLE_DB_TEST=1 node tests/integration/fam-owner-worker-handoff-rehearsal.mjs
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-replay.sql | tee /tmp/fam-owner-replay.log
           grep -q FAM_OWNER_TRIAGE_REPLAY_PASSED /tmp/fam-owner-replay.log
