@@ -7,10 +7,12 @@ const ledger = [{ version: "20261201000000", name: "baseline" }];
 const files = ["20261201000000_baseline.sql", "20261202000000_next.sql"];
 const evidence = () => ({
   checks: STAFF_REQUIRED_CHECKS.map((name, i) => ({ name, head_sha: sha, status: "completed", conclusion: "success", run_id: String(100 + i) })),
-  backup_restore: { scope: "full", sha256: "b".repeat(64), verification_run_id: "123", result: "success" },
+  backup_restore: { scope: "full", sha256: "b".repeat(64), verification_run_id: "123", result: "success", candidate_sha: sha },
   qa_secret_configured: true,
 });
-const assess = (overrides = {}) => assessStaffRelease({ candidateSha: sha, ledger, files, evidence: evidence(), ...overrides });
+const sql = Buffer.from("select 1;");
+const manifest = [{ file: files[1], sha256: createHash("sha256").update(sql).digest("hex") }];
+const assess = (overrides = {}) => assessStaffRelease({ candidateSha: sha, ledger, files, manifest, readSql: () => sql, evidence: evidence(), ...overrides });
 
 test("complete metadata still cannot authorize deployment", () => {
   const result = assess();
@@ -82,4 +84,15 @@ test("reviewed staff manifest matches the recorded ledger and repository SQL", (
     readSql: file => readFileSync(new URL(file, directory)) });
   assert.equal(bundle.ordered.length, 41);
   assert.deepEqual(bundle.historical_held, ["20261118212000"]);
+});
+
+test("release readiness binds SQL and restore evidence to the candidate", () => {
+  const stale = evidence();
+  stale.backup_restore.candidate_sha = "c".repeat(40);
+  assert.ok(assess({ evidence: stale }).blockers.includes("full_restore_evidence_missing"));
+  const changed = assess({ readSql: () => Buffer.from("select 2;") });
+  assert.equal(changed.migration_bundle_verified, false);
+  assert.ok(changed.blockers.includes("migration_bundle_unverified"));
+  assert.equal(changed.evidence_complete, false);
+  assert.ok(assess({ manifest: undefined }).blockers.includes("migration_bundle_unverified"));
 });
