@@ -38,6 +38,11 @@ if (!query || query.length > 1000) {
     }
     modelMs = Math.round(performance.now() - modelStart);
   }
+  // The model's fixed catalog cannot express "none". Require source-term support
+  // before exposing a suggestion, including when the model returned a valid ID.
+  if (!ranked.some(row => row.item.id === selected && row.matched >= 2 && row.score >= 5)) {
+    selected = null;
+  }
   const candidate = catalog.find(item => item.id === selected);
   if (!candidate) {
     console.log(JSON.stringify({ status: "uncertain", function: null, path: null, line: null,
