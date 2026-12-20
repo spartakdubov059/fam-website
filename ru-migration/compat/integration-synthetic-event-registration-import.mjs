@@ -7,6 +7,7 @@ import { createEventRegistrationYdbImporter } from './event-registration-ydb-imp
 import {importSyntheticEventRegistrations,rollbackSyntheticEventRegistrations,syntheticEventRollbackDigest}
   from './synthetic-event-registration-rollback.mjs';
 import {importSyntheticEventBatches,rollbackSyntheticEventBatches} from './synthetic-event-batches.mjs';
+import {createLinkedEventRegistrationImporter,linkedEventBatchRunId} from './linked-event-registration-import.mjs';
 
 // Disposable-YDB rehearsal only. All identities and event rows are generated here.
 const eventId=randomUUID(),ownerId=randomUUID(),firstUserId=randomUUID(),secondUserId=randomUUID(),cancelledUserId=randomUUID();
@@ -178,6 +179,25 @@ try{
   assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0].length,0);
   assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${secondEvent};`)[0].length,0);
   assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${emptyEvent};`)[0].length,0);
+  // The linked catalog step must use the same journal and permit read-only
+  // checkpoint verification without silently repairing missing records.
+  const linkedRun='synthetic-linked-'+randomUUID();
+  const linked=createLinkedEventRegistrationImporter(sql,{runId:linkedRun});
+  const linkedPlan={...mixedRegistration,occupancy:mixedOccupancy};
+  assert.equal((await linked.importBatch(linkedPlan)).code,'SYNTHETIC_EVENT_BATCHES_IMPORTED');
+  const readonlyQuery=tx=>(strings,...values)=>{
+    if(!/^\s*SELECT\b/i.test(strings[0]))throw Error('read_only');
+    return tx(strings,...values);
+  };
+  const readonly=readonlyQuery(sql);
+  readonly.begin=callback=>sql.begin(tx=>callback(readonlyQuery(tx)));
+  const replay=await createLinkedEventRegistrationImporter(readonly,{runId:linkedRun}).importBatch(linkedPlan);
+  assert.equal(replay.inserted,0);assert.equal(replay.unchanged,mixedRegistration.rows.length);
+  const missingJournal=await createLinkedEventRegistrationImporter(readonly,{runId:'synthetic-linked-'+randomUUID()}).importBatch(linkedPlan);
+  assert.equal(missingJournal.ok,false);
+  assert.equal((await rollbackSyntheticEventBatches({sql,runId:linkedEventBatchRunId(linkedRun),
+    registration:mixedRegistration,occupancy:mixedOccupancy,
+    expectedDigest:syntheticEventRollbackDigest(mixedRegistration,mixedOccupancy)})).code,'SYNTHETIC_EVENT_BATCHES_ROLLED_BACK');
   console.log('SYNTHETIC_LARGE_EVENT_PASS: 501 active registrations, mixed events, interrupted import and rollback, scope conflict');
   console.log('SYNTHETIC_EVENT_BATCH_ROLLBACK_PASS: resume, conflict, empty event and existing occupancy');
   console.log('YDB_SYNTHETIC_EVENT_REGISTRATION_IMPORT_PASS: transaction, source IDs, cancelled history, nullable/microsecond timestamps, exact retry and occupancy recovery');

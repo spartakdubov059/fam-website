@@ -8,7 +8,7 @@ import {createMessageYdbImporter} from './message-ydb-import.mjs';
 import {createNotificationReadYdbImporter} from './notification-read-ydb-import.mjs';
 import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
 import {createSchoolPulseYdbImporter} from './school-pulse-ydb-import.mjs';
-import {createEventRegistrationYdbImporter} from './event-registration-ydb-import.mjs';
+import {createLinkedEventRegistrationImporter} from './linked-event-registration-import.mjs';
 import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 import {createSchoolRoleRequestYdbImporter} from './school-role-request-ydb-import.mjs';
 import {createSuspensionYdbImporter} from './suspension-ydb-import.mjs';
@@ -40,9 +40,8 @@ const steps=[
   {name:'favorites',factory:createFavoriteYdbImporter,rows:'rows'},
   {name:'messages',factory:createMessageYdbImporter,rows:'rows'},
   {name:'notification_reads',factory:createNotificationReadYdbImporter,rows:'rows'},
-  {name:'event_registrations',factory(sql){
-    const importer=createEventRegistrationYdbImporter(sql);
-    return {importBatch({occupancy,...registration}){return importer.importBatch(registration,occupancy);}};
+  {name:'event_registrations',factory(sql,plan,plans,{runId}){
+    return createLinkedEventRegistrationImporter(sql,{runId});
   },rows:'rows'},
   {name:'school_pulse',factory(sql,plan){
     const schoolIds=new Set([...plan.announcements,...plan.polls,...plan.votes].map(row=>row.school_id));
@@ -351,7 +350,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
     ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,22,23,24,steps.length].includes(plans.length)
     ||typeof beforeImport!=='function'||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
-      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i>=16?10000:500))
+      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i===4||i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
