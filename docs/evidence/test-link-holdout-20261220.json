@@ -1,0 +1,1342 @@
+{
+  "method": "10 frozen holdouts, top 3, 5 alternating queries after warmup, index per snapshot",
+  "summary": {
+    "lexical": {
+      "first": 8,
+      "found": 9,
+      "missed": 1,
+      "extra": 21,
+      "query_p50_ms": 3.412,
+      "query_p95_ms": 5.145,
+      "build_p50_ms": 0.214
+    },
+    "previous": {
+      "first": 8,
+      "found": 9,
+      "missed": 1,
+      "extra": 21,
+      "query_p50_ms": 3.435,
+      "query_p95_ms": 5.684,
+      "build_p50_ms": 8.542
+    },
+    "proposed": {
+      "first": 8,
+      "found": 9,
+      "missed": 1,
+      "extra": 21,
+      "query_p50_ms": 3.218,
+      "query_p95_ms": 5.403,
+      "build_p50_ms": 10.838
+    }
+  },
+  "diagnostic": {
+    "id": "300",
+    "file": "index.html",
+    "revision": "6d35978477f971959b96b5750b0443d4b8f8c91d",
+    "expected": [
+      "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+    ],
+    "read_ms": 49.158,
+    "build_ms": {
+      "lexical": 0.342,
+      "previous": 13.334,
+      "proposed": 17.729
+    },
+    "times": {
+      "lexical": [
+        5.463,
+        4.767,
+        4.338,
+        4.813,
+        4.995
+      ],
+      "previous": [
+        5.146,
+        6.427,
+        4.38,
+        4.679,
+        4.743
+      ],
+      "proposed": [
+        5.458,
+        7.739,
+        4.309,
+        5.401,
+        4.625
+      ]
+    },
+    "scores": {
+      "lexical": {
+        "first": false,
+        "rank": null,
+        "missed": [
+          "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+        ],
+        "extra": [
+          "tests/moderation/fam-media-resilience.test.mjs",
+          "tests/security/fam-detailed-safety-report.test.mjs",
+          "tests/security/trusted-photo-review.test.mjs"
+        ]
+      },
+      "previous": {
+        "first": false,
+        "rank": null,
+        "missed": [
+          "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+        ],
+        "extra": [
+          "tests/security/fam-school-private-listings.test.mjs",
+          "tests/security/fam-private-event-archive.test.mjs",
+          "tests/security/fam-domain-sync.test.mjs"
+        ]
+      },
+      "proposed": {
+        "first": true,
+        "rank": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-school-private-listings.test.mjs",
+          "tests/security/fam-private-event-archive.test.mjs"
+        ]
+      }
+    },
+    "suggestions": {
+      "lexical": [
+        {
+          "path": "tests/moderation/fam-media-resilience.test.mjs",
+          "kind": "lexical"
+        },
+        {
+          "path": "tests/security/fam-detailed-safety-report.test.mjs",
+          "kind": "lexical"
+        },
+        {
+          "path": "tests/security/trusted-photo-review.test.mjs",
+          "kind": "lexical"
+        }
+      ],
+      "previous": [
+        {
+          "path": "tests/security/fam-school-private-listings.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-event-archive.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ],
+      "proposed": [
+        {
+          "path": "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs",
+          "kind": "declared_constant_url",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-school-private-listings.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-event-archive.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    "expected_evidence": {
+      "previous": "literal",
+      "proposed": "declared_constant_url",
+      "dynamic": true
+    }
+  },
+  "rows": [
+    {
+      "id": "holdout-1",
+      "file": "scripts/check-fam-domain-sync.mjs",
+      "revision": "01a9f23831856853d5a51a2ccbb3d262c3ae1ae7",
+      "expected": [
+        "tests/security/fam-domain-sync.test.mjs"
+      ],
+      "read_ms": 73.272,
+      "build_ms": {
+        "lexical": 0.704,
+        "previous": 22.5,
+        "proposed": 21.003
+      },
+      "times": {
+        "lexical": [
+          5.778,
+          4.912,
+          5.053,
+          4.91,
+          5.145
+        ],
+        "previous": [
+          4.571,
+          4.768,
+          5.087,
+          5.684,
+          6.524
+        ],
+        "proposed": [
+          4.646,
+          4.935,
+          4.805,
+          5.018,
+          5.236
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-netlify-release.test.mjs",
+            "tests/security/fam-pages-release.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-netlify-release.test.mjs",
+            "tests/security/fam-pages-release.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-netlify-release.test.mjs",
+            "tests/security/fam-pages-release.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/fam-domain-sync.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-netlify-release.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-pages-release.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/fam-domain-sync.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-netlify-release.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-pages-release.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/fam-domain-sync.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-netlify-release.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-pages-release.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-2",
+      "file": "scripts/check-fam-russia-reachability.mjs",
+      "revision": "cbe98e28239038a296ca9cc216586ed4ace020b5",
+      "expected": [
+        "tests/security/fam-russia-reachability.test.mjs"
+      ],
+      "read_ms": 39.862,
+      "build_ms": {
+        "lexical": 0.361,
+        "previous": 15.028,
+        "proposed": 18.964
+      },
+      "times": {
+        "lexical": [
+          4.653,
+          4.328,
+          4.752,
+          4.335,
+          4.349
+        ],
+        "previous": [
+          4.517,
+          4.286,
+          4.467,
+          4.762,
+          4.379
+        ],
+        "proposed": [
+          7.726,
+          5.153,
+          4.479,
+          4.938,
+          4.689
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-domain-fallback.test.mjs",
+            "tests/security/fam-codex-developer-workflow.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-domain-fallback.test.mjs",
+            "tests/security/fam-codex-developer-workflow.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-domain-fallback.test.mjs",
+            "tests/security/fam-codex-developer-workflow.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/fam-russia-reachability.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/fam-russia-reachability.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/fam-russia-reachability.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-3",
+      "file": "supabase/functions/submit-content/index.ts",
+      "revision": "fde13dc556d0e9664c774483e93bda6b3adb475c",
+      "expected": [
+        "tests/security/fam-message-school-boundary.test.mjs"
+      ],
+      "read_ms": 38.449,
+      "build_ms": {
+        "lexical": 0.352,
+        "previous": 11.7,
+        "proposed": 14.292
+      },
+      "times": {
+        "lexical": [
+          4.705,
+          4.153,
+          4.572,
+          5.119,
+          4.447
+        ],
+        "previous": [
+          4.333,
+          4.814,
+          5.175,
+          4.716,
+          4.437
+        ],
+        "proposed": [
+          4.281,
+          4.219,
+          4.541,
+          4.73,
+          5.403
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/moderation/fam-media-resilience.test.mjs",
+            "tests/security/fam-agent-governance.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/trusted-photo-review.test.mjs",
+            "tests/security/fam-domain-fallback.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/trusted-photo-review.test.mjs",
+            "tests/security/fam-domain-fallback.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/fam-message-school-boundary.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/moderation/fam-media-resilience.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/fam-message-school-boundary.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/fam-message-school-boundary.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-4",
+      "file": "scripts/fam-agent-bridge.mjs",
+      "revision": "e574e905da574356eb847ec4a92b3ea64894adfa",
+      "expected": [
+        "tests/security/fam-agent-bridge.test.mjs"
+      ],
+      "read_ms": 52.682,
+      "build_ms": {
+        "lexical": 0.333,
+        "previous": 10.63,
+        "proposed": 16.759
+      },
+      "times": {
+        "lexical": [
+          4.554,
+          3.842,
+          4.033,
+          3.725,
+          4.332
+        ],
+        "previous": [
+          6.068,
+          4.986,
+          4.267,
+          3.846,
+          3.738
+        ],
+        "proposed": [
+          5.537,
+          4.083,
+          4.549,
+          4.548,
+          3.8
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": false,
+          "rank": 3,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-agent-live-smoke.test.mjs",
+            "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": false,
+          "rank": 2,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-agent-live-smoke.test.mjs",
+            "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": false,
+          "rank": 2,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-agent-live-smoke.test.mjs",
+            "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/fam-agent-live-smoke.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-coder-retry-recovery.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-bridge.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/fam-agent-live-smoke.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-coder-retry-recovery.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/fam-agent-live-smoke.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-coder-retry-recovery.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-5",
+      "file": "scripts/fam-governance-bridge.mjs",
+      "revision": "bdb8325843f4d02590723d396d5b3f803d04618a",
+      "expected": [
+        "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+      ],
+      "read_ms": 39.817,
+      "build_ms": {
+        "lexical": 0.28,
+        "previous": 9.955,
+        "proposed": 13.024
+      },
+      "times": {
+        "lexical": [
+          3.912,
+          3.412,
+          3.565,
+          3.473,
+          3.827
+        ],
+        "previous": [
+          3.899,
+          3.591,
+          3.458,
+          3.474,
+          3.435
+        ],
+        "proposed": [
+          4.013,
+          3.95,
+          3.813,
+          3.925,
+          3.674
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-governance-bridge.test.mjs",
+            "tests/security/fam-agent-metrics.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": false,
+          "rank": null,
+          "missed": [
+            "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+          ],
+          "extra": [
+            "tests/security/fam-governance-bridge.test.mjs",
+            "tests/security/fam-agent-metrics.test.mjs",
+            "tests/security/fam-agent-governance.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": false,
+          "rank": null,
+          "missed": [
+            "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+          ],
+          "extra": [
+            "tests/security/fam-governance-bridge.test.mjs",
+            "tests/security/fam-agent-metrics.test.mjs",
+            "tests/security/fam-agent-governance.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/fam-agent-coder-retry-recovery.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-metrics.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-metrics.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "indirect_static",
+            "via": [
+              "scripts/fam-agent-governance.mjs"
+            ]
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-metrics.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "indirect_static",
+            "via": [
+              "scripts/fam-agent-governance.mjs"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-6",
+      "file": "supabase/functions/fam-listing-image-worker/index.ts",
+      "revision": "1c66b729bacc800b00b0eec27af24ac75d596289",
+      "expected": [
+        "tests/security/idea-photo-stable-path.test.mjs"
+      ],
+      "read_ms": 37.849,
+      "build_ms": {
+        "lexical": 0.209,
+        "previous": 8.542,
+        "proposed": 10.838
+      },
+      "times": {
+        "lexical": [
+          2.883,
+          3.284,
+          2.856,
+          3.41,
+          2.946
+        ],
+        "previous": [
+          2.874,
+          2.972,
+          2.96,
+          4.179,
+          3.09
+        ],
+        "proposed": [
+          3.218,
+          2.97,
+          3.074,
+          2.865,
+          2.911
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-agent-governance.test.mjs",
+            "tests/moderation/fam-media-resilience.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-listing-image-worker.test.mjs",
+            "tests/security/trusted-school-media-queue.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-listing-image-worker.test.mjs",
+            "tests/security/trusted-school-media-queue.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/idea-photo-stable-path.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/moderation/fam-media-resilience.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/idea-photo-stable-path.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/idea-photo-stable-path.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-7",
+      "file": "supabase/functions/moderate/image-reviewer.ts",
+      "revision": "3214db5098539ee5adb57b457b3457f743de98bd",
+      "expected": [
+        "tests/moderation/image-reviewer-resilience.test.mjs"
+      ],
+      "read_ms": 41.932,
+      "build_ms": {
+        "lexical": 0.214,
+        "previous": 8.476,
+        "proposed": 10.186
+      },
+      "times": {
+        "lexical": [
+          2.341,
+          2.305,
+          2.317,
+          2.385,
+          2.28
+        ],
+        "previous": [
+          2.307,
+          2.563,
+          2.373,
+          2.598,
+          2.324
+        ],
+        "proposed": [
+          2.398,
+          3.097,
+          2.36,
+          2.363,
+          2.651
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": false,
+          "rank": null,
+          "missed": [
+            "tests/moderation/image-reviewer-resilience.test.mjs"
+          ],
+          "extra": [
+            "tests/security/fam-agent-governance.test.mjs",
+            "tests/moderation/fam-media-resilience.test.mjs",
+            "tests/security/fam-listing-image-worker.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-agent-governance.test.mjs",
+            "tests/moderation/fam-media-resilience.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-agent-governance.test.mjs",
+            "tests/moderation/fam-media-resilience.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/moderation/fam-media-resilience.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/moderation/image-reviewer-resilience.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          },
+          {
+            "path": "tests/moderation/fam-media-resilience.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/moderation/image-reviewer-resilience.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          },
+          {
+            "path": "tests/moderation/fam-media-resilience.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-8",
+      "file": "supabase/functions/fam-listing-image-worker/photo-review-policy.js",
+      "revision": "ad51749f29cc27d2d3b801830530ba74478d16fa",
+      "expected": [
+        "tests/security/trusted-school-media-queue.test.mjs"
+      ],
+      "read_ms": 40.509,
+      "build_ms": {
+        "lexical": 0.212,
+        "previous": 6.834,
+        "proposed": 9.279
+      },
+      "times": {
+        "lexical": [
+          2.269,
+          2.229,
+          2.471,
+          2.465,
+          2.364
+        ],
+        "previous": [
+          2.325,
+          2.907,
+          2.556,
+          2.525,
+          2.326
+        ],
+        "proposed": [
+          2.341,
+          2.511,
+          2.286,
+          2.256,
+          2.359
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/trusted-photo-review.test.mjs",
+            "tests/moderation/fam-media-resilience.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-listing-image-worker.test.mjs",
+            "tests/security/trusted-photo-review.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-listing-image-worker.test.mjs",
+            "tests/security/trusted-photo-review.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/moderation/fam-media-resilience.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "indirect_static",
+            "via": [
+              "supabase/functions/fam-listing-image-worker/index.ts"
+            ]
+          },
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "indirect_static",
+            "via": [
+              "supabase/functions/fam-listing-image-worker/index.ts"
+            ]
+          },
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-9",
+      "file": "scripts/local-model-patch.mjs",
+      "revision": "e435cbb9e7b1bd692c891be9f0c272a9a770547b",
+      "expected": [
+        "tests/security/local-model-patch.test.mjs"
+      ],
+      "read_ms": 39.684,
+      "build_ms": {
+        "lexical": 0.19,
+        "previous": 6.797,
+        "proposed": 8.31
+      },
+      "times": {
+        "lexical": [
+          2.107,
+          2.272,
+          1.995,
+          1.966,
+          1.963
+        ],
+        "previous": [
+          2.183,
+          2.086,
+          2.006,
+          2.009,
+          2.435
+        ],
+        "proposed": [
+          2.045,
+          2.012,
+          2.421,
+          2.056,
+          2.058
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-local-agent.test.mjs",
+            "tests/security/fam-agent-report.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-codex-developer-workflow.test.mjs",
+            "tests/security/fam-local-agent.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-codex-developer-workflow.test.mjs",
+            "tests/security/fam-local-agent.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/local-model-patch.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-local-agent.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-report.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/local-model-patch.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "indirect_static",
+            "via": [
+              "scripts/run-local-coder.mjs"
+            ]
+          },
+          {
+            "path": "tests/security/fam-local-agent.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/local-model-patch.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "indirect_static",
+            "via": [
+              "scripts/run-local-coder.mjs"
+            ]
+          },
+          {
+            "path": "tests/security/fam-local-agent.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "holdout-10",
+      "file": "supabase/functions/submit-content/photo-review-policy.js",
+      "revision": "b5ed5641a10cfd51bfdcbb1d20d436062c89a7cf",
+      "expected": [
+        "tests/security/trusted-photo-review.test.mjs"
+      ],
+      "read_ms": 38.918,
+      "build_ms": {
+        "lexical": 0.183,
+        "previous": 6.588,
+        "proposed": 9.213
+      },
+      "times": {
+        "lexical": [
+          2.261,
+          2.022,
+          2.035,
+          6.288,
+          2.06
+        ],
+        "previous": [
+          2.111,
+          2.104,
+          2.077,
+          2.275,
+          2.088
+        ],
+        "proposed": [
+          2.125,
+          2.111,
+          2.347,
+          2.083,
+          2.493
+        ]
+      },
+      "scores": {
+        "lexical": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-codex-developer-workflow.test.mjs",
+            "tests/security/site-a11y-seo.test.mjs"
+          ]
+        },
+        "previous": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-codex-developer-workflow.test.mjs",
+            "tests/security/site-a11y-seo.test.mjs"
+          ]
+        },
+        "proposed": {
+          "first": true,
+          "rank": 1,
+          "missed": [],
+          "extra": [
+            "tests/security/fam-codex-developer-workflow.test.mjs",
+            "tests/security/site-a11y-seo.test.mjs"
+          ]
+        }
+      },
+      "suggestions": {
+        "lexical": [
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/site-a11y-seo.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "previous": [
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          },
+          {
+            "path": "tests/security/site-a11y-seo.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ],
+        "proposed": [
+          {
+            "path": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "direct_static",
+            "via": []
+          },
+          {
+            "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          },
+          {
+            "path": "tests/security/site-a11y-seo.test.mjs",
+            "kind": "unmatched",
+            "via": []
+          }
+        ]
+      }
+    }
+  ]
+}
