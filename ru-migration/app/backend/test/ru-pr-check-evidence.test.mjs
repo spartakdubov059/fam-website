@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRuPrCheckVerifier } from '../services/ru-pr-check-evidence.mjs';
+import { createRuPrCheckVerifier, REQUIRED_RU_WORKFLOWS } from '../services/ru-pr-check-evidence.mjs';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const sha = 'a'.repeat(40);
 const pr = { number: 167, state: 'open', head: { sha, ref: 'codex/fam-ru-test',
   repo: { full_name: 'spartakdubov059/fam-website' } } };
 const definitions = [
   ['Installed SDK & Sharp smoke test', 'fam-ru-sdk-compat.yml', '24086c8aabb7c2ac909707c3c91a13566ab721e9'],
-  ['local-ydb', 'fam-ru-ydb-local.yml', 'e306be725849b7666a66e57b3cc4ab12a0713836'],
+  ['local-ydb', 'fam-ru-ydb-local.yml', '968d418f48c8cd300a2a995075acd0b7e200b0bf'],
   ['Russian content safety tests', 'moderation-regression.yml', '59a6d0eba2153b31fd4416d71014286452b1aa54'],
-  ['Изолированные тесты штаба FAM RU', 'fam-ru-agent-governance.yml', 'df7d5769472e020d7dd19f50e31bd4e83896b05f'],
+  ['Изолированные тесты штаба FAM RU', 'fam-ru-agent-governance.yml', 'c21d784757ac9f59b5f1b0bbc964160042cb1c1c'],
 ];
 function fixture(change = () => {}) {
   const checks = definitions.map(([name], i) => ({ name, head_sha: sha, check_suite: { id: i + 1 },
@@ -59,4 +61,14 @@ test('rejects other branches and invalid references', async () => {
   const { verify, state } = fixture();
   await assert.rejects(verify({ number: 167, sha: '../main' }));
   assert.equal(state.calls.length, 0);
+});
+
+
+test('reviewed workflow pins match the repository Git blobs', () => {
+  assert.deepEqual(REQUIRED_RU_WORKFLOWS.map(({ name, file, blob }) => [name, file, blob]), definitions);
+  for (const { file, blob } of REQUIRED_RU_WORKFLOWS) {
+    const bytes = readFileSync(new URL('../../../../.github/workflows/' + file, import.meta.url));
+    const actual = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+    assert.equal(actual, blob, file + ' requires explicit workflow review');
+  }
 });

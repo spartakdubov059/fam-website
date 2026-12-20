@@ -1,11 +1,11 @@
 const REPO = 'spartakdubov059/fam-website';
 // Reviewed workflow Git blob IDs. Updating a workflow requires an explicit pin review.
-const REQUIRED = Object.freeze([
+export const REQUIRED_RU_WORKFLOWS = Object.freeze([
   { name: 'Installed SDK & Sharp smoke test', file: 'fam-ru-sdk-compat.yml', blob: '24086c8aabb7c2ac909707c3c91a13566ab721e9' },
-  { name: 'local-ydb', file: 'fam-ru-ydb-local.yml', blob: 'e306be725849b7666a66e57b3cc4ab12a0713836' },
+  { name: 'local-ydb', file: 'fam-ru-ydb-local.yml', blob: '968d418f48c8cd300a2a995075acd0b7e200b0bf' },
   { name: 'Russian content safety tests', file: 'moderation-regression.yml', blob: '59a6d0eba2153b31fd4416d71014286452b1aa54' },
-  { name: 'Изолированные тесты штаба FAM RU', file: 'fam-ru-agent-governance.yml', blob: 'df7d5769472e020d7dd19f50e31bd4e83896b05f' },
-]);
+  { name: 'Изолированные тесты штаба FAM RU', file: 'fam-ru-agent-governance.yml', blob: 'c21d784757ac9f59b5f1b0bbc964160042cb1c1c' },
+].map(Object.freeze));
 const workflowPath = file => `.github/workflows/${file}`;
 const SHA = /^[0-9a-f]{40}$/i;
 
@@ -41,7 +41,7 @@ export function createRuPrCheckVerifier({ fetchImpl = globalThis.fetch, token } 
         || !Array.isArray(runs.workflow_runs) || runs.workflow_runs.length !== runs.total_count)
       return { ok: false, reason: 'incomplete_workflow_list' };
     const checks = [];
-    for (const required of REQUIRED) {
+    for (const required of REQUIRED_RU_WORKFLOWS) {
       const matches = data.check_runs.filter(c => c.name === required.name && c.app?.slug === 'github-actions'
         && c.head_sha?.toLowerCase() === expected);
       const matchingRuns = runs.workflow_runs.filter(r => r.path === workflowPath(required.file)
