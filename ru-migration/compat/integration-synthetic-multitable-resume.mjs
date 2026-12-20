@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
 import { RU_MIGRATION_TABLES, prepareCompleteSyntheticBatchPlan } from './synthetic-batch-migration.mjs';
+import { runSyntheticBatchRehearsal } from './synthetic-batch-runner.mjs';
 import { createSyntheticYdbBatchWriter } from './synthetic-ydb-batch-writer.mjs';
 import { toYdbTimestamp } from './notification-read-ydb-import.mjs';
 
@@ -24,8 +25,10 @@ const plan = prepareCompleteSyntheticBatchPlan({snapshot_id:snapshot,tables:cata
 assert.equal(plan.ok,true);
 assert.equal(plan.table_count,42);
 assert.equal(plan.batch_count,4);
-const driver1 = new Driver('grpc://127.0.0.1:2136/local');
-const driver2 = new Driver('grpc://127.0.0.1:2136/local');
+const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT || 'grpc://127.0.0.1:2136/local';
+assert.match(endpoint, /^grpc:\/\/127\.0\.0\.1:(2136|2236)\/local$/);
+const driver1 = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
+const driver2 = new Driver(endpoint, { 'ydb.sdk.enable_discovery': false });
 function client(driver) {
   const q=query(driver);
   const sql=(strings,...values)=>{
@@ -109,6 +112,15 @@ try {
   for(const table of keys)assert.equal(await sql2.begin(tx=>verify(tx,table,tableRows(table))),true);
   assert.equal((await sql2`SELECT listing_id FROM fam_favorites WHERE user_id=${user};`)[0].length,3);
   assert.equal((await sql2`SELECT notification_key FROM fam_notification_reads WHERE user_id=${user};`)[0].length,3);
+  const adapters = Object.fromEntries(keys.map(table => [table, {
+    writeRows: (tx, items) => write(tx, table, items),
+    verifyRows: (tx, items) => verify(tx, table, items),
+  }]));
+  const replay = await runSyntheticBatchRehearsal({
+    snapshot: { snapshot_id: snapshot, tables: catalog }, plan, expectedPlanDigest: plan.plan_digest,
+    writer: writer2, adapters,
+  });
+  assert.deepEqual([replay.ok, replay.committed, replay.replayed, replay.tables], [true, 0, 4, 42]);
   console.log('YDB_MULTITABLE_RESUME_PASS: two target tables, six rows, four exact checkpoints; cross-table drift refused; concurrent resume reconciled');
   await sql2.begin(async tx=>{
     await tx`DELETE FROM fam_favorites WHERE user_id=${user};`;

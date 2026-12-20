@@ -313,6 +313,8 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-operational-restore.mjs
       - name: Rehearse preserving temporary account restrictions and rebuilding open locks
         run: node ru-migration/compat/integration-synthetic-suspension-import.mjs
+      - name: Test synthetic batch orchestration
+        run: node --test ru-migration/compat/synthetic-batch-runner.test.mjs
       - name: Rehearse checkpointed synthetic batch import and resume
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/compat/synthetic-migration-checkpoint-schema.yql)"
