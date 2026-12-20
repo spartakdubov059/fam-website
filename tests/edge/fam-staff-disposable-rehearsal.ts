@@ -267,7 +267,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         release_authorized?: boolean;
         legal_advisory?: {status: string} | null;
         operations_snapshot?: {queued: number} | null;
-        security_snapshot?: {state: string; protected_rpc_permissions: boolean; private_tables_rls_enabled: boolean; private_tables_no_client_grants: boolean} | null;
+        security_snapshot?: {observed_at: string; protected_rpc_permissions: boolean; private_tables_rls_enabled: boolean; private_tables_no_client_grants: boolean} | null;
         development_advisory?: {state: string; release_authorized: boolean} | null;
       };
       return await adapter("get_boss_report", {request_id:id}) as unknown as OwnerReport;
@@ -303,7 +303,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         checks.private_tables_rls_enabled !== true || checks.private_tables_no_client_grants !== true) throw new Error("security_snapshot_failed");
 
     const securityOwner = await ownerResult();
-    if (!securityOwner.ok || securityOwner.security_snapshot?.state !== "observed" ||
+    if (!securityOwner.ok || !securityOwner.security_snapshot?.observed_at ||
         securityOwner.security_snapshot.protected_rpc_permissions !== true ||
         securityOwner.security_snapshot.private_tables_rls_enabled !== true ||
         securityOwner.security_snapshot.private_tables_no_client_grants !== true) throw new Error("security_owner_projection_failed");
