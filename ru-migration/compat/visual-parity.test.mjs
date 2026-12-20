@@ -154,3 +154,23 @@ test('FAM RU serves the exact six original banner image files',()=>{
       createHash('sha256').update(original).digest('hex'),`${name} differs from original FAM`);
   }
 });
+
+test('PWA and installation use the pinned current source icons',()=>{
+  const pinned=JSON.parse(readFileSync(new URL('./volna-pwa-source-manifest.json',import.meta.url),'utf8'));
+  const manifest=JSON.parse(readFileSync(new URL('../app/web/manifest.webmanifest',import.meta.url),'utf8'));
+  assert.match(pinned.revision,/^[0-9a-f]{40}$/);
+  assert.equal(manifest.icons.length,Object.keys(pinned.files).length);
+  for(const [name,source] of Object.entries(pinned.files)){
+    const bytes=readFileSync(new URL(`../app/web/assets/${name}`,import.meta.url));
+    assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16),source.size);
+    assert.equal(bytes.readUInt32BE(20),source.size);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),source.sha256);
+    assert.equal(createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),source.git_blob);
+    assert.ok(manifest.icons.some(icon=>icon.src===`/assets/${name}`&&icon.sizes===`${source.size}x${source.size}`));
+  }
+  assert.match(readFileSync(new URL('../app/web/index.html',import.meta.url),'utf8'),
+    /rel="apple-touch-icon" href="\/assets\/volna-pwa-192\.png"/);
+  assert.equal((ruShell.match(/src="\/assets\/volna-pwa-192\.png"/g)??[]).length,2,
+    'both installation dialog illustrations use the current icon');
+});
