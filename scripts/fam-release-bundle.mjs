@@ -76,4 +76,3 @@ export function buildFAMPublicBundle({ root = process.cwd(), destination = join(
 export function writeStaticFile(destination, name, content) {
   writeFileSync(join(resolve(destination), name), content, "utf8");
 }
-

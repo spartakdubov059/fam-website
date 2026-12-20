@@ -43,4 +43,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const files = buildFAMNetlifyRelease({ authProxyProduction });
   console.log(`Packaged ${files.length} public FAM files for Netlify, excluding repository internals.`);
 }
-

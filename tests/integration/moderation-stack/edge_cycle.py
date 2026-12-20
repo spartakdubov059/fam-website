@@ -309,5 +309,3 @@ avatar = submit({"kind": "avatar", "image_url": avatar_url})
 expect(avatar.get("status") == "pending", "avatar queue")
 expect(worker().get("avatar_approved") == 1, "avatar worker approval")
 print("Local Edge listing, photo, idea, message, reports, worker, outage, privacy and role checks passed")
-
-
