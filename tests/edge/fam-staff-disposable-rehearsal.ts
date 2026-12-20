@@ -1,6 +1,7 @@
 // CI-only integration rehearsal. Actual Edge handlers use a local PostgreSQL
 // transaction in place of PostgREST. No model, network or production credentials.
 import { bridgeRequest } from "../../scripts/fam-agent-bridge.mjs";
+import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 const RPC = {
   confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
@@ -158,7 +159,18 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       return await response.json();
     }
     const worker = await invoke(0, {});
-    if (worker.ok !== true || worker.owner_triage?.dispatched !== 1) throw new Error("owner_triage_not_dispatched");
+    if (worker.ok !== true || worker.owner_triage?.dispatched !== 0 ||
+        worker.owner_triage?.clarification !== 1) throw new Error("unapproved_dispatch_not_blocked");
+    // Only the isolated test explicitly enables the experimental handoff.
+    // The deployed Edge handler above has no opt-in.
+    const approvedSyntheticTriage = () => processOwnerTriage(
+      (name: string, body: Record<string, unknown>) => db.rpc(name, body),
+      "fam-agent-worker-v1", { experimentalQwenApproved: true });
+    await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555562','FAM_CURRENT',
+        'Добавь кнопку обратной связи на страницу проекта') \\gset
+      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    if ((await approvedSyntheticTriage()).dispatched !== 1) throw new Error("owner_triage_not_dispatched");
     const workerId = "fam-agent-qwen-coder-v1-1001-1";
     const claim = await invoke(1, { action: "claim", worker_id: workerId });
     if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task) throw new Error("unsafe_claim");
@@ -180,7 +192,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555561','FAM_CURRENT',
         'Добавь кнопку обратной связи на страницу проекта') \\gset
       reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
-    if ((await invoke(0, {})).owner_triage?.dispatched !== 1) throw new Error("alternate_triage_failed");
+    if ((await approvedSyntheticTriage()).dispatched !== 1) throw new Error("alternate_triage_failed");
     const alternate = await invoke(1, { action: "claim", worker_id: workerId });
     const alternateTask = { worker_id: workerId, task_id: alternate.task.id };
     if (!(await invoke(1, { action: "start", ...alternateTask })).started) throw new Error("alternate_start_failed");
@@ -194,7 +206,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555556','FAM_CURRENT',
         'Исправь отображение блока объявлений на сайте') \\gset
       reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
-    if ((await invoke(0, {})).owner_triage?.dispatched !== 1) throw new Error("candidate_triage_failed");
+    if ((await approvedSyntheticTriage()).dispatched !== 1) throw new Error("candidate_triage_failed");
     const candidate = await invoke(1, { action: "claim", worker_id: workerId });
     if (candidate.task?.owner_template !== "announcements_display") throw new Error("candidate_claim_failed");
     const candidateTask = { worker_id: workerId, task_id: candidate.task.id };
