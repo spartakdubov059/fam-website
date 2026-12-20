@@ -15,7 +15,7 @@ const rows = result => {
 function partition(runId, registration, occupancy, expectedDigest, batchSize) {
   try {
     if (!/^synthetic-rollback-events-[a-z0-9-]{8,70}$/.test(runId)
-      || !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 100
+      || !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 500
       || syntheticEventRollbackDigest(registration, occupancy) !== expectedDigest
       || !validateEventRegistrationImportPlan(registration, occupancy).ok
       || registration.rows.some(r => !r.school_id.startsWith('synthetic-'))) return null;
@@ -26,7 +26,9 @@ function partition(runId, registration, occupancy, expectedDigest, batchSize) {
     };
     for (const row of registration.rows) group(row.event_id).registrations.push(row);
     for (const row of occupancy.rows) group(row.event_id).occupancy.push(row);
-    if ([...groups.values()].some(g => g.registrations.length > 100)) return { oversized: true };
+    // The application supports up to 500 seats. Keep each event atomic; large
+    // historical queues still require a separately reviewed migration strategy.
+    if ([...groups.values()].some(g => g.registrations.length > 500)) return { oversized: true };
     const pieces = [];
     let current = null, weight = 0;
     for (const [, g] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {

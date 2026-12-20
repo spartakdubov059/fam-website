@@ -29,6 +29,7 @@ assert.equal(exported.ok,true,JSON.stringify(exported));
 assert.equal(exported.live_import_authorized,false);
 const mapped=exported.mapping,occupancy=exported.occupancy;
 const secondEvent=randomUUID(),emptyEvent=randomUUID();
+const largeEvent=randomUUID(),largeUsers=Array.from({length:101},()=>randomUUID());
 const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT||'grpc://127.0.0.1:2136/local';
 if(!/^grpc:\/\/127\.0\.0\.1:\d{4,5}\/local$/.test(endpoint))throw Error('loopback_required');
 const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
@@ -120,15 +121,40 @@ try{
   assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${emptyEvent};`)[0].length,0);
   assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${eventId};`)[0].length,3);
   assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0],[{taken:2}]);
+  // A single event can have more than 100 historical registrations. Its
+  // occupancy and all registrations must still share a guarded transaction.
+  await sql.begin(async tx=>{
+    for(const userId of largeUsers)await tx`INSERT INTO fam_user_profiles
+      (issuer,subject,user_id,school_id,role,active) VALUES (${issuer},${userId},${userId},${schoolId},'student',true);`;
+    await tx`INSERT INTO fam_listings
+      (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
+      VALUES (${largeEvent},${ownerId},${schoolId},'synthetic event','synthetic description','Мероприятия','0',true,'','',
+        'request',Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST(${timestamp} AS Timestamp)));`;
+  });
+  const largeRegistration={...mapped,rows:largeUsers.map(user_id=>({...mapped.rows[0],event_id:largeEvent,
+    user_id,legacy_source_id:randomUUID(),status:'cancelled'}))};
+  const largeOccupancy={...occupancy,rows:[{event_id:largeEvent,taken:0}]};
+  const largeBatch={sql,runId:'synthetic-rollback-events-'+randomUUID(),registration:largeRegistration,
+    occupancy:largeOccupancy,expectedDigest:syntheticEventRollbackDigest(largeRegistration,largeOccupancy)};
+  assert.equal((await importSyntheticEventBatches(largeBatch)).code,'SYNTHETIC_EVENT_BATCHES_IMPORTED');
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent};`)[0].length,101);
+  assert.equal((await rollbackSyntheticEventBatches(largeBatch)).code,'SYNTHETIC_EVENT_BATCHES_ROLLED_BACK');
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent};`)[0].length,0);
+  assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0].length,0);
+  const oversized={...largeRegistration,rows:Array.from({length:501},()=>({...mapped.rows[0],
+    event_id:largeEvent,user_id:randomUUID(),legacy_source_id:randomUUID(),status:'cancelled'}))};
+  assert.equal((await importSyntheticEventBatches({...largeBatch,registration:oversized,
+    expectedDigest:syntheticEventRollbackDigest(oversized,largeOccupancy)})).code,'EVENT_BATCH_SINGLE_EVENT_LIMIT');
   console.log('SYNTHETIC_EVENT_BATCH_ROLLBACK_PASS: resume, conflict, empty event and existing occupancy');
   console.log('YDB_SYNTHETIC_EVENT_REGISTRATION_IMPORT_PASS: transaction, source IDs, cancelled history, nullable/microsecond timestamps, exact retry and occupancy recovery');
 }finally{
   if(connected){
     await sql.begin(async tx=>{
-      await tx`DELETE FROM fam_event_registrations WHERE event_id IN (${eventId},${secondEvent},${emptyEvent});`;
-      await tx`DELETE FROM fam_event_occupancy WHERE event_id IN (${eventId},${secondEvent},${emptyEvent});`;
-      await tx`DELETE FROM fam_listings WHERE id IN (${eventId},${secondEvent},${emptyEvent});`;
+      await tx`DELETE FROM fam_event_registrations WHERE event_id IN (${eventId},${secondEvent},${emptyEvent},${largeEvent});`;
+      await tx`DELETE FROM fam_event_occupancy WHERE event_id IN (${eventId},${secondEvent},${emptyEvent},${largeEvent});`;
+      await tx`DELETE FROM fam_listings WHERE id IN (${eventId},${secondEvent},${emptyEvent},${largeEvent});`;
       await tx`DELETE FROM fam_user_profiles WHERE issuer=${issuer} AND subject IN (${ownerId},${firstUserId},${secondUserId},${cancelledUserId});`;
+      for(const userId of largeUsers)await tx`DELETE FROM fam_user_profiles WHERE issuer=${issuer} AND subject=${userId};`;
     });
   }
   await driver.close();
