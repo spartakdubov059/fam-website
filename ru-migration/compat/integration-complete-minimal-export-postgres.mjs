@@ -9,7 +9,7 @@ import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {createPostgresLegacyEventImageInventoryReader,migrateLegacyEventImageInventory} from './legacy-event-image-inventory.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
-import {rehearseSyntheticCatalogMigration,rehearseAtomicSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
+import {rehearseSyntheticCatalogMigration,rehearseAtomicSyntheticCatalogMigration,rehearseAndRollbackAtomicSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 import {makeSyntheticSecurityReview,makeSyntheticRestartVerification} from './synthetic-security-review-fixture.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
@@ -584,6 +584,17 @@ try{
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
+        const dryRun='synthetic-linked-'+randomUUID();
+        const verifiedRollback=await rehearseAndRollbackAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:dryRun,mediaStore:restoreMediaStore});
+        assert.equal(verifiedRollback.code,'SYNTHETIC_CATALOG_VERIFIED_AND_ROLLED_BACK',JSON.stringify(verifiedRollback));
+        assert.equal(verifiedRollback.rolled_back,true);
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0,
+          'a fully verified dry run leaves no imported listings');
+        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${dryRun};`)[0].length,0);
+        const afterDryRun=await readSyntheticLinkedIdentities(restoreSql,identityScope);
+        assert.equal(compareSyntheticLinkedIdentities(restoredIdentities.identities,afterDryRun.identities).ok,true,
+          'pre-existing account links survive rollback');
         const lateAtomicRun='synthetic-linked-'+randomUUID();
         const lateAtomic=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
           runId:lateAtomicRun,mediaStore:restoreMediaStore,interruptAfter:'reviewed_dispositions'});

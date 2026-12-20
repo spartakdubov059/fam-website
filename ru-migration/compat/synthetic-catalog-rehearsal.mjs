@@ -17,7 +17,17 @@ export async function rehearseSyntheticCatalogMigration({ batch, sql, runId, med
 // Small, disposable rehearsal only. All nested importer transactions share
 // one YDB transaction; any failed step must throw to prevent its commit.
 // Large migrations use the checkpointed path and need separate rollback planning.
-export async function rehearseAtomicSyntheticCatalogMigration({ batch, sql, runId, mediaStore, interruptAfter } = {}) {
+export async function rehearseAtomicSyntheticCatalogMigration(options = {}) {
+  return runAtomicSyntheticCatalogMigration(options, false);
+}
+
+// Execute and verify the entire small synthetic catalog, then deliberately
+// abort its transaction. No object-storage writes or compensating deletes.
+export async function rehearseAndRollbackAtomicSyntheticCatalogMigration(options = {}) {
+  return runAtomicSyntheticCatalogMigration(options, true);
+}
+
+async function runAtomicSyntheticCatalogMigration({ batch, sql, runId, mediaStore, interruptAfter } = {}, rollbackOnSuccess) {
   const fail = code => ({ ok: false, code, live_cutover_authorized: false });
   if (typeof sql !== 'function' || typeof sql.begin !== 'function' || typeof mediaStore?.get !== 'function'
     || typeof runId !== 'string' || !/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)
@@ -28,9 +38,13 @@ export async function rehearseAtomicSyntheticCatalogMigration({ batch, sql, runI
   if (prepared.separate_exports.length || prepared.plans.length !== SYNTHETIC_CATALOG_STEP_COUNT
     || Buffer.byteLength(JSON.stringify(prepared.plans)) > 256 * 1024)
     return fail('ATOMIC_CATALOG_SCOPE_EXCEEDED');
-  let outcome;
+  let outcome, rollbackRequested = false;
   try {
     await sql.begin(async tx => {
+      if (rollbackOnSuccess) {
+        const existing = (await tx`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id = ${runId} LIMIT 1;`)[0];
+        if (!Array.isArray(existing) || existing.length) throw Error('rollback_run_not_fresh');
+      }
       const shared = (strings, ...values) => tx(strings, ...values);
       shared.begin = callback => callback(shared);
       outcome = await rehearseSyntheticLinkedMigration({ sql: shared, runId, plans: prepared.plans,
@@ -38,9 +52,23 @@ export async function rehearseAtomicSyntheticCatalogMigration({ batch, sql, runI
         async afterImport(step) { if (step === interruptAfter) throw Error('synthetic interruption'); },
       });
       if (!outcome.ok) throw Error('atomic rehearsal aborted');
+      if (rollbackOnSuccess) {
+        rollbackRequested = true;
+        throw Error('synthetic_verified_rollback');
+      }
     });
+    if (rollbackOnSuccess) return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED');
     return outcome;
   } catch {
+    if (rollbackRequested && outcome?.ok) {
+      // A fresh run must leave no checkpoint after the aborted transaction.
+      // An unavailable check or a surviving checkpoint cannot prove rollback.
+      try {
+        const remaining = (await sql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id = ${runId} LIMIT 1;`)[0];
+        if (!Array.isArray(remaining) || remaining.length) return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED');
+        return { ...outcome, code: 'SYNTHETIC_CATALOG_VERIFIED_AND_ROLLED_BACK', rolled_back: true };
+      } catch { return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED'); }
+    }
     return { ...fail('ATOMIC_CATALOG_ROLLED_BACK'), ...(outcome?.step ? { step: outcome.step } : {}) };
   }
 }
