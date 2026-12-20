@@ -2018,7 +2018,7 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
         FROM fam_listings
         WHERE school_id = ${schoolId} AND status = 'active'
-          AND (${category} = 'Все' AND is_event = false OR (${category} = 'Афиша' AND is_event = true)
+          AND (${category} = 'Все' AND (is_event = false OR ${favoriteUserId !== null}) OR (${category} = 'Афиша' AND is_event = true)
             OR (${category} != 'Афиша' AND category = ${category} AND is_event = false))
           AND (${term} = '' OR Unicode::Find(Unicode::ToLower(title), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL
             OR Unicode::Find(Unicode::ToLower(description), Unicode::ToLower(CAST(${term} AS Utf8))) IS NOT NULL

@@ -553,3 +553,20 @@ test('board uses cursor history for next, back and a new search', async () => {
   assert.equal(requests.at(-1).get('q'), 'Атлас');
   assert.equal(requests.at(-1).has('before'), false);
 });
+
+test('favorite events remain visible in favorites without moving to the public agenda', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  const id = '11111111-1111-4111-8111-111111111111';
+  await loadPublicBoard({ root, document, board: { page: 0, search: '', category: 'Все', view: 'favorites' },
+    fetchImpl: async url => {
+      if (url.startsWith('/api/v1/listings?')) return { ok: true, json: async () => ({
+        ok: true, has_more: false, next_cursor: null,
+        listings: [{ id, title: 'Встреча', description: 'Синтетическое событие', category: 'Мероприятия', is_event: true }],
+      }) };
+      if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
+      if (url === '/api/v1/event-registrations') return { ok: true, json: async () => ({ ok: true, registrations: [] }) };
+      return { ok: false, status: 401, json: async () => ({}) };
+    } });
+  assert.equal(boardCard(root)?.hidden, false);
+  assert.equal(document.pulseRoot.children.includes(boardCard(root)), false);
+});

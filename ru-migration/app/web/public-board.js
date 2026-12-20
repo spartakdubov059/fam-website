@@ -560,7 +560,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
           .filter(value => typeof value === 'string').join(' ').toLocaleLowerCase('ru');
         const textMatches = !query || searchable.includes(query);
         card.hidden = !viewMatches || !categoryMatches || !textMatches;
-        if (listing.is_event === true) card.hidden = card.hidden || category !== 'Афиша' || boardView === 'favorites';
+        if (listing.is_event === true && boardView !== 'favorites') card.hidden = card.hidden || category !== 'Афиша';
         if (!card.hidden) visible++;
       }
       const pulseCards = [...(document.querySelectorAll?.('#ruPulse .ru-pulse-card') || [])];
@@ -587,7 +587,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
         if (!card.hidden) visible++;
       }
       const pulseFeed = pulseChildren.find(child => child?.className === 'ru-pulse-feed');
-      if (pulseRoot && pulseFeed && eventCards.length) {
+      if (pulseRoot && pulseFeed && eventCards.length && boardView !== 'favorites') {
         const orderedCards = new Set(afishaOrder.map(item => item.card));
         const persistentChildren = pulseChildren.filter(child => !orderedCards.has(child));
         pulseRoot.replaceChildren(...persistentChildren, ...afishaOrder.map(item => item.card));
@@ -618,11 +618,6 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       viewButtons.set(name, button); views.append(button);
     }
     const categories = [...BOARD_CATEGORIES];
-    for (const { listing } of cards) {
-      if (typeof listing.category === 'string' && listing.category.length <= 40
-          && !(listing.is_event === true && listing.category === 'Мероприятия')
-          && !categories.includes(listing.category) && categories.length < 12) categories.push(listing.category);
-    }
     for (const name of categories) {
       const button = element(document, 'button', 'ru-board-category', name);
       button.type = 'button';

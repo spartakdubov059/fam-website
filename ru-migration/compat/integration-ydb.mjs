@@ -1030,6 +1030,16 @@ try {
     title: 'Синтетическая встреча с ограниченным числом мест', description: 'Проверка атомарной записи', category: 'Афиша',
     price_text: 'Бесплатно', is_event: true, event_date: '2099-05-01', event_time: '12:00', event_type: 'limited', max_seats: 1, status: 'pending' });
   assert.equal(await repo.moderateListing(limitedEvent.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true);
+  const eventFavoriteUser = '11111111-1111-4111-8111-111111111111';
+  assert.equal(await repo.setFavorite(eventFavoriteUser, limitedEvent.id, true, 'synthetic-school'), true);
+  const favoriteEvents = await repo.listActiveListingsPage('synthetic-school', { favoriteUserId: eventFavoriteUser });
+  assert.ok(favoriteEvents.listings.some(row => row.id === limitedEvent.id && row.is_event === true),
+    'favorited events are included in the favorites page');
+  const publicListings = await repo.listActiveListingsPage('synthetic-school');
+  assert.equal(publicListings.listings.some(row => row.id === limitedEvent.id), false,
+    'events remain in the public agenda');
+  assert.equal(await repo.setFavorite(eventFavoriteUser, limitedEvent.id, false, 'synthetic-school'), true);
+
   const eventApiRequest = apiRequest('POST', `/api/v1/listings/${limitedEvent.id}/registrations`, 'synthetic-registrant', null);
   const registrationResponse = await listingsApi(eventApiRequest);
   assert.equal(registrationResponse.status, 201);
