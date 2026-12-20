@@ -36,10 +36,28 @@ jobs:
           set -euo pipefail
           git fetch origin "$RUNTIME_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$RUNTIME_SHA"
-          tree=$(git merge-tree --write-tree HEAD "$RUNTIME_SHA")
-          commit=$(printf 'Disposable compatibility check\n' | git -c user.name=CI -c user.email=ci@example.invalid commit-tree "$tree" -p HEAD -p "$RUNTIME_SHA")
-          git worktree add --detach "$RUNNER_TEMP/staff-runtime" "$commit"
-          echo "Combined tree: $tree"
+          # The reviewed combined candidate already contains the runtime
+          # repair. Avoid re-merging its original, independently based branch.
+          # Compare every runtime file with the exact previously tested tree.
+          integrated=b75fd956288a1fc7d5c2467203e4c1400887eeb3
+          runtime_files=(
+            .github/workflows/fam-codex-developer.yml
+            .github/workflows/llama-runtime-guard.yml
+            docs/LLAMA_RUNTIME_GUARD.md
+            scripts/fam-verify-proposed-tests.mjs
+            tests/security/fam-codex-developer-workflow.test.mjs
+            tests/security/fam-llama-runtime-cache.test.mjs
+            tests/security/fam-verify-proposed-tests.test.mjs
+          )
+          if git diff --quiet "$integrated" HEAD -- "${runtime_files[@]}"; then
+            git worktree add --detach "$RUNNER_TEMP/staff-runtime" HEAD
+            echo "Verified integrated runtime tree"
+          else
+            tree=$(git merge-tree --write-tree HEAD "$RUNTIME_SHA")
+            commit=$(printf 'Disposable compatibility check\n' | git -c user.name=CI -c user.email=ci@example.invalid commit-tree "$tree" -p HEAD -p "$RUNTIME_SHA")
+            git worktree add --detach "$RUNNER_TEMP/staff-runtime" "$commit"
+            echo "Combined tree: $tree"
+          fi
       - name: Check runtime isolation and staff contracts
         working-directory: ${{ runner.temp }}/staff-runtime
         run: |

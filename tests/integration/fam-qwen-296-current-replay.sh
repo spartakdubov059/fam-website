@@ -25,7 +25,14 @@ git apply --check --index "$patch"
 git apply --index "$patch"
 git diff --cached --check
 # The exact application and derived CSP files must match the reviewed draft.
-test "$(git hash-object index.html)" = 6063e9c35ac75a421a18852cfde732bf7d497b94
+# The current page may contain unrelated approved changes. Prove that the
+# exact pinned patch is the only staged change by reversing it in a separate
+# index and comparing the resulting tree to the original baseline.
+verify_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fam-qwen-index-XXXXXX")"
+GIT_INDEX_FILE="$verify_dir/index" git read-tree "$(git write-tree)"
+GIT_INDEX_FILE="$verify_dir/index" git apply --reverse --cached "$patch"
+test "$(GIT_INDEX_FILE="$verify_dir/index" git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+
 test "$(git hash-object netlify.toml)" = ffbc44959310421dc1dcec1fa89866ad24b07e22
 node --input-type=module - "$patch" <<'JS'
 import assert from 'node:assert/strict';
