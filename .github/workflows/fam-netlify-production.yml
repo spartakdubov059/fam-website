@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   paused:
-    if: vars.FAM_NETLIFY_PUBLISH_ENABLED != 'true' || inputs.approve_netlify_publish != true
+    if: github.ref != 'refs/heads/main' || vars.FAM_NETLIFY_PUBLISH_ENABLED != 'true' || inputs.approve_netlify_publish != true
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
@@ -26,7 +26,7 @@ jobs:
         run: echo "::notice::Legacy Netlify publication was not approved or is disabled. The GitHub Pages publisher is independent."
 
   publish:
-    if: vars.FAM_NETLIFY_PUBLISH_ENABLED == 'true' && inputs.approve_netlify_publish == true
+    if: github.ref == 'refs/heads/main' && vars.FAM_NETLIFY_PUBLISH_ENABLED == 'true' && inputs.approve_netlify_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -40,7 +40,9 @@ jobs:
       - name: Check the isolated public release bundle
         run: node --test tests/security/fam-netlify-release.test.mjs
       - name: Build safe Netlify static release
-        run: node scripts/build-fam-netlify-release.mjs
+        env:
+          FAM_APPROVED_AUTH_PROXY: 'true'
+        run: node scripts/build-fam-netlify-release.mjs --auth-proxy-production
       - name: Require production deployment credentials
         shell: bash
         run: |

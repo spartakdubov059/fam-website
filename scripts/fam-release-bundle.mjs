@@ -9,7 +9,7 @@ export const CORE_FILES = Object.freeze([
   "index.html", "school-pulse.js", "school-pulse.css",
   "manifest.webmanifest", "volna-192.png", "volna-512.png", "volna-install.js", "volna-install.css",
   "volna-brand.css", "volna-mark.svg",
-  "price-format.js", "supabase-cdn-fallback.js",
+  "price-format.js", "supabase-cdn-fallback.js", "fam-auth-network.js",
   "fam-holiday.css", "fam-ambient-world.css", "fam-holiday-config.js",
   "fam-holiday.js", "fam-ambient-world.js", "holiday-preview/season-policy.js",
   "fam-domain-health.json", "robots.txt", "sitemap.xml",
@@ -37,7 +37,7 @@ function copySafeAssetTree(root, dest, relative, published) {
     if (item.isDirectory()) {
       copySafeAssetTree(root, dest, child, published);
     } else if (item.isFile() && (SAFE_ASSET.test(item.name) ||
-      (relative === join("holiday-preview", "assets", "letterpress") && ["literata.ttf", "OFL.txt"].includes(item.name)))) {
+      (relative === join("holiday-preview", "assets", "letterpress") && ["literata.ttf", "ofl.txt"].includes(item.name.toLowerCase())))) {
       copyRelative(root, dest, child, published);
     } else {
       throw new Error(`Unsupported FAM public asset: ${child}`);
@@ -76,3 +76,4 @@ export function buildFAMPublicBundle({ root = process.cwd(), destination = join(
 export function writeStaticFile(destination, name, content) {
   writeFileSync(join(resolve(destination), name), content, "utf8");
 }
+
