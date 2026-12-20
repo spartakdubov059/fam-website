@@ -3,6 +3,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import {exportLegacyFeedback,legacyFeedbackReviewDigest} from './feedback-source-export.mjs';
+import {importLinkedRowBatches} from './linked-row-batches.mjs';
+import {verifyStagingInstance,ydbPort} from './local-staging/staging-config.mjs';
 import {createFeedbackYdbImporter} from './feedback-ydb-import.mjs';
 
 // Disposable-YDB rehearsal. All identities and feedback are synthetic.
@@ -22,7 +24,8 @@ const exported=await exportRows(source);
 assert.equal(exported.ok,true,JSON.stringify(exported));
 assert.equal(exported.source_table,'public.feedbacks');assert.equal(exported.live_import_authorized,false);
 const mapped=exported.mapping;
-const driver=new Driver('grpc://127.0.0.1:2136/local');let sql,connected=false;
+if(ydbPort!==2136)await verifyStagingInstance();
+const driver=new Driver(`grpc://127.0.0.1:${ydbPort}/local`,{'ydb.sdk.enable_discovery':false});let sql,connected=false;
 try{
   await driver.ready();connected=true;
   const client=query(driver);sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
@@ -50,10 +53,23 @@ try{
   const rollbackPlan=rollbackExport.mapping;
   assert.equal((await importer.importBatch(rollbackPlan)).code,'FEEDBACK_TARGET_CONFLICT');
   assert.equal((await sql`SELECT id FROM fam_feedbacks WHERE id=${rollbackId};`)[0].length,0,'earlier write must roll back');
+  const large=await exportRows(Array.from({length:501},()=>({...source[0],id:randomUUID()})));
+  assert.equal(large.ok,true,JSON.stringify(large));
+  let calls=0;
+  const interrupted={async importBatch(batch){
+    if(++calls===2)throw Error('synthetic interruption');
+    return importer.importBatch(batch);
+  }};
+  assert.equal((await importLinkedRowBatches('feedback',interrupted,large.mapping)).ok,false);
+  const resumed=await importLinkedRowBatches('feedback',importer,large.mapping);
+  assert.deepEqual([resumed.inserted,resumed.unchanged],[251,250]);
+  const replay=await importLinkedRowBatches('feedback',importer,large.mapping);
+  assert.deepEqual([replay.inserted,replay.unchanged],[0,501]);
+  console.log('SYNTHETIC_FEEDBACK_LARGE_RESUME_PASS: 501 rows');
   console.log('YDB_SYNTHETIC_FEEDBACK_IMPORT_PASS: source IDs and author link preserved, text/timestamp verified, idempotency and conflict rollback; no public author projection');
 }finally{
   if(connected)await sql.begin(async tx=>{
-    await tx`DELETE FROM fam_feedbacks WHERE id IN (${feedbackId},${rollbackId});`;
+    await tx`DELETE FROM fam_feedbacks WHERE event_id=${listingId};`;
     await tx`DELETE FROM fam_listings WHERE id=${listingId};`;
     await tx`DELETE FROM fam_user_profiles WHERE issuer=${issuer};`;
   });

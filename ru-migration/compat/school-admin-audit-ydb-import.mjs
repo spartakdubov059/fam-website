@@ -59,3 +59,5 @@ export function createSchoolAdminAuditYdbImporter(sql){
     });}catch(error){return fail(importCode(error)??'SCHOOL_ADMIN_AUDIT_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export { prepare as validateSchoolAdminAuditImportPlan };

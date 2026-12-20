@@ -4,7 +4,14 @@ import { validateFavoriteImportPlan } from './favorite-ydb-import.mjs';
 import { validateMessageImportPlan } from './message-ydb-import.mjs';
 import { validateNotificationReadImportPlan } from './notification-read-ydb-import.mjs';
 
+import { validateFeedbackImportPlan } from './feedback-ydb-import.mjs';
+import { validateSafetyIncidentImportPlan } from './safety-incident-ydb-import.mjs';
+import { validateSchoolAdminAuditImportPlan } from './school-admin-audit-ydb-import.mjs';
+
 const validators = Object.freeze({
+  feedback: validateFeedbackImportPlan,
+  safety_incidents: validateSafetyIncidentImportPlan,
+  school_admin_audit: validateSchoolAdminAuditImportPlan,
   favorites: validateFavoriteImportPlan,
   messages: validateMessageImportPlan,
   notification_reads: validateNotificationReadImportPlan,

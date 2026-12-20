@@ -88,3 +88,5 @@ export function createSafetyIncidentYdbImporter(sql){
     });}catch(error){return fail(errorCode(error)??'SAFETY_INCIDENT_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export { prepare as validateSafetyIncidentImportPlan };

@@ -97,3 +97,5 @@ export function createFeedbackYdbImporter(sql){
     });}catch(error){return fail(errorCode(error)??'FEEDBACK_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export { prepare as validateFeedbackImportPlan };

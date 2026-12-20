@@ -56,3 +56,45 @@ test('message and notification plans preserve their domain validation and reject
     assert.equal(result.code, 'LINKED_ROW_BATCH_COUNT_MISMATCH');
   }
 });
+
+test('reviewed feedback, safety and administrative history validate across chunks', async () => {
+  const user = randomUUID(), listing = randomUUID(), time = '2026-01-01T00:00:00Z';
+  const cases = [
+    ['feedback', 'FEEDBACK_MAPPING_READY', () => ({
+      id: randomUUID(), event_id: listing, user_id: user, stars: 5, text: null, created_at: time,
+    }), row => row.id],
+    ['safety_incidents', 'SAFETY_INCIDENT_MAPPING_READY', i => ({
+      school_id: 'synthetic', pair_fingerprint: 'a'.repeat(64), source_kind: 'message',
+      category: 'unclear_safety_signal', incident_id: randomUUID(), severity: 'medium',
+      created_at: time, reviewed_at: null, reviewed_by: null, actor_id: null, target_id: null,
+      source_origin: null, evidence_excerpt: null,
+    }), row => row.incident_id],
+    ['school_admin_audit', 'SCHOOL_ADMIN_AUDIT_MAPPING_READY', () => ({
+      event_id: randomUUID(), school_id: 'synthetic', actor_id: user, target_id: listing,
+      action: 'role_granted', previous_role: 'student', created_at: time,
+    }), row => row.event_id],
+  ];
+  for (const [name, code, make, key] of cases) {
+    const plan = { ok: true, code, live_import_authorized: false, rows: Array.from({ length: 501 }, make) };
+    const stored = new Set();
+    let calls = 0, interrupt = true;
+    const importer = { async importBatch(chunk) {
+      if (++calls === 2 && interrupt) throw Error('interrupted');
+      let inserted = 0, unchanged = 0;
+      for (const row of chunk.rows) {
+        if (stored.has(key(row))) unchanged++;
+        else { stored.add(key(row)); inserted++; }
+      }
+      return { ok: true, inserted, unchanged };
+    } };
+    assert.equal((await importLinkedRowBatches(name, importer, plan)).ok, false);
+    assert.equal(stored.size, 250);
+    interrupt = false;
+    const resumed = await importLinkedRowBatches(name, importer, plan);
+    assert.deepEqual([resumed.inserted, resumed.unchanged, stored.size], [251, 250, 501]);
+    plan.rows[500] = plan.rows[0];
+    const before = calls;
+    assert.equal((await importLinkedRowBatches(name, importer, plan)).ok, false);
+    assert.equal(calls, before);
+  }
+});
