@@ -350,7 +350,6 @@
     .tab-plus svg { width: 22px; height: 22px; }
     .tabbar-badge { position: absolute; top: 2px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #4A8CFF; color: #fff; font-size: 9px; font-weight: 800; display: grid; place-items: center; border: 2px solid rgba(16,16,24,0.95); }
     .tabbar-badge.safety-badge { background: var(--danger); }
-    .tabbar-badge[hidden] { display:none; }
 
     .page-out-left  { animation: pageOutLeft  0.35s var(--ios-ease) forwards; }
     .page-out-right { animation: pageOutRight 0.35s var(--ios-ease) forwards; }
@@ -1236,6 +1235,7 @@
       .tabbar-indicator,.tab-ico,.tab-label { transition:none!important; }
     }
 /* END PINNED SOURCE STYLE */
+.tabbar-badge[hidden] { display:none; }
 
 /* RU-only dialog and motion compatibility. */
 .hero-rotation-control { display: block; margin: 0 0 8px auto; min-height: 38px; padding: 8px 12px; }
