@@ -17,9 +17,15 @@ test('cache requires the server implementation and all dependencies',()=>{
     mkdirSync(bin,{recursive:true});
     writeFileSync(join(bin,'llama-server'),'#!/bin/sh\nexit 0\n');
     chmodSync(join(bin,'llama-server'),0o755);
-    const run=missing=>spawnSync('bash',['-c',
-      'ldd() { if [[ "$MOCK_MISSING" == 1 ]]; then echo "libmissing.so => not found"; else echo "linked"; fi; };\n'+shell],
-      {encoding:'utf8',env:{PATH:process.env.PATH,RUNNER_TEMP:dir,GITHUB_OUTPUT:'/dev/stdout',MOCK_MISSING:missing?'1':'0'}});
+    const run=missing=>{
+      const output=join(dir,'github-output');
+      writeFileSync(output,'');
+      const result=spawnSync('bash',['-c',
+        'ldd() { if [[ "$MOCK_MISSING" == 1 ]]; then echo "libmissing.so => not found"; else echo "linked"; fi; };\n'+shell],
+        {encoding:'utf8',env:{PATH:process.env.PATH,RUNNER_TEMP:dir,GITHUB_OUTPUT:output,MOCK_MISSING:missing?'1':'0'}});
+      assert.equal(result.status,0,result.stderr);
+      return {stdout:readFileSync(output,'utf8')};
+    };
     assert.match(run(false).stdout,/usable=false/);
     writeFileSync(join(bin,'libllama-server-impl.so'),'synthetic');
     assert.match(run(true).stdout,/usable=false/);
@@ -50,8 +56,14 @@ test('Linux loader rejects a missing real shared library', {skip:process.platfor
     };
     compile(['-shared','-fPIC',join(dir,'impl.c'),'-o',impl]);
     compile([join(dir,'main.c'),'-L'+bin,'-lllama-server-impl','-Wl,-rpath,$ORIGIN','-o',join(bin,'llama-server')]);
-    const run=()=>spawnSync('bash',['-c',shell],{encoding:'utf8',
-      env:{PATH:process.env.PATH,RUNNER_TEMP:dir,GITHUB_OUTPUT:'/dev/stdout'}});
+    const run=()=>{
+      const output=join(dir,'github-output');
+      writeFileSync(output,'');
+      const result=spawnSync('bash',['-c',shell],{encoding:'utf8',
+        env:{PATH:process.env.PATH,RUNNER_TEMP:dir,GITHUB_OUTPUT:output}});
+      assert.equal(result.status,0,result.stderr);
+      return {stdout:readFileSync(output,'utf8')};
+    };
     assert.match(run().stdout,/usable=true/);
     renameSync(impl,impl+'.hidden');
     assert.match(run().stdout,/usable=false/);
