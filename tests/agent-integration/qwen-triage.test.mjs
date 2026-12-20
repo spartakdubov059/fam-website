@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { triageCatalog, searchTriage } from "../../scripts/qwen-triage.mjs";
 import { cases } from "../agent-benchmark/triage-cases.mjs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 test("catalogs contain the expected real sources for every case", () => {
   for (const role of ["code", "test", "error"]) {
@@ -18,4 +20,12 @@ test("search is deterministic and returns an existing candidate", () => {
   assert.equal(searchTriage("parse JSON", catalog), "two");
   assert.equal(searchTriage("parse JSON", catalog), "two");
   assert.throws(() => triageCatalog("unknown"));
+});
+
+test("the command returns a source location without invoking a model by default", () => {
+  const output = execFileSync(process.execPath, ["scripts/qwen-find-function.mjs", "timeAgo"], { encoding: "utf8" });
+  const result = JSON.parse(output);
+  assert.equal(result.function, "timeAgo");
+  assert.equal(result.model_used, false);
+  assert.match(readFileSync(result.path, "utf8").split("\n")[result.line - 1], /function timeAgo\(/);
 });
