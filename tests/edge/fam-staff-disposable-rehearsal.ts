@@ -78,7 +78,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       !/^[0-9a-f]{40}$/.test(candidateCommit)) {
     throw new Error("disposable_ci_database_and_qa_required");
   }
-  const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN","FAM_AGENT_QA_TOKEN"];
+  const keys = ["SUPABASE_URL","SUPABASE_SECRET_KEYS","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY","FAM_AGENT_WORKER_TOKEN","FAM_AGENT_QA_TOKEN","SUPABASE_PUBLISHABLE_KEY"];
   const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
   const originalFetch = globalThis.fetch;
   const descriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
@@ -90,21 +90,33 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     await db.query(`begin;
       insert into private.fam_owner_authorizations(user_id,enabled) values ('11111111-1111-4111-8111-111111111111',true)
       on conflict (user_id) do update set enabled=true;
-      set local "request.jwt.claim.sub"='11111111-1111-4111-8111-111111111111';
-      set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
-      select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555555','FAM_CURRENT',
-        'Можешь добавить на страницу проекта кнопку обратной связи?') \\gset
-      reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+      set local "request.jwt.claim.sub"='11111111-1111-4111-8111-111111111111';`);
     Deno.env.set("SUPABASE_URL", "http://synthetic.invalid");
     Deno.env.set("SUPABASE_SECRET_KEYS", "synthetic-only-key");
+    Deno.env.set("SUPABASE_PUBLISHABLE_KEY", "synthetic-public-key");
     Deno.env.set("FAM_AGENT_WORKER_TOKEN", "synthetic-only-worker-token");
     Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-only-qa-token");
     Object.defineProperty(Deno, "serve", { configurable: true, writable: true,
       value: (handler: (request: Request) => Promise<Response>) => handlers.push(handler) });
     globalThis.fetch = async (input, init) => {
       const match = /^http:\/\/synthetic\.invalid\/rest\/v1\/rpc\/([a-z_]+)$/.exec(String(input));
-      if (!match || new Headers(init?.headers).get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
+      if (!match) throw new Error("unexpected_network");
+      const headers = new Headers(init?.headers);
       const body = JSON.parse(String(init?.body));
+      if (match[1] === "submit_fam_owner_request") {
+        if (headers.get("apikey") !== "synthetic-public-key" ||
+            headers.get("authorization") !== "Bearer synthetic-owner-token-1234567890") {
+          return new Response(null, { status: 403 });
+        }
+        // Simulate verified PostgREST claims; the SQL still checks the allowlist.
+        const args = [literal(body.p_idempotency_key,"uuid"), literal(body.p_scope,"text"),
+          literal(body.p_request_text,"text")].join(",");
+        const rows = JSON.parse(await db.query("reset role; set local \"request.jwt.claim.role\"='authenticated';" +
+          "set local role authenticated; select coalesce(jsonb_agg(t),'[]'::jsonb) from public.submit_fam_owner_request(" + args + ") t;"));
+        await db.query("reset role; set local \"request.jwt.claim.role\"='service_role'; set local role service_role;");
+        return Response.json(rows);
+      }
+      if (headers.get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
       if (match[1] === "claim_fam_agent_tasks") workerClaims.push(body.p_worker_id);
       if (match[1] === "finish_fam_agent_task" && failNextTaskFinish) {
         failNextTaskFinish = false;
@@ -114,7 +126,22 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     };
     await import("../../supabase/functions/fam-agent-worker/index.ts?disposable");
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?disposable");
-    if (handlers.length !== 2) throw new Error("edge_handlers_missing");
+    await import("../../supabase/functions/fam-owner-task-intake/index.ts?disposable");
+    if (handlers.length !== 3) throw new Error("edge_handlers_missing");
+    const intakeBody = { idempotency_key: "55555555-5555-4555-8555-555555555555", scope: "FAM_CURRENT",
+      request_text: "Можешь добавить на страницу проекта кнопку обратной связи?", privacy_confirmed: true };
+    const intake = (token: string) => handlers[2](new Request("http://synthetic.invalid", { method: "POST",
+      headers: { origin: "https://spartakdubov059.github.io", "content-type": "application/json",
+        authorization: "Bearer " + token }, body: JSON.stringify(intakeBody) }));
+    if ((await intake("synthetic-nonowner-token-1234567890")).status !== 403) throw new Error("intake_foreign_accepted");
+    const accepted = await intake("synthetic-owner-token-1234567890");
+    const receipt = await accepted.json();
+    if (accepted.status !== 202 || !receipt.request_id || receipt.duplicate) throw new Error("intake_not_saved");
+    const duplicate = await intake("synthetic-owner-token-1234567890");
+    const duplicateReceipt = await duplicate.json();
+    if (duplicate.status !== 200 || !duplicateReceipt.duplicate || duplicateReceipt.request_id !== receipt.request_id) {
+      throw new Error("intake_duplicate_not_bound");
+    }
     async function invoke(index: number, body: object) {
       if (index === 1) {
         return await bridgeRequest({
