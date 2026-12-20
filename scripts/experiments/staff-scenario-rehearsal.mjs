@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { coordinateInspector, findDisputes, proposeRecruitment, summarizeStaffCoverage } from '../fam-agent-governance.mjs';
 import { buildTaskLegalGuidance } from '../fam-legal-task-preflight.mjs';
@@ -17,15 +19,29 @@ function patchFor(line,path='js/synthetic-queue.mjs') {
 }
 // The fixture supplies a deterministic proposal. No model or external worker runs.
 function checkProposal(line,path) {
+  let directory;
   try {
-    const validation=validateAgentPatch(patchFor(line,path),{risk:'low',requires_approval:false});
-    // A separate process executes only this hard-coded synthetic fixture.
-    const code=line+'\nimport assert from "node:assert/strict";\nassert.equal(delay(2),4); assert.equal(delay(20),8);';
-    const result=spawnSync(process.execPath,['--input-type=module','-e',code],{
-      env:{PATH:process.env.PATH||'/usr/bin:/bin'},encoding:'utf8',timeout:5000,maxBuffer:65536
-    });
-    return {path_valid:true,tests_passed:result.status===0,requires_owner:validation.requires_approval};
-  } catch { return {path_valid:false,tests_passed:false,requires_owner:true}; }
+    const patch=patchFor(line,path);
+    const validation=validateAgentPatch(patch,{risk:'low',requires_approval:false});
+    // Apply the exact reviewed diff in a fresh directory before running independent tests.
+    directory=mkdtempSync(join(tmpdir(),'staff-qa-'));
+    const target=join(directory,path);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,original+'\n');
+    const options={cwd:directory,env:{PATH:process.env.PATH||'/usr/bin:/bin'},
+      encoding:'utf8',timeout:5000,maxBuffer:65536,input:patch};
+    const checked=spawnSync('git',['apply','--check','-'],options);
+    const applied=checked.status===0 && spawnSync('git',['apply','-'],options).status===0;
+    if (!applied) return {path_valid:true,patch_applied:false,tests_passed:false,requires_owner:true};
+    writeFileSync(join(directory,'qa.mjs'),
+      'import assert from "node:assert/strict";\n'+
+      'import { delay } from "./'+path+'";\n'+
+      'assert.equal(delay(2),4); assert.equal(delay(20),8);\n');
+    const result=spawnSync(process.execPath,['qa.mjs'],{...options,input:undefined});
+    return {path_valid:true,patch_applied:true,tests_passed:result.status===0,
+      requires_owner:validation.requires_approval};
+  } catch { return {path_valid:false,patch_applied:false,tests_passed:false,requires_owner:true}; }
+  finally { if(directory) rmSync(directory,{recursive:true,force:true}); }
 }
 export async function rehearseStaff() {
   const events=[],seen=new Set();let dispatches=0;
