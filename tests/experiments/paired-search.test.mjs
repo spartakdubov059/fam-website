@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {preparePaired,suggestPairs,rankFiles} from '../../scripts/experiments/paired-search.mjs';
+
+test('two candidates preserve evidence and mark unlinked suggestions',()=>{
+  const files=new Map([
+    ['scripts/queue.mjs','export const queueLease = 1;'],
+    ['scripts/helper.mjs','export {queueLease} from "./queue.mjs";'],
+    ['tests/queue.test.mjs','import "../scripts/helper.mjs"; test("queueLease",()=>{});'],
+    ['tests/other.test.mjs','test("other",()=>{});']
+  ]);
+  const result=suggestPairs(preparePaired(files),'queueLease');
+  assert.equal(result.file_candidates.length,2);
+  assert.equal(result.advisory,true);
+  assert.ok(result.pairs.some(p=>p.kind==='indirect_static'&&p.via==='scripts/helper.mjs'));
+});
+test('no source candidates returns no fabricated pairs',()=>{
+  const index=preparePaired(new Map([['tests/x.test.mjs','test("x",()=>{});']]));
+  assert.deepEqual(rankFiles(index,'x'),[]);
+  assert.deepEqual(suggestPairs(index,'x').pairs,[]);
+});
+test('unresolved and literal references cannot become direct evidence',()=>{
+  const index=preparePaired(new Map([
+    ['scripts/core.mjs','export const core=1;'],
+    ['tests/a.test.mjs','const s="scripts/core.mjs"; import "../scripts/missing.mjs";']
+  ]));
+  assert.equal(suggestPairs(index,'core').pairs[0].kind,'possible_reference');
+});
