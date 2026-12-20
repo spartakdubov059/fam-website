@@ -14,6 +14,6 @@ export const cases = [
   { id: "h10", pr: 321, query: "Find the focused edit flow that replaces one specified unique source line using a model response.", path: "scripts/local-model-edit.mjs", name: "generateAnchoredEdit" },
   { id: "h11", pr: 321, query: "Find the edit loop that rejects repeated model edits and feeds verification diagnostics into a bounded retry.", path: "scripts/local-model-edit.mjs", name: "generateExactEdit" },
   { id: "h12", pr: 314, query: "Update only the Content Security Policy script checksum in the Netlify configuration for the changed inline script.", path: "netlify.toml", name: null },
-  { id: "h13", pr: 297, query: "Limit the SQL recovery update for exhausted leases to 25 locked candidates using SKIP LOCKED.", path: "supabase/migrations/", name: null },
+  { id: "h13", pr: 297, query: "Limit the SQL recovery update for exhausted leases to 25 locked candidates using SKIP LOCKED.", path: "supabase/migrations/20261218015000_fam_worker_audited_recovery.sql", name: null },
   { id: "h14", pr: 279, query: "Update the vector artwork file for the seasonal banner illustration.", path: "design/volna/figma.svg", name: null },
 ];
