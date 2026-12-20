@@ -43,6 +43,14 @@ export async function initializeListingModeration({ document = globalThis.docume
   const panel = document.getElementById('ruModeration');
   const status = document.getElementById('ruModerationStatus');
   const queue = document.getElementById('ruModerationQueue');
+  const safetyBadge = document.getElementById('ruSafetyBadge');
+  const clearSafetyBadge = () => {
+    if (!safetyBadge) return;
+    safetyBadge.hidden = true;
+    safetyBadge.textContent = '';
+    safetyBadge.title = '';
+  };
+  clearSafetyBadge();
   if (!panel || !status || !queue) return;
 
   let me;
@@ -182,6 +190,15 @@ export async function initializeListingModeration({ document = globalThis.docume
           && ['targeted_harassment', 'hate_or_discrimination', 'threat_or_intimidation', 'negative_personal_call',
             'spam_or_repeated_abuse', 'unsafe_image', 'personal_data_in_image', 'unclear_safety_signal'].includes(item.category)
           && ['medium', 'high'].includes(item.severity) && Number.isInteger(item.occurrences)) : [];
+      if (safetyBadge) {
+        clearSafetyBadge();
+        if (me.profile.role === 'school_admin' && safetyReportsAvailable && safetyReports.length) {
+          const highCount = safetyReports.filter(report => report.severity === 'high').length;
+          safetyBadge.textContent = safetyReports.length > 9 ? '9+' : String(safetyReports.length);
+          safetyBadge.title = `Новых групп сигналов: ${safetyReports.length}, повышенное внимание: ${highCount}`;
+          safetyBadge.hidden = false;
+        }
+      }
       const pendingMessagesAvailable = me.profile.role !== 'school_admin'
         || (pendingMessagesResponse.ok && pendingMessagesResult?.ok && Array.isArray(pendingMessagesResult.messages));
       const pendingMessages = me.profile.role === 'school_admin' && pendingMessagesAvailable
@@ -437,6 +454,14 @@ export async function initializeListingModeration({ document = globalThis.docume
         safetyPanel.append(node(document, 'h3', '', 'Сигналы безопасности'));
         safetyPanel.append(node(document, 'p', '', 'Сводка неполная: система записывает локально обнаруженные угрозы и дискриминацию; другие сигналы пока не перенесены.'));
         if (!safetyReportsAvailable) safetyPanel.append(node(document, 'p', '', 'Не удалось загрузить сохранённые сигналы.'));
+        else {
+          const days = Number.isInteger(safetyResult.period_days) && safetyResult.period_days > 0 && safetyResult.period_days <= 365
+            ? safetyResult.period_days : 30;
+          const highCount = safetyReports.filter(report => report.severity === 'high').length;
+          safetyPanel.append(node(document, 'p', '', safetyReports.length
+            ? `Новых групп сигналов: ${safetyReports.length} · повышенное внимание: ${highCount} · период: ${days} дней`
+            : `За последние ${days} дней новых сигналов нет.`));
+        }
         const categoryNames = { targeted_harassment: 'Травля', hate_or_discrimination: 'Ненависть или дискриминация',
           threat_or_intimidation: 'Угроза или запугивание', negative_personal_call: 'Оскорбление',
           spam_or_repeated_abuse: 'Спам или повторное нарушение', unsafe_image: 'Небезопасное изображение',
@@ -445,12 +470,25 @@ export async function initializeListingModeration({ document = globalThis.docume
         for (const report of safetyReports) {
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'h4', '', `${report.severity === 'high' ? 'Высокая' : 'Средняя'} важность · ${categoryNames[report.category]}`));
-          card.append(node(document, 'p', '', `Источник: ${sourceNames[report.source_kind]} · Повторений: ${report.occurrences}`));
-          const personName = person => person ? [person.first_name, person.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ') || `Аккаунт ${person.account_code || ''}` : 'Неизвестно';
+          card.append(node(document, 'p', '', `Источник: ${sourceNames[report.source_kind]} · Повторений: ${report.occurrences}${report.repeated ? ' · повторяется' : ''}`));
+          const roleNames = { student: 'Ученик', school_admin: 'Администратор', council_member: 'Ученический совет' };
+          const personName = person => {
+            if (!person || typeof person !== 'object') return 'Неизвестно';
+            const name = [person.first_name, person.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ') || 'Аккаунт';
+            const details = [];
+            if (typeof person.class_name === 'string' && person.class_name) details.push(`${person.class_name} класс`);
+            if (roleNames[person.role]) details.push(roleNames[person.role]);
+            if (typeof person.account_code === 'string' && person.account_code) details.push(`#${person.account_code}`);
+            return [name, ...details].join(' · ');
+          };
           card.append(node(document, 'p', '', `Участник: ${personName(report.actor)} · Затронут: ${personName(report.target)}`));
           if (typeof report.evidence_excerpt === 'string') card.append(node(document, 'p', '', `Фрагмент: ${report.evidence_excerpt}`));
           if (typeof report.source_origin === 'string') card.append(node(document, 'p', '', `Раздел: ${report.source_origin}`));
-          if (typeof report.last_seen === 'string') card.append(node(document, 'p', '', `Последний сигнал: ${new Date(report.last_seen).toLocaleString('ru-RU')}`));
+          const dateText = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
+            ? new Date(value).toLocaleString('ru-RU') : '';
+          const first = dateText(report.first_seen), last = dateText(report.last_seen);
+          if (first && last) card.append(node(document, 'p', '', `Период: ${first} — ${last}`));
+          else if (last) card.append(node(document, 'p', '', `Последний сигнал: ${last}`));
           card.append(actionButton(document, 'Отметить просмотренным', () => patch('/api/v1/school/admin/safety-reports', {
             fingerprint: report.fingerprint, category: report.category, source_kind: report.source_kind,
           })));
@@ -689,7 +727,7 @@ export async function initializeListingModeration({ document = globalThis.docume
       renderIdeaWorkflowPanel();
       renderSafetyPanel();
       renderSchoolOverviewPanel();
-    } catch { status.textContent = 'Не удалось загрузить очередь. Проверьте подключение и попробуйте позже.'; }
+    } catch { clearSafetyBadge(); status.textContent = 'Не удалось загрузить очередь. Проверьте подключение и попробуйте позже.'; }
   }
 
   async function decide(path, decision) {

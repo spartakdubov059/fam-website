@@ -15,6 +15,7 @@ function fixture() {
   panel.hidden = true;
   const status = new FakeNode('p');
   const queue = new FakeNode('div');
+  const safetyBadge = new FakeNode('span'); safetyBadge.hidden = true;
   const deletionFormSection = new FakeNode('section'); deletionFormSection.hidden = true;
   const deletionForm = new FakeNode('form');
   const deletionTarget = new FakeNode('select');
@@ -25,7 +26,7 @@ function fixture() {
   const deletionReviewSection = new FakeNode('section'); deletionReviewSection.hidden = true;
   const deletionReviewStatus = new FakeNode('p');
   const deletionReviewQueue = new FakeNode('div');
-  const elements = { ruModeration: panel, ruModerationStatus: status, ruModerationQueue: queue,
+  const elements = { ruModeration: panel, ruModerationStatus: status, ruModerationQueue: queue, ruSafetyBadge: safetyBadge,
     ruDeletionRequestSubmit: deletionFormSection, ruDeletionRequestForm: deletionForm, ruDeletionTarget: deletionTarget,
     ruDeletionReasonCode: deletionReasonCode, ruDeletionReason: deletionReason, ruDeletionRequestStatus: deletionStatus,
     ruDeletionOwnRequests: ownDeletionRequests, ruDeletionRequestReview: deletionReviewSection,
@@ -588,8 +589,9 @@ test('school safety reports render as text and can be acknowledged through the R
     if (url === '/api/v1/school/admin/safety-reports' && init.method === 'PATCH') { pending = false; return { ok: true, json: async () => ({ ok: true }) }; }
     if (url === '/api/v1/school/admin/safety-reports') return { ok: true, json: async () => ({ ok: true, reports: pending ? [{
       fingerprint, source_kind: 'message', category: 'targeted_harassment', severity: 'high', occurrences: 3,
-      actor: { first_name: '<Аня>', last_name: 'Тест', account_code: 'AB12CD' }, target: null,
-      evidence_excerpt: '<img src=x onerror=alert(1)>', source_origin: 'messages', last_seen: '2026-11-14T10:00:00Z',
+      actor: { first_name: '<Аня>', last_name: 'Тест', account_code: 'AB12CD', role: 'student', class_name: '8А' }, target: null,
+      evidence_excerpt: '<img src=x onerror=alert(1)>', source_origin: 'messages', repeated: true,
+      first_seen: '2026-11-13T10:00:00Z', last_seen: '2026-11-14T10:00:00Z',
     }] : [] }) };
     if (url === '/api/v1/listings/moderation') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
     if (url === '/api/v1/event-registrations/review') return { ok: true, json: async () => ({ ok: true, applications: [] }) };
@@ -600,15 +602,22 @@ test('school safety reports render as text and can be acknowledged through the R
   const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Сигналы безопасности');
   assert.ok(panel);
   assert.match(panel.children[1].textContent, /записывает локально обнаруженные угрозы и дискриминацию/);
-  const card = panel.children[2];
-  assert.equal(card.children[2].textContent, 'Участник: <Аня> Тест · Затронут: Неизвестно');
+  assert.match(panel.children[2].textContent, /Новых групп сигналов: 1 · повышенное внимание: 1/);
+  const badge = f.document.getElementById('ruSafetyBadge');
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '1');
+  const card = panel.children[3];
+  assert.match(card.children[1].textContent, /повторяется/);
+  assert.equal(card.children[2].textContent, 'Участник: <Аня> Тест · 8А класс · Ученик · #AB12CD · Затронут: Неизвестно');
   assert.equal(card.children[3].textContent, 'Фрагмент: <img src=x onerror=alert(1)>');
   assert.equal(card.children[3].tagName, 'p');
+  assert.ok(card.children.some(item => item.textContent.startsWith('Период:')));
   await card.children.at(-1).listeners.click();
   const write = calls.find(call => call.url === '/api/v1/school/admin/safety-reports' && call.init.method === 'PATCH');
   assert.deepEqual(JSON.parse(write.init.body), { fingerprint, category: 'targeted_harassment', source_kind: 'message' });
   const refreshedPanel = f.queue.children.find(item => item.children[0]?.textContent === 'Сигналы безопасности');
-  assert.equal(refreshedPanel.children.length, 2, 'acknowledged report is removed after reload');
+  assert.equal(refreshedPanel.children.length, 3, 'acknowledged report is removed after reload');
+  assert.equal(badge.hidden, true);
 });
 
 test('council member submits a same-school removal request and sees personal history', async () => {
