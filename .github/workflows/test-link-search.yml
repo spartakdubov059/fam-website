@@ -1,0 +1,29 @@
+name: Test link search experiment
+on:
+  pull_request:
+    paths:
+      - 'scripts/experiments/test-link-*.mjs'
+      - 'tests/experiments/test-link-search.test.mjs'
+      - 'tests/fixtures/test-link-benchmark.json'
+      - 'docs/TEST_LINK_SEARCH*.md'
+      - '.github/workflows/test-link-search.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Fetch historical snapshots
+        run: |
+          node -e 'for (const c of require("./tests/fixtures/test-link-benchmark.json")) { if (!/^[a-f0-9]{40}$/.test(c.revision)) process.exit(1); console.log(c.revision) }' | while read -r sha; do
+            git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$sha" || exit 1
+          done
+      - run: node --test tests/experiments/test-link-search.test.mjs
+      - run: node scripts/experiments/test-link-benchmark.mjs "$RUNNER_TEMP/test-link-results.json"

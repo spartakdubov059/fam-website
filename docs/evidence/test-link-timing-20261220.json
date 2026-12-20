@@ -1,0 +1,70 @@
+{
+  "method": "one warmup, five alternating pairs per case; local in-memory queries",
+  "baseline": {
+    "count": 60,
+    "p50_ms": 4.29,
+    "p95_ms": 9.37
+  },
+  "links": {
+    "count": 60,
+    "p50_ms": 4.14,
+    "p95_ms": 8.61
+  },
+  "builds": [
+    {
+      "revision": "985a92198019211cbc5ab0b603da0b249528b965",
+      "baseline_ms": 0.68,
+      "links_ms": 27.14
+    },
+    {
+      "revision": "6117880e571f1d61be5ea844d96ae6dd274069ce",
+      "baseline_ms": 0.67,
+      "links_ms": 21.96
+    },
+    {
+      "revision": "fe4b1f88450637423b37fd88d6b0b0ebdb1ee5d4",
+      "baseline_ms": 0.35,
+      "links_ms": 10.93
+    },
+    {
+      "revision": "3eb5a48cd9d594c3767dc3bdd5c1e4d311a2ee92",
+      "baseline_ms": 0.31,
+      "links_ms": 16.29
+    },
+    {
+      "revision": "303c0a99f5162e9b4e43fabd83b348ea27ccf6d0",
+      "baseline_ms": 0.23,
+      "links_ms": 9.2
+    },
+    {
+      "revision": "420d99d9ccb187a3bcd09a5fa1dbabe0a941e4e2",
+      "baseline_ms": 0.34,
+      "links_ms": 13.96
+    },
+    {
+      "revision": "f75148791b9d4f536e6442ca6050aa192dbac5b1",
+      "baseline_ms": 0.29,
+      "links_ms": 9.63
+    },
+    {
+      "revision": "9b45feb6b4d8d79a627b334819772047588dbddf",
+      "baseline_ms": 0.21,
+      "links_ms": 7.74
+    },
+    {
+      "revision": "4c7ed312c784ed720922633f98efe643433d9cbf",
+      "baseline_ms": 0.29,
+      "links_ms": 9.24
+    },
+    {
+      "revision": "918fb858fb0ab15d10b40eb6882fa26815b48f2f",
+      "baseline_ms": 0.59,
+      "links_ms": 24.74
+    },
+    {
+      "revision": "6d35978477f971959b96b5750b0443d4b8f8c91d",
+      "baseline_ms": 0.34,
+      "links_ms": 13.11
+    }
+  ]
+}
