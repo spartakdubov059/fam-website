@@ -240,3 +240,26 @@ test("unapproved inspector records a verified failure without calling the bridge
   assert.deepEqual(await processWorkflowRunFailure({ event: event({conclusion:"success"}), repository,
     fetchImpl: async () => { throw Error("unexpected request"); } }), {status:"ignored"});
 });
+
+test("recurrence requires the same failed step after an intervening success", async () => {
+  const { classifyRecurringStep, inspectRecurringFailure } = await import("../../scripts/fam-inspector-workflow-failure.mjs");
+  const run = currentRun({ run_number: 10 });
+  const history = [run, currentRun({ id: 2, run_number: 9, conclusion: "success" }),
+    currentRun({ id: 3, run_number: 8 })];
+  const jobs = [{ name: "test", status: "completed", conclusion: "failure",
+    steps: [{ name: "security", conclusion: "failure" }] }];
+  const args = { run, history, currentJobs: jobs, previousJobs: jobs, repository };
+  assert.equal(classifyRecurringStep(args), "same_step_after_success");
+  assert.equal(classifyRecurringStep({ ...args, previousJobs: [{ ...jobs[0], name: "other" }] }), "not_observed");
+  assert.equal(classifyRecurringStep({ ...args, history: [run] }), "not_observed");
+  assert.equal(classifyRecurringStep({ ...args, currentJobs: Array(100).fill(jobs[0]) }), "unknown");
+  assert.equal(classifyRecurringStep({ ...args, history: Array(21).fill(run) }), "unknown");
+  assert.equal(await inspectRecurringFailure({ run, repository, githubToken: "test",
+    fetchImpl: async () => { throw new Error("private diagnostic"); } }), "unknown");
+  const calls = [];
+  assert.equal(await inspectRecurringFailure({ run, repository, githubToken: "test", fetchImpl: async url => {
+    calls.push(url);
+    return { ok: true, json: async () => url.includes("/workflows/") ? { workflow_runs: history } : { jobs } };
+  }}), "same_step_after_success");
+  assert.equal(calls.length, 3);
+});

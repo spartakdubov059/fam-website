@@ -65,6 +65,65 @@ export async function isCurrentWorkflowFailure({ run, repository, githubToken, f
     latest.status === "completed" && ACTIONABLE_FAILURES.has(latest.conclusion);
 }
 
+// A repeated failed step after a successful run is a recurrence signal,
+// not proof that the underlying defect is identical. Never expose job text.
+export function classifyRecurringStep({ run, history, currentJobs, previousJobs, repository }) {
+  if (!safeRepository(repository) || !Number.isSafeInteger(run?.id) ||
+      !Number.isSafeInteger(run.workflow_id) || !Number.isSafeInteger(run.run_number) ||
+      !Array.isArray(history) || history.length > 20 ||
+      !Array.isArray(currentJobs) || !Array.isArray(previousJobs) ||
+      currentJobs.length >= 100 || previousJobs.length >= 100) return "unknown";
+  const trusted = history.filter(r => r?.workflow_id === run.workflow_id &&
+    r.head_branch === "main" && r.head_repository?.full_name === repository &&
+    ALLOWED_SOURCE_EVENTS.has(r.event) && Number.isSafeInteger(r.run_number) &&
+    Number.isSafeInteger(r.id) && Number.isSafeInteger(r.run_attempt) && r.run_attempt > 0);
+  const current = trusted.find(r => r.id === run.id && r.run_attempt === run.run_attempt);
+  if (!current || current.status !== "completed" || !ACTIONABLE_FAILURES.has(current.conclusion)) return "unknown";
+  const earlier = trusted.filter(r => r.run_number < run.run_number && r.status === "completed")
+    .sort((a,b) => b.run_number - a.run_number || b.run_attempt - a.run_attempt);
+  const success = earlier.find(r => r.conclusion === "success");
+  const prior = success && earlier.find(r => r.run_number < success.run_number && ACTIONABLE_FAILURES.has(r.conclusion));
+  if (!prior) return history.length === 20 ? "unknown" : "not_observed";
+  const failedSteps = jobs => new Set(jobs.filter(j => j.status === "completed" && j.conclusion === "failure" &&
+    typeof j.name === "string" && Array.isArray(j.steps)).flatMap(j =>
+      j.steps.filter(step => step.conclusion === "failure" && typeof step.name === "string")
+        .map(step => JSON.stringify([j.name, step.name]))));
+  const previous = failedSteps(previousJobs);
+  return [...failedSteps(currentJobs)].some(key => previous.has(key)) ? "same_step_after_success" : "not_observed";
+}
+
+export async function inspectRecurringFailure({ run, repository, githubToken, fetchImpl = fetch }) {
+  if (!safeRepository(repository) || !Number.isSafeInteger(run?.id) || run.id < 1 ||
+      !Number.isSafeInteger(run.workflow_id) || run.workflow_id < 1 || !githubToken) return "unknown";
+  const get = async path => {
+    const response = await fetchImpl("https://api.github.com/repos/" + repository + path, {
+      headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + githubToken,
+        "X-GitHub-Api-Version": "2022-11-28" }, signal: AbortSignal.timeout(15_000),
+    });
+    if (!response?.ok) throw new Error("unavailable");
+    return response.json();
+  };
+  try {
+    const history = (await get("/actions/workflows/" + run.workflow_id + "/runs?branch=main&per_page=20")).workflow_runs;
+    if (!Array.isArray(history) || history.length > 20) return "unknown";
+    if (!history.some(r => r.id === run.id && r.run_attempt === run.run_attempt &&
+      r.workflow_id === run.workflow_id && r.head_branch === "main" &&
+      r.head_repository?.full_name === repository && r.status === "completed" &&
+      ACTIONABLE_FAILURES.has(r.conclusion))) return "unknown";
+    const trusted = history.filter(r => r.workflow_id === run.workflow_id && r.head_branch === "main" &&
+      r.head_repository?.full_name === repository && ALLOWED_SOURCE_EVENTS.has(r.event) &&
+      Number.isSafeInteger(r.id) && r.id > 0 && Number.isSafeInteger(r.run_number) &&
+      Number.isSafeInteger(r.run_attempt) && r.run_attempt > 0 && r.status === "completed" &&
+      r.run_number < run.run_number).sort((a,b) => b.run_number-a.run_number || b.run_attempt-a.run_attempt);
+    const success = trusted.find(r => r.conclusion === "success");
+    const prior = success && trusted.find(r => r.run_number < success.run_number && ACTIONABLE_FAILURES.has(r.conclusion));
+    if (!prior) return history.length === 20 ? "unknown" : "not_observed";
+    const jobs = await Promise.all([run, prior].map(r =>
+      get("/actions/runs/" + r.id + "/attempts/" + r.run_attempt + "/jobs?per_page=100")));
+    return classifyRecurringStep({ run, history, currentJobs: jobs[0].jobs, previousJobs: jobs[1].jobs, repository });
+  } catch { return "unknown"; }
+}
+
 export async function processWorkflowRunFailure({
   event,
   repository,
@@ -134,9 +193,12 @@ async function main() {
   });
   // Persist only validated numeric IDs and a fixed code in the Actions summary.
   if (result.status === "observed_without_dispatch" && process.env.GITHUB_STEP_SUMMARY) {
+    const recurrence = await inspectRecurringFailure({ run: event.workflow_run, repository,
+      githubToken: process.env.GITHUB_TOKEN });
     await appendFile(process.env.GITHUB_STEP_SUMMARY,
       "## Проверяющий\nПодтверждён сбой CI, запуск Разработчика ожидает согласования.\n" +
-      "Код: " + result.signal_code + "; запуск: " + result.run_id + "; попытка: " + result.run_attempt + ".\n");
+      "Код: " + result.signal_code + "; запуск: " + result.run_id + "; попытка: " + result.run_attempt + ".\n" +
+      "Повтор шага после успешного запуска: " + recurrence + ". Причина сбоя отдельно не подтверждена.\n");
   }
   // Emit only a fixed outcome; never print event details, tokens or bridge responses.
   console.log(result.status === "observed_without_dispatch" ? "INSPECTOR confirmed a failure; Qwen approval is required."
