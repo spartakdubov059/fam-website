@@ -267,7 +267,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         release_authorized?: boolean;
         legal_advisory?: {status: string} | null;
         operations_snapshot?: {queued: number} | null;
-        security_snapshot?: {state: string; request_issue_verified: boolean} | null;
+        security_snapshot?: {state: string; protected_rpc_permissions: boolean; private_tables_rls_enabled: boolean; private_tables_no_client_grants: boolean} | null;
         development_advisory?: {state: string; release_authorized: boolean} | null;
       };
       return await adapter("get_boss_report", {request_id:id}) as unknown as OwnerReport;
@@ -304,7 +304,9 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
 
     const securityOwner = await ownerResult();
     if (!securityOwner.ok || securityOwner.security_snapshot?.state !== "observed" ||
-        securityOwner.security_snapshot.request_issue_verified !== false) throw new Error("security_owner_projection_failed");
+        securityOwner.security_snapshot.protected_rpc_permissions !== true ||
+        securityOwner.security_snapshot.private_tables_rls_enabled !== true ||
+        securityOwner.security_snapshot.private_tables_no_client_grants !== true) throw new Error("security_owner_projection_failed");
     await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555560','FAM_CURRENT',
         'Предложи варианты улучшения интерфейса') \\gset
