@@ -43,6 +43,8 @@ async function smokePackage(archive,{nodeModulesDirectory=process.env.FAM_RU_SMO
 
     const script = String.raw`
       const assert = require('node:assert/strict');
+      const fs = require('node:fs/promises');
+      const path = require('node:path');
       const http = require('./index.cjs');
       const timer = require('./timer.cjs');
       (async () => {
@@ -60,6 +62,46 @@ async function smokePackage(archive,{nodeModulesDirectory=process.env.FAM_RU_SMO
         const bytes = Buffer.from(image.body,'base64');
         assert.equal(bytes.toString('ascii',0,4),'RIFF');
         assert.equal(bytes.toString('ascii',8,12),'WEBP');
+        // Verify the actual packaged static responses, including binary
+        // encoding. Follow the entry page's references so omitted files fail
+        // even when they are absent from the archive directory itself.
+        const root = path.resolve('app/web');
+        async function filesIn(dir) {
+          const entries = await fs.readdir(dir, { withFileTypes: true });
+          const files = [];
+          for (const entry of entries) {
+            const file = path.join(dir, entry.name);
+            if (entry.isDirectory()) files.push(...await filesIn(file));
+            else if (entry.isFile() && /\.(?:html|js|css|webmanifest|svg|webp|png|jpe?g|ico)$/i.test(file)) files.push(file);
+          }
+          return files;
+        }
+        const files = await filesIn(root);
+        assert.ok(files.length > 30, 'unexpectedly small web package');
+        for (const file of files) {
+          const url = '/' + path.relative(root, file).split(path.sep).map(encodeURIComponent).join('/');
+          const actual = await http.handler({ httpMethod: 'GET', path: url, headers: {} }, {});
+          assert.equal(actual.statusCode, 200, url);
+          const body = actual.isBase64Encoded ? Buffer.from(actual.body, 'base64') : Buffer.from(actual.body);
+          assert.ok(body.equals(await fs.readFile(file)), 'incorrect packaged response: ' + url);
+          assert.equal(actual.headers['x-content-type-options'], 'nosniff', url);
+        }
+        const references = [...response.body.matchAll(/(?:src|href)="(\/(?!\/)[^"#?]+)(?:[?#][^"]*)?"/g)]
+          .map(match => match[1]);
+        for (const url of new Set(references)) {
+          const actual = await http.handler({ httpMethod: 'GET', path: url, headers: {} }, {});
+          assert.equal(actual.statusCode, 200, 'missing entry-page resource: ' + url);
+        }
+        const health = await http.handler({ httpMethod: 'GET', path: '/api/health', headers: {} }, {});
+        assert.equal(health.statusCode, 503, 'unconfigured package must not claim readiness');
+        const head = await http.handler({ httpMethod: 'HEAD', path: '/shell.css', headers: {} }, {});
+        assert.equal(head.statusCode, 200);
+        assert.equal(head.body, '');
+        const css = await http.handler({ httpMethod: 'GET', path: '/shell.css', headers: {} }, {});
+        const cached = await http.handler({ httpMethod: 'GET', path: '/shell.css',
+          headers: { 'if-none-match': css.headers.etag } }, {});
+        assert.equal(cached.statusCode, 304);
+        assert.equal(cached.body, '');
         await assert.rejects(timer.handler({ messages: [] }, {}), /invalid timer configuration/);
         console.log('PACKAGED_YCF_ENTRYPOINTS_PASS http=200 timer=fail-closed');
       })().catch(error => { console.error(error); process.exitCode = 1; });
