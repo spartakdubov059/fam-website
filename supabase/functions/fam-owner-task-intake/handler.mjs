@@ -127,7 +127,18 @@ export function createOwnerTaskIntakeHandler({ env, fetchImpl = globalThis.fetch
       if (rpcResponse.status === 401 || rpcResponse.status === 403) {
         return response({ ok: false, error: "owner_not_authorized" }, 403, origin);
       }
-      if (!rpcResponse.ok) return response({ ok: false, error: "request_store_unavailable" }, 503, origin);
+      if (!rpcResponse.ok) {
+        // PostgREST may return 500 for SQL capacity errors. Expose only fixed
+        // codes so callers can distinguish a rejected request from an outage.
+        let code = "";
+        try {
+          const bounded = await readBoundedText(rpcResponse, 4096);
+          if (bounded.ok) code = JSON.parse(bounded.text)?.code || "";
+        } catch { /* An unreadable error remains a store outage. */ }
+        if (code === "54000") return response({ ok: false, error: "intake_capacity_reached" }, 429, origin);
+        if (code === "22023") return response({ ok: false, error: "request_conflict_or_invalid" }, 409, origin);
+        return response({ ok: false, error: "request_store_unavailable" }, 503, origin);
+      }
       const result = await rpcResponse.json();
       if (!Array.isArray(result) || result.length !== 1 || typeof result[0]?.request_id !== "string" ||
           result[0]?.request_status !== "triage_pending" || typeof result[0]?.inserted !== "boolean") {

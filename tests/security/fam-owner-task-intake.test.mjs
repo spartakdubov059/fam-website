@@ -129,6 +129,23 @@ test("unauthorized owner, storage errors and malformed backend responses fail cl
   assert.equal((await malformed(post())).status, 502);
 });
 
+test("capacity and idempotency conflicts are distinguishable without leaking SQL errors", async () => {
+  for (const [code, status, error] of [
+    ["54000", 429, "intake_capacity_reached"],
+    ["22023", 409, "request_conflict_or_invalid"],
+    ["XX000", 503, "request_store_unavailable"],
+  ]) {
+    const handler = createOwnerTaskIntakeHandler({ env, fetchImpl: async () =>
+      jsonResponse({ code, message: payload.request_text }, 500) });
+    const result = await handler(post());
+    assert.equal(result.status, status);
+    assert.deepEqual(await result.json(), { ok: false, error });
+  }
+  const oversized = createOwnerTaskIntakeHandler({ env, fetchImpl: async () =>
+    jsonResponse({ code: "54000", message: "x".repeat(5000) }, 500) });
+  assert.equal((await oversized(post())).status, 503);
+});
+
 test("migration keeps owner inbox private and requires explicit user allowlisting", async () => {
   const migration = await readFile(new URL("../../supabase/migrations/20261202201152_fam_owner_request_inbox.sql", import.meta.url), "utf8");
   assert.ok(migration.includes("scope text not null check (scope = 'FAM_CURRENT')"));
