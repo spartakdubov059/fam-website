@@ -32,6 +32,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         return Response.json([{ publication_date: mode === "bad_dates" ? "2020-01-01" : "2026-12-17" }]);
       }
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
+      if (name === "schedule_fam_qwen_qa_retry") return Response.json(true);
       if (name === "advance_fam_agent_coder_task") return Response.json(true);
       if (name === "get_fam_verified_agent_memory") {
         return Response.json([{ task_key: "audit_accessibility", outcome: "qa_passed", task_count: 2 }]);
@@ -67,6 +68,10 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     }
     if (!(await (await invoke(qa, "synthetic-qa-token")).json()).advanced) throw new Error("qa_stage_rejected");
     if (!(await (await invoke(pr, "synthetic-qa-token")).json()).advanced) throw new Error("pr_evidence_rejected");
+    const retry = { action: "retry_qa", worker_id, task_id: qa.task_id, reason: "proposed_tests" };
+    const beforeRetry = calls.length;
+    if ((await invoke(retry)).status !== 403 || calls.length !== beforeRetry) throw new Error("worker_scheduled_qa_retry");
+    if (!(await (await invoke(retry, "synthetic-qa-token")).json()).scheduled) throw new Error("qa_retry_rejected");
     calls.length = 0;
     const claim = await (await invoke({ action: "claim", worker_id })).json();
     if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task ||
@@ -100,6 +105,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-worker-token");
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?shared-token-test");
     if ((await invoke(qa)).status !== 403) throw new Error("shared_token_accepted_for_qa");
+    if ((await invoke(retry)).status !== 403) throw new Error("shared_token_accepted_for_retry");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", serveDescriptor);

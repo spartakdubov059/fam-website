@@ -529,7 +529,7 @@ jobs:
         if: needs.verify.result == 'failure' && contains(fromJSON('["proposed_tests","regression_tests","syntax"]'), needs.verify.outputs.qa_failure_code)
         env:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
           FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
           FAM_QA_FAILURE_CODE: ${{ needs.verify.outputs.qa_failure_code }}
