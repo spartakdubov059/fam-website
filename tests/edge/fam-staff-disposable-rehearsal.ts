@@ -2,6 +2,7 @@
 // transaction in place of PostgREST. No model, network or production credentials.
 import { bridgeRequest } from "../../scripts/fam-agent-bridge.mjs";
 import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+import { createOwnerChatAdapter } from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
 const RPC = {
   confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
@@ -247,6 +248,23 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         JSON.stringify(advice.topics) !== JSON.stringify(["personal_data","access_control","external_processing"])) {
       throw new Error("legal_advisory_invalid");
     }
+    const ownerResult = async () => {
+      const id = await db.query("select :'request_id'::uuid;");
+      const adapter = createOwnerChatAdapter({ ownerRpc: async (name: string, args: {p_request_id: string}) => {
+        if (name !== "get_fam_owner_request_triage" || args.p_request_id !== id) throw new Error("unexpected_owner_read");
+        try {
+          return JSON.parse(await db.query("reset role; set local \"request.jwt.claim.role\"='authenticated';" +
+            "set local role authenticated; select coalesce(json_agg(t),'[]'::json) from public.get_fam_owner_request_triage(" +
+            literal(id,"uuid") + ") t;"));
+        } finally {
+          await db.query("reset role; set local \"request.jwt.claim.role\"='service_role'; set local role service_role;");
+        }
+      }});
+      return await adapter("get_boss_report", {request_id:id});
+    };
+    const legalOwner = await ownerResult();
+    if (!legalOwner.ok || legalOwner.legal_advisory?.status !== "human_review_pending" ||
+        legalOwner.release_authorized !== false) throw new Error("legal_owner_projection_failed");
     const idempotent = await db.query(`select public.complete_fam_owner_legal_advisory(:'request_id'::uuid);`);
     if (idempotent !== "t") throw new Error("legal_advisory_not_idempotent");
 
@@ -261,6 +279,9 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (evidence.snapshot?.state !== "observed" || evidence.snapshot.role !== "orchestrator" ||
         Object.entries(evidence.health).some(([key,value]) => evidence.snapshot[key] !== value)) throw new Error("operations_snapshot_mismatch");
 
+    const operationsOwner = await ownerResult();
+    if (!operationsOwner.ok || operationsOwner.operations_snapshot?.queued !== evidence.health.queued)
+      throw new Error("operations_owner_projection_failed");
     await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555559','FAM_CURRENT',
         'Проверь безопасность служебных функций') \\gset
@@ -271,6 +292,9 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (checks.state !== "observed" || checks.protected_rpc_permissions !== true ||
         checks.private_tables_rls_enabled !== true || checks.private_tables_no_client_grants !== true) throw new Error("security_snapshot_failed");
 
+    const securityOwner = await ownerResult();
+    if (!securityOwner.ok || securityOwner.security_snapshot?.state !== "observed" ||
+        securityOwner.security_snapshot.request_issue_verified !== false) throw new Error("security_owner_projection_failed");
     await db.query(`set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555560','FAM_CURRENT',
         'Предложи варианты улучшения интерфейса') \\gset
@@ -280,6 +304,19 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     const developmentAdvice = JSON.parse(await db.query(`select plan->'development_advisory' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
     if (developmentAdvice.state !== "confirmed" || developmentAdvice.release_authority !== false ||
         JSON.stringify(developmentAdvice.proposal_keys) !== JSON.stringify(["review_listing_discovery","review_idea_feedback_loop"])) throw new Error("development_advice_invalid");
+    const developmentOwner = await ownerResult();
+    if (!developmentOwner.ok || developmentOwner.development_advisory?.state !== "confirmed" ||
+        developmentOwner.development_advisory.release_authorized !== false) throw new Error("development_owner_projection_failed");
+    // A second authorized synthetic owner still cannot read the first owner's result.
+    const foreign = await db.query(`reset role;
+      insert into private.fam_owner_authorizations(user_id,enabled) values ('22222222-2222-4222-8222-222222222222',true)
+      on conflict (user_id) do update set enabled=true;
+      set local "request.jwt.claim.sub"='22222222-2222-4222-8222-222222222222';
+      set local "request.jwt.claim.role"='authenticated'; set local role authenticated;
+      select count(*) from public.get_fam_owner_request_triage(:'request_id'::uuid);`);
+    if (foreign !== "0") throw new Error("foreign_owner_result_exposed");
+    await db.query(`reset role; set local "request.jwt.claim.sub"='11111111-1111-4111-8111-111111111111';
+      set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
     // A single ambiguous write must not strand the other leased tasks.
     await db.query(`reset role;
       insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,approval_required)
