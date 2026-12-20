@@ -242,7 +242,7 @@ test('authenticated board opens the saved favorites view and removes an item fro
       { id: favoriteId, title: 'Сохранённая книга', description: 'В избранном', category: 'Учёба' },
       { id: otherId, title: 'Другая вещь', description: 'Обычное объявление', category: 'Вещи' },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [favoriteId] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [favoriteId] }) };
     if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
     if (url === `/api/v1/listings/${favoriteId}/favorite` && options.method === 'DELETE') return { ok: true, json: async () => ({ ok: true, favorited: false }) };
     throw new Error(`unexpected request ${url}`);
@@ -271,7 +271,7 @@ test('favorite navigation selected during loading is applied when the board arri
       { id: savedId, title: 'Сохранённое', description: 'Да', category: 'Учёба' },
       { id: otherId, title: 'Обычное', description: 'Нет', category: 'Вещи' },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [savedId] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [savedId] }) };
     return { ok: false, status: 401, json: async () => ({}) };
   } });
   const cards = root.children.filter(node => node.className === 'ru-listing-card');
@@ -314,7 +314,7 @@ test('board renders safely when a personal-data request stalls past its deadline
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [
       { id: '11111111-1111-4111-8111-111111111111', title: 'Синтетическая книга', description: 'Проверка задержки', category: 'Учёба' },
     ] }) };
-    if (url === '/api/v1/favorites') { favoriteSignal = options.signal; return new Promise(() => {}); }
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) { favoriteSignal = options.signal; return new Promise(() => {}); }
     if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
     throw new Error(`unexpected request ${url}`);
   } });
@@ -334,7 +334,7 @@ test('event card reads only the user own registrations and supports reservation 
       { id: eventId, title: 'Синтетический концерт', description: 'Проверка записи', category: 'Афиша', price_text: 'Бесплатно', is_event: true, event_type: 'limited', max_seats: 12, event_date: '2099-05-01', event_time: '12:00' },
     ] }) };
     if (url === '/api/v1/event-registrations') return { ok: true, status: 200, json: async () => ({ ok: true, registrations: [] }) };
-    if (url === '/api/v1/favorites') return { ok: true, status: 200, json: async () => ({ ok: true, favorite_ids: [] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, status: 200, json: async () => ({ ok: true, favorite_ids: [] }) };
     if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
     if (url === `/api/v1/listings/${eventId}/registrations`) return { ok: true, status: 201, json: async () => ({ ok: true, registration: { event_id: eventId, user_id: 'synthetic-user', status: 'confirmed' } }) };
     if (url === `/api/v1/listings/${eventId}/registrations/me`) return { ok: true, status: 200, json: async () => ({ ok: true, status: 'cancelled' }) };
@@ -369,10 +369,14 @@ test('authenticated board users can toggle favorites through their own Russian A
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [
       { id, title: 'Учебник', description: 'Описание', category: 'Учёба', is_event: false },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
     return { ok: true, json: async () => ({ ok: true, favorited: options.method === 'PUT' }) };
   } });
   const card = boardCard(root);
+  const lookup = calls.find(call => call.url === '/api/v1/favorites/lookup');
+  assert.equal(lookup.options.method, 'POST');
+  assert.deepEqual(JSON.parse(lookup.options.body), { listing_ids: [id] });
+  assert.equal(calls.some(call => call.url === '/api/v1/favorites'), false);
   const actions = card.children.find(node => node.className === 'ru-favorite-actions');
   const [toggle] = actions.children;
   assert.equal(toggle.textContent, 'Убрать из избранного');
@@ -393,7 +397,7 @@ test('guest favorite action sends the user to Yandex login without a write', asy
   let writes = 0;
   await loadPublicBoard({ root, document: createFakeDocument(), location: { assign: value => { loginUrl = value; } }, fetchImpl: async url => {
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [{ id, title: 'Учебник', description: '', category: 'Учёба' }] }) };
-    if (url === '/api/v1/favorites' || url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
     if (options?.method === 'PUT' || options?.method === 'DELETE') writes++;
     return { ok: true, json: async () => ({ ok: true }) };
   } });
@@ -414,7 +418,7 @@ test('only the authenticated owner sees the own-listing delete action, and confi
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [
       { id, title: 'Моя книга', description: 'Описание', category: 'Учёба', price_text: 'Бесплатно' },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
     if (url === '/api/v1/me/listings') return { ok: true, json: async () => ({ ok: true, listing_ids: [id] }) };
     if (url === `/api/v1/listings/${id}` && options.method === 'DELETE') return { ok: true, json: async () => ({ ok: true, deleted: true, image_cleanup: 'not_needed' }) };
     throw new Error(`unexpected request ${url}`);
@@ -491,7 +495,7 @@ test('limited event checks live seat availability only when requested', async ()
       { id: eventId, title: 'Синтетическое мероприятие', description: 'Событие', category: 'Мероприятия',
         is_event: true, event_type: 'limited', max_seats: 8 },
     ] }) };
-    if (url === '/api/v1/event-registrations' || url === '/api/v1/favorites' || url === '/api/v1/me/listings') {
+    if (url === '/api/v1/event-registrations' || ['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings') {
       return { ok: false, status: 401, json: async () => ({}) };
     }
     if (url === `/api/v1/listings/${eventId}/occupancy`) {
@@ -582,7 +586,7 @@ test('favorite events remain visible in favorites without moving to the public a
         ok: true, has_more: false, next_cursor: null,
         listings: [{ id, title: 'Встреча', description: 'Синтетическое событие', category: 'Мероприятия', is_event: true }],
       }) };
-      if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
+      if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
       if (url === '/api/v1/event-registrations') return { ok: true, json: async () => ({ ok: true, registrations: [] }) };
       return { ok: false, status: 401, json: async () => ({}) };
     } });
@@ -621,7 +625,7 @@ test('listing contact opens only the server-selected conversation and identifies
       ok: true, has_more: false, listings: [{ id, title: 'Книга', description: 'Тест', category: 'Учёба' }],
     }) };
     if (url.endsWith('/contact')) return { ok: true, json: async () => ({ ok: true, status, peer_id: peer, id: '33333333-3333-4333-8333-333333333333' }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
     return { ok: false, status: 401, json: async () => ({}) };
   } });
   const form = boardCard(root).children.find(n => n.className === 'ru-contact-form');

@@ -51,13 +51,20 @@ export async function loadMyEventRegistrations(fetchImpl, signal) {
   }
 }
 
-async function loadMyFavorites(fetchImpl, signal) {
+async function loadMyFavorites(fetchImpl, signal, listingIds) {
   try {
-    const response = await fetchImpl('/api/v1/favorites', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, signal });
+    const ids = Array.isArray(listingIds) ? [...new Set(listingIds.filter(id => typeof id === 'string' && UUID.test(id)))] : null;
+    if (ids && ids.length > 100) return { state: 'unavailable', ids: new Set() };
+    const response = await fetchImpl(ids ? '/api/v1/favorites/lookup' : '/api/v1/favorites', {
+      method: ids ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', signal,
+      headers: ids ? { accept: 'application/json', 'content-type': 'application/json' } : { accept: 'application/json' },
+      ...(ids ? { body: JSON.stringify({ listing_ids: ids }) } : {}),
+    });
     if (response.status === 401) return { state: 'guest', ids: new Set() };
     if (!response.ok) return { state: 'unavailable', ids: new Set() };
     const result = await response.json();
-    if (!result?.ok || !Array.isArray(result.favorite_ids)) return { state: 'unavailable', ids: new Set() };
+    if (!result?.ok || !Array.isArray(result.favorite_ids)
+        || (ids && result.favorite_ids.some(id => !ids.includes(id)))) return { state: 'unavailable', ids: new Set() };
     return { state: 'authenticated', ids: new Set(result.favorite_ids.filter(id => typeof id === 'string' && UUID.test(id))) };
   } catch { return { state: 'unavailable', ids: new Set() }; }
 }
@@ -505,7 +512,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       const controller = new AbortController();
       let timer;
       const favorites = await Promise.race([
-        loadMyFavorites(fetchImpl, controller.signal),
+        loadMyFavorites(fetchImpl, controller.signal, []),
         new Promise(resolve => { timer = setTimeout(() => resolve(null), personalDataTimeoutMs); }),
       ]);
       clearTimeout(timer);
@@ -527,7 +534,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     const personalDataController = new AbortController();
     let personalDataTimer;
     const personalData = Promise.all([
-      loadMyFavorites(fetchImpl, personalDataController.signal),
+      loadMyFavorites(fetchImpl, personalDataController.signal, result.listings.map(row => row?.id)),
       loadMyActiveListingIds(fetchImpl, personalDataController.signal),
       events ? loadMyEventRegistrations(fetchImpl, personalDataController.signal) : Promise.resolve({ state: 'guest', registrations: new Map() }),
     ]);

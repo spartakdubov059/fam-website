@@ -1339,6 +1339,34 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       return { status: 200, body: { ok: true, deleted: true, image_cleanup: imageCleanup } };
     }
     const favoriteMatch = pathname.match(/^\/api\/v1\/listings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/favorite$/i);
+    if (req.method === 'POST' && pathname === '/api/v1/favorites/lookup') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      let input;
+      try {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 16 * 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } };
+          chunks.push(chunk);
+        }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      const ids = input?.listing_ids;
+      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string'
+          || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))
+        return { status: 400, body: { ok: false, error: 'invalid_listing_ids' } };
+      if (typeof repository.lookupFavoriteIds !== 'function')
+        return { status: 503, body: { ok: false, error: 'favorite_read_unavailable' } };
+      try {
+        const found = await repository.lookupFavoriteIds(actor.id, actor.school_id, [...new Set(ids)]);
+        if (!Array.isArray(found) || found.some(id => !ids.includes(id)))
+          return { status: 503, body: { ok: false, error: 'favorite_read_incomplete' } };
+        return { status: 200, body: { ok: true, favorite_ids: found } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/favorites') {
       let identity;
       try { identity = await authenticate(req); } catch { identity = null; }

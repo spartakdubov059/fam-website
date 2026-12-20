@@ -39,6 +39,12 @@ async function mutate(path,cookie,method,body,expected){
   return data;
 }
 const student=await login('student'),second=await login('second'),council=await login('council');
+const saved=(await get('/api/v1/favorites',second)).favorite_ids;
+assert.ok(saved.length);
+const lookup=await mutate('/api/v1/favorites/lookup',second,'POST',{listing_ids:saved},200);
+assert.deepEqual(lookup.favorite_ids,saved);
+assert.deepEqual((await mutate('/api/v1/favorites/lookup',student,'POST',{listing_ids:saved},200)).favorite_ids,[]);
+await mutate('/api/v1/favorites/lookup',second,'POST',{listing_ids:['invalid']},400);
 const feed=await get('/api/v1/pulse',second);
 const event=feed.announcements.find(x=>x.title==='Книжный клуб в библиотеке'&&x.kind==='open_event');
 assert.ok(event,'approved event must be visible to another student');

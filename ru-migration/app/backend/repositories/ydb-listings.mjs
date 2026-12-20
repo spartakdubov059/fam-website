@@ -1903,6 +1903,19 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return (resultSets?.[0] ?? []).map(row => row.listing_id);
     },
 
+    async lookupFavoriteIds(userId, schoolId, listingIds) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId.trim()
+          || !Array.isArray(listingIds) || listingIds.length > 100 || listingIds.some(id => !UUID.test(id || '')))
+        throw new TypeError('invalid favorite scope');
+      const ids = [...new Set(listingIds)];
+      if (!ids.length) return [];
+      const result = await sql`SELECT f.listing_id AS listing_id FROM fam_favorites AS f
+        INNER JOIN fam_listings AS l ON f.listing_id = l.id
+        WHERE f.user_id = ${userId} AND l.school_id = ${schoolId} AND l.status = 'active'
+          AND f.listing_id IN ${new List(...ids.map(id => new Text(id)))};`;
+      return (result?.[0] ?? []).map(row => row.listing_id);
+    },
+
     async setFavorite(userId, listingId, favorite, schoolId) {
       if (typeof userId !== 'string' || !userId || typeof listingId !== 'string' || !listingId || typeof favorite !== 'boolean' || typeof schoolId !== 'string' || !schoolId.trim()) {
         throw new TypeError('invalid favorite request');

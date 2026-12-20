@@ -854,6 +854,10 @@ try {
   assert.deepEqual(await repo.listFavoriteIds('synthetic-user','other-school'), [],
     'favorites from a previous school must not be exposed in another school');
   await assert.rejects(repo.listFavoriteIds('synthetic-user'), /invalid favorite scope/);
+  assert.deepEqual(await repo.lookupFavoriteIds('synthetic-user','synthetic-school',[listing.id,randomUUID()]),[listing.id]);
+  assert.deepEqual(await repo.lookupFavoriteIds('synthetic-user','other-school',[listing.id]),[]);
+  assert.deepEqual(await repo.lookupFavoriteIds('another-user','synthetic-school',[listing.id]),[]);
+  await assert.rejects(repo.lookupFavoriteIds('synthetic-user','synthetic-school',Array(101).fill(listing.id)),/invalid favorite scope/);
   assert.equal(await repo.setFavorite('synthetic-user', listing.id, false, 'synthetic-school'), true);
   assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), []);
 

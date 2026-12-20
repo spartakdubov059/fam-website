@@ -868,6 +868,24 @@ test('favorites are scoped to the authenticated database actor', async () => {
   assert.deepEqual(response.body, { ok: true, favorite_ids: ['active-listing'] });
 });
 
+test('favorite lookup is bounded and scoped to the current actor, school and requested listings', async () => {
+  const id = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  let actor = { id: 'user-a', school_id: 'school-a' }, result = [id];
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => actor,
+    repository: { lookupFavoriteIds: async (...args) => { calls.push(args); return result; } } });
+  const lookup = body => { const request = req(body); request.url = '/api/v1/favorites/lookup'; return handler(request); };
+  assert.deepEqual((await lookup({ listing_ids: [id, id], user_id: 'forged', school_id: 'other' })).body,
+    { ok: true, favorite_ids: [id] });
+  assert.deepEqual(calls, [['user-a', 'school-a', [id]]]);
+  assert.equal((await lookup({ listing_ids: Array(101).fill(id) })).status, 400);
+  assert.equal((await lookup({ listing_ids: ['invalid'] })).status, 400);
+  result = [other];
+  assert.equal((await lookup({ listing_ids: [id] })).status, 503);
+  actor = { id: 'user-a' };
+  assert.equal((await lookup({ listing_ids: [id] })).status, 403);
+});
+
 test('favorite writes use only the authenticated actor and return 404 for non-active listings', async () => {
   let call;
   const handler = createListingsApi({ authenticate: async () => ({ subject: 'oidc-sub' }),
