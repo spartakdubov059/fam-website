@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { applyExactEdit, editToDiff, generateExactEdit } from "../../scripts/local-model-edit.mjs";
+import { applyExactEdit, editToDiff, generateExactEdit, generateAnchoredEdit } from "../../scripts/local-model-edit.mjs";
 
 test("exact edits reject missing, ambiguous and unchanged text", () => {
   for (const edit of [
@@ -39,4 +39,15 @@ test("a repeated edit stops and diagnostic reaches the retry", async () => {
   assert.equal(messages.length, 2);
   assert.match(messages[1][1].content, /Independent test failed/);
   assert.equal(result.diff, "");
+});
+
+test("anchored edits keep the original target and reject ambiguous targets", async () => {
+  const options = {
+    task: "test", path: "sample.js", source: "  old\n", context: "  old\n", anchor: "  old",
+    request: async () => ({ replacement: "new", root_cause: "test" }),
+  };
+  const result = await generateAnchoredEdit(options);
+  assert.equal(result.reason, "passed");
+  assert.equal(result.edit.after, "  new");
+  await assert.rejects(() => generateAnchoredEdit({ ...options, source: "  old\n  old\n" }));
 });
