@@ -4,7 +4,7 @@ import { join, resolve, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { Script } from "node:vm";
 import { pathToFileURL } from "node:url";
-import { generateExactEdit, exactEditSchema } from "../../scripts/local-model-edit.mjs";
+import { generateExactEdit, exactEditSchema, generateAnchoredEdit, anchoredEditSchema } from "../../scripts/local-model-edit.mjs";
 
 const workspace = process.env.GITHUB_WORKSPACE;
 const sourceRoot = resolve(workspace, "source");
@@ -93,9 +93,13 @@ for (const task of tasks) {
         const failure = verify(task, diff);
         result = { reason: failure ? "tests_failed" : "passed", diagnostic: failure };
       } else {
-        const generated = await generateExactEdit({
+        const anchored = process.env.FAM_BENCH_ANCHORED === "1";
+        const generate = anchored ? generateAnchoredEdit : generateExactEdit;
+        const generated = await generate({
           task: task.task, path: "index.html", source: html, context,
-          request: messages => ask(messages, exactEditSchema, process.env.FAM_BENCH_COMPACT === "1" ? 600 : 1000),
+          ...(anchored ? { anchor: task.line } : {}),
+          request: messages => ask(messages, anchored ? anchoredEditSchema : exactEditSchema,
+            process.env.FAM_BENCH_COMPACT === "1" ? 450 : 1000),
           verify: diff => verify(task, diff),
         });
         result = { reason: generated.reason, attempts: generated.attempts };
