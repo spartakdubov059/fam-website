@@ -1,7 +1,7 @@
 name: Compare compact edits and model variants
 # Compare protocols using the same model, source revision and independent tests.
 concurrency:
-  group: qwen-compact-comparison-${{ github.event.pull_request.number }}
+  group: qwen-compact-comparison-${{ github.sha }}
   cancel-in-progress: true
 on:
   pull_request:
@@ -11,6 +11,7 @@ permissions:
   contents: read
 jobs:
   trial:
+    if: github.event.action == 'opened'
     strategy:
       fail-fast: false
       matrix:
