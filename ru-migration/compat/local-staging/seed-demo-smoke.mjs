@@ -26,3 +26,42 @@ assert.equal(first.listings.length,4);assert.equal(first.announcements.length,2)
 assert.equal(first.workflow.length,1);assert.equal(first.ideas.length,1);assert.equal(first.messages.length,1);
 await seed();assert.deepEqual(await snapshot(),first);
 console.log('LOCAL_DEMO_SEED_PASS: four listings, event, announcement, poll, idea, message and repeat without duplicates');
+
+// Exercise the actual user journeys after seeding, through the same HTTP
+// endpoints and role sessions used by the interactive staging site.
+async function mutate(path,cookie,method,body,expected){
+  const headers={cookie,origin};
+  if(body!==undefined)headers['content-type']='application/json';
+  const response=await fetch(origin+path,{method,headers,
+    body:body===undefined?undefined:JSON.stringify(body)});
+  const data=await response.json();
+  assert.equal(response.status,expected, path+' '+JSON.stringify(data));
+  return data;
+}
+const student=await login('student'),second=await login('second'),council=await login('council');
+const feed=await get('/api/v1/pulse',second);
+const event=feed.announcements.find(x=>x.title==='Книжный клуб в библиотеке'&&x.kind==='open_event');
+assert.ok(event,'approved event must be visible to another student');
+const registrationPath='/api/v1/listings/'+event.id+'/registrations';
+await mutate(registrationPath,second,'POST',undefined,201);
+await mutate(registrationPath,second,'POST',undefined,409);
+const registrations=await get('/api/v1/event-registrations',second);
+assert.ok(registrations.registrations.some(x=>x.event_id===event.id));
+await mutate(registrationPath+'/me',second,'DELETE',undefined,200);
+const poll=(await get('/api/v1/pulse',student)).polls.find(x=>x.question==='Какую выставку устроим?');
+assert.ok(poll);
+const votePath='/api/v1/pulse/polls/'+poll.id+'/votes';
+await mutate(votePath,student,'POST',{choice_index:1},201);
+await mutate(votePath,student,'POST',{choice_index:0},409);
+const idea=(await get('/api/v1/me/ideas',student)).ideas[0];
+await mutate('/api/v1/school/ideas/workflow/'+idea.id+'/status',student,'PATCH',{status:'in_progress'},403);
+await mutate('/api/v1/school/ideas/workflow/'+idea.id+'/status',council,'PATCH',{status:'in_progress'},200);
+const message=(await get('/api/v1/messages',second)).messages[0];
+assert.ok(message);
+await mutate('/api/v1/messages/'+message.id+'/read',student,'PATCH',undefined,404);
+await mutate('/api/v1/messages/'+message.id+'/read',second,'PATCH',undefined,200);
+const notificationKey='message:'+message.id;
+await mutate('/api/v1/notification-reads',second,'POST',{notification_keys:[notificationKey]},200);
+assert.ok((await get('/api/v1/notification-reads',second)).notification_keys.includes(notificationKey));
+assert.ok(!(await get('/api/v1/notification-reads',student)).notification_keys.includes(notificationKey));
+console.log('LOCAL_USER_JOURNEYS_PASS: event registration and cancellation, poll voting, council workflow, message privacy and notification state');
