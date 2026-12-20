@@ -72,10 +72,8 @@ test("Netlify deploy contains only the public FAM app, never CI, Git or database
     assert.match(headers, /Access-Control-Allow-Origin: https:\/\/spartakdubov059\.github\.io/);
     assert.match(headers, /Cache-Control: no-store/);
     const production = buildFAMNetlifyRelease({root, authProxyProduction: true});
-    assert.ok(production.includes("_redirects"));
-    const rules = readFileSync(join(root, "dist", "_redirects"), "utf8").trim().split("\n");
-    assert.deepEqual(rules, ["settings", "signup", "token", "user", "logout"].map(path =>
-      "/wave-auth/" + path + " https://tfacqpljrvfpcrhdovbu.supabase.co/auth/v1/" + path + " 200!"));
+    assert.equal(production.includes("_redirects"), false, "production must not bypass guarded function");
+    assert.equal(existsSync(join(root, "dist", "_redirects")), false);
     buildFAMNetlifyRelease({root});
     assert.equal(existsSync(join(root, "dist", "_redirects")), false, "a preview rebuild removes previous live routes");
   } finally {
