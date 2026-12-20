@@ -75,6 +75,7 @@ try {
     "('11111111-1111-4111-8111-111111111111',true) on conflict(user_id) do update set enabled=true;");
   for (const [phrase, role, field] of [
     ["Покажи состояние штаба", "orchestrator", "operations_snapshot"],
+    ["Проверь, почему сайт не работает", "safety", "technical_snapshot"],
     ["Проверь юридический регламент", "legal", "legal_advisory"],
     ["Оцени интерфейс платформы", "growth", "development_advisory"],
     ["Проверь безопасность очереди", "safety", "security_snapshot"],
@@ -101,6 +102,21 @@ try {
       quote(id) + "::uuid and status='plan_ready'"));
     assert.equal(plan.lead_role, role);
     assert.equal(plan[field]?.role, role);
+    if (role === "orchestrator") {
+      assert.equal(plan.operations_snapshot.state, "observed");
+      assert.deepEqual(plan.operations_snapshot.staff.map(row => row.role).sort(),
+        ["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"].sort());
+      assert.ok(plan.operations_snapshot.staff.every(row => Number.isSafeInteger(row.plans_7d)));
+    }
+    if (field === "security_snapshot") {
+      assert.equal(typeof plan.security_snapshot.protected_rpc_permissions, "boolean");
+      assert.equal(typeof plan.security_snapshot.private_tables_rls_enabled, "boolean");
+      assert.equal(typeof plan.security_snapshot.private_tables_no_client_grants, "boolean");
+    }
+    if (field === "technical_snapshot") {
+      assert.equal(plan.technical_snapshot.request_issue_verified, false);
+      assert.ok(["unobserved","stale","healthy","issue","repeated_issue"].includes(plan.technical_snapshot.state));
+    }
     if (role === "legal" || role === "growth") assert.equal(plan[field].release_authority, false);
     if (role === "legal") assert.equal(plan[field].status, "human_review_pending");
     if (role === "growth") {
@@ -108,6 +124,26 @@ try {
       assert.deepEqual(plan[field].proposal_keys, ["review_listing_discovery", "review_idea_feedback_loop"]);
     }
   }
+  // An unrecognized request must finish as clarification without creating a coder task.
+  const countTasks = () => query("reset role; " + result("select count(*) from private.fam_agent_tasks"));
+  const tasksBefore = await countTasks();
+  const key = randomUUID();
+  const submit = "reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+    "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; ";
+  const request = "Сделай что-нибудь полезное";
+  const submitSql = submit + result("select to_json(request_id) from public.submit_fam_owner_request(" +
+    quote(key) + "::uuid,'FAM_CURRENT'," + quote(request) + ")");
+  const first = await query(submitSql);
+  const repeated = await query(submitSql);
+  assert.equal(first, repeated);
+  await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
+  assert.deepEqual(await processOwnerTriage(rpc),
+    {claimed:1,plans:0,dispatched:0,clarification:1,unsaved:0});
+  const clarification = await query("reset role; " + result(
+    "select jsonb_build_object('status',status,'next_step',plan->>'next_step') from private.fam_owner_request_triage where request_id=" +
+    quote(first) + "::uuid"));
+  assert.deepEqual(clarification, {status:"needs_clarification",next_step:"ask_owner_to_clarify_or_split_request"});
+  assert.equal(await countTasks(), tasksBefore);
   await query("rollback;");
   console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
 } finally {
