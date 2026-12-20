@@ -490,6 +490,26 @@ try {
   // A new identity must complete email verification and school approval.
   await switchAccount('new');
   await until("!!document.querySelector('#ruProfileRequestForm')");
+  // Hidden fields must not prevent a parent or staff member from submitting.
+  const participantFields = await evaluate(`(() => {
+    const form = document.querySelector('#ruProfileRequestForm');
+    const {person_type: type, class_name: cls, staff_position: position, first_name: first, last_name: last} = form.elements;
+    first.value = 'Тест'; last.value = 'Участник'; cls.value = 'неверный класс';
+    type.value = 'parent'; type.dispatchEvent(new Event('change'));
+    const parent = {classDisabled:cls.disabled, staffDisabled:position.disabled, valid:form.checkValidity()};
+    type.value = 'school_staff'; type.dispatchEvent(new Event('change'));
+    const staffRequired = !form.checkValidity() && !position.disabled && position.required;
+    position.value = 'Учитель';
+    const staffValid = form.checkValidity();
+    type.value = 'student'; type.dispatchEvent(new Event('change'));
+    const student = {classDisabled:cls.disabled, staffDisabled:position.disabled, valid:form.checkValidity()};
+    cls.value = ''; first.value = ''; last.value = ''; position.value = '';
+    return {parent, staffRequired, staffValid, student};
+  })()`);
+  assert.deepEqual(participantFields, {
+    parent:{classDisabled:true,staffDisabled:true,valid:true}, staffRequired:true, staffValid:true,
+    student:{classDisabled:false,staffDisabled:true,valid:false},
+  });
   assert.equal(await evaluate("fetch('/api/v1/me').then(r => r.status)"), 403);
   await evaluate(`(() => {
     const form = document.querySelector('#ruProfileRequestForm');

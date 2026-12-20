@@ -519,8 +519,10 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
   const staffPosition = document.createElement('input'); staffPosition.name = 'staff_position'; staffPosition.maxLength = 100;
   staffPosition.autocomplete = 'organization-title'; staffLabel.append(staffPosition);
   const updateParticipantFields = () => {
-    classLabel.hidden = personType.value !== 'student'; className.required = personType.value === 'student';
-    staffLabel.hidden = personType.value !== 'school_staff'; staffPosition.required = personType.value === 'school_staff';
+    classLabel.hidden = personType.value !== 'student';
+    className.required = !classLabel.hidden; className.disabled = classLabel.hidden;
+    staffLabel.hidden = personType.value !== 'school_staff';
+    staffPosition.required = !staffLabel.hidden; staffPosition.disabled = staffLabel.hidden;
   };
   personType.addEventListener('change', updateParticipantFields); updateParticipantFields();
   const result = document.createElement('p'); result.className = 'ru-note'; result.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
