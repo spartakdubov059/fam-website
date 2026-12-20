@@ -158,6 +158,7 @@ export async function rollbackSyntheticBatches({ sql, runId, plans, expectedDige
         if (index < Number(rolling[1])) return { ...fail('BATCH_CHILD_JOURNAL_MISSING'), index };
         continue; // This child never committed.
       }
+      if (index >= Number(rolling[1])) return { ...fail('BATCH_CHILD_JOURNAL_UNEXPECTED'), index };
       if (journal.length !== 1 || journal[0].plan_digest !== chunk.digest) return { ...fail('BATCH_JOURNAL_OR_SCOPE_MISMATCH'), index };
       const result = await rollbackSyntheticScope({ sql, runId: chunk.runId, plans: chunk.plans, expectedDigest: chunk.digest });
       if (!result.ok) return { ...fail(result.code), index };

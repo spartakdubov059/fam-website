@@ -107,6 +107,10 @@ try {
   assert.equal(partial.code, 'BATCH_IMPORT_INTERRUPTED');
   assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${listingId};`)[0].length, 1);
   assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${secondListing.id};`)[0].length, 0);
+  await sql`UPDATE fam_synthetic_rollback_journal SET state='batch_importing_0' WHERE run_id=${batchArgs.runId};`;
+  assert.equal((await rollbackSyntheticBatches(batchArgs)).code, 'BATCH_CHILD_JOURNAL_UNEXPECTED');
+  assert.equal((await sql`SELECT id FROM fam_listings WHERE id=${listingId};`)[0].length, 1);
+  await sql`UPDATE fam_synthetic_rollback_journal SET state='batch_importing_1' WHERE run_id=${batchArgs.runId};`;
   assert.equal((await importSyntheticRollbackBatches({ ...batchArgs, expectedDigest: 'a'.repeat(64) })).code, 'INVALID_BATCH_SCOPE');
   assert.equal((await importSyntheticRollbackBatches(batchArgs)).code, 'SYNTHETIC_BATCHES_IMPORTED');
   const firstChild = 'synthetic-rollback-' + createHash('sha256')
