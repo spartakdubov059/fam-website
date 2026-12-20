@@ -554,14 +554,6 @@ try{
         assert.equal(atomicInterrupted.step,'school_catalog');
         assert.equal((await restoreSql`SELECT id FROM fam_schools LIMIT 1;`)[0].length,0);
         assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${atomicRun};`)[0].length,0);
-        const middleRun='synthetic-linked-'+randomUUID();
-        const middleAtomic=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
-          runId:middleRun,mediaStore,interruptAfter:'messages'});
-        assert.equal(middleAtomic.code,'ATOMIC_CATALOG_ROLLED_BACK');
-        assert.equal(middleAtomic.step,'messages');
-        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
-        assert.equal((await restoreSql`SELECT id FROM fam_messages LIMIT 1;`)[0].length,0);
-        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${middleRun};`)[0].length,0);
         const interruptedMedia=await restoreSyntheticCatalogBundle({...bundleOptions,async putIfAbsent(key,bytes){
           if(bundleObjects.size===1)throw Error('synthetic object storage interruption');
           return bundlePut(key,bytes);
@@ -603,6 +595,14 @@ try{
         const afterDryRun=await readSyntheticLinkedIdentities(restoreSql,identityScope);
         assert.equal(compareSyntheticLinkedIdentities(restoredIdentities.identities,afterDryRun.identities).ok,true,
           'pre-existing account links survive rollback');
+        const middleRun='synthetic-linked-'+randomUUID();
+        const middleAtomic=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:middleRun,mediaStore:restoreMediaStore,interruptAfter:'messages'});
+        assert.equal(middleAtomic.code,'ATOMIC_CATALOG_ROLLED_BACK');
+        assert.equal(middleAtomic.step,'messages');
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT id FROM fam_messages LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${middleRun};`)[0].length,0);
         const lateAtomicRun='synthetic-linked-'+randomUUID();
         const lateAtomic=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
           runId:lateAtomicRun,mediaStore:restoreMediaStore,interruptAfter:'reviewed_dispositions'});
