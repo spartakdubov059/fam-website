@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import transport from "../../fam-auth-network.js";
+import {createHandler} from "../../prototypes/auth/wave-auth.mjs";
 const require = createRequire(import.meta.url);
 const { createClient } = require("@supabase/supabase-js");
 const api = process.env.API_URL, key = process.env.ANON_KEY, service = process.env.SERVICE_ROLE_KEY;
@@ -13,18 +14,21 @@ if (!api || !key || !service || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(
 test("synthetic signup, staff verification and login through an Auth rewrite", async () => {
   let signupPosts = 0;
   let loseNextSignupResponse = false;
+  // Only the validated loopback API can receive requests from the handler.
+  const handler = createHandler((target, init) => {
+    const url = new URL(target);
+    return fetch(api + url.pathname + url.search, init);
+  });
   const server = createServer(async (req, res) => {
     try {
       if (!req.url.startsWith("/wave-auth/")) { res.writeHead(404).end(); return; }
       if (req.method === "POST" && req.url.startsWith("/wave-auth/signup")) signupPosts++;
       const body = [];
       for await (const chunk of req) body.push(chunk);
-      const headers = { ...req.headers };
-      delete headers.host;
-      delete headers["content-length"];
-      const upstream = await fetch(api + req.url.replace("/wave-auth/", "/auth/v1/"), {
-        method: req.method, headers, ...(body.length ? { body: Buffer.concat(body) } : {})
-      });
+      const upstream = await handler(new Request("http://127.0.0.1" + req.url, {
+        method: req.method, headers: req.headers,
+        ...(["POST", "PUT"].includes(req.method) ? { body: Buffer.concat(body) } : {})
+      }));
       const responseBody = Buffer.from(await upstream.arrayBuffer());
       // The upstream committed the account but the client never received its response.
       if (loseNextSignupResponse && req.method === "POST" && req.url.startsWith("/wave-auth/signup")) {
@@ -33,8 +37,6 @@ test("synthetic signup, staff verification and login through an Auth rewrite", a
         return;
       }
       const responseHeaders = Object.fromEntries(upstream.headers);
-      delete responseHeaders["content-encoding"];
-      delete responseHeaders["content-length"];
       res.writeHead(upstream.status, responseHeaders);
       res.end(responseBody);
     } catch { res.writeHead(502).end(); }
