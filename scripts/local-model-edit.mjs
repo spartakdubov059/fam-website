@@ -76,8 +76,8 @@ export function exactEditMessages(task, path, context, feedback = "") {
   ];
 }
 
-export async function generateExactEdit({ task, path, source, context, request, verify = () => "", maxAttempts = 2, seen = new Set() }) {
-  let feedback = "";
+export async function generateExactEdit({ task, path, source, context, request, verify = () => "", maxAttempts = 2, seen = new Set(), initialFeedback = "" }) {
+  let feedback = initialFeedback;
   const attempts = [];
   for (let attempt = 1; attempt <= Math.min(2, maxAttempts); attempt++) {
     const edit = await request(exactEditMessages(task, path, context, feedback));
@@ -111,8 +111,8 @@ export const anchoredEditSchema = {
   name: "anchored_code_edit",
   schema: {
     type: "object", additionalProperties: false,
-    properties: { replacement: { type: "string" }, root_cause: { type: "string" } },
-    required: ["replacement", "root_cause"],
+    properties: { replacement: { type: "string", maxLength: 600 } },
+    required: ["replacement"],
   },
 };
 
@@ -130,9 +130,9 @@ export async function generateAnchoredEdit(options) {
         { role: "system", content: [
           "Return only the requested JSON.",
           "Replace the specified target line. You may use multiple lines if needed.",
-          "Return only the replacement for that line, with correct indentation.",
+          "Return only the replacement for that line, at most three lines, with correct indentation.",
           "Use the full function and the failing example to check the behavior.",
-          "Do not edit other files or execute commands. Keep root_cause short.",
+          "Return the replacement only. Do not edit other files or execute commands.",
         ].join("\n") },
         { role: "user", content: JSON.stringify({ ...payload, target_line: anchor }) },
       ]);
