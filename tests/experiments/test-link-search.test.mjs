@@ -37,3 +37,18 @@ test('ambiguous extensions and external imports are not resolved as verified lin
   assert.equal(r.edges.size,0);
   assert.deepEqual(r.unresolved,['../src/a']);
 });
+test('bounded constant URL hints are labelled and never executed',()=>{
+  const files=new Map([
+    ['src/page.html','<main/>'],
+    ['tests/focused.test.mjs','// FAM_TARGET: src/page.html\nconst target="src/page.html";\nnew URL("../" + target, import.meta.url);'],
+    ['tests/other.test.mjs','new URL("../src/page.html", import.meta.url);'],
+    ['tests/unsafe.test.mjs','const target=process.exit(); new URL("../" + target, import.meta.url);'],
+    ['tests/ambiguous.test.mjs','const target="a"; function f(){ const target="b"; } new URL("../" + target, import.meta.url);']
+  ]);
+  const result=searchRelated(prepareSearch(files),'src/page.html','focused',3);
+  assert.equal(result.suggestions[0].kind,'declared_constant_url');
+  assert.ok(result.unmatched_tests.some(x=>x.path==='tests/focused.test.mjs' && x.reason==='declared_and_constant_url_heuristic'));
+  assert.ok(!result.static_links.some(x=>x.path==='tests/focused.test.mjs'));
+  assert.ok(!result.suggestions.some(x=>x.path==='tests/unsafe.test.mjs' && x.kind!=='unmatched'));
+  assert.ok(!result.suggestions.some(x=>x.path==='tests/ambiguous.test.mjs' && x.kind!=='unmatched'));
+});
