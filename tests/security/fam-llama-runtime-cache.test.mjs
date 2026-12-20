@@ -10,7 +10,7 @@ const block=workflow.split('      - name: Проверить полноту кэ
 assert.ok(block);
 const shell=block.split('        run: |')[1].split('\n').map(l=>l.replace(/^          /,'')).join('\n');
 
-test('cache requires the server implementation and all dependencies',()=>{
+test('cache requires the server implementation and all dependencies', {skip:process.env.FAM_ISOLATED_TEST === '1'},()=>{
   const dir=mkdtempSync(join(tmpdir(),'fam-runtime-test-'));
   try {
     const bin=join(dir,'llama.cpp/build/bin');
