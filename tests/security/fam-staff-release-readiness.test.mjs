@@ -47,3 +47,39 @@ test("schema-only backups and historical migrations require separate action", ()
   assert.equal(reviewed.deployment_authorized, false);
   assert.throws(() => assess({ candidateSha: "main" }), /invalid_candidate_sha/);
 });
+
+import { buildStaffMigrationBundle } from "../../scripts/fam-staff-migration-bundle.mjs";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+
+test("staff bundle holds historical migrations and verifies exact ordered SQL", () => {
+  const sql = Buffer.from("select 1;");
+  const hash = createHash("sha256").update(sql).digest("hex");
+  const input = {
+    candidateSha: sha,
+    ledger: [{ version: "20261201000000", name: "baseline" }],
+    files: ["20261101000000_old.sql", "20261201000000_baseline.sql", "20261202000000_next.sql"],
+    manifest: [{ file: "20261202000000_next.sql", sha256: hash }],
+    readSql: () => sql,
+  };
+  const bundle = buildStaffMigrationBundle(input);
+  assert.deepEqual(bundle.historical_held, ["20261101000000"]);
+  assert.deepEqual(bundle.ordered.map(row => row.file), ["20261202000000_next.sql"]);
+  assert.equal(bundle.deployment_authorized, false);
+  assert.throws(() => buildStaffMigrationBundle({ ...input, readSql: () => Buffer.from("select 2;") }), /migration_hash_mismatch/);
+  assert.throws(() => buildStaffMigrationBundle({ ...input, manifest: [] }), /invalid_bundle_input/);
+  assert.throws(() => buildStaffMigrationBundle({ ...input, manifest: [{ file: input.files[0], sha256: hash }] }), /migration_manifest_mismatch/);
+  assert.throws(() => buildStaffMigrationBundle({ ...input, files: [...input.files, "20261203000000_extra.sql"] }), /migration_manifest_mismatch/);
+  assert.throws(() => buildStaffMigrationBundle({ ...input, ledger: [{ version: "20261201000000", name: "wrong" }] }), /migration_history_mismatch/);
+});
+
+test("reviewed staff manifest matches the recorded ledger and repository SQL", () => {
+  const ledger = JSON.parse(readFileSync(new URL("../fixtures/supabase-migration-ledger-2026-11-30.json", import.meta.url)));
+  const manifest = JSON.parse(readFileSync(new URL("../fixtures/fam-staff-migration-rehearsal-manifest.json", import.meta.url)));
+  const directory = new URL("../../supabase/migrations/", import.meta.url);
+  const files = readdirSync(directory).filter(file => file.endsWith(".sql"));
+  const bundle = buildStaffMigrationBundle({ candidateSha: sha, ledger, files, manifest,
+    readSql: file => readFileSync(new URL(file, directory)) });
+  assert.equal(bundle.ordered.length, 41);
+  assert.deepEqual(bundle.historical_held, ["20261118212000"]);
+});
