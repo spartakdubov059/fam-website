@@ -50,8 +50,8 @@ function verify(task, diff) {
       encoding: "utf8", timeout: 60000, maxBuffer: 65536,
     });
     if (result.status === 0) return "";
-    return (result.stdout || result.stderr || "Test timed out").split("\n")
-      .filter(line => /not ok|expected:|actual:|error:|Expected values|[+-] actual|[+-] expected/.test(line))
+    return ((result.stdout || "") + "\n" + (result.stderr || "") || "Test timed out").split("\n")
+      .filter(line => /not ok|expected:|actual:|error:|Expected values|[+-] actual|[+-] expected|SyntaxError|ReferenceError|Unexpected|Error:/.test(line))
       .join("\n").slice(0, 1600) || "Independent test failed.";
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
@@ -64,7 +64,9 @@ async function ask(messages, schema, tokens) {
       name: schema.name, strict: true, schema: schema.schema,
     } },
   }, { timeoutMs: budget.reserve(7 * 60 * 1000) });
-  return JSON.parse(response?.choices?.[0]?.message?.content || "");
+  const choice = response?.choices?.[0];
+  if (choice?.finish_reason === "length") throw new Error("Model reached its output limit.");
+  return JSON.parse(choice?.message?.content || "");
 }
 
 for (const task of tasks) {
@@ -97,9 +99,9 @@ for (const task of tasks) {
         const generate = anchored ? generateAnchoredEdit : generateExactEdit;
         const generated = await generate({
           task: task.task, path: "index.html", source: html, context,
-          ...(anchored ? { anchor: task.line } : {}),
+          ...(anchored ? { anchor: task.line, initialFeedback: baseline } : {}),
           request: messages => ask(messages, anchored ? anchoredEditSchema : exactEditSchema,
-            process.env.FAM_BENCH_COMPACT === "1" ? 450 : 1000),
+            process.env.FAM_BENCH_COMPACT === "1" ? 700 : 1000),
           verify: diff => verify(task, diff),
         });
         result = { reason: generated.reason, attempts: generated.attempts };
