@@ -25,6 +25,7 @@ import { createYandexIdAuth } from '../../app/backend/auth/yandex-id.mjs';
 import { createYdbSessionStore } from '../../app/backend/auth/ydb-session-store.mjs';
 import { createSyntheticYandexProvider } from './synthetic-yandex-provider.mjs';
 import { createLocalStaffDemo } from './staff-demo.mjs';
+import { createLocalDatabaseReadiness } from './database-readiness.mjs';
 
 const origin = `http://127.0.0.1:${port}`;
 const issuer = 'https://local-staging.invalid';
@@ -137,13 +138,22 @@ const linker = createLegacyAccountLinkService({ repository: linkRepository, veri
 const linkApi = createLegacyLinkHttp({ origin, issuer: createLegacyLinkChallengeIssuer({
   authenticateTarget: authenticateConfirmed, repository: linkRepository, now: syntheticNow }), linker });
 const staffDemo = createLocalStaffDemo({ sql, authenticate: authenticateAny, resolveActor, repository, schoolId: school, now: syntheticNow });
-const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({ mode: 'local-synthetic', ready: false,
-  services: { database: true, auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
+const localDatabaseReady = createLocalDatabaseReadiness(async () => {
+  const result = await sql`SELECT user_id FROM fam_user_profiles LIMIT 1;`;
+  return Array.isArray(result?.[0]);
+});
+const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({
+  mode: 'local-synthetic', ready: false,
+  services: { database: await localDatabaseReady(), auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
 const server = createServer(async (req, res) => {
   try {
     if (req.headers.host !== `127.0.0.1:${port}`) { res.writeHead(403); return res.end(); }
     const url = new URL(req.url, origin);
     if (url.pathname === '/local-ready' && req.method === 'GET') {
+      if (!await localDatabaseReady()) {
+        res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+        return res.end('Локальная база недоступна. Перезапустите стенд.');
+      }
       res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
       return res.end(runId);
     }

@@ -83,4 +83,20 @@ for schema in legacy-account-link-schema synthetic-migration-checkpoint-schema l
 done
 FAM_RU_LOCAL_SYNTHETIC=1 node ru-migration/compat/local-staging/server.mjs &
 server_pid=$!
+# A detached YDB may stop while the HTTP process remains alive (for example
+# after the local VM sleeps). Stop this owned preview instead of serving a
+# misleading, partially working site. Allow transient Podman interruptions.
+failures=0
+while kill -0 "$server_pid" 2>/dev/null; do
+  if running=$("${engine[@]}" inspect --format '{{.State.Running}}' "$container" 2>/dev/null) && [[ "$running" == true ]]; then
+    failures=0
+  else
+    ((failures+=1))
+    if (( failures >= 3 )); then
+      echo 'Локальная YDB остановилась. Перезапустите стенд.' >&2
+      exit 1
+    fi
+  fi
+  sleep 5
+done
 wait "$server_pid"

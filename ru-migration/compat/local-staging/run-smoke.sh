@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+node --test ru-migration/compat/local-staging/database-readiness.test.mjs
 export FAM_RU_STAGING_RUN_ID="$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
 # Refuse to test or stop any pre-existing listener.
 log=$(mktemp)
