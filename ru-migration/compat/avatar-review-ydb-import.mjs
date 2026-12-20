@@ -16,10 +16,10 @@ const validTime=value=>{try{toYdbTimestamp(value);return Number.isFinite(Date.pa
 export function prepareAvatarReviewImportPlan(mapped){
   if(!exact(mapped,['ok','code','reviews','pending_media','integrity','source_receipts','review_manifest','excluded','live_import_authorized'])
       ||mapped.ok!==true||mapped.code!=='AVATAR_REVIEW_MAPPING_READY'||mapped.live_import_authorized!==false
-      ||!Array.isArray(mapped.reviews)||mapped.reviews.length>500
+      ||!Array.isArray(mapped.reviews)||mapped.reviews.length>10000
       ||!Array.isArray(mapped.pending_media)||!Array.isArray(mapped.integrity)||!Array.isArray(mapped.source_receipts)
-      ||!Array.isArray(mapped.review_manifest)||!Array.isArray(mapped.excluded))return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
-  if(!mapped.reviews.length&&(!mapped.source_receipts.length||mapped.source_receipts.length>500
+      ||!Array.isArray(mapped.review_manifest)||!Array.isArray(mapped.excluded)||mapped.source_receipts.length>10000)return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
+  if(!mapped.reviews.length&&(!mapped.source_receipts.length||mapped.source_receipts.length>10000
       ||mapped.source_receipts.some(row=>row?.decision!=='exclude')))
     return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
   const receiptById=new Map(),decisionById=new Map(),excludedById=new Map(),reviewById=new Map(),mediaByKey=new Map(),integrityById=new Map();
@@ -107,7 +107,7 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
     throw new TypeError('transactional YDB and private media cleanup are required');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid avatar review query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
-  return Object.freeze({async importBatch(mapped){
+  async function importChunk(mapped){
     const plan=prepareAvatarReviewImportPlan(mapped);if(!plan.ok)return plan;
     const cleanup=async()=>{
       const failures=[];
@@ -194,5 +194,26 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
       try{onError(error);}catch{}
       return fail(errCode(error)??'AVATAR_REVIEW_IMPORT_ROLLED_BACK');
     }
+  }
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepareAvatarReviewImportPlan(mapped);if(!plan.ok)return plan;
+    if(mapped.source_receipts.length<=500)return importChunk(mapped);
+    // Validate the entire manifest before committing any bounded transaction.
+    let inserted=0,unchanged=0,excluded=0,completed=0;
+    for(let offset=0;offset<plan.decisions.length;offset+=500){
+      const decisions=plan.decisions.slice(offset,offset+500);
+      const ids=new Set(decisions.map(row=>row.queue_id));
+      const reviews=plan.reviews.filter(row=>ids.has(row.id));
+      const keys=new Set(reviews.map(row=>row.image_key));
+      const chunk={...mapped,reviews,pending_media:mapped.pending_media.filter(row=>keys.has(row.object_key)),
+        integrity:mapped.integrity.filter(row=>ids.has(row.review_id)),
+        source_receipts:mapped.source_receipts.filter(row=>ids.has(row.source_id)),review_manifest:decisions,
+        excluded:mapped.excluded.filter(row=>ids.has(row.source_id))};
+      const result=await importChunk(chunk);
+      if(!result.ok)return {...result,completed_source_rows:completed,inserted,unchanged,excluded};
+      inserted+=result.inserted;unchanged+=result.unchanged;excluded+=result.excluded;completed+=decisions.length;
+    }
+    return {ok:true,code:'AVATAR_REVIEW_BATCH_IMPORTED',inserted,unchanged,excluded,
+      review_manifest_sha256:createHash('sha256').update(JSON.stringify(plan.decisions)).digest('hex'),live_import_authorized:false};
   }});
 }

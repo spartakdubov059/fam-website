@@ -10,7 +10,7 @@ const ACTIVE_QUEUE_STATES=new Set(['queued','retry','processing','manual_review'
 const ALL_QUEUE_STATES=new Set([...ACTIVE_QUEUE_STATES,'approved','rejected','failed','superseded']);
 const EXCLUDE_REASONS=new Set(['stale_not_current','terminal_queue_state','privacy_exclusion']);
 const MIME_TYPES=new Set(['image/jpeg','image/png','image/webp']);
-const MAX_SOURCE_BYTES=5*1024*1024,MAX_TOTAL_BYTES=128*1024*1024,MAX_ROWS=500;
+const MAX_SOURCE_BYTES=5*1024*1024,MAX_TOTAL_BYTES=128*1024*1024,MAX_ROWS=10000;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH=/^[a-f0-9]{64}$/;
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});

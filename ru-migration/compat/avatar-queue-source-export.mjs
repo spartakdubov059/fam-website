@@ -20,9 +20,9 @@ const sql=`SELECT id,user_id,image_path,status,attempts,${time('next_attempt_at'
 // inside the authorized process. The reader never writes or approves images.
 export function createPostgresAvatarQueueReader(pool){
   if(typeof pool?.connect!=='function')throw new TypeError('read-only PostgreSQL pool required');
-  return Object.freeze({async readSnapshot({pageSize=100,maxRows=500}={}){
+  return Object.freeze({async readSnapshot({pageSize=100,maxRows=10000}={}){
     if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
-      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>500)return fail('INVALID_AVATAR_SOURCE_CONFIG');
+      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_AVATAR_SOURCE_CONFIG');
     let client,begun=false;
     try{
       client=await pool.connect();
@@ -54,7 +54,7 @@ export function createPostgresAvatarQueueReader(pool){
 }
 
 export async function exportLegacyAvatarQueue({snapshotReader,reviewManifest,emptyDisposition,readSourceObject,mediaStore,
-  pageSize=100,maxRows=500}={}){
+  pageSize=100,maxRows=10000}={}){
   if(typeof snapshotReader?.readSnapshot!=='function')return fail('INVALID_AVATAR_SOURCE_CONFIG');
   let first,second;
   try{

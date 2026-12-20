@@ -179,3 +179,22 @@ test('reviewed exclusions preserve receipts without reading or copying private m
   const invalid=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(staleId),reviewManifest:reviews(rows)});
   assert.equal(invalid.ok,false,'a current request cannot be excluded as stale');
 });
+
+test('501 reviewed avatar receipts import in bounded transactions and resume after interruption',async()=>{
+  const rows=Array.from({length:501},(_,i)=>queue(
+    `cccccccc-cccc-4ccc-8ccc-${(i+1).toString(16).padStart(12,'0')}`,'superseded'));
+  const manifest=rows.map(row=>({queue_id:row.id,source_sha256:legacyAvatarQueueDigest(row),
+    decision:'exclude',reason_code:'stale_not_current',reviewed_by:reviewer,reviewed_at:'2026-11-25T10:00:00Z'}));
+  const mapped=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(),reviewManifest:manifest});
+  assert.equal(mapped.ok,true);
+  const database=syntheticYdb();let transactions=0;
+  const sql=(...args)=>database.sql(...args);
+  sql.begin=async callback=>{if(++transactions===2)throw Error('interrupted');return database.sql.begin(callback);};
+  const importer=createAvatarReviewYdbImporter(sql,{mediaStore:{delete:async()=>{}}});
+  const interrupted=await importer.importBatch(mapped);
+  assert.equal(interrupted.ok,false);assert.equal(interrupted.completed_source_rows,500);
+  const retry=await importer.importBatch(mapped);
+  assert.equal(retry.ok,true);assert.equal(retry.excluded,501);assert.equal(transactions,4);
+  const invalid=structuredClone(mapped);invalid.review_manifest.at(-1).source_sha256='0'.repeat(64);
+  assert.equal((await importer.importBatch(invalid)).ok,false);assert.equal(transactions,4);
+});
