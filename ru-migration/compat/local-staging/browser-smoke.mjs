@@ -101,6 +101,14 @@ try {
 
   await until("!!navigator.serviceWorker?.controller");
   assert.equal(await evaluate("fetch('/manifest.webmanifest').then(r=>r.json()).then(m=>m.display==='standalone' && m.icons.length===2)"),true);
+  const installedIcons=await evaluate(`(async()=>{
+    const manifest=await (await fetch('/manifest.webmanifest')).json();
+    return Promise.all(manifest.icons.map(async icon=>{
+      const image=new Image();image.src=icon.src;await image.decode();
+      return {sizes:icon.sizes,width:image.naturalWidth,height:image.naturalHeight};
+    }));
+  })()`);
+  assert.deepEqual(installedIcons,[{sizes:'192x192',width:192,height:192},{sizes:'512x512',width:512,height:512}]);
   assert.equal(await evaluate("caches.open('volna-public-offline-v1').then(c=>c.keys()).then(keys=>keys.length===1 && new URL(keys[0].url).pathname==='/offline.html')"),true);
   assert.equal(await evaluate('document.documentElement.clientWidth'), 390);
   assert.equal(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
@@ -111,6 +119,8 @@ try {
   assert.equal(await evaluate("document.querySelector('#bannerCarousel').children[1]?.classList.contains('install-slide')"), true);
   await evaluate("document.querySelector('#bannerCarousel .install-open').click()");
   assert.equal(await evaluate("document.querySelector('#volnaInstall').open"), true);
+  assert.equal(await evaluate(`(async()=>{const image=document.querySelector('#volnaInstall .vi-picker img');
+    await image.decode();return image.naturalWidth===192 && image.naturalHeight===192;})()`),true);
   assert.equal(await evaluate("document.querySelectorAll('#volnaInstall .vi-devices button').length"), 4);
   await evaluate("document.querySelector('#volnaInstall [data-device=phone]').click()");
   assert.equal(await evaluate("document.querySelector('#volnaInstall .vi-guide ol').children.length"), 5);
