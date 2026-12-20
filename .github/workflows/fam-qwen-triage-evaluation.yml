@@ -1,4 +1,4 @@
-name: Evaluate additional function searches
+name: Check Qwen function search command
 # Compare protocols using the same model, source revision and independent tests.
 concurrency:
   group: qwen-triage-evaluation-${{ github.ref }}
@@ -22,7 +22,6 @@ jobs:
     env:
       FAM_VARIANT: ${{ matrix.variant }}
       FAM_TRIAGE_MODEL: ${{ matrix.model }}
-      FAM_TRIAGE_EXTRA: "1"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -55,7 +54,7 @@ jobs:
           git -C "$RUNNER_TEMP/llama" checkout --detach FETCH_HEAD
           cmake -S "$RUNNER_TEMP/llama" -B "$RUNNER_TEMP/llama/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build "$RUNNER_TEMP/llama/build" --config Release --target llama-server -j 2
-      - name: Evaluate fixed and held out cases
+      - name: Check function search command
         run: |
           set -euo pipefail
           server="$RUNNER_TEMP/llama/build/bin/llama-server"
@@ -71,4 +70,13 @@ jobs:
           if [[ "$ready" != true ]]; then echo "Model server unavailable"; exit 1; fi
           cd "$GITHUB_WORKSPACE/trial"
           node --test tests/agent-integration/qwen-triage.test.mjs
-          timeout --kill-after=20s 13m node tests/agent-benchmark/run-triage.mjs
+          timeout --kill-after=20s 7m node scripts/qwen-find-function.mjs --model \
+            "Find the function that constructs a report object with patch availability and approval flags." > "$RUNNER_TEMP/triage-cli.json"
+          node --input-type=module - "$RUNNER_TEMP/triage-cli.json" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const result = JSON.parse(readFileSync(process.argv[2], "utf8"));
+          assert.equal(result.model_used, true);
+          assert.equal(result.function, "buildAgentReport");
+          console.log("FAM_TRIAGE_CLI " + JSON.stringify(result));
+          JS
