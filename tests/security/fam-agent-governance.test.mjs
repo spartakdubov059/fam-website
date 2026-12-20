@@ -434,7 +434,9 @@ test("PR metrics require the actual successful creation step, even if later repo
       { name: "Запустить локальную модель и подготовить patch", conclusion: "success" },
       { name: "Результат Qwen / " + outcome, conclusion: "success" },
     ] },
-    { name: "Независимая проверка без модели и секретов", conclusion: qa },
+    { name: "Независимая проверка без модели и секретов", conclusion: qa, steps: ["Проверить базовую ревизию и разрешённые файлы", "Выполнить полный набор регрессионных тестов",
+      "Проверить синтаксис скриптов локального агента", "Проверить синтаксис встроенного JavaScript",
+      "Выполнить предложенные регрессионные тесты"].map(name => ({ name, conclusion: "success" })) },
     { name, conclusion, steps },
   ] });
   const created = { name: step, conclusion: "success" };

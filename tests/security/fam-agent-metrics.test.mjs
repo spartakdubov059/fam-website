@@ -34,7 +34,9 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   const base = { status: "success", run_minutes: 14, created_at: "2026-11-23T00:00:00Z", updated_at: "2026-11-23T00:15:00Z" };
   const runs = summarizeQwenRuns([
     { ...base, id: 1, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Очередь Qwen / no_task", conclusion: "success" }, { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" }] }] },
-    { ...base, id: 2, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }, { name: "Результат Qwen / patch_prepared", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", conclusion: "success" }, { name: "Подготовить PR без публикации", conclusion: "success", steps: [{ name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" }] }] },
+    { ...base, id: 2, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }, { name: "Результат Qwen / patch_prepared", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", conclusion: "success", steps: ["Проверить базовую ревизию и разрешённые файлы", "Выполнить полный набор регрессионных тестов",
+      "Проверить синтаксис скриптов локального агента", "Проверить синтаксис встроенного JavaScript",
+      "Выполнить предложенные регрессионные тесты"].map(name => ({ name, conclusion: "success" })) }, { name: "Подготовить PR без публикации", conclusion: "success", steps: [{ name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" }] }] },
   ]);
   assert.equal(runs.no_task, 1);
   assert.equal(runs.model_generated, 1);
@@ -68,3 +70,27 @@ test("expired Qwen leases retry only within attempt limit and clear stale lifecy
   assert.doesNotMatch(recovery, /delete from private\.fam_agent_tasks/i);
 });
 
+
+test("green QA jobs with skipped, missing or duplicate required checks do not count", () => {
+  const names = ["Проверить базовую ревизию и разрешённые файлы",
+    "Выполнить полный набор регрессионных тестов", "Проверить синтаксис скриптов локального агента",
+    "Проверить синтаксис встроенного JavaScript", "Выполнить предложенные регрессионные тесты"];
+  const steps = names.map(name => ({ name, conclusion: "success" }));
+  const run = qaSteps => ({ jobs: [
+    { name: "Локальная модель готовит исправление", steps: [
+      { name: "Запустить локальную модель и подготовить patch", conclusion: "success" },
+      { name: "Результат Qwen / patch_prepared", conclusion: "success" }] },
+    { name: "Независимая проверка без модели и секретов", conclusion: "success", steps: qaSteps },
+    { name: "Подготовить PR без публикации", steps: [
+      { name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" }] },
+  ] });
+  assert.equal(summarizeQwenRuns([run(steps)]).qa_passed, 1);
+  for (const bad of [undefined, steps.slice(1), [...steps, steps[0]],
+    steps.map((step, i) => i === 1 ? {...step, conclusion: "skipped"} : step)]) {
+    const metrics = summarizeQwenRuns([run(bad)]);
+    assert.equal(metrics.qa_passed, 0);
+    assert.equal(metrics.pr_created, 0);
+  }
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  for (const name of names) assert.ok(workflow.includes("name: " + name));
+});

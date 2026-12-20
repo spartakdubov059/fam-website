@@ -182,7 +182,21 @@ export function summarizeQwenRuns(runs = []) {
     const legalMarkers = (job.steps || []).filter((step) => step.conclusion === "success" &&
       ["Юрист / advisory_review_pending", "Юрист / no_trigger_detected_not_legal_approval"].includes(step.name));
     const legalStatus = legalMarkers.length === 1 ? legalMarkers[0].name : null;
-    const verifyJob = (run.jobs || []).find((item) => item.name === "Независимая проверка без модели и секретов");
+    const verifyJobs = (run.jobs || []).filter((item) => item.name === "Независимая проверка без модели и секретов");
+    const verifyJob = verifyJobs.length === 1 ? verifyJobs[0] : null;
+    const requiredQaSteps = [
+      "Проверить базовую ревизию и разрешённые файлы",
+      "Выполнить полный набор регрессионных тестов",
+      "Проверить синтаксис скриптов локального агента",
+      "Проверить синтаксис встроенного JavaScript",
+      "Выполнить предложенные регрессионные тесты",
+    ];
+    // A green job with skipped tests is not independent QA evidence.
+    const qaVerified = verifyJob?.conclusion === "success" && Array.isArray(verifyJob.steps) &&
+      requiredQaSteps.every(name => {
+        const steps = verifyJob.steps.filter(step => step.name === name);
+        return steps.length === 1 && steps[0].conclusion === "success";
+      });
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
@@ -191,11 +205,11 @@ export function summarizeQwenRuns(runs = []) {
       model_outcome: modelOutcome && modelOutcome !== "skipped" ? modelOutcome : "not_run",
       generated: outcome === "patch_prepared",
       outcome,
-      qa_passed: outcome === "patch_prepared" && verifyJob?.conclusion === "success",
+      qa_passed: outcome === "patch_prepared" && qaVerified,
       qa_job_failed: verifyJob?.conclusion === "failure",
       // Count the successful creation step, even if a later reporting step
       // fails. A successful job alone is not evidence that a PR was created.
-      pr_created: outcome === "patch_prepared" && verifyJob?.conclusion === "success" &&
+      pr_created: outcome === "patch_prepared" && qaVerified &&
         (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
         (item.steps || []).some((step) => step.name === "Создать PR; публикация всегда требует решения владельца" &&
           step.conclusion === "success")),
