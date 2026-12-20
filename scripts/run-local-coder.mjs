@@ -448,7 +448,8 @@ function normalizeNarrowPatchResult(response) {
 }
 
 async function requestPatch(messages) {
-  if (!narrowTimeAgo && selected.length === 1) {
+  if (!narrowTimeAgo && selected.length === 1 &&
+      (process.env.FAM_CODE_EDIT_MODE === "exact" || process.env.FAM_EDIT_ANCHOR)) {
     const path = selected[0];
     const source = readFileSync(path, "utf8");
     const anchor = process.env.FAM_EDIT_ANCHOR || "";
