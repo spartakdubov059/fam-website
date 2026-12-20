@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rehearseSyntheticCatalogMigration } from './synthetic-catalog-rehearsal.mjs';
+import { rehearseSyntheticCatalogMigration, rehearseAtomicSyntheticCatalogMigration } from './synthetic-catalog-rehearsal.mjs';
+
+test('atomic catalog rejects invalid inputs before opening a transaction', async () => {
+  const sql = () => { throw Error('unexpected query'); };
+  sql.begin = () => { throw Error('unexpected transaction'); };
+  const mediaStore = { get() {} };
+  assert.equal((await rehearseAtomicSyntheticCatalogMigration({ sql, mediaStore, runId: 'live' })).code,
+    'INVALID_ATOMIC_CATALOG_INPUT');
+  const result = await rehearseAtomicSyntheticCatalogMigration({ sql, mediaStore,
+    runId: 'synthetic-linked-test-1234', batch: { exports: [] } });
+  assert.equal(result.ok, false);
+  assert.equal(result.live_cutover_authorized, false);
+});
 
 test('catalog rehearsal refuses unscoped exports before touching the database', async () => {
   let touched = false;

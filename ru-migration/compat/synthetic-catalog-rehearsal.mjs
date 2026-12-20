@@ -14,6 +14,37 @@ export async function rehearseSyntheticCatalogMigration({ batch, sql, runId, med
   return rehearseSyntheticLinkedMigration({ sql, runId, mediaStore, afterImport, plans: prepared.plans });
 }
 
+// Small, disposable rehearsal only. All nested importer transactions share
+// one YDB transaction; any failed step must throw to prevent its commit.
+// Large migrations use the checkpointed path and need separate rollback planning.
+export async function rehearseAtomicSyntheticCatalogMigration({ batch, sql, runId, mediaStore, interruptAfter } = {}) {
+  const fail = code => ({ ok: false, code, live_cutover_authorized: false });
+  if (typeof sql !== 'function' || typeof sql.begin !== 'function' || typeof mediaStore?.get !== 'function'
+    || typeof runId !== 'string' || !/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)
+    || (interruptAfter !== undefined && !['school_catalog', 'legacy_profiles', 'reviewed_dispositions'].includes(interruptAfter)))
+    return fail('INVALID_ATOMIC_CATALOG_INPUT');
+  const prepared = prepareLinkedExportPlan(batch);
+  if (!prepared.ok) return prepared;
+  if (prepared.separate_exports.length || prepared.plans.length !== SYNTHETIC_CATALOG_STEP_COUNT
+    || Buffer.byteLength(JSON.stringify(prepared.plans)) > 256 * 1024)
+    return fail('ATOMIC_CATALOG_SCOPE_EXCEEDED');
+  let outcome;
+  try {
+    await sql.begin(async tx => {
+      const shared = (strings, ...values) => tx(strings, ...values);
+      shared.begin = callback => callback(shared);
+      outcome = await rehearseSyntheticLinkedMigration({ sql: shared, runId, plans: prepared.plans,
+        mediaStore: { get: key => mediaStore.get(key), async delete() { throw Error('media deletion forbidden'); } },
+        async afterImport(step) { if (step === interruptAfter) throw Error('synthetic interruption'); },
+      });
+      if (!outcome.ok) throw Error('atomic rehearsal aborted');
+    });
+    return outcome;
+  } catch {
+    return { ...fail('ATOMIC_CATALOG_ROLLED_BACK'), ...(outcome?.step ? { step: outcome.step } : {}) };
+  }
+}
+
 // Catalog recovery accepts only complete backups. A verified digest is required
 // from separate trusted storage, as with the underlying synthetic backup format.
 export async function backupSyntheticCatalogMigration(options = {}) {

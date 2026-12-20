@@ -9,7 +9,7 @@ import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
 import {createPostgresLegacyEventImageInventoryReader,migrateLegacyEventImageInventory} from './legacy-event-image-inventory.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
-import {rehearseSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
+import {rehearseSyntheticCatalogMigration,rehearseAtomicSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
 import {makeSyntheticSecurityReview,makeSyntheticRestartVerification} from './synthetic-security-review-fixture.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
@@ -547,6 +547,13 @@ try{
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoreRun='synthetic-linked-'+randomUUID();
         const bundleOptions={...bundle,key:bundleKey,sql:restoreSql,runId:restoreRun,readObject:bundleRead,putIfAbsent:bundlePut};
+        const atomicRun='synthetic-linked-'+randomUUID();
+        const atomicInterrupted=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:atomicRun,mediaStore,interruptAfter:'school_catalog'});
+        assert.equal(atomicInterrupted.code,'ATOMIC_CATALOG_ROLLED_BACK');
+        assert.equal(atomicInterrupted.step,'school_catalog');
+        assert.equal((await restoreSql`SELECT id FROM fam_schools LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${atomicRun};`)[0].length,0);
         const interruptedMedia=await restoreSyntheticCatalogBundle({...bundleOptions,async putIfAbsent(key,bytes){
           if(bundleObjects.size===1)throw Error('synthetic object storage interruption');
           return bundlePut(key,bytes);
@@ -577,11 +584,21 @@ try{
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);
+        const lateAtomicRun='synthetic-linked-'+randomUUID();
+        const lateAtomic=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:lateAtomicRun,mediaStore:restoreMediaStore,interruptAfter:'reviewed_dispositions'});
+        assert.equal(lateAtomic.code,'ATOMIC_CATALOG_ROLLED_BACK');
+        assert.equal(lateAtomic.step,'reviewed_dispositions');
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${lateAtomicRun};`)[0].length,0);
         const bundleRestore=await restoreSyntheticCatalogBundle(bundleOptions);
         assert.equal(bundleRestore.ok,true,JSON.stringify(bundleRestore));
         assert.equal(bundleRestore.objects_created,0);
         assert.equal(bundleRestore.objects_verified,decodedMedia.objects.length);
         assert.equal(compareSyntheticLinkedIdentities(bundleRestore.identity_evidence,restoredIdentities.identities).ok,true);
+        const atomicComplete=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:'synthetic-linked-'+randomUUID(),mediaStore:restoreMediaStore});
+        assert.equal(atomicComplete.ok,true,JSON.stringify(atomicComplete));
         const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
