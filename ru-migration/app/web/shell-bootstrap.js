@@ -218,3 +218,21 @@ window.onunhandledrejection = function() {
     document.getElementById('ruHeroCta').addEventListener('click', () => scrollToBoard(document.querySelector('.ru-discovery')));
     return;
 })();
+
+// The role selector exists only on the loopback synthetic staging server.
+// Never expose test controls on a deployed site.
+if (['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname)) {
+  fetch('/local-tools', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
+    .then(async response => {
+      if (!response.ok || !(await response.text()).includes('Волна RU — локальные сценарии')) return;
+      const header = document.querySelector('.header-actions');
+      if (!header || document.getElementById('ruLocalPreviewLink')) return;
+      const link = document.createElement('a');
+      link.id = 'ruLocalPreviewLink';
+      link.className = 'button button-secondary button-small';
+      link.href = '/local-tools';
+      link.textContent = 'Тестовые роли';
+      link.setAttribute('aria-label', 'Локальный предпросмотр — выбрать тестовую роль');
+      header.append(link);
+    }).catch(() => {});
+}

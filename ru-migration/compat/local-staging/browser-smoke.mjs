@@ -241,6 +241,9 @@ try {
   await until("document.querySelector('#ruTabbar [data-ru-view=favorites]').getAttribute('aria-pressed') === 'true'");
   await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await until("document.querySelector('#ruLocalPreviewLink')?.getAttribute('href') === '/local-tools'");
+  const previewTools = await evaluate("fetch('/local-tools').then(r => r.text()).then(s => s.includes('Тестовые сценарии') && s.includes('/local-staff'))");
+  assert.equal(previewTools, true, 'local preview role and staff controls are reachable');
   await send('Page.navigate', { url: origin + '/auth/yandex/start' });
   await until("!!document.querySelector('button[value=student]')");
   await evaluate("document.querySelector('button[value=student]').click()");
