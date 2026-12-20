@@ -15,4 +15,9 @@ export const cases = [
   { id: "e3", split: "dev", role: "error", query: "Local inference timed out after 7 minutes.", expected: "timeout" },
   { id: "e4", split: "holdout", role: "error", query: "Edit must contain distinct, bounded before and after text. No valid change was applied.", expected: "application" },
   { id: "e5", split: "holdout", role: "error", query: "The same rejected edit was returned again after feedback.", expected: "repeat" },
+  { id: "c6", split: "extra", role: "code", query: "Construct a structured agent report and require evidence before claiming an issue.", expected: "buildAgentReport" },
+  { id: "c7", split: "extra", role: "code", query: "Turn an agent result into a human-readable Markdown summary with risk and evidence.", expected: "renderAgentReport" },
+  { id: "c8", split: "extra", role: "code", query: "Check that cited source lines exist at the claimed paths and line numbers.", expected: "verifyModelEvidence" },
+  { id: "c9", split: "extra", role: "code", query: "Repair old and new line counts in unified diff headers without changing the body.", expected: "normalizeUnifiedDiffHunkCounts" },
+  { id: "c10", split: "extra", role: "code", query: "Enforce a shared limit on model calls and elapsed wall time across stages.", expected: "createRequestBudget" },
 ];
