@@ -2,9 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-const script=resolve('pr315/scripts/prepare-auth-package.mjs');
+const script=fileURLToPath(new URL('../../scripts/prepare-auth-package.mjs',import.meta.url));
 test('package preserves static snapshot and includes isolated function with hashes',()=>{
  const t=mkdtempSync(join(tmpdir(),'auth-package-'));try{const src=join(t,'input'),out=join(t,'output');mkdirSync(src);writeFileSync(join(src,'index.html'),'synthetic');writeFileSync(join(src,'fam-domain-health.json'),'{}');
  const r=spawnSync(process.execPath,[script,src,out,'a'.repeat(24)],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);assert.equal(readFileSync(join(out,'site/index.html'),'utf8'),'synthetic');assert.ok(existsSync(join(out,'functions/wave-auth.mjs')));const m=JSON.parse(readFileSync(join(out,'manifest.json')));assert.equal(m.baselineDeployId,'a'.repeat(24));assert.equal(m.files.length,3);assert.ok(m.files.every(x=>/^[a-f0-9]{64}$/.test(x.sha256)));
