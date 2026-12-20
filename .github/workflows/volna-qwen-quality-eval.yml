@@ -8,8 +8,35 @@ on:
       - .github/workflows/volna-qwen-quality-eval.yml
 permissions:
   contents: read
+concurrency:
+  group: qwen-quality-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BEFORE" ] || [ -z "$AFTER" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git diff --name-only "$BEFORE" "$AFTER" -- scripts/experiments/developer-quality-eval.mjs scripts/experiments/isolated-server.mjs scripts/experiments/inference-telemetry.mjs)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
   quality:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 42
     steps:
