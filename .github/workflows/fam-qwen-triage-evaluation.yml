@@ -1,4 +1,4 @@
-name: Evaluate Qwen triage
+name: Evaluate additional function searches
 # Compare protocols using the same model, source revision and independent tests.
 concurrency:
   group: qwen-triage-evaluation-${{ github.ref }}
@@ -17,13 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: current
-            model: Qwen3.8-27B-IQ2_XS
           - variant: coder
             model: Qwen2.5-Coder-7B-Q4_K_M
     env:
       FAM_VARIANT: ${{ matrix.variant }}
       FAM_TRIAGE_MODEL: ${{ matrix.model }}
+      FAM_TRIAGE_EXTRA: "1"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
