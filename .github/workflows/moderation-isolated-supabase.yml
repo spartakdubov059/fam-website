@@ -1,0 +1,81 @@
+name: Moderation isolated Supabase
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'supabase/functions/**'
+      - 'supabase/migrations/**'
+      - 'tests/integration/moderation-stack/**'
+      - '.github/workflows/moderation-isolated-supabase.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Start isolated local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fam-moderation-isolated"
+          cd "$RUNNER_TEMP/fam-moderation-isolated"
+          supabase init
+          cd "$GITHUB_WORKSPACE"
+          python3 tests/integration/moderation-stack/prepare_edge.py "$RUNNER_TEMP/fam-moderation-isolated"
+          cd "$RUNNER_TEMP/fam-moderation-isolated"
+          supabase start > "$RUNNER_TEMP/fam-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
+          supabase status -o env > "$RUNNER_TEMP/fam-local.env"
+      - name: Apply storage guard and test real Auth and Storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="$(docker ps --filter 'name=supabase_db_fam-moderation-isolated' --format '{{.Names}}' | head -n 1)"
+          test -n "$db"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/permissive_fixture.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218180000_lock_staged_moderation_media.sql
+          python3 tests/integration/moderation-stack/storage_guard.py "$RUNNER_TEMP/fam-local.env"
+      - name: Test actual manual listing review migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="$(docker ps --filter 'name=supabase_db_fam-moderation-isolated' --format '{{.Names}}' | head -n 1)"
+          test -n "$db"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/listing_fixture.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218170000_private_listing_manual_review.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/listing_review.sql
+      - name: Exercise actual Edge handlers with a synthetic provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          db="$(docker ps --filter 'name=supabase_db_fam-moderation-isolated' --format '{{.Names}}' | head -n 1)"
+          test -n "$db"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/integration/moderation-stack/edge_fixture.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261122012818_restrict_listing_image_reads_to_school_members.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218190000_manual_text_idea_review.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218200000_content_reports.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$RUNNER_TEMP/fam-moderation-isolated/queue-fixture.sql"
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218210000_sync_listing_photo_status.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218220000_route_manual_photos_to_review.sql
+          docker exec -i "$db" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261218230000_fence_listing_worker_leases.sql
+          printf 'OPENAI_API_KEY=synthetic-local-only\nFAM_AGENT_WORKER_TOKEN=synthetic-worker-only\n' > "$RUNNER_TEMP/fam-edge.env"
+          cd "$RUNNER_TEMP/fam-moderation-isolated"
+          supabase functions serve --env-file "$RUNNER_TEMP/fam-edge.env" > "$RUNNER_TEMP/fam-edge.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/fam-edge.pid"
+          cd "$GITHUB_WORKSPACE"
+          python3 tests/integration/moderation-stack/edge_cycle.py "$RUNNER_TEMP/fam-local.env"
+      - name: Stop isolated stack
+        if: always()
+        shell: bash
+        run: |
+          if test -f "$RUNNER_TEMP/fam-edge.log"; then
+            grep -E 'manual_listing_(photo_publish_failed|review_rpc_failed)' "$RUNNER_TEMP/fam-edge.log" || true
+          fi
+          cd "$RUNNER_TEMP/fam-moderation-isolated" && supabase stop --no-backup || true
+          if test -f "$RUNNER_TEMP/fam-edge.pid"; then kill "$(cat "$RUNNER_TEMP/fam-edge.pid")" 2>/dev/null || true; fi
+          rm -f "$RUNNER_TEMP/fam-local.env" "$RUNNER_TEMP/fam-edge.env" "$RUNNER_TEMP/fam-edge.log" "$RUNNER_TEMP/fam-start.log" "$RUNNER_TEMP/fam-edge.pid"

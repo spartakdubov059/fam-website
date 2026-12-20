@@ -1,4 +1,4 @@
-import { canSkipListingImageReview } from "./photo-review-policy.js";
+
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 
@@ -94,8 +94,8 @@ function pendingListingImagePath(imageUrl: string, userId: string): string | nul
     const prefix = "/storage/v1/object/sign/listing-images-pending/" + userId + "/";
     if (url.origin !== SUPABASE_URL || !url.pathname.startsWith(prefix) || !url.searchParams.has("token")) return null;
     const tail = decodeURIComponent(url.pathname.slice(prefix.length));
-    if (!tail || tail.includes("..") || tail.includes("/") || !tail.startsWith("listing_" + userId + "_")) return null;
-    if (!/\.(?:jpe?g|png|webp)$/i.test(tail)) return null;
+    // Match the canonical staged path accepted by the queue and worker.
+    if (!new RegExp("^listing_" + userId + "_[a-z0-9-]{1,50}\\.(?:jpg|png|webp)$").test(tail)) return null;
     return userId + "/" + tail;
   } catch {
     return null;
@@ -123,18 +123,9 @@ function pendingAvatarImagePath(imageUrl: string, userId: string): string | null
 }
 
 async function removePendingAvatarImage(imageUrl: string, userId: string): Promise<void> {
-  const path = pendingAvatarImagePath(imageUrl, userId);
-  if (!path) return;
-  try {
-    const response = await fetch(SUPABASE_URL + "/storage/v1/object/avatars-pending", {
-      method: "DELETE",
-      headers: storageHeaders("application/json"),
-      body: JSON.stringify({ prefixes: [path] }),
-    });
-    if (!response.ok) console.warn("pending_avatar_cleanup_failed", response.status);
-  } catch {
-    console.warn("pending_avatar_cleanup_failed", "network_error");
-  }
+  // Staged paths can be referenced by another pending review. Retain the
+  // immutable object until a server-side retention process can prove it is unused.
+  return;
 }
 
 async function publishPendingAvatarImage(
@@ -211,18 +202,9 @@ async function removePreviousOwnAvatarImage(imageUrl: unknown, userId: string): 
 
 
 async function removePendingListingImage(imageUrl: string, userId: string): Promise<void> {
-  const path = pendingListingImagePath(imageUrl, userId);
-  if (!path) return;
-  try {
-    const response = await fetch(SUPABASE_URL + "/storage/v1/object/listing-images-pending", {
-      method: "DELETE",
-      headers: storageHeaders("application/json"),
-      body: JSON.stringify({ prefixes: [path] }),
-    });
-    if (!response.ok) console.warn("pending_listing_image_cleanup_failed", response.status);
-  } catch {
-    console.warn("pending_listing_image_cleanup_failed", "network_error");
-  }
+  // Staged paths can be referenced by another pending review. Retain the
+  // immutable object until a server-side retention process can prove it is unused.
+  return;
 }
 
 async function publishPendingListingImage(
@@ -246,6 +228,7 @@ async function publishPendingListingImage(
   if (statedLength > 5 * 1024 * 1024) throw new Error("Фото больше допустимого размера.");
   const bytes = new Uint8Array(await source.arrayBuffer());
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("Фото больше допустимого размера.");
+  if (!hasImageSignature(bytes, mime)) throw new Error("Файл не соответствует формату фотографии.");
 
   const publicPath = "listing_" + userId + "_" + crypto.randomUUID() + "." + extension;
   const uploaded = await fetch(SUPABASE_URL + "/storage/v1/object/listings-images/" + publicPath, {
@@ -359,6 +342,7 @@ async function moderate(
         "Content-Type": "application/json",
         ...(origin && ALLOWED_ORIGINS.has(origin) ? { "Origin": origin } : {}),
       },
+      signal: AbortSignal.timeout(30000),
       body: JSON.stringify({
         text,
         rules_only: rulesOnly,
@@ -472,6 +456,39 @@ Deno.serve(async (req: Request) => {
     const kind = payload.kind;
     if (!["listing", "idea", "message", "avatar"].includes(kind)) return fail("Неизвестный тип отправки.", 400, headers);
 
+    // Reusing the same staged photo is an idempotent retry of its listing. Do
+    // this before the quota and provider calls so lost responses do not create a
+    // second listing or consume another moderation attempt.
+    if (kind === "listing") {
+      const retryImageUrl = typeof payload.image_url === "string" ? payload.image_url : "";
+      const retryImagePath = retryImageUrl ? pendingListingImagePath(retryImageUrl, userId) : null;
+      if (retryImagePath) {
+        const previous = await adminRequest("rpc/get_listing_manual_review_by_image", "POST", {
+          p_user_id: userId, p_image_path: retryImagePath,
+        });
+        if (!previous.ok) {
+          console.error("listing_retry_lookup_failed", previous.status);
+          return fail("Не удалось проверить повторную отправку. Попробуйте позже.", 503, headers);
+        }
+        const prior = previous.data;
+        if (typeof prior?.listing_id === "string" && ["pending", "approved", "rejected"].includes(prior.status)) {
+          const saved = await adminRequest("listings?select=*&id=eq." + encodeURIComponent(prior.listing_id)
+            + "&user_id=eq." + encodeURIComponent(userId) + "&limit=1");
+          const listing = Array.isArray(saved.data) ? saved.data[0] : null;
+          if (!saved.ok || !listing) {
+            console.error("listing_retry_result_unavailable", saved.status);
+            return fail("Не удалось восстановить результат отправки. Попробуйте позже.", 503, headers);
+          }
+          return respond({
+            ok: prior.status !== "rejected",
+            status: prior.status,
+            listing,
+            reason: prior.status === "pending" ? "Объявление уже сохранено на проверку." : null,
+          }, 200, headers);
+        }
+      }
+    }
+
     if (kind === "avatar") {
       const imageUrl = typeof payload.image_url === "string" ? payload.image_url : "";
       const imagePath = pendingAvatarImagePath(imageUrl, userId);
@@ -500,56 +517,6 @@ Deno.serve(async (req: Request) => {
       }
 
       // Use only the freshly loaded database profile, never a role sent by the browser.
-      // Trusted school roles publish avatars immediately, without queueing AI image review.
-      if (canSkipListingImageReview(profile, imageUrl)) {
-        let published: { url: string; path: string };
-        try {
-          // Keep the staged object until the profile update succeeds, so a transient
-          // database error does not destroy the user's only copy of the new avatar.
-          published = await publishPendingAvatarImage(imageUrl, userId, false);
-        } catch (error) {
-          console.warn("trusted_avatar_publish_failed", error instanceof Error ? error.name : "unknown");
-          return fail(
-            error instanceof Error ? error.message : "Не удалось опубликовать аватар.",
-            503,
-            headers,
-          );
-        }
-
-        // Re-check the current role and school in the UPDATE predicate to fail closed
-        // if the trusted role was revoked while the file was being copied.
-        const updatedProfile = await adminRequest(
-          "profiles?id=eq." + encodeURIComponent(userId)
-            + "&school_id=eq." + encodeURIComponent(profile.school_id)
-            + "&role=in.(school_admin,council_member)",
-          "PATCH",
-          {
-            avatar_url: published.url,
-            pending_avatar_request_id: null,
-          },
-        );
-        if (!updatedProfile.ok || !Array.isArray(updatedProfile.data) || updatedProfile.data.length !== 1) {
-          await removePublishedAvatarImage(published.path);
-          console.warn("trusted_avatar_profile_update_failed", updatedProfile.status);
-          return fail(
-            "Не удалось подтвердить права для быстрой публикации аватара. Предыдущая фотография сохранена.",
-            updatedProfile.ok ? 403 : 503,
-            headers,
-          );
-        }
-
-        await removePendingAvatarImage(imageUrl, userId);
-        await removePreviousOwnAvatarImage(profile.avatar_url, userId);
-        console.info("trusted_school_role_avatar_ai_review_skipped", JSON.stringify({ role: profile.role }));
-        return respond({
-          ok: true,
-          status: "approved",
-          avatar_url: published.url,
-          avatar_review_bypassed: true,
-          reason: "Аватар обновлён для подтверждённой роли без ИИ-проверки изображения.",
-        }, 200, headers);
-      }
-
       // All other roles continue through the protected private moderation queue.
       const queued = await adminRequest("rpc/enqueue_avatar_image_moderation_task", "POST", {
         p_user_id: userId,
@@ -611,20 +578,12 @@ Deno.serve(async (req: Request) => {
         return fail("Фото должно быть загружено в защищённое временное хранилище FAM.", 400, headers);
       }
 
-      // Only use the server-loaded profile (never a role supplied by the browser).
-      // Verified school admins and council members skip AI image review for listings,
-      // while the regular text moderation and all storage/path validation still apply.
-      const bypassPhotoAiReview = canSkipListingImageReview(profile, imageUrl);
-      if (bypassPhotoAiReview) {
-        console.info("trusted_listing_photo_ai_review_skipped", JSON.stringify({ role: profile.role }));
-      }
-
       const moderation = await moderate(
         title + "\n" + description + "\n" + priceText,
         authorization,
         origin,
         false,
-        bypassPhotoAiReview ? null : imageUrl,
+        imageUrl,
         { kind: "listing", sender_id: userId, school_id: profile.school_id },
       );
       if (!moderation) return fail("Сервис модерации недоступен. Объявление не опубликовано.", 503, headers);
@@ -632,95 +591,31 @@ Deno.serve(async (req: Request) => {
         if (imageUrl) await removePendingListingImage(imageUrl, userId);
         return respond({ ok: false, status: "rejected", reason: moderation.reason ?? "Текст или фотография не прошли проверку.", reason_code: moderation.reason_code ?? null }, 200, headers);
       }
-      const retryableImageReview = new Set([
-        "image_review_rate_limited",
-        "image_review_quota_exceeded",
-        "image_review_unavailable",
-        "image_review_no_decision",
-        "openai_rate_limited",
-        "openai_unavailable",
-        "openai_invalid_response",
-        "moderation_internal_error",
-      ]);
-      const retryableDiagnostics = new Set([
-        "openai_rate_limited",
-        "openai_unavailable",
-        "openai_invalid_response",
-        "moderation_internal_error",
-        "missing_api_key",
-      ]);
-      const shouldQueueImageReview = Boolean(imageUrl)
-        && !bypassPhotoAiReview
-        && moderation.action === "pending"
-        && (
-          moderation.degraded === true
-          || retryableImageReview.has(moderation.reason_code ?? "")
-          || retryableDiagnostics.has(moderation.diagnostic_code ?? "")
-        );
-
-      if (shouldQueueImageReview) {
-        const imagePath = pendingListingImagePath(imageUrl, userId);
-        if (!imagePath) {
-          await removePendingListingImage(imageUrl, userId);
-          return fail("Не удалось сохранить фото для повторной проверки. Выберите его ещё раз.", 400, headers);
-        }
-
-        const queued = await adminRequest("rpc/enqueue_listing_image_moderation_task", "POST", {
-          p_user_id: userId,
-          p_title: title,
-          p_description: description,
-          p_category: category,
-          p_price_text: priceText || "Бесплатно",
-          p_school_id: profile.school_id,
-          p_image_path: imagePath,
+      // Pending decisions, including provider outages, are saved privately.
+      // No image is copied to a public bucket before a human approves it.
+      if (moderation.action !== "ok" || moderation.degraded) {
+        const imagePath = imageUrl ? pendingListingImagePath(imageUrl, userId) : null;
+        if (imageUrl && !imagePath) return fail("Не удалось подтвердить временное фото.", 400, headers);
+        const queued = await adminRequest("rpc/enqueue_listing_manual_review", "POST", {
+          p_user_id: userId, p_title: title, p_description: description,
+          p_category: category, p_price_text: priceText || "Бесплатно",
+          p_school_id: profile.school_id, p_image_path: imagePath,
+          p_reason_code: moderation.reason_code || moderation.diagnostic_code || "manual_review",
           p_is_event: isEvent,
           p_event_date: isEvent && typeof payload.event_date === "string" ? payload.event_date : null,
           p_event_time: isEvent && typeof payload.event_time === "string" ? payload.event_time : null,
           p_event_type: isEvent ? eventType : null,
           p_max_seats: isEvent && eventType === "limited" ? maxSeats : 0,
         });
-        const listingId = typeof queued.data?.listing_id === "string" ? queued.data.listing_id : "";
-        if (!queued.ok || !listingId) {
-          await removePendingListingImage(imageUrl, userId);
-          console.error("listing_image_moderation_enqueue_failed", queued.status);
-          return fail("Не удалось сохранить объявление в очередь проверки. Попробуйте отправить ещё раз.", 503, headers);
+        if (!queued.ok || typeof queued.data?.listing_id !== "string") {
+          return fail("Не удалось сохранить объявление на проверку. Фото остаётся закрытым.", 503, headers);
         }
-
-        const savedListing = await adminRequest(
-          "listings?select=*&id=eq." + encodeURIComponent(listingId)
-            + "&user_id=eq." + encodeURIComponent(userId) + "&limit=1",
-        );
-        const pendingListing = Array.isArray(savedListing.data) ? savedListing.data[0] : null;
-        const imageQuotaExceeded = moderation.reason_code === "image_review_quota_exceeded"
-          || moderation.diagnostic_code === "image_review_quota_exceeded";
-        const photoReviewMessage = imageQuotaExceeded
-          ? "Объявление сохранено без фото: сервис автоматической проверки фотографий временно исчерпал квоту. Фото загружено и хранится приватно, но не будет показано до успешной проверки. FAM повторит проверку автоматически — повторно загружать фото или отправлять объявление не нужно."
-          : "Объявление сохранено без фото. Фото загружено в закрытое хранилище и будет автоматически проверяться повторно. До успешной проверки оно не отображается; повторно отправлять объявление не нужно.";
-
+        const saved = await adminRequest("listings?select=*&id=eq." + encodeURIComponent(queued.data.listing_id)
+          + "&user_id=eq." + encodeURIComponent(userId) + "&limit=1");
         return respond({
-          ok: true,
-          status: "pending",
-          listing: pendingListing,
-          reason: photoReviewMessage,
-        }, 200, headers);
-      }
-
-      if (moderation.degraded) {
-        if (imageUrl) await removePendingListingImage(imageUrl, userId);
-        return respond({
-          ok: false,
-          status: "pending",
-          degraded: true,
-          error: "ИИ-модерация временно недоступна. Объявление не опубликовано — попробуйте позже.",
-        }, 200, headers);
-      }
-      if (moderation.action === "pending") {
-        if (imageUrl) await removePendingListingImage(imageUrl, userId);
-        return respond({
-          ok: false,
-          status: "pending",
-          reason_code: moderation.reason_code ?? null,
-          error: moderation.reason ?? "Объявление пока не опубликовано: нужна дополнительная проверка. Загрузите другое фото или обратитесь к администратору школы.",
+          ok: true, status: "pending",
+          listing: Array.isArray(saved.data) ? saved.data[0] : null,
+          reason: "На проверке. Объявление и фото скрыты до решения модератора.",
         }, 200, headers);
       }
 
@@ -762,10 +657,7 @@ Deno.serve(async (req: Request) => {
         ok: true,
         status: moderation.action === "pending" ? "pending" : "approved",
         listing,
-        photo_review_bypassed: bypassPhotoAiReview,
-        reason: bypassPhotoAiReview
-          ? "Фото опубликовано без ИИ-проверки изображения для подтверждённой роли. Текст объявления прошёл обычную проверку FAM."
-          : moderation.reason ?? null,
+        reason: moderation.reason ?? null,
       }, 200, headers);
     }
 
@@ -796,18 +688,16 @@ Deno.serve(async (req: Request) => {
         await Promise.all(imageUrls.map((url) => removePendingListingImage(url, userId)));
         return respond({ ok: false, status: "rejected", reason: moderation.reason ?? "Текст не прошёл проверку.", reason_code: moderation.reason_code ?? null }, 200, headers);
       }
-      if (imageUrls.length && moderation.action === "pending") {
-        await Promise.all(imageUrls.map((url) => removePendingListingImage(url, userId)));
-        imageUrls = [];
-      }
-
       const textModeration = moderation;
       const stagedImagePaths: string[] = [];
-      let pendingImageReview = false;
+      let pendingImageReview = moderation.action === "pending" && imageUrls.length > 0;
 
       try {
         for (const imageUrl of imageUrls) {
-          const imageReview = await moderate(text, authorization, origin, true, imageUrl, safetyContext);
+          // If text is pending, keep the image private and let the worker
+          // recheck the complete idea when the provider recovers.
+          const imageReview = moderation.action === "pending"
+            ? moderation : await moderate(text, authorization, origin, true, imageUrl, safetyContext);
           if (imageReview.action === "reject") {
             await Promise.all(imageUrls.map((url) => removePendingListingImage(url, userId)));
             return respond({
@@ -910,7 +800,7 @@ Deno.serve(async (req: Request) => {
       school_id: profile.school_id,
     });
     if (!moderation) return fail("Сервис модерации недоступен. Сообщение не отправлено.", 503, headers);
-    if (moderation.action !== "ok") {
+    if (moderation.action !== "ok" || moderation.degraded) {
       return respond({
         ok: false,
         status: moderation.action === "pending" ? "pending" : "rejected",

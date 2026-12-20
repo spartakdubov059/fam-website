@@ -17,6 +17,8 @@ test("Netlify publishing is optional, manual, and separately approved", () => {
   assert.match(netlifyWorkflow, /GitHub Pages publisher is independent/);
   assert.match(netlifyWorkflow, /inputs\.approve_netlify_publish == true/);
   const publishJob = netlifyWorkflow.slice(netlifyWorkflow.indexOf("  publish:"));
+  assert.ok(publishJob.includes("github.ref == 'refs/heads/main'"));
+  assert.match(publishJob, /--auth-proxy-production/);
   assert.match(publishJob, /NETLIFY_AUTH_TOKEN: \$\{\{ secrets\.NETLIFY_AUTH_TOKEN \}\}/);
 });
 
@@ -65,9 +67,15 @@ test("Netlify deploy contains only the public FAM app, never CI, Git or database
     assert.equal(existsSync(join(root, "dist", "assets", "fam-preview-items")), false);
     assert.equal(existsSync(join(root, "dist", "holiday-preview", "index.html")), false);
     assert.equal(existsSync(join(root, "dist", "holiday-preview", "concepts")), false);
+    assert.equal(existsSync(join(root, "dist", "_redirects")), false, "ordinary builds must not contain a live Auth proxy");
     const headers = readFileSync(join(root, "dist", "_headers"), "utf8");
     assert.match(headers, /Access-Control-Allow-Origin: https:\/\/spartakdubov059\.github\.io/);
     assert.match(headers, /Cache-Control: no-store/);
+    const production = buildFAMNetlifyRelease({root, authProxyProduction: true});
+    assert.equal(production.includes("_redirects"), false, "production must not bypass guarded function");
+    assert.equal(existsSync(join(root, "dist", "_redirects")), false);
+    buildFAMNetlifyRelease({root});
+    assert.equal(existsSync(join(root, "dist", "_redirects")), false, "a preview rebuild removes previous live routes");
   } finally {
     rmSync(root, {recursive: true, force: true});
   }
@@ -88,5 +96,26 @@ test("invalid readiness marker rejects release before any deploy", () => {
     assert.throws(() => buildFAMNetlifyRelease({root}), /ready=true/);
   } finally {
     rmSync(root, {recursive: true, force: true});
+  }
+});
+
+
+test('font license case variants from source and deployed snapshot remain included', () => {
+  for (const licenseName of ['OFL.txt', 'ofl.txt']) {
+    const root = mkdtempSync(join(tmpdir(), 'fam-netlify-font-'));
+    try {
+      mkdirSync(join(root, 'assets'), {recursive:true});
+      mkdirSync(join(root, 'holiday-preview', 'assets', 'letterpress'), {recursive:true});
+      mkdirSync(join(root, '.well-known'), {recursive:true});
+      for (const file of CORE_FILES) {
+        mkdirSync(dirname(join(root,file)), {recursive:true});
+        writeFileSync(join(root,file), file === 'fam-domain-health.json' ? '{"site":"famru","ok":true}' : 'synthetic');
+      }
+      writeFileSync(join(root,'.well-known','fam-domain-health.json'),'{}');
+      writeFileSync(join(root,'holiday-preview','assets','letterpress','literata.ttf'),'font');
+      writeFileSync(join(root,'holiday-preview','assets','letterpress',licenseName),'license');
+      const files=buildFAMNetlifyRelease({root});
+      assert.ok(files.includes('holiday-preview/assets/letterpress/'+licenseName));
+    } finally { rmSync(root,{recursive:true,force:true}); }
   }
 });

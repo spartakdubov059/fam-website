@@ -10,6 +10,10 @@ on:
       - 'index.html'
       - 'volna-banner-*.jpg'
       - '.github/workflows/**'
+      - 'fam-auth-network.js'
+      - 'scripts/site-preflight.mjs'
+      - 'prototypes/auth/**'
+      - 'netlify/functions/**'
   pull_request:
     paths:
       - 'supabase/**'
@@ -17,6 +21,10 @@ on:
       - 'index.html'
       - 'volna-banner-*.jpg'
       - '.github/workflows/**'
+      - 'fam-auth-network.js'
+      - 'scripts/site-preflight.mjs'
+      - 'prototypes/auth/**'
+      - 'netlify/functions/**'
 
 permissions:
   contents: read
@@ -32,8 +40,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run moderation tests
-        run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
+      - name: Check site registration, listings and moderation
+        run: node scripts/site-preflight.mjs
       - name: Check Qwen bridge client syntax
         run: node --check scripts/fam-agent-bridge.mjs
       - name: Check local Qwen model runner syntax
@@ -52,3 +60,25 @@ jobs:
           fs.writeFileSync('/tmp/fam-inline-scripts.js', inlineScript);
           NODE
           node --check /tmp/fam-inline-scripts.js
+
+  isolated-manual-review:
+    name: Isolated PostgreSQL manual review
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise migration with synthetic accounts
+        env:
+          PGPASSWORD: local_test_only
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/moderation/manual-review-smoke.sql
