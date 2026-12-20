@@ -29,7 +29,7 @@ assert.equal(exported.ok,true,JSON.stringify(exported));
 assert.equal(exported.live_import_authorized,false);
 const mapped=exported.mapping,occupancy=exported.occupancy;
 const secondEvent=randomUUID(),emptyEvent=randomUUID();
-const largeEvent=randomUUID(),largeUsers=Array.from({length:101},()=>randomUUID());
+const largeEvent=randomUUID(),largeUsers=Array.from({length:501},()=>randomUUID());
 const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT||'grpc://127.0.0.1:2136/local';
 if(!/^grpc:\/\/127\.0\.0\.1:\d{4,5}\/local$/.test(endpoint))throw Error('loopback_required');
 const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
@@ -131,20 +131,27 @@ try{
       VALUES (${largeEvent},${ownerId},${schoolId},'synthetic event','synthetic description','Мероприятия','0',true,'','',
         'request',Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST(${timestamp} AS Timestamp)));`;
   });
-  const largeRegistration={...mapped,rows:largeUsers.map(user_id=>({...mapped.rows[0],event_id:largeEvent,
-    user_id,legacy_source_id:randomUUID(),status:'cancelled'}))};
-  const largeOccupancy={...occupancy,rows:[{event_id:largeEvent,taken:0}]};
+  const largeRegistration={...mapped,rows:largeUsers.map((user_id,index)=>({...mapped.rows[0],event_id:largeEvent,
+    user_id,legacy_source_id:randomUUID(),status:index===0?'pending':'cancelled'}))};
+  const largeOccupancy={...occupancy,rows:[{event_id:largeEvent,taken:1}]};
   const largeBatch={sql,runId:'synthetic-rollback-events-'+randomUUID(),registration:largeRegistration,
     occupancy:largeOccupancy,expectedDigest:syntheticEventRollbackDigest(largeRegistration,largeOccupancy)};
-  assert.equal((await importSyntheticEventBatches(largeBatch)).code,'SYNTHETIC_EVENT_BATCHES_IMPORTED');
-  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent};`)[0].length,101);
+  let largeStopped=false;
+  assert.equal((await importSyntheticEventBatches({...largeBatch,async afterScope(){
+    if(!largeStopped){largeStopped=true;throw Error('interrupted');}
+  }})).code,'EVENT_BATCH_IMPORT_INTERRUPTED');
+  const largeImported=await importSyntheticEventBatches(largeBatch);
+  assert.equal(largeImported.code,'SYNTHETIC_EVENT_BATCHES_IMPORTED');
+  assert.equal(largeImported.chunks,2);
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent};`)[0].length,501);
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0],[{taken:1}]);
   assert.equal((await rollbackSyntheticEventBatches(largeBatch)).code,'SYNTHETIC_EVENT_BATCHES_ROLLED_BACK');
   assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent};`)[0].length,0);
   assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0].length,0);
-  const oversized={...largeRegistration,rows:Array.from({length:501},()=>({...mapped.rows[0],
-    event_id:largeEvent,user_id:randomUUID(),legacy_source_id:randomUUID(),status:'cancelled'}))};
+  const oversized={...largeRegistration,rows:largeRegistration.rows.map(row=>({...row,status:'pending'}))};
+  const oversizedOccupancy={...largeOccupancy,rows:[{event_id:largeEvent,taken:501}]};
   assert.equal((await importSyntheticEventBatches({...largeBatch,registration:oversized,
-    expectedDigest:syntheticEventRollbackDigest(oversized,largeOccupancy)})).code,'EVENT_BATCH_SINGLE_EVENT_LIMIT');
+    occupancy:oversizedOccupancy,expectedDigest:syntheticEventRollbackDigest(oversized,oversizedOccupancy)})).code,'EVENT_BATCH_SINGLE_EVENT_LIMIT');
   console.log('SYNTHETIC_EVENT_BATCH_ROLLBACK_PASS: resume, conflict, empty event and existing occupancy');
   console.log('YDB_SYNTHETIC_EVENT_REGISTRATION_IMPORT_PASS: transaction, source IDs, cancelled history, nullable/microsecond timestamps, exact retry and occupancy recovery');
 }finally{

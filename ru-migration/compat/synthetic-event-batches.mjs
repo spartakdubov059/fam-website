@@ -10,8 +10,8 @@ const rows = result => {
   return result[0];
 };
 
-// Keep each event and its occupancy in one transaction. An event larger than
-// the transaction limit must be handled separately; never split its counter.
+// Keep active registrations and occupancy together. Long inactive histories
+// can be split by repeating the active rows in each guarded transaction.
 function partition(runId, registration, occupancy, expectedDigest, batchSize) {
   try {
     if (!/^synthetic-rollback-events-[a-z0-9-]{8,70}$/.test(runId)
@@ -26,12 +26,21 @@ function partition(runId, registration, occupancy, expectedDigest, batchSize) {
     };
     for (const row of registration.rows) group(row.event_id).registrations.push(row);
     for (const row of occupancy.rows) group(row.event_id).occupancy.push(row);
-    // The application supports up to 500 seats. Keep each event atomic; large
-    // historical queues still require a separately reviewed migration strategy.
-    if ([...groups.values()].some(g => g.registrations.length > 500)) return { oversized: true };
+    const expanded=[];
+    for (const [id,g] of [...groups].sort(([a],[b]) => a.localeCompare(b))) {
+      if(g.registrations.length<=500){expanded.push([id,g]);continue;}
+      const active=g.registrations.filter(r=>r.status==='pending'||r.status==='confirmed');
+      const history=g.registrations.filter(r=>r.status==='cancelled'||r.status==='rejected');
+      // Replaying the same active rows keeps the counter constant in each
+      // transaction. More than 500 active registrations needs another strategy.
+      if(active.length>500)return {oversized:true};
+      const size=Math.max(500-active.length,100);
+      for(let offset=0;offset<history.length;offset+=size)
+        expanded.push([id,{registrations:[...active,...history.slice(offset,offset+size)],occupancy:g.occupancy}]);
+    }
     const pieces = [];
     let current = null, weight = 0;
-    for (const [, g] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [, g] of expanded) {
       const cost = Math.max(1, g.registrations.length);
       if (!current || (weight && weight + cost > batchSize)) {
         current = { registrations: [], occupancy: [] }; pieces.push(current); weight = 0;

@@ -10,7 +10,7 @@ const proof=(runId,planDigest,snapshot)=>digest([runId,planDigest,snapshot]);
 const valid=(runId,registration,occupancy,expectedDigest)=>{
   try{return typeof runId==='string'&&/^synthetic-event-rollback-[a-z0-9-]{8,80}$/.test(runId)
     &&typeof expectedDigest==='string'&&/^[a-f0-9]{64}$/.test(expectedDigest)
-    &&Array.isArray(registration?.rows)&&registration.rows.length<=500
+    &&Array.isArray(registration?.rows)&&registration.rows.length<=600
     &&registration.rows.every(row=>typeof row.school_id==='string'&&row.school_id.startsWith('synthetic-'))
     &&Array.isArray(occupancy?.rows)&&occupancy.rows.length<=500
     &&(registration.rows.length>0||occupancy.rows.length>0)
