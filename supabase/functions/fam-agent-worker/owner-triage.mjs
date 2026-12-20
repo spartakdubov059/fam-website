@@ -187,7 +187,7 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
       // The deployed worker does not opt in. A separately authorized experiment
       // can exercise the route in an isolated test.
       const result = proposed.status === "task_queued" && experimentalQwenApproved !== true
-        ? clarification("no_allowlisted_route", "medium") : proposed;
+        ? clarification("qwen_approval_required", "low") : proposed;
       const finish = {
         p_request_id: row.request_id,
         p_worker_id: workerId,
