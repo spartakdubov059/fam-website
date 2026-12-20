@@ -76,7 +76,7 @@ export async function initializeNotifications({ document = globalThis.document, 
   panel.append(olderButton);
   let sequence = 0;
   let bulkBusy = false;
-  let profileId = null, timer = null, failures = 0, mutations = 0, suspended = false, partial = false;
+  let profileId = null, timer = null, failures = 0, mutations = 0, suspended = false, partial = false, restorePanel = false;
   function cancelRefresh() {
     if (timer !== null) timers.clearTimeout(timer);
     timer = null;
@@ -92,8 +92,30 @@ export async function initializeNotifications({ document = globalThis.document, 
     finally { mutations--; scheduleRefresh(true); }
   }
   document.addEventListener?.('visibilitychange', () => { if (document.hidden) cancelRefresh(); else scheduleRefresh(); });
-  document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelRefresh(); });
-  document.defaultView?.addEventListener?.('pageshow', () => { suspended = false; scheduleRefresh(); });
+  document.defaultView?.addEventListener?.('pagehide', () => {
+    suspended = true; ++sequence; cancelRefresh();
+    restorePanel = !panel.hidden && !!profileId;
+    panel.hidden = true; open.setAttribute('aria-expanded', 'false');
+    list.replaceChildren(); badge.hidden = true;
+    if (chatBadge) chatBadge.hidden = true;
+  });
+  document.defaultView?.addEventListener?.('pageshow', async () => {
+    if (!suspended) return;
+    suspended = false;
+    if (!profileId) { await refresh(); return; }
+    const owner = profileId, generation = ++sequence, reopen = restorePanel;
+    restorePanel = false;
+    try {
+      const me = await request('/api/v1/me');
+      if (generation !== sequence || suspended) return;
+      if (!me.response.ok || me.result?.profile?.id !== owner) throw Error('session_changed');
+      panel.hidden = !reopen; open.setAttribute('aria-expanded', String(reopen));
+      await refresh();
+    } catch {
+      if (generation !== sequence || suspended) return;
+      clearFeed(); status.textContent = 'Не удалось подтвердить сеанс. Войдите заново или обновите уведомления.';
+    }
+  });
   function clearFeed() {
     profileId = null; partial = false; feed = []; olderMessages = []; latestMessages = []; messageCursor = null; olderLoaded = false;
     olderButton.hidden = true; badge.hidden = true; badge.textContent = ''; list.replaceChildren(); cancelRefresh();

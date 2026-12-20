@@ -18,6 +18,42 @@ function fixture() {
   return { document: { getElementById: id => values[id] || null, createElement: tag => new FakeNode(tag) }, values };
 }
 
+test('back navigation hides notifications until the original session is confirmed', async () => {
+  const { document, values } = fixture(), events = {};
+  const owner = '11111111-1111-4111-8111-111111111111';
+  let session = owner, release;
+  document.defaultView = { addEventListener(name, fn) { events[name] = fn; } };
+  const reply = body => ({ ok: true, status: 200, json: async () => body });
+  await initializeNotifications({ document, fetchImpl: async url => {
+    if (url === '/api/v1/me' && release === null) return new Promise(resolve => {
+      release = () => resolve(reply({ profile: { id: session, role: 'student' } }));
+    });
+    if (url === '/api/v1/me') return reply({ profile: { id: session, role: 'student' } });
+    if (url === '/api/v1/notifications/messages') return reply({ messages: [], unread_badge_count: 0 });
+    if (url === '/api/v1/notifications/listings') return reply({ listings: [] });
+    if (url === '/api/v1/role-requests') return reply({ request: null });
+    if (url === '/api/v1/notification-reads') return reply({ notification_keys: [] });
+    throw Error('unexpected request');
+  } });
+  await values.ruOpenNotifications.listeners.click();
+  assert.equal(values.ruNotifications.hidden, false);
+  events.pagehide();
+  assert.equal(values.ruNotifications.hidden, true);
+  assert.equal(values.ruNotificationList.children.length, 0);
+  release = null;
+  const restoring = events.pageshow();
+  assert.equal(values.ruNotifications.hidden, true);
+  release(); await restoring;
+  assert.equal(values.ruNotifications.hidden, false);
+  events.pagehide(); release = null;
+  const changed = events.pageshow();
+  session = '44444444-4444-4444-8444-444444444444';
+  release(); await changed;
+  assert.equal(values.ruNotifications.hidden, true);
+  assert.equal(values.ruNotificationList.children.length, 0);
+  assert.equal(values.ruNotificationBadge.hidden, true);
+});
+
 test('a stalled optional notification read does not block the rest of the feed', async () => {
   const { document, values } = fixture();
   let signal;
