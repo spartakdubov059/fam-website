@@ -22,6 +22,38 @@ function fixture() {
   return { document: { getElementById: id => values[id] || null, createElement: tag => new FakeNode(tag) }, values };
 }
 
+test('back navigation hides private messages until the session is verified', async () => {
+  const { document, values } = fixture(), events = {};
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const peer = '22222222-2222-4222-8222-222222222222';
+  let session = owner, release;
+  document.defaultView = { addEventListener(name, fn) { events[name] = fn; } };
+  await initializeMessages({ document, fetchImpl: async url => {
+    if (url === '/api/v1/me' && release === null) return new Promise(resolve => {
+      release = () => resolve({ ok: true, json: async () => ({ profile: { id: session } }) });
+    });
+    return { ok: true, json: async () => url === '/api/v1/me' ? { profile: { id: session } }
+      : { messages: [{ id: '33333333-3333-4333-8333-333333333333', sender_id: peer, receiver_id: owner,
+        body: 'Личное сообщение', is_read: true }], has_more: false } };
+  } });
+  await values.ruOpenMessages.listeners.click();
+  assert.ok(values.ruMessageList.children.length);
+  events.pagehide();
+  assert.equal(values.ruMessages.hidden, true);
+  release = null;
+  const restoring = events.pageshow();
+  assert.equal(values.ruMessages.hidden, true);
+  release(); await restoring;
+  assert.equal(values.ruMessages.hidden, false, 'confirmed same session restores the panel');
+  events.pagehide();
+  release = null;
+  const changed = events.pageshow();
+  session = '44444444-4444-4444-8444-444444444444';
+  release(); await changed;
+  assert.equal(values.ruMessages.hidden, true);
+  assert.equal(values.ruMessageList.children.length, 0);
+});
+
 test('open conversations receive new messages, pause while hidden and clear on session change', async () => {
   const { document, values } = fixture();
   const events = {}, scheduled = new Map();

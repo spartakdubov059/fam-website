@@ -29,7 +29,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let inboxPage = 0, inboxHasMore = false, inboxCursor = null, navigation = 0, refreshSequence = 0, sessionGeneration = 0;
   let displayed = [], displayedPage = 0, displayedMore = false, displayedCursor = null;
   let messageView = null;
-  let pollTimer = null, polling = false, failures = 0, suspended = false;
+  let pollTimer = null, polling = false, failures = 0, suspended = false, restorePanel = false;
   const readRequests = new Set();
   function notifyMessageRead() {
     const EventConstructor = document.defaultView?.Event || globalThis.Event;
@@ -115,8 +115,31 @@ export async function initializeMessages({ document = globalThis.document, fetch
       currentPeer = null; currentListing = ''; messageView = null; displayed = []; list.replaceChildren();
     }
   });
-  document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelPoll(); });
-  document.defaultView?.addEventListener?.('pageshow', () => { suspended = false; schedulePoll(); });
+  document.defaultView?.addEventListener?.('pagehide', () => {
+    suspended = true; cancelPoll();
+    restorePanel = !panel.hidden && !!currentUser;
+    if (!panel.hidden) {
+      ++navigation; ++refreshSequence;
+      panel.hidden = true; open.setAttribute('aria-expanded', 'false');
+      if (!currentUser) clearPrivateView();
+    }
+  });
+  document.defaultView?.addEventListener?.('pageshow', async () => {
+    suspended = false;
+    if (!restorePanel) { schedulePoll(); return; }
+    restorePanel = false;
+    const user = currentUser, generation = navigation;
+    try {
+      const me = await json('/api/v1/me', { credentials: 'same-origin', cache: 'no-store' });
+      if (generation !== navigation || suspended) return;
+      if (!me.response.ok || me.result?.profile?.id !== user) throw Error('session_changed');
+      panel.hidden = false; open.setAttribute('aria-expanded', 'true');
+      schedulePoll();
+    } catch {
+      if (generation !== navigation || suspended) return;
+      clearPrivateView(); status.textContent = 'Не удалось подтвердить сеанс. Откройте сообщения заново.';
+    }
+  });
   const pageUrl = (page, cursor, peer = null, listing = '') => {
     const params = new URLSearchParams();
     if (peer) { params.set('peer', peer); params.set('listing', listing || 'none'); }
