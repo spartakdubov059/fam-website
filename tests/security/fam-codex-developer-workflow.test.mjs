@@ -45,16 +45,14 @@ const noPatchValidator = readFileSync(
   "utf8",
 );
 
-test("local FAM coding agent permits the owner and trusted inspector dispatch", () => {
-  assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /push:/);
-  assert.ok(workflow.includes("branches: [main]"));
-  assert.match(workflow, /github\.event_name == 'push'/);
-  assert.match(workflow, /schedule:/);
-  assert.match(workflow, /cron: ["']15 3 \* \* \*["']/);
-  assert.match(workflow, /github\.actor == 'spartakdubov059'/);
-  assert.match(workflow, /github\.actor == 'github-actions\[bot\]'/);
+test("local coding requires explicit approval for automation or one owner-confirmed run", () => {
+  assert.match(workflow, /workflow_dispatch:[\s\S]*confirm_experimental_qwen:/);
+  assert.match(workflow, /default: false/);
+  assert.match(workflow, /vars\.FAM_QWEN_AUTONOMY_APPROVED == 'true'/);
+  assert.match(workflow, /github\.event_name == 'workflow_dispatch' && github\.actor == 'spartakdubov059'/);
+  assert.match(workflow, /inputs\.confirm_experimental_qwen == true/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.doesNotMatch(workflow, /github\.event_name == 'schedule' \|\|/);
 });
 
 test("agent uses local open weights and never needs a paid API key", () => {
