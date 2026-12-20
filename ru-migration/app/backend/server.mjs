@@ -128,7 +128,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'PATCH' && /^\/api\/v1\/school\/ideas\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:images|moderation)$/i.test(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/site-errors')
       || (req.method === 'POST' && url.pathname === '/api/v1/messages')
-      || (req.method === 'POST' && url.pathname === '/api/v1/favorites/lookup')
+      || (req.method === 'POST' && ['/api/v1/favorites/lookup', '/api/v1/me/listings/lookup'].includes(url.pathname))
       || ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/v1/notification-reads')
       || (req.method === 'GET' && ['/api/v1/notifications/listings', '/api/v1/notifications/messages'].includes(url.pathname))
       || (req.method === 'GET' && /^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))

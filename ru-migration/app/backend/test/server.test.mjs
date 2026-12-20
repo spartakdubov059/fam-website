@@ -689,3 +689,17 @@ test('isolated server does not expose global technical alerts through a school-a
     assert.equal(response.status, 404);
   });
 });
+
+test('own listing lookup reaches the HTTP handler only for POST', async () => {
+  const calls = [];
+  await withServer({ listingsApi: async req => {
+    calls.push([req.method, req.url]);
+    return { status: 200, body: { ok: true, listing_ids: [] } };
+  } }, async origin => {
+    const response = await fetch(origin + '/api/v1/me/listings/lookup', { method: 'POST', body: '{}' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, listing_ids: [] });
+    assert.equal((await fetch(origin + '/api/v1/me/listings/lookup')).status, 404);
+    assert.deepEqual(calls, [['POST', '/api/v1/me/listings/lookup']]);
+  });
+});
