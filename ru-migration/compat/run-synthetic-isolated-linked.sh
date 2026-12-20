@@ -3,10 +3,36 @@
 # tests intentionally leave catalog rows, so use a separate disposable YDB.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-engine=("${CONTAINER_ENGINE:-docker}")
-if [[ "${CONTAINER_ENGINE:-docker}" == podman && -n "${FAM_RU_PODMAN_CONNECTION:-}" ]]; then
-  engine+=(--connection "$FAM_RU_PODMAN_CONNECTION")
-fi
+case "${CONTAINER_ENGINE:-docker}" in
+  docker) engine=(docker) ;;
+  podman)
+    : "${FAM_RU_PODMAN_CONNECTION:?Set the name of a running Podman connection}"
+    engine=(podman --connection "$FAM_RU_PODMAN_CONNECTION")
+    if [[ "${FAM_RU_PODMAN_ROSETTA:-0}" == 1 ]]; then
+      export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
+    fi
+    ;;
+  *) echo 'Only docker and podman are supported' >&2; exit 1 ;;
+esac
+# Refuse occupied ports before starting any disposable services. These ports
+# are also used by the PostgreSQL and YDB integration clients below.
+node --input-type=module -e '
+  import {createServer} from "node:net";
+  for (const port of [2236, 2237, 55432]) {
+    const server = createServer();
+    try {
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, "127.0.0.1", resolve);
+      });
+      await new Promise(resolve => server.close(resolve));
+    } catch (error) {
+      console.error("Synthetic migration port unavailable: " + port);
+      process.exitCode = 1;
+      break;
+    }
+  }'
+
 name="famru-linked-ydb-$$"
 restore_name="famru-restore-ydb-$$"
 restore_created=0
@@ -22,7 +48,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-"${engine[@]}" run -d --name "$name" --hostname localhost -p 127.0.0.1:2236:2136 \
+"${engine[@]}" run -d --name "$name" --hostname localhost --platform linux/amd64 -p 127.0.0.1:2236:2136 \
   -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true "$image" >/dev/null
 created=1
 for ((i=1;i<=120;i++)); do
@@ -36,7 +62,7 @@ for schema in ru-migration/app/backend/schema/[0-9][0-9]_*.yql \
   ru-migration/compat/legacy-agent-event-archive.yql ru-migration/compat/synthetic-rollback-journal.yql; do
   "${engine[@]}" exec "$name" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat "$schema")" >/dev/null
 done
-"${engine[@]}" run -d --name "$restore_name" --hostname localhost -p 127.0.0.1:2237:2136 \
+"${engine[@]}" run -d --name "$restore_name" --hostname localhost --platform linux/amd64 -p 127.0.0.1:2237:2136 \
   -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true "$image" >/dev/null
 restore_created=1
 for ((i=1;i<=120;i++)); do
