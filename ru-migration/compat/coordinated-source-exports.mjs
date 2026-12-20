@@ -18,6 +18,10 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
   for (const job of jobs) {
     if (!job || !Array.isArray(job.tables) || !job.tables.length || typeof job.export!=='function')
       return fail('INVALID_COORDINATED_EXPORT_SCOPE');
+    const references=job.references??[];
+    if (!Array.isArray(references) || new Set(references).size!==references.length
+        || references.some(table=>!expected.has(table)||job.tables.includes(table)))
+      return fail('COORDINATED_EXPORT_REFERENCE_OUTSIDE_SCOPE');
     for (const table of job.tables) {
       if (!expected.has(table) || covered.has(table)) return fail('COORDINATED_EXPORT_SCOPE_MISMATCH');
       covered.add(table);

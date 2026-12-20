@@ -37,13 +37,20 @@ test('rejects undeclared or repeated source tables in exporter evidence',async()
 });
 
 test('allows explicitly declared relationship references without claiming a second export',async()=>{
-  const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites'],
+  const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites','public.profiles'],
     jobs:[{tables:['public.favorites'],references:['public.profiles'],async export(){
       return {ok:true,source_tables:['public.favorites','public.profiles'],
         snapshot_digest:'a'.repeat(64),live_import_authorized:false};
-    }}]});
+    }},job('public.profiles')]});
   assert.equal(result.ok,true);
   assert.deepEqual(result.evidence[0].tables,['public.favorites']);
+});
+
+test('rejects references outside the reviewed catalog before connecting',async()=>{
+  const badPool={connect(){throw Error('must not connect');}};
+  const result=await exportCoordinatedSources({pool:badPool,requiredTables:['public.favorites'],
+    jobs:[{...job('public.favorites'),references:['private.unreviewed']}]});
+  assert.equal(result.code,'COORDINATED_EXPORT_REFERENCE_OUTSIDE_SCOPE');
 });
 
 test('a failed source shape preflight prevents every exporter from running',async()=>{
