@@ -1,9 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities,readSyntheticLinkedIdentities,readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence} from './synthetic-linked-identity-backup.mjs';
+import {sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities,readSyntheticLinkedIdentities,readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence,checkSyntheticCatalogAccountCoverage} from './synthetic-linked-identity-backup.mjs';
+import {prepareLegacyProfileStageBatch} from './synthetic-profile-stage-ydb.mjs';
 const row={user_id:'11111111-1111-4111-8111-111111111111',school_id:'synthetic-school',
  issuer:'https://login.yandex.ru',subject:'90000000000000000001',profile_version:'a'.repeat(64),role:'student',active:true};
+
+test('complete catalog requires all eligible accounts and rejects changed or banned links',()=>{
+ const snapshot={profile:{id:row.user_id,school_id:row.school_id,role:'student',first_name:null,last_name:null,
+   class_name:null,city:null,avatar_url:null,person_type:'student',staff_position:null,staff_verification_status:'not_required'},
+   authStatus:{deletedAt:null,bannedUntil:null,isAnonymous:false,checkedAt:1800000000}};
+ const staged=prepareLegacyProfileStageBatch([snapshot],{schoolIds:[row.school_id],nowSeconds:1800000000});
+ assert.equal(staged.ok,true);
+ const linked={...row,profile_version:staged.profiles[0].profile_version};
+ const plan={stage_snapshots:[snapshot]};
+ assert.deepEqual(checkSyntheticCatalogAccountCoverage(plan,[]).missing_user_ids,[row.user_id]);
+ assert.deepEqual(checkSyntheticCatalogAccountCoverage(plan,[linked]).missing_user_ids,[]);
+ assert.equal(checkSyntheticCatalogAccountCoverage(plan,[{...linked,role:'school_admin'}]).ok,false);
+ assert.equal(checkSyntheticCatalogAccountCoverage(plan,[{...linked,profile_version:'b'.repeat(64)}]).ok,false);
+ const banned={...snapshot,authStatus:{...snapshot.authStatus,bannedUntil:'2028-01-01T00:00:00Z'}};
+ assert.deepEqual(checkSyntheticCatalogAccountCoverage({stage_snapshots:[banned]},[]).missing_user_ids,[]);
+ assert.equal(checkSyntheticCatalogAccountCoverage({stage_snapshots:[banned]},[linked]).ok,false);
+ assert.equal(checkSyntheticCatalogAccountCoverage({stage_snapshots:[snapshot,snapshot]},[]).ok,false);
+});
 
 test('empty identity scopes compare equal only to another empty scope',()=>{
  assert.equal(compareSyntheticLinkedIdentities([],[]).ok,true);

@@ -3,7 +3,7 @@ import {backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup} from './s
 import {decodeSyntheticLinkedBackup,SYNTHETIC_CATALOG_STEP_COUNT} from './synthetic-linked-rehearsal.mjs';
 import {backupSyntheticLinkedMedia,decodeSyntheticLinkedMedia,restoreSyntheticLinkedMedia} from './synthetic-linked-media-backup.mjs';
 import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
-import {readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence,compareSyntheticLinkedIdentities} from './synthetic-linked-identity-backup.mjs';
+import {readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence,compareSyntheticLinkedIdentities,checkSyntheticCatalogAccountCoverage} from './synthetic-linked-identity-backup.mjs';
 
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -24,6 +24,8 @@ export async function sealSyntheticCatalogBundle({sql,runId,plans,mediaStore,key
   if(!media.ok)return media;
   const identities=await readSyntheticCatalogIdentityEvidence(sql,plans[19]);
   if(!identities.ok)return identities;
+  const coverage=checkSyntheticCatalogAccountCoverage(plans[19],identities.identities);
+  if(!coverage.ok||coverage.missing_user_ids.length)return fail('CATALOG_BACKUP_ACCOUNT_COVERAGE_REQUIRED');
   const payload=Buffer.from(JSON.stringify({version:2,records:records.bytes.toString('base64'),
     records_sha256:records.sha256,media:media.bytes.toString('base64'),media_sha256:media.sha256,
     identities:identities.identities}));
@@ -52,6 +54,8 @@ export function decodeSyntheticCatalogBundle({bytes,sha256,key}={}){
     if(!linked.ok||linked.plans.length!==SYNTHETIC_CATALOG_STEP_COUNT)return fail('CATALOG_BUNDLE_RECORDS_INVALID');
     const identities=validateSyntheticLinkedIdentityEvidence(env.identities);
     if(!identities.ok)return fail('CATALOG_BUNDLE_IDENTITIES_INVALID');
+    const coverage=checkSyntheticCatalogAccountCoverage(linked.plans[19],identities.identities);
+    if(!coverage.ok||coverage.missing_user_ids.length)return fail('CATALOG_BUNDLE_ACCOUNT_COVERAGE_REQUIRED');
     const profiles=new Map(linked.plans[19].stage_snapshots.map(row=>[row.profile.id,row.profile]));
     if(identities.identities.some(row=>profiles.get(row.user_id)?.school_id!==row.school_id))
       return fail('CATALOG_BUNDLE_IDENTITIES_OUT_OF_SCOPE');

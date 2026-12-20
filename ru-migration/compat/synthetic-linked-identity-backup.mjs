@@ -1,5 +1,6 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
+import {mapLegacyProfileSnapshot,legacyProfileStageDigest} from '../app/backend/services/legacy-profile-migration.mjs';
 
 // Offline synthetic evidence only. This module never writes identities or grants roles.
 // A restored account must still pass the normal linking proof flow.
@@ -108,4 +109,32 @@ export function compareSyntheticLinkedIdentities(expected,actual){
   if(!a.ok||!b.ok)return fail('INVALID_SYNTHETIC_IDENTITIES');
   return JSON.stringify(a.identities)===JSON.stringify(b.identities)
     ?{ok:true,count:a.identities.length,live_cutover_authorized:false}:fail('SYNTHETIC_IDENTITY_MISMATCH');
+}
+
+// A complete rehearsal must account for every eligible source account, even
+// when no listing or message happens to reference it. This check grants no
+// identity or role. The independent proof flow must have created each link.
+export function checkSyntheticCatalogAccountCoverage(profilePlan, identities) {
+  const actual=validateSyntheticLinkedIdentityEvidence(identities);
+  if(!actual.ok||!Array.isArray(profilePlan?.stage_snapshots)||profilePlan.stage_snapshots.length>10000)
+    return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
+  const schools=[...new Set(profilePlan.stage_snapshots.map(s=>s?.profile?.school_id))];
+  const expected=new Map(),seen=new Set();
+  for(const snapshot of profilePlan.stage_snapshots){
+    const mapped=mapLegacyProfileSnapshot(snapshot?.profile,snapshot?.authStatus,{
+      schoolIds:schools,nowSeconds:snapshot?.authStatus?.checkedAt
+    });
+    if(!mapped.ok||seen.has(mapped.profile.user_id))return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
+    const profile=mapped.profile;
+    seen.add(profile.user_id);
+    if(mapped.link_eligible)expected.set(profile.user_id,{school_id:profile.school_id,role:profile.role,
+      profile_version:legacyProfileStageDigest(profile,{linkEligible:true})});
+  }
+  for(const row of actual.identities){
+    const wanted=expected.get(row.user_id);
+    if(!wanted||!row.active||row.school_id!==wanted.school_id||row.role!==wanted.role
+      ||row.profile_version!==wanted.profile_version)return fail('SYNTHETIC_CATALOG_IDENTITY_CONFLICT');
+    expected.delete(row.user_id);
+  }
+  return {ok:true,missing_user_ids:[...expected.keys()].sort(),live_cutover_authorized:false};
 }

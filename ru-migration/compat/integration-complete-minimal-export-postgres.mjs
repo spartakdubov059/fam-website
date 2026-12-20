@@ -557,6 +557,26 @@ try{
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoreRun='synthetic-linked-'+randomUUID();
         const bundleOptions={...bundle,key:bundleKey,sql:restoreSql,runId:restoreRun,readObject:bundleRead,putIfAbsent:bundlePut};
+        // Even an account with no dependent records must be linked before a
+        // complete catalog can be reported as imported. The atomic attempt
+        // must leave no staged schools or checkpoints behind.
+        const unlinkedRun='synthetic-linked-'+randomUUID();
+        const unlinkedRehearsal=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:unlinkedRun,mediaStore});
+        assert.equal(unlinkedRehearsal.code,'ATOMIC_CATALOG_ROLLED_BACK');
+        assert.equal(unlinkedRehearsal.reason,'CATALOG_ACCOUNT_LINKS_REQUIRED');
+        assert.equal((await restoreSql`SELECT id FROM fam_schools LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${unlinkedRun};`)[0].length,0);
+        const verifiedRun='synthetic-linked-'+randomUUID();
+        const verified=await rehearseAndRollbackAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:verifiedRun,mediaStore,async linkSyntheticIdentities({sql:transaction,missingUserIds}){
+            assert.deepEqual(missingUserIds,[...identityScope].sort());
+            await rehearseSyntheticLinkedAccounts({sql:transaction,pool,exported:exported('public.profiles'),
+              school,users:missingUserIds,subjects:providerSubjects,approvedRoles:{[reviewer]:'school_admin'}});
+          }});
+        assert.equal(verified.code,'SYNTHETIC_CATALOG_VERIFIED_AND_ROLLED_BACK',JSON.stringify(verified));
+        assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT id FROM fam_schools LIMIT 1;`)[0].length,0);
         const atomicRun='synthetic-linked-'+randomUUID();
         const atomicInterrupted=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
           runId:atomicRun,mediaStore,interruptAfter:'school_catalog'});
