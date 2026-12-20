@@ -44,7 +44,7 @@ const conflictMapped=conflictExport.mapping;
 
 const port=Number(process.env.FAM_RU_SYNTHETIC_YDB_PORT || 2136);
 if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('invalid synthetic YDB port');
-const driver=new Driver(`grpc://127.0.0.1:${port}/local`);
+const driver=new Driver(`grpc://127.0.0.1:${port}/local`,{'ydb.sdk.enable_discovery':false});
 let sql,connected=false,reserved=false;
 try{
   await driver.ready();connected=true;
@@ -57,7 +57,7 @@ try{
   const collision=(await sql`SELECT announcement_id FROM fam_school_announcements WHERE announcement_id=${announcementId};`)[0].length
     +(await sql`SELECT poll_id FROM fam_school_polls WHERE poll_id IN (${pollId},${conflictPollId});`)[0].length
     +(await sql`SELECT user_id FROM fam_user_profiles WHERE issuer=${issuer};`)[0].length;
-  if(collision)throw new Error('synthetic school-pulse fixture collision; refusing to alter existing rows');
+  if(collision||(await sql`SELECT announcement_id FROM fam_school_announcements WHERE school_id=${schoolId} LIMIT 1;`)[0].length)throw new Error('synthetic school-pulse fixture collision; refusing to alter existing rows');
   reserved=true;
   await sql.begin(async tx=>{
     await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
@@ -122,13 +122,26 @@ try{
     FROM fam_school_polls WHERE poll_id=${conflictPollId};`)[0];
   assert.deepEqual(unchangedTarget,[{target_unchanged:true}]);
 
+  // Exercise the new multi-transaction path on the real disposable YDB.
+  // All generated IDs belong exclusively to this random synthetic school.
+  assert.equal((await sql`SELECT announcement_id FROM fam_school_announcements WHERE school_id=${schoolId} LIMIT 1;`)[0].length,1);
+  const batchIds=Array.from({length:3},()=>randomUUID());
+  const batch={...mapped,announcements:batchIds.map(id=>({...mapped.announcements[0],announcement_id:id})),polls:[],votes:[]};
+  const batchImporter=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([schoolId]),batchSize:2});
+  const batchResult=await batchImporter.importBatch(batch);
+  assert.equal(batchResult.ok,true,JSON.stringify(batchResult));
+  assert.equal(batchResult.inserted.announcements,3);
+  const batchReplay=await batchImporter.importBatch(batch);
+  assert.equal(batchReplay.ok,true,JSON.stringify(batchReplay));
+  assert.equal(batchReplay.unchanged.announcements,3);
+
   const wrongSchool=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([`${schoolId}-other`])});
   assert.equal((await wrongSchool.importBatch(mapped)).code,'INVALID_SCHOOL_PULSE_IMPORT_ROW');
   console.log('YDB_SYNTHETIC_SCHOOL_PULSE_IMPORT_PASS: exact timestamps, linked records, idempotent replay, conflict rollback');
 }finally{
   if(connected&&reserved)await sql.begin(async tx=>{
     await tx`DELETE FROM fam_school_poll_votes WHERE poll_id IN (${pollId},${conflictPollId});`;
-    await tx`DELETE FROM fam_school_announcements WHERE announcement_id=${announcementId};`;
+    await tx`DELETE FROM fam_school_announcements WHERE school_id=${schoolId};`;
     await tx`DELETE FROM fam_school_polls WHERE poll_id IN (${pollId},${conflictPollId});`;
     await tx`DELETE FROM fam_user_profiles WHERE issuer=${issuer};`;
   });

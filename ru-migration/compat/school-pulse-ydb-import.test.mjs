@@ -66,3 +66,38 @@ test('expired target TTL requires review before any write',async()=>{
   assert.equal((await make(NaN).importBatch(valid)).code,'INVALID_SCHOOL_PULSE_IMPORT_CLOCK');
   assert.equal(transactions,0);
 });
+
+test('large poll votes resume in bounded batches without duplicating polls or accepting duplicate votes',async()=>{
+  const votes=Array.from({length:501},(_,i)=>({...validVote,
+    voter_id:`33333333-3333-4333-8333-${(i+1).toString(16).padStart(12,'0')}`}));
+  const plan={...valid,announcements:[],polls:[validPoll],votes};
+  let state={poll:false,votes:new Set()},transactions=0;
+  const sql=()=>{throw Error('unexpected query');};
+  sql.begin=async callback=>{
+    if(++transactions===3)throw Error('interrupted');
+    const working={poll:state.poll,votes:new Set(state.votes)};
+    const tx=async(strings,...values)=>{
+      const q=strings.join('?');
+      if(q.includes('SELECT school_id FROM fam_user_profiles'))return [[{school_id:school}]];
+      if(q.includes('SELECT poll_id FROM fam_school_polls'))return [working.poll?[{poll_id:pollId}]:[]];
+      if(q.includes('INSERT INTO fam_school_polls')){working.poll=true;return [[]];}
+      if(q.includes('FROM fam_school_polls')&&q.includes('AS school'))return [[{school:true,author:true,question:true,options:true,closes:true,created:true}]];
+      if(q.includes('SELECT school_id,options_json FROM fam_school_polls'))return [working.poll?[{school_id:school,options_json:validPoll.options_json}]:[]];
+      if(q.includes('SELECT poll_id FROM fam_school_poll_votes'))return [working.votes.has(values[1])?[{poll_id:pollId}]:[]];
+      if(q.includes('INSERT INTO fam_school_poll_votes')){working.votes.add(values[1]);return [[]];}
+      if(q.includes('FROM fam_school_poll_votes')&&q.includes('AS school'))return [[{school:true,choice:true,created:true}]];
+      throw Error('unexpected query '+q);
+    };
+    const result=await callback(tx);state=working;return result;
+  };
+  const importer=createSchoolPulseYdbImporter(sql,{schoolIds:new Set([school]),now:()=>Date.parse('2026-11-25T13:00:00Z')});
+  const bad={...plan,votes:[...votes,votes[0]]};
+  assert.equal((await importer.importBatch(bad)).ok,false);assert.equal(transactions,0);
+  const interrupted=await importer.importBatch(plan);
+  assert.equal(interrupted.ok,false);assert.equal(interrupted.completed_batches,2);assert.equal(state.votes.size,250);
+  const retry=await importer.importBatch(plan);
+  assert.equal(retry.ok,true,JSON.stringify(retry));
+  assert.deepEqual(retry.inserted,{announcements:0,polls:0,votes:251});
+  assert.deepEqual(retry.unchanged,{announcements:0,polls:1,votes:250});
+  assert.equal(state.votes.size,501);
+});
