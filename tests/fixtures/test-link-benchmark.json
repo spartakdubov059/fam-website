@@ -1,0 +1,116 @@
+[
+  {
+    "id": "275",
+    "revision": "985a92198019211cbc5ab0b603da0b249528b965",
+    "file": ".github/workflows/fam-pages-production.yml",
+    "query": "A repeated static site deployment can reuse an uploaded package.",
+    "expected": [
+      "tests/security/fam-pages-release.test.mjs"
+    ]
+  },
+  {
+    "id": "611",
+    "revision": "6117880e571f1d61be5ea844d96ae6dd274069ce",
+    "file": "scripts/fam-agent-authority.mjs",
+    "query": "An advisory staff action falsely claims execution.",
+    "expected": [
+      "tests/security/fam-agent-authority.test.mjs"
+    ]
+  },
+  {
+    "id": "fe4",
+    "revision": "fe4b1f88450637423b37fd88d6b0b0ebdb1ee5d4",
+    "file": "scripts/check-fam-russia-reachability.mjs",
+    "query": "Regional availability probes an obsolete readiness endpoint.",
+    "expected": [
+      "tests/security/fam-russia-reachability.test.mjs"
+    ]
+  },
+  {
+    "id": "298",
+    "revision": "3eb5a48cd9d594c3767dc3bdd5c1e4d311a2ee92",
+    "file": "scripts/fam-agent-governance.mjs",
+    "query": "Daily report lookup stops at the first page of one hundred items.",
+    "expected": [
+      "tests/security/fam-agent-governance.test.mjs"
+    ]
+  },
+  {
+    "id": "303",
+    "revision": "303c0a99f5162e9b4e43fabd83b348ea27ccf6d0",
+    "file": "scripts/check-fam-russia-reachability.mjs",
+    "query": "Incomplete network diagnostics are reported as complete.",
+    "expected": [
+      "tests/security/fam-russia-reachability.test.mjs"
+    ]
+  },
+  {
+    "id": "274",
+    "revision": "420d99d9ccb187a3bcd09a5fa1dbabe0a941e4e2",
+    "file": "scripts/check-fam-domain-sync.mjs",
+    "query": "Public file selection includes preview-only assets and pages.",
+    "expected": [
+      "tests/security/fam-domain-sync.test.mjs"
+    ]
+  },
+  {
+    "id": "bridge",
+    "revision": "f75148791b9d4f536e6442ca6050aa192dbac5b1",
+    "file": "scripts/fam-agent-bridge.mjs",
+    "query": "Finishing a bridge request needs safe failure diagnostics.",
+    "expected": [
+      "tests/security/fam-agent-bridge.test.mjs"
+    ]
+  },
+  {
+    "id": "integration",
+    "revision": "9b45feb6b4d8d79a627b334819772047588dbddf",
+    "file": "scripts/fam-integration-coordinator.mjs",
+    "query": "Conflicting pull requests need a bounded integration plan.",
+    "expected": [
+      "tests/security/fam-integration-coordinator.test.mjs"
+    ],
+    "possible_indirect": [
+      "tests/security/fam-agent-governance.test.mjs"
+    ]
+  },
+  {
+    "id": "queue",
+    "revision": "4c7ed312c784ed720922633f98efe643433d9cbf",
+    "file": "scripts/fam-governance-bridge.mjs",
+    "query": "The control tower reads aggregate queue health through a protected bridge.",
+    "expected": [
+      "tests/security/fam-governance-bridge.test.mjs"
+    ],
+    "possible_indirect": [
+      "tests/security/fam-agent-governance.test.mjs"
+    ]
+  },
+  {
+    "id": "docs",
+    "revision": "4c7ed312c784ed720922633f98efe643433d9cbf",
+    "file": "docs/FAM_AGENT_UNIFIED_PIPELINE.md",
+    "query": "Document the technical agent queue and its rollout limits.",
+    "expected": [],
+    "note": "No dedicated test identified in the historical change; empty reviewed set, not proof that no indirect tests exist."
+  },
+  {
+    "id": "295",
+    "revision": "918fb858fb0ab15d10b40eb6882fa26815b48f2f",
+    "file": "index.html",
+    "query": "A relative time label rejects the valid Unix epoch timestamp.",
+    "expected": [
+      "tests/agent-benchmark/time-ago.test.mjs"
+    ]
+  },
+  {
+    "id": "300",
+    "revision": "6d35978477f971959b96b5750b0443d4b8f8c91d",
+    "file": "index.html",
+    "query": "Unknown photo status names can resolve inherited object properties.",
+    "expected": [
+      "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+    ],
+    "note": "The test constructs the index path dynamically; a literal reference is not proof of execution."
+  }
+]
