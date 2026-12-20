@@ -321,6 +321,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         developmentOwner.development_advisory.release_authorized !== false) throw new Error("development_owner_projection_failed");
     // A second authorized synthetic owner still cannot read the first owner's result.
     const foreign = await db.query(`reset role;
+      insert into auth.users(id) values ('22222222-2222-4222-8222-222222222222') on conflict do nothing;
       insert into private.fam_owner_authorizations(user_id,enabled) values ('22222222-2222-4222-8222-222222222222',true)
       on conflict (user_id) do update set enabled=true;
       set local "request.jwt.claim.sub"='22222222-2222-4222-8222-222222222222';
