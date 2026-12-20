@@ -14,6 +14,14 @@ for(const entry of [...manifest.tables,...manifest.supplemental]){
 }
 export const MIGRATION_SOURCE_CATALOG=Object.freeze([...catalog.values()].sort((a,b)=>a.table.localeCompare(b.table)));
 const fail=code=>({ok:false,code,live_import_authorized:false});
+// These readers also consult identity/listing rows to validate relationships.
+// Reference reads do not count as a second export of those tables.
+const referenceTables=Object.freeze({
+  'event-registration-source-export.mjs':['public.listings','public.profiles'],
+  'school-pulse-source-export.mjs':['public.profiles'],
+  'school-role-request-source-export.mjs':['public.profiles'],
+  'submission-quota-source-export.mjs':['public.profiles'],
+});
 
 // pg_catalog exposes relation names even when the restricted role cannot read rows.
 // The source must be a PostgreSQL connection bound to the coordinated snapshot.
@@ -60,7 +68,7 @@ export async function exportCompleteMigrationSources({pool,adapters,schemaSecuri
   const supplied=Object.keys(adapters);
   if(supplied.length!==groups.size||supplied.some(key=>!groups.has(key))
     ||[...groups.keys()].some(key=>typeof adapters[key]!=='function'))return fail('MIGRATION_ADAPTER_COVERAGE_REQUIRED');
-  const jobs=[...groups].map(([key,tables])=>({tables,async export(scopedPool){
+  const jobs=[...groups].map(([key,tables])=>({tables,references:referenceTables[key]??[],async export(scopedPool){
     const result=await adapters[key](scopedPool);
     // Adapters must explicitly report all assigned sources, including auxiliary
     // sources read by a grouped exporter. Never infer coverage from a filename.
