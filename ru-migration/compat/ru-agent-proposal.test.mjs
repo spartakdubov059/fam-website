@@ -6,11 +6,31 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { prepareRuAgentProposal, createLocalRuModel } from './ru-agent-proposal.mjs';
 import { RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
-import { runRuAgentQueueTask } from './ru-agent-queue-runner.mjs';
+import { runRuAgentQueueTask, watchRuAgentQueue } from './ru-agent-queue-runner.mjs';
 import { reviewRuAgentTask } from './ru-agent-independent-qa.mjs';
 import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
 import { createCoderTaskBridge } from '../app/backend/services/coder-task-bridge.mjs';
 import { createServer } from 'node:http';
+
+test('developer watch processes sequentially, backs off and stops without issuing another claim', async () => {
+  const controller = new AbortController(), waits = [], reports = [];
+  let calls = 0;
+  const result = await watchRuAgentQueue({ signal: controller.signal,
+    async runOne() {
+      calls++;
+      if (calls === 1) return { ok: true, code: 'NO_AGENT_TASK' };
+      if (calls === 2) throw Error('unavailable');
+      return { ok: true, code: 'AGENT_PROPOSAL_AWAITING_INDEPENDENT_QA' };
+    },
+    async wait(ms) { waits.push(ms); if (calls === 3) controller.abort(); },
+    report(code) { reports.push(code); },
+  });
+  assert.equal(result.code, 'AGENT_WATCH_STOPPED');
+  assert.equal(result.release_authorized, false);
+  assert.deepEqual(waits, [15000, 60000, 1000]);
+  assert.deepEqual(reports, ['NO_AGENT_TASK', 'AGENT_RUNNER_UNAVAILABLE', 'AGENT_PROPOSAL_AWAITING_INDEPENDENT_QA']);
+  assert.equal(calls, 3);
+});
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'ru-agent-proposal-test-'));

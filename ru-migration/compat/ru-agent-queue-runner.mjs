@@ -1,8 +1,25 @@
 import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
 import { prepareRuAgentProposal } from './ru-agent-proposal.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const fail = code => ({ ok: false, code, release_authorized: false });
+
+// Run one claim at a time. Stop requests allow the current task to finish;
+// an idle or unavailable queue is polled with a delay.
+export async function watchRuAgentQueue({ runOne, signal, wait = ms => delay(ms, undefined, { signal }), report = () => {} } = {}) {
+  if (typeof runOne !== 'function' || !signal || typeof wait !== 'function' || typeof report !== 'function')
+    return fail('INVALID_AGENT_WATCH_CONFIGURATION');
+  while (!signal.aborted) {
+    let result;
+    try { result = await runOne(); } catch { result = fail('AGENT_RUNNER_UNAVAILABLE'); }
+    report(result?.code || 'AGENT_RUNNER_UNAVAILABLE');
+    if (signal.aborted) break;
+    const interval = result?.code === 'NO_AGENT_TASK' ? 15000 : result?.ok === true ? 1000 : 60000;
+    try { await wait(interval); } catch { if (!signal.aborted) return fail('AGENT_WATCH_WAIT_FAILED'); }
+  }
+  return { ok: true, code: 'AGENT_WATCH_STOPPED', release_authorized: false };
+}
 
 // Transport and private artifact storage are supplied by the isolated operator.
 // Only the existing bridge may change queue state. No QA or PR stage is issued.
