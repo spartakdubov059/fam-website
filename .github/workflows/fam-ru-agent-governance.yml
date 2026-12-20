@@ -35,6 +35,7 @@ on:
       - "ru-migration/compat/fam-legal-agent-preflight.mjs"
       - "ru-migration/compat/fam-legal-agent-preflight.test.mjs"
       - "scripts/fam-legal-consultation.mjs"
+      - "ru-migration/compat/cutover-attestation.mjs"
       - "ru-migration/compat/fam-cutover-readiness*.mjs"
       - "ru-migration/compat/fam-legal-cutover-evidence.mjs"
       - "ru-migration/compat/legacy-event-migration*.mjs"

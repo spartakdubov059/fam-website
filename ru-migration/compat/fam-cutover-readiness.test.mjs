@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { attestationBytes, statementDigest } from './cutover-attestation.mjs';
 import { evaluateFamCutoverReadiness } from './fam-cutover-readiness.mjs';
 import { LEGAL_CUTOVER_CRITERIA, evaluateLegalCutoverEvidence } from './fam-legal-cutover-evidence.mjs';
 
@@ -97,4 +98,60 @@ test('validly digested evidence for another release is rejected', () => {
   const result = evaluateFamCutoverReadiness(input, { evaluation_at: evaluationAt });
   assert.ok(result.blockers.includes('release mismatch for security_evidence'));
   assert.equal(result.live_cutover_authorized, false);
+});
+
+function signedFixture() {
+  const manifest=ready(), release=manifest.owner_authorization.subject_sha256;
+  const verification={trustedSigners:new Map(),artifacts:new Map(),attestations:[]};
+  const keys=new Map();
+  function add(purpose,role,statement,artifact) {
+    if (!keys.has(role)) {
+      const pair=generateKeyPairSync('ed25519'), signerId='signer_'+role;
+      keys.set(role,{...pair,signerId});
+      verification.trustedSigners.set(signerId,{publicKey:pair.publicKey,principal_id:'person_'+role,roles:[role]});
+    }
+    const {privateKey,signerId}=keys.get(role);
+    const bytes=Buffer.from(artifact), artifact_sha256=sha(bytes);
+    verification.artifacts.set(artifact_sha256,bytes);
+    const attestation={purpose,role,release_sha256:release,statement_sha256:statementDigest(statement),
+      artifact_sha256,issued_at:'2026-11-27T06:00:00.000Z',signer_id:signerId,nonce:randomBytes(16).toString('hex')};
+    attestation.signature=sign(null,attestationBytes(attestation),privateKey).toString('base64url');
+    verification.attestations.push(attestation);
+  }
+  const roles={source_inventory:'technical_reviewer',ru_schema_inventory:'technical_reviewer',
+    ci_evidence:'technical_reviewer',security_evidence:'security_reviewer',mobile_evidence:'technical_reviewer',
+    operational_evidence:'operations_reviewer',legacy_identity_evidence:'identity_reviewer',
+    yandex_identity_evidence:'identity_reviewer',cloud_evidence:'infra_reviewer'};
+  for (const [purpose,role] of Object.entries(roles)) add(purpose,role,manifest[purpose],'artifact:'+purpose);
+  for (const receipt of manifest.legal_evidence.receipts) {
+    const roles=receipt.criterion==='school_and_operator_approval'
+      ? ['legal_reviewer','operator_approver','school_approver'] : ['legal_reviewer'];
+    for (const role of roles) add('legal:'+receipt.criterion,role,receipt,'synthetic:'+receipt.criterion);
+  }
+  add('owner_authorization','release_owner',manifest.owner_authorization,'owner approval');
+  return {manifest,verification};
+}
+
+test('independently signed release evidence can be reviewed without authorizing deployment', () => {
+  const {manifest,verification}=signedFixture();
+  const result=evaluateFamCutoverReadiness(manifest,{evaluation_at:evaluationAt,verification});
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.equal(result.ready_for_owner_review,true);
+  assert.equal(result.live_cutover_authorized,false);
+});
+
+test('tampered artifacts, signatures, duplicate approvals and shared principals remain blocked', () => {
+  for (const mutate of [
+    v=>v.artifacts.set(v.attestations[0].artifact_sha256,Buffer.from('changed')),
+    v=>{v.attestations[0].signature='A'.repeat(86);},
+    v=>v.attestations.push({...v.attestations[0]}),
+    v=>{v.trustedSigners.get('signer_school_approver').principal_id='person_operator_approver';},
+    v=>{v.trustedSigners.get('signer_release_owner').principal_id='person_security_reviewer';},
+    v=>{v.attestations[0].issued_at='2026-10-01T00:00:00.000Z';},
+  ]) {
+    const {manifest,verification}=signedFixture(); mutate(verification);
+    const result=evaluateFamCutoverReadiness(manifest,{evaluation_at:evaluationAt,verification});
+    assert.equal(result.ok,false);
+    assert.equal(result.live_cutover_authorized,false);
+  }
 });
