@@ -25,6 +25,7 @@ import { createYandexIdAuth } from '../../app/backend/auth/yandex-id.mjs';
 import { createYdbSessionStore } from '../../app/backend/auth/ydb-session-store.mjs';
 import { createSyntheticYandexProvider } from './synthetic-yandex-provider.mjs';
 import { createLocalStaffDemo } from './staff-demo.mjs';
+import { createLocalStaffScheduler } from './staff-scheduler.mjs';
 import { createLocalDatabaseReadiness } from './database-readiness.mjs';
 
 const origin = `http://127.0.0.1:${port}`;
@@ -108,6 +109,7 @@ for (const [name, account] of Object.entries(oauthProvider.accounts)) {
 }
 async function authenticateAny(req) { return authenticate(req) || await oauth.authenticate(req); }
 const repository = createYdbListingsRepository(sql);
+const staffScheduler = createLocalStaffScheduler({sql,repository,now:syntheticNow});
 const resolveActor = createDatabaseActorResolver(sql);
 const guard = createSuspensionWriteGuard({ authenticate: authenticateAny, resolveActor, repository });
 const stepUp = createStepUpCookie({ secret: randomBytes(32), secure: false, now: syntheticNow });
@@ -137,7 +139,8 @@ const linker = createLegacyAccountLinkService({ repository: linkRepository, veri
   verifyYandexProof: verifyTargetProof, now: syntheticNow });
 const linkApi = createLegacyLinkHttp({ origin, issuer: createLegacyLinkChallengeIssuer({
   authenticateTarget: authenticateConfirmed, repository: linkRepository, now: syntheticNow }), linker });
-const staffDemo = createLocalStaffDemo({ sql, authenticate: authenticateAny, resolveActor, repository, schoolId: school, now: syntheticNow });
+const staffDemo = createLocalStaffDemo({ sql, authenticate: authenticateAny, resolveActor, repository, schoolId: school,
+  now: syntheticNow, schedulerStatus:()=>staffScheduler.status() });
 const localDatabaseReady = createLocalDatabaseReadiness(async () => {
   const result = await sql`SELECT user_id FROM fam_user_profiles LIMIT 1;`;
   return Array.isArray(result?.[0]);
@@ -293,7 +296,10 @@ const server = createServer(async (req, res) => {
     await handler(req, res, { token: { access_token: 'local-synthetic-only-no-external-delivery' } });
   } catch { if (!res.headersSent) res.writeHead(503); res.end(); }
 });
-server.listen(port, '127.0.0.1', () => console.log(`LOCAL_SYNTHETIC_STAGING http://127.0.0.1:${port}`));
+server.listen(port, '127.0.0.1', () => {
+  staffScheduler.start();
+  console.log(`LOCAL_SYNTHETIC_STAGING http://127.0.0.1:${port}`);
+});
 let stopping = false;
-async function stop() { if (stopping) return; stopping = true; server.close(); media.close(); await driver.close(); }
+async function stop() { if (stopping) return; stopping = true; server.close(); await staffScheduler.stop(); media.close(); await driver.close(); }
 process.once('SIGINT', stop); process.once('SIGTERM', stop);

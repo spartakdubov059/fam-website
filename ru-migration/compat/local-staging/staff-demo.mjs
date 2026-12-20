@@ -3,7 +3,7 @@ import { createSafeAgentTaskWorker } from '../../app/backend/services/safe-agent
 import { createYdbAgentTaskQueue } from '../../app/backend/repositories/ydb-agent-task-queue.mjs';
 
 // Local synthetic operator console. No external model, release action or user content.
-export function createLocalStaffDemo({ sql, authenticate, resolveActor, repository, schoolId, now = Date.now }) {
+export function createLocalStaffDemo({ sql, authenticate, resolveActor, repository, schoolId, now = Date.now, schedulerStatus } ) {
   if (typeof schoolId !== 'string' || !schoolId.startsWith('synthetic-')) throw new TypeError('synthetic school required');
   const queue = createYdbAgentTaskQueue(sql);
   const refreshSchoolReport = createSchoolAgentReports({ repository, schools: [{ id: schoolId }], now: () => new Date(now()) });
@@ -37,6 +37,13 @@ export function createLocalStaffDemo({ sql, authenticate, resolveActor, reposito
       health.statuses.queued, health.expired_leases];
     if (health.content_read !== false || counts.some(n => !Number.isSafeInteger(n) || n < 0)) throw Error('invalid metrics');
     const history = events.map(event => '<li>' + escape(event.event_type) + ' · ' + escape(event.created_at) + '</li>').join('');
+    const scheduler=schedulerStatus?.();
+    const schedulerText=scheduler?.running
+      ? 'Автоматический запуск включён. ' + (scheduler.last
+        ? (scheduler.last.ok?'Последняя проверка успешна. ':'Последняя проверка требует внимания. ')
+          + escape(scheduler.last.checked_at)
+        : 'Первая проверка ещё выполняется.')
+      : 'Автоматический запуск не включён.';
     const report = schoolDashboard.report;
     const proposals = schoolDashboard.ideas.filter(idea => /^[a-f0-9]{64}$/.test(idea.id)).map(idea =>
       '<li><strong>' + escape(idea.title) + '</strong><p>' + escape(idea.summary) + '</p>'
@@ -49,6 +56,7 @@ export function createLocalStaffDemo({ sql, authenticate, resolveActor, reposito
       + '</li><li>Новых за сутки — ' + counts[1] + '</li><li>Идей ожидают решения — ' + counts[2]
       + '</li><li>Служебных задач в очереди — ' + counts[3] + '</li><li>Просроченных аренд — ' + counts[4]
       + '</li></ul><small>Показаны агрегаты локальной базы.</small></section>'
+      + '<section><h2>Автоматические задачи</h2><p>' + schedulerText + '</p></section>'
       + schoolSection + '<section><h2>История проверки очереди</h2>' + (history ? '<ul>' + history + '</ul>' : '<p>Проверок пока нет.</p>') + '</section>';
   }
   return async function handle(req, res) {

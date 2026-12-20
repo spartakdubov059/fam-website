@@ -29,6 +29,7 @@ for ((i=1;i<=180;i++)); do
       node ru-migration/compat/local-staging/smoke.mjs
       node ru-migration/compat/local-staging/pagination-smoke.mjs
       node ru-migration/compat/local-staging/staff-smoke.mjs
+      node ru-migration/compat/local-staging/staff-scheduler-smoke.mjs
     fi
     exit 0
   fi
