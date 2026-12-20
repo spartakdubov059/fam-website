@@ -64,6 +64,20 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: origin });
   await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
+  // Tab URLs must survive reload and browser back/forward without exposing data.
+  await evaluate("document.querySelector('#ruTabbar [data-ru-view=messages]').click()");
+  await until("location.hash === '#messages' && document.querySelector('#mainContent').dataset.ruActiveView === 'messages'");
+  await evaluate("document.querySelector('#ruTabbar [data-ru-view=favorites]').click()");
+  await until("location.hash === '#favorites'");
+  await evaluate("history.back()");
+  await until("location.hash === '#messages' && document.querySelector('#mainContent').dataset.ruActiveView === 'messages'");
+  await evaluate("history.forward()");
+  await until("location.hash === '#favorites' && document.querySelector('#mainContent').dataset.ruActiveView === 'favorites'");
+  await send('Page.navigate', { url: origin + '/#profile' });
+  await until("location.hash === '#profile' && document.querySelector('#mainContent')?.dataset.ruActiveView === 'profile'");
+  await send('Page.navigate', { url: origin });
+  await until("document.readyState === 'complete' && document.querySelector('#mainContent')?.dataset.ruActiveView === 'board'");
+
   const contentFits = await evaluate(`(() => {
     const main = document.querySelector('#mainContent').getBoundingClientRect();
     return [...document.querySelectorAll('.cat-tile, .foryou-row')].every(element => {

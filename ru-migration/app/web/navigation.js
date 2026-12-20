@@ -54,6 +54,18 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
     else positionIndicator(buttons.find(button => button.getAttribute('aria-pressed') === 'true'));
   }
   document.defaultView?.addEventListener?.('blur', finishDrag);
+  const viewWindow = document.defaultView;
+  let restoringView = false;
+  function restoreLocationView() {
+    const hash = viewWindow?.location?.hash;
+    if (typeof hash !== 'string') return;
+    const view = hash === '' ? 'board' : hash.slice(1);
+    if (!VIEWS.has(view) || mainContent?.getAttribute('data-ru-active-view') === view) return;
+    const button = buttons.find(item => item.getAttribute('data-ru-view') === view);
+    if (!button) return;
+    restoringView = true;
+    try { button.click(); } finally { restoringView = false; }
+  }
   let externalMessageOpen = false;
   const selectMessages = () => {
     const button = buttons.find(item => item.getAttribute('data-ru-view') === 'messages');
@@ -111,6 +123,10 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       navigation.setAttribute('data-active-index', String(buttons.indexOf(button)));
       positionIndicator(button);
       mainContent?.setAttribute('data-ru-active-view', view);
+      // Only public tab names enter the URL. Never include account or message data.
+      if (previous !== view && !restoringView && viewWindow?.location?.hash !== '#' + view) {
+        try { viewWindow?.history?.pushState?.(null, '', '#' + view); } catch { /* Navigation still works. */ }
+      }
       const EventConstructor = document.defaultView?.Event || globalThis.Event;
       if (typeof EventConstructor === 'function') {
         document.dispatchEvent?.(new EventConstructor('famru:view-changed'));
@@ -154,6 +170,9 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       }
     });
   }
+  viewWindow?.addEventListener?.('popstate', restoreLocationView);
+  viewWindow?.addEventListener?.('hashchange', restoreLocationView);
+  restoreLocationView();
 }
 
 if (globalThis.document) initializeNavigation();

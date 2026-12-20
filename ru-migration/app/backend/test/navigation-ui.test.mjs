@@ -167,3 +167,29 @@ test('header and conversation links select messages without reopening the inbox'
   f.buttons[0].click();
   assert.equal(f.nodes.get('mainContent').getAttribute('data-ru-direction'), 'back');
 });
+
+test('tabs support direct links and browser history without adding entries on restore', () => {
+  const f = fixture();
+  const events = {}, entries = [];
+  const location = { hash: '#messages' };
+  f.document.defaultView = {
+    location,
+    history: { pushState(_state, _title, url) { entries.push(url); location.hash = url; } },
+    addEventListener(name, fn) { events[name] = fn; },
+  };
+  initializeNavigation({ document: f.document });
+  const active = () => f.nodes.get('mainContent').getAttribute('data-ru-active-view');
+  assert.equal(active(), 'messages');
+  assert.deepEqual(entries, []);
+  f.buttons[1].click();
+  f.buttons[3].click();
+  assert.equal(active(), 'profile');
+  assert.deepEqual(entries, ['#favorites', '#profile']);
+  location.hash = '#favorites'; events.popstate(); events.hashchange();
+  assert.equal(active(), 'favorites');
+  assert.deepEqual(entries, ['#favorites', '#profile']);
+  location.hash = ''; events.popstate();
+  assert.equal(active(), 'board');
+  location.hash = '#unknown'; events.hashchange();
+  assert.equal(active(), 'board');
+});
