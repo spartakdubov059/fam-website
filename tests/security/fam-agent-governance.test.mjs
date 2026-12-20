@@ -752,3 +752,44 @@ test("developer coverage distinguishes an empty queue, setup failure and a model
   assert.equal(role([run([model])]).status, "evidence_found");
   assert.match(role([run([model])]).detail, /шаги модели: 1/);
 });
+
+test("large PRs retain complete file evidence only on a stable head", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const sha = "a".repeat(40);
+  async function collect(changed) {
+    return collectRequiredEvidence(async path => {
+      if (path.startsWith("/pulls?")) return [{number: 335, head: {sha}}, {number: 276}];
+      if (path === "/pulls/335") return {head: {sha: changed ? "b".repeat(40) : sha}};
+      if (path.startsWith("/pulls/335/files")) {
+        const page = path.includes("page=3") ? 3 : path.includes("page=2") ? 2 : 1;
+        return Array.from({length: page === 3 ? 52 : 100}, (_, i) => ({
+          filename: page === 3 && i === 51 ? "scripts/shared.mjs" : "src/" + page + "-" + i
+        }));
+      }
+      if (path.startsWith("/pulls/276/files")) return [{filename: "scripts/shared.mjs"}];
+      return {workflow_runs: []};
+    }, "synthetic");
+  }
+  const stable = await collect(false);
+  assert.equal(stable.pulls[0].files.length, 252);
+  assert.deepEqual(findDisputes(stable.pulls).map(d => d.prs), [[276,335]]);
+  const moved = await collect(true);
+  assert.equal(moved.pulls[0].files, null);
+  assert.equal(moved.limited, true);
+});
+
+test("duplicate files and API ceiling leave large PR evidence unknown", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  for (const duplicate of [true, false]) {
+    const evidence = await collectRequiredEvidence(async path => {
+      if (path.startsWith("/pulls?")) return [{number: 1, head: {sha: "a".repeat(40)}}];
+      if (path.startsWith("/pulls/1/files")) {
+        const page = Number(/&page=(\d+)/.exec(path)?.[1] || 1);
+        return Array.from({length: 100}, (_, i) => ({filename: "src/" + (duplicate ? 0 : page) + "-" + i}));
+      }
+      return {workflow_runs: []};
+    }, "synthetic");
+    assert.equal(evidence.pulls[0].files, null);
+    assert.equal(evidence.limited, true);
+  }
+});
