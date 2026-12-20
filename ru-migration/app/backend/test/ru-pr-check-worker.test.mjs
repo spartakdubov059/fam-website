@@ -37,3 +37,16 @@ test('failed and unavailable verifiers invalidate previous observations', async 
   assert.deepEqual(await run(), { passed: 0, pending: 1, unavailable: 1, approval_changed: false });
   assert.deepEqual(invalidated, [1, 2]);
 });
+
+
+test('malformed successful evidence invalidates an earlier observation', async () => {
+  const candidate={id:'task',number:167,sha:'a'.repeat(40)}, invalidated=[];
+  const run=createRuPrCheckWorker({
+    queue:{listRuPrCheckCandidates:async()=>[candidate],
+      recordRuPrChecks:async()=>{throw Error('must not record invalid evidence');},
+      recordRuPrUnverified:async item=>{invalidated.push(item);return true;}},
+    verify:async()=>({ok:true,reason:'checks_passed',number:167,sha:'b'.repeat(40)})
+  });
+  assert.deepEqual(await run(),{passed:0,pending:0,unavailable:1,approval_changed:false});
+  assert.deepEqual(invalidated,[candidate]);
+});

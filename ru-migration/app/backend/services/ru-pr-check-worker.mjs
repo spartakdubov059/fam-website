@@ -16,7 +16,12 @@ export function createRuPrCheckWorker({ queue, verify } = {}) {
           pending++; continue;
         }
         const observation = buildRuPrObservation(candidate, result);
-        if (!observation) { unavailable++; continue; }
+        if (!observation) {
+          // Malformed or mismatched evidence cannot leave an older verified
+          // observation looking current for this revision.
+          if (typeof queue.recordRuPrUnverified === 'function') await queue.recordRuPrUnverified(candidate);
+          unavailable++; continue;
+        }
         if (await queue.recordRuPrChecks(candidate, observation)) passed++;
         else pending++;
       } catch {

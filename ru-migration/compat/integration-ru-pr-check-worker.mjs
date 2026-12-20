@@ -59,6 +59,17 @@ try {
   const [unverified] = await sql`SELECT summary FROM fam_agent_task_events WHERE task_id=${id}
     AND actor='fam-ru-observer-v1' ORDER BY created_at DESC LIMIT 1;`;
   assert.ok(unverified[0].summary.includes('актуальные проверки не подтверждены'));
+  // A malformed success must also supersede previously verified evidence.
+  await sql`UPDATE fam_agent_task_events SET created_at=Unwrap(CurrentUtcTimestamp()-Interval('PT2H'))
+    WHERE task_id=${id} AND actor='fam-ru-pr-poll-v1';`;
+  assert.equal((await reviewed()).passed, 1);
+  await sql`UPDATE fam_agent_task_events SET created_at=Unwrap(CurrentUtcTimestamp()-Interval('PT2H'))
+    WHERE task_id=${id} AND actor='fam-ru-pr-poll-v1';`;
+  const malformed=createRuPrCheckWorker({queue,verify:async()=>({ok:true,reason:'checks_passed',number:167,sha:'b'.repeat(40)})});
+  assert.equal((await malformed()).unavailable,1);
+  const [lastObservation]=await sql`SELECT summary FROM fam_agent_task_events WHERE task_id=${id}
+    AND actor='fam-ru-observer-v1' ORDER BY created_at DESC LIMIT 1;`;
+  assert.ok(lastObservation[0].summary.includes('актуальные проверки не подтверждены'));
   assert.equal(await queue.recordRuPrUnverified({ id, number: 167, sha: 'b'.repeat(40) }), false);
   assert.equal(await queue.recordRuPrChecks({ id, number: 167, sha: 'b'.repeat(40) }), false);
   // Previously checked older tasks must not hide a new task behind the query limit.
