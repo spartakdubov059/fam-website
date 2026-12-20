@@ -274,6 +274,28 @@ function createListingDetailsDialog({ document }) {
   return { dialog, open };
 }
 
+// Fetch again under the current session. A notification can outlive a listing
+// or the recipient's school membership.
+export async function openNotifiedListing({ id, document, fetchImpl, trigger }) {
+  if (!UUID.test(id || '') || !document?.body || typeof fetchImpl !== 'function')
+    throw new Error('listing_unavailable');
+  const response = await fetchImpl('/api/v1/listings/' + id, {
+    credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
+  });
+  const result = await response.json();
+  if (!response.ok || !result?.ok || result.listing?.id !== id) throw new Error('listing_unavailable');
+  const details = createListingDetailsDialog({ document });
+  details.dialog.id = 'ruNotifiedListingDetails';
+  const title = details.dialog.querySelector('#ruListingDetailsTitle');
+  title.id = 'ruNotifiedListingDetailsTitle';
+  details.dialog.setAttribute('aria-labelledby', title.id);
+  details.dialog.querySelector('#ruListingDetailsBody').removeAttribute('id');
+  details.dialog.addEventListener('close', () => details.dialog.remove(), { once: true });
+  document.body.append(details.dialog);
+  try { details.open(result.listing, trigger); }
+  catch (error) { details.dialog.remove(); throw error; }
+}
+
 function addEventRegistrationControls({ card, listing, document, fetchImpl, session, location }) {
   if (!listing.is_event || !UUID.test(listing.id)) return;
   const details = formatEventTime(listing);

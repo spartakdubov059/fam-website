@@ -1,3 +1,5 @@
+import { openNotifiedListing } from './public-board.js';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RELEASES = Object.freeze([
   { id: 'release:fam-ru-copy-2026-11', title: 'Волна', text: 'Основные школьные сценарии перенесены в отдельную российскую копию.', time: Date.parse('2026-11-17T00:00:00Z') },
@@ -88,6 +90,17 @@ export async function initializeNotifications({ document = globalThis.document, 
       item.append(node(document, 'p', 'ru-note', notification.text));
       if (Number.isFinite(notification.time)) item.append(node(document, 'small', 'ru-note', new Date(notification.time).toLocaleString('ru-RU')));
       const actions = node(document, 'div', 'ru-notification-actions');
+      if (notification.kind === 'listing' && UUID.test(notification.listingId || '')) {
+        const openListing = node(document, 'button', 'ru-button', 'Открыть объявление'); openListing.type = 'button';
+        openListing.addEventListener('click', async () => {
+          if (openListing.disabled) return;
+          openListing.disabled = true;
+          try { await openNotifiedListing({ id: notification.listingId, document, fetchImpl, trigger: openListing }); }
+          catch { status.textContent = 'Объявление недоступно. Возможно, оно удалено или больше не опубликовано.'; }
+          finally { openListing.disabled = false; }
+        });
+        actions.append(openListing);
+      }
       if (notification.kind === 'message' && UUID.test(notification.senderId || '')) {
         const chat = node(document, 'button', 'ru-button', 'Открыть чат'); chat.type = 'button';
         chat.addEventListener('click', () => {
@@ -203,7 +216,7 @@ export async function initializeNotifications({ document = globalThis.document, 
       if (Array.isArray(listings)) listings.filter(row => row && typeof row.id === 'string'
         && Number.isFinite(Date.parse(row.created_at || '')) && Date.parse(row.created_at) >= daysAgo)
         .slice(0, 8).forEach(row => add({ id: `school-listing:${row.id}`, kind: 'listing',
-          title: row.is_event ? 'Новое мероприятие школы' : 'Новое объявление школы',
+          listingId: row.id, title: row.is_event ? 'Новое мероприятие школы' : 'Новое объявление школы',
           text: row.title || 'Опубликован новый материал', time: Date.parse(row.created_at) }));
       if (Array.isArray(ideas)) ideas.filter(row => (row?.ai_status === 'approved'
         || (role === 'school_admin' && row?.ai_status === 'pending'))

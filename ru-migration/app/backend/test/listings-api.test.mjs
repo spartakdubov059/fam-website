@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { createListingsApi } from '../services/listings-api.mjs';
 
+test('opening a notification listing rechecks the current school and handles removed listings', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  let actor = { id, school_id: 'school-a' }, listing = { id, title: 'Тест' };
+  const calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => actor,
+    repository: { getActiveSchoolListing: async (...args) => { calls.push(args); return listing; } } });
+  const request = { method: 'GET', url: '/api/v1/listings/' + id };
+  assert.deepEqual((await handler(request)).body.listing, listing);
+  assert.deepEqual(calls, [['school-a', id]]);
+  listing = null;
+  assert.equal((await handler(request)).status, 404);
+  actor = null;
+  assert.equal((await handler(request)).status, 403);
+  const guest = createListingsApi({ authenticate: async () => null });
+  assert.equal((await guest(request)).status, 401);
+});
+
 test('message pages require an authenticated school scope and reject invalid parameters', async () => {
   const owner = '11111111-1111-4111-8111-111111111111';
   const peer = '22222222-2222-4222-8222-222222222222';

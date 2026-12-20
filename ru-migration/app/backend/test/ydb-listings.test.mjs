@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import { createYdbListingsRepository } from '../repositories/ydb-listings.mjs';
 import { getSiteErrorDigestSlot } from '../services/site-error-digest.mjs';
 
+test('notification detail queries only active listings in the current school and hides storage keys', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  let query, values;
+  const repository = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([[{ id, title: 'Тест', image_key: 'private/key', photo_status: 'pending' }]]);
+  });
+  const listing = await repository.getActiveSchoolListing('school-a', id);
+  assert.deepEqual(values, ['school-a', id]);
+  assert.match(query, /school_id = \? AND id = \? AND status = 'active'/);
+  assert.equal(listing.photo_url, null);
+  assert.equal(Object.hasOwn(listing, 'image_key'), false);
+  await assert.rejects(repository.getActiveSchoolListing('', id), TypeError);
+  await assert.rejects(repository.getActiveSchoolListing('school-a', 'invalid'), TypeError);
+});
+
 test('site error digest slot uses latest due hourly minute-30 slot and rejects invalid dates', () => {
   assert.equal(getSiteErrorDigestSlot(new Date('2026-11-18T06:29:59.999Z')), '2026-11-18T05:30');
   assert.equal(getSiteErrorDigestSlot(new Date('2026-11-18T06:30:00.000Z')), '2026-11-18T06:30');

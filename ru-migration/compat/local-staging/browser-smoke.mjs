@@ -371,6 +371,11 @@ try {
   await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
   await evaluate("document.querySelector('#ruOpenNotifications').click()");
   await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotificationStatus').textContent");
+  await until("[...document.querySelectorAll('#ruNotifications button')].some(b=>b.textContent === 'Открыть объявление')");
+  await evaluate("[...document.querySelectorAll('#ruNotifications button')].find(b=>b.textContent === 'Открыть объявление').click()");
+  await until("document.querySelector('#ruNotifiedListingDetails')?.open === true");
+  await evaluate("document.querySelector('#ruNotifiedListingDetails .listing-detail-close').click()");
+  await until("!document.querySelector('#ruNotifiedListingDetails')");
   await until("!!document.querySelector('#ruNotifications .ru-notification-actions button:last-child')");
   await until("[...document.querySelectorAll('#ruNotifications button')].some(b=>b.textContent === 'Открыть чат')");
   await evaluate("[...document.querySelectorAll('#ruNotifications button')].find(b=>b.textContent === 'Открыть чат').click()");

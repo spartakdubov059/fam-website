@@ -206,6 +206,20 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
+    const activeListingMatch = pathname.match(/^\/api\/v1\/listings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
+    if (req.method === 'GET' && activeListingMatch) {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.getActiveSchoolListing !== 'function')
+        return { status: 503, body: { ok: false, error: 'listing_read_unavailable' } };
+      try {
+        const listing = await repository.getActiveSchoolListing(actor.school_id, activeListingMatch[1]);
+        return listing ? { status: 200, body: { ok: true, listing } }
+          : { status: 404, body: { ok: false, error: 'listing_unavailable' } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/notifications/listings') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };

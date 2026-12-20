@@ -1992,6 +1992,18 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       });
     },
 
+    async getActiveSchoolListing(schoolId, listingId) {
+      if (typeof schoolId !== 'string' || !schoolId.trim() || !UUID.test(listingId || ''))
+        throw new TypeError('school and listing scope are required');
+      const statement = sql`SELECT id, title, description, category, price_text, is_event,
+        event_date, event_time, event_type, max_seats, created_at, image_key, photo_status
+        FROM fam_listings WHERE school_id = ${schoolId} AND id = ${listingId} AND status = 'active' LIMIT 2;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const result = await statement;
+      const rows = result?.[0] ?? [];
+      return rows.length === 1 ? publicListing(rows[0]) : null;
+    },
+
     async listActiveListings(schoolId) {
       if (typeof schoolId !== 'string' || !schoolId.trim()) throw new TypeError('school scope is required');
       const statement = sql`SELECT id, title, description, category, price_text, is_event,
