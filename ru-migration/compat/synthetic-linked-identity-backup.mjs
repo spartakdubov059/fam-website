@@ -6,7 +6,7 @@ import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryp
 const issuer='https://login.yandex.ru';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hex=/^[0-9a-f]{64}$/;
-const fields=['user_id','school_id','issuer','subject','profile_version','role'];
+const fields=['user_id','school_id','issuer','subject','profile_version','role','active'];
 const fail=code=>({ok:false,code,live_cutover_authorized:false});
 const hash=b=>createHash('sha256').update(b).digest();
 function canonical(rows){
@@ -17,7 +17,7 @@ function canonical(rows){
        ||!uuid.test(row.user_id)||typeof row.school_id!=='string'||!/^synthetic-[a-z0-9-]{1,60}$/.test(row.school_id)||row.issuer!==issuer
        ||typeof row.subject!=='string'||!/^9[0-9]{19}$/.test(row.subject)
        ||typeof row.profile_version!=='string'||!hex.test(row.profile_version)
-       ||!['student','council_member','school_admin'].includes(row.role)||users.has(row.user_id)||subjects.has(row.subject)) return null;
+       ||typeof row.active!=='boolean'||!['student','council_member','school_admin'].includes(row.role)||users.has(row.user_id)||subjects.has(row.subject)) return null;
     users.add(row.user_id);subjects.add(row.subject);
     result.push(Object.fromEntries(fields.map(k=>[k,row[k]])));
   }
@@ -31,7 +31,7 @@ export async function readSyntheticLinkedIdentities(sql,users){
   try{
     const result=[];
     for(const user of users){
-      const [rows]=await sql`SELECT p.user_id AS user_id,p.school_id AS school_id,p.issuer AS issuer,p.subject AS subject,p.role AS role,
+      const [rows]=await sql`SELECT p.user_id AS user_id,p.school_id AS school_id,p.issuer AS issuer,p.subject AS subject,p.role AS role,p.active AS active,
         l.profile_version AS profile_version,l.issuer AS link_issuer,l.subject AS link_subject,
         s.profile_version AS staged_version,s.school_id AS staged_school,s.ready AS ready
         FROM fam_user_profiles AS p
@@ -86,7 +86,7 @@ export async function readSyntheticCatalogIdentityEvidence(sql,profilePlan){
 export function sealSyntheticLinkedIdentities(identities,key){
   const normalized=canonical(identities);
   if(!normalized)return fail('INVALID_SYNTHETIC_IDENTITIES');
-  const bytes=Buffer.from(JSON.stringify({version:1,identities:normalized}));
+  const bytes=Buffer.from(JSON.stringify({version:2,identities:normalized}));
   const sealed=sealSyntheticBackup(bytes,key);
   return sealed.ok?{...sealed,sha256:hash(sealed.bytes).toString('hex')}:sealed;
 }
@@ -98,7 +98,7 @@ export function openSyntheticLinkedIdentities(bytes,key,sha256){
   if(!opened.ok)return opened;
   try{
     const env=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(opened.bytes));
-    if(!env||Object.keys(env).length!==2||env.version!==1)return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');
+    if(!env||Object.keys(env).length!==2||env.version!==2)return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');
     const identities=canonical(env.identities);
     return identities?{ok:true,identities,live_cutover_authorized:false}:fail('INVALID_SYNTHETIC_IDENTITIES');
   }catch{return fail('INVALID_SYNTHETIC_IDENTITY_BACKUP');}

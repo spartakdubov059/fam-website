@@ -485,6 +485,13 @@ try{
       const identityScope=[owner,visitor,reviewer];
       const identities=await readSyntheticLinkedIdentities(sql,identityScope);
       assert.equal(identities.ok,true,identities.code);
+      // A disabled target must not compare equal to the backed-up active identity.
+      await sql`UPDATE fam_user_profiles SET active=false WHERE user_id=${visitor};`;
+      const disabledIdentities=await readSyntheticLinkedIdentities(sql,identityScope);
+      assert.equal(disabledIdentities.ok,true,disabledIdentities.code);
+      assert.equal(disabledIdentities.identities.find(row=>row.user_id===visitor)?.active,false);
+      assert.equal(compareSyntheticLinkedIdentities(identities.identities,disabledIdentities.identities).ok,false);
+      await sql`UPDATE fam_user_profiles SET active=true WHERE user_id=${visitor};`;
       const identityKey=randomBytes(32);
       const identityBackup=sealSyntheticLinkedIdentities(identities.identities,identityKey);
       assert.equal(identityBackup.ok,true,identityBackup.code);

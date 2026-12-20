@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {sealSyntheticLinkedIdentities,openSyntheticLinkedIdentities,compareSyntheticLinkedIdentities,readSyntheticLinkedIdentities,readSyntheticCatalogIdentityEvidence,validateSyntheticLinkedIdentityEvidence} from './synthetic-linked-identity-backup.mjs';
 const row={user_id:'11111111-1111-4111-8111-111111111111',school_id:'synthetic-school',
- issuer:'https://login.yandex.ru',subject:'90000000000000000001',profile_version:'a'.repeat(64),role:'student'};
+ issuer:'https://login.yandex.ru',subject:'90000000000000000001',profile_version:'a'.repeat(64),role:'student',active:true};
 
 test('empty identity scopes compare equal only to another empty scope',()=>{
  assert.equal(compareSyntheticLinkedIdentities([],[]).ok,true);
@@ -21,6 +21,12 @@ test('encrypted identity evidence preserves links and rejects tampering or wrong
  assert.equal(openSyntheticLinkedIdentities(damaged,key,backup.sha256).ok,false);
  assert.equal(compareSyntheticLinkedIdentities([row],[{...row,subject:'90000000000000000002'}]).ok,false);
  assert.equal(compareSyntheticLinkedIdentities([row],[{...row,role:'school_admin'}]).ok,false);
+ assert.equal(compareSyntheticLinkedIdentities([row],[{...row,active:false}]).ok,false);
+ const disabled={...row,active:false};
+ const disabledBackup=sealSyntheticLinkedIdentities([disabled],key);
+ assert.deepEqual(openSyntheticLinkedIdentities(disabledBackup.bytes,key,disabledBackup.sha256).identities,[disabled]);
+ const {active,...missingState}=row;
+ assert.equal(sealSyntheticLinkedIdentities([missingState],key).ok,false);
 });
 test('reject duplicate, foreign and unsupported identities',()=>{
  const key=randomBytes(32);
