@@ -306,11 +306,15 @@ export async function initializeMessages({ document = globalThis.document, fetch
 
   document.addEventListener?.('famru:open-message', async event => {
     const peer = event?.detail?.peerId, listing = event?.detail?.listingId ?? '';
+    const pendingId = event?.detail?.pendingMessageId;
     if (typeof peer !== 'string' || !UUID.test(peer) || (listing && !UUID.test(listing))) return;
     const generation = ++navigation;
     panel.hidden = false; open.setAttribute('aria-expanded', 'true');
     if (await refresh() && generation === navigation && peer !== currentUser) {
       await showConversation(peer, listing);
+      if (currentPeer === peer && currentListing === listing && UUID.test(pendingId || '')
+          && !displayed.some(message => message.id === pendingId))
+        status.textContent = 'Сообщение ожидает проверки. Получатель увидит его после одобрения.';
       panel.scrollIntoView?.({ block: 'start' });
     }
   });

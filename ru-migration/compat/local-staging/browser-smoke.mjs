@@ -685,6 +685,15 @@ try {
   assert.ok(scoped[0].messages.every(m => m.listing_id === seeded.listing));
   assert.ok(scoped[1].messages.every(m => m.listing_id === seeded.event));
   assert.ok(scoped[2].messages.every(m => !m.listing_id));
+  await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
+  const contactCard = "[...document.querySelectorAll('.ru-listing-card')].find(c => c.textContent.includes('Учебный атлас'))";
+  await until(`!!(${contactCard})?.querySelector('.ru-contact-form')`);
+  await evaluate(`(() => { const form = (${contactCard}).querySelector('.ru-contact-form');
+    form.querySelector('textarea').value = 'Вопрос из карточки объявления'; form.requestSubmit(); })()`);
+  await until(`!!(${contactCard})?.querySelector('.ru-contact-open:not([hidden])')`);
+  await evaluate(`(${contactCard}).querySelector('.ru-contact-open').click()`);
+  await until("document.querySelector('#ruMessagesStatus').textContent.includes('ожидает проверки')");
+  await evaluate("document.querySelector('#ruMessagesBack').click()");
   await evaluate("document.querySelector('#ruOpenMessages').click()");
   await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Первое объявление теста'))");
   await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Второе объявление теста'))");

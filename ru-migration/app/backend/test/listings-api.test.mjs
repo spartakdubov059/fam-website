@@ -577,6 +577,7 @@ test('contacting a listing derives the recipient on the server and sends only re
   request.url = `/api/v1/listings/${listingId}/contact`;
   const response = await handler(request);
   assert.equal(response.status, 201);
+  assert.equal(response.body.peer_id, recipient);
   assert.equal(saved.sender_id, sender);
   assert.equal(saved.receiver_id, recipient);
   assert.equal(saved.school_id, 'school-a');

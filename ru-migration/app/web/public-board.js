@@ -152,14 +152,21 @@ function addListingContactForm({ card, listing, document, fetchImpl, favorites, 
   submit.type = 'submit';
   const status = element(document, 'p', 'ru-contact-status', '');
   status.setAttribute('role', 'status');
-  let busy = false;
+  const openChat = element(document, 'button', 'ru-contact-open', 'Открыть диалог');
+  openChat.type = 'button'; openChat.hidden = true;
+  let peer = null, pendingId = null, busy = false;
+  openChat.addEventListener('click', () => {
+    const EventConstructor = document.defaultView?.CustomEvent || globalThis.CustomEvent;
+    if (!UUID.test(peer || '') || typeof EventConstructor !== 'function') return;
+    document.dispatchEvent(new EventConstructor('famru:open-message', { detail: { peerId: peer, listingId: listing.id, pendingMessageId: pendingId } }));
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const body = input.value.trim();
     if (busy || !body || body.length > 1000) return;
     if (favorites.state === 'guest') { location?.assign?.('/auth/yandex/start'); return; }
     if (favorites.state !== 'authenticated') { status.textContent = 'Отправка сейчас недоступна.'; return; }
-    busy = true; submit.disabled = true; status.textContent = '';
+    busy = true; submit.disabled = true; status.textContent = ''; openChat.hidden = true; peer = null; pendingId = null;
     try {
       const response = await fetchImpl(`/api/v1/listings/${listing.id}/contact`, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -173,12 +180,19 @@ function addListingContactForm({ card, listing, document, fetchImpl, favorites, 
       } else if (!response.ok || !result?.ok) {
         status.textContent = response.status === 404 ? 'Объявление или его автор больше недоступны.' : 'Не удалось отправить сообщение. Проверьте текст и попробуйте позже.';
       } else {
-        input.value = ''; status.textContent = 'Сообщение отправлено после проверки. Ответ появится во вкладке «Чат».';
+        input.value = '';
+        if (result.status === 'pending') {
+          status.textContent = 'Сообщение ожидает проверки. Получатель увидит его после одобрения.';
+          pendingId = UUID.test(result.id || '') ? result.id : null;
+        } else status.textContent = 'Сообщение отправлено.';
+        if (['approved', 'pending'].includes(result.status) && UUID.test(result.peer_id || '')) {
+          peer = result.peer_id; openChat.hidden = false;
+        }
       }
     } catch { status.textContent = 'Нет связи с сервером. Попробуйте ещё раз.'; }
     finally { busy = false; submit.disabled = false; }
   });
-  form.append(input, submit, status); card.append(form);
+  form.append(input, submit, status, openChat); card.append(form);
 }
 
 function formatEventTime(listing) {

@@ -1168,7 +1168,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         const result = await submitMessage({ actor, input: { body: input?.body, receiver_id, listing_id: listingContactMatch[1] }, repository, review, safetyKey });
         const status = result.ok ? 201 : result.code === 'database_unavailable' || result.status === 'pending' ? 503
           : result.code === 'recipient_unavailable' ? 404 : result.code === 'rate_limited' ? 429 : 400;
-        return { status, body: result };
+        return { status, body: result.ok ? { ...result, peer_id: receiver_id } : result };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/me/listings') {

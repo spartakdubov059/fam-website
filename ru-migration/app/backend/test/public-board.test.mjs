@@ -590,3 +590,34 @@ test('switching to favorites clears the previous board search and category', asy
   assert.equal(requests.at(-1).has('q'), false);
   assert.equal(requests.at(-1).has('category'), false);
 });
+
+test('listing contact opens only the server-selected conversation and identifies pending review', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  const id = '11111111-1111-4111-8111-111111111111', peer = '22222222-2222-4222-8222-222222222222';
+  let status = 'approved', dispatched;
+  document.defaultView = { CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } } };
+  document.dispatchEvent = event => { dispatched = event; };
+  await loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url.startsWith('/api/v1/listings?') || url === '/api/v1/listings') return { ok: true, json: async () => ({
+      ok: true, has_more: false, listings: [{ id, title: 'Книга', description: 'Тест', category: 'Учёба' }],
+    }) };
+    if (url.endsWith('/contact')) return { ok: true, json: async () => ({ ok: true, status, peer_id: peer, id: '33333333-3333-4333-8333-333333333333' }) };
+    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
+    return { ok: false, status: 401, json: async () => ({}) };
+  } });
+  const form = boardCard(root).children.find(n => n.className === 'ru-contact-form');
+  const [input, , , open] = form.children;
+  assert.equal(open.hidden, true);
+  input.value = 'Привет';
+  await form.listeners.submit({ preventDefault() {} });
+  assert.equal(open.hidden, false);
+  open.listeners.click();
+  assert.equal(dispatched.type, 'famru:open-message');
+  assert.deepEqual(dispatched.detail, { peerId: peer, listingId: id, pendingMessageId: null });
+  status = 'pending'; input.value = 'Второе сообщение';
+  await form.listeners.submit({ preventDefault() {} });
+  assert.equal(open.hidden, false);
+  assert.match(form.children[2].textContent, /ожидает проверки/);
+  open.listeners.click();
+  assert.equal(dispatched.detail.pendingMessageId, '33333333-3333-4333-8333-333333333333');
+});
