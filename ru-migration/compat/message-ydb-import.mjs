@@ -94,3 +94,5 @@ export function createMessageYdbImporter(sql){
     }catch(error){return fail(importCodeOf(error)??'MESSAGE_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export { prepare as validateMessageImportPlan };

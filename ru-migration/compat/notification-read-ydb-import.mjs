@@ -83,3 +83,5 @@ export function createNotificationReadYdbImporter(sql){
     }catch(error){return fail(importCodeOf(error)??'NOTIFICATION_READ_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export { prepare as validateNotificationReadImportPlan };

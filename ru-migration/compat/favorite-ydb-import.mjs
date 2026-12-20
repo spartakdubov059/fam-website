@@ -110,3 +110,5 @@ export function createFavoriteYdbImporter(sql){
 }
 
 export {timestampParameter as toYdbFavoriteTimestamp};
+
+export { prepare as validateFavoriteImportPlan };

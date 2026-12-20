@@ -3,6 +3,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import {exportLegacyNotificationReads} from './notification-read-source-export.mjs';
+import {verifyStagingInstance,ydbPort} from './local-staging/staging-config.mjs';
+import {importLinkedRowBatches} from './linked-row-batches.mjs';
 import {createNotificationReadYdbImporter,toYdbTimestamp} from './notification-read-ydb-import.mjs';
 
 const user=randomUUID(),issuer='https://synthetic-notification-'+randomUUID()+'.invalid';
@@ -26,7 +28,9 @@ async function exportRows(rows){
 }
 
 async function run(){
-  const driver=new Driver('grpc://127.0.0.1:2136/local');let ready=false,reserved=false,profileCreated=false;
+  // Non-default ports require proof that this is our disposable local runner.
+  if(ydbPort!==2136)await verifyStagingInstance();
+  const driver=new Driver('grpc://127.0.0.1:'+ydbPort+'/local',{'ydb.sdk.enable_discovery':false});let ready=false,reserved=false,profileCreated=false;
   try{
     await driver.ready();ready=true;
     const client=query(driver);
@@ -76,6 +80,28 @@ async function run(){
     const conflictUnchanged=(await sql`SELECT read_at = CAST('2026-11-27T12:03:00.333333Z' AS Timestamp) AS exact_timestamp
       FROM fam_notification_reads WHERE user_id = ${user} AND notification_key = ${conflict.notification_key};`)[0];
     assert.equal(conflictUnchanged[0].exact_timestamp,true);
+    // More than the former 500-row rehearsal limit. Interrupt after a real
+    // committed chunk, then verify exact idempotent resumption in YDB.
+    const largeRows=Array.from({length:501},(_,i)=>({user_id:user,
+      notification_key:'synthetic:migration:large-'+i,read_at:'2026-11-27T12:00:00.123456Z'}));
+    for(const row of largeRows){
+      const existing=(await sql`SELECT user_id FROM fam_notification_reads WHERE user_id=${user}
+        AND notification_key=${row.notification_key} LIMIT 1;`)[0];
+      assert.equal(existing.length,0,'synthetic large fixture collision');
+      keys.push(row.notification_key);
+    }
+    const large=await exportRows(largeRows);
+    let chunks=0;
+    const interrupted=await importLinkedRowBatches('notification_reads',{async importBatch(batch){
+      if(++chunks===2)throw Error('synthetic interruption');
+      return importer.importBatch(batch);
+    }},large);
+    assert.equal(interrupted.code,'LINKED_ROW_BATCH_UNAVAILABLE');
+    const resumed=await importLinkedRowBatches('notification_reads',importer,large);
+    assert.deepEqual([resumed.inserted,resumed.unchanged],[251,250]);
+    const replay=await importLinkedRowBatches('notification_reads',importer,large);
+    assert.deepEqual([replay.inserted,replay.unchanged],[0,501]);
+    console.log('SYNTHETIC_NOTIFICATION_READ_LARGE_RESUME_PASS: 501 rows');
     console.log('SYNTHETIC_NOTIFICATION_READ_YDB_IMPORT_PASS');
   }finally{
     try{

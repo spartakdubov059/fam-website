@@ -1,3 +1,4 @@
+import { supportsLinkedRowBatches, importLinkedRowBatches } from './linked-row-batches.mjs';
 import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 import {createAgentIdeaYdbImporter} from './agent-idea-ydb-import.mjs';
 import {createSchoolAgentReportYdbImporter} from './school-agent-report-ydb-import.mjs';
@@ -351,7 +352,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
     ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,22,23,24,steps.length].includes(plans.length)
     ||typeof beforeImport!=='function'||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
-      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i===4||i>=16?10000:500))
+      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(supportsLinkedRowBatches(steps[i].name)||i===4||i>=16?10000:500))
       ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
@@ -370,6 +371,8 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
       VALUES(${runId},Unwrap(CAST(${step} AS Uint32)),${digest},CurrentUtcTimestamp());`;
     return true;
   });
+  const importStep = (index, importer, input) => supportsLinkedRowBatches(steps[index].name)
+    ? importLinkedRowBatches(steps[index].name, importer, input) : importer.importBatch(input);
   let currentStep='checkpoint';
   try{
     if(!await checkpoint(0))return fail('LINKED_MANIFEST_MISMATCH');
@@ -393,14 +396,14 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
         if(!await targetExists(sql,i,plans[i],runId))return fail('LINKED_COMMITTED_TARGET_MISSING');
         const verifier=steps[i].factory(readOnlyReplayClient(sql),plans[i],plans,{runId,mediaStore:mediaStore
           ? {get:key=>mediaStore.get(key),async delete(){throw Error('read-only media verification');}} : undefined});
-        const replay=await verifier.importBatch(plans[i]);
+        const replay=await importStep(i,verifier,plans[i]);
         if(isValidatedEmpty(i,replay,plans[i]))continue;
         if(!replay.ok||replay.inserted!==0||replay.unchanged!==(i===14?plans[i].rows.length+plans[i].open.length:i===9?plans[i].rows.length+plans[i].open.length+plans[i].audit_events.length:i===8?plans[i].requests.length+plans[i].history.length:i===6?plans[i].content.ideas.length:i===5?plans[i].announcements.length+plans[i].polls.length+plans[i].votes.length:plans[i][steps[i].rows].length))
           return fail('LINKED_COMMITTED_TARGET_MISMATCH');
         continue;
       }
       await beforeImport(steps[i].name);
-      const result=await importer.importBatch(plans[i]);
+      const result=await importStep(i,importer,plans[i]);
       if(!result.ok&&!isValidatedEmpty(i,result,plans[i]))return {...fail('LINKED_IMPORT_FAILED'),step:steps[i].name,reason:result.code??'UNKNOWN'};
       if(i===17&&!await targetExists(sql,i,plans[i],runId))return fail('LINKED_COMMITTED_TARGET_MISMATCH');
       await afterImport(steps[i].name);
