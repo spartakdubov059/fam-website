@@ -1890,13 +1890,16 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       });
     },
 
-    async listFavoriteIds(userId) {
-      if (typeof userId !== 'string' || !userId) throw new TypeError('invalid user id');
+    async listFavoriteIds(userId, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId.trim())
+        throw new TypeError('invalid favorite scope');
       const statement = sql`SELECT f.listing_id AS listing_id FROM fam_favorites AS f
         INNER JOIN fam_listings AS l ON f.listing_id = l.id
-        WHERE f.user_id = ${userId} AND l.status = 'active';`;
+        WHERE f.user_id = ${userId} AND l.school_id = ${schoolId} AND l.status = 'active'
+        LIMIT 10001;`;
       if (typeof statement?.on === 'function') statement.on('error', () => {});
       const resultSets = await statement;
+      if ((resultSets?.[0] ?? []).length > 10000) throw Error('favorite_id_limit');
       return (resultSets?.[0] ?? []).map(row => row.listing_id);
     },
 

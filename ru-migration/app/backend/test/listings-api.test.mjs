@@ -861,10 +861,10 @@ test('favorites are scoped to the authenticated database actor', async () => {
   let listedFor;
   const handler = createListingsApi({ authenticate: async () => ({ subject: 'oidc-sub', user_id: 'forged-user' }),
     resolveActor: async () => ({ id: 'synthetic-user', school_id: 'synthetic-school', role: 'student' }),
-    repository: { getActiveAccountSuspension: async () => null, listFavoriteIds: async (userId) => { listedFor = userId; return ['active-listing']; } } });
+    repository: { getActiveAccountSuspension: async () => null, listFavoriteIds: async (...scope) => { listedFor = scope; return ['active-listing']; } } });
   const request = req({}, 'GET'); request.url = '/api/v1/favorites';
   const response = await handler(request);
-  assert.equal(listedFor, 'synthetic-user');
+  assert.deepEqual(listedFor, ['synthetic-user', 'synthetic-school']);
   assert.deepEqual(response.body, { ok: true, favorite_ids: ['active-listing'] });
 });
 

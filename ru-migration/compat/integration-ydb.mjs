@@ -850,9 +850,12 @@ try {
   assert.equal(Object.hasOwn(publicDirectListing, 'user_id'), false);
   assert.equal(Object.hasOwn(publicDirectListing, 'school_id'), false);
   assert.equal(await repo.setFavorite('synthetic-user', listing.id, true, 'synthetic-school'), true);
-  assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), [listing.id]);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), [listing.id]);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','other-school'), [],
+    'favorites from a previous school must not be exposed in another school');
+  await assert.rejects(repo.listFavoriteIds('synthetic-user'), /invalid favorite scope/);
   assert.equal(await repo.setFavorite('synthetic-user', listing.id, false, 'synthetic-school'), true);
-  assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), []);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), []);
 
   const deletionPhotoKey = 'pending/11111111-1111-4111-8111-111111111111/cccccccc-cccc-4ccc-8ccc-cccccccccccc.webp';  await repo.registerPendingImage('11111111-1111-4111-8111-111111111111', deletionPhotoKey);
   const deletable = await repo.createListing({ user_id: '11111111-1111-4111-8111-111111111111', school_id: 'synthetic-school',
@@ -877,7 +880,7 @@ try {
   assert.deepEqual(ownDelete, { status: 200, body: { ok: true, deleted: true, image_cleanup: 'complete' } });
   assert.deepEqual(deletedMediaKeys, [deletionPhotoKey]);
   assert.equal((await repo.listActiveListings('synthetic-school')).some(row => row.id === deletable.id), false);
-  assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), []);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), []);
   assert.equal((await sql`SELECT object_key FROM fam_pending_media WHERE object_key = ${deletionPhotoKey};`)?.[0]?.length ?? 0, 0,
     'deleted listing cleanup removes its media registry entry after the object store confirms deletion');
   const idea = await repo.createIdea({ user_id: 'synthetic-user', school_id: 'synthetic-school',
