@@ -33,7 +33,10 @@ test("QA results are recorded only on a fresh trusted runner after verification"
   assert.match(record, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(record, /qa_passed.*qa_failed/);
   assert.match(record, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_QA_TOKEN \}\}/);
-  assert.equal((workflow.match(/secrets\.FAM_AGENT_QA_TOKEN/g) || []).length, 2);
+  assert.equal((workflow.match(/secrets\.FAM_AGENT_QA_TOKEN/g) || []).length, 3);
+  const retry = record.split("name: Запланировать одну попытку после подтверждённого провала QA")[1];
+  assert.ok(retry);
+  assert.match(retry, /FAM_AGENT_WORKER_TOKEN: \$\{\{ secrets\.FAM_AGENT_QA_TOKEN \}\}/);
   assert.doesNotMatch(verify, /FAM_AGENT_QA_TOKEN/);
   assert.doesNotMatch(record, /download-artifact|git apply|node --test/);
 });
