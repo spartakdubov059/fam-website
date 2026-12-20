@@ -6,18 +6,23 @@ const WORKFLOWS = Object.freeze([
   ["moderation", "moderation-regression.yml", "Moderation regression tests"],
 ]);
 const FAILURES = new Set(["failure", "timed_out", "startup_failure"]);
-export function summarizeStaffWorkflowRuns(body, repository, expectedName) {
-  if (!Array.isArray(body?.workflow_runs) || body.workflow_runs.length > 20) return "unavailable";
+function latestStaffRun(body, repository, expectedName) {
+  if (!Array.isArray(body?.workflow_runs) || body.workflow_runs.length > 20) return null;
   const runs = body.workflow_runs.filter(run => run?.name === expectedName &&
     run.head_branch === "main" && run.head_repository?.full_name === repository &&
     ["push", "schedule"].includes(run.event));
   if (runs.some(run => !Number.isSafeInteger(run.id) || run.id < 1 ||
       !Number.isSafeInteger(run.run_number) || run.run_number < 1 ||
-      !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1)) return "unavailable";
+      !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1)) return null;
   runs.sort((a,b) => b.run_number-a.run_number || b.run_attempt-a.run_attempt);
   const latest = runs[0];
   if (!latest || runs.some(run => run !== latest && run.run_number === latest.run_number &&
-      run.run_attempt === latest.run_attempt && run.id !== latest.id)) return "unavailable";
+      run.run_attempt === latest.run_attempt && run.id !== latest.id)) return null;
+  return latest;
+}
+export function summarizeStaffWorkflowRuns(body, repository, expectedName) {
+  const latest = latestStaffRun(body, repository, expectedName);
+  if (!latest) return "unavailable";
   if (["queued", "in_progress", "waiting", "pending", "requested"].includes(latest.status)) return "running";
   if (latest.status !== "completed") return "unavailable";
   if (FAILURES.has(latest.conclusion)) return "failed";
@@ -32,13 +37,27 @@ export async function fetchStaffWorkflowHealth(request, repository) {
   return Promise.all(WORKFLOWS.map(async ([role, workflow, name]) => {
     try {
       const body = await request("/actions/workflows/" + workflow + "/runs?branch=main&per_page=20");
-      return { role, state: summarizeStaffWorkflowRuns(body, repository, name) };
+      return { role, state: summarizeStaffWorkflowRuns(body, repository, name), run_id: latestStaffRun(body, repository, name)?.id ?? null };
     } catch { return { role, state: "unavailable" }; }
   }));
 }
-export function renderStaffWorkflowHealth(rows) {
-  const labels = { governance: "Штаб", coder: "Разработчик", integration: "Связной", moderation: "Надзиратель" };
+export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
+  const labels = { governance: "Штаб", coder: "Процесс Разработчика", integration: "Связной", moderation: "Надзиратель" };
   const states = { success: "последний запуск успешен", failed: "последний запуск завершился ошибкой",
     running: "запуск ещё идёт", unavailable: "нет подтверждения" };
-  return rows.map(({role,state}) => "- " + labels[role] + " — " + states[state]).join("\n");
+  return rows.map(({role,state,run_id}) => {
+    let line = "- " + labels[role] + " — " + states[state];
+    if (role === "coder") {
+      const matches = Array.isArray(qwenRuns) ? qwenRuns.filter(run => run.id === run_id) : [];
+      const jobs = matches.length === 1 ? (matches[0].jobs || []).filter(job =>
+        job.name === "Локальная модель готовит исправление") : [];
+      const steps = jobs.length === 1 ? (jobs[0].steps || []).filter(step =>
+        step.name === "Запустить локальную модель и подготовить patch") : [];
+      const outcome = steps.length === 1 ? steps[0].conclusion : null;
+      const label = { success: "шаг модели выполнен", skipped: "шаг модели пропущен",
+        failure: "шаг модели завершился ошибкой", cancelled: "шаг модели отменён" }[outcome] || "шаг модели не подтверждён";
+      line += "; " + label;
+    }
+    return line;
+  }).join("\n");
 }

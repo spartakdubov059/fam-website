@@ -1092,7 +1092,7 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
     limited,
-  }) + "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth) +
+  }) + "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth, qwenEvidence.details) +
     "\nСостояние workflow не подтверждает выполнение поручения или исправление.\n" +
     "\n## Фактический запуск работника\n" +
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +

@@ -22,3 +22,11 @@ test("missing sources remain unknown and reporting needs no model", async () => 
   assert.match(renderStaffWorkflowHealth(rows),/нет подтверждения/);
   await assert.rejects(fetchStaffWorkflowHealth(()=>{}, "../bad"),/invalid_repository/);
 });
+
+test("a successful workflow cannot imply that the model ran", () => {
+  const rows = [{role:"coder",state:"success",run_id:42}];
+  const job = {name:"Локальная модель готовит исправление",steps:[{
+    name:"Запустить локальную модель и подготовить patch",conclusion:"skipped"}]};
+  assert.match(renderStaffWorkflowHealth(rows,[{id:42,jobs:[job]}]),/шаг модели пропущен/);
+  assert.match(renderStaffWorkflowHealth(rows,[{id:41,jobs:[job]}]),/шаг модели не подтверждён/);
+});
