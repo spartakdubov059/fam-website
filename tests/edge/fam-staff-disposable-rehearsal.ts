@@ -4,6 +4,7 @@ import { bridgeRequest } from "../../scripts/fam-agent-bridge.mjs";
 const RPC = {
   confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
+  get_fam_development_advisor_snapshots: [["p_days","integer"], true],
   finish_fam_agent_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_status","text"],["p_summary","text"]],
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
@@ -108,15 +109,6 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       if (match[1] === "finish_fam_agent_task" && failNextTaskFinish) {
         failNextTaskFinish = false;
         throw new Error("synthetic_transport_failure");
-      }
-      if (match[1] === "get_fam_development_advisor_snapshots" && body.p_days === 7) {
-        // Synthetic privacy-banded snapshots; no production product data.
-        return Response.json(Array.from({ length: 6 }, (_, index) => {
-          const date = new Date(Date.now() - index * 86400_000);
-          return { report_date: date.toISOString().slice(0,10), generated_at: date.toISOString(),
-            active_listings_band: index < 3 ? "5_9" : "10_24", new_listings_24h_band: index < 3 ? "suppressed" : "5_9",
-            pending_council_ideas_band: index < 3 ? "10_24" : "5_9" };
-        }));
       }
       return Response.json(await db.rpc(match[1], body));
     };
