@@ -285,7 +285,7 @@ try{
       profiles,listings:listingLinks,reviewManifest:[{source_id:message,source_sha256:legacyMessageReviewDigest(sourceMessage),decision:'approved'}]})},
     {tables:['public.notification_reads'],export:pool=>exportLegacyNotificationReads({
       snapshotReader:createPostgresNotificationReadSnapshotReader(pool)})},
-    {tables:['public.event_registrations','public.event_occupancy'],export:pool=>exportLegacyEventRegistrations({
+    {tables:['public.event_registrations','public.event_occupancy'],references:['public.listings','public.profiles'],export:pool=>exportLegacyEventRegistrations({
       snapshotReader:createPostgresEventRegistrationSnapshotReader(pool)})},
     {tables:['public.profiles'],export:pool=>exportLegacyProfiles({
       snapshotReader:createPostgresLegacyProfileSnapshotReader(pool),schoolIds:[school],
@@ -293,7 +293,7 @@ try{
         assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:owner});
         return {bytes:image,contentType:'image/png'};
       }}})},
-    {tables:['public.fam_school_announcements','public.fam_school_polls','public.fam_school_poll_votes'],
+    {tables:['public.fam_school_announcements','public.fam_school_polls','public.fam_school_poll_votes'],references:['public.profiles'],
       export:pool=>exportLegacySchoolPulse({snapshotReader:createPostgresSchoolPulseSnapshotReader(pool)})},
     {tables:['public.ideas'],async export(pool){
       exportedIdeas=await exportLegacyIdeas({snapshotReader:createPostgresIdeaSnapshotReader(pool),
@@ -313,7 +313,7 @@ try{
       listings:[{id:listing}],reviewManifest:[{source_id:feedback,decision:'approved',
         source_sha256:legacyFeedbackReviewDigest({id:feedback,event_id:listing,user_id:visitor,stars:4,
           text:'Синтетический отзыв',created_at:stamp})}]})},
-    {tables:['public.school_admin_requests'],export:pool=>exportLegacySchoolRoleRequests({
+    {tables:['public.school_admin_requests'],references:['public.profiles'],export:pool=>exportLegacySchoolRoleRequests({
       snapshotReader:createPostgresSchoolRoleRequestSnapshotReader(pool),
       linkedProfiles:[{user_id:visitor,issuer:'https://login.yandex.ru',subject:subjects[visitor],school_id:school}]})},
     {tables:['public.account_suspensions'],export:pool=>exportLegacySuspensions({
@@ -347,7 +347,7 @@ try{
       snapshotReader:createPostgresAccountDeletionRequestSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
       reviewManifest:[{source_id:deletionRequest.id,source_sha256:legacyAccountDeletionRequestReviewDigest(deletionRequest),decision:'approved'}]})},
-    {tables:['private.content_rate_limits','public.message_limits'],export:pool=>exportLegacySubmissionQuotas({
+    {tables:['private.content_rate_limits','public.message_limits'],references:['public.profiles'],export:pool=>exportLegacySubmissionQuotas({
       snapshotReader:createPostgresSubmissionQuotaSnapshotReader(pool),now:syntheticDbNow,
       linkedProfiles:[{source_user_id:visitor,user_id:visitor,issuer:'https://login.yandex.ru',subject:subjects[visitor],school_id:school}]})}
   ];
