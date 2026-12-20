@@ -186,6 +186,7 @@ const isValidatedEmpty=(i,result,plan)=>Boolean(emptyCodes[i]&&result?.code===em
     :i===4?plan.rows.length+plan.occupancy.rows.length===0
     :i===8?plan.requests.length+plan.history.length===0:plan[steps[i].rows].length===0));
 export const SYNTHETIC_CATALOG_STEP_COUNT = steps.length;
+export const SYNTHETIC_CATALOG_STEP_NAMES = Object.freeze(steps.map(step => step.name));
 const planDigest=plans=>hash(['fam-ru-linked-rehearsal-v1',steps.slice(0,plans.length).map(x=>x.name),plans]);
 const rows=result=>{if(!Array.isArray(result?.[0]))throw Error('invalid query result');return result[0];};
 

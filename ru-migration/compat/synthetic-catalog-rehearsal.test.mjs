@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rehearseSyntheticCatalogMigration, rehearseAtomicSyntheticCatalogMigration, rehearseAndRollbackAtomicSyntheticCatalogMigration } from './synthetic-catalog-rehearsal.mjs';
+import { SYNTHETIC_CATALOG_STEP_NAMES, SYNTHETIC_CATALOG_STEP_COUNT } from './synthetic-linked-rehearsal.mjs';
+
+test('atomic interruption names cover every catalog step and reject unknown steps', async () => {
+  assert.equal(SYNTHETIC_CATALOG_STEP_NAMES.length, SYNTHETIC_CATALOG_STEP_COUNT);
+  assert.equal(new Set(SYNTHETIC_CATALOG_STEP_NAMES).size, SYNTHETIC_CATALOG_STEP_COUNT);
+  assert.ok(SYNTHETIC_CATALOG_STEP_NAMES.includes('messages'));
+  let touched = false;
+  const sql = () => { touched = true; };
+  sql.begin = () => { touched = true; };
+  const result = await rehearseAtomicSyntheticCatalogMigration({ sql, mediaStore: { get() {} },
+    runId: 'synthetic-linked-test-1234', interruptAfter: 'unknown' });
+  assert.equal(result.code, 'INVALID_ATOMIC_CATALOG_INPUT');
+  assert.equal(touched, false);
+});
 
 test('atomic catalog rejects invalid inputs before opening a transaction', async () => {
   const sql = () => { throw Error('unexpected query'); };

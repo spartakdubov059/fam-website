@@ -554,6 +554,14 @@ try{
         assert.equal(atomicInterrupted.step,'school_catalog');
         assert.equal((await restoreSql`SELECT id FROM fam_schools LIMIT 1;`)[0].length,0);
         assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${atomicRun};`)[0].length,0);
+        const middleRun='synthetic-linked-'+randomUUID();
+        const middleAtomic=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:middleRun,mediaStore,interruptAfter:'messages'});
+        assert.equal(middleAtomic.code,'ATOMIC_CATALOG_ROLLED_BACK');
+        assert.equal(middleAtomic.step,'messages');
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT id FROM fam_messages LIMIT 1;`)[0].length,0);
+        assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${middleRun};`)[0].length,0);
         const interruptedMedia=await restoreSyntheticCatalogBundle({...bundleOptions,async putIfAbsent(key,bytes){
           if(bundleObjects.size===1)throw Error('synthetic object storage interruption');
           return bundlePut(key,bytes);
@@ -607,9 +615,13 @@ try{
         assert.equal(bundleRestore.objects_created,0);
         assert.equal(bundleRestore.objects_verified,decodedMedia.objects.length);
         assert.equal(compareSyntheticLinkedIdentities(bundleRestore.identity_evidence,restoredIdentities.identities).ok,true);
+        const completeRun='synthetic-linked-'+randomUUID();
         const atomicComplete=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
-          runId:'synthetic-linked-'+randomUUID(),mediaStore:restoreMediaStore});
+          runId:completeRun,mediaStore:restoreMediaStore});
         assert.equal(atomicComplete.ok,true,JSON.stringify(atomicComplete));
+        const reused=await rehearseAtomicSyntheticCatalogMigration({batch:result,sql:restoreSql,
+          runId:completeRun,mediaStore:restoreMediaStore});
+        assert.equal(reused.code,'ATOMIC_CATALOG_RUN_NOT_FRESH');
         const fresh=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);

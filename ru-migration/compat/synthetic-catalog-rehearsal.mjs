@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { sealSyntheticBackup, openSyntheticBackup } from './synthetic-backup-encryption.mjs';
 import { prepareLinkedExportPlan } from './linked-export-plan.mjs';
 import { rehearseSyntheticLinkedMigration, backupSyntheticLinkedMigration, decodeSyntheticLinkedBackup,
-  SYNTHETIC_CATALOG_STEP_COUNT } from './synthetic-linked-rehearsal.mjs';
+  SYNTHETIC_CATALOG_STEP_COUNT, SYNTHETIC_CATALOG_STEP_NAMES } from './synthetic-linked-rehearsal.mjs';
 
 // The complete-catalog entry point never accepts caller-supplied partial plans.
 // The lower-level runner remains available for isolated domain fixtures.
@@ -31,20 +31,20 @@ async function runAtomicSyntheticCatalogMigration({ batch, sql, runId, mediaStor
   const fail = code => ({ ok: false, code, live_cutover_authorized: false });
   if (typeof sql !== 'function' || typeof sql.begin !== 'function' || typeof mediaStore?.get !== 'function'
     || typeof runId !== 'string' || !/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)
-    || (interruptAfter !== undefined && !['school_catalog', 'legacy_profiles', 'reviewed_dispositions'].includes(interruptAfter)))
+    || (interruptAfter !== undefined && !SYNTHETIC_CATALOG_STEP_NAMES.includes(interruptAfter)))
     return fail('INVALID_ATOMIC_CATALOG_INPUT');
   const prepared = prepareLinkedExportPlan(batch);
   if (!prepared.ok) return prepared;
   if (prepared.separate_exports.length || prepared.plans.length !== SYNTHETIC_CATALOG_STEP_COUNT
     || Buffer.byteLength(JSON.stringify(prepared.plans)) > 256 * 1024)
     return fail('ATOMIC_CATALOG_SCOPE_EXCEEDED');
-  let outcome, rollbackRequested = false;
+  let outcome, fresh = false, notFresh = false;
   try {
     await sql.begin(async tx => {
-      if (rollbackOnSuccess) {
-        const existing = (await tx`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id = ${runId} LIMIT 1;`)[0];
-        if (!Array.isArray(existing) || existing.length) throw Error('rollback_run_not_fresh');
-      }
+      const existing = (await tx`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id = ${runId} LIMIT 1;`)[0];
+      if (!Array.isArray(existing)) throw Error('checkpoint_read_failed');
+      if (existing.length) { notFresh = true; throw Error('atomic_run_not_fresh'); }
+      fresh = true;
       const shared = (strings, ...values) => tx(strings, ...values);
       shared.begin = callback => callback(shared);
       outcome = await rehearseSyntheticLinkedMigration({ sql: shared, runId, plans: prepared.plans,
@@ -53,23 +53,24 @@ async function runAtomicSyntheticCatalogMigration({ batch, sql, runId, mediaStor
       });
       if (!outcome.ok) throw Error('atomic rehearsal aborted');
       if (rollbackOnSuccess) {
-        rollbackRequested = true;
         throw Error('synthetic_verified_rollback');
       }
     });
     if (rollbackOnSuccess) return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED');
     return outcome;
   } catch {
-    if (rollbackRequested && outcome?.ok) {
-      // A fresh run must leave no checkpoint after the aborted transaction.
-      // An unavailable check or a surviving checkpoint cannot prove rollback.
-      try {
-        const remaining = (await sql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id = ${runId} LIMIT 1;`)[0];
-        if (!Array.isArray(remaining) || remaining.length) return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED');
+    if (notFresh) return fail('ATOMIC_CATALOG_RUN_NOT_FRESH');
+    if (!fresh) return fail('ATOMIC_CATALOG_UNAVAILABLE');
+    // The fresh run's checkpoint is written in the same transaction as the
+    // imports. A failed or ambiguous commit must be checked outside it.
+    try {
+      const remaining = (await sql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id = ${runId} LIMIT 1;`)[0];
+      if (!Array.isArray(remaining) || remaining.length) return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED');
+      if (outcome?.ok && rollbackOnSuccess) {
         return { ...outcome, code: 'SYNTHETIC_CATALOG_VERIFIED_AND_ROLLED_BACK', rolled_back: true };
-      } catch { return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED'); }
-    }
-    return { ...fail('ATOMIC_CATALOG_ROLLED_BACK'), ...(outcome?.step ? { step: outcome.step } : {}) };
+      }
+      return { ...fail('ATOMIC_CATALOG_ROLLED_BACK'), ...(outcome?.step ? { step: outcome.step } : {}) };
+    } catch { return fail('ATOMIC_CATALOG_ROLLBACK_UNCONFIRMED'); }
   }
 }
 
