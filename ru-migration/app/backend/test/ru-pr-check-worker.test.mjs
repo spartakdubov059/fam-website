@@ -25,3 +25,15 @@ test('only verified checks are recorded, failures never change approval', async 
   assert.deepEqual(await run(), { passed: 1, pending: 1, unavailable: 1, approval_changed: false });
   assert.deepEqual(recorded, [candidates[0]]);
 });
+
+test('failed and unavailable verifiers invalidate previous observations', async () => {
+  const invalidated = [];
+  const candidates = [1, 2].map(number => ({ id: String(number), number, sha: 'a'.repeat(40) }));
+  const run = createRuPrCheckWorker({
+    queue: { listRuPrCheckCandidates: async () => candidates, recordRuPrChecks: async () => true,
+      recordRuPrUnverified: async candidate => { invalidated.push(candidate.number); return true; } },
+    verify: async ({ number }) => { if (number === 2) throw Error('offline'); return { ok: false }; },
+  });
+  assert.deepEqual(await run(), { passed: 0, pending: 1, unavailable: 1, approval_changed: false });
+  assert.deepEqual(invalidated, [1, 2]);
+});

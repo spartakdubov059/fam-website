@@ -11,12 +11,19 @@ export function createRuPrCheckWorker({ queue, verify } = {}) {
     for (const candidate of candidates) {
       try {
         const result = await verify({ number: candidate.number, sha: candidate.sha });
-        if (!result.ok) { pending++; continue; }
+        if (!result.ok) {
+          if (typeof queue.recordRuPrUnverified === 'function') await queue.recordRuPrUnverified(candidate);
+          pending++; continue;
+        }
         const observation = buildRuPrObservation(candidate, result);
         if (!observation) { unavailable++; continue; }
         if (await queue.recordRuPrChecks(candidate, observation)) passed++;
         else pending++;
-      } catch { unavailable++; }
+      } catch {
+        // An unavailable verifier cannot establish current evidence.
+        try { if (typeof queue.recordRuPrUnverified === 'function') await queue.recordRuPrUnverified(candidate); } catch {}
+        unavailable++;
+      }
     }
     return Object.freeze({ passed, pending, unavailable, approval_changed: false });
   };

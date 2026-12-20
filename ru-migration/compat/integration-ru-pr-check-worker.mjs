@@ -51,6 +51,15 @@ try {
   assert.equal(history.length, 2);
   assert.ok(history[0].summary.includes('not_verified') && history[1].summary.includes('verified'));
   assert.equal((await sql`SELECT status FROM fam_agent_tasks WHERE id=${id};`)[0][0].status, 'awaiting_approval');
+  await sql`UPDATE fam_agent_task_events SET created_at=Unwrap(CurrentUtcTimestamp()-Interval('PT2H'))
+    WHERE task_id=${id} AND actor='fam-ru-pr-poll-v1';`;
+  const unavailable = createRuPrCheckWorker({ queue, verify: async () => ({ ok: false }) });
+  assert.equal((await unavailable()).pending, 1);
+  assert.equal((await unavailable()).pending, 0);
+  const [unverified] = await sql`SELECT summary FROM fam_agent_task_events WHERE task_id=${id}
+    AND actor='fam-ru-observer-v1' ORDER BY created_at DESC LIMIT 1;`;
+  assert.ok(unverified[0].summary.includes('актуальные проверки не подтверждены'));
+  assert.equal(await queue.recordRuPrUnverified({ id, number: 167, sha: 'b'.repeat(40) }), false);
   assert.equal(await queue.recordRuPrChecks({ id, number: 167, sha: 'b'.repeat(40) }), false);
   // Previously checked older tasks must not hide a new task behind the query limit.
   for (let index = 0; index < 21; index++) {

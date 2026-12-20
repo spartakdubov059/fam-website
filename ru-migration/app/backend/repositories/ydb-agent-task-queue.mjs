@@ -29,6 +29,7 @@ const WORKER_ID = 'fam-ru-safe-worker-v1';
 const CODER_WORKER_ID = 'fam-agent-qwen-coder-v1';
 const PR_CHECK_PREFIX = 'Четыре обязательные проверки GitHub успешны для ';
 const PR_CHECK_SUFFIX = '. Проверка кода и разрешение владельца ожидаются.';
+const PR_POLL_PREFIX = 'Проверка состояния PR ';
 const CODER_SUMMARY = Object.freeze({
   claimed: 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.',
   model_generated: 'Модель подготовила предложение; независимая QA ещё не подтверждена.',
@@ -82,7 +83,7 @@ export function createYdbAgentTaskQueue(sql) {
       // Filter before LIMIT so previously polled tasks cannot starve new ones.
       const rows = await sql`SELECT t.id AS id, t.pr_url AS pr_url, t.pr_commit_sha AS pr_commit_sha
         FROM (SELECT id, pr_url, pr_commit_sha, updated_at,
-          ${PR_CHECK_PREFIX} || pr_commit_sha || ${PR_CHECK_SUFFIX} AS poll_summary
+          ${PR_POLL_PREFIX} || pr_commit_sha AS poll_summary
           FROM fam_agent_tasks WHERE agent_key = 'technical' AND task_type = 'coder_patch_request'
             AND status = 'awaiting_approval' AND source IN ('system', 'scheduled_audit')) AS t
         LEFT JOIN (SELECT task_id, summary, created_at FROM fam_agent_task_events
@@ -96,6 +97,30 @@ export function createYdbAgentTaskQueue(sql) {
           ? [{ id: row.id, number: Number(match[1]), sha: row.pr_commit_sha }] : [];
       });
       return candidates.slice(0, 3);
+    },
+    async recordRuPrUnverified({ id, number, sha } = {}) {
+      if (!UUID.test(id || '') || !Number.isSafeInteger(number) || number < 1 || number > 99_999_999
+          || !/^[0-9a-f]{40}$/.test(sha || '')) throw new TypeError('invalid PR evidence');
+      const url = `https://github.com/spartakdubov059/fam-website/pull/${number}`;
+      return sql.begin(async tx => {
+        const [rows] = await tx`SELECT status, pr_url, pr_commit_sha FROM fam_agent_tasks WHERE id = ${id}
+          AND agent_key = 'technical' AND task_type = 'coder_patch_request'
+          AND source IN ('system', 'scheduled_audit') LIMIT 1;`;
+        if (rows[0]?.status !== 'awaiting_approval' || rows[0].pr_url !== url || rows[0].pr_commit_sha !== sha) return false;
+        const pollId = deterministicId('ru_pr_poll', id);
+        await tx`UPSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+          VALUES (${pollId}, ${id}, 'progress', 'fam-ru-pr-poll-v1',
+            ${`${PR_POLL_PREFIX}${sha}`}, CurrentUtcTimestamp());`;
+        const summary = `Наблюдение ${sha}: актуальные проверки не подтверждены; независимая проверка и разрешение владельца не подтверждены; выпуск не подтверждён.`;
+        const [last] = await tx`SELECT summary FROM fam_agent_task_events WHERE task_id = ${id}
+          AND actor = 'fam-ru-observer-v1' ORDER BY created_at DESC LIMIT 1;`;
+        if (last[0]?.summary !== summary) {
+          const observationId = randomUUID();
+          await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+            VALUES (${observationId}, ${id}, 'progress', 'fam-ru-observer-v1', ${summary}, CurrentUtcTimestamp());`;
+        }
+        return true;
+      });
     },
     async recordRuPrChecks({ id, number, sha } = {}, observation = null) {
       if (!UUID.test(id || '') || !Number.isSafeInteger(number) || number < 1 || number > 99_999_999
@@ -125,7 +150,7 @@ export function createYdbAgentTaskQueue(sql) {
         const pollId = deterministicId('ru_pr_poll', id);
         await tx`UPSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
           VALUES (${pollId}, ${id}, 'progress', 'fam-ru-pr-poll-v1',
-            ${`${PR_CHECK_PREFIX}${sha}${PR_CHECK_SUFFIX}`}, CurrentUtcTimestamp());`;
+            ${`${PR_POLL_PREFIX}${sha}`}, CurrentUtcTimestamp());`;
         if (observation) {
           const summary = `Наблюдение ${sha}: CI подтверждён; независимая проверка — ${observation.independent_review}; разрешение владельца — ${observation.owner_approval}; выпуск не подтверждён.`;
           const [last] = await tx`SELECT summary FROM fam_agent_task_events WHERE task_id = ${id}
