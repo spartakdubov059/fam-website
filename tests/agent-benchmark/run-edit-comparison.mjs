@@ -58,7 +58,7 @@ function verify(task, diff) {
 
 async function ask(messages, schema, tokens) {
   const response = await postJson("http://127.0.0.1:8080/v1/chat/completions", {
-    model: "Qwen3.8-27B-IQ2_XS", temperature: 0.1, top_p: 0.9, max_tokens: tokens,
+    model: process.env.FAM_BENCH_MODEL || "Qwen3.8-27B-IQ2_XS", temperature: 0.1, top_p: 0.9, max_tokens: tokens,
     stream: false, messages,
     response_format: { type: "json_schema", json_schema: {
       name: schema.name, strict: true, schema: schema.schema,
@@ -72,7 +72,7 @@ for (const task of tasks) {
   if (!context.includes(task.line)) throw new Error("Missing baseline line.");
   const baseline = verify(task, "");
   if (!baseline) throw new Error("Baseline unexpectedly passed.");
-  for (const mode of ["old", "new"]) {
+  for (const mode of process.env.FAM_BENCH_COMPACT === "1" ? ["new"] : ["old", "new"]) {
     const started = performance.now();
     const requestsBefore = budget.metrics().requests;
     let result;
@@ -95,10 +95,15 @@ for (const task of tasks) {
       } else {
         const generated = await generateExactEdit({
           task: task.task, path: "index.html", source: html, context,
-          request: messages => ask(messages, exactEditSchema, 1000),
+          request: messages => ask(messages, exactEditSchema, process.env.FAM_BENCH_COMPACT === "1" ? 600 : 1000),
           verify: diff => verify(task, diff),
         });
         result = { reason: generated.reason, attempts: generated.attempts };
+        if (generated.diff) {
+          console.log("FAM_CANDIDATE_BEGIN " + task.name);
+          console.log(Buffer.from(generated.diff).toString("base64"));
+          console.log("FAM_CANDIDATE_END " + task.name);
+        }
       }
     } catch (error) {
       result = { reason: "error", diagnostic: String(error.message).slice(0, 1000) };
