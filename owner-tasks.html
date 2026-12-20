@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Поручение штабу FAM</title>
+  <script id="famSupabaseSdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #111820; color: #eef4fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 16px; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border: 1px solid #334455; border-radius: 16px; background: #1b2632; }
+    h1 { margin-top: 0; font-size: clamp(1.45rem, 4vw, 2rem); }
+    p { line-height: 1.55; color: #c6d2de; }
+    label { display: block; margin: 18px 0 8px; font-weight: 650; }
+    textarea, select { width: 100%; padding: 12px; border: 1px solid #52677b; border-radius: 8px; background: #121b24; color: #fff; font: inherit; }
+    textarea { min-height: 170px; resize: vertical; }
+    button { margin-top: 18px; padding: 12px 18px; border: 0; border-radius: 8px; background: #66d3a6; color: #102019; font: inherit; font-weight: 750; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .note { padding: 12px; border-left: 3px solid #e1b665; background: #2a2a27; }
+    .status { min-height: 1.5em; margin-top: 16px; font-weight: 650; overflow-wrap: anywhere; }
+    a { color: #8edbc0; }
+    .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 450; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Поручение штабу FAM</h1>
+    <p>Эта закрытая форма отправляет запрос от вашей действующей учётной записи. Сначала он попадёт в защищённый список на разбор Боссом. Одна отправка пока не запускает Разработчика и не означает, что задача выполнена.</p>
+    <p class="note">Эта форма принимает поручения только для действующего FAM. Для FAM RU нужна отдельная очередь. Не указывайте данные учеников, контакты, пароли, ключи или другие личные сведения. Проверка распознаёт только распространённые шаблоны и не заменяет полную проверку приватности. При приёме текст не передаётся модели.</p>
+    <p id="sessionState" role="status">Проверяем вход…</p>
+    <form id="ownerTaskForm">
+      <p><strong>Проект:</strong> Действующий FAM</p>
+      <label for="requestText">Что нужно сделать?</label>
+      <textarea id="requestText" name="request_text" maxlength="4000" minlength="10" required placeholder="Опишите цель обычными словами"></textarea>
+      <label class="check"><input id="privacyConfirmed" type="checkbox" required> Подтверждаю, что текст не содержит данных учеников, личных контактов или секретов.</label>
+      <button id="submitRequest" type="submit" disabled>Передать Боссу на разбор</button>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </form>
+    <p><a href="./">Вернуться на FAM</a></p>
+  </main>
+  <script>
+    (() => {
+      const URL = "https://tfacqpljrvfpcrhdovbu.supabase.co";
+      const KEY = "sb_publishable_r-hL_4KacupEsWa4v0BLPQ_O5drs3aG";
+      const state = document.getElementById("sessionState");
+      const form = document.getElementById("ownerTaskForm");
+      const button = document.getElementById("submitRequest");
+      const status = document.getElementById("status");
+      if (!window.supabase?.createClient) {
+        state.textContent = "Не удалось загрузить безопасный модуль входа. Обновите страницу позже.";
+        return;
+      }
+      const client = window.supabase.createClient(URL, KEY);
+      client.auth.getSession().then(({ data, error }) => {
+        const session = data?.session;
+        if (error || !session?.access_token) {
+          state.textContent = "Войдите в FAM в этом браузере, затем откройте форму ещё раз.";
+          return;
+        }
+        state.textContent = "Учётная запись подтверждена. Доступ к штабу проверит сервер.";
+        button.disabled = false;
+      }).catch(() => {
+        state.textContent = "Не удалось проверить вход. Запрос не отправлен.";
+      });
+
+      let pendingFingerprint = "";
+      let pendingKey = "";
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        status.textContent = "";
+        const requestText = document.getElementById("requestText").value.trim();
+        const scope = "FAM_CURRENT";
+        if (!form.reportValidity()) return;
+        if (!button.disabled && requestText) {
+          const fingerprint = scope + "\n" + requestText;
+          if (fingerprint !== pendingFingerprint) {
+            pendingFingerprint = fingerprint;
+            pendingKey = crypto.randomUUID();
+          }
+          button.disabled = true;
+          try {
+            const { data } = await client.auth.getSession();
+            const token = data?.session?.access_token;
+            if (!token) throw new Error("session_expired");
+            const result = await fetch(URL + "/functions/v1/fam-owner-task-intake", {
+              method: "POST",
+              headers: {
+                "Authorization": "Bearer " + token,
+                "apikey": KEY,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ request_text: requestText, scope, idempotency_key: pendingKey }),
+            });
+            const body = await result.json().catch(() => ({}));
+            if (result.status === 401) throw new Error("session_expired");
+            if (result.status === 403 && body.error === "owner_not_authorized") throw new Error("owner_not_provisioned");
+            if (!result.ok || body.ok !== true) throw new Error("request_not_saved");
+            status.textContent = (body.duplicate ? "Эта отправка уже была принята. " : "Поручение принято. ") +
+              "Статус: ожидает разбора Боссом. Номер: " + body.request_id + ". Исполнение ещё не началось.";
+            form.reset();
+            pendingFingerprint = "";
+            pendingKey = "";
+          } catch (error) {
+            const messages = {
+              session_expired: "Сессия истекла. Войдите в FAM снова; текст не был подтверждён как принятый.",
+              owner_not_provisioned: "Доступ к штабу ещё не включён для этой учётной записи. Запрос не сохранён.",
+              request_not_saved: "Не удалось подтвердить сохранение. Можно повторить отправку того же текста.",
+            };
+            status.textContent = messages[error?.message] || messages.request_not_saved;
+          } finally {
+            button.disabled = false;
+          }
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
