@@ -4,10 +4,10 @@ import { main, REPORT_MARKER } from '../../scripts/fam-agent-governance.mjs';
 
 // Run the actual report entry point with synthetic GitHub responses. No network,
 // bridge credentials, issue writes or model dispatch are available in this test.
-async function replayReport({ failRequired = false, bridge = false, reservationFails = false } = {}) {
+async function replayReport({ failRequired = false, bridge = false, reservationFails = false, approved = false } = {}) {
   const keys = ['GH_TOKEN', 'GITHUB_REPOSITORY', 'GITHUB_REF', 'GITHUB_EVENT_NAME',
     'GITHUB_RUN_ID', 'GITHUB_STEP_SUMMARY', 'FAM_AGENT_BRIDGE_URL',
-    'FAM_AGENT_WORKER_TOKEN', 'FAM_INSPECTOR_SYNTHETIC_SIGNAL'];
+    'FAM_AGENT_WORKER_TOKEN', 'FAM_INSPECTOR_SYNTHETIC_SIGNAL', 'FAM_QWEN_AUTONOMY_APPROVED'];
   const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   const originalFetch = globalThis.fetch;
   const originalExitCode = process.exitCode;
@@ -18,6 +18,7 @@ async function replayReport({ failRequired = false, bridge = false, reservationF
     for (const key of keys) delete process.env[key];
     Object.assign(process.env, { GH_TOKEN: 'synthetic-only', GITHUB_REPOSITORY: 'example/team',
       GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '123' });
+    if (approved) process.env.FAM_QWEN_AUTONOMY_APPROVED = "true";
     if (bridge) Object.assign(process.env, { FAM_AGENT_BRIDGE_URL: 'https://bridge.example.invalid',
       FAM_AGENT_WORKER_TOKEN: 'synthetic-only-token' });
     globalThis.fetch = async (input, options = {}) => {
@@ -89,7 +90,7 @@ test('missing required evidence publishes an incomplete report and stops dispatc
 
 
 test('confirmed queue failure passes through bounded inspector dispatch and report', async () => {
-  const { calls, bridgeActions, report } = await replayReport({ bridge: true });
+  const { calls, bridgeActions, report } = await replayReport({ bridge: true, approved: true });
   assert.ok(bridgeActions.includes('inspector_enqueue'));
   assert.equal(bridgeActions.filter(a => a === 'reserve_inspector_dispatch').length, 1);
   assert.equal(calls.filter(c => c.method === 'POST').length, 1);
@@ -99,9 +100,16 @@ test('confirmed queue failure passes through bounded inspector dispatch and repo
 });
 
 test('uncertain owner reservation prevents a second model dispatch', async () => {
-  const { calls, bridgeActions, report } = await replayReport({ bridge: true, reservationFails: true });
+  const { calls, bridgeActions, report } = await replayReport({ bridge: true, reservationFails: true, approved: true });
   assert.ok(bridgeActions.includes('inspector_enqueue'));
   assert.ok(!bridgeActions.includes('reserve_inspector_dispatch'));
   assert.equal(calls.filter(c => c.method === 'POST').length, 0);
   assert.match(report, /не подтверждена/);
+});
+
+test('report continues without reserving or dispatching unapproved Qwen', async () => {
+  const { calls, bridgeActions, report } = await replayReport({ bridge: true });
+  assert.ok(report?.includes(REPORT_MARKER));
+  assert.ok(!bridgeActions.some(action => /^(reserve_.*dispatch|inspector_enqueue)$/.test(action)));
+  assert.equal(calls.filter(call => call.method === 'POST').length, 0);
 });
