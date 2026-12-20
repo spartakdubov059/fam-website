@@ -37,6 +37,14 @@ test('ambiguous extensions and external imports are not resolved as verified lin
   assert.equal(r.edges.size,0);
   assert.deepEqual(r.unresolved,['../src/a']);
 });
+
+test('literal import cache-busters retain the source link without accepting arbitrary queries',()=>{
+  const files=new Map([['src/a.ts',''],['tests/a.test.ts','']]);
+  const r=references('tests/a.test.ts',
+    'await import("../src/a.ts?runtime-test"); await import("../src/a.ts?x=other");',files);
+  assert.equal(r.edges.get('src/a.ts'),'import');
+  assert.deepEqual(r.unresolved,['../src/a.ts?x=other']);
+});
 test('bounded constant URL hints are labelled and never executed',()=>{
   const files=new Map([
     ['src/page.html','<main/>'],

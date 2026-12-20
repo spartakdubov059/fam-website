@@ -58,7 +58,10 @@ function constantUrls(source) {
 export function references(path, source, files, { constantReferences=true }={}) {
   const edges = new Map(), unresolved = [];
   const add = (value,kind) => {
-    const target = resolveReference(path,value,files);
+    // A literal module cache-buster does not change the local source file.
+    // Reject arbitrary queries, fragments and dynamic expressions as before.
+    const reference = kind === 'import' ? value.replace(/\?[A-Za-z0-9_-]{1,64}$/, '') : value;
+    const target = resolveReference(path,reference,files);
     if (!target) {
       if (value.startsWith('.') && kind !== 'literal') unresolved.push(value);
       return;
