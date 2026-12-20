@@ -64,6 +64,14 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await send('Page.navigate', { url: origin });
   await until("document.readyState === 'complete' && !!document.querySelector('#ruListingForm') && !!document.querySelector('#ruOpenMessages')");
+  const contentFits = await evaluate(`(() => {
+    const main = document.querySelector('#mainContent').getBoundingClientRect();
+    return [...document.querySelectorAll('.cat-tile, .foryou-row')].every(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.top >= main.top && rect.bottom <= main.bottom + 1;
+    });
+  })()`);
+  assert.equal(contentFits, true, 'category controls must not be clipped by the main container');
   // Exercise the real viewport observer without contacting external storage.
   const archiveVisibility = await evaluate(`(async () => {
     const { mountArchivePhotos } = await import('/archive-photo-loader.js');
