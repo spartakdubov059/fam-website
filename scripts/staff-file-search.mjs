@@ -20,7 +20,7 @@ function git(root, args, input) {
   if (result.status !== 0) throw new Error("Cannot read the tracked source snapshot.");
   return result.stdout;
 }
-function readBlobs(root, revision, paths) {
+export function readBlobs(root, revision, paths) {
   if (!paths.length) return new Map();
   const output = git(root, ["cat-file", "--batch"], paths.map(p => revision + ":" + p).join("\n") + "\n");
   const blobs = new Map();
@@ -35,12 +35,12 @@ function readBlobs(root, revision, paths) {
   }
   return blobs;
 }
-function tracked(root, revision) {
+export function tracked(root, revision) {
   return git(root, ["ls-tree", "-r", "-z", "--name-only", revision]).toString().split("\0").filter(Boolean);
 }
 function isSource(path) {
   if (/(^|\/)(?:tests?|fixtures|node_modules|\.git)(?:\/|$)/i.test(path)) return false;
-  if (/^(?:scripts\/staff-file-search|scripts\/staff-find-files|docs\/STAFF_FILE_SEARCH)/i.test(path)) return false;
+  if (/^(?:scripts\/staff-(?:file-search|find-files|verified-file-search|find-verified-files)|docs\/STAFF_(?:FILE_SEARCH|VERIFIED_FILE_SEARCH))/i.test(path)) return false;
   return /\.(?:js|mjs|ts|html|css|yml|yaml|sql|toml|svg|webmanifest|md)$/i.test(path);
 }
 function identifiers(source) {
@@ -48,7 +48,7 @@ function identifiers(source) {
     .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, " ")
     .match(/[A-Za-z_$][\w$]*/g)?.join(" ") || "";
 }
-function testPath(path) {
+export function testPath(path) {
   return /^tests\//.test(path) && /(?:\.test\.(?:mjs|cjs|js|ts|sql)|_test\.(?:ts|sql))$/i.test(path);
 }
 function resolveReference(specifier, from, known) {
@@ -118,9 +118,12 @@ export function buildFileSearch(root = process.cwd(), revision = "HEAD") {
 }
 
 // Thresholds fixed before the historical comparison.
-export function searchFiles(query, index) {
+export function searchFiles(query, index, { extensions = null } = {}) {
   const words = terms(query);
-  const ranked = index.documents.map(doc => {
+  const docs = extensions
+    ? index.documents.filter(doc => extensions.includes(doc.path.split(".").at(-1).toLowerCase()))
+    : index.documents;
+  const ranked = docs.map(doc => {
     const path = new Set(doc.pathTerms), name = new Set(doc.nameTerms), body = new Set(doc.bodyTerms);
     const matched = words.filter(w => path.has(w) || body.has(w));
     const score = matched.reduce((sum, w) => {
