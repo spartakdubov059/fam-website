@@ -260,7 +260,17 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
           await db.query("reset role; set local \"request.jwt.claim.role\"='service_role'; set local role service_role;");
         }
       }});
-      return await adapter("get_boss_report", {request_id:id});
+      // The adapter is JavaScript and exposes several operation-specific
+      // return shapes. Runtime assertions below verify the get_boss_report shape.
+      type OwnerReport = {
+        ok: boolean;
+        release_authorized?: boolean;
+        legal_advisory?: {status: string} | null;
+        operations_snapshot?: {queued: number} | null;
+        security_snapshot?: {state: string; request_issue_verified: boolean} | null;
+        development_advisory?: {state: string; release_authorized: boolean} | null;
+      };
+      return await adapter("get_boss_report", {request_id:id}) as unknown as OwnerReport;
     };
     const legalOwner = await ownerResult();
     if (!legalOwner.ok || legalOwner.legal_advisory?.status !== "human_review_pending" ||
