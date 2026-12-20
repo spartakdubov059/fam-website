@@ -225,14 +225,14 @@ if (['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname)) {
   fetch('/local-tools', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
     .then(async response => {
       if (!response.ok || !(await response.text()).includes('Волна RU — локальные сценарии')) return;
-      const header = document.querySelector('.header-actions');
+      const header = document.querySelector('.header');
       if (!header || document.getElementById('ruLocalPreviewLink')) return;
       const link = document.createElement('a');
       link.id = 'ruLocalPreviewLink';
       link.className = 'button button-secondary button-small';
       link.href = '/local-tools';
-      link.textContent = 'Тестовые роли';
+      link.textContent = 'Локальный стенд · Тестовые роли';
       link.setAttribute('aria-label', 'Локальный предпросмотр — выбрать тестовую роль');
-      header.append(link);
+      header.after(link);
     }).catch(() => {});
 }

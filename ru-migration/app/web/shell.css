@@ -1550,3 +1550,10 @@ body[data-winter-mode="evening"] [data-campaign-design="2"] .winter-campaign-cop
   @keyframes famLetterReveal { from { opacity: .2; } to { opacity: 1; } }
   @keyframes famLetterDrift { from { opacity: .25; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 }
+/* Visible only when the loopback synthetic staging server is present. */
+#ruLocalPreviewLink.button {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 8px auto;
+}
