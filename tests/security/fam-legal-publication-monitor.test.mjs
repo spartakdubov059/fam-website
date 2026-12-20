@@ -4,7 +4,7 @@ import { publicationDate, publicationIndexUrl, parsePublicationIndex, observeLeg
   recordLegalObservation, recentPublicationDates, recoverLegalObservations, listLegalObservationDates, legalDiagnosticLabel } from "../../scripts/fam-legal-publication-monitor.mjs";
 
 const now = Date.parse("2026-12-17T22:00:00Z");
-const id = "0001202612160001";
+const id = "0001202612170001";
 const html = '<a href="/document/' + id + '?index=1">public</a>' +
   '<a href="https://evil.example/document/0001202612160002">external</a>';
 
@@ -140,4 +140,20 @@ test("archive date lookup is authenticated, bounded and rejects bad responses", 
   } }), [input.to]);
   await assert.rejects(listLegalObservationDates({ ...input, to: "2026-12-18" }));
   await assert.rejects(listLegalObservationDates({ ...input, fetchImpl: async () => Response.json({ ok: false }) }));
+});
+
+test("links for other publication dates cannot be archived for the requested day", async () => {
+  const stale = '<a href="/document/0001202612160001">older</a>';
+  assert.deepEqual(parsePublicationIndex(stale + html, "2026-12-17"), [id]);
+  const codes = [];
+  let recorded = false;
+  const result = await observeLegalPublications({ now, diagnostic: code => codes.push(code),
+    fetchImpl: async () => new Response(stale, { headers: { "content-type": "text/html" } }),
+    record: async () => { recorded = true; return { observed_count: 1, new_count: null }; } });
+  assert.equal(result.state, "unavailable");
+  assert.equal(recorded, false);
+  assert.deepEqual(codes, ["source_format_unrecognized"]);
+  await assert.rejects(recordLegalObservation({ url: "https://bridge.example", token: "synthetic-token",
+    date: "2026-12-17", ids: ["0001202612160001"], fetchImpl: async () => { throw Error("must not send"); } }),
+    /invalid_legal_observation/);
 });

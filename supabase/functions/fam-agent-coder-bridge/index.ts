@@ -240,7 +240,8 @@ Deno.serve(async (req: Request) => {
     if (body.action === "legal_publication_observation" && Object.keys(body).length === 3 &&
       typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) &&
       Array.isArray(body.ids) && body.ids.length >= 1 && body.ids.length <= 50 &&
-      body.ids.every((id: unknown) => typeof id === "string" && /^[0-9]{16}$/.test(id)) &&
+      body.ids.every((id: unknown) => typeof id === "string" && /^[0-9]{16}$/.test(id) &&
+        id.slice(4, 12) === body.date.replaceAll("-", "")) &&
       new Set(body.ids).size === body.ids.length) {
       const rows = await rpc("record_fam_legal_publication_observation", { p_date: body.date, p_ids: body.ids });
       const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;

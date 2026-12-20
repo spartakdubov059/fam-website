@@ -26,6 +26,11 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       const name = url.split("/").at(-1)!;
       calls.push(name);
       if (mode === "failure") return new Response("synthetic-private-error", { status: 400 });
+      if (name === "record_fam_legal_publication_observation") {
+        const body = JSON.parse(String(init?.body));
+        if (body.p_date !== "2026-12-17" || body.p_ids?.[0] !== "0001202612170001") throw new Error("unexpected_publication");
+        return Response.json([{ observed_count: 1, new_count: null }]);
+      }
       if (name === "list_fam_legal_observation_dates") {
         const body = JSON.parse(String(init?.body));
         if (body.p_from !== "2026-12-11" || body.p_to !== "2026-12-17") throw new Error("unexpected_range");
@@ -88,6 +93,12 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     mode = "claim";
     const memory = await (await invoke({ action: "verified_memory" })).json();
     if (memory.rows?.length !== 1 || memory.rows[0].task_count !== 2) throw new Error("invalid_memory_projection");
+    const publication = { action: "legal_publication_observation", date: "2026-12-17", ids: ["0001202612170001"] };
+    const beforePublication = calls.length;
+    if ((await invoke({ ...publication, ids: ["0001202612160001"] })).status !== 400 ||
+        calls.length !== beforePublication) throw new Error("wrong_publication_day_accepted");
+    const observed = await (await invoke(publication)).json();
+    if (observed.observed_count !== 1 || observed.new_count !== null) throw new Error("invalid_publication_projection");
     const datesRequest = { action: "legal_publication_dates", from: "2026-12-11", to: "2026-12-17" };
     const dates = await (await invoke(datesRequest)).json();
     if (dates.dates?.join(",") !== "2026-12-17") throw new Error("invalid_legal_dates_projection");

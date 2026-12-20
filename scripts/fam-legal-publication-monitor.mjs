@@ -86,15 +86,19 @@ export function publicationIndexUrl(date) {
   return ORIGIN + "/documents?date=" + date.split("-").reverse().join(".") + "&periodType=day&pageSize=50&index=1";
 }
 
-export function parsePublicationIndex(html) {
+export function parsePublicationIndex(html, date) {
   if (typeof html !== "string" || html.length > MAX_BYTES) return [];
+  if (date !== undefined) publicationIndexUrl(date);
+  const expectedDay = date?.replaceAll("-", "");
   const ids = new Set();
   for (const match of html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)) {
     let url;
     try { url = new URL(match[1].replace(/&amp;/g, "&"), ORIGIN); } catch { continue; }
     if (!PUBLICATION_ORIGINS.includes(url.origin) || url.username || url.password) continue;
     const id = /^\/document\/([0-9]{16})\/?$/.exec(url.pathname)?.[1];
-    if (id) ids.add(id);
+    // The publication number contains YYYYMMDD after its four-digit prefix.
+    // Index navigation can link to other dates. Never archive those as today.
+    if (id && (!expectedDay || id.slice(4, 12) === expectedDay)) ids.add(id);
     if (ids.size > MAX_IDS) return [];
   }
   return [...ids].sort();
@@ -159,7 +163,7 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
     }
     stage = "source_format";
     const html = await boundedHtml(response);
-    const ids = html === null ? [] : parsePublicationIndex(html);
+    const ids = html === null ? [] : parsePublicationIndex(html, date);
     if (!ids.length) {
       report("source_format_unrecognized");
       return { state: "unavailable", date };
@@ -192,6 +196,7 @@ export async function recordLegalObservation({ url, token, date, ids, fetchImpl 
     throw new Error("invalid_legal_observation");
   }
   publicationIndexUrl(date);
+  if (ids.some(id => id.slice(4, 12) !== date.replaceAll("-", ""))) throw new Error("invalid_legal_observation");
   const response = await fetchImpl(url, {
     method: "POST", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
     body: JSON.stringify({ action: "legal_publication_observation", date, ids }),
