@@ -30,15 +30,15 @@ function timestampParameter(value){
   const fraction=(match[2]??'').padEnd(6,'0');
   return `${new Date(milliseconds).toISOString().slice(0,23)}${fraction.slice(3).padStart(3,'0')}Z`;
 }
-function prepare(mapped){
+function prepare(mapped,maxMedia=500){
   const withMedia=mapped?.code==='LISTING_MEDIA_MAPPING_READY'||Object.hasOwn(mapped??{},'listing_media');
   if(!exact(mapped,withMedia?['ok','code','listings','listing_media','live_import_authorized']
       :['ok','code','listings','live_import_authorized'])||mapped.ok!==true
       ||!['LISTING_MAPPING_READY','LISTING_MEDIA_MAPPING_READY'].includes(mapped.code)||mapped.live_import_authorized!==false
       ||!Array.isArray(mapped.listings)||mapped.listings.length>10000)return fail('INVALID_LISTING_IMPORT_PLAN');
-  const ids=new Set(),listings=[],mediaByListing=new Map();
+  const ids=new Set(),listings=[],mediaByListing=new Map(),mediaKeys=new Set();
   if(withMedia){
-    if(!Array.isArray(mapped.listing_media)||mapped.listing_media.length>500)return fail('INVALID_LISTING_MEDIA_IMPORT_PLAN');
+    if(!Array.isArray(mapped.listing_media)||mapped.listing_media.length>maxMedia)return fail('INVALID_LISTING_MEDIA_IMPORT_PLAN');
     for(const media of mapped.listing_media){
       if(!exact(media,['listing_id','user_id','image_key','source_sha256','target_sha256','byte_length','source_review_status','source_review_created_at'])
           ||typeof media.listing_id!=='string'||!UUID.test(media.listing_id)
@@ -49,9 +49,9 @@ function prepare(mapped){
           ||!Number.isSafeInteger(media.byte_length)||media.byte_length<1||media.byte_length>2*1024*1024
           ||!MEDIA_REVIEW_STATES.has(media.source_review_status)
           ||(media.source_review_created_at!==null&&typeof media.source_review_created_at!=='string')
-          ||mediaByListing.has(media.listing_id))return fail('INVALID_LISTING_MEDIA_IMPORT_ROW');
+          ||mediaByListing.has(media.listing_id)||mediaKeys.has(media.image_key))return fail('INVALID_LISTING_MEDIA_IMPORT_ROW');
       try{if(media.source_review_created_at!==null)timestampParameter(media.source_review_created_at);}catch{return fail('INVALID_LISTING_MEDIA_IMPORT_ROW');}
-      mediaByListing.set(media.listing_id,Object.freeze({...media}));
+      mediaKeys.add(media.image_key);mediaByListing.set(media.listing_id,Object.freeze({...media}));
     }
   }
   for(const row of mapped.listings){
@@ -180,4 +180,5 @@ async function linkListingMedia(tx,rows,listing,media,abort){
 
 export {timestampParameter as toYdbListingTimestamp};
 
-export { prepare as validateListingImportPlan };
+// Full-plan validation is used only before splitting into bounded transactions.
+export const validateListingImportPlan = mapped => prepare(mapped,10000);

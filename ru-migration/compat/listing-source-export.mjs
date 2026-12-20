@@ -129,7 +129,7 @@ export function createPostgresListingSnapshotReader(pool) {
 // Reads two complete, transactionally consistent snapshots and refuses drift.
 // Optional mediaStore may stage private objects. No YDB, auth, or cutover access.
 export async function exportPublicListings({ snapshotReader, profiles, pageSize = 100, maxRows = 10000,
-  sourceOrigin, readSourceObject, mediaStore } = {}) {
+  sourceOrigin, readSourceObject, mediaStore, maxMediaBytes } = {}) {
   if (typeof snapshotReader?.readSnapshot !== 'function' || !Array.isArray(profiles)
       || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500
       || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > 10000) {
@@ -159,7 +159,7 @@ export async function exportPublicListings({ snapshotReader, profiles, pageSize 
   }
   const mapping = mediaPresent
     ? await mapLegacyListingsWithMedia(second.listings, { profiles, sourceOrigin, readSourceObject, mediaStore,
-      imageReviewQueue: second.imageQueue })
+      imageReviewQueue: second.imageQueue, maxTotalBytes: maxMediaBytes })
     : mapLegacyListings(second.listings, { profiles });
   if (!mapping.ok) return Object.freeze({ ...mapping, live_import_authorized: false });
   const profileSnapshotDigest = digest('fam-ru-listing-owner-school-map-v1',

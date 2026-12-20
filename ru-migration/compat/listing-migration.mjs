@@ -132,17 +132,17 @@ function validListingQueueRows(queueRows,sourceRows){
 
 // Copies only validated owner-scoped legacy images. Target copies stay private,
 // hidden and pending fresh RU moderation. Stable per-listing keys permit retry.
-export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrigin,readSourceObject,mediaStore,imageReviewQueue=[]}={}){
+export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrigin,readSourceObject,mediaStore,imageReviewQueue=[],maxTotalBytes=MAX_LISTING_IMAGE_TOTAL_BYTES}={}){
   if(!Array.isArray(sourceRows)||sourceRows.length>10000||!Array.isArray(profiles)
       ||typeof readSourceObject!=='function'||typeof mediaStore?.put!=='function'
-      ||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function')return fail('INVALID_LISTING_MEDIA_INPUT');
+      ||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function'
+      ||!Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<1||maxTotalBytes>10000*MAX_SOURCE_IMAGE_BYTES)return fail('INVALID_LISTING_MEDIA_INPUT');
   const queueByListing=validListingQueueRows(imageReviewQueue,sourceRows);
   if(!queueByListing)return fail('INVALID_LISTING_IMAGE_QUEUE');
   let origin;
   try{const parsed=new URL(sourceOrigin);if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)return fail('INVALID_LISTING_MEDIA_ORIGIN');origin=parsed.origin;}
   catch{return fail('INVALID_LISTING_MEDIA_ORIGIN');}
   const imageCount=sourceRows.reduce((n,row)=>n+(typeof row?.image_url==='string'&&row.image_url||row?.photo_status!=='none'?1:0),0);
-  if(imageCount>500)return fail('LISTING_IMAGE_BATCH_LIMIT');
   const withoutImages=sourceRows.map(row=>row&&typeof row==='object'&&!Array.isArray(row)?{...row,image_url:null,photo_status:'none'}:row);
   const base=mapLegacyListings(withoutImages,{profiles});
   if(!base.ok)return base;
@@ -168,10 +168,12 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
     keys.add(`${sourceObject.bucket}/${sourceObject.key}`);sourceRefs.set(row.id,{sourceObject,queue});
   }
   if(!imageCount)return Object.freeze({...base,listings:base.listings,listing_media:Object.freeze([]),live_import_authorized:false});
-  const uploaded=[];let totalBytes=0;
+  // Check references globally before copying. Stream one object at a time
+  // and retain the explicit total byte budget for the entire export.
+  const uploaded=[],targetKeys=new Set();let totalBytes=0;
   try{
     const mapped=base.listings.map(row=>({...row}));
-    const listingMedia=[];
+    const listingMedia=[],mappedById=new Map(mapped.map(row=>[row.id,row]));
     for(const source of sourceRows){
       const sourceRef=sourceRefs.get(source.id);if(!sourceRef)continue;
       const {sourceObject:sourceObjectRef,queue}=sourceRef;
@@ -179,7 +181,7 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
       if(!object||Object.keys(object).length!==2||!Object.hasOwn(object,'bytes')||!Object.hasOwn(object,'contentType')
           ||!Buffer.isBuffer(object.bytes)||object.bytes.length<1||object.bytes.length>MAX_SOURCE_IMAGE_BYTES
           ||!IMAGE_MIME_TYPES.has(object.contentType))throw Error('invalid source listing image');
-      totalBytes+=object.bytes.length;if(totalBytes>MAX_LISTING_IMAGE_TOTAL_BYTES)throw Error('listing image batch exceeds byte limit');
+      totalBytes+=object.bytes.length;if(totalBytes>maxTotalBytes)throw Error('listing image byte budget exceeded');
       const sourceSha256=sha256(object.bytes);
       const idempotencyKey=createHmac('sha256','fam-ru-listing-migration-v1').update(source.id).digest('hex').slice(0,32);
       const stored=await mediaStore.put({userId:source.user_id,bytes:object.bytes,contentType:object.contentType,
@@ -189,11 +191,13 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
           ||typeof stored.sha256!=='string'||!/^[a-f0-9]{64}$/.test(stored.sha256)||stored.sourceSha256!==sourceSha256)
         throw Error('invalid target listing image');
       uploaded.push({key:stored.key,created:stored.created===true});
+      if(targetKeys.has(stored.key))throw Error('duplicate target listing image');
+      targetKeys.add(stored.key);
       if(stored.readbackVerified!==true){
         const readback=await mediaStore.get(stored.key);
         if(!Buffer.isBuffer(readback)||readback.length!==stored.bytes||sha256(readback)!==stored.sha256)throw Error('target listing image readback mismatch');
       }
-      const mappedRow=mapped.find(row=>row.id===source.id);
+      const mappedRow=mappedById.get(source.id);
       mappedRow.image_key=stored.key;mappedRow.photo_status='pending';mappedRow.status='hidden';
       listingMedia.push(Object.freeze({listing_id:source.id,user_id:source.user_id,image_key:stored.key,
         source_sha256:sourceSha256,target_sha256:stored.sha256,byte_length:stored.bytes,

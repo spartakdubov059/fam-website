@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
+import {importLinkedListingBatches} from './linked-row-batches.mjs';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import sharp from 'sharp';
@@ -246,8 +247,74 @@ test('listing mapper, source queue and target schema remain wired into the YDB r
   assert.ok(mediaIntegration.includes("city:'Synthetic City'"));
   assert.ok(mediaIntegration.includes("import {exportPublicListings} from './listing-source-export.mjs'"));
   assert.ok(mediaIntegration.includes('await exportPublicListings('), 'the YDB rehearsal covers source export through target import');
-  assert.ok(mediaIntegration.includes('listingImporter.importBatch(mapped)'));
+  assert.ok(mediaIntegration.includes('importLinkedListingBatches(listingImporter,mapped,1)'));
   assert.match(ydbImporter,/city IS NULL AS city_is_null/);
   assert.match(mediaIntegration,/synthetic listing image transaction interruption/);
   assert.match(mediaIntegration,/YDB_SYNTHETIC_LISTING_MEDIA_IMPORT_PASS/);
+});
+
+
+test('more than 500 photos export and import in bounded chunks with global reference checks',async()=>{
+  const sources=Array.from({length:501},()=>{
+    const id=randomUUID();
+    return {...fixture(),id,photo_status:'approved',
+      image_url:`https://storage.example/storage/v1/object/public/listings-images/listing_${user}_${id}.png`};
+  });
+  const objects=new Map(),keys=new Map(),bytes=Buffer.from('synthetic image');
+  let reads=0;
+  const store={
+    async put({idempotencyKey,sourceSha256}){
+      if(!keys.has(idempotencyKey))keys.set(idempotencyKey,`pending/${user}/${randomUUID()}.webp`);
+      const key=keys.get(idempotencyKey),created=!objects.has(key);
+      if(created)objects.set(key,bytes);
+      return {key,created,contentType:'image/webp',bytes:bytes.length,
+        sha256:createHash('sha256').update(bytes).digest('hex'),sourceSha256};
+    },
+    async get(key){return objects.get(key);},
+    async delete(key){objects.delete(key);},
+  };
+  const options={profiles,sourceOrigin:'https://storage.example',mediaStore:store,
+    async readSourceObject(){reads++;return {bytes,contentType:'image/png'};}};
+  const duplicate=[...sources];duplicate[500]={...duplicate[500],image_url:duplicate[0].image_url};
+  assert.equal((await mapLegacyListingsWithMedia(duplicate,options)).code,'INVALID_LISTING_IMAGE_REFERENCE');
+  assert.equal(reads,0);
+  const mapped=await mapLegacyListingsWithMedia(sources,options);
+  assert.equal(mapped.ok,true);assert.equal(mapped.listing_media.length,501);assert.equal(objects.size,501);
+  let count=0;
+  const result=await importLinkedListingBatches({async importBatch(chunk){
+    assert.ok(chunk.listings.length<=100);
+    assert.equal(chunk.listing_media.length,chunk.listings.length);
+    count+=chunk.listings.length;
+    return {ok:true,inserted:chunk.listings.length,unchanged:0};
+  }},mapped);
+  assert.deepEqual([result.inserted,count],[501,501]);
+  // A later failure must preserve previously staged objects.
+  let attempts=0;
+  const failed=await mapLegacyListingsWithMedia(sources,{...options,readSourceObject:async()=>{
+    if(++attempts===501)throw Error('synthetic failure');
+    return {bytes,contentType:'image/png'};
+  }});
+  assert.equal(failed.code,'LISTING_MEDIA_TRANSFER_FAILED');assert.equal(objects.size,501);
+  const fresh=Array.from({length:500},()=>{
+    const id=randomUUID();
+    return {...fixture(),id,photo_status:'approved',
+      image_url:`https://storage.example/storage/v1/object/public/listings-images/listing_${user}_${id}.png`};
+  });
+  attempts=0;
+  const mixed=await mapLegacyListingsWithMedia([sources[0],...fresh],{...options,readSourceObject:async()=>{
+    if(++attempts===501)throw Error('synthetic failure');
+    return {bytes,contentType:'image/png'};
+  }});
+  assert.equal(mixed.code,'LISTING_MEDIA_TRANSFER_FAILED');
+  assert.equal(objects.size,501,'remove newly created copies and preserve pre-existing objects');
+  const limited=await mapLegacyListingsWithMedia(fresh,{...options,maxTotalBytes:bytes.length*2});
+  assert.equal(limited.code,'LISTING_MEDIA_TRANSFER_FAILED');
+  assert.equal(objects.size,501,'byte budget failure cleans up only newly created copies');
+  const before=reads;
+  assert.equal((await mapLegacyListingsWithMedia(sources,{...options,maxTotalBytes:-1})).code,'INVALID_LISTING_MEDIA_INPUT');
+  assert.equal(reads,before);
+  const duplicatedMedia={...mapped,listing_media:mapped.listing_media.map(row=>({...row}))};
+  duplicatedMedia.listing_media[1].image_key=duplicatedMedia.listing_media[0].image_key;
+  const rejected=await importLinkedListingBatches({async importBatch(){throw Error('must not write');}},duplicatedMedia);
+  assert.equal(rejected.code,'INVALID_LISTING_MEDIA_IMPORT_ROW');
 });
