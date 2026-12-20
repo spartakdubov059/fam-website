@@ -16,11 +16,18 @@ assert.equal((await call()).status, 401);
 assert.equal((await call(await login('student'), 'POST')).status, 403);
 const admin = await login('admin');
 assert.equal((await call(admin, 'POST', 'https://other.invalid')).status, 403);
-assert.equal((await call(admin)).status, 200);
+const dashboard = await call(admin);
+assert.equal(dashboard.status, 200);
+const initial = await dashboard.text();
+assert.ok(initial.includes('Рабочие показатели') && initial.includes('История проверки очереди'));
+assert.ok(initial.includes('Проверок пока нет.'));
 for (let i = 0; i < 2; i++) {
   const response = await call(admin, 'POST');
   assert.equal(response.status, 200, await response.text().then(text => text.includes('Проверка очереди завершена') ? '' : text));
 }
+const refreshed = await (await call(admin)).text();
+assert.ok(refreshed.includes('created') && refreshed.includes('claimed') && refreshed.includes('completed'));
+assert.ok(!refreshed.includes('payload_json') && !refreshed.includes('result_summary'));
 const driver = new Driver(`grpc://127.0.0.1:${ydbPort}/local`, { 'ydb.sdk.enable_discovery': false });
 try {
   await driver.ready();
