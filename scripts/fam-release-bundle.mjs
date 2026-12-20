@@ -7,6 +7,7 @@ import { basename, join, resolve } from "node:path";
 // preview-only student fixtures out of every production artifact.
 export const CORE_FILES = Object.freeze([
   "index.html", "school-pulse.js", "school-pulse.css",
+  "manifest.webmanifest", "volna-192.png", "volna-512.png", "volna-install.js", "volna-install.css",
   "volna-brand.css", "volna-mark.svg",
   "price-format.js", "supabase-cdn-fallback.js",
   "fam-holiday.css", "fam-ambient-world.css", "fam-holiday-config.js",
