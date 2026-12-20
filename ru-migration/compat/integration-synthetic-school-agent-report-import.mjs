@@ -22,7 +22,7 @@ const review = (row, reviewed_by) => ({ school_id: row.school_id, report_date: r
   source_digest: legacySchoolAgentReportDigest(row), decision: 'retain', reviewed_by, small_group_reviewed: true });
 
 async function run() {
-  const driver = new Driver('grpc://127.0.0.1:2136/local'); let ready = false, reserved = false;
+  const driver = new Driver(`grpc://127.0.0.1:${process.env.FAM_RU_SYNTHETIC_YDB_PORT??2136}/local`, {'ydb.sdk.enable_discovery':false}); let ready = false, reserved = false;
   try {
     await driver.ready(); ready = true;
     const client = query(driver);
@@ -45,7 +45,7 @@ async function run() {
     const first = source(schools[0], dates[0]), second = source(schools[1], dates[1]);
     const mapped = mapLegacySchoolAgentReports([first, second], [review(first, ADMIN_A), review(second, ADMIN_B)]);
     assert.equal(mapped.ok, true);
-    const importer = createSchoolAgentReportYdbImporter(sql);
+    const importer = createSchoolAgentReportYdbImporter(sql,{batchSize:1});
     assert.deepEqual(await importer.importBatch(mapped), {
       ok: true, code: 'SCHOOL_AGENT_REPORT_BATCH_IMPORTED', inserted: 2, unchanged: 0, excluded: 0, live_import_authorized: false,
     });
@@ -56,7 +56,7 @@ async function run() {
     const newBeforeConflict = source(schools[0], '2099-12-29');
     const changedSecond = source(schools[1], dates[1], 9);
     const changedBatch = mapLegacySchoolAgentReports([newBeforeConflict, changedSecond], [review(newBeforeConflict, ADMIN_A), review(changedSecond, ADMIN_B)]);
-    assert.equal((await importer.importBatch(changedBatch)).code, 'SCHOOL_AGENT_REPORT_TARGET_CONFLICT');
+    assert.equal((await createSchoolAgentReportYdbImporter(sql).importBatch(changedBatch)).code, 'SCHOOL_AGENT_REPORT_TARGET_CONFLICT');
     const noPartial = (await sql`SELECT report_date FROM fam_agent_school_daily_reports
       WHERE school_id = ${schools[0]} AND report_date = '2099-12-29';`)[0];
     assert.equal(noPartial.length, 0, 'a report preceding the conflict must roll back');

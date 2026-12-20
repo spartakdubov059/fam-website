@@ -121,3 +121,25 @@ test('YDB importer rolls back earlier inserts when a later row conflicts', async
   assert.equal((await importer.importBatch(rollbackPlan)).code, 'SCHOOL_AGENT_REPORT_TARGET_CONFLICT');
   assert.equal(db.reports().has(`synthetic-school-a\0${first.report_date}`), false);
 });
+
+test('school report chunks resume after interruption and verify the full plan before writing', async () => {
+  const db=createFakeDb(), originalBegin=db.sql.begin;
+  let calls=0;
+  db.sql.begin=async callback=>{
+    if(++calls===2)throw Error('synthetic interruption');
+    return originalBegin(callback);
+  };
+  const sources=Array.from({length:501},(_,i)=>source('synthetic-school-a',{
+    report_date:new Date(Date.UTC(2024,0,1+i)).toISOString().slice(0,10)
+  }));
+  const mapped=mapLegacySchoolAgentReports(sources,sources.map(review));
+  const importer=createSchoolAgentReportYdbImporter(db.sql);
+  const first=await importer.importBatch(mapped);
+  assert.equal(first.ok,false);assert.equal(first.completed_reports,250);assert.equal(db.reports().size,250);
+  const replay=await importer.importBatch(mapped);
+  assert.equal(replay.ok,true);assert.equal(replay.unchanged,250);assert.equal(replay.inserted,251);
+  assert.equal(db.reports().size,501);
+  const invalid={...mapped,reports:[...mapped.reports,mapped.reports[0]]};
+  const before=calls;
+  assert.equal((await importer.importBatch(invalid)).ok,false);assert.equal(calls,before);
+});
