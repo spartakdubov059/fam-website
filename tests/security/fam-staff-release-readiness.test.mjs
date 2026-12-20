@@ -34,6 +34,15 @@ test("stale, duplicate, failed or missing checks block readiness", () => {
   }
 });
 
+test("runtime and scenario evidence cannot be omitted from release readiness", () => {
+  for (const name of ["Staff and runtime compatibility", "Staff scenario rehearsal",
+    "FAM Qwen attempt fencing SQL", "FAM Qwen coding regression", "Llama runtime guard"]) {
+    const e = evidence();
+    e.checks = e.checks.filter(row => row.name !== name);
+    assert.ok(assess({ evidence: e }).blockers.includes("check_missing_or_unverified:" + name));
+  }
+});
+
 test("schema-only backups and historical migrations require separate action", () => {
   const e = evidence();
   e.backup_restore.scope = "schema";

@@ -13,7 +13,9 @@ export const STAFF_REQUIRED_CHECKS = Object.freeze([
   "FAM owner staff integration", "FAM agent governance", "FAM Qwen evidence replay",
   "FAM Qwen attempt fencing SQL", "FAM Development Advisor contract",
   "FAM Moderator aggregate SQL contract", "Moderation regression tests",
-  "FAM legal publication source probe",
+  "FAM legal publication source probe", "Staff and runtime compatibility",
+  "Staff scenario rehearsal", "FAM Qwen coding regression",
+  "Llama runtime guard",
 ]);
 
 export function assessStaffRelease({ candidateSha, ledger, files, manifest, readSql, evidence = {} }) {
