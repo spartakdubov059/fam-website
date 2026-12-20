@@ -612,8 +612,15 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       const button = element(document, 'button', 'ru-board-category', label);
       button.type = 'button'; button.setAttribute('data-view', name); button.setAttribute('aria-pressed', String(name === boardView));
       button.addEventListener('click', () => {
-        boardView = name; root.setAttribute?.('data-ru-board-view', name); updateResults();
-        if (typeof result.has_more === 'boolean') reload({ view: name, page: 0, search: search.value.trim() });
+        const changed = boardView !== name;
+        boardView = name; root.setAttribute?.('data-ru-board-view', name);
+        if (changed) {
+          category = 'Все'; search.value = '';
+          for (const [label, filter] of filterButtons) filter.setAttribute('aria-pressed', String(label === category));
+        }
+        updateResults();
+        if (changed && typeof result.has_more === 'boolean')
+          reload({ view: name, page: 0, category: 'Все', search: '' });
       });
       viewButtons.set(name, button); views.append(button);
     }

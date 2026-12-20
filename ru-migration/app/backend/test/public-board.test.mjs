@@ -570,3 +570,23 @@ test('favorite events remain visible in favorites without moving to the public a
   assert.equal(boardCard(root)?.hidden, false);
   assert.equal(document.pulseRoot.children.includes(boardCard(root)), false);
 });
+
+test('switching to favorites clears the previous board search and category', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      requests.push(new URL(url, 'http://localhost').searchParams);
+      return { ok: true, json: async () => ({ ok: true, has_more: false, next_cursor: null,
+        listings: [{ id: 'listing-a', title: 'Велосипед', description: 'Синтетическое объявление', category: 'Вещи' }] }) };
+    }
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  await loadPublicBoard({ root, document, fetchImpl,
+    board: { page: 0, search: 'книга', category: 'Учёба', view: 'all' } });
+  const views = root.children[0].children.find(node => node.className === 'ru-board-views');
+  views.children.find(node => node.getAttribute('data-view') === 'favorites').listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.at(-1).get('view'), 'favorites');
+  assert.equal(requests.at(-1).has('q'), false);
+  assert.equal(requests.at(-1).has('category'), false);
+});
