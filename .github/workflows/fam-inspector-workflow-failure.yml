@@ -39,7 +39,7 @@ jobs:
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
-      - name: Поставить ограниченную задачу INSPECTOR и разбудить Qwen
+      - name: Проверить сбой и передать его INSPECTOR
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

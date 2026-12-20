@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, appendFile } from "node:fs/promises";
 import { enqueueInspectorTask, reserveInspectorDispatch } from "./fam-governance-bridge.mjs";
 
 const WATCHED_WORKFLOWS = new Set([
@@ -74,15 +74,19 @@ export async function processWorkflowRunFailure({
   automaticQwenApproved = false,
   fetchImpl = fetch,
 }) {
-  if (automaticQwenApproved !== true) return Object.freeze({ status: "approval_required" });
   const signal = readConfirmedFailure(event, repository);
   if (!signal) return Object.freeze({ status: "ignored" });
-  if (!bridgeUrl || !bridgeToken || !githubToken) {
-    throw new Error("INSPECTOR failure handler is not configured");
-  }
+  if (!githubToken) throw new Error("INSPECTOR GitHub evidence is not configured");
   if (!await isCurrentWorkflowFailure({ run: event.workflow_run, repository, githubToken, fetchImpl })) {
     return Object.freeze({ status: "superseded" });
   }
+  // Observation remains useful while model execution is awaiting approval.
+  // Never call the bridge or reserve a model run in this mode.
+  if (automaticQwenApproved !== true) return Object.freeze({
+    status: "observed_without_dispatch", signal_code: signal.signalCode,
+    run_id: event.workflow_run.id, run_attempt: event.workflow_run.run_attempt,
+  });
+  if (!bridgeUrl || !bridgeToken) throw new Error("INSPECTOR bridge is not configured");
 
   const enqueue = await enqueueInspectorTask({
     url: bridgeUrl,
@@ -128,8 +132,15 @@ async function main() {
     githubToken: process.env.GITHUB_TOKEN,
     automaticQwenApproved: process.env.FAM_QWEN_AUTONOMY_APPROVED === "true",
   });
+  // Persist only validated numeric IDs and a fixed code in the Actions summary.
+  if (result.status === "observed_without_dispatch" && process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(process.env.GITHUB_STEP_SUMMARY,
+      "## Проверяющий\nПодтверждён сбой CI, запуск Разработчика ожидает согласования.\n" +
+      "Код: " + result.signal_code + "; запуск: " + result.run_id + "; попытка: " + result.run_attempt + ".\n");
+  }
   // Emit only a fixed outcome; never print event details, tokens or bridge responses.
-  console.log(result.status === "queued_and_dispatched"
+  console.log(result.status === "observed_without_dispatch" ? "INSPECTOR confirmed a failure; Qwen approval is required."
+    : result.status === "queued_and_dispatched"
     ? "INSPECTOR queued one bounded technical task; Qwen was dispatched."
     : result.status === "queued_without_dispatch"
       ? "INSPECTOR queued a task; dispatch reservation unavailable."

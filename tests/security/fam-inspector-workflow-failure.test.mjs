@@ -227,7 +227,16 @@ test("no dispatch without a reservation", async () => {
   assert.ok(calls.every((url) => url.startsWith("https://example.invalid/")));
 });
 
-test("unapproved inspector cannot enqueue or dispatch Qwen", async () => {
-  const result = await processWorkflowRunFailure({ fetchImpl: async () => { throw Error("unexpected request"); } });
-  assert.equal(result.status, "approval_required");
+test("unapproved inspector records a verified failure without calling the bridge or Qwen", async () => {
+  const calls = [];
+  const result = await processWorkflowRunFailure({
+    event: event(), repository, githubToken: "test-github-token",
+    bridgeUrl: "https://example.invalid/bridge", bridgeToken: "test-bridge-token",
+    fetchImpl: withCurrentFailure(async url => { calls.push(url); throw Error("unexpected request"); }),
+  });
+  assert.deepEqual(result, { status: "observed_without_dispatch", signal_code: "ci_workflow_failure",
+    run_id: 45186664053, run_attempt: 1 });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await processWorkflowRunFailure({ event: event({conclusion:"success"}), repository,
+    fetchImpl: async () => { throw Error("unexpected request"); } }), {status:"ignored"});
 });
