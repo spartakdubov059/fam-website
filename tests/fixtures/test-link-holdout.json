@@ -1,0 +1,92 @@
+[
+  {
+    "id": "holdout-1",
+    "revision": "01a9f23831856853d5a51a2ccbb3d262c3ae1ae7",
+    "file": "scripts/check-fam-domain-sync.mjs",
+    "query": "preview files ignored in release check",
+    "expected": [
+      "tests/security/fam-domain-sync.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-2",
+    "revision": "cbe98e28239038a296ca9cc216586ed4ace020b5",
+    "file": "scripts/check-fam-russia-reachability.mjs",
+    "query": "Russian node reachability checks",
+    "expected": [
+      "tests/security/fam-russia-reachability.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-3",
+    "revision": "fde13dc556d0e9664c774483e93bda6b3adb475c",
+    "file": "supabase/functions/submit-content/index.ts",
+    "query": "same school message boundary",
+    "expected": [
+      "tests/security/fam-message-school-boundary.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-4",
+    "revision": "e574e905da574356eb847ec4a92b3ea64894adfa",
+    "file": "scripts/fam-agent-bridge.mjs",
+    "query": "bridge task lifecycle",
+    "expected": [
+      "tests/security/fam-agent-bridge.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-5",
+    "revision": "bdb8325843f4d02590723d396d5b3f803d04618a",
+    "file": "scripts/fam-governance-bridge.mjs",
+    "query": "coder retry recovery",
+    "expected": [
+      "tests/security/fam-agent-coder-retry-recovery.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-6",
+    "revision": "1c66b729bacc800b00b0eec27af24ac75d596289",
+    "file": "supabase/functions/fam-listing-image-worker/index.ts",
+    "query": "idea photos stable path after moderation",
+    "expected": [
+      "tests/security/idea-photo-stable-path.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-7",
+    "revision": "3214db5098539ee5adb57b457b3457f743de98bd",
+    "file": "supabase/functions/moderate/image-reviewer.ts",
+    "query": "image reviewer resilience",
+    "expected": [
+      "tests/moderation/image-reviewer-resilience.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-8",
+    "revision": "ad51749f29cc27d2d3b801830530ba74478d16fa",
+    "file": "supabase/functions/fam-listing-image-worker/photo-review-policy.js",
+    "query": "trusted school media queue policy",
+    "expected": [
+      "tests/security/trusted-school-media-queue.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-9",
+    "revision": "e435cbb9e7b1bd692c891be9f0c272a9a770547b",
+    "file": "scripts/local-model-patch.mjs",
+    "query": "validate and repair generated patch",
+    "expected": [
+      "tests/security/local-model-patch.test.mjs"
+    ]
+  },
+  {
+    "id": "holdout-10",
+    "revision": "b5ed5641a10cfd51bfdcbb1d20d436062c89a7cf",
+    "file": "supabase/functions/submit-content/photo-review-policy.js",
+    "query": "trusted photo review policy",
+    "expected": [
+      "tests/security/trusted-photo-review.test.mjs"
+    ]
+  }
+]
