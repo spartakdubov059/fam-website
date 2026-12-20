@@ -358,7 +358,7 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
       ||i===8&&(!Array.isArray(p.history)||p.history.length>1500)
       ||i===14&&(!Array.isArray(p.open)||p.open.length>500)
-      ||i===9&&(!Array.isArray(p.open)||!Array.isArray(p.audit_events)||p.open.length>500||p.audit_events.length>1000)))
+      ||i===9&&(!Array.isArray(p.open)||!Array.isArray(p.audit_events)||p.open.length>10000||p.audit_events.length>20000)))
     return fail('INVALID_SYNTHETIC_LINKED_PLAN');
   const digest=planDigest(plans);
   const read=async()=>rows(await sql`SELECT step_number,manifest_digest FROM fam_linked_rehearsal_checkpoints
