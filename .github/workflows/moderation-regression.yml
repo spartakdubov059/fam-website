@@ -27,13 +27,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
         with:
           node-version: 22
       - name: Run moderation tests
-        run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
+        run: |
+          node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
+      - name: Run generated tests in an isolated container
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          generated=(tests/agent-generated/*.test.mjs)
+          if (( ${#generated[@]} == 0 )); then
+            echo "No generated tests"
+            exit 0
+          fi
+          snapshot="$RUNNER_TEMP/fam-generated-test-snapshot"
+          mkdir -p "$snapshot"
+          # Export tracked files without .git, checkout credentials or runner state.
+          git archive HEAD | tar -x -C "$snapshot"
+          # Model-proposed tests receive no network, credentials, writable checkout
+          # or Actions log channel. The container also bounds its own lifetime.
+          if ! timeout 180s docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 \
+            --memory 512m --cpus 1 --user 65534:65534 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=256m --env HOME=/tmp \
+            --mount "type=bind,source=$snapshot,target=/workspace,readonly" \
+            --workdir /workspace node:22 timeout --signal=TERM --kill-after=5s 120s \
+            node --test "${generated[@]}" >/dev/null 2>&1; then
+            echo "::error::Isolated generated tests failed or timed out"
+            exit 1
+          fi
+          echo "Isolated generated tests passed"
       - name: Check Qwen bridge client syntax
         run: node --check scripts/fam-agent-bridge.mjs
       - name: Check local Qwen model runner syntax
