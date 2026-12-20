@@ -93,16 +93,16 @@ test("failed post-merge verification reaches the bounded inspector, but PR check
   assert.equal(readConfirmedFailure(event({ name: "FAM Inspector confirmed agent workflow failures" }), repository), null);
 });
 
-test("INSPECTOR dispatch enters the normal Qwen workflow on main", () => {
+test("INSPECTOR dispatch requires separate Qwen approval", () => {
   assert.match(coderWorkflow, /^\s*workflow_dispatch:\s*$/m);
   assert.match(coderWorkflow, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(coderWorkflow, /github\.actor == 'github-actions\[bot\]'/);
+  assert.match(coderWorkflow, /vars\.FAM_QWEN_AUTONOMY_APPROVED == 'true'/);
   assert.match(handlerSource, /fam-codex-developer\.yml\/dispatches/);
 });
 
 test("accepted failure sends only a fixed signal, then dispatches one Qwen workflow", async () => {
   const calls = [];
-  const result = await processWorkflowRunFailure({
+  const result = await processWorkflowRunFailure({ automaticQwenApproved: true,
     event: event({ name: "FAM local AI developer", run_attempt: 2 }),
     repository,
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
@@ -136,7 +136,7 @@ test("accepted failure sends only a fixed signal, then dispatches one Qwen workf
 
 test("dedupe or queue limits do not start a second Qwen run", async () => {
   let calls = 0;
-  const result = await processWorkflowRunFailure({
+  const result = await processWorkflowRunFailure({ automaticQwenApproved: true,
     event: event(), repository,
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
@@ -151,7 +151,7 @@ test("dedupe or queue limits do not start a second Qwen run", async () => {
 
 test("ignored and malformed events cannot contact Supabase or GitHub", async () => {
   let calls = 0;
-  const result = await processWorkflowRunFailure({
+  const result = await processWorkflowRunFailure({ automaticQwenApproved: true,
     event: event({ conclusion: "success" }), repository,
     fetchImpl: async () => { calls += 1; throw new Error("must not call network"); },
   });
@@ -166,7 +166,7 @@ test("replayed failures cannot enqueue after a newer run or attempt", async () =
     currentRun({ run_attempt: 2, conclusion: "success" }),
   ]) {
     const calls = [];
-    const result = await processWorkflowRunFailure({
+    const result = await processWorkflowRunFailure({ automaticQwenApproved: true,
       event: event(), repository, bridgeUrl: "https://example.invalid/bridge",
       bridgeToken: "test-bridge-token", githubToken: "test-github-token",
       fetchImpl: async (url) => {
@@ -194,7 +194,7 @@ test("unavailable or ambiguous GitHub evidence cannot enqueue", async () => {
 
 test("GitHub API errors fail closed without starting another action", async () => {
   let calls = 0;
-  await assert.rejects(() => processWorkflowRunFailure({
+  await assert.rejects(() => processWorkflowRunFailure({ automaticQwenApproved: true,
     event: event(), repository,
     bridgeUrl: "https://example.invalid/functions/v1/fam-agent-coder-bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
@@ -211,7 +211,7 @@ test("GitHub API errors fail closed without starting another action", async () =
 
 test("no dispatch without a reservation", async () => {
   const calls = [];
-  const result = await processWorkflowRunFailure({
+  const result = await processWorkflowRunFailure({ automaticQwenApproved: true,
     event: event(), repository, bridgeUrl: "https://example.invalid/bridge",
     bridgeToken: "test-bridge-token", githubToken: "test-github-token",
     fetchImpl: withCurrentFailure(async (url, options) => {
@@ -225,4 +225,9 @@ test("no dispatch without a reservation", async () => {
   assert.equal(result.status, "queued_without_dispatch");
   assert.equal(calls.length, 2);
   assert.ok(calls.every((url) => url.startsWith("https://example.invalid/")));
+});
+
+test("unapproved inspector cannot enqueue or dispatch Qwen", async () => {
+  const result = await processWorkflowRunFailure({ fetchImpl: async () => { throw Error("unexpected request"); } });
+  assert.equal(result.status, "approval_required");
 });
