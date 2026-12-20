@@ -23,6 +23,8 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   const feed = node(document, 'div', 'ru-pulse-feed');
   root.replaceChildren(heading, status, feed);
   let featuredCards = [];
+  let generation = 0, suspended = false;
+  const current = ticket => !suspended && ticket === generation;
 
   const request = async (path, init = {}) => {
     const response = await fetchImpl(path, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json', ...(init.headers || {}) }, ...init });
@@ -53,9 +55,10 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     }
   }
 
-  async function loadGuestEvents() {
+  async function loadGuestEvents(ticket) {
     try {
       const response = await request('/api/v1/listings', { credentials: 'omit' });
+      if (!current(ticket)) return false;
       const listings = response.result?.listings;
       if (!response.response.ok || !Array.isArray(listings) || listings.length > 100) return false;
       const today = new Date().toISOString().slice(0, 10);
@@ -76,6 +79,8 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   }
 
   async function load() {
+    if (suspended) return;
+    const ticket = ++generation;
     // The board can move cards into the chronological event feed. Return them
     // before refreshing so old cards cannot survive a vote or a reload.
     for (const card of root.querySelectorAll?.('.ru-pulse-card') || []) {
@@ -84,8 +89,10 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     status.textContent = 'Загружаем школьную ленту…'; feed.replaceChildren(); featuredCards = [];
     try {
       const me = await request('/api/v1/me');
+      if (!current(ticket)) return;
       if (me.response.status === 401) {
-        const loaded = await loadGuestEvents();
+        const loaded = await loadGuestEvents(ticket);
+        if (!current(ticket)) return;
         status.textContent = loaded
           ? 'Открытые мероприятия без записи доступны всем. Войдите через Яндекс ID, чтобы открыть новости и опросы своей школы.'
           : 'Не удалось загрузить открытые мероприятия. Войдите через Яндекс ID, чтобы открыть новости и опросы своей школы.';
@@ -96,6 +103,7 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
       }
       if (!me.response.ok || !me.result?.profile?.school_id) { status.textContent = 'Для школьной ленты сначала получите подтверждённый профиль школы.'; return; }
       const pulse = await request('/api/v1/pulse');
+      if (!current(ticket)) return;
       if (!pulse.response.ok || !Array.isArray(pulse.result?.announcements) || !Array.isArray(pulse.result?.polls)) throw new Error('pulse_unavailable');
       status.textContent = '';
       if (!pulse.result.announcements.length && !pulse.result.polls.length) feed.append(node(document, 'p', 'ru-pulse-empty', 'В ленте пока нет новостей и опросов.'));
@@ -113,6 +121,7 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
       publishFeaturedPulseCards();
       notifyAfishaUpdated(document);
     } catch {
+      if (!current(ticket)) return;
       status.textContent = 'Не удалось загрузить школьную ленту. Проверьте подключение и попробуйте ещё раз.';
       const retry = node(document, 'button', 'ru-button', 'Повторить'); retry.type = 'button'; retry.addEventListener('click', () => { void load(); }); feed.append(retry);
       notifyAfishaUpdated(document);
@@ -286,6 +295,20 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     panel.append(announcement, pollForm); feed.append(panel);
   }
 
+  // The school feed and its hero slides are scoped to the current session.
+  // Discard them before browser history can restore this page under another account.
+  const view = document.defaultView;
+  view?.addEventListener?.('pagehide', () => {
+    suspended = true; generation++;
+    featuredCards = []; feed.replaceChildren();
+    status.textContent = 'Загружаем школьную ленту…';
+    publishFeaturedPulseCards();
+  });
+  view?.addEventListener?.('pageshow', () => {
+    if (!suspended) return;
+    suspended = false;
+    void load();
+  });
   await load();
 }
 

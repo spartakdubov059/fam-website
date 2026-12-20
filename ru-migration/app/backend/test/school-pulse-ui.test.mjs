@@ -226,3 +226,35 @@ test('featured school cards join the hero carousel and preserve poll voting hand
   assert.equal(f.root.children[2].children[1].children[2].children[0].children[0].disabled, true,
     'the matching Afisha card also reflects the updated vote state');
 });
+
+test('school feed and hero discard the previous session on browser history navigation',async()=>{
+  const f=fixture({withHero:true}), events={};let school='first';
+  f.document.defaultView={addEventListener(name,fn){events[name]=fn;}};
+  const fetchImpl=async url=>url==='/api/v1/me'
+    ? {ok:true,json:async()=>({profile:{school_id:school,role:'student'}})}
+    : {ok:true,json:async()=>({announcements:[{title:school,body:'School-only news',kind:'news'}],polls:[]})};
+  await initializeSchoolPulse({...f,fetchImpl});
+  assert.equal(f.root.children[2].children.length,1);
+  assert.equal(f.track.children.length,3);
+  events.pagehide();
+  assert.equal(f.root.children[2].children.length,0);
+  assert.equal(f.track.children.length,2,'private featured slide is removed');
+  school='second';events.pageshow();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.root.children[2].children[0].children[1].textContent,'second');
+});
+
+test('a late school response cannot repopulate the feed after pagehide',async()=>{
+  const f=fixture({withHero:true}), events={};let release,started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  f.document.defaultView={addEventListener(name,fn){events[name]=fn;}};
+  const init=initializeSchoolPulse({...f,fetchImpl:async url=>{
+    if(url==='/api/v1/me')return {ok:true,json:async()=>({profile:{school_id:'first',role:'student'}})};
+    started();
+    return new Promise(resolve=>{release=()=>resolve({ok:true,json:async()=>({
+      announcements:[{title:'Old school',body:'Private',kind:'news'}],polls:[]})});});
+  }});
+  await waiting;events.pagehide();release();await init;
+  assert.equal(f.root.children[2].children.length,0);
+  assert.equal(f.track.children.length,2);
+});

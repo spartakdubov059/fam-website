@@ -453,6 +453,11 @@ try {
   await evaluate("fetch('/local-session', {method:'POST', body:new URLSearchParams({account:'admin'})}).then(r => r.ok)");
   await send('Page.navigate', { url: origin });
   await until("!!document.querySelector('#ruBoardCategoryAfisha') && !!document.querySelector('.ru-pulse-form')");
+  // A browser history snapshot must not retain the previous school's feed or hero.
+  await evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}))");
+  assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-card, #bannerCarousel .ru-pulse-generated').length"), 0);
+  await evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))");
+  await until("!!document.querySelector('.ru-pulse-form') && !!document.querySelector('#ruBoardCategoryAfisha')");
   await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
   await until("document.querySelector('#ruPulse h2')?.textContent === 'Афиша'");
   assert.equal(await evaluate("document.querySelectorAll('#ruPulse .ru-pulse-form').length"), 2);
