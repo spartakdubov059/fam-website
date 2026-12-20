@@ -162,5 +162,9 @@
   {
     "file": "20261218019000_fam_owner_revision_changed.sql",
     "sha256": "ef8236efa8d01a4387ef75634e9529eab5ea94af7bc829e4849277e6925402a1"
+  },
+  {
+    "file": "20261218020000_fam_owner_execution_approval_reason.sql",
+    "sha256": "48788e0d9902849435841529afa94de3d1593cd06f2871e5a8ce2b74f65784ce"
   }
 ]

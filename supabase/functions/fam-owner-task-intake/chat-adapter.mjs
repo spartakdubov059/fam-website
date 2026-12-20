@@ -118,6 +118,8 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
         const plan=row.plan && typeof row.plan==="object"?row.plan:{};
         // Explicit projection; never pass arbitrary result summaries, raw request text, or backend errors to chat.
         return Object.freeze({ok:true,request_id:row.request_id,triage_status:row.triage_status,
+          blocking_reason:row.triage_status==="needs_clarification" && plan.reason_code==="qwen_approval_required"
+            ? "qwen_approval_required" : null,
           task_id:row.task_id??null,task_status:row.task_status??null,task_result:pick(results,row.task_result),
           pr_number:["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result)?(row.pr_number??null):null,
           pr_url:["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result)&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
