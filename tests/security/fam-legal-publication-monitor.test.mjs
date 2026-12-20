@@ -157,3 +157,21 @@ test("links for other publication dates cannot be archived for the requested day
     date: "2026-12-17", ids: ["0001202612160001"], fetchImpl: async () => { throw Error("must not send"); } }),
     /invalid_legal_observation/);
 });
+
+
+test("a saturated first page cannot be archived as a complete daily observation", async () => {
+  const page = count => Array.from({length: count}, (_, i) =>
+    '<a href="/document/000120261217' + String(i + 1).padStart(4, "0") + '">doc</a>').join("");
+  for (const count of [49, 50, 51]) {
+    const diagnostics = [];
+    let records = 0;
+    const result = await observeLegalPublications({ now,
+      fetchImpl: async () => new Response(page(count), { headers: { "content-type": "text/html" } }),
+      record: async ({ ids }) => { records++; return { observed_count: ids.length, new_count: null }; },
+      diagnostic: code => diagnostics.push(code),
+    });
+    assert.equal(result.state, count === 49 ? "observed" : "unavailable");
+    assert.equal(records, count === 49 ? 1 : 0);
+    if (count === 50) assert.deepEqual(diagnostics, ["source_index_may_be_incomplete"]);
+  }
+});
