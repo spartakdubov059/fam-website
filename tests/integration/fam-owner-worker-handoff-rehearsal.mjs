@@ -10,10 +10,12 @@ if (process.env.FAM_DISPOSABLE_DB_TEST !== "1" ||
     !["localhost", "127.0.0.1"].includes(process.env.PGHOST) ||
     process.env.PGDATABASE !== "postgres") throw new Error("disposable_database_required");
 
-const child = spawn("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1"], {stdio:["pipe","pipe","pipe"]});
+const child = spawn("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"], {stdio:["pipe","pipe","pipe"]});
 let pending = null, sequence = 0, closed = false;
 const timer = setTimeout(() => child.kill(), 60000);
-child.stderr.resume(); // Never copy database error details into CI logs.
+let diagnostics = "";
+child.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk.toString()).slice(-16384); });
+let lastRpc = "none";
 createInterface({input:child.stdout}).on("line", line => {
   if (!pending) return;
   if (line === pending.marker) {
@@ -42,6 +44,7 @@ const quote = value => value == null ? "null" : "'" + String(value).replaceAll("
 const json = value => quote(JSON.stringify(value)) + "::jsonb";
 const result = expression => "select 'FAM_RESULT=' || coalesce((" + expression + ")::text,'null');";
 async function rpc(name, args) {
+  lastRpc = name;
   const role = "reset role; set local role service_role; ";
   let expression;
   switch (name) {
@@ -83,6 +86,14 @@ try {
     assert.equal(typeof id, "string");
     await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
     const outcome = await processOwnerTriage(rpc);
+    if (outcome.unsaved) {
+      // Only fixed codes leave the test. PostgreSQL messages can include values.
+      const state = diagnostics.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1] || "unknown";
+      const category = diagnostics.includes("queue snapshot unavailable") ? "queue_snapshot" :
+        diagnostics.includes("permission denied") ? "permission" :
+        diagnostics.includes("invalid advisor evidence") ? "advisor_contract" : "other";
+      throw new Error("worker_handoff_failed:" + role + ":" + lastRpc + ":" + state + ":" + category);
+    }
     assert.deepEqual(outcome, {claimed:1,plans:1,dispatched:0,clarification:0,unsaved:0});
     const plan = await query("reset role; " + result("select plan from private.fam_owner_request_triage where request_id=" +
       quote(id) + "::uuid and status='plan_ready'"));
