@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   REPORT_MARKER,
+  mayDispatchAutomaticQwen,
   publishIssue,
   findDisputes,
   inspectAgents,
@@ -12,6 +13,15 @@ import {
   summarizeAgentQueue,
   inspectPostMerge,
 } from "../../scripts/fam-agent-governance.mjs";
+
+test("automatic Qwen requires the exact owner opt-in", () => {
+  for (const value of [undefined, null, false, true, "", "false", "TRUE", " true "]) {
+    assert.equal(mayDispatchAutomaticQwen(value), false);
+  }
+  assert.equal(mayDispatchAutomaticQwen("true"), true);
+  const source = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
+  assert.match(source, /if \(selectedSignal && !mayDispatchAutomaticQwen\(process\.env\.FAM_QWEN_AUTONOMY_APPROVED\)\)[\s\S]*?else if \(selectedSignal && bridgeUrl && bridgeToken\)/);
+});
 
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
@@ -34,12 +44,14 @@ test("Qwen model failures are retried only within the configured attempt budget"
   assert.ok(migration.indexOf("if p_worker_id is distinct") < migration.indexOf("with retryable_failures"));
 });
 
-test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
+test("Qwen workflow requires explicit approval and keeps inference isolated", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   const generateJob = workflow.split("  generate:")[1]?.split("  verify:")[0] ?? "";
   assert.match(generateJob, /github\.actor == 'spartakdubov059'/);
-  assert.match(generateJob, /github\.actor == 'github-actions\[bot\]'/);
-  assert.doesNotMatch(generateJob, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(generateJob, /vars\.FAM_QWEN_AUTONOMY_APPROVED == 'true'/);
+  assert.match(generateJob, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(generateJob, /inputs\.confirm_experimental_qwen == true/);
+  assert.doesNotMatch(generateJob, /github\.actor == 'github-actions\[bot\]'/);
   const inferenceSetup = generateJob.split("INFERENCE_HOME=")[1]?.split("HEARTBEAT_PID=")[0] ?? "";
   assert.match(inferenceSetup, /sudo -u fam-inference env -i/);
   assert.doesNotMatch(inferenceSetup, /pushd|popd/);

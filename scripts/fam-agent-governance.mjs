@@ -3,6 +3,11 @@ import { pathToFileURL } from "node:url";
 import { buildIntegrationPlan, formatIntegrationPlan } from "./fam-integration-coordinator.mjs";
 import { enqueueInspectorTask, fetchAgentMetrics, fetchQueueHealth, inspectQueueHealth, mapInspectorWarning } from "./fam-governance-bridge.mjs";
 
+// Only the separately configured owner opt-in permits automatic model work.
+export function mayDispatchAutomaticQwen(value) {
+  return value === "true";
+}
+
 export const REPORT_MARKER = "<!-- fam-governance-control-tower-v1 -->";
 const DAY = 86_400_000;
 const MAX_PRS = 25;
@@ -418,7 +423,10 @@ async function main() {
       };
     }
   }
-  if (selectedSignal && bridgeUrl && bridgeToken) {
+  // Do not enqueue or dispatch model work until the owner opts in separately.
+  if (selectedSignal && !mayDispatchAutomaticQwen(process.env.FAM_QWEN_AUTONOMY_APPROVED)) {
+    inspectorOutcome = "Автозапуск Qwen не согласован; задание не создано.";
+  } else if (selectedSignal && bridgeUrl && bridgeToken) {
     const result = await enqueueInspectorTask({
       url: bridgeUrl, token: bridgeToken,
       signalCode: selectedSignal.signal_code,
