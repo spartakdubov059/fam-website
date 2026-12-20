@@ -584,7 +584,23 @@ try{
         assert.equal(unlinked.live_cutover_authorized,false);
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0,
           'dependent records must not be imported before identity proof');
-        await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,users:identityScope,subjects:restoredSubjects,approvedRoles:{[reviewer]:'school_admin'}});
+        let hookCalls=0,requestedIds;
+        const unproven=await restoreSyntheticCatalogBundle({...bundleOptions,async linkVerifiedSyntheticIdentities(missing){
+          hookCalls++;
+          requestedIds=missing.map(row=>row.user_id).sort();
+          // A callback returning without proof must never unlock dependent records.
+        }});
+        assert.equal(hookCalls,1);
+        assert.deepEqual(requestedIds,[...identityScope].sort());
+        assert.equal(unproven.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
+        const interruptedLink=await restoreSyntheticCatalogBundle({...bundleOptions,async linkVerifiedSyntheticIdentities(missing){
+          await rehearseSyntheticLinkedAccounts({sql:restoreSql,pool,exported:exported('public.profiles'),school,
+            users:missing.map(row=>row.user_id),subjects:restoredSubjects,approvedRoles:{[reviewer]:'school_admin'}});
+          throw Error('synthetic interruption after independently verified links');
+        }});
+        assert.equal(interruptedLink.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoredIdentities=await readSyntheticLinkedIdentities(restoreSql,identityScope);
         assert.equal(restoredIdentities.ok,true,restoredIdentities.code);
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,restoredIdentities.identities).ok,true);

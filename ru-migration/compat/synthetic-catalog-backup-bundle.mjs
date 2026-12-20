@@ -64,10 +64,11 @@ export function decodeSyntheticCatalogBundle({bytes,sha256,key}={}){
 
 // Verify the whole bundle before any write. Object writes are conditional and
 // resumable. Records are imported only after all objects have been read back.
-export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,readObject,putIfAbsent,afterImport}={}){
+export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,readObject,putIfAbsent,afterImport,linkVerifiedSyntheticIdentities}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
     ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||typeof readObject!=='function'||typeof putIfAbsent!=='function'
-    ||(afterImport!==undefined&&typeof afterImport!=='function'))
+    ||(afterImport!==undefined&&typeof afterImport!=='function')
+    ||(linkVerifiedSyntheticIdentities!==undefined&&typeof linkVerifiedSyntheticIdentities!=='function'))
     return fail('INVALID_CATALOG_BUNDLE_RESTORE');
   const decoded=decodeSyntheticCatalogBundle({bytes,sha256,key});
   if(!decoded.ok)return decoded;
@@ -75,7 +76,23 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
   if(!media.ok)return media;
   const identitiesMatch=async()=>{
     const actual=await readSyntheticCatalogIdentityEvidence(sql,decoded.mediaInput.profileExport);
-    return actual.ok&&compareSyntheticLinkedIdentities(decoded.identities,actual.identities).ok;
+    if(!actual.ok)return false;
+    if(compareSyntheticLinkedIdentities(decoded.identities,actual.identities).ok)return true;
+    if(!linkVerifiedSyntheticIdentities)return false;
+    // Existing identities must already match exactly. Never overwrite a
+    // conflicting account, role or disabled state through the recovery hook.
+    const expectedById=new Map(decoded.identities.map(row=>[row.user_id,row]));
+    if(actual.identities.some(row=>!expectedById.has(row.user_id)
+      ||!compareSyntheticLinkedIdentities([expectedById.get(row.user_id)],[row]).ok))return false;
+    const existing=new Set(actual.identities.map(row=>row.user_id));
+    const missing=decoded.identities.filter(row=>!existing.has(row.user_id));
+    // The normal proof flow cannot safely re-enable a disabled account.
+    if(!missing.length||missing.some(row=>!row.active))return false;
+    // The adapter must independently verify both account proofs and any
+    // privileged-role approval. The bundle itself never grants access.
+    try{await linkVerifiedSyntheticIdentities(missing.map(row=>({...row})));}catch{return false;}
+    const verified=await readSyntheticCatalogIdentityEvidence(sql,decoded.mediaInput.profileExport);
+    return verified.ok&&compareSyntheticLinkedIdentities(decoded.identities,verified.identities).ok;
   };
   let identityBlocked=false;
   const requireIdentities=async()=>{
