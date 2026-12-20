@@ -1,4 +1,4 @@
-name: Compare anchored edits
+name: Compare bounded anchored edits
 # Compare protocols using the same model, source revision and independent tests.
 concurrency:
   group: qwen-anchored-comparison-${{ github.ref }}
