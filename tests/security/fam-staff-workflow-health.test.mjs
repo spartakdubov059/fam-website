@@ -54,3 +54,26 @@ test("verified workflow warnings are collected before the Inspector dispatch dec
   const dispatched = source.indexOf("const dispatchResult = await coordinateStaffDispatch");
   assert.ok(collected > 0 && selected > collected && dispatched > selected);
 });
+
+test("Boss reports a repeated failed step only with matching run evidence", async () => {
+  const name = "FAM agent governance";
+  const current = run({ name, workflow_id: 7, id: 12, run_number: 3, conclusion: "failure" });
+  const success = run({ name, workflow_id: 7, id: 11, run_number: 2 });
+  const prior = run({ name, workflow_id: 7, id: 10, run_number: 1, conclusion: "failure" });
+  const jobs = [{ name: "checks", status: "completed", conclusion: "failure",
+    steps: [{ name: "security", conclusion: "failure" }] }];
+  const rows = await fetchStaffWorkflowHealth(async path => {
+    if (path.includes("/attempts/")) return { jobs };
+    if (path.includes("fam-agent-governance")) return { workflow_runs: [current, success, prior] };
+    throw Error("unavailable");
+  }, repo);
+  assert.equal(rows[0].recurrence, "same_step_after_success");
+  assert.match(renderStaffWorkflowHealth(rows), /тот же шаг снова упал/);
+  assert.match(staffWorkflowWarnings(rows)[0].message, /Повторился сбой/);
+  const unavailable = await fetchStaffWorkflowHealth(async path => {
+    if (path.includes("/attempts/")) throw Error("offline");
+    return { workflow_runs: [current, success, prior] };
+  }, repo);
+  assert.equal(unavailable[0].recurrence, "unknown");
+  assert.doesNotMatch(renderStaffWorkflowHealth(unavailable), /тот же шаг снова упал/);
+});

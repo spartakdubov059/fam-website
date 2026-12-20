@@ -1,3 +1,4 @@
+import { classifyRecurringStep } from "./fam-inspector-workflow-failure.mjs";
 // Read-only evidence for the Boss. A missing or ambiguous run is never healthy.
 const WORKFLOWS = Object.freeze([
   ["governance", "fam-agent-governance.yml", "FAM agent governance"],
@@ -38,8 +39,27 @@ export async function fetchStaffWorkflowHealth(request, repository) {
     try {
       const body = await request("/actions/workflows/" + workflow + "/runs?branch=main&per_page=20");
       const latest = latestStaffRun(body, repository, name);
-      return { role, state: summarizeStaffWorkflowRuns(body, repository, name),
-        run_id: latest?.id ?? null, run_attempt: latest?.run_attempt ?? null };
+      const state = summarizeStaffWorkflowRuns(body, repository, name);
+      let recurrence = "unknown";
+      if (state === "failed" && Number.isSafeInteger(latest?.workflow_id)) {
+        const earlier = body.workflow_runs.filter(r => r?.workflow_id === latest.workflow_id &&
+          r.head_branch === "main" && r.head_repository?.full_name === repository &&
+          ["push", "schedule"].includes(r.event) && r.status === "completed" &&
+          Number.isSafeInteger(r.run_number) && r.run_number < latest.run_number)
+          .sort((a,b) => b.run_number-a.run_number || b.run_attempt-a.run_attempt);
+        const success = earlier.find(r => r.conclusion === "success");
+        const prior = success && earlier.find(r => r.run_number < success.run_number && FAILURES.has(r.conclusion));
+        if (prior && Number.isSafeInteger(prior.id) && prior.id > 0 &&
+            Number.isSafeInteger(prior.run_attempt) && prior.run_attempt > 0) {
+          try {
+            const jobs = await Promise.all([latest, prior].map(r =>
+              request("/actions/runs/" + r.id + "/attempts/" + r.run_attempt + "/jobs?per_page=100")));
+            recurrence = classifyRecurringStep({ run: latest, history: body.workflow_runs,
+              currentJobs: jobs[0]?.jobs, previousJobs: jobs[1]?.jobs, repository });
+          } catch { /* Missing job evidence cannot establish recurrence. */ }
+        }
+      }
+      return { role, state, recurrence, run_id: latest?.id ?? null, run_attempt: latest?.run_attempt ?? null };
     } catch { return { role, state: "unavailable" }; }
   }));
 }
@@ -47,8 +67,10 @@ export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
   const labels = { governance: "Штаб", coder: "Процесс Разработчика", integration: "Связной", moderation: "Надзиратель" };
   const states = { success: "последний запуск успешен", failed: "последний запуск завершился ошибкой",
     running: "запуск ещё идёт", unavailable: "нет подтверждения" };
-  return rows.map(({role,state,run_id}) => {
+  return rows.map(({role,state,run_id,recurrence}) => {
     let line = "- " + labels[role] + " — " + states[state];
+    if (state === "failed" && recurrence === "same_step_after_success")
+      line += "; тот же шаг снова упал после успешного запуска, причина не установлена";
     if (role === "coder") {
       const matches = Array.isArray(qwenRuns) ? qwenRuns.filter(run => run.id === run_id) : [];
       const jobs = matches.length === 1 ? (matches[0].jobs || []).filter(job =>
@@ -74,5 +96,6 @@ export function staffWorkflowWarnings(rows) {
     Number.isSafeInteger(row.run_attempt) && row.run_attempt > 0 && row.run_attempt <= 1000)
     .map(row => ({ code: "staff_workflow_failure", severity: "high", count: 1,
       source_event_id: "ci:" + row.run_id + ":" + row.run_attempt,
-      message: "Подтверждён сбой CI штаба: " + row.role + "; запуск " + row.run_id + "." }));
+      message: "Подтверждён сбой CI штаба: " + row.role + "; запуск " + row.run_id + "." +
+        (row.recurrence === "same_step_after_success" ? " Повторился сбой того же шага после успеха." : "") }));
 }
