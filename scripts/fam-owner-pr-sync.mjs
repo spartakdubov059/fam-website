@@ -56,7 +56,7 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
         completeDecisionList(github, "/pulls/" + task.pr_number + "/reviews"),
         completeDecisionList(github, "/issues/" + task.pr_number + "/comments"),
       ]);
-      let runs = [], publicationJobs = [];
+      let runs = [], verificationJobs = [], publicationJobs = [];
       if (pr.merged === true && SHA.test(pr.merge_commit_sha || "")) {
         try {
           const results = await Promise.all([
@@ -68,6 +68,17 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
           const publications = runs.filter(run => run.path === ".github/workflows/fam-pages-production.yml" &&
             run.head_sha === pr.merge_commit_sha && run.head_branch === "main" && run.event === "push" &&
             RUN_ID.test(String(run.id))).sort((a, b) => BigInt(a.id) > BigInt(b.id) ? -1 : 1);
+          // A successful workflow can contain skipped jobs. Require the actual
+          // integration and safety steps on the same merge revision as well.
+          const requiredPaths = [".github/workflows/fam-owner-staff-integration.yml", ".github/workflows/moderation-regression.yml"];
+          for (const path of requiredPaths) {
+            const latest = runs.filter(run => run.path === path && run.head_sha === pr.merge_commit_sha &&
+              run.head_branch === "main" && run.event === "push" && RUN_ID.test(String(run.id)))
+              .sort((a, b) => BigInt(a.id) > BigInt(b.id) ? -1 : BigInt(a.id) < BigInt(b.id) ? 1 : 0);
+            if (latest[0]?.status !== "completed" || latest[0]?.conclusion !== "success") continue;
+            const jobs = await github("/actions/runs/" + latest[0].id + "/jobs?per_page=100");
+            if (Array.isArray(jobs?.jobs) && jobs.jobs.length < 100) verificationJobs.push(...jobs.jobs);
+          }
           if (publications.length) {
             const jobs = await github("/actions/runs/" + publications[0].id + "/jobs?per_page=100");
             if (Array.isArray(jobs?.jobs) && jobs.jobs.length < 100) publicationJobs = jobs.jobs;
@@ -77,7 +88,7 @@ export async function syncOwnerPrEvidence({ bridge, github, owner, repository })
         }
       }
       const events = evaluateOwnerPrEvidence({ task: { ...task, head_sha: task.head_sha }, pr, reviews, comments,
-        reviewsComplete: true, commentsComplete: true, runs, publicationJobs, owner, repository });
+        reviewsComplete: true, commentsComplete: true, runs, verificationJobs, publicationJobs, owner, repository });
       for (const event of events) {
         const result = await bridge({
           action: "record_owner_pr_observation", ...task, stage: event.stage,

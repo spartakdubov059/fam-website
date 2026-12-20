@@ -23,6 +23,13 @@ const publication = { ...run, id: 789, path: ".github/workflows/fam-pages-produc
 const publicationJob = { run_id: 789, head_sha: merge, name: "publish", status: "completed", conclusion: "success",
   steps: [{ name: "Confirm deployed main revision on GitHub Pages", conclusion: "success" }] };
 
+const verificationJobs = [
+  { run_id: 123, head_sha: merge, name: "synthetic-owner-replay", status: "completed", conclusion: "success",
+    steps: [{ name: "Проверки безопасности и маршрутизации", conclusion: "success" },
+      { name: "Изолированное воспроизведение очереди", conclusion: "success" }] },
+  { run_id: 456, head_sha: merge, name: "Russian content safety tests", status: "completed", conclusion: "success",
+    steps: [{ name: "Run moderation tests", conclusion: "success" }] },
+];
 async function observe({ reviews = [review], runs = [run, safety, publication], pull = pr } = {}) {
   const writes = [];
   const result = await syncOwnerPrEvidence({
@@ -36,7 +43,10 @@ async function observe({ reviews = [review], runs = [run, safety, publication], 
       if (path === "/pulls/4242") return pull;
       if (path.includes("/reviews?")) return reviews;
       if (path.includes("/comments?")) return [];
-      if (path.includes("/jobs?")) return { jobs: [publicationJob] };
+      if (path.includes("/jobs?")) {
+        const id = Number(path.match(/\/runs\/(\d+)\//)?.[1]);
+        return { jobs: id === 789 ? [publicationJob] : verificationJobs.filter(job => job.run_id === id) };
+      }
       const workflow = path.match(/\/actions\/workflows\/([^/]+)\/runs/);
       if (workflow) return { workflow_runs: runs.filter(r => r.path.endsWith("/" + workflow[1])) };
       throw new Error("unexpected_synthetic_endpoint");

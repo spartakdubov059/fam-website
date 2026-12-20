@@ -16,7 +16,14 @@ const safety = { ...run, id: 456, path: ".github/workflows/moderation-regression
 const publication = { ...run, id: 789, path: ".github/workflows/fam-pages-production.yml" };
 const publicationJob = { run_id: 789, head_sha: merge, name: "publish", status: "completed", conclusion: "success",
   steps: [{ name: "Confirm deployed main revision on GitHub Pages", conclusion: "success" }] };
-const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run, safety, publication], publicationJobs: [publicationJob], owner, repository, ...extra });
+const verificationJobs = [
+  { run_id: 123, head_sha: merge, name: "synthetic-owner-replay", status: "completed", conclusion: "success",
+    steps: [{ name: "Проверки безопасности и маршрутизации", conclusion: "success" },
+      { name: "Изолированное воспроизведение очереди", conclusion: "success" }] },
+  { run_id: 456, head_sha: merge, name: "Russian content safety tests", status: "completed", conclusion: "success",
+    steps: [{ name: "Run moderation tests", conclusion: "success" }] },
+];
+const evaluate = extra => evaluateOwnerPrEvidence({ task, pr, reviews: [review], comments: [], runs: [run, safety, publication], verificationJobs, publicationJobs: [publicationJob], owner, repository, ...extra });
 
 test("only owner approval of the exact head and CI on the exact merge commit advance", () => {
   assert.deepEqual(evaluate({}).map(e => e.stage), ["owner_approved", "merged", "postmerge_verified"]);
@@ -43,6 +50,16 @@ test("only owner approval of the exact head and CI on the exact merge commit adv
   assert.deepEqual(evaluate({}).at(-1), { stage: "postmerge_verified", merge_sha: merge, run_id: "123", safety_run_id: "456", publication_run_id: "789" });
 
 });
+test("successful workflow shells cannot verify skipped or unrelated checks", () => {
+  for (const jobs of [[], [verificationJobs[0]], [verificationJobs[1]],
+    [verificationJobs[0], { ...verificationJobs[1], head_sha: head }],
+    [{ ...verificationJobs[0], steps: [{ name: "Изолированное воспроизведение очереди", conclusion: "skipped" }] }, verificationJobs[1]],
+    [verificationJobs[0], { ...verificationJobs[1], steps: [{ name: "Run moderation tests", conclusion: "skipped" }] }],
+    [{ ...verificationJobs[0], run_id: 999 }, verificationJobs[1]]]) {
+    assert.deepEqual(evaluate({ verificationJobs: jobs }).map(e => e.stage), ["owner_approved", "merged"]);
+  }
+});
+
 test("explicit rejection and conflicting decisions never count as approval", () => {
   const comment = { user: { login: owner }, body: "FAM-OWNER-REJECTED " + head, created_at: "2026-12-17T11:30:00Z" };
   assert.deepEqual(evaluate({ pr: { ...pr, merged: false }, comments: [comment] }), [{ stage: "owner_rejected", approval_kind: "owner_comment" }]);
@@ -110,6 +127,36 @@ test("closed unmerged PR is a terminal observation without invented owner approv
   assert.equal(writes[0].stage, "pr_closed");
   assert.equal(writes[0].approval_kind, null);
 });
+test("sync reads exact-run jobs before reporting postmerge verification", async () => {
+  for (const skipSafety of [false, true]) {
+    const writes = [], requested = [];
+    const result = await syncOwnerPrEvidence({ owner, repository,
+      bridge: async body => {
+        if (body.action === "owner_pr_observations") return { ok: true, rows: [task] };
+        writes.push(body); return { ok: true, saved: true };
+      },
+      github: async path => {
+        if (path === "/pulls/42") return pr;
+        if (path.includes("/reviews?")) return [review];
+        if (path.includes("/comments?")) return [];
+        const workflow = path.match(/\/workflows\/([^/]+)\/runs/);
+        if (workflow) return { workflow_runs: [run, safety, publication].filter(r => r.path.endsWith("/" + workflow[1])) };
+        const job = path.match(/\/runs\/(\d+)\/jobs/);
+        if (job) {
+          const id = Number(job[1]); requested.push(id);
+          const rows = [...verificationJobs, publicationJob].filter(row => row.run_id === id);
+          return { jobs: skipSafety && id === 456 ? [{ ...rows[0], steps: [] }] : rows };
+        }
+        throw Error("unexpected_request");
+      },
+    });
+    assert.equal(result.unavailable, 0);
+    assert.deepEqual(requested.sort((a,b) => a-b), [123, 456, 789]);
+    assert.deepEqual(writes.map(x => x.stage), skipSafety ? ["owner_approved", "merged"] :
+      ["owner_approved", "merged", "postmerge_verified"]);
+  }
+});
+
 test("sync projects fixed evidence only and preserves earlier stages if CI lookup fails", async () => {
   const writes = [];
   const result = await syncOwnerPrEvidence({

@@ -4,7 +4,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const RUN = /^[1-9][0-9]{0,19}$/;
 const login = value => String(value || "").toLowerCase();
 
-export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, reviewsComplete = false, commentsComplete = false, runs, publicationJobs = [], owner, repository }) {
+export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, reviewsComplete = false, commentsComplete = false, runs, verificationJobs = [], publicationJobs = [], owner, repository }) {
   if (!task || !Number.isSafeInteger(task.pr_number) || task.pr_number < 1 || task.pr_number > 99999999 ||
       !SHA.test(task.head_sha || "") || !owner || !repository || !pr ||
       pr.number !== task.pr_number || pr.head?.sha !== task.head_sha ||
@@ -71,12 +71,20 @@ export function evaluateOwnerPrEvidence({ task, pr, reviews, comments, reviewsCo
   const safety = latestSuccessful(".github/workflows/moderation-regression.yml");
   const publication = latestSuccessful(".github/workflows/fam-pages-production.yml");
   // A successful disabled-notice job does not mean a site was published.
+  const verifiedJob = (run, name, steps) => run && Array.isArray(verificationJobs) && verificationJobs.some(job =>
+    String(job.run_id) === String(run.id) && job.head_sha === pr.merge_commit_sha && job.name === name &&
+    job.status === "completed" && job.conclusion === "success" && Array.isArray(job.steps) &&
+    steps.every(name => job.steps.some(step => step.name === name && step.conclusion === "success")));
+  const integrated = verifiedJob(integration, "synthetic-owner-replay", [
+    "Проверки безопасности и маршрутизации", "Изолированное воспроизведение очереди",
+  ]);
+  const safetyVerified = verifiedJob(safety, "Russian content safety tests", ["Run moderation tests"]);
   const published = publication && Array.isArray(publicationJobs) && publicationJobs.some(job =>
     String(job.run_id) === String(publication.id) && job.head_sha === pr.merge_commit_sha &&
     job.name === "publish" && job.status === "completed" && job.conclusion === "success" &&
     Array.isArray(job.steps) && job.steps.some(step =>
       step.name === "Confirm deployed main revision on GitHub Pages" && step.conclusion === "success"));
-  if (integration && safety && published) events.push({ stage: "postmerge_verified", merge_sha: pr.merge_commit_sha,
+  if (integrated && safetyVerified && published) events.push({ stage: "postmerge_verified", merge_sha: pr.merge_commit_sha,
     run_id: String(integration.id), safety_run_id: String(safety.id), publication_run_id: String(publication.id) });
   return events;
 }
