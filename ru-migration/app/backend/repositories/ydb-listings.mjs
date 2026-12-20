@@ -2845,6 +2845,10 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         const actorRows = await tx`SELECT school_id, role, active FROM fam_user_profiles WHERE user_id = ${reviewerId} LIMIT 1;`;
         const actor = actorRows?.[0]?.[0];
         if (!actor || actor.active !== true || actor.role !== 'school_admin' || actor.school_id !== schoolId) return false;
+        const suspension = await tx`SELECT suspension_id FROM fam_account_suspensions
+          WHERE school_id = ${schoolId} AND target_id = ${reviewerId} AND status = 'active'
+            AND expires_at > CurrentUtcTimestamp() LIMIT 1;`;
+        if (suspension?.[0]?.length) return false;
         const rows = await tx`SELECT status FROM fam_agent_ideas WHERE id = ${id} AND school_id = ${schoolId} LIMIT 1;`;
         if (rows?.[0]?.[0]?.status !== 'pending') return false;
         await tx`UPDATE fam_agent_ideas SET status = ${decision}, reviewed_by = ${reviewerId}, reviewed_at = CurrentUtcTimestamp()

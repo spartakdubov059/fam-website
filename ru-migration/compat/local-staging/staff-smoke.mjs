@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Driver } from '@ydbjs/core';
 import { query } from '@ydbjs/query';
+import { createYdbListingsRepository } from '../../app/backend/repositories/ydb-listings.mjs';
 import { origin, ydbPort, verifyStagingInstance } from './staging-config.mjs';
 await verifyStagingInstance();
 async function login(account) {
@@ -41,6 +42,22 @@ assert.ok(proposal, 'empty synthetic school should produce a board review propos
 const repeat = await formPost('school-report');
 assert.equal(repeat.status, 200);
 assert.ok((await repeat.text()).includes(proposal), 'refresh must reuse the same proposal');
+// Even a caller bypassing the HTTP gate cannot review while suspended.
+const guardDriver = new Driver(`grpc://127.0.0.1:${ydbPort}/local`, { 'ydb.sdk.enable_discovery': false });
+try {
+  await guardDriver.ready();
+  const guardSql = query(guardDriver);
+  const adminId = '33333333-3333-4333-8333-333333333333';
+  const schoolId = 'synthetic-staging-school', suspensionId = 'synthetic-staff-review-guard';
+  await guardSql`INSERT INTO fam_account_suspensions
+    (school_id,target_id,suspension_id,target_role,duration_hours,reason,status,issued_by,created_at,expires_at)
+    VALUES (${schoolId},${adminId},${suspensionId},'school_admin',Unwrap(CAST(1 AS Uint32)),
+      'synthetic test','active','synthetic-reviewer',CurrentUtcTimestamp(),Unwrap(CurrentUtcTimestamp()+Interval('PT1H')));`;
+  const repo = createYdbListingsRepository(guardSql);
+  assert.equal(await repo.reviewSchoolAgentIdea({ id: proposal, schoolId, reviewerId: adminId, decision: 'approved' }), false);
+  assert.equal((await formPost('review', new URLSearchParams({ id: proposal, decision: 'approve' }))).status, 403);
+  await guardSql`UPDATE fam_account_suspensions SET status='lifted' WHERE target_id=${adminId} AND suspension_id=${suspensionId};`;
+} finally { await guardDriver.close(); }
 assert.equal((await formPost('review', new URLSearchParams({ id: proposal, decision: 'approve' }))).status, 200);
 assert.equal((await formPost('review', new URLSearchParams({ id: proposal, decision: 'approve' }))).status, 409);
 assert.equal((await formPost('review', 'id=bad&decision=approve')).status, 400);
