@@ -1,3 +1,4 @@
+import { parseTrustedReviewIds } from './services/ru-pr-review-evidence.mjs';
 import { Driver } from '@ydbjs/core';
 import { query, identifier, fragment, join } from '@ydbjs/query';
 import { createYdbCredentials, getYdbDiscoveryOptions } from './auth/ydb-credentials.mjs';
@@ -202,7 +203,9 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   } });
   const scheduledSafeAgentWorker = createScheduledSafeAgentRunner({ queue: agentTaskQueue, worker: processSafeAgentTasks });
   const prCheckWorker = env.FAM_RU_PR_CHECKS_ENABLED === '1' ? createRuPrCheckWorker({
-    queue: agentTaskQueue, verify: createRuPrCheckVerifier({ token: env.FAM_RU_GITHUB_READ_TOKEN }),
+    queue: agentTaskQueue, verify: createRuPrCheckVerifier({ token: env.FAM_RU_GITHUB_READ_TOKEN,
+      reviewerIds: parseTrustedReviewIds(env.FAM_RU_GITHUB_REVIEWER_IDS),
+      ownerIds: parseTrustedReviewIds(env.FAM_RU_GITHUB_OWNER_IDS) }),
   }) : null;
   const runSafeAgentWorker = async () => {
     const result = await scheduledSafeAgentWorker();

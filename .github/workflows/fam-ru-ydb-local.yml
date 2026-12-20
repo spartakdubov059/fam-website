@@ -107,7 +107,7 @@ jobs:
       - name: Expose locked SDK dependencies to backend modules
         run: ln -s ../../compat/node_modules ru-migration/app/backend/node_modules
       - name: Verify archived media storage and readback
-        run: node --test ru-migration/app/backend/test/s3-pending-store.test.mjs ru-migration/app/backend/test/ru-pr-check-evidence.test.mjs
+        run: node --test ru-migration/app/backend/test/s3-pending-store.test.mjs ru-migration/app/backend/test/ru-pr-check-evidence.test.mjs ru-migration/app/backend/test/ru-pr-review-evidence.test.mjs ru-migration/app/backend/test/ru-pr-check-worker.test.mjs
       - name: Wait for database and apply isolated schema
         shell: bash
         run: |

@@ -11,7 +11,7 @@ test('only verified checks are recorded, failures never change approval', async 
     verify: async ({ number, sha }) => {
       if (number === 2) return { ok: false };
       if (number === 3) throw new Error('offline');
-      return { ok: true, reason: 'checks_passed', number, sha, codeReview: 'not_verified',
+      return { ok: true, reason: 'checks_passed', number, sha, codeReview: 'verified', ownerApproval: 'verified',
         checks: Array.from({ length: 4 }, () => ({ passed: true })) };
     },
   });

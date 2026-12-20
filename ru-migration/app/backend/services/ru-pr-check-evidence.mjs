@@ -1,8 +1,10 @@
+import { inspectRuPrReviews } from './ru-pr-review-evidence.mjs';
+
 const REPO = 'spartakdubov059/fam-website';
 // Reviewed workflow Git blob IDs. Updating a workflow requires an explicit pin review.
 export const REQUIRED_RU_WORKFLOWS = Object.freeze([
   { name: 'Installed SDK & Sharp smoke test', file: 'fam-ru-sdk-compat.yml', blob: '24086c8aabb7c2ac909707c3c91a13566ab721e9' },
-  { name: 'local-ydb', file: 'fam-ru-ydb-local.yml', blob: '968d418f48c8cd300a2a995075acd0b7e200b0bf' },
+  { name: 'local-ydb', file: 'fam-ru-ydb-local.yml', blob: '00091defea5bf34e96dffea93fb55f383543be67' },
   { name: 'Russian content safety tests', file: 'moderation-regression.yml', blob: '59a6d0eba2153b31fd4416d71014286452b1aa54' },
   { name: 'Изолированные тесты штаба FAM RU', file: 'fam-ru-agent-governance.yml', blob: 'c21d784757ac9f59b5f1b0bbc964160042cb1c1c' },
 ].map(Object.freeze));
@@ -10,7 +12,7 @@ const workflowPath = file => `.github/workflows/${file}`;
 const SHA = /^[0-9a-f]{40}$/i;
 
 // Read-only evidence. This does not review code or authorize a merge.
-export function createRuPrCheckVerifier({ fetchImpl = globalThis.fetch, token } = {}) {
+export function createRuPrCheckVerifier({ fetchImpl = globalThis.fetch, token, reviewerIds = [], ownerIds = [] } = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('fetch required');
   async function get(path) {
     const response = await fetchImpl(`https://api.github.com/repos/${REPO}${path}`, {
@@ -31,7 +33,8 @@ export function createRuPrCheckVerifier({ fetchImpl = globalThis.fetch, token } 
       && pr.head?.repo?.full_name?.toLowerCase() === REPO.toLowerCase()
       && (pr.head?.ref?.startsWith('codex/fam-ru-') || pr.head?.ref === 'migration/yandex-cloud')
       && pr.head?.sha?.toLowerCase() === expected;
-    if (!inspect(await get(`/pulls/${number}`))) return { ok: false, reason: 'pr_scope_or_revision_mismatch' };
+    const pull = await get(`/pulls/${number}`);
+    if (!inspect(pull)) return { ok: false, reason: 'pr_scope_or_revision_mismatch' };
     const data = await get(`/commits/${expected}/check-runs?per_page=100&filter=latest`);
     if (!Number.isSafeInteger(data.total_count) || data.total_count > 100
         || !Array.isArray(data.check_runs) || data.check_runs.length !== data.total_count)
@@ -57,8 +60,9 @@ export function createRuPrCheckVerifier({ fetchImpl = globalThis.fetch, token } 
       }
       checks.push({ name: required.name, passed });
     }
+    const review = await inspectRuPrReviews({ get, number, revision: expected, pull, reviewerIds, ownerIds });
     if (!inspect(await get(`/pulls/${number}`))) return { ok: false, reason: 'pr_changed_during_check' };
     return { ok: checks.every(c => c.passed), reason: checks.every(c => c.passed) ? 'checks_passed' : 'checks_pending_or_failed',
-      number, sha: expected, checks, codeReview: 'not_verified', ownerApproval: 'not_verified' };
+      number, sha: expected, checks, ...review };
   };
 }

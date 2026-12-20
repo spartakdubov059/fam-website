@@ -12,7 +12,7 @@ export function createRuPrCheckWorker({ queue, verify } = {}) {
         const result = await verify({ number: candidate.number, sha: candidate.sha });
         if (!result.ok) { pending++; continue; }
         if (result.number !== candidate.number || result.sha !== candidate.sha
-            || result.reason !== 'checks_passed' || result.codeReview !== 'not_verified'
+            || result.reason !== 'checks_passed' || !['not_verified', 'verified'].includes(result.codeReview)
             || !Array.isArray(result.checks) || result.checks.length !== 4
             || result.checks.some(c => c.passed !== true)) { unavailable++; continue; }
         if (await queue.recordRuPrChecks(candidate)) passed++;
