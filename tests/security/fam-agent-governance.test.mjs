@@ -54,12 +54,13 @@ test("Qwen model failures are retried only within the configured attempt budget"
   assert.ok(migration.indexOf("if p_worker_id is distinct") < migration.indexOf("with retryable_failures"));
 });
 
-test("Qwen workflow accepts the trusted INSPECTOR dispatch actor", () => {
+test("Qwen workflow requires explicit approval before trusted automatic dispatch", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   const generateJob = workflow.split("  generate:")[1]?.split("  verify:")[0] ?? "";
   assert.match(generateJob, /github\.actor == 'spartakdubov059'/);
-  assert.match(generateJob, /github\.actor == 'github-actions\[bot\]'/);
-  assert.doesNotMatch(generateJob, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(generateJob, /vars\.FAM_QWEN_AUTONOMY_APPROVED == 'true'/);
+  assert.match(generateJob, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(generateJob, /inputs\.confirm_experimental_qwen == true/);
   const inferenceSetup = generateJob.split("INFERENCE_HOME=")[1]?.split("HEARTBEAT_PID=")[0] ?? "";
   assert.match(inferenceSetup, /sudo -u fam-inference env -i/);
   assert.doesNotMatch(inferenceSetup, /pushd|popd/);
@@ -651,7 +652,8 @@ test("scheduled Boss report survives an unavailable bridge without dispatching w
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
     env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
       GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule", GITHUB_RUN_ID: "123",
-      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only" },
+      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only",
+      FAM_QWEN_AUTONOMY_APPROVED: "true" },
     encoding: "utf8", timeout: 10000,
   });
   assert.equal(result.status, 0, result.stderr);
@@ -709,7 +711,8 @@ test("scheduled Boss dispatches one reserved owner task and reports validated ag
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
     env: { PATH: process.env.PATH, GH_TOKEN: "synthetic", GITHUB_REPOSITORY: "example/project",
       GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "schedule", GITHUB_RUN_ID: "123",
-      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only" },
+      FAM_AGENT_BRIDGE_URL: "https://bridge.invalid", FAM_AGENT_WORKER_TOKEN: "synthetic-token-only",
+      FAM_QWEN_AUTONOMY_APPROVED: "true" },
     encoding: "utf8", timeout: 10000,
   });
   assert.equal(result.status, 0, result.stderr);

@@ -46,15 +46,16 @@ const noPatchValidator = readFileSync(
   "utf8",
 );
 
-test("local FAM coding agent permits the owner and trusted inspector dispatch", () => {
+test("local FAM coding agent requires explicit approval", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /push:/);
   assert.ok(workflow.includes("branches: [main]"));
-  assert.match(workflow, /github\.event_name == 'push'/);
+  assert.match(workflow, /vars\.FAM_QWEN_AUTONOMY_APPROVED == 'true'/);
+  assert.match(workflow, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(workflow, /inputs\.confirm_experimental_qwen == true/);
   assert.match(workflow, /schedule:/);
   assert.match(workflow, /cron: ["']15 \* \* \* \*["']/);
   assert.match(workflow, /github\.actor == 'spartakdubov059'/);
-  assert.match(workflow, /github\.actor == 'github-actions\[bot\]'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
 });
 

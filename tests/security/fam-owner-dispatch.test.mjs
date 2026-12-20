@@ -13,7 +13,7 @@ test("queue pickup is periodic and model setup remains gated by a successful cla
 });
 test("staff prioritizes owner work and never dispatches twice", async () => {
   const calls = [];
-  await coordinateStaffDispatch({ ...config, scheduled: true, ownerEnabled: true,
+  await coordinateStaffDispatch({ ...config, automaticQwenApproved: true, scheduled: true, ownerEnabled: true,
     signals: [{ signal_code: "ci_workflow_failure", event_id: "github:123:ci_workflow_failure", occurrences: 1 }],
     reserveOwner: async () => { calls.push("owner"); return true; },
     reserveInspector: async () => { calls.push("inspector"); return true; },
@@ -24,7 +24,7 @@ test("staff prioritizes owner work and never dispatches twice", async () => {
 });
 test("uncertain owner reservation suppresses inspector dispatch", async () => {
   let dispatches = 0, inspectorReservations = 0;
-  await coordinateStaffDispatch({ ...config, scheduled: true, ownerEnabled: true,
+  await coordinateStaffDispatch({ ...config, automaticQwenApproved: true, scheduled: true, ownerEnabled: true,
     reserveOwner: async () => { throw Error("private"); },
     reserveInspector: async () => { inspectorReservations++; return true; },
     dispatch: async () => { dispatches++; },
@@ -34,7 +34,7 @@ test("uncertain owner reservation suppresses inspector dispatch", async () => {
 });
 test("inspector can dispatch when no owner reservation exists", async () => {
   let dispatches = 0;
-  await coordinateStaffDispatch({ ...config, scheduled: true, ownerEnabled: true,
+  await coordinateStaffDispatch({ ...config, automaticQwenApproved: true, scheduled: true, ownerEnabled: true,
     reserveOwner: async () => false, reserveInspector: async () => true,
     dispatch: async () => { dispatches++; },
   });
@@ -42,7 +42,7 @@ test("inspector can dispatch when no owner reservation exists", async () => {
 });
 test("synthetic cycles do not reserve owner work", async () => {
   let dispatches = 0;
-  await coordinateStaffDispatch({ ...config, scheduled: true, ownerEnabled: true, synthetic: true,
+  await coordinateStaffDispatch({ ...config, automaticQwenApproved: true, scheduled: true, ownerEnabled: true, synthetic: true,
     reserveOwner: async () => assert.fail("owner reservation"),
     reserveInspector: async () => true, dispatch: async () => { dispatches++; },
   });
@@ -70,4 +70,24 @@ test("owner bridge sends no task contents and rejects malformed reservations", a
     url: config.bridgeUrl, token: config.bridgeToken,
     fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, reserved: "true" }) }),
   }));
+});
+
+test("unapproved automatic Qwen never reserves, enqueues or dispatches", async () => {
+  const unexpected = async () => assert.fail("unapproved side effect");
+  for (const approval of [undefined, false, "true", 1]) {
+    const result = await coordinateStaffDispatch({ ...config, automaticQwenApproved: approval,
+      scheduled: true, ownerEnabled: true, signals: [{ signal_code: "ci_workflow_failure" }],
+      reserveOwner: unexpected, reserveInspector: unexpected, enqueue: unexpected, dispatch: unexpected });
+    assert.match(result.owner, /не согласован/);
+    assert.match(result.inspector, /не согласован/);
+  }
+});
+test("model workflow requires opt-in or an explicitly confirmed owner experiment", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
+  const governance = readFileSync(new URL("../../.github/workflows/fam-agent-governance.yml", import.meta.url), "utf8");
+  assert.match(workflow, /default: false/);
+  assert.match(workflow, /vars\.FAM_QWEN_AUTONOMY_APPROVED == 'true'/);
+  assert.match(workflow, /github\.event_name == 'workflow_dispatch' && github\.actor == 'spartakdubov059'/);
+  assert.match(workflow, /inputs\.confirm_experimental_qwen == true/);
+  assert.match(governance, /FAM_QWEN_AUTONOMY_APPROVED: \$\{\{ vars\.FAM_QWEN_AUTONOMY_APPROVED \}\}/);
 });

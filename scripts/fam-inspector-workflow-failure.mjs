@@ -71,8 +71,10 @@ export async function processWorkflowRunFailure({
   bridgeUrl,
   bridgeToken,
   githubToken,
+  automaticQwenApproved = false,
   fetchImpl = fetch,
 }) {
+  if (automaticQwenApproved !== true) return Object.freeze({ status: "approval_required" });
   const signal = readConfirmedFailure(event, repository);
   if (!signal) return Object.freeze({ status: "ignored" });
   if (!bridgeUrl || !bridgeToken || !githubToken) {
@@ -124,6 +126,7 @@ async function main() {
     bridgeUrl: process.env.FAM_AGENT_BRIDGE_URL,
     bridgeToken: process.env.FAM_AGENT_WORKER_TOKEN,
     githubToken: process.env.GITHUB_TOKEN,
+    automaticQwenApproved: process.env.FAM_QWEN_AUTONOMY_APPROVED === "true",
   });
   // Emit only a fixed outcome; never print event details, tokens or bridge responses.
   console.log(result.status === "queued_and_dispatched"
