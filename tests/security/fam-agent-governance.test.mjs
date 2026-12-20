@@ -8,6 +8,7 @@ import {
   inspectAgents,
   proposeRecruitment,
   makeReport,
+  formatDailyReportTiming,
   summarizeQwenRuns,
   summarizeAgentQueue,
   summarizeStaffCoverage,
@@ -19,6 +20,17 @@ import {
 
 const NOW = Date.parse("2026-11-13T19:00:00Z");
 const earlier = (days) => new Date(NOW - days * 86_400_000).toISOString();
+
+test("daily report distinguishes preparation time, schedule delay and stale source", () => {
+  const at = Date.parse("2026-12-20T10:26:00Z");
+  const late = formatDailyReportTiming({ now: at, scheduled: true, latestReportDate: "2026-12-19" });
+  assert.match(late, /13:26 МСК/);
+  assert.match(late, /386/);
+  assert.match(late, /отстаёт/);
+  assert.match(formatDailyReportTiming({ now: at, latestReportDate: null }), /нет подтверждения/);
+  assert.match(formatDailyReportTiming({ now: at, latestReportDate: "2026-12-21" }), /из будущего/);
+  assert.match(formatDailyReportTiming({ now: Date.parse("2026-12-20T22:00:00Z"), scheduled: true }), /до целевого/);
+});
 
 test("advisor recommends investigation from validated queue categories without inventing staff performance", () => {
   const rows = [

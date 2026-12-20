@@ -696,6 +696,23 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
 }
 
 
+export function formatDailyReportTiming({ now = Date.now(), scheduled = false, latestReportDate = null } = {}) {
+  const date = new Date(now);
+  const utcDay = date.toISOString().slice(0, 10);
+  const moscowIso = new Date(now + 3 * 60 * 60_000).toISOString();
+  const target = Date.parse(moscowIso.slice(0, 10) + "T04:00:00Z");
+  const moscow = moscowIso.slice(0, 16).replace("T", " ");
+  const delay = Math.floor((now - target) / 60_000);
+  const source = typeof latestReportDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(latestReportDate)
+    ? latestReportDate : null;
+  const freshness = !source ? "нет подтверждения" : source === utcDay ? "за текущую дату UTC" :
+    source < utcDay ? "отстаёт от текущей даты UTC" : "дата из будущего, нужна проверка";
+  return "## Время доклада\nПодготовлен " + moscow + " МСК. " +
+    (scheduled ? (delay >= 0 ? "От целевого времени 07:00 прошло минут: " + delay + "." :
+      "Подготовлен до целевого времени 07:00.") : "Запуск вне расписания.") +
+    "\nСводка данных продукта: " + freshness + (source ? " (" + source + ")" : "") + ".\n";
+}
+
 export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, moderationSummary = null, moderationLink = "not_configured", staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
@@ -1106,7 +1123,9 @@ export async function main() {
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
     limited,
-  }) + "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth, qwenEvidence.details) +
+  }) + "\n" + formatDailyReportTiming({ scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
+    latestReportDate: developmentAdvisor?.latest_report_date }) +
+    "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth, qwenEvidence.details) +
     "\nСостояние workflow не подтверждает выполнение поручения или исправление.\n" +
     "\n## Фактический запуск работника\n" +
     (workerExecutionHealth ? "Состояние: " + workerExecutionHealth.state +
