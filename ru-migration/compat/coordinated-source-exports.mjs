@@ -42,7 +42,9 @@ export async function exportCoordinatedSources({pool, requiredTables, jobs, maxD
           reason:typeof result?.code==='string'&&/^[A-Z0-9_]{1,100}$/.test(result.code)?result.code:'EXPORT_UNVERIFIED',
         };
         const names=result.source_tables ?? (result.source_table ? [result.source_table] : []);
-        if (!job.tables.every(t=>names.includes(t))) return fail('COORDINATED_SOURCE_EVIDENCE_MISMATCH');
+        if (!Array.isArray(names) || names.length !== job.tables.length
+            || new Set(names).size !== names.length || !job.tables.every(t=>names.includes(t)))
+          return fail('COORDINATED_SOURCE_EVIDENCE_MISMATCH');
         const digest=result.snapshot_digest ?? result.source_digest;
         if (typeof digest!=='string' || !sha.test(digest)) return fail('COORDINATED_SOURCE_EVIDENCE_MISMATCH');
         exports.push(result);

@@ -26,6 +26,16 @@ test('returns deterministic evidence without granting import permission',async()
   assert.equal(first.manifest_digest,second.manifest_digest);
 });
 
+test('rejects undeclared or repeated source tables in exporter evidence',async()=>{
+  for(const source_tables of [['public.favorites','private.other'],['public.favorites','public.favorites']]){
+    const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites'],
+      jobs:[{tables:['public.favorites'],async export(){return {ok:true,source_tables,
+        snapshot_digest:'a'.repeat(64),live_import_authorized:false};}}]});
+    assert.equal(result.code,'COORDINATED_SOURCE_EVIDENCE_MISMATCH');
+    assert.equal(result.exports,undefined);
+  }
+});
+
 test('a failed source shape preflight prevents every exporter from running',async()=>{
   let called=false;
   const result=await exportCoordinatedSources({pool,requiredTables:['public.favorites'],
