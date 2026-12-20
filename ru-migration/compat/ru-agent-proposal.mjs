@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
-import { reviewRuPresentationPatch, RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
+import { reviewRuPresentationPatch, RU_PRESENTATION_REVIEW_PATHS, RU_CLIENT_RESILIENCE_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 
 const TASKS = Object.freeze({
+  audit_client_resilience: { paths: RU_CLIENT_RESILIENCE_REVIEW_PATHS,
+    objective: 'Проверь отображение ошибок и безопасное восстановление сообщений и уведомлений. Не меняй авторизацию и серверные контракты.' },
   audit_frontend_runtime: { paths: RU_PRESENTATION_REVIEW_PATHS.slice(0, 2),
     objective: 'Найди воспроизводимую ошибку автопрокрутки или переключения вкладок.' },
   audit_accessibility: { paths: RU_PRESENTATION_REVIEW_PATHS.slice(0, 2),

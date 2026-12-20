@@ -11,7 +11,15 @@ export const RU_PRESENTATION_REVIEW_PATHS = Object.freeze([
   'ru-migration/app/web/navigation.js',
   'ru-migration/app/web/public-board.css',
 ]);
-const allowed = new Set(RU_PRESENTATION_REVIEW_PATHS);
+// Client-only recovery UI. Server, identity and permission code remain excluded.
+export const RU_CLIENT_RESILIENCE_REVIEW_PATHS = Object.freeze([
+  'ru-migration/app/web/messages.js',
+  'ru-migration/app/web/notifications.js',
+]);
+export const RU_AGENT_REVIEW_PATHS = Object.freeze([
+  ...RU_PRESENTATION_REVIEW_PATHS, ...RU_CLIENT_RESILIENCE_REVIEW_PATHS,
+]);
+const allowed = new Set(RU_AGENT_REVIEW_PATHS);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = code => ({ ok: false, code, release_authorized: false });
 

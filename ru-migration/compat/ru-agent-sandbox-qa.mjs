@@ -3,13 +3,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { reviewRuPresentationPatch, RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
+import { reviewRuPresentationPatch, RU_AGENT_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 
 const TESTS = [
   'ru-migration/app/backend/test/hero-carousel.test.mjs',
   'ru-migration/app/backend/test/navigation-ui.test.mjs',
+  'ru-migration/app/backend/test/messages-ui.test.mjs',
+  'ru-migration/app/backend/test/notifications-ui.test.mjs',
 ];
-const SUPPORT = [...RU_PRESENTATION_REVIEW_PATHS, 'ru-migration/app/web/shell.css', ...TESTS];
+const SUPPORT = [...RU_AGENT_REVIEW_PATHS, 'ru-migration/app/web/shell.css', 'ru-migration/app/web/public-board.js', ...TESTS];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const fail = code => ({ ok: false, code, release_authorized: false });
 

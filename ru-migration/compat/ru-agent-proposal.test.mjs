@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { prepareRuAgentProposal, createLocalRuModel } from './ru-agent-proposal.mjs';
-import { RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
+import { RU_PRESENTATION_REVIEW_PATHS, RU_CLIENT_RESILIENCE_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 import { runRuAgentQueueTask, watchRuAgentQueue } from './ru-agent-queue-runner.mjs';
 import { reviewRuAgentTask } from './ru-agent-independent-qa.mjs';
 import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
@@ -36,7 +36,7 @@ function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'ru-agent-proposal-test-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  for (const path of RU_PRESENTATION_REVIEW_PATHS.slice(0, 2)) {
+  for (const path of [...RU_PRESENTATION_REVIEW_PATHS.slice(0, 2), ...RU_CLIENT_RESILIENCE_REVIEW_PATHS]) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     writeFileSync(join(cwd, path), 'export const value = 1;\n');
   }
@@ -174,4 +174,24 @@ test('independent QA rejects a substituted patch before contacting the bridge', 
     expectedPatchSha256: 'a'.repeat(64), bridge: async () => { called = true; } });
   assert.equal(result.code, 'INVALID_QA_SUBJECT');
   assert.equal(called, false);
+});
+
+test('client resilience proposals receive only recovery UI and cannot modify identity or presentation files', async t => {
+  const f = fixture(t);
+  const path = RU_CLIENT_RESILIENCE_REVIEW_PATHS[0];
+  const patch = f.patch.replaceAll(RU_PRESENTATION_REVIEW_PATHS[0], path);
+  const result = await prepareRuAgentProposal({ ...f, taskKey: 'audit_client_resilience',
+    model: async input => {
+      assert.deepEqual(input.sources.map(s => s.path), RU_CLIENT_RESILIENCE_REVIEW_PATHS);
+      assert.ok(input.guidance.restrictions.length);
+      return patch;
+    } });
+  assert.equal(result.code, 'PROPOSAL_AWAITING_INDEPENDENT_QA');
+  assert.deepEqual(result.review.paths, [path]);
+  for (const forbidden of [RU_PRESENTATION_REVIEW_PATHS[0], 'ru-migration/app/web/auth.js']) {
+    const rejected = await prepareRuAgentProposal({ ...f, taskKey: 'audit_client_resilience',
+      model: async () => patch.replaceAll(path, forbidden) });
+    assert.equal(rejected.ok, false);
+  }
+  assert.equal(f.git('status', '--porcelain'), '');
 });

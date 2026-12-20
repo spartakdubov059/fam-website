@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, fstatSync, lstatSync, openSync, closeSync, readSync, writeFileSync, fsyncSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { RU_PRESENTATION_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
+import { RU_AGENT_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const hex = (value, n) => typeof value === 'string' && value.length === n && /^[a-f0-9]+$/.test(value);
@@ -12,7 +12,7 @@ export const isValidRuAgentArtifact = a => a && Object.keys(a).sort().join(',') 
   && typeof a.patch === 'string' && Buffer.byteLength(a.patch) <= 120000 && digest(a.patch) === a.patchSha256
   && Array.isArray(a.approvedPaths) && a.approvedPaths.length > 0
   && new Set(a.approvedPaths).size === a.approvedPaths.length
-  && a.approvedPaths.every(p => RU_PRESENTATION_REVIEW_PATHS.includes(p));
+  && a.approvedPaths.every(p => RU_AGENT_REVIEW_PATHS.includes(p));
 
 export function isRuAgentArtifactDirectory(directory) {
   try {

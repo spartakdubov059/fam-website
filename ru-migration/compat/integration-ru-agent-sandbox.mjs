@@ -20,3 +20,23 @@ const result = runRuSandboxQa({ cwd, revision, patch, approvedPaths: [path],
 assert.equal(result.code, 'SANDBOX_REGRESSION_FAILED');
 assert.equal(result.release_authorized, false);
 console.log('RU_AGENT_SANDBOX_REGRESSION_REJECTED');
+
+// Exercise the newly permitted client files in the actual offline container.
+const notificationPath = 'ru-migration/app/web/notifications.js';
+const notificationPatch = (before, after) => 'diff --git a/' + notificationPath + ' b/' + notificationPath
+  + '\n--- a/' + notificationPath + '\n+++ b/' + notificationPath
+  + "\n@@ -109,5 +109,5 @@\n       const me = await request('/api/v1/me');"
+  + '\n       if (generation !== sequence || suspended) return;'
+  + '\n-' + before + '\n+' + after
+  + "\n       panel.hidden = !reopen; open.setAttribute('aria-expanded', String(reopen));"
+  + '\n       await refresh();\n';
+const ownerLine = "      if (!me.response.ok || me.result?.profile?.id !== owner) throw Error('session_changed');";
+const checkNotification = patch => runRuSandboxQa({ cwd, revision, patch, approvedPaths: [notificationPath],
+  imageId: process.env.FAM_RU_QA_IMAGE_ID, engine: process.env.FAM_RU_QA_ENGINE || 'podman',
+  connection: process.env.FAM_RU_QA_CONNECTION || undefined });
+const good = checkNotification(notificationPatch(ownerLine, ownerLine + ' // Require matching owner.'));
+assert.equal(good.code, 'SANDBOX_REGRESSION_PASSED');
+assert.ok(good.tests_run > 40);
+const bad = checkNotification(notificationPatch(ownerLine, "      if (!me.response.ok) throw Error('session_changed');"));
+assert.equal(bad.code, 'SANDBOX_REGRESSION_FAILED');
+console.log('RU_AGENT_CLIENT_RESILIENCE_QA_PASS', good.tests_run);
