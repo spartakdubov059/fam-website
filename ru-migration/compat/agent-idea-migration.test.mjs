@@ -77,3 +77,30 @@ test('agent idea schema and disposable YDB workflow preserve nullable fields wit
  assert.match(schema,/benefit DROP NOT NULL/);assert.match(schema,/evidence_summary DROP NOT NULL/);
  assert.match(workflow,/integration-synthetic-agent-idea-import\.mjs/);
 });
+
+test('agent ideas resume committed chunks and reject duplicate IDs before writing',async()=>{
+ const sources=Array.from({length:501},(_,i)=>idea(`00000000-0000-4000-8000-${(i+1).toString(16).padStart(12,'0')}`));
+ const mapped=mapLegacyAgentIdeas(sources,{profiles,schools,reviewManifest:sources.map(row=>review(row))});
+ assert.equal(mapped.ok,true);
+ const state=new Set();let begins=0,failAt=2;
+ const sql=async(strings,...values)=>{
+   const query=strings.join('?');
+   if(query.includes('SELECT id FROM fam_agent_ideas'))return [state.has(values[0])?[{id:values[0]}]:[]];
+   if(query.includes('AS exact_school'))return [[{exact:true}]];
+   if(query.includes('INSERT INTO fam_agent_ideas')){state.add(values[0]);return [[]];}
+   throw Error('unexpected query');
+ };
+ sql.begin=async callback=>{
+   if(++begins===failAt)throw Error('synthetic interruption');
+   const before=new Set(state);
+   try{return await callback(sql);}catch(error){state.clear();for(const id of before)state.add(id);throw error;}
+ };
+ const importer=createAgentIdeaYdbImporter(sql);
+ const first=await importer.importBatch(mapped);
+ assert.equal(first.ok,false);assert.equal(first.completed_rows,250);assert.equal(state.size,250);
+ const replay=await importer.importBatch(mapped);
+ assert.equal(replay.ok,true);assert.equal(replay.unchanged,250);assert.equal(replay.inserted,251);
+ const before=begins;
+ assert.equal((await importer.importBatch({...mapped,rows:[...mapped.rows,mapped.rows[0]]})).ok,false);
+ assert.equal(begins,before);assert.equal(state.size,501);
+});

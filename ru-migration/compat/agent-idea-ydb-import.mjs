@@ -50,16 +50,15 @@ function prepare(mapped){
 
 // Transactional target-only importer. Historical status is preserved verbatim;
 // old tasks are never resumed, and no new task is created from an idea.
-export function createAgentIdeaYdbImporter(sql){
+export function createAgentIdeaYdbImporter(sql,{batchSize=250}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
+  if(!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>500)throw new RangeError('invalid agent idea batch size');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid agent idea query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
-  return Object.freeze({async importBatch(mapped){
-    const plan=prepare(mapped);if(!plan.ok)return plan;
-    if(!plan.rows.length)return {ok:true,code:'AGENT_IDEA_BATCH_IMPORTED',inserted:0,unchanged:0,excluded:plan.excludedCount,live_import_authorized:false};
+  const importChunk=async chunk=>{
     try{return await sql.begin(async tx=>{
       let inserted=0,unchanged=0;
-      for(const row of plan.rows){
+      for(const row of chunk){
         if(row.reviewed_by!==null){
           const reviewer=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${row.reviewed_by};`);
           if(!reviewer.length||(row.school_id!==null&&!reviewer.some(profile=>profile.school_id===row.school_id)))abort('AGENT_IDEA_TARGET_REVIEWER_MISSING_OR_OUT_OF_SCOPE');
@@ -101,7 +100,17 @@ export function createAgentIdeaYdbImporter(sql){
         const confirmed=rows(await tx`SELECT id FROM fam_agent_ideas WHERE id = ${row.id} LIMIT 2;`);
         if(confirmed.length!==1)throw Error('agent idea import postcondition failed');inserted++;
       }
-      return {ok:true,code:'AGENT_IDEA_BATCH_IMPORTED',inserted,unchanged,excluded:plan.excludedCount,live_import_authorized:false};
+      return {ok:true,inserted,unchanged};
     });}catch(error){return fail(errorCode(error)??'AGENT_IDEA_IMPORT_ROLLED_BACK');}
+  };
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepare(mapped);if(!plan.ok)return plan;
+    let inserted=0,unchanged=0;
+    for(let offset=0;offset<plan.rows.length;offset+=batchSize){
+      const result=await importChunk(plan.rows.slice(offset,offset+batchSize));
+      if(!result.ok)return offset?{...result,inserted,unchanged,completed_rows:offset}:result;
+      inserted+=result.inserted;unchanged+=result.unchanged;
+    }
+    return {ok:true,code:'AGENT_IDEA_BATCH_IMPORTED',inserted,unchanged,excluded:plan.excludedCount,live_import_authorized:false};
   }});
 }
