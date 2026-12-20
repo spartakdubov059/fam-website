@@ -198,3 +198,31 @@ test('501 reviewed avatar receipts import in bounded transactions and resume aft
   const invalid=structuredClone(mapped);invalid.review_manifest.at(-1).source_sha256='0'.repeat(64);
   assert.equal((await importer.importBatch(invalid)).ok,false);assert.equal(transactions,4);
 });
+
+test('interrupted multi-batch avatar import retains staged files for retry',async()=>{
+  const uid=i=>`bbbbbbbb-bbbb-4bbb-8bbb-${(i+1).toString(16).padStart(12,'0')}`;
+  const qid=i=>`aaaaaaaa-aaaa-4aaa-8aaa-${(i+1).toString(16).padStart(12,'0')}`;
+  const rows=Array.from({length:501},(_,i)=>({...queue(qid(i),'queued'),user_id:uid(i),
+    image_path:`${uid(i)}/avatar_${uid(i)}_upload-1.webp`}));
+  const profiles=rows.map(row=>({id:row.user_id,school_id:school,pending_avatar_request_id:row.id}));
+  const manifest=rows.map(row=>({queue_id:row.id,source_sha256:legacyAvatarQueueDigest(row),decision:'retain',
+    reason_code:null,reviewed_by:reviewer,reviewed_at:'2026-11-25T10:00:00Z'}));
+  const store={async put({userId,idempotencyKey,sourceSha256}){
+    const t=idempotencyKey,id=`${t.slice(0,8)}-${t.slice(8,12)}-4${t.slice(13,16)}-8${t.slice(17,20)}-${t.slice(20,32)}`;
+    return {key:`pending/${userId}/${id}.webp`,contentType:'image/webp',bytes:targetBytes.length,
+      sha256:digest(targetBytes),sourceSha256,created:true,readbackVerified:true};
+  },async get(){return targetBytes;},async delete(){throw Error('staged media must survive interruption');}};
+  const mapped=await mapLegacyAvatarQueueWithMedia(rows,{profiles,reviewManifest:manifest,mediaStore:store,
+    readSourceObject:async()=>({bytes:sourceBytes,contentType:'image/webp'})});
+  assert.equal(mapped.ok,true);
+  const database=syntheticYdb();let transactions=0,deletes=0;
+  const sql=(...args)=>database.sql(...args);
+  sql.begin=async callback=>{if(++transactions===2)throw Error('interrupted');return database.sql.begin(callback);};
+  const importer=createAvatarReviewYdbImporter(sql,{mediaStore:{async delete(){deletes++;}}});
+  const interrupted=await importer.importBatch(mapped);
+  assert.equal(interrupted.completed_source_rows,500);assert.equal(interrupted.staged_media_preserved,true);
+  assert.equal(deletes,0);
+  const retry=await importer.importBatch(mapped);
+  assert.equal(retry.ok,true);assert.equal(retry.inserted,1);assert.equal(retry.unchanged,500);
+  assert.equal(database.state.reviews.length,501);
+});

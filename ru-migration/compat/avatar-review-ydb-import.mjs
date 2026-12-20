@@ -107,7 +107,7 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
     throw new TypeError('transactional YDB and private media cleanup are required');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid avatar review query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
-  async function importChunk(mapped){
+  async function importChunk(mapped,{preserveStagedMedia=false}={}){
     const plan=prepareAvatarReviewImportPlan(mapped);if(!plan.ok)return plan;
     const cleanup=async()=>{
       const failures=[];
@@ -194,6 +194,9 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
       return {ok:true,code:'AVATAR_REVIEW_BATCH_IMPORTED',inserted,unchanged,excluded:plan.excluded.size,
         review_manifest_sha256:createHash('sha256').update(JSON.stringify(plan.decisions)).digest('hex'),live_import_authorized:false};
     });}catch(error){
+      // A multi-transaction import must retain staged bytes for a safe retry.
+      if(preserveStagedMedia){try{onError(error);}catch{}
+        return fail(errCode(error)??'AVATAR_REVIEW_IMPORT_ROLLED_BACK');}
       let leftovers=[];try{leftovers=await cleanup();}catch{leftovers=['cleanup-failed'];}
       if(leftovers.length)return fail('AVATAR_MEDIA_CLEANUP_REQUIRED');
       try{onError(error);}catch{}
@@ -214,8 +217,8 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
         integrity:mapped.integrity.filter(row=>ids.has(row.review_id)),
         source_receipts:mapped.source_receipts.filter(row=>ids.has(row.source_id)),review_manifest:decisions,
         excluded:mapped.excluded.filter(row=>ids.has(row.source_id))};
-      const result=await importChunk(chunk);
-      if(!result.ok)return {...result,completed_source_rows:completed,inserted,unchanged,excluded};
+      const result=await importChunk(chunk,{preserveStagedMedia:true});
+      if(!result.ok)return {...result,completed_source_rows:completed,staged_media_preserved:true,inserted,unchanged,excluded};
       inserted+=result.inserted;unchanged+=result.unchanged;excluded+=result.excluded;completed+=decisions.length;
     }
     return {ok:true,code:'AVATAR_REVIEW_BATCH_IMPORTED',inserted,unchanged,excluded,
