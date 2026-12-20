@@ -7,7 +7,14 @@ declare
   v_lease uuid := '99999999-9999-4999-8999-999999999993';
   v_plan jsonb := '{"lead_role":"orchestrator","support_roles":[],"next_step":"ask_owner_to_clarify_or_split_request","executor_task_key":null,"risk":"low","confidence":"low","reason_code":"qwen_approval_required"}';
 begin
-  insert into auth.users(id) values(v_owner);
+  -- Full Supabase schemas run a profile trigger; minimal CI fixtures only have id.
+  if exists (select 1 from pg_catalog.pg_attribute
+    where attrelid='auth.users'::regclass and attname='raw_user_meta_data' and not attisdropped) then
+    execute 'insert into auth.users(id,raw_user_meta_data) values ($1,$2)'
+      using v_owner, '{"first_name":"Synthetic","last_name":"Fixture","person_type":"parent"}'::jsonb;
+  else
+    insert into auth.users(id) values(v_owner);
+  end if;
   insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
     values(v_request,v_owner,v_request,'FAM_CURRENT','Synthetic accessibility audit request');
   update private.fam_owner_request_triage set status='claimed',attempt_count=1,
