@@ -3,7 +3,7 @@ import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-
 import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
 import { observeLegalPublications, recordLegalObservation, publicationIndexUrl, recoverLegalObservations, listLegalObservationDates, legalDiagnosticLabel } from "./fam-legal-publication-monitor.mjs";
 import { syncOwnerPrEvidence } from "./fam-owner-pr-sync.mjs";
-import { fetchStaffWorkflowHealth, renderStaffWorkflowHealth } from "./fam-staff-workflow-health.mjs";
+import { fetchStaffWorkflowHealth, renderStaffWorkflowHealth, staffWorkflowWarnings } from "./fam-staff-workflow-health.mjs";
 import { bridgeRequest } from "./fam-agent-bridge.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,11 +24,18 @@ export function selectInspectorSignals(warnings, runId) {
   for (const warning of warnings) {
     const signal = mapInspectorWarning(warning);
     if (!signal || !INSPECTOR_PRIORITY.includes(signal.signal_code)) continue;
+    const source = typeof warning.source_event_id === "string" && /^ci:[1-9][0-9]{0,19}:[1-9][0-9]{0,3}$/.test(warning.source_event_id)
+      ? warning.source_event_id : null;
+    const candidate = { ...signal, source };
     const previous = byCode.get(signal.signal_code);
-    if (!previous || signal.occurrences > previous.occurrences) byCode.set(signal.signal_code, signal);
+    if (!previous || signal.occurrences > previous.occurrences ||
+        (signal.occurrences === previous.occurrences && (source || "") > (previous.source || ""))) {
+      byCode.set(signal.signal_code, candidate);
+    }
   }
   return INSPECTOR_PRIORITY.filter((code) => byCode.has(code)).map((code) => ({
-    ...byCode.get(code), event_id: "github:" + runId + ":" + code,
+    signal_code: code, occurrences: byCode.get(code).occurrences,
+    event_id: byCode.get(code).source || "github:" + runId + ":" + code,
   }));
 }
 
@@ -1074,6 +1081,8 @@ export async function main() {
         message: "Защищённые агрегаты Советника по развитию недоступны" });
     }
   }
+  const staffWorkflowHealth = await fetchStaffWorkflowHealth(path => api(path, token), process.env.GITHUB_REPOSITORY);
+  warnings.push(...staffWorkflowWarnings(staffWorkflowHealth));
   let inspectorOutcome = "Результат автоматической постановки";
   const syntheticSignal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
     ? (process.env.FAM_INSPECTOR_SYNTHETIC_SIGNAL || "none") : "none";
@@ -1118,7 +1127,6 @@ export async function main() {
     limited,
     deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink, staffHandoffs,
   });
-  const staffWorkflowHealth = await fetchStaffWorkflowHealth(path => api(path, token), process.env.GITHUB_REPOSITORY);
   const report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,

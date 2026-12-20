@@ -13,6 +13,7 @@ export const INSPECTOR_SIGNAL_CODES = Object.freeze([
 export function mapInspectorWarning(warning) {
   const mapping = {
     postmerge_workflow_failure: "ci_workflow_failure",
+    staff_workflow_failure: "ci_workflow_failure",
     supabase_queue_failures: "worker_queue_failure",
     supabase_expired_leases: "worker_expired_lease",
     worker_execution_failure: "worker_queue_failure",

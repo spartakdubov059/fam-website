@@ -37,7 +37,9 @@ export async function fetchStaffWorkflowHealth(request, repository) {
   return Promise.all(WORKFLOWS.map(async ([role, workflow, name]) => {
     try {
       const body = await request("/actions/workflows/" + workflow + "/runs?branch=main&per_page=20");
-      return { role, state: summarizeStaffWorkflowRuns(body, repository, name), run_id: latestStaffRun(body, repository, name)?.id ?? null };
+      const latest = latestStaffRun(body, repository, name);
+      return { role, state: summarizeStaffWorkflowRuns(body, repository, name),
+        run_id: latest?.id ?? null, run_attempt: latest?.run_attempt ?? null };
     } catch { return { role, state: "unavailable" }; }
   }));
 }
@@ -60,4 +62,17 @@ export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
     }
     return line;
   }).join("\n");
+}
+
+// Only verified terminal failures from the trusted main workflow feed the
+// Inspector. A missing source or running job is never a confirmed failure.
+export function staffWorkflowWarnings(rows) {
+  const roles = new Set(WORKFLOWS.map(([role]) => role));
+  if (!Array.isArray(rows) || rows.length > roles.size) return [];
+  return rows.filter(row => row?.state === "failed" && roles.has(row.role) &&
+    Number.isSafeInteger(row.run_id) && row.run_id > 0 &&
+    Number.isSafeInteger(row.run_attempt) && row.run_attempt > 0 && row.run_attempt <= 1000)
+    .map(row => ({ code: "staff_workflow_failure", severity: "high", count: 1,
+      source_event_id: "ci:" + row.run_id + ":" + row.run_attempt,
+      message: "Подтверждён сбой CI штаба: " + row.role + "; запуск " + row.run_id + "." }));
 }

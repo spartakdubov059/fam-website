@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeStaffWorkflowRuns, fetchStaffWorkflowHealth, renderStaffWorkflowHealth } from "../../scripts/fam-staff-workflow-health.mjs";
+import { summarizeStaffWorkflowRuns, fetchStaffWorkflowHealth, renderStaffWorkflowHealth, staffWorkflowWarnings } from "../../scripts/fam-staff-workflow-health.mjs";
 const repo = "example/team", name = "FAM agent governance";
 const run = (extra={}) => ({ name, id: 1, run_number: 1, run_attempt: 1, head_branch: "main",
   head_repository: {full_name: repo}, event: "schedule", status: "completed", conclusion: "success", ...extra });
@@ -29,4 +29,28 @@ test("a successful workflow cannot imply that the model ran", () => {
     name:"Запустить локальную модель и подготовить patch",conclusion:"skipped"}]};
   assert.match(renderStaffWorkflowHealth(rows,[{id:42,jobs:[job]}]),/шаг модели пропущен/);
   assert.match(renderStaffWorkflowHealth(rows,[{id:41,jobs:[job]}]),/шаг модели не подтверждён/);
+});
+
+test("only verified failed main runs produce stable Inspector evidence", async () => {
+  const { selectInspectorSignals } = await import("../../scripts/fam-agent-governance.mjs");
+  const warnings = staffWorkflowWarnings([
+    {role:"integration", state:"failed", run_id:1234, run_attempt:2},
+    {role:"coder", state:"unavailable", run_id:99, run_attempt:1},
+    {role:"unknown", state:"failed", run_id:42, run_attempt:1},
+    {role:"moderation", state:"failed", run_id:0, run_attempt:1},
+  ]);
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(selectInspectorSignals(warnings, "500"), [
+    {signal_code:"ci_workflow_failure", occurrences:1, event_id:"ci:1234:2"}
+  ]);
+  assert.deepEqual(selectInspectorSignals(warnings, "501"), selectInspectorSignals(warnings, "500"));
+});
+
+test("verified workflow warnings are collected before the Inspector dispatch decision", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
+  const collected = source.indexOf("warnings.push(...staffWorkflowWarnings(staffWorkflowHealth))");
+  const selected = source.indexOf("selectedSignals = selectInspectorSignals(warnings");
+  const dispatched = source.indexOf("const dispatchResult = await coordinateStaffDispatch");
+  assert.ok(collected > 0 && selected > collected && dispatched > selected);
 });
