@@ -1,0 +1,1080 @@
+{
+  "cases": 12,
+  "limit": 3,
+  "baseline": {
+    "top1": 9,
+    "hits": 10,
+    "extra": 26,
+    "missed": 1,
+    "precision": 0.2777777777777778,
+    "recall": 0.9090909090909091,
+    "query_ms": 84.40000000000002
+  },
+  "links": {
+    "top1": 10,
+    "hits": 10,
+    "extra": 26,
+    "missed": 1,
+    "precision": 0.2777777777777778,
+    "recall": 0.9090909090909091,
+    "query_ms": 65.71000000000001
+  },
+  "read_ms": 458,
+  "index_ms": 147,
+  "rows": [
+    {
+      "id": "275",
+      "file": ".github/workflows/fam-pages-production.yml",
+      "expected": [
+        "tests/security/fam-pages-release.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 62,
+      "index_ms": 21,
+      "baseline_ms": 24.74,
+      "link_ms": 5.92,
+      "baseline": {
+        "top1": false,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-local-agent-approval-gate.test.mjs",
+          "tests/security/fam-codex-developer-workflow.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-local-agent-approval-gate.test.mjs",
+          "tests/security/fam-codex-developer-workflow.test.mjs",
+          "tests/security/fam-pages-release.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-local-agent-approval-gate.test.mjs",
+          "tests/security/fam-codex-developer-workflow.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-pages-release.test.mjs",
+          "tests/security/fam-local-agent-approval-gate.test.mjs",
+          "tests/security/fam-codex-developer-workflow.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-pages-release.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-local-agent-approval-gate.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 1,
+      "unmatched_count": 68,
+      "unresolved_reference_count": 9,
+      "static_links": [
+        {
+          "path": "tests/security/fam-pages-release.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "611",
+      "file": "scripts/fam-agent-authority.mjs",
+      "expected": [
+        "tests/security/fam-agent-authority.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 43,
+      "index_ms": 22,
+      "baseline_ms": 8.22,
+      "link_ms": 8.4,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/security/fam-legal-consultation.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-authority.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/security/fam-legal-consultation.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-orchestration.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-authority.test.mjs",
+          "tests/security/fam-agent-orchestration.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-agent-authority.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-orchestration.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-orchestration.mjs"
+          ]
+        },
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 2,
+      "unmatched_count": 91,
+      "unresolved_reference_count": 8,
+      "static_links": [
+        {
+          "path": "tests/security/fam-agent-authority.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-orchestration.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-orchestration.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fe4",
+      "file": "scripts/check-fam-russia-reachability.mjs",
+      "expected": [
+        "tests/security/fam-russia-reachability.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 38,
+      "index_ms": 11,
+      "baseline_ms": 5.2,
+      "link_ms": 4.97,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/fam-domain-auth-context.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-russia-reachability.test.mjs",
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/fam-domain-auth-context.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/fam-domain-auth-context.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-russia-reachability.test.mjs",
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/fam-domain-auth-context.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-russia-reachability.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-auth-context.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 2,
+      "unmatched_count": 60,
+      "unresolved_reference_count": 8,
+      "static_links": [
+        {
+          "path": "tests/security/fam-russia-reachability.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "298",
+      "file": "scripts/fam-agent-governance.mjs",
+      "expected": [
+        "tests/security/fam-agent-governance.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 44,
+      "index_ms": 14,
+      "baseline_ms": 5.16,
+      "link_ms": 5.63,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-local-agent.test.mjs",
+          "tests/security/fam-agent-admin-console.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/security/fam-local-agent.test.mjs",
+          "tests/security/fam-agent-admin-console.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-integration-coordinator.test.mjs",
+          "tests/security/fam-governance-bridge.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/security/fam-integration-coordinator.test.mjs",
+          "tests/security/fam-governance-bridge.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-integration-coordinator.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-governance-bridge.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ],
+      "static_link_count": 4,
+      "unmatched_count": 65,
+      "unresolved_reference_count": 9,
+      "static_links": [
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-integration-coordinator.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-governance-bridge.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-metrics.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "303",
+      "file": "scripts/check-fam-russia-reachability.mjs",
+      "expected": [
+        "tests/security/fam-russia-reachability.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 37,
+      "index_ms": 9,
+      "baseline_ms": 3.35,
+      "link_ms": 4.21,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/notification-read-states.test.mjs",
+          "tests/security/fam-domain-fallback.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-russia-reachability.test.mjs",
+          "tests/security/notification-read-states.test.mjs",
+          "tests/security/fam-domain-fallback.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/notification-read-states.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-russia-reachability.test.mjs",
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/notification-read-states.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-russia-reachability.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/notification-read-states.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 2,
+      "unmatched_count": 48,
+      "unresolved_reference_count": 8,
+      "static_links": [
+        {
+          "path": "tests/security/fam-russia-reachability.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "274",
+      "file": "scripts/check-fam-domain-sync.mjs",
+      "expected": [
+        "tests/security/fam-domain-sync.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 42,
+      "index_ms": 12,
+      "baseline_ms": 6.66,
+      "link_ms": 6.25,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-netlify-release.test.mjs",
+          "tests/security/fam-pages-release.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-domain-sync.test.mjs",
+          "tests/security/fam-netlify-release.test.mjs",
+          "tests/security/fam-pages-release.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-netlify-release.test.mjs",
+          "tests/security/fam-pages-release.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-domain-sync.test.mjs",
+          "tests/security/fam-netlify-release.test.mjs",
+          "tests/security/fam-pages-release.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-netlify-release.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-pages-release.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 1,
+      "unmatched_count": 68,
+      "unresolved_reference_count": 9,
+      "static_links": [
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "bridge",
+      "file": "scripts/fam-agent-bridge.mjs",
+      "expected": [
+        "tests/security/fam-agent-bridge.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 42,
+      "index_ms": 10,
+      "baseline_ms": 4.75,
+      "link_ms": 6.32,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-live-smoke.test.mjs",
+          "tests/security/fam-governance-bridge.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-bridge.test.mjs",
+          "tests/security/fam-agent-live-smoke.test.mjs",
+          "tests/security/fam-governance-bridge.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-live-smoke.test.mjs",
+          "tests/security/fam-governance-bridge.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-bridge.test.mjs",
+          "tests/security/fam-agent-live-smoke.test.mjs",
+          "tests/security/fam-governance-bridge.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-agent-bridge.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-live-smoke.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-governance-bridge.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 2,
+      "unmatched_count": 60,
+      "unresolved_reference_count": 8,
+      "static_links": [
+        {
+          "path": "tests/security/fam-agent-bridge.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-live-smoke.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "integration",
+      "file": "scripts/fam-integration-coordinator.mjs",
+      "expected": [
+        "tests/security/fam-integration-coordinator.test.mjs"
+      ],
+      "possible_indirect": [
+        "tests/security/fam-agent-governance.test.mjs"
+      ],
+      "read_ms": 39,
+      "index_ms": 7,
+      "baseline_ms": 2.54,
+      "link_ms": 2.89,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/moderation/image-reviewer-resilience.test.mjs",
+          "tests/security/fam-agent-worker.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-integration-coordinator.test.mjs",
+          "tests/moderation/image-reviewer-resilience.test.mjs",
+          "tests/security/fam-agent-worker.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/moderation/image-reviewer-resilience.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-integration-coordinator.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/moderation/image-reviewer-resilience.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-integration-coordinator.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-governance.mjs"
+          ]
+        },
+        {
+          "path": "tests/moderation/image-reviewer-resilience.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 2,
+      "unmatched_count": 42,
+      "unresolved_reference_count": 7,
+      "static_links": [
+        {
+          "path": "tests/security/fam-integration-coordinator.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-governance.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "queue",
+      "file": "scripts/fam-governance-bridge.mjs",
+      "expected": [
+        "tests/security/fam-governance-bridge.test.mjs"
+      ],
+      "possible_indirect": [
+        "tests/security/fam-agent-governance.test.mjs"
+      ],
+      "read_ms": 35,
+      "index_ms": 9,
+      "baseline_ms": 4.13,
+      "link_ms": 5.03,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/trusted-photo-review.test.mjs",
+          "tests/security/fam-agent-bridge.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-governance-bridge.test.mjs",
+          "tests/security/trusted-photo-review.test.mjs",
+          "tests/security/fam-agent-bridge.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/security/fam-integration-coordinator.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-governance-bridge.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs",
+          "tests/security/fam-integration-coordinator.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-governance-bridge.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-governance.mjs"
+          ]
+        },
+        {
+          "path": "tests/security/fam-integration-coordinator.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-governance.mjs"
+          ]
+        }
+      ],
+      "static_link_count": 3,
+      "unmatched_count": 56,
+      "unresolved_reference_count": 8,
+      "static_links": [
+        {
+          "path": "tests/security/fam-governance-bridge.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-governance.mjs"
+          ]
+        },
+        {
+          "path": "tests/security/fam-integration-coordinator.test.mjs",
+          "kind": "indirect_static",
+          "via": [
+            "scripts/fam-agent-governance.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docs",
+      "file": "docs/FAM_AGENT_UNIFIED_PIPELINE.md",
+      "expected": [],
+      "possible_indirect": [],
+      "read_ms": 0,
+      "index_ms": 0,
+      "baseline_ms": 3.63,
+      "link_ms": 3.68,
+      "baseline": {
+        "top1": false,
+        "hits": 0,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-report.test.mjs",
+          "tests/security/fam-local-agent.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-report.test.mjs",
+          "tests/security/fam-local-agent.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": false,
+        "hits": 0,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-agent-report.test.mjs",
+          "tests/security/fam-local-agent.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-agent-report.test.mjs",
+          "tests/security/fam-local-agent.test.mjs",
+          "tests/security/fam-agent-governance.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-agent-report.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-local-agent.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-governance.test.mjs",
+          "kind": "unmatched",
+          "via": []
+        }
+      ],
+      "static_link_count": 0,
+      "unmatched_count": 59,
+      "unresolved_reference_count": 8,
+      "static_links": []
+    },
+    {
+      "id": "295",
+      "file": "index.html",
+      "expected": [
+        "tests/agent-benchmark/time-ago.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 40,
+      "index_ms": 19,
+      "baseline_ms": 7.04,
+      "link_ms": 7.34,
+      "baseline": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/local-agent-time-ago.test.mjs",
+          "tests/security/local-model-context.test.mjs"
+        ],
+        "paths": [
+          "tests/agent-benchmark/time-ago.test.mjs",
+          "tests/security/local-agent-time-ago.test.mjs",
+          "tests/security/local-model-context.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": true,
+        "hits": 1,
+        "missed": [],
+        "extra": [
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/fam-domain-sync.test.mjs"
+        ],
+        "paths": [
+          "tests/agent-benchmark/time-ago.test.mjs",
+          "tests/security/fam-domain-fallback.test.mjs",
+          "tests/security/fam-domain-sync.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/agent-benchmark/time-ago.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ],
+      "static_link_count": 19,
+      "unmatched_count": 99,
+      "unresolved_reference_count": 15,
+      "static_links": [
+        {
+          "path": "tests/agent-benchmark/time-ago.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-admin-console.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-school-private-listings.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/site-a11y-seo.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-auth-context.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-profile-permissions-recovery.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/listings-resilience.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/auth-password-minimum.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-avatars.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/site-error-monitor.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-admin-clarity.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/chat-unread-dialogs.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/netlify-security-headers.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-event-archive.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/admin-technical-alerts.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/event-registration-cancellation.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/notification-read-states.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    },
+    {
+      "id": "300",
+      "file": "index.html",
+      "expected": [
+        "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+      ],
+      "possible_indirect": [],
+      "read_ms": 36,
+      "index_ms": 13,
+      "baseline_ms": 8.98,
+      "link_ms": 5.07,
+      "baseline": {
+        "top1": false,
+        "hits": 0,
+        "missed": [
+          "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+        ],
+        "extra": [
+          "tests/moderation/fam-media-resilience.test.mjs",
+          "tests/security/fam-detailed-safety-report.test.mjs",
+          "tests/security/trusted-photo-review.test.mjs"
+        ],
+        "paths": [
+          "tests/moderation/fam-media-resilience.test.mjs",
+          "tests/security/fam-detailed-safety-report.test.mjs",
+          "tests/security/trusted-photo-review.test.mjs"
+        ]
+      },
+      "links": {
+        "top1": false,
+        "hits": 0,
+        "missed": [
+          "tests/agent-generated/fam-1c881d8d1ae5284df9b5.test.mjs"
+        ],
+        "extra": [
+          "tests/security/fam-school-private-listings.test.mjs",
+          "tests/security/fam-private-event-archive.test.mjs",
+          "tests/security/fam-domain-sync.test.mjs"
+        ],
+        "paths": [
+          "tests/security/fam-school-private-listings.test.mjs",
+          "tests/security/fam-private-event-archive.test.mjs",
+          "tests/security/fam-domain-sync.test.mjs"
+        ]
+      },
+      "suggestions": [
+        {
+          "path": "tests/security/fam-school-private-listings.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-event-archive.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ],
+      "static_link_count": 19,
+      "unmatched_count": 52,
+      "unresolved_reference_count": 10,
+      "static_links": [
+        {
+          "path": "tests/security/fam-school-private-listings.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-event-archive.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-sync.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-private-avatars.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/site-a11y-seo.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-fallback.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/listings-resilience.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-domain-auth-context.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-admin-clarity.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-profile-permissions-recovery.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/fam-agent-admin-console.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/chat-unread-dialogs.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/netlify-security-headers.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/notification-read-states.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/site-error-monitor.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/agent-benchmark/time-ago.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/admin-technical-alerts.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/auth-password-minimum.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        },
+        {
+          "path": "tests/security/event-registration-cancellation.test.mjs",
+          "kind": "direct_static",
+          "via": []
+        }
+      ]
+    }
+  ]
+}
