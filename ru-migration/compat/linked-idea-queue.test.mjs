@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {prepareLinkedIdeaQueue,createLinkedIdeaQueueVerifier} from './linked-idea-queue.mjs';
 
 const user='11111111-1111-4111-8111-111111111111',idea='22222222-2222-4222-8222-222222222222';
@@ -41,4 +42,20 @@ test('requeued images must still be linked and awaiting review',async()=>{
   role='school_admin';suspended=true;assert.equal((await verifier.importBatch(queue)).code,'LINKED_IDEA_QUEUE_REVIEWER_SUSPENDED');
   assert.equal(prepareLinkedIdeaQueue({...queue,rows:[{...queue.rows[0],reviewed_by:user}]},ideas).code,
     'LINKED_IDEA_QUEUE_SELF_REVIEW');
+});
+
+
+test('large reviewed queue validates all receipts without losing ownership checks',()=>{
+  const {ideas,queue}=fixture();
+  const expanded={...ideas,content:{ideas:[],image_manifest:[]}};
+  const rows=[];
+  for(let i=0;i<501;i++){
+    const id=randomUUID();
+    expanded.content.ideas.push({id,user_id:user,school_id:'school'});
+    expanded.content.image_manifest.push({idea_id:id,user_id:user,school_id:'school',source_key_sha256s:[digest]});
+    rows.push({...queue.rows[0],source_id:randomUUID(),idea_id:id,decision:'archive_terminal'});
+  }
+  assert.equal(prepareLinkedIdeaQueue({...queue,rows},expanded).count,501);
+  rows[500]={...rows[500],reviewed_by:user};
+  assert.equal(prepareLinkedIdeaQueue({...queue,rows},expanded).code,'LINKED_IDEA_QUEUE_SELF_REVIEW');
 });

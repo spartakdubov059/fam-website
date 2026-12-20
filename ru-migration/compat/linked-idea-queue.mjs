@@ -10,11 +10,12 @@ const fail=code=>({ok:false,code,live_import_authorized:false});
 // queue receipt must be accounted for by the same imported idea and image.
 export function prepareLinkedIdeaQueue(plan,ideaPlan){
   if(plan?.code!=='IDEA_QUEUE_LINKED_PLAN'||!hex.test(plan.source_digest)
-    ||!Array.isArray(plan.rows)||plan.rows.length>500||!ideaPlan?.content?.ideas||!ideaPlan.media)
+    ||!Array.isArray(plan.rows)||plan.rows.length>30000||!ideaPlan?.content?.ideas||!ideaPlan.media)
     return fail('INVALID_LINKED_IDEA_QUEUE');
-  const media=prepareIdeaImageImportPlan(ideaPlan.media);
+  const media=prepareIdeaImageImportPlan(ideaPlan.media,30000);
   if(!media.ok)return fail('INVALID_LINKED_IDEA_MEDIA');
   const ideas=new Map(ideaPlan.content.ideas.map(idea=>[idea.id,idea]));
+  const manifests=new Map(ideaPlan.content.image_manifest.map(row=>[row.idea_id,row]));
   const ids=new Set(),refs=new Set(),requeued=[],reviews=[];
   for(const row of plan.rows){
     if(!exact(row,['source_id','source_sha256','idea_id','image_index','decision','reviewed_by','reviewed_at'])
@@ -28,7 +29,7 @@ export function prepareLinkedIdeaQueue(plan,ideaPlan){
       return fail('INVALID_LINKED_IDEA_QUEUE_RECEIPT');
     const idea=ideas.get(row.idea_id);
     if(row.reviewed_by===idea.user_id)return fail('LINKED_IDEA_QUEUE_SELF_REVIEW');
-    const manifest=ideaPlan.content.image_manifest?.find(item=>item.idea_id===row.idea_id);
+    const manifest=manifests.get(row.idea_id);
     if(!manifest||manifest.user_id!==idea.user_id||manifest.school_id!==idea.school_id
       ||!hex.test(manifest.source_key_sha256s?.[row.image_index]??''))
       return fail('LINKED_IDEA_QUEUE_SOURCE_MISSING');

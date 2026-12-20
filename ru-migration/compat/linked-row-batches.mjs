@@ -1,3 +1,4 @@
+import { validateFullIdeaImportPlan } from './idea-ydb-import.mjs';
 import { validateListingImportPlan } from './listing-ydb-import.mjs';
 // Only independent rows can be split. Coupled plans (media, locks, occupancy,
 // account links) require their own domain-specific transaction boundaries.
@@ -77,4 +78,40 @@ export async function importLinkedListingBatches(importer, plan, batchSize = 100
     }
     return { ok: true, code: 'LINKED_LISTING_BATCHES_IMPORTED', inserted, unchanged, live_import_authorized: false };
   } catch { return fail('LINKED_LISTING_BATCH_UNAVAILABLE'); }
+}
+
+// Keep each idea, all of its images and its review state in one transaction.
+// Validate the whole manifest before splitting, including cross-batch keys.
+export async function importLinkedIdeaBatches(importer, plan, batchSize=100) {
+  const fail=code=>({ok:false,code,live_import_authorized:false});
+  if(typeof importer?.importBatch!=='function'||!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>500)
+    return fail('INVALID_LINKED_IDEA_BATCHES');
+  if(Array.isArray(plan?.content?.ideas)&&!plan.content.ideas.length)return importer.importBatch(plan);
+  const validated=validateFullIdeaImportPlan(plan?.content,plan?.media);
+  if(!validated.ok)return validated;
+  const imagesByIdea=new Map(),integrityByKey=new Map(plan.media.image_integrity.map(row=>[row.object_key,row]));
+  const pendingByKey=new Map(plan.media.pending_media.map(row=>[row.object_key,row]));
+  const reviewsById=new Map(plan.media.idea_review_states.map(row=>[row.idea_id,row]));
+  const manifestById=new Map(plan.content.image_manifest.map(row=>[row.idea_id,row]));
+  for(const image of plan.media.idea_images){
+    const group=imagesByIdea.get(image.idea_id)??[];group.push(image);imagesByIdea.set(image.idea_id,group);
+  }
+  let inserted=0,unchanged=0;
+  try{
+    for(let offset=0;offset<plan.content.ideas.length;offset+=batchSize){
+      const ideas=plan.content.ideas.slice(offset,offset+batchSize);
+      const images=ideas.flatMap(row=>imagesByIdea.get(row.id)??[]);
+      const media={...plan.media,idea_images:images,pending_media:images.map(row=>pendingByKey.get(row.object_key)),
+        image_integrity:images.map(row=>integrityByKey.get(row.object_key)),
+        idea_review_states:ideas.flatMap(row=>reviewsById.has(row.id)?[reviewsById.get(row.id)]:[])};
+      const content={...plan.content,ideas,image_manifest:ideas.map(row=>manifestById.get(row.id))};
+      const result=await importer.importBatch({...plan,content,media});
+      if(!result?.ok)return result||fail('LINKED_IDEA_BATCH_UNAVAILABLE');
+      if(!Number.isSafeInteger(result.inserted)||!Number.isSafeInteger(result.unchanged)
+          ||result.inserted<0||result.unchanged<0||result.inserted+result.unchanged!==ideas.length)
+        return fail('LINKED_IDEA_BATCH_COUNT_MISMATCH');
+      inserted+=result.inserted;unchanged+=result.unchanged;
+    }
+    return {ok:true,code:'LINKED_IDEA_BATCHES_IMPORTED',inserted,unchanged,live_import_authorized:false};
+  }catch{return fail('LINKED_IDEA_BATCH_UNAVAILABLE');}
 }

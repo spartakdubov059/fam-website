@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import {exportLegacyIdeas} from './idea-source-export.mjs';
+import {importLinkedIdeaBatches} from './linked-row-batches.mjs';
+import {verifyStagingInstance,ydbPort} from './local-staging/staging-config.mjs';
 import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
 
 const user='edededed-eded-4ded-8ded-edededed0101';
@@ -48,7 +50,8 @@ async function makePlan(targetIdea,sourcePaths,aiStatus='approved'){
 }
 
 async function run(){
-  const driver=new Driver('grpc://127.0.0.1:2136/local');
+  if(ydbPort!==2136)await verifyStagingInstance();
+  const driver=new Driver('grpc://127.0.0.1:'+ydbPort+'/local',{'ydb.sdk.enable_discovery':false});
   let ready=false,fixtureReserved=false,fixtureKeys=[];
   try{
     await driver.ready();
@@ -85,6 +88,10 @@ async function run(){
       assert.equal(media.status,'linked');assert.equal(media.user_id,user);
     }
     assert.deepEqual(await importer.importBatch(plan.content,plan.media),{ok:true,code:'IDEA_BATCH_IMPORTED',inserted:0,unchanged:1,inserted_images:0,unchanged_images:2,live_import_authorized:false});
+    const replay=await importLinkedIdeaBatches({async importBatch(chunk){
+      return importer.importBatch(chunk.content,chunk.media);
+    }},plan,1);
+    assert.deepEqual([replay.inserted,replay.unchanged],[0,1]);
 
     const rejectedImport=await importer.importBatch(rejectedPlan.content,rejectedPlan.media);
     assert.deepEqual(rejectedImport,{ok:true,code:'IDEA_BATCH_IMPORTED',inserted:1,unchanged:0,inserted_images:1,unchanged_images:0,live_import_authorized:false});

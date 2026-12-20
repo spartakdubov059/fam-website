@@ -20,10 +20,21 @@ export function legacyIdeaQueueDigest(row){
 // Reconcile every historical queue row against that plan without replaying
 // leases, retry counters or historical moderation decisions.
 export function reconcileLegacyIdeaQueue(rows,{ideas,mediaPlan,decisions}={}){
-  if(!Array.isArray(rows)||rows.length>500||!Array.isArray(ideas)||!Array.isArray(decisions)
+  if(!Array.isArray(rows)||rows.length>30000||!Array.isArray(ideas)||!Array.isArray(decisions)
     ||decisions.length!==rows.length||!mediaPlan?.ok||!Array.isArray(mediaPlan.idea_images)
     ||!Array.isArray(mediaPlan.image_integrity))return fail('INVALID_IDEA_QUEUE_INPUT');
   const ideaById=new Map(),reviewById=new Map(),seen=new Set(),refs=new Set(),receipts=[];
+  const imageByRef=new Map(),integrityByRef=new Map();
+  for(const image of mediaPlan.idea_images){
+    const key=image.idea_id+':'+image.image_index;
+    if(imageByRef.has(key))return fail('IDEA_QUEUE_MEDIA_RECONCILIATION_REQUIRED');
+    imageByRef.set(key,image);
+  }
+  for(const image of mediaPlan.image_integrity){
+    const key=image.idea_id+':'+image.image_index;
+    if(integrityByRef.has(key))return fail('IDEA_QUEUE_MEDIA_RECONCILIATION_REQUIRED');
+    integrityByRef.set(key,image);
+  }
   for(const idea of ideas){
     if(!idea||!uuid.test(idea.id)||!uuid.test(idea.user_id)||typeof idea.school_id!=='string'
       ||!Array.isArray(idea.image_paths)||ideaById.has(idea.id))return fail('INVALID_IDEA_QUEUE_RELATION');
@@ -57,12 +68,11 @@ export function reconcileLegacyIdeaQueue(rows,{ideas,mediaPlan,decisions}={}){
     const terminal=['approved','rejected','failed'].includes(row.status);
     if((decision.decision==='archive_terminal')!==terminal)return fail('IDEA_QUEUE_DECISION_MISMATCH');
     if(!terminal){
-      const images=mediaPlan.idea_images.filter(image=>image.idea_id===row.idea_id&&image.image_index===index
-        &&image.user_id===row.user_id&&image.school_id===row.school_id);
-      const integrity=mediaPlan.image_integrity.filter(image=>image.idea_id===row.idea_id&&image.image_index===index
-        &&image.object_key===images[0]?.object_key
-        &&image.source_key_sha256===createHash('sha256').update(row.image_path).digest('hex'));
-      if(images.length!==1||integrity.length!==1)return fail('IDEA_QUEUE_MEDIA_RECONCILIATION_REQUIRED');
+      const image=imageByRef.get(ref),integrity=integrityByRef.get(ref);
+      if(!image||!integrity||image.user_id!==row.user_id||image.school_id!==row.school_id
+        ||integrity.object_key!==image.object_key
+        ||integrity.source_key_sha256!==createHash('sha256').update(row.image_path).digest('hex'))
+        return fail('IDEA_QUEUE_MEDIA_RECONCILIATION_REQUIRED');
     }
     receipts.push(Object.freeze({source_id:row.id,source_sha256:decision.source_sha256,
       idea_id:row.idea_id,image_index:index,decision:decision.decision,

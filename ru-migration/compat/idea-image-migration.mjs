@@ -23,10 +23,11 @@ function safeTargetKey(value,userId){
   return typeof value==='string'&&new RegExp(`^pending/${userId}/${UUID_PART}\\.webp$`,'i').test(value);
 }
 
-export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject,mediaStore}={}){
+export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject,mediaStore,maxTotalBytes=MAX_BATCH_BYTES}={}){
   if(!Array.isArray(sourceIdeas)||sourceIdeas.length>10000||!Array.isArray(profiles)
       ||typeof readSourceObject!=='function'||typeof mediaStore?.put!=='function'
-      ||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function')return fail('INVALID_IDEA_IMAGE_INPUT');
+      ||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function'
+      ||!Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<1||maxTotalBytes>30000*MAX_SOURCE_IMAGE_BYTES)return fail('INVALID_IDEA_IMAGE_INPUT');
   const schoolByUser=new Map();
   for(const profile of profiles){
     if(!exact(profile,['user_id','school_id'])||!UUID.test(profile.user_id)
@@ -50,7 +51,6 @@ export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject
       sourceKeys.add(source.key);refs.push({idea,source,imageIndex});
     }
   }
-  if(refs.length>500)return fail('IDEA_IMAGE_BATCH_LIMIT');
   if(!refs.length)return Object.freeze({ok:true,code:'IDEA_IMAGE_MAPPING_READY',idea_images:Object.freeze([]),
     pending_media:Object.freeze([]),idea_review_states:Object.freeze([]),image_integrity:Object.freeze([]),live_import_authorized:false});
 
@@ -63,7 +63,7 @@ export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject
       if(!exact(object,['bytes','contentType'])||!Buffer.isBuffer(object.bytes)||object.bytes.length<1
           ||object.bytes.length>MAX_SOURCE_IMAGE_BYTES||MIME_EXT.get(source.extension)!==object.contentType)
         throw new Error('invalid source idea image');
-      totalBytes+=object.bytes.length;if(totalBytes>MAX_BATCH_BYTES)throw new Error('idea image batch exceeds byte limit');
+      totalBytes+=object.bytes.length;if(totalBytes>maxTotalBytes)throw new Error('idea image batch exceeds byte limit');
       const sourceSha256=digest(object.bytes);
       const idempotencyKey=createHmac('sha256','fam-ru-idea-image-migration-v1')
         .update(`${idea.id}\0${imageIndex}\0${source.key}`).digest('hex').slice(0,32);

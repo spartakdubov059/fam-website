@@ -1,7 +1,10 @@
+import {createIdeaYdbImporter} from './idea-ydb-import.mjs';
+import {mapLegacyIdeas} from './idea-migration.mjs';
+import {mapLegacyIdeaImages} from './idea-image-migration.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { importLinkedRowBatches, importLinkedListingBatches, supportsLinkedRowBatches } from './linked-row-batches.mjs';
+import { createHash, randomUUID } from 'node:crypto';
+import { importLinkedRowBatches, importLinkedListingBatches, importLinkedIdeaBatches, supportsLinkedRowBatches } from './linked-row-batches.mjs';
 
 const favoritePlan = count => ({
   ok: true, code: 'FAVORITE_MAPPING_READY', live_import_authorized: false,
@@ -135,4 +138,57 @@ test('listing chunks keep private media attached and reject global conflicts bef
   const before = calls;
   assert.equal((await importLinkedListingBatches(importer, { ...plan, listings: [...listings, listings[0]] })).ok, false);
   assert.equal(calls, before);
+});
+
+
+test('501 ideas retain image links and review state across interruption and replay',async()=>{
+  const user=randomUUID(),stamp='2026-01-01T00:00:00Z',bytes=Buffer.from('synthetic image');
+  const source=Array.from({length:501},()=>{
+    const id=randomUUID();
+    return {id,user_id:user,school_id:'synthetic',text:'Синтетическая идея',ai_status:'approved',
+      ai_summary:null,ai_reason:null,admin_status:'new',created_at:stamp,image_paths:[user+'/idea_'+id+'.png']};
+  });
+  const profiles=[{user_id:user,school_id:'synthetic'}],objects=new Map(),keys=new Map();
+  const store={async put({idempotencyKey,sourceSha256}){
+    if(!keys.has(idempotencyKey))keys.set(idempotencyKey,'pending/'+user+'/'+randomUUID()+'.webp');
+    const key=keys.get(idempotencyKey),created=!objects.has(key);objects.set(key,bytes);
+    return {key,created,contentType:'image/webp',bytes:bytes.length,sourceSha256,
+      sha256:createHash('sha256').update(bytes).digest('hex')};
+  },async get(key){return objects.get(key);},async delete(key){objects.delete(key);}};
+  const content=mapLegacyIdeas(source,{profiles});
+  const media=await mapLegacyIdeaImages(source.map(({id,user_id,school_id,created_at,image_paths})=>
+    ({id,user_id,school_id,created_at,image_paths,ai_status:'pending'})),
+    {profiles,mediaStore:store,readSourceObject:async()=>({bytes,contentType:'image/png'})});
+  assert.equal(content.ok,true);assert.equal(media.ok,true);
+  const stored=new Set();let calls=0,interrupt=true;
+  const importer={async importBatch(chunk){
+    if(++calls===2&&interrupt)throw Error('interrupted');
+    assert.equal(chunk.media.idea_images.length,chunk.content.ideas.length);
+    assert.equal(chunk.media.idea_review_states.length,chunk.content.ideas.length);
+    let inserted=0,unchanged=0;
+    for(const row of chunk.content.ideas){if(stored.has(row.id))unchanged++;else{stored.add(row.id);inserted++;}}
+    return {ok:true,inserted,unchanged};
+  }};
+  const plan={content,media};
+  assert.equal((await importLinkedIdeaBatches(importer,plan)).ok,false);
+  assert.equal(stored.size,100);interrupt=false;
+  const resumed=await importLinkedIdeaBatches(importer,plan);
+  assert.deepEqual([resumed.inserted,resumed.unchanged,stored.size],[401,100,501]);
+  const replay=await importLinkedIdeaBatches(importer,plan);
+  assert.deepEqual([replay.inserted,replay.unchanged],[0,501]);
+  const before=calls;
+  assert.equal((await importLinkedIdeaBatches(importer,{...plan,content:{...content,ideas:[...content.ideas,content.ideas[0]]}})).ok,false);
+  assert.equal(calls,before);
+});
+
+
+test('an empty but valid idea snapshot is a verified no-op',async()=>{
+  const content=mapLegacyIdeas([],{profiles:[]});
+  const media=await mapLegacyIdeaImages([],{profiles:[],readSourceObject:async()=>{},
+    mediaStore:{put:async()=>{},get:async()=>{},delete:async()=>{}}});
+  const sql=()=>{throw Error('no queries expected');};sql.begin=()=>{throw Error('no writes expected');};
+  const result=await importLinkedIdeaBatches({async importBatch(chunk){
+    return createIdeaYdbImporter(sql).importBatch(chunk.content,chunk.media);
+  }},{content,media});
+  assert.equal(result.code,'EMPTY_IDEA_IMPORT');
 });

@@ -17,11 +17,11 @@ const validTimestamp=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\
 const safeTargetKey=(key,userId)=>typeof key==='string'
   &&new RegExp(`^pending/${userId}/${UUID.source.slice(1,-1)}\\.webp$`,'i').test(key);
 
-export function prepareIdeaImageImportPlan(mapped){
+export function prepareIdeaImageImportPlan(mapped,maxImages=1500){
   if(!exact(mapped,['ok','code','idea_images','pending_media','idea_review_states','image_integrity','live_import_authorized'])
       ||mapped.ok!==true||mapped.live_import_authorized!==false||mapped.code!=='IDEA_IMAGE_MAPPING_READY'
       ||!Array.isArray(mapped.idea_images)||!Array.isArray(mapped.pending_media)||!Array.isArray(mapped.idea_review_states)
-      ||!Array.isArray(mapped.image_integrity)||mapped.idea_images.length>1500
+      ||!Array.isArray(mapped.image_integrity)||mapped.idea_images.length>maxImages
       ||mapped.pending_media.length!==mapped.idea_images.length||mapped.image_integrity.length!==mapped.idea_images.length)
     return fail('INVALID_IDEA_IMAGE_IMPORT_PLAN');
   const mediaByKey=new Map(),integrityByKey=new Map(),imagesByIdea=new Map(),keys=new Set();

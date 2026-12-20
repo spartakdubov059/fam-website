@@ -1,4 +1,4 @@
-import { supportsLinkedRowBatches, importLinkedRowBatches, importLinkedListingBatches } from './linked-row-batches.mjs';
+import { supportsLinkedRowBatches, importLinkedRowBatches, importLinkedListingBatches, importLinkedIdeaBatches } from './linked-row-batches.mjs';
 import {createSubmissionQuotaYdbImporter} from './submission-quota-ydb-import.mjs';
 import {createAgentIdeaYdbImporter} from './agent-idea-ydb-import.mjs';
 import {createSchoolAgentReportYdbImporter} from './school-agent-report-ydb-import.mjs';
@@ -352,8 +352,8 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
     ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||!Array.isArray(plans)||![16,17,18,19,20,21,22,23,24,steps.length].includes(plans.length)
     ||typeof beforeImport!=='function'||typeof afterImport!=='function'||plans.some((p,i)=>p?.ok!==true||p.live_import_authorized!==false
-      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(supportsLinkedRowBatches(steps[i].name)||i===0||i===4||i>=16?10000:500))
-      ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>500
+      ||i!==6&&(!Array.isArray(p[steps[i].rows])||p[steps[i].rows].length>(i===22?30000:supportsLinkedRowBatches(steps[i].name)||i===0||i===4||i>=16?10000:500))
+      ||i===6&&(!Array.isArray(p.content?.ideas)||p.content.ideas.length>10000
         ||!Array.isArray(p.media?.idea_images))
       ||i===5&&(!Array.isArray(p.polls)||!Array.isArray(p.votes)||p.polls.length>500||p.votes.length>500)
       ||i===8&&(!Array.isArray(p.history)||p.history.length>1500)
@@ -371,7 +371,8 @@ export async function rehearseSyntheticLinkedMigration({sql,runId,plans,mediaSto
       VALUES(${runId},Unwrap(CAST(${step} AS Uint32)),${digest},CurrentUtcTimestamp());`;
     return true;
   });
-  const importStep = (index, importer, input) => index===0 ? importLinkedListingBatches(importer,input)
+  const importStep = (index, importer, input) => index===6 ? importLinkedIdeaBatches(importer,input)
+    : index===0 ? importLinkedListingBatches(importer,input)
     : supportsLinkedRowBatches(steps[index].name)
     ? importLinkedRowBatches(steps[index].name, importer, input) : importer.importBatch(input);
   let currentStep='checkpoint';

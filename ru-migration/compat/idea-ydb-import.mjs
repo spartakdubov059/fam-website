@@ -14,13 +14,13 @@ const errorCode=error=>{
   return null;
 };
 
-function prepare(mapped,mediaMapped){
+function prepare(mapped,mediaMapped,maxIdeas=500,maxImages=1500){
   if(!exact(mapped,['ok','code','ideas','image_manifest','live_import_authorized'])||mapped.ok!==true
       ||mapped.code!=='IDEA_MAPPING_READY'||mapped.live_import_authorized!==false
-      ||!Array.isArray(mapped.ideas)||mapped.ideas.length<1||mapped.ideas.length>500
+      ||!Array.isArray(mapped.ideas)||mapped.ideas.length>maxIdeas
       ||!Array.isArray(mapped.image_manifest)||mapped.image_manifest.length!==mapped.ideas.length)
     return fail('INVALID_IDEA_IMPORT_PLAN');
-  const imagePlan=prepareIdeaImageImportPlan(mediaMapped);if(!imagePlan.ok)return imagePlan;
+  const imagePlan=prepareIdeaImageImportPlan(mediaMapped,maxImages);if(!imagePlan.ok)return imagePlan;
   const manifestById=new Map(),ideaById=new Map(),ids=new Set();
   for(const manifest of mapped.image_manifest){
     if(!exact(manifest,['idea_id','user_id','school_id','created_at','source_key_sha256s'])
@@ -127,3 +127,5 @@ export function createIdeaYdbImporter(sql){
     });}catch(error){return fail(errorCode(error)??'IDEA_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export const validateFullIdeaImportPlan = (content,media) => prepare(content,media,10000,30000);

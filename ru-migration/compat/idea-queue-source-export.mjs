@@ -16,9 +16,9 @@ const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
 
 export function createPostgresIdeaQueueReader(pool){
   if(typeof pool?.connect!=='function')throw new TypeError('read-only PostgreSQL pool required');
-  return Object.freeze({async readSnapshot({pageSize=100,maxRows=500}={}){
+  return Object.freeze({async readSnapshot({pageSize=100,maxRows=30000}={}){
     if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
-      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>500)return fail('INVALID_IDEA_QUEUE_CONFIG');
+      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>30000)return fail('INVALID_IDEA_QUEUE_CONFIG');
     let client,begun=false;
     try{
       client=await pool.connect();
@@ -46,7 +46,7 @@ export function createPostgresIdeaQueueReader(pool){
 
 // Pass the ideas and media from the same coordinated source snapshot.
 // This exports reconciliation receipts only and never replays old worker state.
-export async function exportLegacyIdeaQueue({snapshotReader,ideas,mediaPlan,decisions,pageSize=100,maxRows=500}={}){
+export async function exportLegacyIdeaQueue({snapshotReader,ideas,mediaPlan,decisions,pageSize=100,maxRows=30000}={}){
   if(typeof snapshotReader?.readSnapshot!=='function')return fail('INVALID_IDEA_QUEUE_CONFIG');
   let first,second;
   try{

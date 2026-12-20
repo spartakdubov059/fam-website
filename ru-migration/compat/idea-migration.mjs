@@ -18,7 +18,7 @@ function safeImagePath(value,userId){
 // Maps exact public.ideas rows. Student text remains only in the returned
 // in-memory plan; no source client, logger, or live-import switch is provided.
 export function mapLegacyIdeas(sourceRows,{profiles}={}){
-  if(!Array.isArray(sourceRows)||sourceRows.length>500||!Array.isArray(profiles))return FAIL('INVALID_IDEA_ROWS');
+  if(!Array.isArray(sourceRows)||sourceRows.length>10000||!Array.isArray(profiles))return FAIL('INVALID_IDEA_ROWS');
   const schoolByUser=new Map();
   for(const profile of profiles){
     if(!exact(profile,['user_id','school_id'])||!UUID.test(profile.user_id)
