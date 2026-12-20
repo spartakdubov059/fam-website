@@ -57,7 +57,7 @@ try {
   };
   async function until(expression) {
     for (let i = 0; i < 300; i++) { try { if (await evaluate(expression)) return; } catch { /* navigation */ } await delay(100); }
-    console.error('Browser timeout diagnostics', await evaluate(`({status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, stepUp:window.stepUpDiagnostics, ready:document.readyState})`), exceptions);
+    console.error('Browser timeout diagnostics', await evaluate(`({contacts:[...document.querySelectorAll('.ru-contact-status')].map(e=>e.textContent).filter(Boolean),status:document.querySelector('#ruSubmitStatus')?.textContent, linkStatus:document.querySelector('#status')?.textContent, moderation:document.querySelector('#ruModerationStatus')?.textContent, stepUp:window.stepUpDiagnostics, ready:document.readyState})`), exceptions);
     throw new Error(`Browser condition timed out: ${expression}`);
   }
   await send('Runtime.enable'); await send('Page.enable');
@@ -381,27 +381,30 @@ try {
   }
   assert.equal(await evaluate("document.querySelector('.ru-message-bubble').textContent"), 'Здравствуйте, атлас свободен?');
   await until("document.querySelector('#ruChatBadge').hidden");
-  await evaluate(`(async () => {
+  // A second actor uses a separate HTTP session. Changing the browser's
+  // cookies here races its live conversation poll and correctly invalidates it.
+  await evaluate(`(() => {
     window.chatTestPaused = true;
     document.querySelector('#ruMessageForm [name="body"]').value = 'Черновик';
-    const login = async account => {
-      const r = await fetch('/local-session', {method:'POST', body:new URLSearchParams({account})});
-      if (!r.ok) throw Error('login');
-    };
-    const post = async (path, body, method='POST') => {
-      const r = await fetch(path, {method, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
-      if (!r.ok) throw Error(path + ':' + r.status);
-      return r.json();
-    };
-    await login('second');
-    const message = await post('/api/v1/messages', {receiver_id:'11111111-1111-4111-8111-111111111111', body:'Новое сообщение в открытом диалоге'});
-    if (message.status === 'pending') {
-      await login('admin');
-      await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
-    }
-    await login('student');
-    window.chatTestPaused = false;
   })()`);
+  const actorCookie = async account => {
+    const response = await fetch(origin + '/local-session', {method:'POST',
+      headers:{origin}, body:new URLSearchParams({account}), redirect:'manual'});
+    assert.equal(response.status,303);
+    return response.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+  };
+  const actorPost = async (path, cookie, body, method='POST') => {
+    const response = await fetch(origin + path, {method,headers:{origin,cookie,'content-type':'application/json'},
+      body:JSON.stringify(body)});
+    assert.ok(response.ok, path + ':' + response.status);
+    return response.json();
+  };
+  const senderCookie=await actorCookie('second');
+  const message=await actorPost('/api/v1/messages',senderCookie,
+    {receiver_id:'11111111-1111-4111-8111-111111111111',body:'Новое сообщение в открытом диалоге'});
+  if(message.status==='pending')await actorPost('/api/v1/messages/moderation/'+message.id,
+    await actorCookie('admin'),{decision:'approve'},'PATCH');
+  await evaluate('window.chatTestPaused = false');
   await until("[...document.querySelectorAll('.ru-message-bubble')].some(n => n.textContent === 'Новое сообщение в открытом диалоге')");
   assert.equal(await evaluate("document.querySelector('#ruMessageForm [name=body]').value"), 'Черновик');
   await evaluate("window.restoreChatTimer()");
@@ -719,6 +722,9 @@ try {
   assert.ok(scoped[0].messages.every(m => m.listing_id === seeded.listing));
   assert.ok(scoped[1].messages.every(m => m.listing_id === seeded.event));
   assert.ok(scoped[2].messages.every(m => !m.listing_id));
+  // Refresh the browser identity after the scoped API checks above.
+  await send('Page.navigate',{url:origin});
+  await until("document.readyState === 'complete' && !!document.querySelector('#ruTabbar [data-ru-view=board]')");
   await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
   const contactCard = "[...document.querySelectorAll('.ru-listing-card')].find(c => c.textContent.includes('Учебный атлас'))";
   await until(`!!(${contactCard})?.querySelector('.ru-contact-form')`);

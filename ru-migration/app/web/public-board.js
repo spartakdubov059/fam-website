@@ -226,6 +226,8 @@ function addListingContactForm({ card, listing, document, fetchImpl, favorites, 
       const result = await response.json().catch(() => null);
       if (response.status === 401) {
         favorites.state = 'guest'; status.textContent = 'Сеанс завершён. Войдите, чтобы написать.';
+      } else if (response.status === 429) {
+        status.textContent = 'Слишком много сообщений. Подождите минуту и попробуйте снова.';
       } else if (response.status === 503 && result?.status === 'pending') {
         status.textContent = 'Сообщение не отправлено: проверка безопасности временно недоступна.';
       } else if (!response.ok || !result?.ok) {

@@ -717,3 +717,21 @@ test('listing contact opens only the server-selected conversation and identifies
   open.listeners.click();
   assert.equal(dispatched.detail.pendingMessageId, '33333333-3333-4333-8333-333333333333');
 });
+
+
+test('listing contact explains the message rate limit without opening a conversation', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  await loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url.startsWith('/api/v1/listings?') || url === '/api/v1/listings') return { ok:true,
+      json:async()=>({ok:true,has_more:false,listings:[{id:'11111111-1111-4111-8111-111111111111',title:'Книга',description:'Тест',category:'Учёба'}]}) };
+    if (url.endsWith('/contact')) return {ok:false,status:429,json:async()=>({ok:false,code:'rate_limited'})};
+    if (['/api/v1/favorites','/api/v1/favorites/lookup'].includes(url)) return {ok:true,json:async()=>({ok:true,favorite_ids:[]})};
+    return {ok:false,status:401,json:async()=>({})};
+  }});
+  const form=boardCard(root).children.find(n=>n.className==='ru-contact-form');
+  const [input,,status,open]=form.children;
+  input.value='Привет';
+  await form.listeners.submit({preventDefault(){}});
+  assert.match(status.textContent,/Подождите минуту/);
+  assert.equal(open.hidden,true);
+});
