@@ -54,8 +54,8 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
   assert.match(report, /анализ без patch 0/);
   assert.match(report, /QA job успешно 1/);
   assert.match(report, /ждут решения владельца 2/);
-  assert.match(report, /по семи техническим категориям Supabase, а не по девяти утверждённым сотрудникам/);
-  assert.match(report, /Индивидуальные отчёты сотрудников пока не подключены/);
+  assert.match(report, /техническим категориям очереди Supabase/);
+  assert.match(report, /не подтверждают выполнение обязанностей каждого из девяти сотрудников/);
   assert.match(report, /runner-минуты/);
 });
 
@@ -93,4 +93,12 @@ test("green QA jobs with skipped, missing or duplicate required checks do not co
   }
   const workflow = readFileSync(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8");
   for (const name of names) assert.ok(workflow.includes("name: " + name));
+});
+
+
+test("partial PR evidence never claims there are no open PRs", () => {
+  const partial = makeReport({ pullGovernance: [], limited: true });
+  assert.match(partial, /полный список не подтверждён/);
+  assert.doesNotMatch(partial, /(?:^|\n)Открытых PR нет\./);
+  assert.match(makeReport({ pullGovernance: [], limited: false }), /(?:^|\n)Открытых PR нет\./);
 });
