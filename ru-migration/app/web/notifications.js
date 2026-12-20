@@ -13,7 +13,7 @@ function node(document, tag, className, text = '') {
   return element;
 }
 
-export async function initializeNotifications({ document = globalThis.document, fetchImpl = globalThis.fetch, now = Date.now, timers = globalThis } = {}) {
+export async function initializeNotifications({ document = globalThis.document, fetchImpl = globalThis.fetch, now = Date.now, timers = globalThis, readTimeoutMs = 8000 } = {}) {
   let open = document?.getElementById('ruOpenNotifications');
   let panel = document?.getElementById('ruNotifications');
   let status = document?.getElementById('ruNotificationStatus');
@@ -52,8 +52,22 @@ export async function initializeNotifications({ document = globalThis.document, 
   if (!open || !panel || !status || !list || !badge || !refreshButton || typeof fetchImpl !== 'function') return;
 
   const request = async (url, init = {}) => {
-    const response = await fetchImpl(url, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, ...init });
-    return { response, result: await response.json().catch(() => null) };
+    const readOnly = !init.method || init.method === 'GET'
+      || (url === '/api/v1/notification-reads' && init.method === 'POST'
+        && typeof init.body === 'string' && Array.isArray(JSON.parse(init.body).lookup_keys));
+    const controller = readOnly ? new AbortController() : null;
+    let timeout;
+    const operation = async () => {
+      const response = await fetchImpl(url, { credentials: 'same-origin', cache: 'no-store',
+        headers: { accept: 'application/json' }, ...init, ...(controller ? { signal: controller.signal } : {}) });
+      return { response, result: await response.json().catch(() => null) };
+    };
+    if (!controller) return operation();
+    try {
+      return await Promise.race([operation(), new Promise((_, reject) => {
+        timeout = setTimeout(() => { controller.abort(); reject(Error('notification_read_timeout')); }, readTimeoutMs);
+      })]);
+    } finally { clearTimeout(timeout); }
   };
   let feed = [];
   let olderMessages = [], latestMessages = [], messageCursor = null, olderLoaded = false, loadingOlder = false;

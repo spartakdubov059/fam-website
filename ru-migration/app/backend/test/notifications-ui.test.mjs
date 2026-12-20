@@ -18,6 +18,23 @@ function fixture() {
   return { document: { getElementById: id => values[id] || null, createElement: tag => new FakeNode(tag) }, values };
 }
 
+test('a stalled optional notification read does not block the rest of the feed', async () => {
+  const { document, values } = fixture();
+  let signal;
+  const reply = body => ({ ok: true, status: 200, json: async () => body });
+  await initializeNotifications({ document, readTimeoutMs: 10, fetchImpl: async (url, init) => {
+    if (url === '/api/v1/me') return reply({ profile: { id: '11111111-1111-4111-8111-111111111111', role: 'student' } });
+    if (url === '/api/v1/notifications/listings') { signal = init.signal; return new Promise(() => {}); }
+    if (url === '/api/v1/notifications/messages') return reply({ messages: [], unread_badge_count: 0 });
+    if (url === '/api/v1/role-requests') return reply({ request: null });
+    if (url === '/api/v1/notification-reads') return reply({ notification_keys: [] });
+    throw Error('unexpected request');
+  } });
+  assert.equal(signal.aborted, true);
+  assert.ok(values.ruNotificationList.children.length > 0);
+  assert.match(values.ruNotificationStatus.textContent, /Часть уведомлений/);
+});
+
 test('notification badge refreshes while visible, backs off and clears on logout', async () => {
   const { document, values } = fixture(), events = {};
   document.addEventListener = (name, callback) => { events[name] = callback; };
