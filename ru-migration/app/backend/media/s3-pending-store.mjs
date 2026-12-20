@@ -88,21 +88,24 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     if (image.target_key !== expectedKey) throw new TypeError('invalid archived event image target key');
     const input = { Bucket: bucket, Key: expectedKey, Body: Buffer.from(image.bytes), ContentType: format[0],
       ServerSideEncryption: 'AES256', IfNoneMatch: '*' };
+    let created = true;
     try {
       await (send || ((value) => client.send(new PutObjectCommand(value))))(input);
-      return { target_key: expectedKey, owner_id: image.owner_id.toLowerCase(), sha256: image.sha256, created: true };
     } catch (error) {
       const preconditionFailed = error?.name === 'PreconditionFailed' || error?.Code === 'PreconditionFailed'
         || error?.code === 'PreconditionFailed' || error?.$metadata?.httpStatusCode === 412;
       if (!preconditionFailed) throw error;
-      const existing = await getObject({ Bucket: bucket, Key: expectedKey });
-      if (existing?.ContentType !== format[0] || !Number.isSafeInteger(Number(existing.ContentLength))
-          || Number(existing.ContentLength) !== image.bytes.length
-          || sha256(await readBoundedBody(existing.Body, MAX_ARCHIVED_EVENT_IMAGE_BYTES)) !== image.sha256) {
-        throw new Error('archived event image key contains different or invalid bytes');
-      }
-      return { target_key: expectedKey, owner_id: image.owner_id.toLowerCase(), sha256: image.sha256, created: false };
+      created = false;
     }
+    // Verify newly written objects as well as conditional-write retries. A failed
+    // readback leaves the object untouched; a later retry verifies it again.
+    const existing = await getObject({ Bucket: bucket, Key: expectedKey });
+    if (existing?.ContentType !== format[0] || !Number.isSafeInteger(Number(existing.ContentLength))
+        || Number(existing.ContentLength) !== image.bytes.length
+        || sha256(await readBoundedBody(existing.Body, MAX_ARCHIVED_EVENT_IMAGE_BYTES)) !== image.sha256) {
+      throw new Error('archived event image key contains different or invalid bytes');
+    }
+    return { target_key: expectedKey, owner_id: image.owner_id.toLowerCase(), sha256: image.sha256, created };
   };
   const listArchivedEventImageIds = async ownerId => {
     if (typeof ownerId !== 'string' || !UUID.test(ownerId)) throw new TypeError('invalid archived image owner');

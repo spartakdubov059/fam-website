@@ -30,7 +30,13 @@ test('S3 archive writer preserves validated event image bytes under a private ow
   const ownerId = '11111111-1111-4111-8111-111111111111';
   const image = await archivedEventImage(ownerId);
   let request;
-  const store = createS3PendingImageStore(env, { send: async input => { request = input; } });
+  const store = createS3PendingImageStore(env, {
+    send: async input => { request = input; },
+    get: async input => {
+      assert.equal(input.Key, image.target_key);
+      return { ContentType: request.ContentType, ContentLength: request.Body.length, Body: Readable.from([request.Body]) };
+    },
+  });
   const result = await store.putArchivedEventImage(image);
   assert.equal(result.created, true);
   assert.equal(result.owner_id, ownerId);
@@ -41,6 +47,24 @@ test('S3 archive writer preserves validated event image bytes under a private ow
   assert.equal(request.ContentType, 'image/png');
   assert.equal(request.ServerSideEncryption, 'AES256');
   assert.equal(request.IfNoneMatch, '*');
+  await store.close();
+});
+
+test('new archive writes require verified readback and retry without overwriting', async () => {
+  const image = await archivedEventImage('11111111-1111-4111-8111-111111111111');
+  let written, corrupted = true;
+  const store = createS3PendingImageStore(env, {
+    send: async input => {
+      if (written) throw Object.assign(new Error('conditional conflict'), { name: 'PreconditionFailed' });
+      written = Buffer.from(input.Body);
+    },
+    get: async () => ({ ContentType: image.content_type, ContentLength: written.length,
+      Body: Readable.from([corrupted ? Buffer.alloc(written.length) : written]) }),
+  });
+  await assert.rejects(store.putArchivedEventImage(image), /different or invalid bytes/);
+  assert.deepEqual(written, image.bytes);
+  corrupted = false;
+  assert.equal((await store.putArchivedEventImage(image)).created, false);
   await store.close();
 });
 
