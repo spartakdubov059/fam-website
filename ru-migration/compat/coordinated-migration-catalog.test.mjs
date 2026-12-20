@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {makeSyntheticRestartVerification} from './synthetic-security-review-fixture.mjs';
 import {MIGRATION_SOURCE_CATALOG,inspectMigrationSourceCatalog,exportCompleteMigrationSources} from './coordinated-migration-catalog.mjs';
 import {createPostgresRestartSourceReader,reviewRestartSource} from './restart-source-disposition.mjs';
 import {createLegacySourceAdapters,exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
@@ -31,8 +32,13 @@ test('restart review binds the full source digest and never authorizes replay',a
   const table='private.fam_agent_tasks',digest='a'.repeat(64);
   const reader={async inspect(){return {ok:true,source_table:table,row_count:1,source_digest:digest,live_import_authorized:false};}};
   const decision={table,source_digest:digest,reviewed_by:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',disposition:'rebuild_without_replay'};
-  assert.equal((await reviewRestartSource({reader,table,decision})).live_import_authorized,false);
-  assert.equal((await reviewRestartSource({reader,table,decision:{...decision,source_digest:'b'.repeat(64)}})).code,'RESTART_SOURCE_CHANGED_OR_UNVERIFIED');
-  assert.equal((await reviewRestartSource({reader,table,decision:{...decision,disposition:'replay'}})).code,'RESTART_REVIEW_REQUIRED');
+  const verification=makeSyntheticRestartVerification([decision],decision.reviewed_by);
+  assert.equal((await reviewRestartSource({reader,table,decision})).code,'RESTART_REVIEW_UNVERIFIED');
+  assert.equal((await reviewRestartSource({reader,table,decision,verification})).live_import_authorized,false);
+  assert.equal((await reviewRestartSource({reader,table,decision,verification:{...verification,attestations:[]}})).code,'RESTART_REVIEW_UNVERIFIED');
+  assert.equal((await reviewRestartSource({reader,table,decision,verification:{...verification,release_sha256:'b'.repeat(64)}})).code,'RESTART_REVIEW_UNVERIFIED');
+  assert.equal((await reviewRestartSource({reader,table,decision:{...decision,reviewed_by:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'},verification})).code,'RESTART_REVIEW_UNVERIFIED');
+  assert.equal((await reviewRestartSource({reader,table,decision:{...decision,source_digest:'b'.repeat(64)},verification:makeSyntheticRestartVerification([{...decision,source_digest:'b'.repeat(64)}],decision.reviewed_by)})).code,'RESTART_SOURCE_CHANGED_OR_UNVERIFIED');
+  assert.equal((await reviewRestartSource({reader,table,decision:{...decision,disposition:'replay'},verification})).code,'RESTART_REVIEW_REQUIRED');
   assert.equal((await createPostgresRestartSourceReader(poolFor(names)).inspect('public.users')).code,'UNSUPPORTED_RESTART_SOURCE');
 });

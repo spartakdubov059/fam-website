@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {statementDigest,verifyCutoverAttestation} from './cutover-attestation.mjs';
 
 // Operational state must never be replayed as executable work or active leases.
 // Only a count and a content-bound digest leave PostgreSQL.
@@ -36,13 +37,15 @@ export function createPostgresRestartSourceReader(pool){
   }});
 }
 
-// Review receipts record a decision only. Reviewer authority must be established
-// separately. No task, lease, signal, or error payload is copied to the target.
-export async function reviewRestartSource({reader,table,decision}={}){
+// Trust is supplied independently of the decision. No operational payload is replayed.
+export async function reviewRestartSource({reader,table,decision,verification}={}){
   if(!tables.has(table)||typeof reader?.inspect!=='function'||!decision
     ||Object.keys(decision).length!==4||decision.table!==table||!hex.test(decision.source_digest??'')
     ||!uuid.test(decision.reviewed_by??'')||decision.disposition!=='rebuild_without_replay')
     return fail('RESTART_REVIEW_REQUIRED');
+  const signature=verifyCutoverAttestation({purpose:'restart:'+table,role:'migration_reviewer',
+    release_sha256:verification?.release_sha256,statement_sha256:statementDigest(decision)},verification);
+  if(!signature.ok||signature.principal_id!==decision.reviewed_by)return fail('RESTART_REVIEW_UNVERIFIED');
   const snapshot=await reader.inspect(table);
   if(!snapshot?.ok||snapshot.source_table!==table||snapshot.live_import_authorized!==false
     ||snapshot.source_digest!==decision.source_digest||!Number.isSafeInteger(snapshot.row_count))

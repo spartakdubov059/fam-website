@@ -30,7 +30,7 @@ import {createLegacyStorageObjectReader} from './legacy-storage-object-reader.mj
 // Each adapter is bound to the supplied scoped pool, never to a connection string.
 // Context contains independently prepared identity links, review decisions and
 // private media handlers. Missing inputs fail in the underlying exporter.
-export function createLegacySourceAdapters(context={}, {storage}={}){
+export function createLegacySourceAdapters(context={}, {storage,restartReviewVerification}={}){
   const adapters={};
   // Storage access is opt-in. The caller must separately supply the isolated
   // destination store and review decisions in the relevant job contexts.
@@ -80,11 +80,11 @@ export function createLegacySourceAdapters(context={}, {storage}={}){
   };
   for(const table of ['private.fam_agent_tasks','private.fam_site_error_counts','private.fam_agent_inspector_signals']){
     const key='restart:'+table;
-    adapters[key]=pool=>reviewRestartSource({reader:createPostgresRestartSourceReader(pool),table,decision:context[key]?.decision});
+    adapters[key]=pool=>reviewRestartSource({reader:createPostgresRestartSourceReader(pool),table,decision:context[key]?.decision,verification:restartReviewVerification});
   }
   return Object.freeze(adapters);
 }
 
-export function exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,maxDurationMs=60000}={}){
-  return exportCompleteMigrationSources({pool,adapters:createLegacySourceAdapters(context,{storage}),schemaSecurityReview,schemaSecurityVerification,maxDurationMs});
+export function exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs=60000}={}){
+  return exportCompleteMigrationSources({pool,adapters:createLegacySourceAdapters(context,{storage,restartReviewVerification}),schemaSecurityReview,schemaSecurityVerification,maxDurationMs});
 }

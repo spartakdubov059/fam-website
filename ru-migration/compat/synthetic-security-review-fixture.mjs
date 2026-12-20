@@ -15,3 +15,19 @@ export function makeSyntheticSecurityReview(digest){
     artifacts:new Map([[attestation.artifact_sha256,artifact]]),attestations:[attestation]};
   return {review,verification};
 }
+
+// Test-only signer for independent operational disposition receipts.
+export function makeSyntheticRestartVerification(decisions,principal_id){
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  const release_sha256='a'.repeat(64),artifact=Buffer.from('synthetic disposition evidence');
+  const artifact_sha256=sha256Evidence(artifact),issued_at=new Date().toISOString();
+  const attestations=decisions.map(decision=>{
+    const a={purpose:'restart:'+decision.table,role:'migration_reviewer',release_sha256,
+      statement_sha256:statementDigest(decision),artifact_sha256,issued_at,
+      signer_id:'synthetic-migration-reviewer',nonce:randomBytes(16).toString('hex')};
+    return {...a,signature:sign(null,attestationBytes(a),privateKey).toString('base64url')};
+  });
+  return {release_sha256,trustedSigners:new Map([['synthetic-migration-reviewer',{
+    principal_id,roles:['migration_reviewer'],publicKey}]]),
+    artifacts:new Map([[artifact_sha256,artifact]]),attestations};
+}

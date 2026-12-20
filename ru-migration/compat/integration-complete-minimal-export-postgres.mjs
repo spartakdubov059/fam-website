@@ -11,7 +11,7 @@ import {createPostgresLegacyEventImageInventoryReader,migrateLegacyEventImageInv
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
 import {rehearseSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
-import {makeSyntheticSecurityReview} from './synthetic-security-review-fixture.mjs';
+import {makeSyntheticSecurityReview,makeSyntheticRestartVerification} from './synthetic-security-review-fixture.mjs';
 import {inspectSourceSecurityMetadata,verifySourceSecurityReview} from './source-security-metadata.mjs';
 import {MIGRATION_SOURCE_CATALOG} from './coordinated-migration-catalog.mjs';
 import {legacyMessageReviewDigest} from './message-migration.mjs';
@@ -250,6 +250,8 @@ try{
     context['restart:'+table]={decision:{table,source_digest:snapshot.source_digest,reviewed_by:reviewer,
       disposition:'rebuild_without_replay'}};
   }
+  const restartReviewVerification=makeSyntheticRestartVerification(
+    Object.entries(context).filter(([key])=>key.startsWith('restart:')).map(([,value])=>value.decision),reviewer);
   const security=await inspectSourceSecurityMetadata(pool);
   assert.equal(security.ok,true,JSON.stringify(security));
   for(const category of ['constraints','triggers','policies','functions','columns','indexes','access','column_access','schema_access','function_access'])
@@ -282,7 +284,7 @@ try{
       assert.equal(options.headers.authorization,'Bearer synthetic.jwt_signature.signature');
       return new Response(object.bytes,{headers:{'content-type':object.type,'content-length':String(object.bytes.length)}});
     }};
-  const result=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,maxDurationMs:120000});
+  const result=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs:120000});
   assert.equal(result.ok,true,JSON.stringify(result));
   assert.ok(storageReads>0,'coordinated export must use the scoped storage reader');
   const covered=result.evidence.flatMap(item=>item.tables).sort();
@@ -611,7 +613,7 @@ try{
   const orphan=await createPostgresLegacyProfileSnapshotReader(pool).readSnapshot();
   assert.equal(orphan.code,'PROFILE_AUTH_WITHOUT_PROFILE');
   assert.equal(orphan.rows,undefined);
-  const blocked=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,maxDurationMs:120000});
+  const blocked=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs:120000});
   assert.equal(blocked.reason,'PROFILE_AUTH_WITHOUT_PROFILE');
   assert.equal(blocked.exports,undefined);
   // Synthetic encrypted archive of the exact minimal PostgreSQL evidence.
@@ -630,20 +632,20 @@ try{
       sourceSha256:d.source_sha256,reviewedBy:d.reviewed_by,receipt:d.archive_receipt});
     return restored.ok&&createHash('sha256').update(restored.bytes).digest('hex')===d.source_sha256;
   }};
-  const reviewed=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,maxDurationMs:120000});
+  const reviewed=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs:120000});
   assert.equal(reviewed.ok,true,JSON.stringify(reviewed));
   const reviewedProfiles=reviewed.exports.find(x=>x.code==='LEGACY_PROFILES_EXPORTED');
   assert.deepEqual(reviewedProfiles.auth_orphan_archive_receipts,[decision]);
   await pool.query('ALTER POLICY synthetic_school_policy ON public.schools USING (false)');
   assert.equal((await verifySourceSecurityReview(pool,schemaSecurityReview,schemaSecurityVerification)).code,'SOURCE_SECURITY_REVIEW_MISMATCH');
-  const changed=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,maxDurationMs:120000});
+  const changed=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs:120000});
   assert.equal(changed.reason,'SOURCE_SECURITY_REVIEW_MISMATCH');
   assert.equal(changed.exports,undefined);
   await pool.query(`ALTER POLICY synthetic_school_policy ON public.schools USING (true);
     CREATE OR REPLACE FUNCTION auth.synthetic_auth_trigger() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;`);
   assert.equal((await verifySourceSecurityReview(pool,schemaSecurityReview,schemaSecurityVerification)).code,'SOURCE_SECURITY_REVIEW_MISMATCH');
   await pool.query('ALTER TABLE public.schools ADD COLUMN unexpected text');
-  const drift=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,maxDurationMs:120000});
+  const drift=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs:120000});
   assert.equal(drift.code,'COORDINATED_SOURCE_CATALOG_MISMATCH');
   assert.equal(drift.reason,'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED');
   assert.equal(drift.exports,undefined);

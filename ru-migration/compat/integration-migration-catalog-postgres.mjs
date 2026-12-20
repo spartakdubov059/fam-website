@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {makeSyntheticRestartVerification} from './synthetic-security-review-fixture.mjs';
 import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {MIGRATION_SOURCE_CATALOG,inspectMigrationSourceCatalog} from './coordinated-migration-catalog.mjs';
@@ -61,6 +62,7 @@ try{
   assert.equal(original.row_count,1);
   const decision={table:task,source_digest:original.source_digest,reviewed_by:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     disposition:'rebuild_without_replay'};
+  const verification=makeSyntheticRestartVerification([decision],decision.reviewed_by);
   await withCoordinatedSourceSnapshot(pool,async scoped=>{
     assert.equal((await inspectMigrationSourceCatalog(scoped)).ok,true);
     const schools=await exportPublicSchoolCatalog({readPage:createPostgresSchoolCatalogPageReader(scoped)});
@@ -70,10 +72,10 @@ try{
       decision:'retain',reviewed_by:decision.reviewed_by,small_group_reviewed:true}]});
     assert.equal(reports.ok,true,JSON.stringify(reports));assert.equal(reports.mapping.reports.length,1);
     const snapshotReader=createPostgresRestartSourceReader(scoped);
-    assert.equal((await reviewRestartSource({reader:snapshotReader,table:task,decision})).ok,true);
+    assert.equal((await reviewRestartSource({reader:snapshotReader,table:task,decision,verification})).ok,true);
     await pool.query("UPDATE private.fam_agent_tasks SET payload='{\"state\":\"changed\"}' WHERE id='synthetic-task'");
     assert.equal((await snapshotReader.inspect(task)).source_digest,original.source_digest);
   });
-  assert.equal((await reviewRestartSource({reader,table:task,decision})).code,'RESTART_SOURCE_CHANGED_OR_UNVERIFIED');
+  assert.equal((await reviewRestartSource({reader,table:task,decision,verification})).code,'RESTART_SOURCE_CHANGED_OR_UNVERIFIED');
   console.log('POSTGRES_MIGRATION_CATALOG_PASS: relation scope, unknown relation refusal, snapshot-bound restart review and drift rejection');
 }finally{await pool.end();await control.end();}
