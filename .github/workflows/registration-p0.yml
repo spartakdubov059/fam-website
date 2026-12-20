@@ -4,6 +4,8 @@ on:
     paths:
       - "index.html"
       - "fam-auth-network.js"
+      - "netlify/functions/wave-auth.mjs"
+      - "prototypes/auth/wave-auth.mjs"
       - "netlify.toml"
       - "scripts/fam-release-bundle.mjs"
       - "scripts/build-fam-netlify-release.mjs"
@@ -27,7 +29,7 @@ jobs:
         with:
           version: "2.79.0"
       - name: Check transport, release package, handler, bundle and CSP
-        run: node --test tests/registration/auth-network.test.mjs tests/registration/auth-package.test.mjs tests/registration/netlify-handler.test.mjs tests/security/netlify-security-headers.test.mjs tests/security/fam-domain-auth-context.test.mjs tests/security/fam-pages-release.test.mjs tests/security/fam-netlify-release.test.mjs
+        run: node --test tests/registration/netlify-wrapper.test.mjs tests/registration/auth-network.test.mjs tests/registration/auth-package.test.mjs tests/registration/netlify-handler.test.mjs tests/security/netlify-security-headers.test.mjs tests/security/fam-domain-auth-context.test.mjs tests/security/fam-pages-release.test.mjs tests/security/fam-netlify-release.test.mjs
       - name: Install pinned SDK outside the repository
         run: npm install --prefix "$RUNNER_TEMP/wave-auth-deps" --no-save --ignore-scripts @supabase/supabase-js@2.119.0
       - name: Exercise local Auth and application triggers
