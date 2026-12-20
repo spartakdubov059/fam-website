@@ -19,7 +19,8 @@ const NETLIFY_HEADERS = `/*
   Cache-Control: no-store
 `;
 
-export function buildFAMNetlifyRelease({ root = process.cwd(), destination = join(root, "dist") } = {}) {
+// Never write live upstream rules into an ordinary build or deploy preview.
+export function buildFAMNetlifyRelease({ root = process.cwd(), destination = join(root, "dist"), authProxyProduction = false } = {}) {
   const sourceRoot = resolve(root);
   const targetRoot = resolve(destination);
   const files = buildFAMPublicBundle({ root: sourceRoot, destination: targetRoot });
@@ -33,6 +34,13 @@ export function buildFAMNetlifyRelease({ root = process.cwd(), destination = joi
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const files = buildFAMNetlifyRelease();
+  // Explicit manual release flag is accepted only from the approved CI job.
+  const authProxyProduction = process.argv.includes("--auth-proxy-production");
+  if (authProxyProduction && !(process.env.GITHUB_ACTIONS === "true" &&
+      process.env.GITHUB_REF === "refs/heads/main" && process.env.FAM_APPROVED_AUTH_PROXY === "true")) {
+    throw new Error("Live Auth proxy requires the approved main-only manual release workflow");
+  }
+  const files = buildFAMNetlifyRelease({ authProxyProduction });
   console.log(`Packaged ${files.length} public FAM files for Netlify, excluding repository internals.`);
 }
+

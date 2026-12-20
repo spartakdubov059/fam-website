@@ -10,6 +10,10 @@ on:
       - 'index.html'
       - 'volna-banner-*.jpg'
       - '.github/workflows/**'
+      - 'fam-auth-network.js'
+      - 'scripts/site-preflight.mjs'
+      - 'prototypes/auth/**'
+      - 'netlify/functions/**'
   pull_request:
     paths:
       - 'supabase/**'
@@ -17,6 +21,10 @@ on:
       - 'index.html'
       - 'volna-banner-*.jpg'
       - '.github/workflows/**'
+      - 'fam-auth-network.js'
+      - 'scripts/site-preflight.mjs'
+      - 'prototypes/auth/**'
+      - 'netlify/functions/**'
 
 permissions:
   contents: read
@@ -32,8 +40,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run moderation tests
-        run: node --experimental-strip-types --test tests/moderation/*.test.mjs tests/security/*.test.mjs
+      - name: Check site registration, listings and moderation
+        run: node scripts/site-preflight.mjs
       - name: Check Qwen bridge client syntax
         run: node --check scripts/fam-agent-bridge.mjs
       - name: Check local Qwen model runner syntax

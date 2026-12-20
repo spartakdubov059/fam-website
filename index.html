@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-6VYNodAxQMlLpgqpFfDaXK/CoMheuAaiyOa3S0R3IYA=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-0QvhBZd2xVek1xp9Mhz8tfUiau68s2J2jIluW1RVV/g=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Волна — Свои рядом</title>
@@ -34,6 +34,7 @@
   <link rel="icon" type="image/svg+xml" href="./volna-mark.svg">
 
   <script src="./supabase-cdn-fallback.js"></script>
+  <script src="./fam-auth-network.js"></script>
   <script id="famSupabaseSdk" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
   <script src="price-format.js"></script>
   <script src="./school-pulse.js"></script>
@@ -1460,6 +1461,16 @@
               <button type="button" class="button button-secondary button-small" data-action="refresh-council-admin">Обновить</button>
             </div>
             <p style="font-size:10px;color:var(--muted);margin:0 0 10px;">Доступно только администраторам. Удаление аккаунта необратимо и удаляет связанные данные и фотографии.</p>
+            <section id="moderationDiagnosticPanel" class="profile-box" aria-labelledby="moderationDiagnosticTitle" style="margin:0 0 12px;padding:12px;">
+              <h4 id="moderationDiagnosticTitle" style="font-size:11px;margin:0 0 6px;">Диагностика ИИ-модерации</h4>
+              <p style="font-size:10px;color:var(--muted);line-height:1.5;margin:0 0 9px;">Проверяет только фиксированные синтетические текст и изображение. Объявления и файлы не создаются.</p>
+              <button id="moderationDiagnosticButton" type="button" class="button button-secondary button-small" data-action="run-moderation-diagnostic" aria-controls="moderationDiagnosticResults" style="width:100%;">Проверить ИИ-модерацию</button>
+              <div id="moderationDiagnosticStatus" role="status" aria-live="polite" style="font-size:10px;color:var(--muted);margin-top:8px;min-height:1.4em;">Проверка ещё не запускалась.</div>
+              <div id="moderationDiagnosticResults" aria-live="polite" style="font-size:10px;line-height:1.5;margin-top:5px;">
+                <div>Текст: <span id="moderationDiagnosticTextResult">не проверен</span></div>
+                <div>Фотография: <span id="moderationDiagnosticImageResult">не проверена</span></div>
+              </div>
+            </section>
             
             
             <details class="profile-inline-disclosure council-subpanel" open>
@@ -1659,9 +1670,9 @@
       </div>
       <div class="form-group"><label for="authEmail">Почта</label><input type="email" id="authEmail" class="form-control" required maxlength="100"></div>
       <div class="form-group"><label for="authPassword">Пароль</label><input type="password" id="authPassword" class="form-control" required maxlength="128" autocomplete="current-password"></div>
-      <button type="submit" class="button button-primary" style="width:100%;">Войти</button>
+      <button type="submit" id="authSubmit" class="button button-primary" style="width:100%;">Войти</button>
       <div style="text-align:center; margin-top:10px;"><button type="button" id="switchAuthBtn" style="background:none; border:none; color:var(--violet); font-size:12px; font-weight:700;">Создать аккаунт</button></div>
-      <div id="authMsg" style="text-align:center; color:var(--danger); margin-top:8px; font-size:12px;"></div>
+      <div id="authMsg" role="alert" aria-live="polite" style="text-align:center; color:var(--danger); margin-top:8px; font-size:12px;"></div>
     </form>
   </div>
 </div>
@@ -1800,7 +1811,11 @@ window.onunhandledrejection = function() {
 
   const SUPABASE_URL = FAM_SUPABASE_URL;
   const SUPABASE_KEY = FAM_SUPABASE_PUBLISHABLE_KEY;
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const authFetch = FamAuthNetwork.createAuthTransport({
+    fetchImpl: window.fetch.bind(window), pageOrigin: window.location.origin,
+    supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_KEY
+  });
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: authFetch } });
 
   let user = null, profile = null;
   let listings = [], regs = [], occupancy = [], ideas = [], favorites = [];
@@ -4187,6 +4202,100 @@ window.onunhandledrejection = function() {
     }
   }
 
+  const MODERATION_DIAGNOSTIC_COOLDOWN_MS = 60_000;
+  const MODERATION_DIAGNOSTIC_ERROR_LABELS = {
+    authentication_required: "Требуется заново войти в аккаунт администратора.",
+    administrator_required: "Проверка доступна только администратору школы.",
+    authentication_unavailable: "Не удалось проверить сессию. Попробуйте позже.",
+    admin_check_unavailable: "Не удалось проверить права администратора.",
+    diagnostic_not_configured: "Диагностика временно не настроена.",
+    diagnostic_rate_limited: "Слишком частые проверки. Подождите минуту.",
+    openai_key_missing: "На сервере не настроен ключ модерации.",
+    openai_key_rejected: "OpenAI отклонил серверный ключ (401/403).",
+    openai_rate_limited: "OpenAI временно ограничил запросы (429).",
+    openai_bad_request: "OpenAI отклонил формат диагностического запроса.",
+    openai_invalid_response: "OpenAI вернул неожиданный ответ.",
+    openai_timeout: "Проверка OpenAI превысила лимит времени.",
+    openai_unavailable: "OpenAI временно недоступен.",
+    origin_not_allowed: "Запуск с этого адреса не разрешён.",
+    method_not_allowed: "Способ вызова не разрешён.",
+    fixed_input_only: "Диагностика принимает только встроенные тестовые данные."
+  };
+  let moderationDiagnosticBusy = false;
+  let moderationDiagnosticNextAllowedAt = 0;
+  let moderationDiagnosticCooldownTimer = null;
+
+  function setModerationDiagnosticResult(id, status, code) {
+    const node = $(id);
+    if (!node) return;
+    if (status === "clear") node.textContent = "проверено: нарушений не обнаружено";
+    else if (status === "flagged") node.textContent = "проверено: сработал защитный фильтр";
+    else if (status === "error") node.textContent = MODERATION_DIAGNOSTIC_ERROR_LABELS[code] || "проверка временно недоступна";
+    else node.textContent = "результат не получен";
+  }
+
+  async function runModerationDiagnostic() {
+    const button = $("moderationDiagnosticButton");
+    const status = $("moderationDiagnosticStatus");
+    if (!button || !status) return;
+    if (!user || profile?.role !== "school_admin") {
+      status.textContent = "Проверка доступна только администратору школы.";
+      return;
+    }
+    if (moderationDiagnosticBusy) return;
+    const waitMs = moderationDiagnosticNextAllowedAt - Date.now();
+    if (waitMs > 0) {
+      button.disabled = true;
+      status.textContent = "Повторная проверка будет доступна через минуту.";
+      return;
+    }
+
+    moderationDiagnosticBusy = true;
+    moderationDiagnosticNextAllowedAt = Date.now() + MODERATION_DIAGNOSTIC_COOLDOWN_MS;
+    button.disabled = true;
+    status.textContent = "Проверяем фиксированные синтетические данные…";
+    $("moderationDiagnosticTextResult").textContent = "проверяется";
+    $("moderationDiagnosticImageResult").textContent = "проверяется";
+    if (moderationDiagnosticCooldownTimer) clearTimeout(moderationDiagnosticCooldownTimer);
+    moderationDiagnosticCooldownTimer = setTimeout(() => {
+      moderationDiagnosticCooldownTimer = null;
+      if (button.isConnected && profile?.role === "school_admin") button.disabled = false;
+    }, MODERATION_DIAGNOSTIC_COOLDOWN_MS);
+
+    try {
+      // Reuse the site's authenticated Supabase client. No access token is read or logged here.
+      const { data, error } = await sb.functions.invoke("moderation-diagnostic");
+      let payload = data;
+      if (error && !payload && error.context && typeof error.context.clone === "function") {
+        try { payload = await error.context.clone().json(); } catch { payload = null; }
+      }
+      const checks = payload?.checks;
+      if (checks && typeof checks === "object") {
+        const textResult = checks.text;
+        const imageResult = checks.image;
+        setModerationDiagnosticResult("moderationDiagnosticTextResult", textResult?.status, textResult?.error);
+        setModerationDiagnosticResult("moderationDiagnosticImageResult", imageResult?.status, imageResult?.error);
+        const hasError = textResult?.status === "error" || imageResult?.status === "error";
+        status.textContent = hasError
+          ? "Проверка завершена не полностью. Подробности по каждому типу данных указаны ниже."
+          : "Обе проверки завершены. Новые объявления и файлы не создавались.";
+      } else {
+        const safeCode = payload?.error;
+        const safeLabel = MODERATION_DIAGNOSTIC_ERROR_LABELS[safeCode] ||
+          (error?.context?.status === 401 ? MODERATION_DIAGNOSTIC_ERROR_LABELS.authentication_required : "Диагностика временно недоступна.");
+        setModerationDiagnosticResult("moderationDiagnosticTextResult", "error", safeCode);
+        setModerationDiagnosticResult("moderationDiagnosticImageResult", "error", safeCode);
+        status.textContent = safeLabel;
+      }
+    } catch {
+      setModerationDiagnosticResult("moderationDiagnosticTextResult", "error", "openai_unavailable");
+      setModerationDiagnosticResult("moderationDiagnosticImageResult", "error", "openai_unavailable");
+      status.textContent = "Диагностика временно недоступна.";
+    } finally {
+      moderationDiagnosticBusy = false;
+    }
+  }
+
   async function loadCouncilAdminTools() {
     const box = $("councilAdminTools");
     if (!box) return;
@@ -5316,6 +5425,8 @@ window.onunhandledrejection = function() {
   $("switchAuthBtn").onclick = () => {
     const isRegistration = $("authTitle").textContent !== "Регистрация";
     $("authTitle").textContent = isRegistration ? "Регистрация" : "Вход";
+    $("authSubmit").textContent = isRegistration ? "Создать аккаунт" : "Войти";
+    $("authMsg").textContent = "";
     const passwordField = $("authPassword");
     passwordField.autocomplete = isRegistration ? "new-password" : "current-password";
     if (isRegistration) passwordField.setAttribute("minlength", "8");
@@ -5337,8 +5448,14 @@ window.onunhandledrejection = function() {
   ["authPersonType","profilePersonType","gatePersonType"].forEach(id => { const field = $(id); if (field) field.addEventListener("change", () => syncPersonTypeFields(id.replace("PersonType", ""), true)); });
   syncPersonTypeFields("auth", false);
 
+  let authSubmitting = false;
   $("authForm").onsubmit = async e => {
     e.preventDefault();
+    if (authSubmitting) return;
+    authSubmitting = true;
+    $("authSubmit").disabled = true;
+    $("switchAuthBtn").disabled = true;
+    $("authMsg").textContent = "";
     let email = $("authEmail").value, pass = $("authPassword").value;
     let isReg = $("authTitle").textContent === "Регистрация";
     let school = $("authSchool").value;
@@ -5390,8 +5507,12 @@ window.onunhandledrejection = function() {
       if (Number(err?.status) >= 500 || err?.name === "AuthRetryableFetchError" || err instanceof TypeError) {
         reportFamSiteError("auth_backend_failed", "auth");
       }
-      $("authMsg").textContent = err.message;
+      $("authMsg").textContent = FamAuthNetwork.authErrorMessage(err, isReg);
       $("authPassword").value = "";
+    } finally {
+      authSubmitting = false;
+      $("authSubmit").disabled = false;
+      $("switchAuthBtn").disabled = false;
     }
   };
 
@@ -5653,6 +5774,7 @@ window.onunhandledrejection = function() {
     else if (action === 'profile-jump') { jumpToProfileSection(btn.dataset.target); }
     else if (action === 'clear-my-ideas') { window.clearMyIdeas(); }
     else if (action === 'apply-school-admin') { submitSchoolAdminRequest(); }
+    else if (action === 'run-moderation-diagnostic') { runModerationDiagnostic(); }
     else if (action === 'refresh-council-admin') { loadCouncilAdminTools(); loadUserSafetyReports(); }
     else if (action === 'report-content') { reportContent(btn); }
     else if (action === 'refresh-content-reports') { loadContentReports(); }
