@@ -27,4 +27,7 @@ done
 if [[ "$ready" != 1 ]]; then echo 'Local staging did not become ready.' >&2; exit 1; fi
 node ru-migration/compat/local-staging/seed-demo.mjs
 echo "Synthetic demo ready at http://127.0.0.1:${FAM_RU_STAGING_HTTP_PORT:-4178}"
+if [[ "${FAM_RU_DEMO_OPEN_BROWSER:-0}" == 1 && -x /usr/bin/open ]]; then
+  /usr/bin/open "http://127.0.0.1:${FAM_RU_STAGING_HTTP_PORT:-4178}" || true
+fi
 wait "$pid"
