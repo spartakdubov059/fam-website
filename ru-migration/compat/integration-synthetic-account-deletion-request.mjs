@@ -21,7 +21,7 @@ const exported=await exportLegacyAccountDeletionRequests({snapshotReader:{readSn
   linkedProfiles:[requester,target,reviewer].map(user_id=>({source_user_id:user_id,user_id,issuer,subject:`synthetic-${user_id}`,school_id:school})),
   reviewManifest:source.map(row=>({source_id:row.id,source_sha256:legacyAccountDeletionRequestReviewDigest(row),decision:'approved'}))});
 const mapped=exported.mapping;assert.equal(exported.ok,true,JSON.stringify(exported));
-const driver=new Driver('grpc://127.0.0.1:2136/local');let sql,connected=false;
+const driver=new Driver(`grpc://127.0.0.1:${process.env.FAM_RU_SYNTHETIC_YDB_PORT??2136}/local`,{'ydb.sdk.enable_discovery':false});let sql,connected=false;
 try{
   await driver.ready();connected=true;
   const client=query(driver);sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};sql.begin=client.begin.bind(client);
@@ -41,7 +41,7 @@ try{
   assert.deepEqual(afterRollback,[],'rows inserted before the injected failure must roll back');
   const openAfterRollback=(await sql`SELECT request_id FROM fam_account_deletion_open WHERE target_id=${target};`)[0];
   assert.deepEqual(openAfterRollback,[],'open lock must not survive the failed batch');
-  assert.deepEqual(await importer.importBatch(mapped),expected);
+  assert.deepEqual(await createAccountDeletionRequestYdbImporter(sql,{batchSize:1}).importBatch(mapped),expected);
   assert.deepEqual(await importer.importBatch(mapped),{...expected,inserted:0,unchanged:3,open_inserted:0,open_unchanged:1});
   const request=(await sql`SELECT request_id,status,review_note FROM fam_account_deletion_requests WHERE request_id=${closedId};`)[0];
   assert.deepEqual(request,[{request_id:closedId,status:'rejected',review_note:'Synthetic review note'}]);
