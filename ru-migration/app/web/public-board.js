@@ -7,6 +7,31 @@ let messagesInitialized = false;
 const boardLoads = new WeakMap();
 const boardRequests = new WeakMap();
 const boardSearchTimers = new WeakMap();
+const boardLifecycles = new WeakMap();
+
+// A restored browser page can belong to a different session or school.
+// Discard the old DOM and pending reads before the page enters the back cache.
+function bindBoardLifecycle(root, document, options) {
+  const existing = boardLifecycles.get(root);
+  if (existing) { existing.options = options; return; }
+  const view = document?.defaultView;
+  if (typeof view?.addEventListener !== 'function') return;
+  const state = { options, suspended: false };
+  boardLifecycles.set(root, state);
+  view.addEventListener('pagehide', () => {
+    state.suspended = true;
+    boardLoads.set(root, (boardLoads.get(root) ?? 0) + 1);
+    boardRequests.get(root)?.abort();
+    clearTimeout(boardSearchTimers.get(root));
+    for (const dialog of root.querySelectorAll?.('dialog[open]') ?? []) dialog.close?.();
+    root.replaceChildren();
+  });
+  view.addEventListener('pageshow', () => {
+    if (!state.suspended) return;
+    state.suspended = false;
+    void loadPublicBoard(state.options);
+  });
+}
 
 function formatVisibleCount(count) {
   const lastTwo = count % 100;
@@ -325,6 +350,13 @@ export async function openNotifiedListing({ id, document, fetchImpl, trigger }) 
   details.dialog.setAttribute('aria-labelledby', title.id);
   details.dialog.querySelector('#ruListingDetailsBody').removeAttribute('id');
   details.dialog.addEventListener('close', () => details.dialog.remove(), { once: true });
+  const view = document.defaultView;
+  const discard = () => {
+    if (details.dialog.open) details.dialog.close?.();
+    details.dialog.remove();
+  };
+  view?.addEventListener?.('pagehide', discard, { once: true });
+  details.dialog.addEventListener('close', () => view?.removeEventListener?.('pagehide', discard), { once: true });
   document.body.append(details.dialog);
   try { details.open(result.listing, trigger); }
   catch (error) { details.dialog.remove(); throw error; }
@@ -457,6 +489,7 @@ function addEventRegistrationControls({ card, listing, document, fetchImpl, sess
 }
 
 export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000, listingTimeoutMs = 10000, board = { page: 0, search: '', category: 'Все', view: 'all' } }) {
+  bindBoardLifecycle(root, document, { root, document, fetchImpl, location, confirmImpl, personalDataTimeoutMs, listingTimeoutMs, board });
   clearTimeout(boardSearchTimers.get(root));
   boardSearchTimers.delete(root);
   // Event cards may have been moved into the pulse by an earlier board load.

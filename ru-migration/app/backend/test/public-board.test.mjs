@@ -54,6 +54,48 @@ function createFakeDocument() {
   };
 }
 
+test('returning from the browser cache discards old board data and reloads the current session', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), events = {};
+  document.defaultView = { addEventListener(name, handler) { events[name] = handler; } };
+  let title = 'Первый сеанс', calls = 0;
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      calls++;
+      return { ok: true, json: async () => ({ ok: true, listings: [{
+        id: 'listing-test', title, description: 'Синтетическое описание', category: 'Учёба'
+      }] }) };
+    }
+    return { ok: false, status: 401 };
+  };
+  await loadPublicBoard({ root, document, fetchImpl });
+  assert.ok(boardCard(root));
+  events.pagehide();
+  assert.equal(root.children.length, 0);
+  title = 'Второй сеанс';
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body')
+    .children[0].textContent, title);
+  events.pageshow();
+  assert.equal(calls, 2);
+});
+
+test('a board request finishing after pagehide cannot restore the old session', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), events = {};
+  document.defaultView = { addEventListener(name, handler) { events[name] = handler; } };
+  let release, signal;
+  const pending = loadPublicBoard({ root, document, fetchImpl: (_, options) => {
+    signal = options.signal;
+    return new Promise(resolve => { release = resolve; });
+  } });
+  events.pagehide();
+  assert.equal(signal.aborted, true);
+  release({ ok: true, json: async () => ({ ok: true, listings: [] }) });
+  await pending;
+  assert.equal(root.children.length, 0);
+});
+
 test('a delayed empty board cannot replace a newer populated board', async () => {
   const root = new FakeNode('section'), document = createFakeDocument();
   let release, waiting;
