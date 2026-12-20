@@ -390,8 +390,9 @@ const narrowPatchSchema = {
     properties: {
       unified_diff: { type: "string" },
       root_cause: { type: "string" },
+      evidence: { type: "array", items: { type: "string" }, maxItems: 8 },
     },
-    required: ["unified_diff", "root_cause"],
+    required: ["unified_diff", "root_cause", "evidence"],
   },
 };
 
@@ -406,8 +407,10 @@ const narrowMessages = [
       "Самостоятельно сформируй минимальный применимый git unified diff.",
       "Контекст является выдержкой из большого index.html, а не началом файла. В заголовке @@ укажи реальный номер строки функции, сообщённый в метаданных выдержки; @@ -1 недопустим, если функция находится ниже первой строки.",
       "Контекстные и удаляемые строки должны точно совпадать с переданным исходником, включая пробелы и отступы.",
+      "В evidence приведи точные ссылки вида index.html:номер_строки: полный текст исходной строки из переданного фрагмента. Не ссылайся на тесты как на доказательство исходного дефекта.",
+      "Если unified_diff непустой, evidence обязательно содержит минимум одну проверяемую ссылку; иначе верни пустые unified_diff и evidence и объясни препятствие в root_cause.",
       "Строка unified_diff должна начинаться с diff --git a/index.html b/index.html, затем --- a/index.html, +++ b/index.html, @@ и реальные строки с префиксами пробел/+/−.",
-      "Возвращай только JSON из двух строковых полей: unified_diff и root_cause. Без Markdown.",
+      "Возвращай только JSON из трех полей: unified_diff, root_cause и evidence. Без Markdown.",
       "Если исправление не можешь подтвердить по исходнику, верни пустой unified_diff.",
     ].join("\n"),
   },
@@ -420,13 +423,18 @@ const narrowMessages = [
 function normalizeNarrowPatchResult(response) {
   if (!narrowTimeAgo) return response;
   const diff = String(response.unified_diff || "").trim();
+  const sourceByPath = { "index.html": readFileSync("index.html", "utf8") };
+  const evidence = verifyModelEvidence(response.evidence, sourceByPath);
+  const acceptedDiff = diff && evidence.length ? diff : "";
   return {
-    finding_status: diff ? "issue_found" : "blocked",
+    finding_status: acceptedDiff ? "issue_found" : (diff ? "needs_research" : "blocked"),
     problem_summary: "Reproducible timeAgo invalid-date and Unix epoch handling",
     root_cause: String(response.root_cause || ""),
-    evidence: ["index.html: timeAgo source, independently checked by time-ago.test.mjs"],
-    unified_diff: diff,
-    summary: "Unverified candidate from isolated local Qwen benchmark; independent QA required",
+    evidence,
+    unified_diff: acceptedDiff,
+    summary: diff && !evidence.length
+      ? "Model proposed a patch without verifiable source evidence; patch withheld"
+      : "Unverified candidate from isolated local Qwen benchmark; independent QA required",
     proposed_change: "Modify only the timeAgo function in index.html",
     risk: "low",
     requires_approval: true,
