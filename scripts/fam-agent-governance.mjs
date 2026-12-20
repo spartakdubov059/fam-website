@@ -884,10 +884,11 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
 // A failed source must never be treated as an empty list or trigger dispatch.
 // GitHub returns at most 100 files per page and 3,000 per PR. A partial
 // or moving snapshot must remain unknown, including at the API ceiling.
-async function collectPullFiles(pr, request, token, deadline) {
+const MAX_EXTRA_PULL_FILE_REQUESTS = 100;
+async function collectPullFiles(pr, request, token, deadline, takeExtra) {
   const files = [], seen = new Set();
   for (let page = 1; page <= 30; page++) {
-    if (Date.now() >= deadline) return null;
+    if (Date.now() >= deadline || (page > 1 && !takeExtra())) return null;
     const suffix = page === 1 ? "" : "&page=" + page;
     const batch = await request("/pulls/" + pr.number + "/files?per_page=100" + suffix, token);
     if (!Array.isArray(batch) || batch.length > 100) return null;
@@ -899,7 +900,7 @@ async function collectPullFiles(pr, request, token, deadline) {
     if (batch.length < 100) {
       if (page > 1) {
         const sha = pr.head?.sha;
-        if (typeof sha !== "string" || !/^[0-9a-f]{40}$/i.test(sha) || Date.now() >= deadline) return null;
+        if (typeof sha !== "string" || !/^[0-9a-f]{40}$/i.test(sha) || Date.now() >= deadline || !takeExtra()) return null;
         const current = await request("/pulls/" + pr.number, token);
         if (current?.head?.sha !== sha) return null;
       }
@@ -929,11 +930,13 @@ export async function collectRequiredEvidence(request, token) {
     const pulls = prs.map(pr => ({ ...pr, files: null }));
     let next = 0;
     const deadline = Date.now() + 60_000;
+    let extraRequests = MAX_EXTRA_PULL_FILE_REQUESTS;
+    const takeExtra = () => { if (extraRequests <= 0) return false; extraRequests--; return true; };
     await Promise.all(Array.from({ length: Math.min(8, prs.length) }, async () => {
       while (next < prs.length && Date.now() < deadline) {
         const index = next++;
         try {
-          pulls[index].files = await collectPullFiles(prs[index], request, token, deadline);
+          pulls[index].files = await collectPullFiles(prs[index], request, token, deadline, takeExtra);
         } catch { /* Missing file lists remain explicitly unknown. */ }
       }
     }));

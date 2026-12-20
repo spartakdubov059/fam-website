@@ -793,3 +793,25 @@ test("duplicate files and API ceiling leave large PR evidence unknown", async ()
     assert.equal(evidence.limited, true);
   }
 });
+
+test("large PR pagination has a shared request budget and preserves unknown coverage", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const sha = "a".repeat(40);
+  const prs = Array.from({length: 40}, (_, i) => ({number: i + 1, head: {sha}}));
+  let extra = 0;
+  const evidence = await collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return prs;
+    if (/^\/pulls\/\d+$/.test(path)) { extra++; return {head: {sha}}; }
+    const match = /^\/pulls\/\d+\/files\?per_page=100(?:&page=(\d+))?$/.exec(path);
+    if (match) {
+      const page = Number(match[1] || 1);
+      if (page > 1) extra++;
+      return Array.from({length: page <= 2 ? 100 : 1}, (_, i) => ({filename: "src/" + page + "-" + i}));
+    }
+    return {workflow_runs: []};
+  }, "synthetic");
+  assert.equal(extra, 100);
+  assert.ok(evidence.pulls.some(pr => pr.files === null));
+  assert.ok(evidence.pulls.some(pr => pr.files?.length === 201));
+  assert.equal(evidence.limited, true);
+});
