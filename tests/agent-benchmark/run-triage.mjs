@@ -10,7 +10,7 @@ for (const item of cases) {
   }
 }
 const budget = createRequestBudget({ maxRequests: 2, maxElapsedMs: 12 * 60 * 1000 });
-for (const split of ["dev", "holdout"]) {
+for (const split of process.env.FAM_TRIAGE_EXTRA === "1" ? ["extra"] : ["dev", "holdout"]) {
   const batch = cases.filter(item => item.split === split);
   const baseline = {};
   const baselineMs = {};
