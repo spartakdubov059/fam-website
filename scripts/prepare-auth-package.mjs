@@ -22,7 +22,15 @@ mkdirSync(dest,{recursive:true});
 try {
  cpSync(src,join(dest,'site'),{recursive:true,errorOnExist:true,force:false});
  mkdirSync(join(dest,'functions'));
- cpSync(join(own,'prototypes/auth/wave-auth.mjs'),join(dest,'functions/wave-auth.mjs'));
+ cpSync(join(own,'prototypes/auth/wave-auth.mjs'),join(dest,'auth-proxy.mjs'));
+ writeFileSync(join(dest,'functions/wave-auth.mjs'), `import proxy, {config} from '../auth-proxy.mjs';
+export {config};
+export default request => {
+ if (process.env.CONTEXT !== 'production' || process.env.FAM_AUTH_PROXY_ENABLED !== 'true')
+  return new Response('Unavailable', {status:404,headers:{'cache-control':'no-store'}});
+ return proxy(request);
+};
+`);
  const files=[];
  function list(dir){for(const e of readdirSync(dir,{withFileTypes:true})){const p=join(dir,e.name);if(e.isDirectory())list(p);else files.push({path:relative(dest,p).split(sep).join('/'),sha256:createHash('sha256').update(readFileSync(p)).digest('hex')});}}
  list(dest); files.sort((a,b)=>a.path.localeCompare(b.path));
