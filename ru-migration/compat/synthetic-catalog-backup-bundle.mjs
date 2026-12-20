@@ -64,9 +64,10 @@ export function decodeSyntheticCatalogBundle({bytes,sha256,key}={}){
 
 // Verify the whole bundle before any write. Object writes are conditional and
 // resumable. Records are imported only after all objects have been read back.
-export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,readObject,putIfAbsent,afterImport,linkVerifiedSyntheticIdentities}={}){
+export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,readObject,putIfAbsent,beforeImport,afterImport,linkVerifiedSyntheticIdentities}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof runId!=='string'
     ||!/^synthetic-linked-[a-z0-9-]{8,80}$/.test(runId)||typeof readObject!=='function'||typeof putIfAbsent!=='function'
+    ||(beforeImport!==undefined&&typeof beforeImport!=='function')
     ||(afterImport!==undefined&&typeof afterImport!=='function')
     ||(linkVerifiedSyntheticIdentities!==undefined&&typeof linkVerifiedSyntheticIdentities!=='function'))
     return fail('INVALID_CATALOG_BUNDLE_RESTORE');
@@ -105,6 +106,8 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
     async beforeImport(step){
       // Also guard resumed runs whose profile checkpoint already exists.
       if(step!=='school_catalog'&&step!=='legacy_profiles')await requireIdentities();
+      // A caller can cancel before the next write, after the identity gate.
+      if(beforeImport)await beforeImport(step);
     },
     async afterImport(step){
       if(afterImport)await afterImport(step);

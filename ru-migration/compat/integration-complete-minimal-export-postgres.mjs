@@ -599,11 +599,18 @@ try{
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const linkRecovery=createSyntheticRecoveryLinker({sql:restoreSql,pool,exported:exported('public.profiles'),
           school,subjects:providerSubjects,approvedRoles:{[reviewer]:'school_admin'}});
-        const interruptedLink=await restoreSyntheticCatalogBundle({...bundleOptions,async linkVerifiedSyntheticIdentities(missing){
-          await linkRecovery(missing);
-          throw Error('synthetic interruption after independently verified links');
-        }});
-        assert.equal(interruptedLink.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
+        let linkedByHook=false, stoppedBefore;
+        const interruptedLink=await restoreSyntheticCatalogBundle({...bundleOptions,
+          async linkVerifiedSyntheticIdentities(missing){
+            await linkRecovery(missing);
+            linkedByHook=true;
+          },
+          async beforeImport(step){
+            if(linkedByHook){stoppedBefore=step;throw Error('synthetic cancellation before dependent write');}
+          }});
+        assert.equal(linkedByHook,true);
+        assert.ok(stoppedBefore&&stoppedBefore!=='legacy_profiles');
+        assert.equal(interruptedLink.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         const restoredIdentities=await readSyntheticLinkedIdentities(restoreSql,identityScope);
         assert.equal(restoredIdentities.ok,true,restoredIdentities.code);

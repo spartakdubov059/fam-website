@@ -88,14 +88,16 @@ server_pid=$!
 # misleading, partially working site. Allow transient Podman interruptions.
 failures=0
 while kill -0 "$server_pid" 2>/dev/null; do
-  if running=$("${engine[@]}" inspect --format '{{.State.Running}}' "$container" 2>/dev/null) && [[ "$running" == true ]]; then
-    failures=0
-  else
+  # A failed inspect leaves the container state unknown. Podman may be
+  # temporarily unavailable while the container and database remain healthy.
+  if running=$("${engine[@]}" inspect --format '{{.State.Running}}' "$container" 2>/dev/null) && [[ "$running" == false ]]; then
     ((failures+=1))
     if (( failures >= 3 )); then
       echo 'Локальная YDB остановилась. Перезапустите стенд.' >&2
       exit 1
     fi
+  else
+    failures=0
   fi
   sleep 5
 done
