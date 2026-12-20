@@ -22,6 +22,9 @@ const tasks = [
   { name: "timeago", fn: "timeAgo", line: "    if (!isoOrMs) return '';",
     test: "tests/agent-benchmark/time-ago.test.mjs",
     task: 'timeAgo must return an empty string for invalid, non-finite, null, undefined or empty timestamps. Numeric Unix epoch 0 is valid and must include 1970. Keep existing labels for valid recent dates.' },
+  { name: "photo_control", fn: "listingPhotoStatusText", line: '    return labels[status] || "";',
+    test: "tests/agent-benchmark/historical-photo-status.test.mjs",
+    task: "listingPhotoStatusText must return an empty string for unknown status values, including inherited object properties such as toString, constructor and __proto__. Preserve all existing labels for known statuses." },
 ];
 
 function functionSource(name) {
@@ -39,7 +42,7 @@ function verify(task, diff) {
     writeFileSync(join(temp, "index.html"), html);
     const target = join(temp, task.test);
     mkdirSync(dirname(target), { recursive: true });
-    const trusted = task.name === "decimals" ? trialRoot : sourceRoot;
+    const trusted = task.name === "timeago" ? sourceRoot : trialRoot;
     copyFileSync(join(trusted, task.test), target);
     if (diff) {
       const applied = spawnSync("git", ["apply", "-"], { cwd: temp, input: diff, encoding: "utf8" });
@@ -69,7 +72,8 @@ async function ask(messages, schema, tokens) {
   return JSON.parse(choice?.message?.content || "");
 }
 
-for (const task of tasks) {
+for (const task of tasks.filter(task => process.env.FAM_BENCH_CONTROL_ONLY !== "1" || task.name === "photo_control")
+  .filter(task => process.env.FAM_BENCH_CONTROL_ONLY === "1" || task.name !== "photo_control")) {
   const context = functionSource(task.fn);
   if (!context.includes(task.line)) throw new Error("Missing baseline line.");
   const baseline = verify(task, "");
