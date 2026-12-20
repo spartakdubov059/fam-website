@@ -92,7 +92,9 @@ try {
       const category = diagnostics.includes("queue snapshot unavailable") ? "queue_snapshot" :
         diagnostics.includes("permission denied") ? "permission" :
         diagnostics.includes("invalid advisor evidence") ? "advisor_contract" : "other";
-      throw new Error("worker_handoff_failed:" + role + ":" + lastRpc + ":" + state + ":" + category);
+      const missing = diagnostics.match(/function ([a-z_][a-z0-9_.]{0,80})\(/i)?.[1];
+      const identifier = missing && /^(?:pg_catalog|public|private)\.[a-z_][a-z0-9_]*$/i.test(missing) ? missing : "none";
+      throw new Error("worker_handoff_failed:" + role + ":" + lastRpc + ":" + state + ":" + category + ":" + identifier);
     }
     assert.deepEqual(outcome, {claimed:1,plans:1,dispatched:0,clarification:0,unsaved:0});
     const plan = await query("reset role; " + result("select plan from private.fam_owner_request_triage where request_id=" +
