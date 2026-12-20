@@ -142,6 +142,9 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
   let origin;
   try{const parsed=new URL(sourceOrigin);if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash)return fail('INVALID_LISTING_MEDIA_ORIGIN');origin=parsed.origin;}
   catch{return fail('INVALID_LISTING_MEDIA_ORIGIN');}
+  // Do not erase malformed source references while validating text fields.
+  if(sourceRows.some(row=>row?.image_url!==null&&typeof row?.image_url!=='string'))
+    return fail('INVALID_LISTING_IMAGE_REFERENCE');
   const imageCount=sourceRows.reduce((n,row)=>n+(typeof row?.image_url==='string'&&row.image_url||row?.photo_status!=='none'?1:0),0);
   const withoutImages=sourceRows.map(row=>row&&typeof row==='object'&&!Array.isArray(row)?{...row,image_url:null,photo_status:'none'}:row);
   const base=mapLegacyListings(withoutImages,{profiles});
@@ -170,7 +173,7 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
   if(!imageCount)return Object.freeze({...base,listings:base.listings,listing_media:Object.freeze([]),live_import_authorized:false});
   // Check references globally before copying. Stream one object at a time
   // and retain the explicit total byte budget for the entire export.
-  const uploaded=[],targetKeys=new Set();let totalBytes=0;
+  const uploaded=[],targetKeys=new Set();let totalBytes=0,unknownCreatedObjects=0;
   try{
     const mapped=base.listings.map(row=>({...row}));
     const listingMedia=[],mappedById=new Map(mapped.map(row=>[row.id,row]));
@@ -186,11 +189,16 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
       const idempotencyKey=createHmac('sha256','fam-ru-listing-migration-v1').update(source.id).digest('hex').slice(0,32);
       const stored=await mediaStore.put({userId:source.user_id,bytes:object.bytes,contentType:object.contentType,
         maxBytes:MAX_SOURCE_IMAGE_BYTES,idempotencyKey,sourceSha256});
+      // A store may create an object and then return an invalid response.
+      // Track only owner-scoped keys for cleanup, and surface unknown creations.
+      if(stored?.created===true){
+        if(safeTargetKey(stored.key,source.user_id))uploaded.push({key:stored.key,created:true});
+        else unknownCreatedObjects++;
+      }
       if(!stored||!safeTargetKey(stored.key,source.user_id)||stored.contentType!=='image/webp'
           ||!Number.isSafeInteger(stored.bytes)||stored.bytes<1||stored.bytes>2*1024*1024
           ||typeof stored.sha256!=='string'||!/^[a-f0-9]{64}$/.test(stored.sha256)||stored.sourceSha256!==sourceSha256)
         throw Error('invalid target listing image');
-      uploaded.push({key:stored.key,created:stored.created===true});
       if(targetKeys.has(stored.key))throw Error('duplicate target listing image');
       targetKeys.add(stored.key);
       if(stored.readbackVerified!==true){
@@ -208,6 +216,7 @@ export async function mapLegacyListingsWithMedia(sourceRows,{profiles,sourceOrig
   }catch{
     const leftovers=[];
     for(const item of uploaded.reverse())if(item.created)try{await mediaStore.delete(item.key);}catch{leftovers.push(item);}
-    return Object.freeze({...fail(leftovers.length?'LISTING_MEDIA_CLEANUP_REQUIRED':'LISTING_MEDIA_TRANSFER_FAILED'),orphaned_object_count:leftovers.length});
+    return Object.freeze({...fail(leftovers.length+unknownCreatedObjects?'LISTING_MEDIA_CLEANUP_REQUIRED':'LISTING_MEDIA_TRANSFER_FAILED'),
+      orphaned_object_count:leftovers.length+unknownCreatedObjects});
   }
 }

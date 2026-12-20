@@ -318,3 +318,24 @@ test('more than 500 photos export and import in bounded chunks with global refer
   const rejected=await importLinkedListingBatches({async importBatch(){throw Error('must not write');}},duplicatedMedia);
   assert.equal(rejected.code,'INVALID_LISTING_MEDIA_IMPORT_ROW');
 });
+
+test('malformed source references fail before reading and invalid store responses are accounted for',async()=>{
+  const key='pending/'+user+'/'+owner+'.webp';
+  const source={...fixture(),photo_status:'approved',
+    image_url:'https://storage.example/storage/v1/object/public/listings-images/listing_'+user+'_'+owner+'.png'};
+  const removed=[];let reads=0;
+  const options={profiles,sourceOrigin:'https://storage.example',
+    async readSourceObject(){reads++;return {bytes:Buffer.from('synthetic'),contentType:'image/png'};},
+    mediaStore:{async put(){return {created:true,key,contentType:'invalid'};},
+      async get(){throw Error('unexpected');},async delete(value){removed.push(value);}}};
+  assert.equal((await mapLegacyListingsWithMedia([{...fixture(),image_url:42}],options)).code,'INVALID_LISTING_IMAGE_REFERENCE');
+  assert.equal(reads,0);
+  const invalid=await mapLegacyListingsWithMedia([source],options);
+  assert.equal(invalid.code,'LISTING_MEDIA_TRANSFER_FAILED');
+  assert.deepEqual(removed,[key]);
+  options.mediaStore.put=async()=>({created:true,key:'foreign/private.webp'});
+  const unknown=await mapLegacyListingsWithMedia([source],options);
+  assert.equal(unknown.code,'LISTING_MEDIA_CLEANUP_REQUIRED');
+  assert.equal(unknown.orphaned_object_count,1);
+  assert.equal(removed.length,1,'never delete a foreign key');
+});
