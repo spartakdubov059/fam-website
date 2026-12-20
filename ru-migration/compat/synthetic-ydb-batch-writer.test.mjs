@@ -43,8 +43,20 @@ function fixture() {
     throw new Error(`unexpected synthetic SQL: ${statement}`);
   };
   const sql = Object.assign(tx, { begin: work => work(tx) });
-  return { plan, writer: createSyntheticYdbBatchWriter({ sql }), batch, tableRows };
+  return { plan, writer: createSyntheticYdbBatchWriter({ sql }), batch, tableRows, planRows, receipts };
 }
+
+test('a lost manifest cannot rebind a run with committed checkpoints', async () => {
+  const { plan, writer, tableRows, planRows, receipts } = fixture();
+  tableRows.length = 0;
+  planRows.length = 0;
+  assert.equal(receipts.length, 1);
+  assert.deepEqual(await writer.initializePlan({ plan, expectedPlanDigest: plan.plan_digest }),
+    { ok: false, code: 'ORPHANED_STORED_CHECKPOINTS', live_cutover_authorized: false });
+  assert.equal(tableRows.length, 0);
+  assert.equal(planRows.length, 0);
+  assert.equal(receipts.length, 1);
+});
 
 test('manifest repair refuses to proceed when a committed target batch no longer matches', async () => {
   const { plan, writer, batch, tableRows } = fixture();
