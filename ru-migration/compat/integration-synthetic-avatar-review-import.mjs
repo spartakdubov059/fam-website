@@ -71,6 +71,17 @@ async function run(){
     assert.equal(exclusionResult.code,'AVATAR_REVIEW_BATCH_IMPORTED',JSON.stringify(exclusionResult));
     assert.equal(exclusionResult.excluded,1);assert.equal(exclusionResult.inserted,0);
     assert.equal((await sql`SELECT id FROM fam_avatar_reviews WHERE id=${excludedId};`)[0].length,0);
+    // Cross the transaction boundary using reviewed, stale synthetic requests.
+    const oldRows=Array.from({length:501},()=>({...sourceRow,id:randomUUID(),status:'superseded'}));
+    const oldMapping=await mapLegacyAvatarQueueWithMedia(oldRows,{
+      profiles:[{id:owner,school_id:school,pending_avatar_request_id:request}],
+      reviewManifest:oldRows.map(row=>({queue_id:row.id,source_sha256:legacyAvatarQueueDigest(row),
+        decision:'exclude',reason_code:'stale_not_current',reviewed_by:reviewer,reviewed_at:'2026-11-25T10:00:00Z'})),
+    });
+    assert.equal(oldMapping.ok,true,JSON.stringify(oldMapping));
+    const batched=await importer.importBatch(oldMapping);
+    assert.equal(batched.ok,true,JSON.stringify(batched));assert.equal(batched.excluded,501);
+    assert.equal((await importer.importBatch(oldMapping)).excluded,501);
     const firstImport=await importer.importBatch(mapped);
     assert.equal(firstImport.code,'AVATAR_REVIEW_BATCH_IMPORTED',JSON.stringify(firstImport));
     assert.equal((await importer.importBatch(mapped)).code,'AVATAR_REVIEW_BATCH_IMPORTED');

@@ -127,15 +127,20 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
     };
     try{return await sql.begin(async tx=>{
       let inserted=0,unchanged=0;
+      const authorizedReviewers=new Set();
       for(const decision of plan.decisions){
         const receipt=plan.receiptById.get(decision.queue_id);
+        if(decision.reviewed_by===receipt.user_id)abort('AVATAR_REVIEW_REVIEWER_NOT_AUTHORIZED');
+        const scope=JSON.stringify([decision.reviewed_by,receipt.school_id]);
+        if(authorizedReviewers.has(scope))continue;
         const reviewer=rows(await tx`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id = ${decision.reviewed_by} LIMIT 2;`);
         if(reviewer.length!==1||reviewer[0].school_id!==receipt.school_id||reviewer[0].active!==true
-            ||!['school_admin','council_member'].includes(reviewer[0].role)||decision.reviewed_by===receipt.user_id)
+            ||!['school_admin','council_member'].includes(reviewer[0].role))
           abort('AVATAR_REVIEW_REVIEWER_NOT_AUTHORIZED');
         const suspension=rows(await tx`SELECT suspension_id FROM fam_account_suspensions WHERE target_id = ${decision.reviewed_by}
           AND school_id = ${receipt.school_id} AND status = 'active' AND expires_at > CurrentUtcTimestamp() LIMIT 1;`);
         if(suspension.length)abort('AVATAR_REVIEW_REVIEWER_SUSPENDED');
+        authorizedReviewers.add(scope);
       }
       for(const review of plan.reviews){
         const owner=rows(await tx`SELECT school_id,active FROM fam_user_profiles WHERE user_id = ${review.user_id} LIMIT 2;`);
