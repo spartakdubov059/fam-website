@@ -21,3 +21,21 @@ test('timeout and upstream exceptions return sanitized errors',async()=>{
  const h=createHandler((u,i)=>new Promise((resolve,reject)=>i.signal.addEventListener('abort',()=>reject(Error('synthetic secret')))),10);
  const res=await h(new Request(base+'signup',{method:'POST',body:'{}'}));assert.equal(res.status,502);assert.doesNotMatch(await res.text(),/secret/);
 });
+
+test('oversize and stalled incoming streams are bounded before upstream',async()=>{
+ let calls=0; const h=createHandler(async()=>{calls++;return Response.json({})},15);
+ const large=new ReadableStream({start(c){c.enqueue(new Uint8Array(65537));c.close()}});
+ let res=await h(new Request(base+'signup',{method:'POST',body:large,duplex:'half'}));assert.equal(res.status,413);
+ const slow=new ReadableStream({start(){}});
+ res=await h(new Request(base+'signup',{method:'POST',body:slow,duplex:'half'}));assert.equal(res.status,502);assert.equal(calls,0);
+});
+test('stalled and oversized upstream body are bounded without retries',async()=>{
+ let calls=0; let h=createHandler(async()=>{calls++;return new Response(new ReadableStream({start(){}}))},15);
+ let res=await h(new Request(base+'signup',{method:'POST',body:'{}'}));assert.equal(res.status,502);assert.equal(calls,1);
+ h=createHandler(async()=>new Response(new Uint8Array(1048577)),100);
+ res=await h(new Request(base+'user'));assert.equal(res.status,413);
+});
+test('fetch implementation that ignores abort cannot hang',async()=>{
+ const h=createHandler(()=>new Promise(()=>{}),15);
+ const res=await h(new Request(base+'settings'));assert.equal(res.status,502);
+});

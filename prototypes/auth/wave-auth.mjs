@@ -4,6 +4,32 @@ const methods = { settings: ['GET'], signup: ['POST'], token: ['POST'], user: ['
 const allowedHeaders = new Set(['apikey','authorization','content-type','x-client-info','x-supabase-api-version']);
 const redirectTargets = new Set(['https://famru.netlify.app/','https://spartakdubov059.github.io/fam-website/']);
 const maxBytes = 65536;
+const maxResponseBytes = 1048576;
+class TooLarge extends Error {}
+async function readBounded(stream, limit, signal) {
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  let chunks = [], size = 0;
+  try {
+    while (true) {
+      let abort;
+      const stopped = new Promise((_, reject) => {
+        abort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (signal.aborted) abort(); else signal.addEventListener('abort', abort, {once:true});
+      });
+      let part;
+      try { part = await Promise.race([reader.read(), stopped]); }
+      finally { signal.removeEventListener('abort', abort); }
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > limit) throw new TooLarge();
+      chunks.push(part.value);
+    }
+    const result = new Uint8Array(size);
+    let offset = 0; for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength; }
+    return result;
+  } finally { reader.cancel().catch(() => {}); }
+}
 export const config = { path: '/wave-auth/:operation' };
 export function createHandler(fetchImpl = fetch, timeout = 10000) {
   return async request => {
@@ -41,14 +67,21 @@ export function createHandler(fetchImpl = fetch, timeout = 10000) {
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),timeout);
     try {
-      const body = ['POST','PUT'].includes(request.method) ? await request.arrayBuffer() : undefined;
-      if (body && body.byteLength > maxBytes) return answer(413);
+      const body = ['POST','PUT'].includes(request.method) ? await readBounded(request.body, maxBytes, controller.signal) : undefined;
       const target = new URL(op,upstream); target.search = url.search;
-      const response = await fetchImpl(target, {method:request.method,headers:forwardHeaders,body,redirect:'error',cache:'no-store',signal:controller.signal});
-      const bytes = await response.arrayBuffer();
+      const pending = fetchImpl(target, {method:request.method,headers:forwardHeaders,body,redirect:'error',cache:'no-store',signal:controller.signal});
+      let abort;
+      const stopped = new Promise((_, reject) => {
+        abort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (controller.signal.aborted) abort(); else controller.signal.addEventListener('abort', abort, {once:true});
+      });
+      let response;
+      try { response = await Promise.race([pending, stopped]); }
+      finally { controller.signal.removeEventListener('abort', abort); }
+      const bytes = await readBounded(response.body, maxResponseBytes, controller.signal);
       const ct = response.headers.get('content-type'); if (ct) headers.set('Content-Type',ct);
       return answer(response.status, [204,205,304].includes(response.status) ? null : bytes);
-    } catch { return answer(502, 'Auth service unavailable'); }
+    } catch (error) { return error instanceof TooLarge ? answer(413) : answer(502, 'Auth service unavailable'); }
     finally { clearTimeout(timer); }
   };
 }
