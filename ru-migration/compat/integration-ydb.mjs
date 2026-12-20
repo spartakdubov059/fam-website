@@ -1035,8 +1035,8 @@ try {
   const favoriteEvents = await repo.listActiveListingsPage('synthetic-school', { favoriteUserId: eventFavoriteUser });
   assert.ok(favoriteEvents.listings.some(row => row.id === limitedEvent.id && row.is_event === true),
     'favorited events are included in the favorites page');
-  const publicListings = await repo.listActiveListingsPage('synthetic-school');
-  assert.equal(publicListings.listings.some(row => row.id === limitedEvent.id), false,
+  const publicEventCheckPage = await repo.listActiveListingsPage('synthetic-school');
+  assert.equal(publicEventCheckPage.listings.some(row => row.id === limitedEvent.id), false,
     'events remain in the public agenda');
   assert.equal(await repo.setFavorite(eventFavoriteUser, limitedEvent.id, false, 'synthetic-school'), true);
 
