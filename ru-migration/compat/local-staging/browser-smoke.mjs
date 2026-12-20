@@ -282,9 +282,13 @@ try {
   await until("window.__boardRequests.includes('/api/v1/listings') && document.querySelector('#publicListings .ru-board-controls') !== window.__previousBoardControls && !!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
   await evaluate(`(() => {
     const search = document.querySelector('#publicListings input[type=search]');
+    window.__previousSearch = search;
+    search.focus();
     search.value = 'Учебный атлас'; search.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
   assert.equal(await evaluate("[...document.querySelectorAll('#publicListings .ru-listing-card')].filter(c => !c.hidden).length"), 1);
+  await until("document.activeElement === document.querySelector('#publicListings input[type=search]') && document.activeElement !== window.__previousSearch");
+  await until("document.querySelector('#publicListings input[type=search]') !== document.activeElement ? false : document.querySelector('#publicListings input[type=search]').value === 'Учебный атлас'");
   await evaluate("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle').click()");
   await until("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
   // Navigating to favorites must clear the prior search and show saved events

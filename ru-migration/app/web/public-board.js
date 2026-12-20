@@ -5,6 +5,7 @@ const BOARD_CATEGORIES = ['Все', 'Вещи', 'Услуги', 'Творчес�
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let messagesInitialized = false;
 const boardLoads = new WeakMap();
+const boardSearchTimers = new WeakMap();
 
 function formatVisibleCount(count) {
   const lastTwo = count % 100;
@@ -400,6 +401,8 @@ function addEventRegistrationControls({ card, listing, document, fetchImpl, sess
 }
 
 export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000, board = { page: 0, search: '', category: 'Все', view: 'all' } }) {
+  clearTimeout(boardSearchTimers.get(root));
+  boardSearchTimers.delete(root);
   // Event cards may have been moved into the pulse by an earlier board load.
   for (const card of document.querySelectorAll?.('#ruPulse > [data-ru-board-event]') || []) card.remove();
   if (!root || !document || typeof fetchImpl !== 'function') throw new TypeError('public board dependencies are required');
@@ -636,7 +639,15 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
       });
       filterButtons.set(name, button); filters.append(button);
     }
-    search.addEventListener('input', updateResults);
+    search.addEventListener('input', () => {
+      updateResults();
+      clearTimeout(boardSearchTimers.get(root));
+      // Discard any older response while the user is still editing.
+      boardLoads.set(root, (boardLoads.get(root) ?? 0) + 1);
+      boardSearchTimers.set(root, setTimeout(() => {
+        reload({ search: search.value.trim(), category, view: boardView, page: 0 });
+      }, 250));
+    });
     const submit = element(document, 'button', 'ru-board-category', 'Найти по всей доске');
     submit.type = 'button';
     const submitSearch = () => reload({ search: search.value.trim(), category, view: boardView, page: 0 });
@@ -661,7 +672,14 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     root._pulseUpdate = updateResults;
     document.addEventListener?.('famru:pulse-updated', updateResults);
     toolbar.append(search, submit, views, filters, count, pages);
+    const previousSearch = root.querySelector?.('.ru-board-controls input[type="search"]');
+    const restoreFocus = previousSearch && document.activeElement === previousSearch;
+    const selection = restoreFocus ? [previousSearch.selectionStart, previousSearch.selectionEnd] : null;
     root.replaceChildren(toolbar, ...cards.map(item => item.card), details.dialog);
+    if (restoreFocus) {
+      search.focus({ preventScroll: true });
+      if (selection?.every(Number.isInteger)) search.setSelectionRange?.(...selection);
+    }
     updateResults();
   } catch {
     if (boardLoads.get(root) !== generation) return;
