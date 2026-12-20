@@ -101,8 +101,46 @@ export async function generateExactEdit({ task, path, source, context, request, 
       feedback = String(error.message).slice(0, 1800) +
         "\nPrevious before: " + String(edit?.before || "").slice(0, 4000) +
         "\nPrevious after: " + String(edit?.after || "").slice(0, 4000);
-      attempts.push({ attempt, outcome: "rejected" });
+      attempts.push({ attempt, outcome: "rejected", diagnostic: String(error.message).slice(0, 1600) });
     }
   }
   return { attempts, reason: "attempt_limit", diff: "" };
+}
+
+export const anchoredEditSchema = {
+  name: "anchored_code_edit",
+  schema: {
+    type: "object", additionalProperties: false,
+    properties: { replacement: { type: "string" }, root_cause: { type: "string" } },
+    required: ["replacement", "root_cause"],
+  },
+};
+
+export async function generateAnchoredEdit(options) {
+  const { anchor, source, context, request } = options;
+  if (typeof anchor !== "string" || !anchor || /[\r\n]/.test(anchor) ||
+      !context.includes(anchor) || source.split(anchor).length !== 2) {
+    throw new Error("The target line must be unique in the source and present in context.");
+  }
+  return generateExactEdit({
+    ...options,
+    request: async messages => {
+      const payload = JSON.parse(messages[1].content);
+      const answer = await request([
+        { role: "system", content: [
+          "Return only the requested JSON.",
+          "Replace the specified target line. You may use multiple lines if needed.",
+          "Return only the replacement for that line, with correct indentation.",
+          "Use the full function and the failing example to check the behavior.",
+          "Do not edit other files or execute commands. Keep root_cause short.",
+        ].join("\n") },
+        { role: "user", content: JSON.stringify({ ...payload, target_line: anchor }) },
+      ]);
+      let replacement = String(answer?.replacement || "");
+      if (replacement && !/^\s/.test(replacement)) {
+        replacement = (anchor.match(/^ */)?.[0] || "") + replacement;
+      }
+      return { before: anchor, after: replacement, root_cause: answer?.root_cause };
+    },
+  });
 }
