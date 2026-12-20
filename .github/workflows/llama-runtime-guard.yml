@@ -19,3 +19,14 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/security/fam-llama-runtime-cache.test.mjs
+      - name: Check runtime contract in restricted candidate sandbox
+        run: |
+          node --input-type=module <<'JS'
+          import { spawnSync } from 'node:child_process';
+          import { isolatedTestCommand } from './scripts/fam-verify-proposed-tests.mjs';
+          for (const path of ['tests/security/fam-llama-runtime-cache.test.mjs', 'tests/security/fam-verify-proposed-tests.test.mjs']) {
+            const result = spawnSync('docker', isolatedTestCommand([path]), { stdio: 'ignore', timeout: 180000 });
+            console.log(path + ': ' + (result.status === 0 ? 'passed' : 'failed'));
+            if (result.status !== 0) process.exitCode = 1;
+          }
+          JS
