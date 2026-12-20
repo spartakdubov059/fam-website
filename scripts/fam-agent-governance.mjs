@@ -100,9 +100,13 @@ export async function coordinateOwnerDispatch({ bridgeUrl, bridgeToken, dispatch
 // Explicit synthetic tests remain isolated from owner dispatch.
 export async function coordinateStaffDispatch({
   bridgeUrl, bridgeToken, signals = [], scheduled = false, ownerEnabled = false,
-  synthetic = false, dispatch, reserveOwner = reserveOwnerDispatch,
+  synthetic = false, automaticQwenApproved = false, dispatch, reserveOwner = reserveOwnerDispatch,
   reserveInspector = reserveInspectorDispatch, enqueue = enqueueInspectorTask,
 } = {}) {
+  // No queue reservation or model dispatch without a separate owner opt-in.
+  if (automaticQwenApproved !== true) {
+    return { owner: "автозапуск Qwen не согласован", inspector: "автозапуск Qwen не согласован" };
+  }
   let ownerReservation = "unavailable";
   let owner = "плановый запуск не выполнялся";
   if (ownerEnabled && !synthetic) {
@@ -1056,6 +1060,7 @@ export async function main() {
     selectedSignals = selectInspectorSignals(warnings, process.env.GITHUB_RUN_ID);
   }
   const dispatchResult = await coordinateStaffDispatch({
+    automaticQwenApproved: process.env.FAM_QWEN_AUTONOMY_APPROVED === "true",
     signals: selectedSignals, scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
     ownerEnabled: ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME),
     synthetic: syntheticSignal !== "none", bridgeUrl, bridgeToken,
