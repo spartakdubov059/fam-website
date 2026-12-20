@@ -121,9 +121,10 @@ async function run(){
    const deletions=(await tx`SELECT request_id,school_id,requester_id,target_id,target_role,reason_code,reason,status,reviewed_by,reviewed_at,review_note,created_at FROM fam_account_deletion_requests WHERE target_id=${deletion.user_id};`)[0];
    const deletionLocks=(await tx`SELECT target_id,request_id,school_id,created_at FROM fam_account_deletion_open WHERE target_id=${deletion.user_id};`)[0];
    const roles=(await tx`SELECT issuer,subject,request_id,user_id,school_id,requested_role,status,review_started_by,review_started_at,reviewed_by,reviewed_at,review_note,created_at FROM fam_school_role_requests WHERE user_id=${role.user_id};`)[0];
+   const roleHistory=(await tx`SELECT event_id,request_id,school_id,actor_id,requested_role,action,status,review_note,created_at FROM fam_school_role_request_audit WHERE request_id=${role.request_id};`)[0];
    const audits=(await tx`SELECT event_id,school_id,actor_id,target_id,action,previous_role,created_at FROM fam_school_admin_audit WHERE event_id=${audit.audit_id};`)[0];
    const incidents=(await tx`SELECT school_id,pair_fingerprint,source_kind,category,incident_id,severity,created_at,reviewed_at,reviewed_by,actor_id,target_id,source_origin,evidence_excerpt FROM fam_safety_incidents WHERE school_id=${incident.school_id} AND incident_id=${incident.incident_id};`)[0];
-   return {profiles,listings,messages,pendingMessages,registrations,occupancies,ideas,favorites,announcements,polls,votes,media,ideaImages,notices,restrictions,locks,deletions,deletionLocks,roles,audits,incidents};
+   return {profiles,listings,messages,pendingMessages,registrations,occupancies,ideas,favorites,announcements,polls,votes,media,ideaImages,notices,restrictions,locks,deletions,deletionLocks,roles,roleHistory,audits,incidents};
   };
   const empty=rows=>Object.values(rows).every(list=>list.length===0);
   const asIso=value=>new Date(value).toISOString();
@@ -152,6 +153,10 @@ async function run(){
      [[deletion.user_id,deletion.request_id,deletion.school_id,deletion.created_at]],'deletion lock mismatch');
    assert.deepEqual(rows.roles.map(x=>[x.issuer,x.subject,x.request_id,x.user_id,x.school_id,x.requested_role,x.status,x.review_started_by,x.review_started_at,x.reviewed_by,x.reviewed_at,x.review_note,asIso(x.created_at)]),
      [['https://synthetic.invalid',role.user_id,role.request_id,role.user_id,role.school_id,role.role,role.status,null,null,null,null,null,role.created_at]],'role request mismatch');
+   // Like mapLegacySchoolRoleRequests, submission history is derived from the
+   // source request ID, applicant and creation time, without granting a role.
+   assert.deepEqual(rows.roleHistory.map(x=>[x.event_id,x.request_id,x.school_id,x.actor_id,x.requested_role,x.action,x.status,x.review_note,asIso(x.created_at)]),
+     [[role.request_id,role.request_id,role.school_id,role.user_id,role.role,'submitted','pending',null,role.created_at]],'role history mismatch');
    assert.deepEqual(rows.audits.map(x=>[x.event_id,x.school_id,x.actor_id,x.target_id,x.action,x.previous_role,asIso(x.created_at)]),
      [[audit.audit_id,audit.school_id,audit.actor_id,audit.entity_id,audit.action,'school_admin',audit.created_at]],'admin audit mismatch');
    assert.deepEqual(rows.incidents.map(x=>[x.school_id,x.pair_fingerprint,x.source_kind,x.category,x.incident_id,x.severity,asIso(x.created_at),x.reviewed_at,x.reviewed_by,x.actor_id,x.target_id,x.source_origin,x.evidence_excerpt]),
@@ -215,6 +220,9 @@ async function run(){
     await tx`INSERT INTO fam_school_role_requests
       (issuer,subject,request_id,user_id,school_id,requested_role,status,review_started_by,review_started_at,reviewed_by,reviewed_at,review_note,created_at)
       VALUES ('https://synthetic.invalid',${role.user_id},${role.request_id},${role.user_id},${role.school_id},${role.role},${role.status},NULL,NULL,NULL,NULL,NULL,Unwrap(CAST(${role.created_at} AS Timestamp))); `;
+    await tx`INSERT INTO fam_school_role_request_audit
+      (event_id,request_id,school_id,actor_id,requested_role,action,status,review_note,created_at)
+      VALUES (${role.request_id},${role.request_id},${role.school_id},${role.user_id},${role.role},'submitted','pending',NULL,Unwrap(CAST(${role.created_at} AS Timestamp))); `;
     await tx`INSERT INTO fam_school_admin_audit (event_id,school_id,actor_id,target_id,action,previous_role,created_at)
       VALUES (${audit.audit_id},${audit.school_id},${audit.actor_id},${audit.entity_id},${audit.action},'school_admin',Unwrap(CAST(${audit.created_at} AS Timestamp))); `;
     await tx`INSERT INTO fam_safety_incidents
@@ -283,6 +291,10 @@ async function run(){
   await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/role request mismatch/.test(error.cause.message));
   assert.equal((await read(sql)).roles[0].status,'approved','conflicting role review is not overwritten');
   await sql`UPDATE fam_school_role_requests SET status='pending' WHERE user_id=${role.user_id} AND request_id=${role.request_id};`;
+  await sql`UPDATE fam_school_role_request_audit SET actor_id=${issuerId} WHERE event_id=${role.request_id};`;
+  await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/role history mismatch/.test(error.cause.message));
+  assert.equal((await read(sql)).roleHistory[0].actor_id,issuerId,'conflicting role history is not overwritten');
+  await sql`UPDATE fam_school_role_request_audit SET actor_id=${role.user_id} WHERE event_id=${role.request_id};`;
   await sql`DELETE FROM fam_account_deletion_open WHERE target_id=${deletion.user_id};`;
   await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/deletion lock mismatch/.test(error.cause.message));
   assert.equal((await read(sql)).deletionLocks.length,0,'incomplete deletion state is not silently repaired');
