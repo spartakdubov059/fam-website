@@ -59,6 +59,14 @@ function prepare(registrations,occupancy){
   return {ok:true,registrations:registrationRows,sourceCounts,eventIds:[...eventIds].sort()};
 }
 
+// Validate the full source plan before splitting it into event-scoped transactions.
+export function validateEventRegistrationImportPlan(registration,occupancy){
+  const plan=prepare(registration,occupancy);
+  if(!plan.ok)return plan;
+  if(!plan.registrations.length&&!plan.sourceCounts.size)return fail('EMPTY_EVENT_REGISTRATION_IMPORT');
+  return {ok:true,code:'EVENT_REGISTRATION_PLAN_VALID',live_cutover_authorized:false};
+}
+
 // Replays registration rows and their derived occupancy in one transaction.
 // This does not read a source database or authorize an account/data cutover.
 export function createEventRegistrationYdbImporter(sql){

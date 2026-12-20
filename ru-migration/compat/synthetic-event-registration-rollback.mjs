@@ -10,9 +10,10 @@ const proof=(runId,planDigest,snapshot)=>digest([runId,planDigest,snapshot]);
 const valid=(runId,registration,occupancy,expectedDigest)=>{
   try{return typeof runId==='string'&&/^synthetic-event-rollback-[a-z0-9-]{8,80}$/.test(runId)
     &&typeof expectedDigest==='string'&&/^[a-f0-9]{64}$/.test(expectedDigest)
-    &&Array.isArray(registration?.rows)&&registration.rows.length>0&&registration.rows.length<=100
+    &&Array.isArray(registration?.rows)&&registration.rows.length<=100
     &&registration.rows.every(row=>typeof row.school_id==='string'&&row.school_id.startsWith('synthetic-'))
     &&Array.isArray(occupancy?.rows)&&occupancy.rows.length<=100
+    &&(registration.rows.length>0||occupancy.rows.length>0)
     &&digest([registration,occupancy])===expectedDigest;}catch{return false;}
 };
 function bound(tx,readOnly=false){
@@ -37,6 +38,13 @@ export async function importSyntheticEventRegistrations({sql,runId,registration,
     const journal=rows(await tx`SELECT state FROM fam_synthetic_rollback_journal WHERE run_id=${runId};`);
     if(journal.length)return fail('EVENT_ROLLBACK_RUN_EXISTS');
     const ownership=[],counters=[];
+    // Occupancy-only events must also belong to a disposable synthetic school.
+    const eventIds=new Set([...registration.rows.map(r=>r.event_id),...occupancy.rows.map(r=>r.event_id)]);
+    for(const eventId of eventIds){
+      const event=rows(await tx`SELECT school_id,is_event FROM fam_listings WHERE id=${eventId} LIMIT 2;`);
+      if(event.length!==1||event[0].is_event!==true||!event[0].school_id.startsWith('synthetic-'))
+        throw Error('event_scope_mismatch');
+    }
     for(const row of registration.rows){
       const found=rows(await tx`SELECT legacy_source_id FROM fam_event_registrations
         WHERE event_id=${row.event_id} AND user_id=${row.user_id} LIMIT 2;`);
@@ -57,9 +65,9 @@ export async function importSyntheticEventRegistrations({sql,runId,registration,
   });}catch{return fail('SYNTHETIC_EVENT_IMPORT_ROLLED_BACK');}
 }
 
-export async function rollbackSyntheticEventRegistrations({sql,runId,registration,occupancy,expectedDigest,beforeCommit=async()=>{}}={}){
+export async function rollbackSyntheticEventRegistrations({sql,runId,registration,occupancy,expectedDigest,beforeCommit=async()=>{},verifyOnly=false}={}){
   try{registration=structuredClone(registration);occupancy=structuredClone(occupancy);}catch{return fail('INVALID_EVENT_ROLLBACK_SCOPE');}
-  if(typeof sql?.begin!=='function'||typeof beforeCommit!=='function'||!valid(runId,registration,occupancy,expectedDigest))
+  if(typeof sql?.begin!=='function'||typeof beforeCommit!=='function'||typeof verifyOnly!=='boolean'||!valid(runId,registration,occupancy,expectedDigest))
     return fail('INVALID_EVENT_ROLLBACK_SCOPE');
   try{return await sql.begin(async tx=>{
     const journal=rows(await tx`SELECT plan_digest,ownership_json,ownership_digest,state
@@ -80,6 +88,7 @@ export async function rollbackSyntheticEventRegistrations({sql,runId,registratio
     const checked=await createEventRegistrationYdbImporter(bound(tx,true)).importBatch(registration,occupancy);
     if(!checked.ok||checked.inserted!==0||checked.unchanged!==registration.rows.length)return fail('EVENT_ROLLBACK_TARGET_CHANGED');
     for(const item of snapshot.counters)if(await occupancyState(tx,item.event_id)!==item.after)return fail('EVENT_ROLLBACK_TARGET_CHANGED');
+    if(verifyOnly)return {ok:true,code:'SYNTHETIC_EVENT_SCOPE_VERIFIED',live_cutover_authorized:false};
     for(const [i,row] of registration.rows.entries())if(snapshot.ownership[i])
       await tx`DELETE FROM fam_event_registrations WHERE event_id=${row.event_id} AND user_id=${row.user_id};`;
     for(const item of snapshot.counters){

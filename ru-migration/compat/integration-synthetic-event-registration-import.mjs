@@ -6,6 +6,7 @@ import { exportLegacyEventRegistrations } from './event-registration-source-expo
 import { createEventRegistrationYdbImporter } from './event-registration-ydb-import.mjs';
 import {importSyntheticEventRegistrations,rollbackSyntheticEventRegistrations,syntheticEventRollbackDigest}
   from './synthetic-event-registration-rollback.mjs';
+import {importSyntheticEventBatches,rollbackSyntheticEventBatches} from './synthetic-event-batches.mjs';
 
 // Disposable-YDB rehearsal only. All identities and event rows are generated here.
 const eventId=randomUUID(),ownerId=randomUUID(),firstUserId=randomUUID(),secondUserId=randomUUID(),cancelledUserId=randomUUID();
@@ -27,7 +28,10 @@ const exported=await exportLegacyEventRegistrations({snapshotReader:{async readS
 assert.equal(exported.ok,true,JSON.stringify(exported));
 assert.equal(exported.live_import_authorized,false);
 const mapped=exported.mapping,occupancy=exported.occupancy;
-const driver=new Driver('grpc://127.0.0.1:2136/local');
+const secondEvent=randomUUID(),emptyEvent=randomUUID();
+const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT||'grpc://127.0.0.1:2136/local';
+if(!/^grpc:\/\/127\.0\.0\.1:\d{4,5}\/local$/.test(endpoint))throw Error('loopback_required');
+const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
 let sql,connected=false;
 try{
   await driver.ready();connected=true;
@@ -86,13 +90,44 @@ try{
   });
   const taken=(await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0];
   assert.deepEqual(taken,[{taken:2}],'cancelled history does not consume an event seat');
+  for(const id of [secondEvent,emptyEvent]){
+    await sql`INSERT INTO fam_listings
+      (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
+      VALUES (${id},${ownerId},${schoolId},'synthetic event','synthetic description','Мероприятия','0',true,'','',
+        'request',Unwrap(CAST(0 AS Uint32)),'','none','active',Unwrap(CAST(${timestamp} AS Timestamp)));`;
+  }
+  const combined={...mapped,rows:[...mapped.rows,{...mapped.rows[0],event_id:secondEvent,user_id:firstUserId,
+    legacy_source_id:randomUUID(),status:'pending'}]};
+  const counts={...occupancy,rows:[...occupancy.rows,{event_id:secondEvent,taken:1},{event_id:emptyEvent,taken:0}]};
+  const batch={sql,runId:'synthetic-rollback-events-'+randomUUID(),registration:combined,occupancy:counts,
+    expectedDigest:syntheticEventRollbackDigest(combined,counts),batchSize:1};
+  let stopped=false;
+  assert.equal((await importSyntheticEventBatches({...batch,async afterScope(){
+    if(!stopped){stopped=true;throw Error('synthetic interruption');}
+  }})).code,'EVENT_BATCH_IMPORT_INTERRUPTED');
+  assert.equal((await importSyntheticEventBatches(batch)).code,'SYNTHETIC_EVENT_BATCHES_IMPORTED');
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${secondEvent};`)[0],[{taken:1}]);
+  await sql`UPDATE fam_event_registrations SET status='cancelled' WHERE event_id=${secondEvent};`;
+  assert.equal((await rollbackSyntheticEventBatches(batch)).code,'EVENT_ROLLBACK_TARGET_CHANGED');
+  await sql`UPDATE fam_event_registrations SET status='pending' WHERE event_id=${secondEvent};`;
+  let rollbackStopped=false;
+  assert.equal((await rollbackSyntheticEventBatches({...batch,async afterScope(){
+    if(!rollbackStopped){rollbackStopped=true;throw Error('synthetic rollback interruption');}
+  }})).code,'EVENT_BATCH_ROLLBACK_INTERRUPTED');
+  assert.equal((await rollbackSyntheticEventBatches(batch)).code,'SYNTHETIC_EVENT_BATCHES_ROLLED_BACK');
+  assert.equal((await rollbackSyntheticEventBatches(batch)).code,'SYNTHETIC_EVENT_BATCHES_ALREADY_ROLLED_BACK');
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${secondEvent};`)[0].length,0);
+  assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${emptyEvent};`)[0].length,0);
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${eventId};`)[0].length,3);
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${eventId};`)[0],[{taken:2}]);
+  console.log('SYNTHETIC_EVENT_BATCH_ROLLBACK_PASS: resume, conflict, empty event and existing occupancy');
   console.log('YDB_SYNTHETIC_EVENT_REGISTRATION_IMPORT_PASS: transaction, source IDs, cancelled history, nullable/microsecond timestamps, exact retry and occupancy recovery');
 }finally{
   if(connected){
     await sql.begin(async tx=>{
-      await tx`DELETE FROM fam_event_registrations WHERE event_id=${eventId};`;
-      await tx`DELETE FROM fam_event_occupancy WHERE event_id=${eventId};`;
-      await tx`DELETE FROM fam_listings WHERE id=${eventId};`;
+      await tx`DELETE FROM fam_event_registrations WHERE event_id IN (${eventId},${secondEvent},${emptyEvent});`;
+      await tx`DELETE FROM fam_event_occupancy WHERE event_id IN (${eventId},${secondEvent},${emptyEvent});`;
+      await tx`DELETE FROM fam_listings WHERE id IN (${eventId},${secondEvent},${emptyEvent});`;
       await tx`DELETE FROM fam_user_profiles WHERE issuer=${issuer} AND subject IN (${ownerId},${firstUserId},${secondUserId},${cancelledUserId});`;
     });
   }
