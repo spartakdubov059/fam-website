@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { importLinkedRowBatches, supportsLinkedRowBatches } from './linked-row-batches.mjs';
+import { importLinkedRowBatches, importLinkedListingBatches, supportsLinkedRowBatches } from './linked-row-batches.mjs';
 
 const favoritePlan = count => ({
   ok: true, code: 'FAVORITE_MAPPING_READY', live_import_authorized: false,
@@ -97,4 +97,42 @@ test('reviewed feedback, safety and administrative history validate across chunk
     assert.equal((await importLinkedRowBatches(name, importer, plan)).ok, false);
     assert.equal(calls, before);
   }
+});
+
+test('listing chunks keep private media attached and reject global conflicts before writing', async () => {
+  const user = randomUUID();
+  const listings = Array.from({ length: 501 }, () => ({
+    id: randomUUID(), user_id: user, school_id: 'synthetic', title: 'Тест', description: 'Описание',
+    category: 'Учёба', price_text: '0', status: 'active', city: null, created_at: '2026-01-01T00:00:00Z',
+    is_event: false, event_date: '', event_time: '', event_type: '', max_seats: 0, image_key: '', photo_status: 'none',
+  }));
+  const imageKey = `pending/${user}/${randomUUID()}.webp`;
+  Object.assign(listings[500], { image_key: imageKey, photo_status: 'pending', status: 'hidden' });
+  const media = { listing_id: listings[500].id, user_id: user, image_key: imageKey,
+    source_sha256: 'a'.repeat(64), target_sha256: 'b'.repeat(64), byte_length: 10,
+    source_review_status: 'approved', source_review_created_at: null };
+  const plan = { ok: true, code: 'LISTING_MEDIA_MAPPING_READY', live_import_authorized: false,
+    listings, listing_media: [media] };
+  const stored = new Set();
+  let calls = 0, interrupt = true;
+  const importer = { async importBatch(chunk) {
+    if (++calls === 2 && interrupt) throw Error('interrupted');
+    assert.ok(chunk.listing_media.every(item => chunk.listings.some(row => row.id === item.listing_id)));
+    let inserted = 0, unchanged = 0;
+    for (const row of chunk.listings) {
+      if (stored.has(row.id)) unchanged++;
+      else { stored.add(row.id); inserted++; }
+    }
+    return { ok: true, inserted, unchanged };
+  } };
+  assert.equal((await importLinkedListingBatches(importer, plan)).ok, false);
+  assert.equal(stored.size, 100);
+  interrupt = false;
+  const resumed = await importLinkedListingBatches(importer, plan);
+  assert.deepEqual([resumed.inserted, resumed.unchanged, stored.size], [401, 100, 501]);
+  const replay = await importLinkedListingBatches(importer, plan);
+  assert.deepEqual([replay.inserted, replay.unchanged], [0, 501]);
+  const before = calls;
+  assert.equal((await importLinkedListingBatches(importer, { ...plan, listings: [...listings, listings[0]] })).ok, false);
+  assert.equal(calls, before);
 });

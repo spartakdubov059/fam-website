@@ -179,3 +179,5 @@ async function linkListingMedia(tx,rows,listing,media,abort){
 }
 
 export {timestampParameter as toYdbListingTimestamp};
+
+export { prepare as validateListingImportPlan };

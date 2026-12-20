@@ -1,3 +1,4 @@
+import { validateListingImportPlan } from './listing-ydb-import.mjs';
 // Only independent rows can be split. Coupled plans (media, locks, occupancy,
 // account links) require their own domain-specific transaction boundaries.
 import { validateFavoriteImportPlan } from './favorite-ydb-import.mjs';
@@ -47,4 +48,33 @@ export async function importLinkedRowBatches(name, importer, plan, batchSize = 2
     }
     return { ok: true, code: 'LINKED_ROW_BATCHES_IMPORTED', inserted, unchanged, live_import_authorized: false };
   } catch { return fail('LINKED_ROW_BATCH_UNAVAILABLE'); }
+}
+
+// A listing and its media must stay in the same transaction. Validate the
+// complete plan first so duplicate IDs or orphan media cannot cross chunks.
+export async function importLinkedListingBatches(importer, plan, batchSize = 100) {
+  const fail = code => ({ ok: false, code, live_import_authorized: false });
+  if (typeof importer?.importBatch !== 'function' || !Number.isSafeInteger(batchSize)
+      || batchSize < 1 || batchSize > 500) return fail('INVALID_LINKED_LISTING_BATCHES');
+  const validated = validateListingImportPlan(plan);
+  if (!validated.ok) return validated;
+  if (!plan.listings.length) return importer.importBatch(plan);
+  let inserted = 0, unchanged = 0;
+  try {
+    for (let offset = 0; offset < plan.listings.length; offset += batchSize) {
+      const listings = plan.listings.slice(offset, offset + batchSize);
+      const ids = new Set(listings.map(row => row.id));
+      const chunk = { ...plan, listings };
+      if (Object.hasOwn(plan, 'listing_media'))
+        chunk.listing_media = plan.listing_media.filter(row => ids.has(row.listing_id));
+      const result = await importer.importBatch(chunk);
+      if (!result?.ok) return result || fail('LINKED_LISTING_BATCH_UNAVAILABLE');
+      if (!Number.isSafeInteger(result.inserted) || !Number.isSafeInteger(result.unchanged)
+          || result.inserted < 0 || result.unchanged < 0 || result.inserted + result.unchanged !== listings.length)
+        return fail('LINKED_LISTING_BATCH_COUNT_MISMATCH');
+      inserted += result.inserted;
+      unchanged += result.unchanged;
+    }
+    return { ok: true, code: 'LINKED_LISTING_BATCHES_IMPORTED', inserted, unchanged, live_import_authorized: false };
+  } catch { return fail('LINKED_LISTING_BATCH_UNAVAILABLE'); }
 }
