@@ -248,7 +248,8 @@ try {
       await post('/api/v1/messages/moderation/' + message.id, {decision:'approve'}, 'PATCH');
     }
     await login('student');
-    return {listing:listing.id, poll:poll.id};
+    await post('/api/v1/listings/' + event.id + '/favorite', {}, 'PUT');
+    return {listing:listing.id, event:event.id, poll:poll.id};
   })()`);
   assert.ok(seeded.listing && seeded.poll);
   await send('Page.navigate', { url: origin });
@@ -286,12 +287,14 @@ try {
   assert.equal(await evaluate("[...document.querySelectorAll('#publicListings .ru-listing-card')].filter(c => !c.hidden).length"), 1);
   await evaluate("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle').click()");
   await until("document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
-  await evaluate(`(() => {
-    const search = document.querySelector('#publicListings input[type=search]');
-    search.value = ''; search.dispatchEvent(new Event('input', {bubbles:true}));
-    document.querySelector('#ruTabbar button[data-ru-view=favorites]').click();
-  })()`);
+  // Navigating to favorites must clear the prior search and show saved events
+  // as well as ordinary listings, even when the previous query excluded them.
+  await evaluate("document.querySelector('#ruTabbar button[data-ru-view=favorites]').click()");
   await until("!!document.querySelector('#publicListings .ru-listing-card:not([hidden]) .ru-favorite-toggle[aria-pressed=true]')");
+  await until("[...document.querySelectorAll('#publicListings .ru-listing-card:not([hidden])[data-ru-board-event]')].some(c => c.textContent.includes('Встреча в библиотеке'))");
+  assert.equal(await evaluate("document.querySelector('#publicListings input[type=search]').value"), '');
+  assert.equal(await evaluate("document.getElementById('ruSearchInput').value"), '');
+  assert.equal(await evaluate("window.__boardRequests.filter(u => u.startsWith('/api/v1/listings?') && new URL(u, location.origin).searchParams.get('view') === 'favorites').every(u => !new URL(u, location.origin).searchParams.has('q'))"), true);
   await evaluate(`(() => {
     const search = document.getElementById('ruSearchInput');
     search.value = 'Встреча в библиотеке'; search.dispatchEvent(new Event('input', {bubbles:true}));
