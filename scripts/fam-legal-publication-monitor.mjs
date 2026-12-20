@@ -12,6 +12,7 @@ const LEGAL_DIAGNOSTICS = Object.freeze({
   source_network_error: "сетевая ошибка официального источника",
   source_http_error: "официальный источник отклонил запрос или недоступен",
   source_format_unrecognized: "формат официального источника не распознан",
+  source_index_may_be_incomplete: "дневной список достиг предела выборки; полнота не подтверждена",
   source_format_error: "ошибка чтения официального источника",
   archive_record_unavailable: "запись в архив недоступна",
   archive_record_invalid: "архив не подтвердил запись",
@@ -164,6 +165,12 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
     stage = "source_format";
     const html = await boundedHtml(response);
     const ids = html === null ? [] : parsePublicationIndex(html, date);
+    // The requested first page holds at most MAX_IDS links. At the limit
+    // we cannot establish that the day has no further pages.
+    if (ids.length >= MAX_IDS) {
+      report("source_index_may_be_incomplete");
+      return { state: "unavailable", date };
+    }
     if (!ids.length) {
       report("source_format_unrecognized");
       return { state: "unavailable", date };
