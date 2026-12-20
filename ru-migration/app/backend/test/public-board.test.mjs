@@ -74,6 +74,34 @@ test('a delayed empty board cannot replace a newer populated board', async () =>
   assert.ok(boardCard(root));
 });
 
+test('board stops waiting for an unresponsive listings request', async () => {
+  const root = new FakeNode('section');
+  let signal;
+  await loadPublicBoard({ root, document: createFakeDocument(), listingTimeoutMs: 10,
+    fetchImpl: async (_, options) => {
+      signal = options.signal;
+      return new Promise(() => {});
+    } });
+  assert.equal(signal.aborted, true);
+  assert.match(root.children[0].textContent, /Не удалось/);
+});
+
+test('a newer board cancels an unresponsive listings request', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  let signal;
+  const first = loadPublicBoard({ root, document, fetchImpl: async (_, options) => {
+    signal = options.signal;
+    return new Promise(() => {});
+  } });
+  await loadPublicBoard({ root, document, fetchImpl: async url => url === '/api/v1/listings'
+    ? { ok: true, json: async () => ({ ok: true, listings: [{ id: 'listing-new', title: 'Новое объявление',
+      description: 'Синтетическое описание', category: 'Учёба', price_text: 'Бесплатно', is_event: false }] }) }
+    : { ok: false, status: 401 } });
+  await first;
+  assert.equal(signal.aborted, true);
+  assert.ok(boardCard(root));
+});
+
 test('empty board stops waiting for an unresponsive session check', async () => {
   const root = new FakeNode('section');
   let signal;

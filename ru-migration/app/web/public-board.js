@@ -5,6 +5,7 @@ const BOARD_CATEGORIES = ['Все', 'Вещи', 'Услуги', 'Творчес�
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let messagesInitialized = false;
 const boardLoads = new WeakMap();
+const boardRequests = new WeakMap();
 const boardSearchTimers = new WeakMap();
 
 function formatVisibleCount(count) {
@@ -455,7 +456,7 @@ function addEventRegistrationControls({ card, listing, document, fetchImpl, sess
   card.append(actions, status);
 }
 
-export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000, board = { page: 0, search: '', category: 'Все', view: 'all' } }) {
+export async function loadPublicBoard({ root, document = globalThis.document, fetchImpl = globalThis.fetch, location = document?.defaultView?.location ?? globalThis.location, confirmImpl = globalThis.confirm?.bind(globalThis), personalDataTimeoutMs = 5000, listingTimeoutMs = 10000, board = { page: 0, search: '', category: 'Все', view: 'all' } }) {
   clearTimeout(boardSearchTimers.get(root));
   boardSearchTimers.delete(root);
   // Event cards may have been moved into the pulse by an earlier board load.
@@ -486,6 +487,9 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
   }
   const generation = (boardLoads.get(root) ?? 0) + 1;
   boardLoads.set(root, generation);
+  boardRequests.get(root)?.abort();
+  const listingRequest = new AbortController();
+  boardRequests.set(root, listingRequest);
   if (!root.firstChild) root.replaceChildren(element(document, 'p', 'ru-board-status', 'Загружаем объявления…'));
   const reload = changes => {
     const next = { ...board, ...changes };
@@ -493,7 +497,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     if (typeof globalThis.CustomEvent === 'function')
       document.dispatchEvent?.(new CustomEvent('famru:board-state', { detail: next }));
     void loadPublicBoard({ root, document, fetchImpl, location, confirmImpl,
-      personalDataTimeoutMs, board: next });
+      personalDataTimeoutMs, listingTimeoutMs, board: next });
   };
   try {
     const params = new URLSearchParams();
@@ -502,9 +506,27 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     if (board.search) params.set('q', board.search);
     if (board.category !== 'Все') params.set('category', board.category);
     if (board.view !== 'all') params.set('view', board.view);
-    const response = await fetchImpl('/api/v1/listings' + (params.size ? '?' + params : ''), { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
-    if (!response.ok) throw new Error('listing_read_unavailable');
-    const result = await response.json();
+    let listingTimer;
+    let result;
+    try {
+      result = await Promise.race([
+        (async () => {
+          const response = await fetchImpl('/api/v1/listings' + (params.size ? '?' + params : ''), {
+            method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: listingRequest.signal,
+            headers: { accept: 'application/json' }
+          });
+          if (!response.ok) throw new Error('listing_read_unavailable');
+          return response.json();
+        })(),
+        new Promise((_, reject) => {
+          listingRequest.signal.addEventListener('abort', () => reject(new Error('listing_read_aborted')), { once: true });
+          listingTimer = setTimeout(() => listingRequest.abort(), listingTimeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(listingTimer);
+      if (boardRequests.get(root) === listingRequest) boardRequests.delete(root);
+    }
     if (boardLoads.get(root) !== generation) return;
     if (!result?.ok || !Array.isArray(result.listings) || result.listings.length > MAX_PUBLIC_LISTINGS) throw new Error('invalid_listing_response');
     const events = result.listings.some(listing => listing?.is_event === true);
