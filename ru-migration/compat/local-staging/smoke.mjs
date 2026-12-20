@@ -24,8 +24,41 @@ assert.equal((await request('/api/v1/me')).status, 401);
 assert.equal((await request('/local-session', { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'account=admin', withOrigin: false })).status, 403);
 const student = await login('student'), second = await login('second'), admin = await login('admin');
 assert.equal((await request('/api/v1/me', { cookie: student })).status, 200);
-const newcomer = await login('new');
+// Create two independent local identities and approve both through the real API.
+async function createDemoIdentity() {
+  const page = await request('/local-identities', { method: 'POST' });
+  assert.equal(page.status, 303);
+  const selector = await request(page.headers.get('location'));
+  const subjects = [...selector.body.matchAll(/name="account" value="(demo-[a-f0-9]{32})"/g)];
+  assert.ok(subjects.length);
+  return { subject: subjects.at(-1)[1], cookie: await login(subjects.at(-1)[1]) };
+}
+assert.equal((await request('/local-identities', { method: 'POST', withOrigin: false })).status, 403);
+const firstDemo = await createDemoIdentity(), secondDemo = await createDemoIdentity();
+assert.notEqual(firstDemo.subject, secondDemo.subject);
+assert.equal((await request('/local-session', { method:'POST', type:'application/x-www-form-urlencoded',
+  body:'account=demo-00000000000000000000000000000000' })).status, 400);
 const verificationPath = '/api/v1/profile-requests/email-verification';
+for (const [demo, name] of [[firstDemo, 'Первый'], [secondDemo, 'Второй']]) {
+  assert.equal((await request('/api/v1/me', { cookie: demo.cookie })).status, 403);
+  assert.equal((await request(verificationPath, { cookie: demo.cookie, method: 'POST', body: { action: 'send' } })).status, 202);
+  const mail = await request('/local-mail', { cookie: demo.cookie });
+  const code = /\d{6}/.exec(mail.body)?.[0]; assert.ok(code);
+  assert.equal((await request(verificationPath, { cookie: demo.cookie, method: 'POST', body: { action: 'verify', code } })).status, 200);
+  const submitted = await request('/api/v1/profile-requests', { cookie: demo.cookie, method: 'POST',
+    body: { school_id: 'synthetic-staging-school', first_name: name, last_name: 'Тест', class_name: '8А' } });
+  assert.equal(submitted.status, 202);
+  assert.equal((await request('/api/v1/profile-requests/' + submitted.body.request_id, {
+    cookie: admin, method: 'PATCH', body: { decision: 'approve' } })).status, 200);
+}
+const firstProfile = await request('/api/v1/me', { cookie: firstDemo.cookie });
+const secondProfile = await request('/api/v1/me', { cookie: secondDemo.cookie });
+assert.equal(firstProfile.status, 200); assert.equal(secondProfile.status, 200);
+assert.notEqual(firstProfile.body.profile.id, secondProfile.body.profile.id);
+assert.equal(firstProfile.body.profile.first_name, 'Первый');
+assert.equal(secondProfile.body.profile.first_name, 'Второй');
+assert.equal((await request('/api/v1/profile-requests/review', { cookie: firstDemo.cookie })).status, 403);
+const newcomer = await login('new');
 assert.equal((await request(verificationPath, { cookie: newcomer, method: 'POST', body: { action: 'send' } })).status, 202);
 const mailbox = await request('/local-mail', { cookie: newcomer });
 assert.equal(mailbox.status, 200);

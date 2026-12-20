@@ -68,6 +68,8 @@ try {
       'Synthetic', 'Migration', '8А', 'student', 'not_required');`;
 } catch (error) { await driver.close(); throw error; }
 const sessions = new Map();
+// Additional identities exist only for this disposable loopback process.
+const demoIdentities = new Map();
 const mailbox = new Map();
 const objects = new Map();
 const media = createS3PendingImageStore({ FAM_RU_S3_ENDPOINT: 'http://127.0.0.1:9000', FAM_RU_S3_BUCKET: 'synthetic',
@@ -177,12 +179,20 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
         'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
+      const extra = [...demoIdentities].map(([subject, label]) =>
+        `<button name="account" value="${subject}">Тестовый аккаунт №${label}</button>`).join(' ');
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button> ' + extra + '</form><form method="post" action="/local-identities"><button>Создать ещё один тестовый аккаунт</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
+    }
+    if (url.pathname === '/local-identities' && req.method === 'POST') {
+      if (demoIdentities.size >= 20) { res.writeHead(409); return res.end('Достигнут лимит тестовых аккаунтов'); }
+      const subject = 'demo-' + randomBytes(16).toString('hex');
+      demoIdentities.set(subject, demoIdentities.size + 1);
+      res.writeHead(303, { location: '/auth/yandex/start', 'cache-control': 'no-store' }); return res.end();
     }
     if (url.pathname === '/local-session' && req.method === 'POST') {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) { res.writeHead(413); return res.end(); } }
       const subject = new URLSearchParams(body).get('account');
-      if (!Object.hasOwn(accounts, subject || '') && !['new', 'link'].includes(subject)) { res.writeHead(400); return res.end(); }
+      if (!Object.hasOwn(accounts, subject || '') && !demoIdentities.has(subject) && !['new', 'link'].includes(subject)) { res.writeHead(400); return res.end(); }
       for (const [key, session] of sessions) if (session.expires < Date.now()) sessions.delete(key);
       if (sessions.size >= 100) { res.writeHead(503); return res.end(); }
       const token = randomBytes(32).toString('hex'); sessions.set(token, { subject, expires: Date.now() + 3600000 });
