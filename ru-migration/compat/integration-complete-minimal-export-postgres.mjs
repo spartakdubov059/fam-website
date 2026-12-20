@@ -610,6 +610,30 @@ try{
         assert.equal(lateAtomic.step,'reviewed_dispositions');
         assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0);
         assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints WHERE run_id=${lateAtomicRun};`)[0].length,0);
+        // A link may change after the initial verification. The next checkpoint
+        // must not be committed and subsequent dependent imports must stop.
+        const monitored=restoredIdentities.identities[0];
+        const revokedRun=restoreRun;
+        let changedDuringRestore=false;
+        try {
+          const revoked=await restoreSyntheticCatalogBundle({...bundleOptions,runId:revokedRun,
+            async afterImport(step){
+              if(step==='listings'){
+                await restoreSql`UPDATE fam_user_profiles SET role=${monitored.role==='student'?'council_member':'student'}
+                  WHERE user_id=${monitored.user_id};`;
+                changedDuringRestore=true;
+              }
+            }});
+          assert.equal(changedDuringRestore,true);
+          assert.equal(revoked.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
+          assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,1);
+          assert.equal((await restoreSql`SELECT user_id FROM fam_favorites LIMIT 1;`)[0].length,0);
+          assert.equal((await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints
+            WHERE run_id=${revokedRun};`)[0].length,3,'changed identity must prevent the next checkpoint');
+        } finally {
+          if(changedDuringRestore)await restoreSql`UPDATE fam_user_profiles SET role=${monitored.role}
+            WHERE user_id=${monitored.user_id};`;
+        }
         const bundleRestore=await restoreSyntheticCatalogBundle(bundleOptions);
         assert.equal(bundleRestore.ok,true,JSON.stringify(bundleRestore));
         assert.equal(bundleRestore.objects_created,0);

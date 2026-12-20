@@ -77,14 +77,12 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
     const actual=await readSyntheticCatalogIdentityEvidence(sql,decoded.mediaInput.profileExport);
     return actual.ok&&compareSyntheticLinkedIdentities(decoded.identities,actual.identities).ok;
   };
-  let identityBlocked=false,identityVerified=false;
+  let identityBlocked=false;
   const requireIdentities=async()=>{
-    if(identityVerified)return;
     if(!await identitiesMatch()){
       identityBlocked=true;
       throw Error('synthetic_identity_verification_required');
     }
-    identityVerified=true;
   };
   const records=await restoreSyntheticCatalogBackup({sql,runId,...decoded.records,
     async beforeImport(step){
@@ -95,7 +93,9 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
       if(afterImport)await afterImport(step);
       // Staging profiles never authorizes an account. Stop before importing
       // dependent records until the normal proof-bound linking has succeeded.
-      if(step==='legacy_profiles')await requireIdentities();
+      // Recheck after each import as well, before its checkpoint is recorded.
+      // A changed identity must stop the remaining steps even on a resumed run.
+      if(step!=='school_catalog')await requireIdentities();
     },
     mediaStore:{get:readObject}});
   if(identityBlocked||records.ok&&!await identitiesMatch())
