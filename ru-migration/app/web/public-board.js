@@ -95,13 +95,19 @@ async function loadMyFavorites(fetchImpl, signal, listingIds) {
   } catch { return { state: 'unavailable', ids: new Set() }; }
 }
 
-async function loadMyActiveListingIds(fetchImpl, signal) {
+async function loadMyActiveListingIds(fetchImpl, signal, listingIds) {
   try {
-    const response = await fetchImpl('/api/v1/me/listings', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, signal });
+    const ids = [...new Set(listingIds.filter(id => typeof id === 'string' && UUID.test(id)))];
+    if (!ids.length || ids.length > MAX_PUBLIC_LISTINGS) return new Set();
+    const response = await fetchImpl('/api/v1/me/listings/lookup', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ listing_ids: ids }),
+    });
     if (!response.ok) return new Set();
     const result = await response.json();
-    return result?.ok && Array.isArray(result.listing_ids)
-      ? new Set(result.listing_ids.filter(id => typeof id === 'string' && UUID.test(id))) : new Set();
+    return result?.ok && Array.isArray(result.listing_ids) && result.listing_ids.every(id => ids.includes(id))
+      ? new Set(result.listing_ids) : new Set();
   } catch { return new Set(); }
 }
 
@@ -590,7 +596,7 @@ export async function loadPublicBoard({ root, document = globalThis.document, fe
     let personalDataTimer;
     const personalData = Promise.all([
       loadMyFavorites(fetchImpl, personalDataController.signal, result.listings.map(row => row?.id)),
-      loadMyActiveListingIds(fetchImpl, personalDataController.signal),
+      loadMyActiveListingIds(fetchImpl, personalDataController.signal, result.listings.map(row => row?.id)),
       events ? loadMyEventRegistrations(fetchImpl, personalDataController.signal) : Promise.resolve({ state: 'guest', registrations: new Map() }),
     ]);
     const timedOut = new Promise(resolve => {

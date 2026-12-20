@@ -1631,3 +1631,22 @@ test('own listing pages and deletion require a school and cannot cross school bo
   assert.equal(await repo.deleteOwnListing(owner, id, 'school-b'), null);
   assert.equal(calls.some(({ query }) => /^\s*(DELETE|UPDATE)/.test(query)), false);
 });
+
+test('own listing lookup bounds IDs and scopes the query to owner, school and active status', async () => {
+  const id = '11111111-1111-4111-8111-111111111111', calls = [];
+  const sql = (strings, ...values) => {
+    calls.push({ text: strings.join('?'), values });
+    return Promise.resolve([[{ id }]]);
+  };
+  const repo = createYdbListingsRepository(sql);
+  assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', [id, id]), [id]);
+  assert.match(calls[0].text, /user_id = \?/);
+  assert.match(calls[0].text, /school_id = \?/);
+  assert.match(calls[0].text, /status = 'active'/);
+  assert.match(calls[0].text, /id IN \?/);
+  assert.ok(calls[0].values.includes('owner') && calls[0].values.includes('school-a'));
+  await assert.rejects(repo.lookupOwnActiveListingIds('owner', '', [id]), TypeError);
+  await assert.rejects(repo.lookupOwnActiveListingIds('owner', 'school-a', Array(101).fill(id)), TypeError);
+  assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', []), []);
+  assert.equal(calls.length, 1);
+});

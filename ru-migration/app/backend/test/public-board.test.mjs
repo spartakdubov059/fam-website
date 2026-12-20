@@ -313,7 +313,7 @@ test('authenticated board opens the saved favorites view and removes an item fro
       { id: otherId, title: 'Другая вещь', description: 'Обычное объявление', category: 'Вещи' },
     ] }) };
     if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [favoriteId] }) };
-    if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     if (url === `/api/v1/listings/${favoriteId}/favorite` && options.method === 'DELETE') return { ok: true, json: async () => ({ ok: true, favorited: false }) };
     throw new Error(`unexpected request ${url}`);
   } });
@@ -385,7 +385,7 @@ test('board renders safely when a personal-data request stalls past its deadline
       { id: '11111111-1111-4111-8111-111111111111', title: 'Синтетическая книга', description: 'Проверка задержки', category: 'Учёба' },
     ] }) };
     if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) { favoriteSignal = options.signal; return new Promise(() => {}); }
-    if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     throw new Error(`unexpected request ${url}`);
   } });
   const card = boardCard(root);
@@ -405,7 +405,7 @@ test('event card reads only the user own registrations and supports reservation 
     ] }) };
     if (url === '/api/v1/event-registrations') return { ok: true, status: 200, json: async () => ({ ok: true, registrations: [] }) };
     if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, status: 200, json: async () => ({ ok: true, favorite_ids: [] }) };
-    if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     if (url === `/api/v1/listings/${eventId}/registrations`) return { ok: true, status: 201, json: async () => ({ ok: true, registration: { event_id: eventId, user_id: 'synthetic-user', status: 'confirmed' } }) };
     if (url === `/api/v1/listings/${eventId}/registrations/me`) return { ok: true, status: 200, json: async () => ({ ok: true, status: 'cancelled' }) };
     throw new Error(`unexpected request ${url}`);
@@ -467,7 +467,7 @@ test('guest favorite action sends the user to Yandex login without a write', asy
   let writes = 0;
   await loadPublicBoard({ root, document: createFakeDocument(), location: { assign: value => { loginUrl = value; } }, fetchImpl: async url => {
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [{ id, title: 'Учебник', description: '', category: 'Учёба' }] }) };
-    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     if (options?.method === 'PUT' || options?.method === 'DELETE') writes++;
     return { ok: true, json: async () => ({ ok: true }) };
   } });
@@ -489,10 +489,13 @@ test('only the authenticated owner sees the own-listing delete action, and confi
       { id, title: 'Моя книга', description: 'Описание', category: 'Учёба', price_text: 'Бесплатно' },
     ] }) };
     if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
-    if (url === '/api/v1/me/listings') return { ok: true, json: async () => ({ ok: true, listing_ids: [id] }) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: true, json: async () => ({ ok: true, listing_ids: [id] }) };
     if (url === `/api/v1/listings/${id}` && options.method === 'DELETE') return { ok: true, json: async () => ({ ok: true, deleted: true, image_cleanup: 'not_needed' }) };
     throw new Error(`unexpected request ${url}`);
   } });
+  const lookup = calls.find(call => call.url === '/api/v1/me/listings/lookup');
+  assert.equal(lookup.options.method, 'POST');
+  assert.deepEqual(JSON.parse(lookup.options.body), { listing_ids: [id] });
   const card = boardCard(root);
   const actions = card.children.find(node => node.className === 'ru-own-listing-actions');
   assert.ok(actions);
@@ -565,7 +568,7 @@ test('limited event checks live seat availability only when requested', async ()
       { id: eventId, title: 'Синтетическое мероприятие', description: 'Событие', category: 'Мероприятия',
         is_event: true, event_type: 'limited', max_seats: 8 },
     ] }) };
-    if (url === '/api/v1/event-registrations' || ['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings') {
+    if (url === '/api/v1/event-registrations' || ['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings/lookup') {
       return { ok: false, status: 401, json: async () => ({}) };
     }
     if (url === `/api/v1/listings/${eventId}/occupancy`) {

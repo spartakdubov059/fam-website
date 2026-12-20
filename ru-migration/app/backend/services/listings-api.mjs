@@ -1217,6 +1217,33 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return { status, body: result.ok ? { ...result, peer_id: receiver_id } : result };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
+    if (req.method === 'POST' && pathname === '/api/v1/me/listings/lookup') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      let input;
+      try {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 16 * 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } };
+          chunks.push(chunk);
+        }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      const ids = input?.listing_ids;
+      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string' || !TARGET_ID.test(id)))
+        return { status: 400, body: { ok: false, error: 'invalid_listing_ids' } };
+      if (typeof repository.lookupOwnActiveListingIds !== 'function')
+        return { status: 503, body: { ok: false, error: 'own_listings_unavailable' } };
+      try {
+        const found = await repository.lookupOwnActiveListingIds(actor.id, actor.school_id, [...new Set(ids)]);
+        if (!Array.isArray(found) || found.some(id => !ids.includes(id)))
+          return { status: 503, body: { ok: false, error: 'own_listings_incomplete' } };
+        return { status: 200, body: { ok: true, listing_ids: found } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/me/listings') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };

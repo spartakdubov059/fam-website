@@ -70,6 +70,12 @@ try {
     method: 'PUT', headers: { cookie, origin },
   });
   assert.equal(favorite.status, 200);
+  const ownLookup = await fetch(origin + '/api/v1/me/listings/lookup', {
+    method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ listing_ids: [ids[104], foreignId] }),
+  });
+  assert.equal(ownLookup.status, 200);
+  assert.deepEqual((await ownLookup.json()).listing_ids, [ids[104]]);
   const foreignFavorite = await fetch(origin + `/api/v1/listings/${foreignId}/favorite`, {
     method: 'PUT', headers: { cookie, origin },
   });

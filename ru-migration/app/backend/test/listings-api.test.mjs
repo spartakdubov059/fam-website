@@ -1452,3 +1452,21 @@ test('message review results are scoped to the authenticated sender', async () =
   const guest = createListingsApi({ authenticate: async () => null });
   assert.equal((await guest({ method: 'GET', url: '/api/v1/messages/review-results' })).status, 401);
 });
+
+test('own listing lookup accepts only visible IDs and uses authenticated school and owner', async () => {
+  const id = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  let actor = { id: 'owner', school_id: 'school-a' }, found = [id];
+  const calls = [];
+  const handler = createListingsApi({ authenticate: async () => ({}), resolveActor: async () => actor,
+    repository: { lookupOwnActiveListingIds: async (...args) => { calls.push(args); return found; } } });
+  const lookup = body => { const request = req(body); request.url = '/api/v1/me/listings/lookup'; return handler(request); };
+  assert.deepEqual((await lookup({ listing_ids: [id, id], user_id: 'other', school_id: 'school-b' })).body,
+    { ok: true, listing_ids: [id] });
+  assert.deepEqual(calls, [['owner', 'school-a', [id]]]);
+  assert.equal((await lookup({ listing_ids: Array(101).fill(id) })).status, 400);
+  assert.equal((await lookup({ listing_ids: ['invalid'] })).status, 400);
+  found = [other];
+  assert.equal((await lookup({ listing_ids: [id] })).status, 503);
+  actor = { id: 'owner' };
+  assert.equal((await lookup({ listing_ids: [id] })).status, 403);
+});

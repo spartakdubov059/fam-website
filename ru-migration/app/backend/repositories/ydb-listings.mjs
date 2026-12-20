@@ -1937,6 +1937,18 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return true;
     },
 
+    async lookupOwnActiveListingIds(userId, schoolId, listingIds) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId.trim()
+          || !Array.isArray(listingIds) || listingIds.length > 100 || listingIds.some(id => !UUID.test(id || '')))
+        throw new TypeError('invalid listing owner scope');
+      const ids = [...new Set(listingIds)];
+      if (!ids.length) return [];
+      const result = await sql`SELECT id FROM fam_listings
+        WHERE user_id = ${userId} AND school_id = ${schoolId} AND status = 'active'
+          AND id IN ${new List(...ids.map(id => new Text(id)))};`;
+      return (result?.[0] ?? []).map(row => row.id);
+    },
+
     async listOwnActiveListingIds(userId, schoolId) {
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId) throw new TypeError('invalid listing owner scope');
       const statement = sql`SELECT id FROM fam_listings WHERE user_id = ${userId} AND school_id = ${schoolId}
