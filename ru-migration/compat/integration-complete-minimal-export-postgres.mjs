@@ -754,6 +754,15 @@ try{
   assert.equal(reviewed.ok,true,JSON.stringify(reviewed));
   const reviewedProfiles=reviewed.exports.find(x=>x.code==='LEGACY_PROFILES_EXPORTED');
   assert.deepEqual(reviewedProfiles.auth_orphan_archive_receipts,[decision]);
+  // A typmod change keeps information_schema.data_type unchanged. It must
+  // invalidate the signed review before any application rows are exported.
+  await pool.query('ALTER TABLE public.schools ALTER COLUMN name TYPE varchar(100)');
+  const narrowSecurity=await inspectSourceSecurityMetadata(pool);
+  const narrowReview=makeSyntheticSecurityReview(narrowSecurity.digest);
+  await pool.query('ALTER TABLE public.schools ALTER COLUMN name TYPE varchar(200)');
+  assert.equal((await verifySourceSecurityReview(pool,narrowReview.review,narrowReview.verification)).code,
+    'SOURCE_SECURITY_REVIEW_MISMATCH');
+  await pool.query('ALTER TABLE public.schools ALTER COLUMN name TYPE text');
   await pool.query('ALTER POLICY synthetic_school_policy ON public.schools USING (false)');
   assert.equal((await verifySourceSecurityReview(pool,schemaSecurityReview,schemaSecurityVerification)).code,'SOURCE_SECURITY_REVIEW_MISMATCH');
   const changed=await exportLegacyMigrationSources({pool,context,storage,schemaSecurityReview,schemaSecurityVerification,restartReviewVerification,maxDurationMs:120000});

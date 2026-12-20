@@ -40,3 +40,16 @@ test('failed metadata query rolls back without returning its error text',async()
   assert.equal(result.ok,false);assert.equal(JSON.stringify(result).includes('sensitive SQL'),false);
   assert.equal(rolledBack,true);assert.equal(released,true);
 });
+
+test('column security fingerprint includes exact PostgreSQL type, collation and position', async () => {
+  const queries = [];
+  const pool = { async connect() { return {
+    async query(sql) { queries.push(sql); return { rows: [] }; },
+    release() {},
+  }; } };
+  assert.equal((await inspectSourceSecurityMetadata(pool)).ok, true);
+  const columns = queries.find(sql => sql.includes('pg_attribute a JOIN pg_class'));
+  assert.match(columns, /format_type\(a\.atttypid,a\.atttypmod\)/);
+  assert.match(columns, /a\.attcollation::regcollation/);
+  assert.match(columns, /a\.attnum\)::text/);
+});

@@ -23,7 +23,10 @@ const queries={
     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE ${functionScope} AND p.prokind IN ('f','p','w') ORDER BY 1 LIMIT 10001`,
   columns:`SELECT ${name} || '.' || a.attname AS name,
-      jsonb_build_array(a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid))::text AS definition
+      jsonb_build_array(a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid),
+        pg_catalog.format_type(a.atttypid,a.atttypmod),
+        CASE WHEN a.attcollation=0 THEN NULL ELSE a.attcollation::regcollation::text END,
+        a.attnum)::text AS definition
     FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
     LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
     WHERE ${tableScope} AND ${tables} AND a.attnum>0 AND NOT a.attisdropped ORDER BY 1 LIMIT 10001`,
@@ -80,7 +83,7 @@ export async function inspectSourceSecurityMetadata(pool){
     }
     await client.query('COMMIT');begun=false;
     return {ok:true,code:'SOURCE_SECURITY_METADATA_INSPECTED',categories,
-      digest:hash(['fam-ru-source-security-v1',categories]),live_import_authorized:false};
+      digest:hash(['fam-ru-source-security-v2',categories]),live_import_authorized:false};
   }catch(error){return {...fail('SOURCE_SECURITY_METADATA_READ_FAILED'),category:stage,
     sqlstate:typeof error?.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code)?error.code:null};}
   finally{if(begun)try{await client.query('ROLLBACK');}catch{};try{client?.release();}catch{}}
