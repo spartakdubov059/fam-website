@@ -101,6 +101,8 @@ jobs:
             -f supabase/migrations/20261110163415_add_fam_agent_queue_health_rpc.sql \
             -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
             -f supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql \
+            -f tests/sql/fam-owner-advisor-fixture.sql \
+            -f supabase/migrations/20261217110000_fam_development_advisor_safe_snapshots.sql \
             -f supabase/migrations/20261217100000_fam_inspector_dispatch_recovery.sql \
             -f supabase/migrations/20261202202641_fam_qwen_qa_failure_stage.sql \
             -f supabase/migrations/20261202201152_fam_owner_request_inbox.sql \

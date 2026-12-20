@@ -103,6 +103,10 @@ try {
     assert.equal(plan[field]?.role, role);
     if (role === "legal" || role === "growth") assert.equal(plan[field].release_authority, false);
     if (role === "legal") assert.equal(plan[field].status, "human_review_pending");
+    if (role === "growth") {
+      assert.equal(plan[field].state, "confirmed");
+      assert.deepEqual(plan[field].proposal_keys, ["review_listing_discovery", "review_idea_feedback_loop"]);
+    }
   }
   await query("rollback;");
   console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
