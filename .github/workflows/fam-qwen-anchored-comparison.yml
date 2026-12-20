@@ -1,4 +1,4 @@
-name: Compare bounded anchored edits
+name: Verify historical photo status control
 # Compare protocols using the same model, source revision and independent tests.
 concurrency:
   group: qwen-anchored-comparison-${{ github.ref }}
@@ -24,6 +24,7 @@ jobs:
       FAM_BENCH_MODEL: ${{ matrix.model }}
       FAM_BENCH_COMPACT: "1"
       FAM_BENCH_ANCHORED: "1"
+      FAM_BENCH_CONTROL_ONLY: "1"
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
