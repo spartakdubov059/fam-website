@@ -32,10 +32,25 @@ try {
   const tasks = await sql`SELECT status FROM fam_agent_tasks WHERE id = ${id};`;
   assert.equal(tasks[0][0].status, 'awaiting_approval');
   const events = await sql`SELECT actor FROM fam_agent_task_events WHERE task_id = ${id};`;
-  assert.equal(events[0].length, 2);
-  assert.deepEqual(events[0].map(e => e.actor).sort(), ['fam-ru-observer-v1', 'fam-ru-pr-checker-v1']);
+  assert.equal(events[0].length, 3);
+  assert.deepEqual(events[0].map(e => e.actor).sort(), ['fam-ru-observer-v1', 'fam-ru-pr-checker-v1', 'fam-ru-pr-poll-v1']);
   const [observed] = await sql`SELECT summary FROM fam_agent_task_events WHERE task_id=${id} AND actor='fam-ru-observer-v1';`;
   assert.ok(observed[0].summary.includes(sha) && observed[0].summary.includes('выпуск не подтверждён'));
+  // A review can change without a new commit. Refresh after the polling interval.
+  await sql`UPDATE fam_agent_task_events SET created_at=Unwrap(CurrentUtcTimestamp()-Interval('PT2H'))
+    WHERE task_id=${id} AND actor='fam-ru-pr-poll-v1';`;
+  assert.deepEqual((await queue.listRuPrCheckCandidates()).map(item => item.id), [id]);
+  const reviewed = createRuPrCheckWorker({ queue, verify: async ({ number, sha }) => ({
+    ok: true, reason: 'checks_passed', number, sha, codeReview: 'verified', ownerApproval: 'verified',
+    checks: REQUIRED_RU_WORKFLOWS.map(({ name }) => ({ name, passed: true })),
+  }) });
+  assert.equal((await reviewed()).passed, 1);
+  assert.equal((await reviewed()).passed, 0);
+  const [history] = await sql`SELECT summary FROM fam_agent_task_events WHERE task_id=${id}
+    AND actor='fam-ru-observer-v1' ORDER BY created_at ASC;`;
+  assert.equal(history.length, 2);
+  assert.ok(history[0].summary.includes('not_verified') && history[1].summary.includes('verified'));
+  assert.equal((await sql`SELECT status FROM fam_agent_tasks WHERE id=${id};`)[0][0].status, 'awaiting_approval');
   assert.equal(await queue.recordRuPrChecks({ id, number: 167, sha: 'b'.repeat(40) }), false);
   // Previously checked older tasks must not hide a new task behind the query limit.
   for (let index = 0; index < 21; index++) {

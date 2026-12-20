@@ -78,30 +78,24 @@ export function createYdbAgentTaskQueue(sql) {
   if (typeof sql !== 'function') throw new TypeError('YDB query client is required');
   return Object.freeze({
     async listRuPrCheckCandidates() {
-      // Exclude evidence for the current revision before applying LIMIT. Otherwise
-      // old verified tasks can permanently hide newer pending tasks.
+      // Recheck reviews periodically even when the revision has not changed.
+      // Filter before LIMIT so previously polled tasks cannot starve new ones.
       const rows = await sql`SELECT t.id AS id, t.pr_url AS pr_url, t.pr_commit_sha AS pr_commit_sha
         FROM (SELECT id, pr_url, pr_commit_sha, updated_at,
-          ${PR_CHECK_PREFIX} || pr_commit_sha || ${PR_CHECK_SUFFIX} AS check_summary
+          ${PR_CHECK_PREFIX} || pr_commit_sha || ${PR_CHECK_SUFFIX} AS poll_summary
           FROM fam_agent_tasks WHERE agent_key = 'technical' AND task_type = 'coder_patch_request'
             AND status = 'awaiting_approval' AND source IN ('system', 'scheduled_audit')) AS t
-        LEFT ONLY JOIN (SELECT task_id, summary FROM fam_agent_task_events
-          WHERE actor = 'fam-ru-pr-checker-v1' AND event_type = 'progress') AS e
-          ON t.id = e.task_id AND t.check_summary = e.summary
+        LEFT JOIN (SELECT task_id, summary, created_at FROM fam_agent_task_events
+          WHERE actor = 'fam-ru-pr-poll-v1' AND event_type = 'progress') AS e
+          ON t.id = e.task_id AND t.poll_summary = e.summary
+        WHERE e.created_at IS NULL OR e.created_at < Unwrap(CurrentUtcTimestamp() - Interval('PT1H'))
         ORDER BY t.updated_at ASC, t.id ASC LIMIT 20;`;
       const candidates = (rows?.[0] ?? []).flatMap(row => {
         const match = /^https:\/\/github\.com\/spartakdubov059\/fam-website\/pull\/(\d{1,8})$/.exec(row.pr_url || '');
         return UUID.test(row.id || '') && match && /^[0-9a-f]{40}$/.test(row.pr_commit_sha || '')
           ? [{ id: row.id, number: Number(match[1]), sha: row.pr_commit_sha }] : [];
       });
-      const pending = [];
-      for (const candidate of candidates) {
-        const eventId = deterministicId('ru_pr_checks', `${candidate.id}:${candidate.sha}`);
-        const events = await sql`SELECT id FROM fam_agent_task_events WHERE id = ${eventId} LIMIT 1;`;
-        if (!events?.[0]?.[0]) pending.push(candidate);
-        if (pending.length === 3) break;
-      }
-      return pending;
+      return candidates.slice(0, 3);
     },
     async recordRuPrChecks({ id, number, sha } = {}, observation = null) {
       if (!UUID.test(id || '') || !Number.isSafeInteger(number) || number < 1 || number > 99_999_999
@@ -121,15 +115,26 @@ export function createYdbAgentTaskQueue(sql) {
         const task = rows?.[0]?.[0];
         if (task?.status !== 'awaiting_approval' || task.pr_url !== url || task.pr_commit_sha !== sha) return false;
         const existing = await tx`SELECT id FROM fam_agent_task_events WHERE id = ${eventId} LIMIT 1;`;
-        if (existing?.[0]?.[0]) return true;
-        await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
-          VALUES (${eventId}, ${id}, 'progress', 'fam-ru-pr-checker-v1',
+        if (!existing?.[0]?.[0]) {
+          await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+            VALUES (${eventId}, ${id}, 'progress', 'fam-ru-pr-checker-v1',
+              ${`${PR_CHECK_PREFIX}${sha}${PR_CHECK_SUFFIX}`}, CurrentUtcTimestamp());`;
+        }
+        // Keep a separate refresh marker; the original check and review events
+        // remain immutable. A revision change makes the old marker ineligible.
+        const pollId = deterministicId('ru_pr_poll', id);
+        await tx`UPSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+          VALUES (${pollId}, ${id}, 'progress', 'fam-ru-pr-poll-v1',
             ${`${PR_CHECK_PREFIX}${sha}${PR_CHECK_SUFFIX}`}, CurrentUtcTimestamp());`;
         if (observation) {
-          const observationId = deterministicId('ru_pr_observation', `${id}:${sha}`);
           const summary = `Наблюдение ${sha}: CI подтверждён; независимая проверка — ${observation.independent_review}; разрешение владельца — ${observation.owner_approval}; выпуск не подтверждён.`;
-          await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
-            VALUES (${observationId}, ${id}, 'progress', 'fam-ru-observer-v1', ${summary}, CurrentUtcTimestamp());`;
+          const [last] = await tx`SELECT summary FROM fam_agent_task_events WHERE task_id = ${id}
+            AND actor = 'fam-ru-observer-v1' ORDER BY created_at DESC LIMIT 1;`;
+          if (last[0]?.summary !== summary) {
+            const observationId = randomUUID();
+            await tx`INSERT INTO fam_agent_task_events (id, task_id, event_type, actor, summary, created_at)
+              VALUES (${observationId}, ${id}, 'progress', 'fam-ru-observer-v1', ${summary}, CurrentUtcTimestamp());`;
+          }
         }
         return true;
       });
