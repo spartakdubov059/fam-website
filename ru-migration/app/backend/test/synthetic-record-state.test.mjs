@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {verifySyntheticRecordState as verify} from '../../../compat/verify-synthetic-record-state.mjs';
 import {encodeSyntheticStateBackup as encode,decodeSyntheticStateBackup as decode,verifySyntheticStateAcceptance as acceptance} from '../../../compat/synthetic-state-backup-envelope.mjs';
 import {encodeSyntheticFullBackup as encodeV2} from '../../../compat/synthetic-full-backup-envelope.mjs';
+import {encodeSyntheticIntegratedBackup,decodeSyntheticIntegratedBackup,verifySyntheticIntegratedAcceptance} from '../../../compat/synthetic-integrated-backup.mjs';
 function fixture(){
   const a='synthetic-a',b='synthetic-b',s='synthetic-school',l='synthetic-event';
   const accounts=[{user_id:a,school_id:s,role:'council_member',active:true},{user_id:b,school_id:s,role:'student',active:true}];
@@ -57,4 +58,50 @@ for(const [name,mutate,code,table] of cases)test(name,()=>{const {f,state}=full(
 test('restored moderation mismatch fails combined acceptance',()=>{
  const {f,state}=full();const next=structuredClone(state);next.ideas[0].ai_status='approved';
  assert.deepEqual(acceptance({source:{snapshot:f.source,state},target:{snapshot:f.target,state},restored:{snapshot:f.restored,state:next}}),{ok:false,code:'RECORD_STATE_MISMATCH',table:'ideas',stage:'restored_state',live_cutover_authorized:false});
+});
+
+function integrated() {
+ const {f,state,objects}=full(),created_at='2026-11-24T12:00:00.000Z';
+ state.favorites[0].user_id='synthetic-user-b';
+ for(const side of ['source','target','restored']) f[side]=JSON.parse(JSON.stringify(f[side])
+   .replaceAll('"synthetic-a"','"synthetic-user-a"').replaceAll('"synthetic-b"','"synthetic-user-b"'));
+ const user_id='synthetic-user-b',school_id='synthetic-school',actor_id='synthetic-user-a';
+ const operational={snapshot_id:f.source.snapshot_id,
+  notifications:[{notification_id:'synthetic-notice',user_id,school_id,kind:'message',read:true,created_at}],
+  suspensions:[{suspension_id:'synthetic-suspension',user_id,school_id,active:true,reason_code:'synthetic-rule',expires_at:'2026-11-25T12:00:00.000Z'}],
+  deletion_requests:[{request_id:'synthetic-delete',user_id,school_id,status:'pending',created_at}],
+  role_requests:[{request_id:'synthetic-role',user_id,school_id,role:'council_member',status:'pending',created_at}],
+  admin_audit:[{audit_id:'synthetic-audit',school_id,actor_id,action:'revoke_role',entity_id:user_id,created_at}],
+  safety_incidents:[{incident_id:'synthetic-incident',school_id,actor_id:user_id,category:'synthetic-category',level:'low',created_at}]};
+ const sides=Object.fromEntries(['source','target','restored'].map(side=>[side,{snapshot:f[side],state:structuredClone(state),operational:structuredClone(operational)}]));
+ return {sides,objects};
+}
+test('v4 restores operational records together with account and content state',()=>{
+ const {sides,objects}=integrated(),{snapshot,state,operational}=sides.source;
+ const result=verifySyntheticIntegratedAcceptance(sides);
+ assert.equal(result.ok,true,JSON.stringify(result));
+ const backup=encodeSyntheticIntegratedBackup(snapshot,objects,state,operational);
+ assert.equal(backup.ok,true,JSON.stringify(backup));
+ const restored=decodeSyntheticIntegratedBackup(backup.bytes,backup.sha256);
+ assert.equal(restored.ok,true);
+ assert.deepEqual(restored.operational,operational);
+ assert.deepEqual(restored.state,state);
+ assert.deepEqual(restored.objects,objects);
+ assert.equal(restored.live_cutover_authorized,false);
+ assert.equal(decodeSyntheticIntegratedBackup(backup.bytes,'0'.repeat(64)).code,'BACKUP_DIGEST_MISMATCH');
+});
+test('v4 refuses missing account links even when all snapshots agree',()=>{
+ const {sides,objects}=integrated();
+ for(const side of Object.values(sides)) side.operational.notifications[0].user_id='synthetic-missing';
+ assert.equal(verifySyntheticIntegratedAcceptance(sides).code,'OPERATIONAL_ACCOUNT_LINK_MISMATCH');
+ const {snapshot,state,operational}=sides.source;
+ assert.equal(encodeSyntheticIntegratedBackup(snapshot,objects,state,operational).ok,false);
+});
+test('v4 refuses changed restored operational state and mismatched snapshot ids',()=>{
+ const {sides}=integrated();
+ sides.restored.operational.suspensions[0].active=false;
+ assert.equal(verifySyntheticIntegratedAcceptance(sides).code,'OPERATIONAL_STATE_MISMATCH');
+ const other=integrated().sides;
+ for(const side of Object.values(other))side.operational.snapshot_id='synthetic-other';
+ assert.equal(verifySyntheticIntegratedAcceptance(other).code,'OPERATIONAL_ACCOUNT_LINK_MISMATCH');
 });
