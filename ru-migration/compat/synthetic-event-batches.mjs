@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { validateEventRegistrationImportPlan } from './event-registration-ydb-import.mjs';
 import { importSyntheticEventRegistrations, rollbackSyntheticEventRegistrations,
   syntheticEventRollbackDigest } from './synthetic-event-registration-rollback.mjs';
+import { importSyntheticLargeEvent, rollbackSyntheticLargeEvent } from './synthetic-large-event.mjs';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = code => ({ ok: false, code, live_cutover_authorized: false });
@@ -31,9 +32,8 @@ function partition(runId, registration, occupancy, expectedDigest, batchSize) {
       if(g.registrations.length<=500){expanded.push([id,g]);continue;}
       const active=g.registrations.filter(r=>r.status==='pending'||r.status==='confirmed');
       const history=g.registrations.filter(r=>r.status==='cancelled'||r.status==='rejected');
-      // Replaying the same active rows keeps the counter constant in each
-      // transaction. More than 500 active registrations needs another strategy.
-      if(active.length>500)return {oversized:true};
+      // Replaying the same active rows keeps the counter constant in each scope.
+      if(active.length>500){expanded.push([id,{...g,large:true}]);continue;}
       const size=Math.max(500-active.length,100);
       for(let offset=0;offset<history.length;offset+=size)
         expanded.push([id,{registrations:[...active,...history.slice(offset,offset+size)],occupancy:g.occupancy}]);
@@ -41,6 +41,7 @@ function partition(runId, registration, occupancy, expectedDigest, batchSize) {
     const pieces = [];
     let current = null, weight = 0;
     for (const [, g] of expanded) {
+      if(g.large){pieces.push(g);current=null;weight=0;continue;}
       const cost = Math.max(1, g.registrations.length);
       if (!current || (weight && weight + cost > batchSize)) {
         current = { registrations: [], occupancy: [] }; pieces.push(current); weight = 0;
@@ -50,7 +51,7 @@ function partition(runId, registration, occupancy, expectedDigest, batchSize) {
     if (!pieces.length || pieces.length > 1000) return null;
     const chunks = pieces.map((piece, index) => {
       const r = { ...registration, rows: piece.registrations }, o = { ...occupancy, rows: piece.occupancy };
-      return { runId: 'synthetic-event-rollback-' + hash([runId, index]), registration: r, occupancy: o,
+      return { large:!!piece.large, runId: (piece.large?'synthetic-rollback-events-':'synthetic-event-rollback-') + hash([runId, index]), registration: r, occupancy: o,
         expectedDigest: syntheticEventRollbackDigest(r, o) };
     });
     const manifest = { version: 1, batch_size: batchSize,
@@ -81,12 +82,11 @@ function prepare(options) {
 }
 
 export async function importSyntheticEventBatches(options = {}) {
-  const { sql, runId, expectedDigest, afterScope = async () => {} } = options;
+  const { sql, runId, expectedDigest, afterScope = async () => {}, afterLargeBatch = async () => {} } = options;
   let plan;
-  try { plan = prepare(structuredClone({ ...options, sql: undefined, afterScope: undefined })); }
+  try { plan = prepare(structuredClone({ ...options, sql: undefined, afterScope: undefined, afterLargeBatch: undefined })); }
   catch { return fail('INVALID_EVENT_BATCH_SCOPE'); }
-  if (plan?.oversized) return fail('EVENT_BATCH_SINGLE_EVENT_LIMIT');
-  if (!plan || typeof sql?.begin !== 'function' || typeof afterScope !== 'function') return fail('INVALID_EVENT_BATCH_SCOPE');
+  if (!plan || typeof sql?.begin !== 'function' || typeof afterScope !== 'function' || typeof afterLargeBatch !== 'function') return fail('INVALID_EVENT_BATCH_SCOPE');
   const { chunks, manifest, eventIds } = plan;
   try {
     const initialized = await sql.begin(async tx => {
@@ -102,6 +102,13 @@ export async function importSyntheticEventBatches(options = {}) {
     });
     if (!initialized) return fail('EVENT_BATCH_JOURNAL_OR_SCOPE_MISMATCH');
     for (const [index, chunk] of chunks.entries()) {
+      if(chunk.large){
+        const result=await importSyntheticLargeEvent({sql:guarded(sql,runId,expectedDigest,manifest),runId:chunk.runId,
+          registration:chunk.registration,occupancy:chunk.occupancy,expectedDigest:chunk.expectedDigest,
+          batchSize:Math.min(options.batchSize??100,100),afterBatch:i=>afterLargeBatch(index,i)});
+        if(!result.ok)return {...fail(result.code),index};
+        await afterScope(index);continue;
+      }
       const result = await importSyntheticEventRegistrations({ ...chunk, sql: guarded(sql, runId, expectedDigest, manifest) });
       if (result.code === 'EVENT_ROLLBACK_RUN_EXISTS') {
         const verified = await rollbackSyntheticEventRegistrations({ ...chunk, sql, verifyOnly: true });
@@ -114,11 +121,11 @@ export async function importSyntheticEventBatches(options = {}) {
 }
 
 export async function rollbackSyntheticEventBatches(options = {}) {
-  const { sql, runId, expectedDigest, afterScope = async () => {} } = options;
+  const { sql, runId, expectedDigest, afterScope = async () => {}, afterLargeBatch = async () => {} } = options;
   let plan;
-  try { plan = prepare(structuredClone({ ...options, sql: undefined, afterScope: undefined })); }
+  try { plan = prepare(structuredClone({ ...options, sql: undefined, afterScope: undefined, afterLargeBatch: undefined })); }
   catch { return fail('INVALID_EVENT_BATCH_SCOPE'); }
-  if (!plan || plan.oversized || typeof sql?.begin !== 'function' || typeof afterScope !== 'function')
+  if (!plan || typeof sql?.begin !== 'function' || typeof afterScope !== 'function' || typeof afterLargeBatch !== 'function')
     return fail('INVALID_EVENT_BATCH_SCOPE');
   const { chunks, manifest } = plan;
   try {
@@ -138,7 +145,9 @@ export async function rollbackSyntheticEventBatches(options = {}) {
       if (!journal.length) continue;
       if (journal.length !== 1 || journal[0].plan_digest !== chunk.expectedDigest)
         return { ...fail('EVENT_BATCH_JOURNAL_OR_SCOPE_MISMATCH'), index };
-      const result = await rollbackSyntheticEventRegistrations({ ...chunk, sql });
+      const result = chunk.large
+        ? await rollbackSyntheticLargeEvent({...chunk,sql,batchSize:Math.min(options.batchSize??100,100),afterBatch:i=>afterLargeBatch(index,i)})
+        : await rollbackSyntheticEventRegistrations({ ...chunk, sql });
       if (!result.ok) return { ...fail(result.code), index };
       await afterScope(index);
     }

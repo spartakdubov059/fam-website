@@ -150,8 +150,35 @@ try{
   assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0].length,0);
   const oversized={...largeRegistration,rows:largeRegistration.rows.map(row=>({...row,status:'pending'}))};
   const oversizedOccupancy={...largeOccupancy,rows:[{event_id:largeEvent,taken:501}]};
-  assert.equal((await importSyntheticEventBatches({...largeBatch,registration:oversized,
-    occupancy:oversizedOccupancy,expectedDigest:syntheticEventRollbackDigest(oversized,oversizedOccupancy)})).code,'EVENT_BATCH_SINGLE_EVENT_LIMIT');
+  const mixedRegistration={...oversized,rows:[...oversized.rows,{...mapped.rows[0],event_id:secondEvent,
+    user_id:firstUserId,legacy_source_id:randomUUID(),status:'cancelled'}]};
+  const mixedOccupancy={...oversizedOccupancy,rows:[...oversizedOccupancy.rows,{event_id:secondEvent,taken:0},
+    {event_id:emptyEvent,taken:0}]};
+  const activeBatch={...largeBatch,runId:'synthetic-rollback-events-'+randomUUID(),registration:mixedRegistration,
+    occupancy:mixedOccupancy,expectedDigest:syntheticEventRollbackDigest(mixedRegistration,mixedOccupancy)};
+  let activeStopped=false;
+  assert.equal((await importSyntheticEventBatches({...activeBatch,async afterLargeBatch(){
+    if(!activeStopped){activeStopped=true;throw Error('interrupted');}
+  }})).code,'LARGE_EVENT_IMPORT_INTERRUPTED_OR_CHANGED');
+  assert.equal((await importSyntheticEventBatches(activeBatch)).code,'SYNTHETIC_EVENT_BATCHES_IMPORTED');
+  assert.deepEqual((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0],[{taken:501}]);
+  await sql`UPDATE fam_listings SET event_type='open' WHERE id=${largeEvent};`;
+  assert.equal((await rollbackSyntheticEventBatches(activeBatch)).code,'LARGE_EVENT_ROLLBACK_INTERRUPTED_OR_CHANGED');
+  await sql`UPDATE fam_listings SET event_type='request' WHERE id=${largeEvent};`;
+  const changedUser=(await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent} LIMIT 1;`)[0][0].user_id;
+  await sql`UPDATE fam_event_registrations SET status='cancelled' WHERE event_id=${largeEvent} AND user_id=${changedUser};`;
+  assert.equal((await rollbackSyntheticEventBatches(activeBatch)).code,'LARGE_EVENT_ROLLBACK_INTERRUPTED_OR_CHANGED');
+  await sql`UPDATE fam_event_registrations SET status='pending' WHERE event_id=${largeEvent} AND user_id=${changedUser};`;
+  let activeRollbackStopped=false;
+  assert.equal((await rollbackSyntheticEventBatches({...activeBatch,async afterLargeBatch(){
+    if(!activeRollbackStopped){activeRollbackStopped=true;throw Error('interrupted');}
+  }})).code,'LARGE_EVENT_ROLLBACK_INTERRUPTED_OR_CHANGED');
+  assert.equal((await rollbackSyntheticEventBatches(activeBatch)).code,'SYNTHETIC_EVENT_BATCHES_ROLLED_BACK');
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${largeEvent};`)[0].length,0);
+  assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${largeEvent};`)[0].length,0);
+  assert.equal((await sql`SELECT user_id FROM fam_event_registrations WHERE event_id=${secondEvent};`)[0].length,0);
+  assert.equal((await sql`SELECT taken FROM fam_event_occupancy WHERE event_id=${emptyEvent};`)[0].length,0);
+  console.log('SYNTHETIC_LARGE_EVENT_PASS: 501 active registrations, mixed events, interrupted import and rollback, scope conflict');
   console.log('SYNTHETIC_EVENT_BATCH_ROLLBACK_PASS: resume, conflict, empty event and existing occupancy');
   console.log('YDB_SYNTHETIC_EVENT_REGISTRATION_IMPORT_PASS: transaction, source IDs, cancelled history, nullable/microsecond timestamps, exact retry and occupancy recovery');
 }finally{
