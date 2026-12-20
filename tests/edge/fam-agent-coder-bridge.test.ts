@@ -77,6 +77,11 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     const beforeRetry = calls.length;
     if ((await invoke(retry)).status !== 403 || calls.length !== beforeRetry) throw new Error("worker_scheduled_qa_retry");
     if (!(await (await invoke(retry, "synthetic-qa-token")).json()).scheduled) throw new Error("qa_retry_rejected");
+    const beforeOversized = calls.length;
+    const oversized = await handler!(new Request("http://bridge.invalid", {
+      method: "POST", headers: { "x-fam-agent-token": "synthetic-worker-token" }, body: "x".repeat(20000),
+    }));
+    if (oversized.status !== 413 || calls.length !== beforeOversized) throw new Error("oversized_body_processed");
     calls.length = 0;
     const claim = await (await invoke({ action: "claim", worker_id })).json();
     if (claim.task?.owner_template !== "feedback_button" || "task_instruction" in claim.task ||

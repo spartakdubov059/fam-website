@@ -27,7 +27,7 @@ function bearerToken(request) {
 }
 
 async function readBoundedText(request, maxBytes) {
-  if (!request.body) return "";
+  if (!request.body) return { ok: true, text: "" };
   const reader = request.body.getReader();
   const chunks = [];
   let total = 0;

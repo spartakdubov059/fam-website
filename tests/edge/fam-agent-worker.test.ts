@@ -44,6 +44,10 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       if (origin) headers.set("origin", origin);
       return handler!(new Request("http://worker.invalid", { method: "POST", headers, body: "{}" }));
     };
+    const oversized = await handler!(new Request("http://worker.invalid", {
+      method: "POST", headers: { "x-fam-agent-token": "synthetic-worker-token" }, body: "x".repeat(4096),
+    }));
+    if (oversized.status !== 413 || calls.length) throw new Error("oversized_body_processed");
     if ((await invoke("wrong")).status !== 401 || calls.length) throw new Error("auth_not_enforced");
     if ((await invoke(undefined, "https://example.invalid")).status !== 403 || calls.length) throw new Error("origin_not_rejected");
     if ((await invoke()).status !== 200 || calls.at(-1)?.body.p_outcome !== "ok") throw new Error("healthy_not_recorded");

@@ -1,3 +1,4 @@
+import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { analyzeCronRunHealth } from "./cron-health.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
 import { workerOutcome, processClaimedTasks } from "./worker-outcome.mjs";
@@ -87,12 +88,14 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: "unauthorized" }, 401);
   }
 
+  const bounded = await readBoundedRequest(req, 2048);
+  if (!bounded.ok) return json({ ok: false, error: bounded.code }, bounded.code === "request_too_large" ? 413 : 400);
   let limit = 3;
   try {
-    const body = await req.json();
+    const body = bounded.text ? JSON.parse(bounded.text) : null;
     if (body && Number.isInteger(body.limit)) limit = Math.min(5, Math.max(1, body.limit));
   } catch {
-    // An empty body is valid; the worker uses the safe default batch size.
+    return json({ ok: false, error: "invalid_json" }, 400);
   }
 
   try {

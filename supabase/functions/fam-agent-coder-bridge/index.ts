@@ -1,3 +1,4 @@
+import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { validateTechnicalHealth } from "../_shared/fam-technical-health.mjs";
 import { ownerTemplateForCanonical } from "../fam-owner-task-intake/owner-code-templates.mjs";
 
@@ -115,11 +116,12 @@ Deno.serve(async (req: Request) => {
 
   let body: any;
   try {
-    const raw = await req.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-      return json({ ok: false, error_code: "request_too_large", stage: "request_validation", diagnostic_id: diagnosticId }, 413, diagnosticId);
+    const bounded = await readBoundedRequest(req, MAX_BODY_BYTES);
+    if (!bounded.ok) {
+      return json({ ok: false, error_code: bounded.code, stage: "request_validation", diagnostic_id: diagnosticId },
+        bounded.code === "request_too_large" ? 413 : 400, diagnosticId);
     }
-    body = raw ? JSON.parse(raw) : {};
+    body = bounded.text ? JSON.parse(bounded.text) : {};
   } catch {
     return json({ ok: false, error_code: "invalid_json", stage: "request_parse", diagnostic_id: diagnosticId }, 400, diagnosticId);
   }
