@@ -31,6 +31,11 @@ export async function initializeMessages({ document = globalThis.document, fetch
   let messageView = null;
   let pollTimer = null, polling = false, failures = 0, suspended = false;
   const readRequests = new Set();
+  function notifyMessageRead() {
+    const EventConstructor = document.defaultView?.Event || globalThis.Event;
+    if (typeof EventConstructor === 'function' && typeof document.dispatchEvent === 'function')
+      document.dispatchEvent(new EventConstructor('famru:message-read'));
+  }
   const canPoll = () => typeof document.addEventListener === 'function' && !document.hidden
     && !suspended && !panel.hidden && !!currentUser && ['inbox', 'conversation'].includes(messageView) && !busy;
   function cancelPoll() {
@@ -278,7 +283,7 @@ export async function initializeMessages({ document = globalThis.document, fetch
       if (message.receiver_id === currentUser && message.is_read !== true && !readRequests.has(message.id)) {
         readRequests.add(message.id);
         void fetchImpl(`/api/v1/messages/${message.id}/read`, { method: 'PATCH', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } })
-          .then(response => { if (!response.ok) readRequests.delete(message.id); }).catch(() => readRequests.delete(message.id));
+          .then(response => { if (!response.ok) readRequests.delete(message.id); else notifyMessageRead(); }).catch(() => readRequests.delete(message.id));
       }
     }
     if (!conversation.length) list.append(node(document, 'p', 'ru-messages-status', 'История пуста. Напишите первое сообщение.'));
@@ -393,7 +398,8 @@ export async function initializeMessages({ document = globalThis.document, fetch
     bubble.dataset.own = String(message.sender_id === currentUser);
     list.append(bubble);
     if (message.receiver_id === currentUser && message.is_read !== true) {
-      void fetchImpl(`/api/v1/messages/${message.id}/read`, { method: 'PATCH', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } }).catch(() => {});
+      void fetchImpl(`/api/v1/messages/${message.id}/read`, { method: 'PATCH', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } })
+        .then(response => { if (response.ok) notifyMessageRead(); }).catch(() => {});
     }
     status.textContent = 'Старая переписка показана отдельно и не объединяется с другими удалёнными аккаунтами.';
   }

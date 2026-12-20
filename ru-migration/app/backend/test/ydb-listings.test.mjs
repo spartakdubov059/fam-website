@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { createYdbListingsRepository } from '../repositories/ydb-listings.mjs';
 import { getSiteErrorDigestSlot } from '../services/site-error-digest.mjs';
 
+test('unread badge query is bounded and scoped to the recipient and school', async () => {
+  let query, values;
+  const repository = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([[{ id: 'one' }, { id: 'two' }]]);
+  });
+  assert.equal(await repository.countUnreadIncomingMessages('user-a', 'school-a'), 2);
+  assert.deepEqual(values, ['school-a', 'user-a']);
+  assert.match(query, /receiver_id = \? AND \(is_read = false OR is_read IS NULL\) LIMIT 10/);
+  await assert.rejects(repository.countUnreadIncomingMessages('', 'school-a'), TypeError);
+  const incomplete = createYdbListingsRepository(() => Promise.resolve([null]));
+  await assert.rejects(incomplete.countUnreadIncomingMessages('user-a', 'school-a'), /incomplete/);
+});
+
 test('notification detail queries only active listings in the current school and hides storage keys', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
   let query, values;

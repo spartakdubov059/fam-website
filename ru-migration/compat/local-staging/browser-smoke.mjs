@@ -265,6 +265,7 @@ try {
   await send('Page.navigate', { url: origin });
   await until("!!document.querySelector('#ruBoardCategoryAfisha')");
   await until("!!document.querySelector('#publicListings .ru-listing-card .ru-favorite-toggle')");
+  await until("!document.querySelector('#ruChatBadge').hidden && document.querySelector('#ruChatBadge').textContent === '1'");
   // The discovery search and tiles must query the server, including pages
   // absent from the current browser view.
   await evaluate(`(() => {
@@ -357,6 +358,7 @@ try {
     throw error;
   }
   assert.equal(await evaluate("document.querySelector('.ru-message-bubble').textContent"), 'Здравствуйте, атлас свободен?');
+  await until("document.querySelector('#ruChatBadge').hidden");
   await evaluate(`(async () => {
     window.chatTestPaused = true;
     document.querySelector('#ruMessageForm [name="body"]').value = 'Черновик';

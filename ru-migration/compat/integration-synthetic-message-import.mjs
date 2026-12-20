@@ -5,6 +5,7 @@ import { query } from '@ydbjs/query';
 import { legacyMessageReviewDigest } from './message-migration.mjs';
 import { exportLegacyMessages } from './message-source-export.mjs';
 import { createMessageYdbImporter } from './message-ydb-import.mjs';
+import { createYdbListingsRepository } from '../app/backend/repositories/ydb-listings.mjs';
 
 // Disposable-YDB rehearsal only. All participants, message text, and links are synthetic.
 const senderId=randomUUID(),receiverId=randomUUID(),outsiderId=randomUUID();
@@ -53,6 +54,14 @@ try{
   const importer=createMessageYdbImporter(sql);
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:3,unchanged:0,live_import_authorized:false});
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'MESSAGE_BATCH_IMPORTED',inserted:0,unchanged:3,live_import_authorized:false});
+  const repository=createYdbListingsRepository(sql);
+  assert.equal(await repository.countUnreadIncomingMessages(senderId,schoolId),1);
+  assert.equal(await repository.countUnreadIncomingMessages(receiverId,schoolId),0);
+  assert.equal(await repository.countUnreadIncomingMessages(senderId,otherSchoolId),0);
+  await repository.markMessageRead(senderId,schoolId,secondId);
+  assert.equal(await repository.countUnreadIncomingMessages(senderId,schoolId),0);
+  // Restore the synthetic fixture before the exact replay comparison below.
+  await sql`UPDATE fam_messages SET is_read=false WHERE id=${secondId} AND school_id=${schoolId};`;
   const rollbackRow={id:rollbackId,sender_id:senderId,receiver_id:receiverId,listing_id:null,
     body:'Synthetic row that must roll back',is_read:false,created_at:'2026-11-19T09:00:00Z'};
   const conflictRow={...sourceRows[0],body:'Conflicting synthetic text'};

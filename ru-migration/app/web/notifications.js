@@ -19,6 +19,14 @@ export async function initializeNotifications({ document = globalThis.document, 
   let status = document?.getElementById('ruNotificationStatus');
   let list = document?.getElementById('ruNotificationList');
   let badge = document?.getElementById('ruNotificationBadge');
+  const chatBadge = document?.getElementById('ruChatBadge');
+  function setChatBadge(count) {
+    if (!chatBadge) return;
+    const known = Number.isInteger(count) && count >= 0 && count <= 10;
+    chatBadge.hidden = known && count === 0;
+    chatBadge.textContent = known ? (count >= 10 ? '9+' : String(count)) : '?';
+    chatBadge.title = known ? (count ? 'Непрочитанные сообщения' : '') : 'Не удалось проверить непрочитанные сообщения';
+  }
   let refreshButton = document?.getElementById('ruNotificationRefresh');
   let clearButton = document?.getElementById('ruNotificationClear');
   let markAllButton = document?.getElementById('ruNotificationMarkAll');
@@ -59,15 +67,15 @@ export async function initializeNotifications({ document = globalThis.document, 
     if (timer !== null) timers.clearTimeout(timer);
     timer = null;
   }
-  function scheduleRefresh() {
+  function scheduleRefresh(soon = false) {
     cancelRefresh();
     if (!profileId || document.hidden || suspended || mutations || typeof document.addEventListener !== 'function') return;
-    timer = timers.setTimeout(() => { timer = null; void refresh(true); }, Math.min(900000, 120000 * 2 ** failures));
+    timer = timers.setTimeout(() => { timer = null; void refresh(true); }, soon ? 750 : Math.min(900000, 120000 * 2 ** failures));
   }
   async function mutate(action) {
     mutations++; ++sequence; cancelRefresh();
     try { return await action(); }
-    finally { mutations--; scheduleRefresh(); }
+    finally { mutations--; scheduleRefresh(true); }
   }
   document.addEventListener?.('visibilitychange', () => { if (document.hidden) cancelRefresh(); else scheduleRefresh(); });
   document.defaultView?.addEventListener?.('pagehide', () => { suspended = true; cancelRefresh(); });
@@ -75,7 +83,13 @@ export async function initializeNotifications({ document = globalThis.document, 
   function clearFeed() {
     profileId = null; partial = false; feed = []; olderMessages = []; latestMessages = []; messageCursor = null; olderLoaded = false;
     olderButton.hidden = true; badge.hidden = true; badge.textContent = ''; list.replaceChildren(); cancelRefresh();
+    if (chatBadge) { chatBadge.hidden = true; chatBadge.textContent = ''; chatBadge.title = ''; }
   }
+  document.addEventListener?.('famru:message-read', () => {
+    if (!profileId || document.hidden || suspended || mutations) return;
+    cancelRefresh();
+    timer = timers.setTimeout(() => { timer = null; void refresh(true); }, 750);
+  });
 
   function render() {
     const unread = feed.filter(item => item.isRead !== true).length;
@@ -207,6 +221,7 @@ export async function initializeNotifications({ document = globalThis.document, 
       ]);
       if (refreshId !== sequence) return;
       if (!inbox.response.ok || !Array.isArray(inbox.result?.messages)) throw new Error('messages_unavailable');
+      setChatBadge(inbox.result.unread_badge_count);
       latestMessages = inbox.result.messages.slice(0, 50);
       if (!olderLoaded) messageCursor = inbox.result.has_more === true && typeof inbox.result.next_cursor === 'string'
         ? inbox.result.next_cursor : null;
@@ -290,6 +305,7 @@ export async function initializeNotifications({ document = globalThis.document, 
       failures = partial ? Math.min(failures + 1, 3) : 0;
     } catch {
       if (refreshId !== sequence) return;
+      setChatBadge(null);
       failures = Math.min(failures + 1, 3);
       if (!silent) { badge.hidden = true; status.textContent = 'Не удалось загрузить уведомления. Попробуйте обновить страницу.'; }
     } finally { if (refreshId === sequence) scheduleRefresh(); }

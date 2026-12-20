@@ -11,7 +11,7 @@ class FakeNode {
 }
 
 function fixture() {
-  const values = Object.fromEntries(['ruOpenNotifications', 'ruNotifications', 'ruNotificationStatus', 'ruNotificationList', 'ruNotificationBadge', 'ruNotificationRefresh', 'ruNotificationMarkAll', 'ruNotificationClear']
+  const values = Object.fromEntries(['ruOpenNotifications', 'ruNotifications', 'ruNotificationStatus', 'ruNotificationList', 'ruNotificationBadge', 'ruNotificationRefresh', 'ruNotificationMarkAll', 'ruNotificationClear', 'ruChatBadge']
     .map(id => [id, new FakeNode(id)]));
   values.ruNotifications.hidden = true;
   values.ruNotificationBadge.hidden = true;
@@ -24,12 +24,12 @@ test('notification badge refreshes while visible, backs off and clears on logout
   const owner = '11111111-1111-4111-8111-111111111111';
   const peer = '22222222-2222-4222-8222-222222222222';
   const id = '33333333-3333-4333-8333-333333333333';
-  let task, messages = [], offline = false, signedIn = true;
+  let task, messages = [], offline = false, signedIn = true, unread = 0;
   const timers = { setTimeout(fn, delay) { task = { fn, delay }; return 1; }, clearTimeout() { task = null; } };
   await initializeNotifications({ document, timers, fetchImpl: async url => {
     if (offline) throw Error('offline');
     const body = url === '/api/v1/me' ? { profile: { id: owner, role: 'student' } }
-      : url === '/api/v1/notifications/messages' ? { messages } : url === '/api/v1/notification-reads' ? { notification_keys: [] }
+      : url === '/api/v1/notifications/messages' ? { messages, unread_badge_count: unread } : url === '/api/v1/notification-reads' ? { notification_keys: [] }
       : url === '/api/v1/notifications/listings' ? { listings: [] } : url === '/api/v1/role-requests' ? { request: null } : {};
     return { status: signedIn ? 200 : 401, ok: signedIn, json: async () => body };
   } });
@@ -38,12 +38,16 @@ test('notification badge refreshes while visible, backs off and clears on logout
   document.hidden = true; events.visibilitychange(); assert.equal(task, null);
   document.hidden = false; events.visibilitychange();
   messages = [{ id, sender_id: peer, receiver_id: owner, body: 'Новое', is_read: false }];
+  unread = 10;
   const oldBadge = Number(values.ruNotificationBadge.textContent);
   await tick();
   assert.equal(Number(values.ruNotificationBadge.textContent), oldBadge + 1);
+  assert.equal(values.ruChatBadge.textContent, '9+');
+  assert.equal(values.ruChatBadge.hidden, false);
   offline = true; await tick(); assert.equal(task.delay, 240000);
   offline = false; signedIn = false; await tick();
   assert.equal(values.ruNotificationBadge.hidden, true);
+  assert.equal(values.ruChatBadge.hidden, true);
   assert.equal(values.ruNotificationList.children.length, 0);
   assert.equal(task, null);
 });

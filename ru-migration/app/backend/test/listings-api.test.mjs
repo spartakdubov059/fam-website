@@ -1306,7 +1306,9 @@ test('message notifications only expose incoming messages for the authenticated 
   let scope;
   const handler = createListingsApi({ authenticate: async () => ({ issuer: 'issuer', subject: 'student' }),
     resolveActor: async () => ({ id: 'student-a', school_id: 'school-a' }),
-    repository: { listRecentIncomingNotificationMessages: async (...args) => {
+    repository: { countUnreadIncomingMessages: async (...args) => {
+      assert.deepEqual(args, ['student-a', 'school-a']); return 10;
+    }, listRecentIncomingNotificationMessages: async (...args) => {
       scope = args;
       return [{ id: 'incoming', sender_id: 'peer', receiver_id: 'student-a', body: 'x'.repeat(150),
         is_read: false, school_id: 'private', listing_id: 'private' },
@@ -1315,6 +1317,7 @@ test('message notifications only expose incoming messages for the authenticated 
   const result = await handler(request);
   assert.deepEqual(scope, ['student-a', 'school-a']);
   assert.equal(result.status, 200);
+  assert.equal(result.body.unread_badge_count, 10);
   assert.equal(result.body.messages.length, 1);
   assert.equal(result.body.messages[0].body.length, 100);
   assert.equal(Object.hasOwn(result.body.messages[0], 'school_id'), false);

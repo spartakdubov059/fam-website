@@ -1772,6 +1772,18 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
       return sets?.[0] ?? [];
     },
 
+    async countUnreadIncomingMessages(userId, schoolId) {
+      if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId)
+        throw new TypeError('invalid message owner');
+      // The badge only needs 0–9 or 9+. Bound the returned rows even for long histories.
+      const statement = sql`SELECT id FROM fam_messages WHERE school_id = ${schoolId}
+        AND receiver_id = ${userId} AND (is_read = false OR is_read IS NULL) LIMIT 10;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 10) throw new Error('incomplete unread count');
+      return rows.length;
+    },
+
     async listRecentIncomingNotificationMessages(userId, schoolId, before = null) {
       const cursor = before === null ? null : parseMessageCursor(before);
       if (typeof userId !== 'string' || !userId || typeof schoolId !== 'string' || !schoolId)

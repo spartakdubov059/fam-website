@@ -203,7 +203,15 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
           body: typeof row.body === 'string' ? row.body.slice(0, 100) : '',
           is_read: row.is_read === true, created_at: row.created_at,
         }));
-        return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor } };
+        let unreadBadgeCount = null;
+        if (before === null && typeof repository.countUnreadIncomingMessages === 'function') {
+          try {
+            const count = await repository.countUnreadIncomingMessages(actor.id, actor.school_id);
+            if (Number.isInteger(count) && count >= 0 && count <= 10) unreadBadgeCount = count;
+          } catch { /* The feed remains available when the badge cannot be verified. */ }
+        }
+        return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor,
+          unread_badge_count: unreadBadgeCount } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     const activeListingMatch = pathname.match(/^\/api\/v1\/listings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
