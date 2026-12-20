@@ -58,6 +58,56 @@ assert.notEqual(firstProfile.body.profile.id, secondProfile.body.profile.id);
 assert.equal(firstProfile.body.profile.first_name, 'Первый');
 assert.equal(secondProfile.body.profile.first_name, 'Второй');
 assert.equal((await request('/api/v1/profile-requests/review', { cookie: firstDemo.cookie })).status, 403);
+// Exercise the real OAuth handler, PKCE exchange and revocable YDB session.
+async function oauthLogin(account) {
+  const start = await request('/local-oauth/start');
+  assert.equal(start.status, 302);
+  const authorization = new URL(start.headers.get('location'), origin);
+  assert.equal(authorization.pathname, '/local-oauth/authorize');
+  assert.equal((await request(authorization.pathname + authorization.search)).status, 200);
+  const stateCookie = start.headers.get('set-cookie').split(';')[0];
+  const fields = new URLSearchParams({ state: authorization.searchParams.get('state'),
+    code_challenge: authorization.searchParams.get('code_challenge'), account });
+  const consent = await request('/local-oauth/authorize', { method:'POST',
+    type:'application/x-www-form-urlencoded', body:fields.toString() });
+  assert.equal(consent.status, 303);
+  const callback = new URL(consent.headers.get('location'), origin);
+  const result = await request(callback.pathname + callback.search, { cookie:stateCookie });
+  assert.equal(result.status, 303);
+  assert.equal(result.headers.get('location'), '/');
+  const session = result.headers.getSetCookie().find(value => value.startsWith('fam_ru_session='));
+  assert.ok(session?.includes('HttpOnly'));
+  const replay = await request(callback.pathname + callback.search, { cookie:stateCookie });
+  assert.match(replay.headers.get('location'), /auth_error/);
+  return session.split(';')[0];
+}
+const oauthStudent = await oauthLogin('student');
+assert.equal((await request('/api/v1/me', { cookie:oauthStudent })).body.profile.role, 'student');
+assert.equal((await request('/api/v1/profile-requests/review', { cookie:oauthStudent })).status, 403);
+assert.equal((await request('/auth/yandex/logout', { cookie:oauthStudent, method:'POST', withOrigin:false })).status, 403);
+assert.equal((await request('/auth/yandex/logout', { cookie:oauthStudent, method:'POST' })).status, 204);
+assert.equal((await request('/api/v1/me', { cookie:oauthStudent })).status, 401);
+const oauthAdmin = await oauthLogin('admin');
+assert.equal((await request('/api/v1/me', { cookie:oauthAdmin })).body.profile.role, 'school_admin');
+const switched = await request('/local-session', { cookie:oauthAdmin, method:'POST',
+  type:'application/x-www-form-urlencoded', body:'account=student' });
+assert.equal(switched.status, 303);
+assert.equal((await request('/api/v1/me', { cookie:oauthAdmin })).status, 401, 'switching accounts revokes the old OAuth session');
+const oauthAdminForReview = await oauthLogin('admin');
+const oauthNew = await oauthLogin('newcomer');
+assert.equal((await request('/api/v1/me', { cookie:oauthNew })).status, 403);
+const oauthVerification = '/api/v1/profile-requests/email-verification';
+assert.equal((await request(oauthVerification, { cookie:oauthNew, method:'POST', body:{action:'send'} })).status, 202);
+const oauthMail = await request('/local-mail', { cookie:oauthNew });
+const oauthCode = /\d{6}/.exec(oauthMail.body)?.[0]; assert.ok(oauthCode);
+assert.equal((await request(oauthVerification, { cookie:oauthNew, method:'POST', body:{action:'verify',code:oauthCode} })).status, 200);
+const oauthRequest = await request('/api/v1/profile-requests', { cookie:oauthNew, method:'POST',
+  body:{school_id:'synthetic-staging-school',first_name:'Новый',last_name:'Тест',class_name:'8А'} });
+assert.equal(oauthRequest.status, 202);
+assert.equal((await request('/api/v1/profile-requests/' + oauthRequest.body.request_id, {
+  cookie:oauthAdminForReview, method:'PATCH', body:{decision:'approve'} })).status, 200);
+const oauthProfile = await request('/api/v1/me', { cookie:oauthNew });
+assert.equal(oauthProfile.status, 200); assert.equal(oauthProfile.body.profile.role, 'student');
 const newcomer = await login('new');
 assert.equal((await request(verificationPath, { cookie: newcomer, method: 'POST', body: { action: 'send' } })).status, 202);
 const mailbox = await request('/local-mail', { cookie: newcomer });

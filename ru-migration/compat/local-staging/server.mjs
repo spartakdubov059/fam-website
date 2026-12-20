@@ -1,6 +1,6 @@
 // Local synthetic rehearsal only. Never imported by the deployed application.
 import { createServer } from 'node:http';
-import { randomBytes, generateKeyPairSync, sign, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, generateKeyPairSync, sign, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { Driver } from '@ydbjs/core';
@@ -21,6 +21,9 @@ import { createLegacyLinkHttp } from '../../app/backend/services/legacy-link-htt
 import { createYdbLegacyAccountLinkRepository } from '../legacy-account-link-ydb.mjs';
 import { mapLegacyProfileForMigration, legacyProfileStageDigest } from '../../app/backend/services/legacy-profile-migration.mjs';
 import { httpPort as port, ydbPort } from './staging-config.mjs';
+import { createYandexIdAuth } from '../../app/backend/auth/yandex-id.mjs';
+import { createYdbSessionStore } from '../../app/backend/auth/ydb-session-store.mjs';
+import { createSyntheticYandexProvider } from './synthetic-yandex-provider.mjs';
 
 const origin = `http://127.0.0.1:${port}`;
 const issuer = 'https://local-staging.invalid';
@@ -92,14 +95,24 @@ function authenticate(req) {
     email: 'link@example.test', authenticated_at: null, ...(session.challenge ? { link_challenge: session.challenge } : {}) };
   return { issuer, subject: session.subject, email: `${session.subject}@example.test` };
 }
+const oauthProvider = createSyntheticYandexProvider({ origin, now: syntheticNow });
+const oauth = createYandexIdAuth({ clientId: oauthProvider.clientId, redirectUri: oauthProvider.redirectUri,
+  sessionSecret: randomBytes(48).toString('hex'), sessionStore: createYdbSessionStore(sql),
+  fetchImpl: oauthProvider.fetchImpl, now: syntheticNow });
+for (const [name, account] of Object.entries(oauthProvider.accounts)) {
+  if (name === 'newcomer') continue;
+  await sql`INSERT INTO fam_user_profiles (issuer, subject, user_id, school_id, role, active, first_name, last_name, class_name, city)
+    VALUES ('https://login.yandex.ru', ${account.subject}, ${randomUUID()}, ${school}, ${name === 'admin' ? 'school_admin' : 'student'}, true, 'Тест', ${account.label}, '8А', 'Казань');`;
+}
+async function authenticateAny(req) { return authenticate(req) || await oauth.authenticate(req); }
 const repository = createYdbListingsRepository(sql);
 const resolveActor = createDatabaseActorResolver(sql);
-const guard = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
+const guard = createSuspensionWriteGuard({ authenticate: authenticateAny, resolveActor, repository });
 const stepUp = createStepUpCookie({ secret: randomBytes(32), secure: false, now: syntheticNow });
 const moderationAdvisor = process.env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1'
   ? await (await import('../../moderation-lab/local-advisor.mjs')).createLocalModerationAdvisor() : null;
 async function authenticateConfirmed(req) {
-  const identity = authenticate(req), confirmed = stepUp.read(req, identity);
+  const identity = await authenticateAny(req), confirmed = stepUp.read(req, identity);
   return identity && confirmed ? { ...identity, step_up_confirmed_at: confirmed } : identity;
 }
 // The disposable YDB VM can lag the host after sleep. Use the same clock for
@@ -108,7 +121,7 @@ const listingsApi = guard(createListingsApi({ authenticate: authenticateConfirme
   safetyKey: randomBytes(32).toString('hex'), verificationKey: randomBytes(32),
   stepUpCookie: stepUp, sendStepUpEmail: async ({ to, code }) => { mailbox.set(to, code); },
   sendRoleVerificationEmail: async ({ to, code }) => { mailbox.set(to, code); } }));
-const mediaApi = guard(createMediaApi({ authenticate, resolveActor, repository, pendingImages: media }));
+const mediaApi = guard(createMediaApi({ authenticate: authenticateAny, resolveActor, repository, pendingImages: media }));
 const linkRepository = createYdbLegacyAccountLinkRepository(sql);
 const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'ES256', use: 'sig' };
@@ -176,12 +189,52 @@ const server = createServer(async (req, res) => {
       const proof = `${payload}.${sign('sha256', Buffer.from(payload), { key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ ok: true, proof }));
     }
+    async function sendOAuth(result) {
+      res.writeHead(result.status, result.headers);
+      return res.end(result.body === null ? undefined : JSON.stringify(result.body));
+    }
+    if (url.pathname === '/local-oauth/start' && req.method === 'GET') {
+      const result = await oauth.handle({ method: 'GET', url: '/auth/yandex/start', headers: req.headers });
+      const authorization = new URL(result.headers.location);
+      result.headers.location = '/local-oauth/authorize?' + authorization.searchParams;
+      const localToken = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+      if (localToken) {
+        sessions.delete(localToken);
+        result.headers['set-cookie'] = [result.headers['set-cookie'],
+          'fam_local=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'];
+      }
+      return sendOAuth(result);
+    }
+    if (url.pathname === '/local-oauth/authorize' && req.method === 'GET') {
+      if (!oauthProvider.validRequest(url.searchParams)) { res.writeHead(400); return res.end(); }
+      // Only validated base64url and fixed account names enter the page.
+      const fields = ['state','code_challenge'].map(key =>
+        '<input type="hidden" name="' + key + '" value="' + url.searchParams.get(key) + '">').join('');
+      // Fixed values are reconstructed on POST; no URL is interpolated into HTML.
+      const buttons = Object.entries(oauthProvider.accounts).map(([key, account]) =>
+        '<button name="account" value="' + key + '">' + account.label + '</button>').join(' ');
+      res.writeHead(200, { 'content-type':'text/html; charset=utf-8', 'cache-control':'no-store',
+        'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Тестовый Яндекс ID</h1><p>Все данные остаются на стенде.</p><form method="post" action="/local-oauth/authorize">' + fields + buttons + '</form></html>');
+    }
+    if (url.pathname === '/local-oauth/authorize' && req.method === 'POST') {
+      let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 1024) { res.writeHead(413); return res.end(); } }
+      const params = new URLSearchParams(body);
+      params.set('client_id', oauthProvider.clientId); params.set('redirect_uri', oauthProvider.redirectUri);
+      params.set('response_type', 'code'); params.set('code_challenge_method', 'S256');
+      const target = oauthProvider.authorize(params, params.get('account'));
+      if (!target) { res.writeHead(400); return res.end(); }
+      res.writeHead(303, { location: target, 'cache-control':'no-store' }); return res.end();
+    }
+    if (url.pathname === '/auth/yandex/callback' && req.method === 'GET') return sendOAuth(await oauth.handle(req));
+    if (url.pathname === '/auth/yandex/logout' && req.method === 'POST' && !/\bfam_local=/.test(req.headers.cookie || ''))
+      return sendOAuth(await oauth.handle(req));
     if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
         'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
       const extra = [...demoIdentities].map(([subject, label]) =>
         `<button name="account" value="${subject}">Тестовый аккаунт №${label}</button>`).join(' ');
-      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button> ' + extra + '</form><form method="post" action="/local-identities"><button>Создать ещё один тестовый аккаунт</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальный вход</title><h1>Синтетический вход</h1><p>Только для локального стенда.</p><p><a href="/local-oauth/start">Войти через тестовый Яндекс ID</a></p><form method="post" action="/local-session"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Ученический совет</button> <button name="account" value="new">Новый пользователь</button> ' + extra + '</form><form method="post" action="/local-identities"><button>Создать ещё один тестовый аккаунт</button></form><p><a href="/local-mail">Локальная тестовая почта текущего аккаунта</a></p></html>');
     }
     if (url.pathname === '/local-identities' && req.method === 'POST') {
       if (demoIdentities.size >= 20) { res.writeHead(409); return res.end('Достигнут лимит тестовых аккаунтов'); }
@@ -195,11 +248,16 @@ const server = createServer(async (req, res) => {
       if (!Object.hasOwn(accounts, subject || '') && !demoIdentities.has(subject) && !['new', 'link'].includes(subject)) { res.writeHead(400); return res.end(); }
       for (const [key, session] of sessions) if (session.expires < Date.now()) sessions.delete(key);
       if (sessions.size >= 100) { res.writeHead(503); return res.end(); }
+      const oldToken = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+      if (oldToken) sessions.delete(oldToken);
+      const logout = await oauth.handle({ method:'POST', url:'/auth/yandex/logout', headers:req.headers });
+      if (logout.status !== 204) { res.writeHead(503); return res.end(); }
       const token = randomBytes(32).toString('hex'); sessions.set(token, { subject, expires: Date.now() + 3600000 });
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store', 'set-cookie': `fam_local=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600` }); return res.end();
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store', 'set-cookie': [
+        `fam_local=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600`, logout.headers['set-cookie']] }); return res.end();
     }
     if (url.pathname === '/local-mail' && req.method === 'GET') {
-      const identity = authenticate(req);
+      const identity = await authenticateAny(req);
       const code = identity && mailbox.get(identity.email);
       res.writeHead(code ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
       return res.end(code ? `Тестовый код: ${code}` : 'Нет тестовых писем');
