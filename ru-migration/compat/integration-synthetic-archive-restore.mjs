@@ -46,7 +46,10 @@ async function run(){
   const operational={snapshot_id:source.snapshot_id,
    notifications:[{notification_id:'synthetic-restore-notice',user_id:'synthetic-restore-parent',school_id:'synthetic-restore-school',kind:'message',read:true,created_at:'2026-11-24T12:00:00.000Z'}],
    suspensions:[{suspension_id:'synthetic-restore-restriction',user_id:'synthetic-restore-parent',school_id:'synthetic-restore-school',active:true,reason_code:'synthetic-rule',expires_at:'2026-11-25T12:00:00.000Z'}],
-   deletion_requests:[],role_requests:[],admin_audit:[],safety_incidents:[]};
+   deletion_requests:[{request_id:'synthetic-restore-deletion',user_id:'synthetic-restore-parent',school_id:'synthetic-restore-school',status:'pending',created_at:'2026-11-24T12:00:00.000Z'}],
+   role_requests:[{request_id:'synthetic-restore-role',user_id:'synthetic-restore-parent',school_id:'synthetic-restore-school',role:'council_member',status:'pending',created_at:'2026-11-24T12:00:00.000Z'}],
+   admin_audit:[{audit_id:'synthetic-restore-audit',school_id:'synthetic-restore-school',actor_id:'synthetic-restore-owner',action:'revoke_role',entity_id:'synthetic-restore-parent',created_at:'2026-11-24T12:00:00.000Z'}],
+   safety_incidents:[{incident_id:'synthetic-restore-incident',school_id:'synthetic-restore-school',actor_id:'synthetic-restore-parent',category:'synthetic-category',level:'low',created_at:'2026-11-24T12:00:00.000Z'}]};
   const archive=encodeSyntheticProfileIntegratedBackup(source,files,state,profiles,operational);
   assert.equal(archive.ok,true);
   const decoded=decodeSyntheticProfileIntegratedBackup(archive.bytes,archive.sha256);
@@ -55,6 +58,8 @@ async function run(){
   const snap=decoded.snapshot,storedState=decoded.state,storedProfiles=decoded.profiles;
   assert.deepEqual(decoded.operational,operational);
   const notice=decoded.operational.notifications[0],restriction=decoded.operational.suspensions[0];
+  const deletion=decoded.operational.deletion_requests[0],role=decoded.operational.role_requests[0];
+  const audit=decoded.operational.admin_audit[0],incident=decoded.operational.safety_incidents[0];
   const issuerId=source.accounts[0].user_id,restrictionCreated=notice.created_at;
   // Expected fixture inventory, deliberately independent of the archive row counts.
   const expectedInventory={snapshot_id:'synthetic-restore-batch',counts:{profiles:3,listings:1,ideas:1,messages:1,pending_messages:1,favorites:1,media:3,idea_images:2,event_registrations:1,event_occupancy:1,announcements:1,polls:1,votes:1}};
@@ -113,7 +118,12 @@ async function run(){
    const notices=(await tx`SELECT user_id,notification_key,read_at FROM fam_notification_reads WHERE user_id=${notice.user_id} AND notification_key=${notice.notification_id};`)[0];
    const restrictions=(await tx`SELECT school_id,target_id,suspension_id,target_role,duration_hours,reason,status,issued_by,created_at,expires_at,lifted_by,lifted_at FROM fam_account_suspensions WHERE target_id=${restriction.user_id} AND suspension_id=${restriction.suspension_id};`)[0];
    const locks=(await tx`SELECT target_id,school_id,suspension_id,created_at FROM fam_account_suspension_open WHERE target_id=${restriction.user_id};`)[0];
-   return {profiles,listings,messages,pendingMessages,registrations,occupancies,ideas,favorites,announcements,polls,votes,media,ideaImages,notices,restrictions,locks};
+   const deletions=(await tx`SELECT request_id,school_id,requester_id,target_id,target_role,reason_code,reason,status,reviewed_by,reviewed_at,review_note,created_at FROM fam_account_deletion_requests WHERE target_id=${deletion.user_id};`)[0];
+   const deletionLocks=(await tx`SELECT target_id,request_id,school_id,created_at FROM fam_account_deletion_open WHERE target_id=${deletion.user_id};`)[0];
+   const roles=(await tx`SELECT issuer,subject,request_id,user_id,school_id,requested_role,status,review_started_by,review_started_at,reviewed_by,reviewed_at,review_note,created_at FROM fam_school_role_requests WHERE user_id=${role.user_id};`)[0];
+   const audits=(await tx`SELECT event_id,school_id,actor_id,target_id,action,previous_role,created_at FROM fam_school_admin_audit WHERE event_id=${audit.audit_id};`)[0];
+   const incidents=(await tx`SELECT school_id,pair_fingerprint,source_kind,category,incident_id,severity,created_at,reviewed_at,reviewed_by,actor_id,target_id,source_origin,evidence_excerpt FROM fam_safety_incidents WHERE school_id=${incident.school_id} AND incident_id=${incident.incident_id};`)[0];
+   return {profiles,listings,messages,pendingMessages,registrations,occupancies,ideas,favorites,announcements,polls,votes,media,ideaImages,notices,restrictions,locks,deletions,deletionLocks,roles,audits,incidents};
   };
   const empty=rows=>Object.values(rows).every(list=>list.length===0);
   const asIso=value=>new Date(value).toISOString();
@@ -136,6 +146,16 @@ async function run(){
    return {snapshot_id:snap.snapshot_id,accounts,content,payloads,activity,objects:await inventory(content.media)};
   }
   const assertMatch=async rows=>{
+   assert.deepEqual(rows.deletions.map(x=>[x.request_id,x.school_id,x.requester_id,x.target_id,x.target_role,x.reason_code,x.reason,x.status,x.reviewed_by,x.reviewed_at,x.review_note,asIso(x.created_at)]),
+     [[deletion.request_id,deletion.school_id,issuerId,deletion.user_id,'student','other','synthetic:reason',deletion.status,null,null,null,deletion.created_at]],'deletion request mismatch');
+   assert.deepEqual(rows.deletionLocks.map(x=>[x.target_id,x.request_id,x.school_id,asIso(x.created_at)]),
+     [[deletion.user_id,deletion.request_id,deletion.school_id,deletion.created_at]],'deletion lock mismatch');
+   assert.deepEqual(rows.roles.map(x=>[x.issuer,x.subject,x.request_id,x.user_id,x.school_id,x.requested_role,x.status,x.review_started_by,x.review_started_at,x.reviewed_by,x.reviewed_at,x.review_note,asIso(x.created_at)]),
+     [['https://synthetic.invalid',role.user_id,role.request_id,role.user_id,role.school_id,role.role,role.status,null,null,null,null,null,role.created_at]],'role request mismatch');
+   assert.deepEqual(rows.audits.map(x=>[x.event_id,x.school_id,x.actor_id,x.target_id,x.action,x.previous_role,asIso(x.created_at)]),
+     [[audit.audit_id,audit.school_id,audit.actor_id,audit.entity_id,audit.action,'school_admin',audit.created_at]],'admin audit mismatch');
+   assert.deepEqual(rows.incidents.map(x=>[x.school_id,x.pair_fingerprint,x.source_kind,x.category,x.incident_id,x.severity,asIso(x.created_at),x.reviewed_at,x.reviewed_by,x.actor_id,x.target_id,x.source_origin,x.evidence_excerpt]),
+     [[incident.school_id,'synthetic-restore-fingerprint','message',incident.category,incident.incident_id,incident.level,incident.created_at,null,null,incident.actor_id,null,null,null]],'safety incident mismatch');
    assert.deepEqual(rows.notices.map(x=>[x.user_id,x.notification_key,asIso(x.read_at)]),
      [[notice.user_id,notice.notification_id,notice.created_at]],'notification read marker mismatch');
    assert.deepEqual(rows.restrictions.map(x=>[x.school_id,x.target_id,x.suspension_id,x.target_role,Number(x.duration_hours),x.reason,x.status,x.issued_by,asIso(x.created_at),asIso(x.expires_at),x.lifted_by,x.lifted_at]),
@@ -187,6 +207,19 @@ async function run(){
       VALUES (${restriction.school_id},${restriction.user_id},${restriction.suspension_id},'student',Unwrap(CAST(24 AS Uint32)),${restriction.reason_code},'active',${issuerId},Unwrap(CAST(${restrictionCreated} AS Timestamp)),Unwrap(CAST(${restriction.expires_at} AS Timestamp)),NULL,NULL); `;
     await tx`INSERT INTO fam_account_suspension_open (target_id,school_id,suspension_id,created_at)
       VALUES (${restriction.user_id},${restriction.school_id},${restriction.suspension_id},Unwrap(CAST(${restrictionCreated} AS Timestamp))); `;
+    await tx`INSERT INTO fam_account_deletion_requests
+      (request_id,school_id,requester_id,target_id,target_role,reason_code,reason,status,reviewed_by,reviewed_at,review_note,created_at)
+      VALUES (${deletion.request_id},${deletion.school_id},${issuerId},${deletion.user_id},'student','other','synthetic:reason',${deletion.status},NULL,NULL,NULL,Unwrap(CAST(${deletion.created_at} AS Timestamp))); `;
+    await tx`INSERT INTO fam_account_deletion_open (target_id,request_id,school_id,created_at)
+      VALUES (${deletion.user_id},${deletion.request_id},${deletion.school_id},Unwrap(CAST(${deletion.created_at} AS Timestamp))); `;
+    await tx`INSERT INTO fam_school_role_requests
+      (issuer,subject,request_id,user_id,school_id,requested_role,status,review_started_by,review_started_at,reviewed_by,reviewed_at,review_note,created_at)
+      VALUES ('https://synthetic.invalid',${role.user_id},${role.request_id},${role.user_id},${role.school_id},${role.role},${role.status},NULL,NULL,NULL,NULL,NULL,Unwrap(CAST(${role.created_at} AS Timestamp))); `;
+    await tx`INSERT INTO fam_school_admin_audit (event_id,school_id,actor_id,target_id,action,previous_role,created_at)
+      VALUES (${audit.audit_id},${audit.school_id},${audit.actor_id},${audit.entity_id},${audit.action},'school_admin',Unwrap(CAST(${audit.created_at} AS Timestamp))); `;
+    await tx`INSERT INTO fam_safety_incidents
+      (school_id,pair_fingerprint,source_kind,category,incident_id,severity,created_at,reviewed_at,reviewed_by,actor_id,target_id,source_origin,evidence_excerpt)
+      VALUES (${incident.school_id},'synthetic-restore-fingerprint','message',${incident.category},${incident.incident_id},${incident.level},Unwrap(CAST(${incident.created_at} AS Timestamp)),NULL,NULL,${incident.actor_id},NULL,NULL,NULL); `;
     await tx`INSERT INTO fam_listings (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
       VALUES (${listing.id},${listing.user_id},${school},${payload.title},${payload.description},${listingState.category},${listingState.price_text},${event.is_event},${event.event_date},${event.event_time},${event.event_type},Unwrap(CAST(${event.max_seats} AS Uint32)),${listing.image_key},${listingState.photo_status},${listingState.status},Unwrap(CAST(${payload.created_at} AS Timestamp)));`;
     await tx`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
@@ -246,6 +279,15 @@ async function run(){
   assert.equal(asIso((await read(sql)).notices[0].read_at),'2026-11-24T13:00:00.000Z','conflicting read marker is not overwritten');
   await sql`UPDATE fam_notification_reads SET read_at=Unwrap(CAST(${notice.created_at} AS Timestamp))
     WHERE user_id=${notice.user_id} AND notification_key=${notice.notification_id};`;
+  await sql`UPDATE fam_school_role_requests SET status='approved' WHERE user_id=${role.user_id} AND request_id=${role.request_id};`;
+  await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/role request mismatch/.test(error.cause.message));
+  assert.equal((await read(sql)).roles[0].status,'approved','conflicting role review is not overwritten');
+  await sql`UPDATE fam_school_role_requests SET status='pending' WHERE user_id=${role.user_id} AND request_id=${role.request_id};`;
+  await sql`DELETE FROM fam_account_deletion_open WHERE target_id=${deletion.user_id};`;
+  await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/deletion lock mismatch/.test(error.cause.message));
+  assert.equal((await read(sql)).deletionLocks.length,0,'incomplete deletion state is not silently repaired');
+  await sql`INSERT INTO fam_account_deletion_open (target_id,request_id,school_id,created_at)
+    VALUES (${deletion.user_id},${deletion.request_id},${deletion.school_id},Unwrap(CAST(${deletion.created_at} AS Timestamp))); `;
   await sql`UPDATE fam_account_suspensions SET status='lifted' WHERE target_id=${restriction.user_id} AND suspension_id=${restriction.suspension_id};`;
   await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/restriction mismatch/.test(error.cause.message));
   assert.equal((await read(sql)).restrictions[0].status,'lifted','replay cannot overwrite a conflicting restriction');
