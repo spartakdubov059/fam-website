@@ -47,9 +47,9 @@ test('rejects failed, redirected, oversized, mismatched and truncated responses'
   for (const make of [
     () => new Response('denied', { status: 403 }),
     () => response('x', { 'content-type': 'image/jpeg' }),
-    () => response('x', { 'content-length': '5242881' }),
+    () => response('x', { 'content-length': '16777217' }),
     () => response('x', { 'content-length': '2' }),
-    () => response(Buffer.alloc(5 * 1024 * 1024 + 1)),
+    () => response(Buffer.alloc(16 * 1024 * 1024 + 1)),
     () => ({ ok: true, redirected: true, body: {}, headers: new Headers({ 'content-type': 'image/png' }) }),
   ]) {
     const read = createLegacyStorageObjectReader({ ...config, fetchImpl: async () => make() });

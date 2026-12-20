@@ -68,6 +68,23 @@ test('new archive writes require verified readback and retry without overwriting
   await store.close();
 });
 
+test('archive writer accepts AVIF decoded by Sharp as HEIF with AV1 compression', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const bytes = await sharp({ create:{ width:8, height:8, channels:3, background:'#336699' } }).avif().toBuffer();
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const source = owner + '/event/photo.avif', digest = hash(bytes);
+  const image = { source_key:source, owner_id:owner, target_key:'legacy-event-images/'+owner+'/'+hash(source).slice(0,20)+'-'+digest+'.avif',
+    content_type:'image/avif', size:bytes.length, sha256:digest, bytes };
+  let stored;
+  const store = createS3PendingImageStore(env, {
+    send:async input=>{stored=input;},
+    get:async()=>({ContentType:stored.ContentType,ContentLength:stored.Body.length,Body:Readable.from([stored.Body])}),
+  });
+  assert.equal((await store.putArchivedEventImage(image)).created,true);
+  assert.deepEqual(stored.Body,bytes);
+  await store.close();
+});
+
 test('S3 archive writer rejects forged ownership, digest, key, format, and oversized input before writes', async () => {
   const ownerId = '11111111-1111-4111-8111-111111111111';
   const image = await archivedEventImage(ownerId);

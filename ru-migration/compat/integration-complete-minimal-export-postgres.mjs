@@ -7,6 +7,7 @@ import pg from 'pg';
 import sharp from 'sharp';
 import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {exportLegacyMigrationSources} from './legacy-source-adapters.mjs';
+import {createPostgresLegacyEventImageInventoryReader,migrateLegacyEventImageInventory} from './legacy-event-image-inventory.mjs';
 import {prepareLinkedExportPlan} from './linked-export-plan.mjs';
 import {rehearseSyntheticCatalogMigration,backupSyntheticCatalogMigration,restoreSyntheticCatalogBackup,sealSyntheticCatalogBackup,openSyntheticCatalogBackup} from './synthetic-catalog-rehearsal.mjs';
 import {rehearseSyntheticLinkedMigration} from './synthetic-linked-rehearsal.mjs';
@@ -82,6 +83,21 @@ try{
   const ideaImageKey=`${visitor}/idea_${randomUUID()}.png`;
   const avatarKey=owner+'/synthetic.png',sourceOrigin='https://source.synthetic.invalid';
   const image=await sharp({create:{width:24,height:16,channels:3,background:'#345678'}}).png().toBuffer();
+  await pool.query(`CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(id text PRIMARY KEY);
+    CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text,name text,metadata jsonb,version text,archived_at timestamptz);
+    INSERT INTO storage.buckets VALUES ('event-images');`);
+  const archivedKey=owner+'/unreferenced/photo.png';
+  await pool.query('INSERT INTO storage.objects VALUES($1,$2,$3,$4,$5,NULL)',
+    [randomUUID(),'event-images',archivedKey,JSON.stringify({size:image.length,mimetype:'image/png'}),'synthetic-version']);
+  const archiveInventory=createPostgresLegacyEventImageInventoryReader(pool);
+  let archiveWrite;
+  const archiveResult=await migrateLegacyEventImageInventory({inventoryReader:archiveInventory,targetProfileIds:new Set([owner]),
+    readSourceObject:async ref=>{assert.equal(ref.key,archivedKey);return {bytes:image,contentType:'image/png'};},
+    putArchivedEventImage:async entry=>{archiveWrite=entry;return {target_key:entry.target_key,owner_id:entry.owner_id,
+      sha256:entry.sha256,created:true};}});
+  assert.equal(archiveResult.ok,true,JSON.stringify(archiveResult));
+  assert.deepEqual(archiveWrite.bytes,image);
   const objects=new Map();
   const imageWriter=createPendingImageStore({sharp,bucket:'synthetic-private',async putObject({Key,Body}){
     if(objects.has(Key)){

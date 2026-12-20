@@ -100,10 +100,14 @@ jobs:
           echo FAM_RU_TRACKED_MODULE_SYNTAX_PASS
       - name: Install locked SDK dependencies
         run: npm ci --prefix ru-migration/compat --no-audit --no-fund
+      - name: Verify complete event image inventory
+        run: node --test ru-migration/compat/legacy-event-image-inventory.test.mjs ru-migration/compat/legacy-event-image-migration.test.mjs
       - name: Start disposable local database
         run: docker run -d --name fam-ru-test-ydb --hostname localhost -p 127.0.0.1:2136:2136 -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true mirror.gcr.io/ydbplatform/local-ydb@sha256:9e46fd45875551a75bcf34d0bb9ca0baa1d8763a4ccf2070af45f4467c4b7402
       - name: Expose locked SDK dependencies to backend modules
         run: ln -s ../../compat/node_modules ru-migration/app/backend/node_modules
+      - name: Verify archived media storage and readback
+        run: node --test ru-migration/app/backend/test/s3-pending-store.test.mjs
       - name: Wait for database and apply isolated schema
         shell: bash
         run: |

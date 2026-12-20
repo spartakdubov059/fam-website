@@ -6,6 +6,7 @@ const flatListing = new RegExp('^listing_(' + UUID + ')_(' + UUID + ')\\.(?:jpe?
 const buckets = new Set(['avatars', 'avatars-pending', 'listings-images', 'listing-images',
   'listing-images-pending', 'idea-images', 'event-images']);
 const types = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' });
+const archiveTypes = Object.freeze({ ...types, gif: 'image/gif', avif: 'image/avif' });
 const MAX_BYTES = 5 * 1024 * 1024;
 const failure = () => new Error('LEGACY_STORAGE_READ_FAILED');
 
@@ -16,8 +17,10 @@ function reference({ bucket, key, userId } = {}) {
   if (parts.length > 12 || parts.some(p => !p || p === '.' || p === '..' || p.length > 160 || p.normalize('NFC') !== p)) throw failure();
   const owner = bucket === 'listings-images' ? flatListing.exec(key)?.[1] : parts.length >= 2 ? parts[0] : null;
   const extension = parts.at(-1).split('.').at(-1).toLowerCase();
-  if (owner?.toLowerCase() !== userId.toLowerCase() || !Object.hasOwn(types, extension)) throw failure();
-  return { path: [bucket, ...parts].map(encodeURIComponent).join('/'), contentType: types[extension] };
+  const allowedTypes = bucket === 'event-images' ? archiveTypes : types;
+  if (owner?.toLowerCase() !== userId.toLowerCase() || !Object.hasOwn(allowedTypes, extension)) throw failure();
+  return { path: [bucket, ...parts].map(encodeURIComponent).join('/'), contentType: allowedTypes[extension],
+    maxBytes: bucket === 'event-images' ? 16 * 1024 * 1024 : MAX_BYTES };
 }
 
 export function createLegacyStorageObjectReader({ sourceOrigin, apiKey, bearerToken, fetchImpl = globalThis.fetch } = {}) {
@@ -33,7 +36,7 @@ export function createLegacyStorageObjectReader({ sourceOrigin, apiKey, bearerTo
     throw new TypeError('INVALID_LEGACY_STORAGE_CONFIGURATION');
 
   return async input => {
-    const { path, contentType } = reference(input);
+    const { path, contentType, maxBytes } = reference(input);
     try {
       const response = await fetchImpl(origin + '/storage/v1/object/authenticated/' + path, {
         method: 'GET', headers: { apikey: apiKey, authorization: 'Bearer ' + bearerToken },
@@ -45,7 +48,7 @@ export function createLegacyStorageObjectReader({ sourceOrigin, apiKey, bearerTo
         throw failure();
       }
       const lengthHeader = response.headers.get('content-length');
-      if (lengthHeader !== null && (!/^\d+$/.test(lengthHeader) || Number(lengthHeader) < 1 || Number(lengthHeader) > MAX_BYTES)) {
+      if (lengthHeader !== null && (!/^\d+$/.test(lengthHeader) || Number(lengthHeader) < 1 || Number(lengthHeader) > maxBytes)) {
         await response.body.cancel(); throw failure();
       }
       const reader = response.body.getReader(), chunks = [];
@@ -55,7 +58,7 @@ export function createLegacyStorageObjectReader({ sourceOrigin, apiKey, bearerTo
           const { done, value } = await reader.read();
           if (done) break;
           total += value.byteLength;
-          if (total > MAX_BYTES) { await reader.cancel(); throw failure(); }
+          if (total > maxBytes) { await reader.cancel(); throw failure(); }
           chunks.push(Buffer.from(value));
         }
       } finally { reader.releaseLock(); }

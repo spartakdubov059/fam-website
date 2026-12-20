@@ -80,7 +80,7 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     let metadata;
     try { metadata = await sharp(image.bytes, { limitInputPixels: 20_000_000, failOn: 'error' }).metadata(); }
     catch { throw new TypeError('invalid archived event image bytes'); }
-    const format = ARCHIVE_FORMATS[metadata.format];
+    const format = ARCHIVE_FORMATS[metadata.format === 'heif' && metadata.compression === 'av1' ? 'avif' : metadata.format];
     if (!format || !Number.isSafeInteger(metadata.width) || !Number.isSafeInteger(metadata.height)
         || metadata.width < 1 || metadata.height < 1 || metadata.width * metadata.height > 20_000_000
         || image.content_type !== format[0]) throw new TypeError('invalid archived event image format');
