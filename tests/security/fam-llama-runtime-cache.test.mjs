@@ -42,7 +42,7 @@ test('isolated startup stages and checks both executable and implementation',()=
   assert.match(workflow,/steps\.llama-runtime-cache\.outputs\.usable != 'true'/);
 });
 
-test('Linux loader rejects a missing real shared library', {skip:process.platform!=='linux'},()=>{
+test('Linux loader rejects a missing real shared library', {skip:process.platform!=='linux' || process.env.FAM_ISOLATED_TEST === '1'},()=>{
   const dir=mkdtempSync(join(tmpdir(),'fam-loader-test-'));
   try {
     const bin=join(dir,'llama.cpp/build/bin');
