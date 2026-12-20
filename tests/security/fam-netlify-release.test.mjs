@@ -100,3 +100,24 @@ test("invalid readiness marker rejects release before any deploy", () => {
     rmSync(root, {recursive: true, force: true});
   }
 });
+
+
+test('font license case variants from source and deployed snapshot remain included', () => {
+  for (const licenseName of ['OFL.txt', 'ofl.txt']) {
+    const root = mkdtempSync(join(tmpdir(), 'fam-netlify-font-'));
+    try {
+      mkdirSync(join(root, 'assets'), {recursive:true});
+      mkdirSync(join(root, 'holiday-preview', 'assets', 'letterpress'), {recursive:true});
+      mkdirSync(join(root, '.well-known'), {recursive:true});
+      for (const file of CORE_FILES) {
+        mkdirSync(dirname(join(root,file)), {recursive:true});
+        writeFileSync(join(root,file), file === 'fam-domain-health.json' ? '{"site":"famru","ok":true}' : 'synthetic');
+      }
+      writeFileSync(join(root,'.well-known','fam-domain-health.json'),'{}');
+      writeFileSync(join(root,'holiday-preview','assets','letterpress','literata.ttf'),'font');
+      writeFileSync(join(root,'holiday-preview','assets','letterpress',licenseName),'license');
+      const files=buildFAMNetlifyRelease({root});
+      assert.ok(files.includes('holiday-preview/assets/letterpress/'+licenseName));
+    } finally { rmSync(root,{recursive:true,force:true}); }
+  }
+});

@@ -37,7 +37,7 @@ function copySafeAssetTree(root, dest, relative, published) {
     if (item.isDirectory()) {
       copySafeAssetTree(root, dest, child, published);
     } else if (item.isFile() && (SAFE_ASSET.test(item.name) ||
-      (relative === join("holiday-preview", "assets", "letterpress") && ["literata.ttf", "OFL.txt"].includes(item.name)))) {
+      (relative === join("holiday-preview", "assets", "letterpress") && ["literata.ttf", "ofl.txt"].includes(item.name.toLowerCase())))) {
       copyRelative(root, dest, child, published);
     } else {
       throw new Error(`Unsupported FAM public asset: ${child}`);
@@ -76,3 +76,4 @@ export function buildFAMPublicBundle({ root = process.cwd(), destination = join(
 export function writeStaticFile(destination, name, content) {
   writeFileSync(join(resolve(destination), name), content, "utf8");
 }
+
