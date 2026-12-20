@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {verifySyntheticAttachmentReconciliation} from './verify-synthetic-attachment-reconciliation.mjs';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
-import {encodeSyntheticProfileBackup,decodeSyntheticProfileBackup} from './synthetic-profile-backup-envelope.mjs';
+import {encodeSyntheticProfileIntegratedBackup,decodeSyntheticProfileIntegratedBackup} from './synthetic-profile-integrated-backup.mjs';
 import {verifySyntheticInventoryAcceptance} from './verify-synthetic-inventory-acceptance.mjs';
 import {stageSyntheticObjects} from './synthetic-object-staging.mjs';
 // Hard-coded loopback database and synthetic fixture. No production route or importer.
@@ -33,18 +33,29 @@ function makeFixture(){
  return {snapshot:{snapshot_id:'synthetic-restore-batch',accounts,content,objects,payloads,activity},files,state,profiles};
 }
 async function run(){
- const driver=new Driver('grpc://127.0.0.1:2136/local');
+ const endpoint=process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT??'grpc://127.0.0.1:2136/local';
+ if(!['grpc://127.0.0.1:2136/local','grpc://127.0.0.1:2236/local'].includes(endpoint))throw Error('Loopback YDB required');
+ const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
  let dir;
  try{
   await driver.ready();
   const client=query(driver);
   const sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};
   sql.begin=client.begin.bind(client);
-  const {snapshot:source,files,state,profiles}=makeFixture(),archive=encodeSyntheticProfileBackup(source,files,state,profiles);
+  const {snapshot:source,files,state,profiles}=makeFixture();
+  const operational={snapshot_id:source.snapshot_id,
+   notifications:[{notification_id:'synthetic-restore-notice',user_id:'synthetic-restore-parent',school_id:'synthetic-restore-school',kind:'message',read:true,created_at:'2026-11-24T12:00:00.000Z'}],
+   suspensions:[{suspension_id:'synthetic-restore-restriction',user_id:'synthetic-restore-parent',school_id:'synthetic-restore-school',active:true,reason_code:'synthetic-rule',expires_at:'2026-11-25T12:00:00.000Z'}],
+   deletion_requests:[],role_requests:[],admin_audit:[],safety_incidents:[]};
+  const archive=encodeSyntheticProfileIntegratedBackup(source,files,state,profiles,operational);
   assert.equal(archive.ok,true);
-  const decoded=decodeSyntheticProfileBackup(archive.bytes,archive.sha256);
+  const decoded=decodeSyntheticProfileIntegratedBackup(archive.bytes,archive.sha256);
   assert.equal(decoded.ok,true);
+  assert.equal(decodeSyntheticProfileIntegratedBackup(archive.bytes,'0'.repeat(64)).code,'BACKUP_DIGEST_MISMATCH');
   const snap=decoded.snapshot,storedState=decoded.state,storedProfiles=decoded.profiles;
+  assert.deepEqual(decoded.operational,operational);
+  const notice=decoded.operational.notifications[0],restriction=decoded.operational.suspensions[0];
+  const issuerId=source.accounts[0].user_id,restrictionCreated=notice.created_at;
   // Expected fixture inventory, deliberately independent of the archive row counts.
   const expectedInventory={snapshot_id:'synthetic-restore-batch',counts:{profiles:3,listings:1,ideas:1,messages:1,pending_messages:1,favorites:1,media:3,idea_images:2,event_registrations:1,event_occupancy:1,announcements:1,polls:1,votes:1}};
   const profileDetails=new Map(storedProfiles.map(row=>[row.user_id,row]));
@@ -99,7 +110,10 @@ async function run(){
    const votes=(await tx`SELECT poll_id,voter_id,school_id,choice_index,created_at FROM fam_school_poll_votes WHERE poll_id = ${poll.poll_id};`)[0];
    const media=(await tx`SELECT object_key,user_id,created_at,status,claim_token,claim_until FROM fam_pending_media WHERE user_id = ${listing.user_id} OR user_id = ${idea.user_id};`)[0];
    const ideaImages=(await tx`SELECT idea_id,image_index,object_key,user_id,school_id,created_at FROM fam_idea_images WHERE idea_id = ${idea.id};`)[0];
-   return {profiles,listings,messages,pendingMessages,registrations,occupancies,ideas,favorites,announcements,polls,votes,media,ideaImages};
+   const notices=(await tx`SELECT user_id,notification_key,read_at FROM fam_notification_reads WHERE user_id=${notice.user_id} AND notification_key=${notice.notification_id};`)[0];
+   const restrictions=(await tx`SELECT school_id,target_id,suspension_id,target_role,duration_hours,reason,status,issued_by,created_at,expires_at,lifted_by,lifted_at FROM fam_account_suspensions WHERE target_id=${restriction.user_id} AND suspension_id=${restriction.suspension_id};`)[0];
+   const locks=(await tx`SELECT target_id,school_id,suspension_id,created_at FROM fam_account_suspension_open WHERE target_id=${restriction.user_id};`)[0];
+   return {profiles,listings,messages,pendingMessages,registrations,occupancies,ideas,favorites,announcements,polls,votes,media,ideaImages,notices,restrictions,locks};
   };
   const empty=rows=>Object.values(rows).every(list=>list.length===0);
   const asIso=value=>new Date(value).toISOString();
@@ -122,6 +136,12 @@ async function run(){
    return {snapshot_id:snap.snapshot_id,accounts,content,payloads,activity,objects:await inventory(content.media)};
   }
   const assertMatch=async rows=>{
+   assert.deepEqual(rows.notices.map(x=>[x.user_id,x.notification_key,asIso(x.read_at)]),
+     [[notice.user_id,notice.notification_id,notice.created_at]],'notification read marker mismatch');
+   assert.deepEqual(rows.restrictions.map(x=>[x.school_id,x.target_id,x.suspension_id,x.target_role,Number(x.duration_hours),x.reason,x.status,x.issued_by,asIso(x.created_at),asIso(x.expires_at),x.lifted_by,x.lifted_at]),
+     [[restriction.school_id,restriction.user_id,restriction.suspension_id,'student',24,restriction.reason_code,'active',issuerId,restrictionCreated,restriction.expires_at,null,null]],'restriction mismatch');
+   assert.deepEqual(rows.locks.map(x=>[x.target_id,x.school_id,x.suspension_id,asIso(x.created_at)]),
+     [[restriction.user_id,restriction.school_id,restriction.suspension_id,restrictionCreated]],'restriction lock mismatch');
    const restored=await readSnapshot(rows);
    const restoredSource={...restored,accounts:restored.accounts.map(({issuer,subject,...row})=>row)};
    const actualState={
@@ -160,6 +180,13 @@ async function run(){
          IF(${detail.avatar_url===null},NULL,${detail.avatar_url??''}),
          ${detail.person_type},IF(${detail.staff_position===null},NULL,${detail.staff_position??''}),${detail.staff_verification_status});`;
     }
+    await tx`INSERT INTO fam_notification_reads (user_id,notification_key,read_at)
+      VALUES (${notice.user_id},${notice.notification_id},Unwrap(CAST(${notice.created_at} AS Timestamp))); `;
+    await tx`INSERT INTO fam_account_suspensions
+      (school_id,target_id,suspension_id,target_role,duration_hours,reason,status,issued_by,created_at,expires_at,lifted_by,lifted_at)
+      VALUES (${restriction.school_id},${restriction.user_id},${restriction.suspension_id},'student',Unwrap(CAST(24 AS Uint32)),${restriction.reason_code},'active',${issuerId},Unwrap(CAST(${restrictionCreated} AS Timestamp)),Unwrap(CAST(${restriction.expires_at} AS Timestamp)),NULL,NULL); `;
+    await tx`INSERT INTO fam_account_suspension_open (target_id,school_id,suspension_id,created_at)
+      VALUES (${restriction.user_id},${restriction.school_id},${restriction.suspension_id},Unwrap(CAST(${restrictionCreated} AS Timestamp))); `;
     await tx`INSERT INTO fam_listings (id,user_id,school_id,title,description,category,price_text,is_event,event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at)
       VALUES (${listing.id},${listing.user_id},${school},${payload.title},${payload.description},${listingState.category},${listingState.price_text},${event.is_event},${event.event_date},${event.event_time},${event.event_type},Unwrap(CAST(${event.max_seats} AS Uint32)),${listing.image_key},${listingState.photo_status},${listingState.status},Unwrap(CAST(${payload.created_at} AS Timestamp)));`;
     await tx`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
@@ -213,6 +240,17 @@ async function run(){
   assert.equal(await restore(),'restored');
   await assertMatch(await read(sql));
   assert.equal(await restore(),'unchanged','exact replay must not duplicate records');
+  await sql`UPDATE fam_notification_reads SET read_at=Unwrap(CAST('2026-11-24T13:00:00.000Z' AS Timestamp))
+    WHERE user_id=${notice.user_id} AND notification_key=${notice.notification_id};`;
+  await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/notification read marker mismatch/.test(error.cause.message));
+  assert.equal(asIso((await read(sql)).notices[0].read_at),'2026-11-24T13:00:00.000Z','conflicting read marker is not overwritten');
+  await sql`UPDATE fam_notification_reads SET read_at=Unwrap(CAST(${notice.created_at} AS Timestamp))
+    WHERE user_id=${notice.user_id} AND notification_key=${notice.notification_id};`;
+  await sql`UPDATE fam_account_suspensions SET status='lifted' WHERE target_id=${restriction.user_id} AND suspension_id=${restriction.suspension_id};`;
+  await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/restriction mismatch/.test(error.cause.message));
+  assert.equal((await read(sql)).restrictions[0].status,'lifted','replay cannot overwrite a conflicting restriction');
+  await sql`UPDATE fam_account_suspensions SET status='active' WHERE target_id=${restriction.user_id} AND suspension_id=${restriction.suspension_id};`;
+  await assertMatch(await read(sql));
   await sql`UPDATE fam_pending_messages SET body = 'synthetic:changed' WHERE id = ${pending.id};`;
   await assert.rejects(()=>restore(),error=>error?.message==='Transaction failed.'&&error.cause?.code==='ERR_ASSERTION'&&/PAYLOAD_MISMATCH/.test(error.cause.message));
   const altered=await read(sql);
