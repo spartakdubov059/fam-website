@@ -205,10 +205,13 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === "staff_handoff_evidence" && Object.keys(body).length === 1) {
       const rows = await rpc("get_fam_staff_handoff_evidence", {});
-      const roles = new Set(["orchestrator", "safety", "legal", "growth"]);
-      if (!Array.isArray(rows) || rows.length !== roles.size ||
-          new Set(rows.map(r => r?.role_key)).size !== roles.size ||
-          rows.some(r => !r || !roles.has(r.role_key) || (r.observed !== true && r.observed !== null))) {
+      const required = ["orchestrator", "safety", "legal", "growth"];
+      const roles = new Set([...required, "technical", "quality"]);
+      if (!Array.isArray(rows) || ![required.length, roles.size].includes(rows.length) ||
+          new Set(rows.map(r => r?.role_key)).size !== rows.length ||
+          !required.every(role => rows.some(r => r?.role_key === role)) ||
+          rows.some(r => !r || Object.keys(r).length !== 2 || !roles.has(r.role_key) ||
+            (r.observed !== true && r.observed !== null))) {
         return json({ ok: false, error_code: "invalid_staff_handoff", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
       }
       return json({ ok: true, rows: rows.map(r => ({ role_key: r.role_key, observed: r.observed })), diagnostic_id: diagnosticId }, 200, diagnosticId);

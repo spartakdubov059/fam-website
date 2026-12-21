@@ -11,6 +11,7 @@ const RPC = {
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   process_fam_owner_support_handoffs: [["p_limit","integer"]],
+  get_fam_staff_handoff_evidence: [true],
   finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
   finish_fam_owner_development_advisory: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_plan","jsonb"],["p_evidence","jsonb"]],
   record_fam_worker_execution: [["p_outcome","text"]],
@@ -294,6 +295,13 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         legalOwner.support_review.roles[0]?.role !== "safety" ||
         legalOwner.support_review.roles[1]?.state !== "plan_contract_checked") {
       throw new Error("support_owner_projection_failed");
+    }
+    const handoffReport = await invoke(1, { action: "staff_handoff_evidence" });
+    const handoffRoles = handoffReport.rows?.map((row: {role_key: string}) => row.role_key).sort();
+    if (handoffReport.ok !== true || JSON.stringify(handoffRoles) !==
+        JSON.stringify(["orchestrator","safety","legal","growth","technical","quality"].sort()) ||
+        handoffReport.rows.some((row: {observed: unknown}) => row.observed !== null)) {
+      throw new Error("support_bridge_report_failed");
     }
     const idempotent = await db.query(`select public.complete_fam_owner_legal_advisory(:'request_id'::uuid);`);
     if (idempotent !== "t") throw new Error("legal_advisory_not_idempotent");
