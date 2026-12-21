@@ -4,6 +4,7 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IMAGE_KEY = /^pending\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/i;
 const AVATAR_URL = /^\/api\/v1\/avatars\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/photo$/i;
+const lifecycles = new WeakMap();
 
 function node(document, tag, className, text = '') {
   const element = document.createElement(tag);
@@ -22,6 +23,31 @@ export async function initializeAvatarWorkflow({ document = globalThis.document,
   const reviewRoot = document.getElementById('ruAvatarReviewQueue');
   const moderationPanel = document.getElementById('ruModeration');
   if (!section) return;
+  let state = lifecycles.get(section);
+  const clear = () => {
+    section.hidden = true;
+    section.replaceChildren();
+    reviewRoot?.replaceChildren();
+  };
+  if (!state) {
+    state = { generation: 0, suspended: false, options: null };
+    lifecycles.set(section, state);
+    document.defaultView?.addEventListener?.('pagehide', () => {
+      state.suspended = true;
+      state.generation++;
+      clear();
+    });
+    document.defaultView?.addEventListener?.('pageshow', () => {
+      if (!state.suspended) return;
+      state.suspended = false;
+      void initializeAvatarWorkflow(state.options);
+    });
+  }
+  state.options = { document, fetchImpl };
+  const generation = ++state.generation;
+  clear();
+  if (state.suspended) return;
+  const current = () => !state.suspended && generation === state.generation;
 
   let me;
   try {
@@ -29,7 +55,7 @@ export async function initializeAvatarWorkflow({ document = globalThis.document,
     if (!response.ok) return;
     me = await json(response);
   } catch { return; }
-  if (!me?.ok || !me.profile?.id) return;
+  if (!current() || !me?.ok || !me.profile?.id) return;
 
   section.hidden = false;
   section.append(node(document, 'h2', '', 'Фото профиля'));
@@ -53,6 +79,7 @@ export async function initializeAvatarWorkflow({ document = globalThis.document,
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!current() || submit.disabled) return;
     const file = fileInput.files?.[0];
     if (!file || !IMAGE_TYPES.has(file.type) || file.size < 1 || file.size > MAX_IMAGE_BYTES) {
       status.textContent = 'Выберите JPEG, PNG или WebP размером не более 2 МБ.';
@@ -68,18 +95,20 @@ export async function initializeAvatarWorkflow({ document = globalThis.document,
       });
       const upload = await json(uploadResponse);
       if (!uploadResponse.ok || typeof upload?.image?.key !== 'string' || !IMAGE_KEY.test(upload.image.key)) throw new Error('upload_failed');
+      if (!current()) return;
       imageKey = upload.image.key;
       const response = await fetchImpl('/api/v1/me/avatar', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ image_key: imageKey }),
       });
       const result = await json(response);
+      if (!current()) return;
       if (!response.ok || !result?.ok || result.status !== 'pending') throw new Error('review_unavailable');
       imageKey = null;
       form.reset();
       status.textContent = 'Фото отправлено модераторам вашей школы. Старое фото останется до решения.';
     } catch {
-      if (imageKey) {
+      if (current() && imageKey) {
         const objectId = imageKey.split('/').at(-1)?.replace(/\.webp$/i, '');
         if (UUID.test(objectId || '')) {
           try { await fetchImpl(`/api/v1/media/pending/${objectId}`, { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' }); } catch { /* cleanup can retry later */ }
@@ -99,10 +128,12 @@ export async function initializeAvatarWorkflow({ document = globalThis.document,
   reviewPanel.append(reviewStatus, list); reviewRoot.replaceChildren(reviewPanel);
 
   async function loadReviews() {
+    if (!current()) return;
     reviewStatus.textContent = 'Загружаем очередь…'; list.replaceChildren();
     try {
       const response = await fetchImpl('/api/v1/avatars/moderation', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
       const result = await json(response);
+      if (!current()) return;
       if (!response.ok || !result?.ok || !Array.isArray(result.requests)) throw new Error('queue_unavailable');
       reviewStatus.textContent = result.requests.length ? '' : 'Фото профиля на проверке нет.';
       for (const item of result.requests) {
@@ -116,6 +147,7 @@ export async function initializeAvatarWorkflow({ document = globalThis.document,
         for (const [decision, labelText] of [['approve', 'Одобрить'], ['reject', 'Отклонить']]) {
           const button = node(document, 'button', 'ru-button', labelText); button.type = 'button';
           button.addEventListener('click', async () => {
+            if (!current() || button.disabled) return;
             button.disabled = true;
             try {
               const decisionResponse = await fetchImpl(`/api/v1/avatars/${item.id}/moderation`, {
