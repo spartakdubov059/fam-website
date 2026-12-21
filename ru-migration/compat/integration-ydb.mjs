@@ -36,6 +36,24 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  // Equal timestamps exercise the ID tie-breaker across poll pages.
+  const pollSchool = 'synthetic-polls-' + randomUUID(), pollUser = randomUUID();
+  const pollStamp = '2026-01-01T00:00:00Z', pollIds = [];
+  for (let i = 0; i < 7; i++) {
+    const id = randomUUID(); pollIds.push(id);
+    await sql`INSERT INTO fam_school_polls (poll_id, school_id, author_id, question, options_json, closes_at, created_at)
+      VALUES (${id}, ${pollSchool}, ${pollUser}, 'Синтетический опрос', '["Да","Нет"]',
+        Unwrap(CurrentUtcTimestamp() + Interval('P7D')), Unwrap(CAST(${pollStamp} AS Timestamp))); `;
+  }
+  const firstPolls = await repo.listSchoolPulse(pollSchool, pollUser);
+  assert.equal(firstPolls.polls.length, 3);
+  assert.ok(firstPolls.polls_next_cursor);
+  const secondPolls = await repo.listSchoolPollPage(pollSchool, pollUser, firstPolls.polls_next_cursor);
+  assert.equal(secondPolls.polls.length, 3);
+  const thirdPolls = await repo.listSchoolPollPage(pollSchool, pollUser, secondPolls.next_cursor);
+  assert.equal(thirdPolls.next_cursor, null);
+  assert.deepEqual([...firstPolls.polls, ...secondPolls.polls, ...thirdPolls.polls].map(p => p.id), pollIds.sort().reverse());
+  assert.deepEqual((await repo.listSchoolPollPage('synthetic-other-school', pollUser, firstPolls.polls_next_cursor)).polls, []);
   const ideaSchool = 'synthetic-ideas-' + randomUUID();
   const ideaReviewer = randomUUID();
   for (const status of ['approved', 'approved', 'pending', 'rejected']) {

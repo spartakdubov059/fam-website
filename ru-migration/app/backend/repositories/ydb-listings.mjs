@@ -8,6 +8,29 @@ import { parseMessageCursor, formatMessageCursor } from '../services/message-pag
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+async function projectPolls(sql, pollRows, schoolId, userId) {
+  const polls = [];
+  for (const poll of pollRows) {
+    let options;
+    try { options = JSON.parse(poll.options_json); } catch { continue; }
+    if (!Array.isArray(options) || options.length < 2 || options.length > 8) continue;
+    const voteQuery = sql`SELECT choice_index, COUNT(*) AS votes FROM fam_school_poll_votes
+      WHERE poll_id = ${poll.id} AND school_id = ${schoolId} GROUP BY choice_index;`;
+    const myVoteQuery = sql`SELECT choice_index FROM fam_school_poll_votes
+      WHERE poll_id = ${poll.id} AND voter_id = ${userId} AND school_id = ${schoolId} LIMIT 1;`;
+    if (typeof voteQuery?.on === 'function') voteQuery.on('error', () => {});
+    if (typeof myVoteQuery?.on === 'function') myVoteQuery.on('error', () => {});
+    const [voteResult, myVoteResult] = await Promise.all([voteQuery, myVoteQuery]);
+    const rows = voteResult?.[0] ?? [];
+    const myVote = myVoteResult?.[0]?.[0]?.choice_index;
+    const { totalVotes, counts } = projectSchoolPollResults({ rows, optionCount: options.length,
+      myVote, closesAt: poll.closes_at });
+    polls.push({ id: poll.id, question: poll.question, closes_at: poll.closes_at, options, total_votes: totalVotes,
+      my_vote: myVote === undefined ? null : Number(myVote), counts });
+  }
+  return polls;
+}
+
 function publicListing(row) {
   return {
     id: row.id, title: row.title, description: row.description, category: row.category,
@@ -2339,9 +2362,9 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         FROM fam_listings WHERE school_id = ${schoolId} AND status = 'active' AND is_event = true
           AND max_seats = 0 AND (event_date = '' OR CAST(event_date AS Date) >= CurrentUtcDate())
         ORDER BY created_at DESC LIMIT 6;`;
-      const pollQuery = sql`SELECT poll_id AS id, question, options_json, closes_at
+      const pollQuery = sql`SELECT poll_id AS id, question, options_json, closes_at, CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
         FROM fam_school_polls WHERE school_id = ${schoolId}
-          AND closes_at > CurrentUtcTimestamp() - Interval('P7D') ORDER BY created_at DESC LIMIT 3;`;
+          AND closes_at > CurrentUtcTimestamp() - Interval('P7D') ORDER BY created_at DESC, poll_id DESC LIMIT 4;`;
       for (const statement of [announcementQuery, openEventQuery, pollQuery]) if (typeof statement?.on === 'function') statement.on('error', () => {});
       const [announcementResult, openEventResult, pollResult] = await Promise.all([announcementQuery, openEventQuery, pollQuery]);
       const announcements = (announcementResult?.[0] ?? []).map(row => ({
@@ -2359,26 +2382,25 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         if (kindOrder) return kindOrder;
         return (timestamp(right.published_at) || 0) - (timestamp(left.published_at) || 0);
       }).slice(0, 6);
-      const polls = [];
-      for (const poll of pollResult?.[0] ?? []) {
-        let options;
-        try { options = JSON.parse(poll.options_json); } catch { continue; }
-        if (!Array.isArray(options) || options.length < 2 || options.length > 8) continue;
-        const voteQuery = sql`SELECT choice_index, COUNT(*) AS votes FROM fam_school_poll_votes
-          WHERE poll_id = ${poll.id} AND school_id = ${schoolId} GROUP BY choice_index;`;
-        const myVoteQuery = sql`SELECT choice_index FROM fam_school_poll_votes
-          WHERE poll_id = ${poll.id} AND voter_id = ${userId} AND school_id = ${schoolId} LIMIT 1;`;
-        if (typeof voteQuery?.on === 'function') voteQuery.on('error', () => {});
-        if (typeof myVoteQuery?.on === 'function') myVoteQuery.on('error', () => {});
-        const [voteResult, myVoteResult] = await Promise.all([voteQuery, myVoteQuery]);
-        const rows = voteResult?.[0] ?? [];
-        const myVote = myVoteResult?.[0]?.[0]?.choice_index;
-        const { totalVotes, counts } = projectSchoolPollResults({ rows, optionCount: options.length,
-          myVote, closesAt: poll.closes_at });
-        polls.push({ ...poll, options, options_json: undefined, total_votes: totalVotes,
-          my_vote: myVote === undefined ? null : Number(myVote), counts });
-      }
-      return { announcements: feed, polls };
+      const rows = pollResult?.[0] ?? [];
+      const polls = await projectPolls(sql, rows.slice(0, 3), schoolId, userId);
+      const next = rows.length > 3 ? formatMessageCursor(rows[2].cursor_micros, rows[2].id) : null;
+      return { announcements: feed, polls, polls_next_cursor: next };
+    },
+
+    async listSchoolPollPage(schoolId, userId, before) {
+      const cursor = parseMessageCursor(before);
+      if (!schoolId || !userId || !cursor) throw new TypeError('invalid school poll cursor');
+      const result = await sql`SELECT poll_id AS id, question, options_json, closes_at,
+          CAST(CAST(created_at AS Uint64) AS Utf8) AS cursor_micros
+        FROM fam_school_polls WHERE school_id = ${schoolId}
+          AND closes_at > CurrentUtcTimestamp() - Interval('P7D')
+          AND (CAST(created_at AS Uint64) < CAST(${cursor.micros} AS Uint64)
+            OR (CAST(created_at AS Uint64) = CAST(${cursor.micros} AS Uint64) AND poll_id < ${cursor.id}))
+        ORDER BY created_at DESC, poll_id DESC LIMIT 4;`;
+      const rows = result?.[0] ?? [];
+      const polls = await projectPolls(sql, rows.slice(0, 3), schoolId, userId);
+      return { polls, next_cursor: rows.length > 3 ? formatMessageCursor(rows[2].cursor_micros, rows[2].id) : null };
     },
 
     async voteSchoolPoll({ pollId, schoolId, userId, choiceIndex }) {

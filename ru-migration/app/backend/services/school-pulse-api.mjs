@@ -1,4 +1,5 @@
 import { validateSchoolAnnouncement, validateSchoolPoll } from '../policies/pulse-policy.mjs';
+import { parseMessageCursor } from './message-page-cursor.mjs';
 
 const POLL_ID = /^\/api\/v1\/pulse\/polls\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/votes$/i;
 const STAFF_ROLES = new Set(['school_admin', 'council_member']);
@@ -32,7 +33,8 @@ export function createSchoolPulseApi({ authenticate = async () => null, resolveA
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
     const vote = pathname.match(POLL_ID);
     const allowed = (req.method === 'GET' && pathname === '/api/v1/pulse')
-      || (req.method === 'POST' && ['/api/v1/pulse/announcements', '/api/v1/pulse/polls'].includes(pathname))
+      || (['GET', 'POST'].includes(req.method) && pathname === '/api/v1/pulse/polls')
+      || (req.method === 'POST' && pathname === '/api/v1/pulse/announcements')
       || (req.method === 'POST' && vote);
     if (!allowed) return { status: 404, body: { ok: false, error: 'not_found' } };
     let identity;
@@ -42,6 +44,16 @@ export function createSchoolPulseApi({ authenticate = async () => null, resolveA
     try { actor = await resolveActor(identity); } catch { actor = null; }
     if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'school_profile_required' } };
 
+    if (req.method === 'GET' && pathname === '/api/v1/pulse/polls') {
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length !== 1 || !parseMessageCursor(before)) {
+        return { status: 400, body: { ok: false, error: 'invalid_poll_cursor' } };
+      }
+      if (typeof repository?.listSchoolPollPage !== 'function') return failure('pulse_unavailable');
+      try { return { status: 200, body: { ok: true, ...await repository.listSchoolPollPage(actor.school_id, actor.id, before) } }; }
+      catch { return failure('database_unavailable'); }
+    }
     if (req.method === 'GET') {
       if (typeof repository?.listSchoolPulse !== 'function') return failure('pulse_unavailable');
       try { return { status: 200, body: { ok: true, ...await repository.listSchoolPulse(actor.school_id, actor.id) } }; }

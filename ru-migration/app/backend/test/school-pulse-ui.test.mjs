@@ -6,6 +6,7 @@ import { initializeHeroCarousel } from '../../web/hero-carousel.js';
 class FakeNode {
   constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ''; this.value = ''; this.hidden = false; this.offsetLeft = 0; this.scrollLeft = 0; this.classList = { toggle() {} }; }
   append(...nodes) { this.children.push(...nodes); }
+  insertBefore(node, reference) { this.children.splice(this.children.indexOf(reference), 0, node); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, handler) { this.listeners[name] = handler; }
@@ -13,6 +14,29 @@ class FakeNode {
   querySelector() { return null; }
   scrollTo({ left }) { this.scrollLeft = left; }
 }
+
+test('older poll pages are loaded once and retain the vote action', async () => {
+  const f = fixture();
+  const cursor = '123456789.11111111-1111-4111-8111-111111111111';
+  const poll = { id: 'old', question: 'Старый опрос', options: ['Да', 'Нет'], closes_at: '2099-01-01T00:00:00Z' };
+  const calls = [];
+  await initializeSchoolPulse({ ...f, fetchImpl: async url => {
+    calls.push(url);
+    const body = url === '/api/v1/me' ? { profile: { school_id: 'school' } }
+      : url === '/api/v1/pulse' ? { announcements: [], polls: [], polls_next_cursor: cursor }
+        : { polls: [poll], next_cursor: null };
+    return { ok: true, json: async () => ({ ok: true, ...body }) };
+  } });
+  const feed = f.root.children[2];
+  const more = feed.children.find(node => node.textContent === 'Показать предыдущие опросы');
+  await more.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.at(-1), '/api/v1/pulse/polls?before=' + cursor);
+  assert.equal(more.hidden, true);
+  const card = feed.children.find(node => node.className === 'ru-pulse-poll-page').children[0];
+  assert.equal(card.className, 'ru-pulse-card ru-pulse-poll');
+  assert.ok(card.children.find(node => node.className === 'ru-pulse-options').children[0].children[0].listeners.click);
+});
 function fixture({ withHero = false } = {}) {
   const root = new FakeNode('section');
   const track = new FakeNode('div'); const dots = new FakeNode('div');

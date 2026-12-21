@@ -23,7 +23,7 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   const feed = node(document, 'div', 'ru-pulse-feed');
   root.replaceChildren(heading, status, feed);
   let featuredCards = [];
-  let generation = 0, suspended = false;
+  let generation = 0, suspended = false, pollPagesToRestore = 0;
   const current = ticket => !suspended && ticket === generation;
 
   const request = async (path, init = {}) => {
@@ -81,6 +81,8 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   async function load() {
     if (suspended) return;
     const ticket = ++generation;
+    const restoreCount = pollPagesToRestore;
+    pollPagesToRestore = 0;
     // The board can move cards into the chronological event feed. Return them
     // before refreshing so old cards cannot survive a vote or a reload.
     for (const card of root.querySelectorAll?.('.ru-pulse-card') || []) {
@@ -117,6 +119,46 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
         if (type === 'poll') renderPoll(item);
         else renderAnnouncement(item);
       }
+      let pollCursor = pulse.result.polls_next_cursor;
+      if (typeof pollCursor === 'string' && pollCursor) {
+        const more = node(document, 'button', 'ru-button', 'Показать предыдущие опросы');
+        more.type = 'button';
+        const notice = node(document, 'p', 'ru-note', '');
+        notice.setAttribute('role', 'status');
+        const cursors = new Set([pollCursor]);
+        const seen = new Set(pulse.result.polls.map(poll => poll.id));
+        const loadPollPage = async () => {
+          if (more.disabled || !current(ticket)) return;
+          more.disabled = true; notice.textContent = 'Загружаем опросы…';
+          try {
+            const page = await request('/api/v1/pulse/polls?before=' + encodeURIComponent(pollCursor));
+            if (!current(ticket)) return;
+            const next = page.result?.next_cursor;
+            if (!page.response.ok || !Array.isArray(page.result?.polls)
+                || (next !== null && (typeof next !== 'string' || !next || cursors.has(next)))) throw Error('invalid_poll_page');
+            for (const poll of page.result.polls) {
+              if (!poll || seen.has(poll.id)) continue;
+              seen.add(poll.id);
+              const container = node(document, 'div', 'ru-pulse-poll-page');
+              renderPoll(poll, container, false);
+              feed.insertBefore(container, more);
+            }
+            pollCursor = next;
+            if (next) cursors.add(next);
+            pollPagesToRestore++;
+            more.hidden = !next; notice.textContent = next ? '' : 'Все доступные опросы загружены.';
+          } catch { if (current(ticket)) notice.textContent = 'Не удалось загрузить опросы. Попробуйте ещё раз.'; }
+          finally { more.disabled = false; }
+        };
+        more.addEventListener('click', () => { void loadPollPage(); });
+        feed.append(more, notice);
+        for (let i = 0; i < restoreCount && !more.hidden && current(ticket); i++) {
+          const previousCursor = pollCursor;
+          await loadPollPage();
+          if (pollCursor === previousCursor) break;
+        }
+      }
+      if (!current(ticket)) return;
       if (['school_admin', 'council_member'].includes(me.result.profile.role)) renderPublishForms();
       publishFeaturedPulseCards();
       notifyAfishaUpdated(document);
@@ -183,9 +225,8 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
     target.append(card);
   }
 
-  function renderPoll(poll, target = feed) {
+  function renderPoll(poll, target = feed, featured = target !== feed) {
     if (!poll || typeof poll.id !== 'string' || typeof poll.question !== 'string' || !Array.isArray(poll.options)) return;
-    const featured = target !== feed;
     const card = node(document, 'article', featured ? 'pulse-card pulse-poll' : 'ru-pulse-card ru-pulse-poll');
     card.setAttribute('data-search', poll.question.toLocaleLowerCase('ru-RU'));
     card.setAttribute('data-sort-date', poll.closes_at || poll.published_at || '');
@@ -300,6 +341,7 @@ export async function initializeSchoolPulse({ document = globalThis.document, fe
   const view = document.defaultView;
   view?.addEventListener?.('pagehide', () => {
     suspended = true; generation++;
+    pollPagesToRestore = 0;
     featuredCards = []; feed.replaceChildren();
     status.textContent = 'Загружаем школьную ленту…';
     publishFeaturedPulseCards();

@@ -781,6 +781,29 @@ try {
   await evaluate("document.querySelector('#ruOpenMessages').click()");
   await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Первое объявление теста'))");
   await until("[...document.querySelectorAll('#ruMessageList button')].some(b=>b.textContent.includes('Второе объявление теста'))");
+  // Only the verified disposable staging database is used for this older-poll fixture.
+  const { Driver } = await import('@ydbjs/core');
+  const { query } = await import('@ydbjs/query');
+  const { randomUUID } = await import('node:crypto');
+  const { ydbPort } = await import('./staging-config.mjs');
+  const pollDriver = new Driver(`grpc://127.0.0.1:${ydbPort}/local`, { 'ydb.sdk.enable_discovery': false });
+  try {
+    await pollDriver.ready();
+    const client = query(pollDriver);
+    for (let i = 0; i < 4; i++) {
+      const statement = client`INSERT INTO fam_school_polls (poll_id, school_id, author_id, question, options_json, closes_at, created_at)
+        VALUES (${randomUUID()}, 'synthetic-staging-school', '33333333-3333-4333-8333-333333333333',
+          ${'Старый тестовый опрос ' + i}, '["Да","Нет"]', Unwrap(CurrentUtcTimestamp() + Interval('P7D')),
+          Unwrap(CAST('2026-01-01T00:00:00Z' AS Timestamp))); `;
+      statement.on('error', () => {}); await statement;
+    }
+  } finally { await pollDriver.close(); }
+  await send('Page.navigate', { url: origin });
+  await until("!![...document.querySelectorAll('#ruPulse button')].find(b=>b.textContent==='Показать предыдущие опросы')");
+  await evaluate("[...document.querySelectorAll('#ruPulse button')].find(b=>b.textContent==='Показать предыдущие опросы').click()");
+  await until("!!document.querySelector('#ruPulse .ru-pulse-poll-page .ru-pulse-vote')");
+  await evaluate("document.querySelector('#ruPulse .ru-pulse-poll-page .ru-pulse-vote').click()");
+  await until("document.querySelector('#ruPulse .ru-pulse-poll-page')?.textContent.includes('Спасибо!')");
   assert.deepEqual(exceptions, []);
   // Chromium applies network emulation per target, including the worker.
   const targets=await send('Target.getTargets');
