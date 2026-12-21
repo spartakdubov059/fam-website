@@ -34,6 +34,35 @@ function fixture() {
   return { document: { getElementById: id => elements[id], createElement: tag => new FakeNode(tag) }, panel, status, queue };
 }
 
+test('a failed event queue does not hide listings and the incomplete result is explicit', async () => {
+  const f = fixture();
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'council_member' } }) };
+    if (url === '/api/v1/event-registrations/review') throw Error('offline');
+    if (url === '/api/v1/listings/moderation') return { ok: true, json: async () => ({ ok: true, listings: [
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'Тестовое объявление', description: 'Описание' },
+    ] }) };
+    return { ok: false, status: 503, json: async () => null };
+  } });
+  assert.ok(f.queue.children.some(card => card.children.some(child => child.textContent === 'Тестовое объявление')));
+  assert.match(f.status.textContent, /Часть очередей недоступна/);
+});
+
+test('an authorization failure clears the moderation queue even if another queue succeeds', async () => {
+  const f = fixture();
+  f.queue.append(new FakeNode('article'));
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { role: 'council_member' } }) };
+    if (url === '/api/v1/event-registrations/review') return { ok: false, status: 403, json: async () => null };
+    if (url === '/api/v1/listings/moderation') return { ok: true, json: async () => ({ ok: true, listings: [
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'Закрыто', description: 'Описание' },
+    ] }) };
+    return { ok: false, status: 503, json: async () => null };
+  } });
+  assert.deepEqual(f.queue.children, []);
+  assert.match(f.status.textContent, /Проверьте сеанс/);
+});
+
 test('school listing removal is available to administrators and requires confirmation and step-up', async () => {
   const f = fixture(), calls = [];
   const listingId = '22222222-2222-4222-8222-222222222222';

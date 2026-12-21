@@ -126,16 +126,18 @@ export async function initializeListingModeration({ document = globalThis.docume
 
   async function load() {
     status.textContent = 'Загружаем очередь…';
+    queue.replaceChildren();
     try {
       const options = { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } };
+      const readQueue = url => fetchImpl(url, options).catch(() => ({ ok: false, status: 0, json: async () => null }));
       const [response, eventResponse, profileResponse, staffVerificationResponse, roleResponse, suspensionResponse, suspensionTargetsResponse, roleManagementResponse, safetyResponse, pendingMessagesResponse, schoolOverviewResponse, schoolIdeasResponse, schoolIdeaWorkflowResponse] = await Promise.all([
-        fetchImpl('/api/v1/listings/moderation', options),
-        fetchImpl('/api/v1/event-registrations/review', options),
-        me.profile.role === 'school_admin' ? fetchImpl('/api/v1/profile-requests/review', options)
+        readQueue('/api/v1/listings/moderation'),
+        readQueue('/api/v1/event-registrations/review'),
+        me.profile.role === 'school_admin' ? readQueue('/api/v1/profile-requests/review')
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, requests: [] }) }),
         me.profile.role === 'school_admin' ? fetchImpl('/api/v1/staff-verifications', options).catch(() => ({ ok: false, json: async () => null }))
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, requests: [] }) }),
-        me.profile.role === 'school_admin' ? fetchImpl('/api/v1/role-requests/review', options)
+        me.profile.role === 'school_admin' ? readQueue('/api/v1/role-requests/review')
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, requests: [] }) }),
         me.profile.role === 'school_admin' ? fetchImpl('/api/v1/suspensions', options)
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, suspensions: [] }) }),
@@ -152,12 +154,17 @@ export async function initializeListingModeration({ document = globalThis.docume
         fetchImpl('/api/v1/school/ideas', options).catch(() => ({ ok: false, json: async () => null })),
         fetchImpl('/api/v1/school/ideas/workflow', options).catch(() => ({ ok: false, json: async () => null })),
       ]);
-      const [result, eventResult, profileResult, staffVerificationResult, roleResult, suspensionResult, suspensionTargetsResult, roleManagementResult, safetyResult, pendingMessagesResult, schoolOverviewResult, schoolIdeasResult, schoolIdeaWorkflowResult] = await Promise.all([json(response), json(eventResponse), json(profileResponse), json(staffVerificationResponse), json(roleResponse), json(suspensionResponse), json(suspensionTargetsResponse), json(roleManagementResponse), json(safetyResponse), json(pendingMessagesResponse), json(schoolOverviewResponse), json(schoolIdeasResponse), json(schoolIdeaWorkflowResponse)]);
-      if (!response.ok || !result?.ok || !Array.isArray(result.listings)
-        || !eventResponse.ok || !eventResult?.ok || !Array.isArray(eventResult.applications)
-        || !profileResponse.ok || !profileResult?.ok || !Array.isArray(profileResult.requests)
-        || !roleResponse.ok || !roleResult?.ok || !Array.isArray(roleResult.requests)) throw new Error('queue_unavailable');
-      queue.replaceChildren();
+      const [rawListings, rawEvents, rawProfiles, staffVerificationResult, rawRoles, suspensionResult, suspensionTargetsResult, roleManagementResult, safetyResult, pendingMessagesResult, schoolOverviewResult, schoolIdeasResult, schoolIdeaWorkflowResult] = await Promise.all([json(response), json(eventResponse), json(profileResponse), json(staffVerificationResponse), json(roleResponse), json(suspensionResponse), json(suspensionTargetsResponse), json(roleManagementResponse), json(safetyResponse), json(pendingMessagesResponse), json(schoolOverviewResponse), json(schoolIdeasResponse), json(schoolIdeaWorkflowResponse)]);
+      if ([response, eventResponse, profileResponse, roleResponse].some(item => [401, 403].includes(item.status)))
+        throw new Error('moderation_access_changed');
+      const valid = (reply, data, key) => reply.ok && data?.ok && Array.isArray(data[key]);
+      const availability = [valid(response, rawListings, 'listings'), valid(eventResponse, rawEvents, 'applications'),
+        valid(profileResponse, rawProfiles, 'requests'), valid(roleResponse, rawRoles, 'requests')];
+      const result = availability[0] ? rawListings : { listings: [] };
+      const eventResult = availability[1] ? rawEvents : { applications: [] };
+      const profileResult = availability[2] ? rawProfiles : { requests: [] };
+      const roleResult = availability[3] ? rawRoles : { requests: [] };
+      const incomplete = availability.some(item => !item);
       const applications = eventResult.applications.filter(application => application
         && UUID.test(application.event_id) && UUID.test(application.user_id)
         && application.status === 'pending' && typeof application.event_title === 'string');
@@ -622,9 +629,11 @@ export async function initializeListingModeration({ document = globalThis.docume
                 : !schoolIdeasAvailable ? 'Очереди проверки пусты, но не удалось загрузить школьные идеи.'
               : !ideaWorkflowAvailable ? 'Не удалось загрузить школьные идеи.'
                 : 'Очереди школьной проверки пусты.';
+        if (incomplete) status.textContent = 'Часть очередей недоступна. Обновите список позже.';
         return;
       }
       status.textContent = `Очереди: объявлений — ${result.listings.length}, заявок на мероприятия — ${applications.length}, школьных профилей — ${profileRequests.length}, запросов ролей — ${roleRequests.length}, действующих ограничений — ${suspensions.length}, сообщений на проверке — ${pendingMessages.length}, школьных идей — ${schoolIdeas.length}, статусов школьных идей — ${workflowIdeas.length}, сигналов безопасности — ${safetyReports.length}.${suspensionsAvailable && pendingMessagesAvailable && safetyReportsAvailable && schoolIdeasAvailable && ideaWorkflowAvailable ? '' : ' Не все очереди удалось загрузить; список неполный.'}`;
+      if (incomplete) status.textContent += ' Часть очередей недоступна. Обновите список позже.';
       for (const listing of result.listings) {
         if (!listing || !UUID.test(listing.id) || typeof listing.title !== 'string' || typeof listing.description !== 'string') continue;
         const card = node(document, 'article', 'ru-moderation-card');
@@ -727,7 +736,7 @@ export async function initializeListingModeration({ document = globalThis.docume
       renderIdeaWorkflowPanel();
       renderSafetyPanel();
       renderSchoolOverviewPanel();
-    } catch { clearSafetyBadge(); status.textContent = 'Не удалось загрузить очередь. Проверьте подключение и попробуйте позже.'; }
+    } catch { queue.replaceChildren(); clearSafetyBadge(); status.textContent = 'Не удалось загрузить очередь. Проверьте сеанс и подключение, затем обновите список.'; }
   }
 
   async function decide(path, decision) {
