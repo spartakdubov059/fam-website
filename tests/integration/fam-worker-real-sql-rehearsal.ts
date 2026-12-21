@@ -138,6 +138,31 @@ for (const k of ["orchestrator","safety","legal","growth","quality"]) {
   check(handoffs[k]===true,"handoff_missing_"+k);
 }
 check(handoffs.technical===null,"unobserved_technical_reported");
+// A real leased technical task must publish its bounded observation before it appears.
+const workerId="fam-agent-worker-v1-"+crypto.randomUUID();
+await query("insert into private.fam_agent_tasks(agent_key,task_type,title,description,approval_required) values "+
+  "('technical','system_health_check','Synthetic health observation','Isolated technical check',false)");
+const taskId=await query("set \"request.jwt.claim.role\"='service_role'; set role service_role; "+
+  "select id from public.claim_fam_agent_tasks("+quote(workerId)+",1,120)");
+check(/^[0-9a-f-]{36}$/.test(taskId),"technical_claim_failed");
+const recorded=await query("set role service_role; select public.record_fam_technical_health_observation("+
+  quote(taskId)+"::uuid,"+quote(workerId)+",true,array[]::text[])");
+check(recorded==="t","technical_observation_failed");
+for (const id of ["11111111-1111-4111-8111-111111111111", ...[1,2,3,4].map(n=>"00000000-0000-4000-8000-00000000000"+n)]) {
+  await query("set \"request.jwt.claim.sub\"="+quote(id)+"; set \"request.jwt.claim.role\"='authenticated'; "+
+    "set role authenticated; select request_id from public.submit_fam_owner_request("+
+    quote(crypto.randomUUID())+"::uuid,'FAM_CURRENT','Проверь ошибку очереди')");
+}
+for (let i=0;i<3;i++) {
+  const response=await handler!(new Request("http://synthetic.invalid",{method:"POST",
+    headers:{"x-fam-agent-token":"synthetic-worker-only","content-type":"application/json"},body:'{"limit":1}'}));
+  check(response.status===200 && (await response.json()).ok===true,"technical_worker_failed");
+}
+
+const withTechnical=await fetchStaffHandoffs({url:"https://synthetic.invalid/bridge",token:"synthetic-worker-only",
+  fetchImpl:async (input,init)=>await bridge!(new Request(input,init))});
+check(withTechnical.technical===true,"technical_observation_missing");
+
 const { summarizeStaffCoverage, makeReport }=await import(repo + "/scripts/fam-agent-governance.mjs");
 const coverage=summarizeStaffCoverage({staffHandoffs:handoffs});
 check(coverage.length===9 && coverage.find((r:any)=>r.key==="qa")?.status==="partial" &&
@@ -146,5 +171,5 @@ check(coverage.length===9 && coverage.find((r:any)=>r.key==="qa")?.status==="par
 const report=makeReport({staffCoverage:coverage});
 check(report.includes("предварительный разбор") || report.includes("предварительный"),"report_missing_legal");
 check(calls.includes("record_fam_worker_execution") && calls.includes("finish_fam_agent_task"),"execution_not_recorded");
-console.log(JSON.stringify({success:true,scope:"synthetic_real_edge_sql_transport_shim",owner_requests:21,report_roles_observed:5,report_roles_total:9,intake_idempotency:true,intake_auth_origin_guard:true,
+console.log(JSON.stringify({success:true,scope:"synthetic_real_edge_sql_transport_shim",owner_requests:26,report_roles_observed:6,report_roles_total:9,intake_idempotency:true,intake_auth_origin_guard:true,
   plans_with_support:4,qwen_approval_gate:true,queue_task_completed:true,worker_heartbeat_recorded:true}));
