@@ -12,6 +12,12 @@
     <h1>Тестовые сценарии</h1>
     <p>Локальный стенд с искусственными аккаунтами. Выберите роль, чтобы открыть сайт с её правами.</p>
     <section>
+      <h2>Регистрация и вход</h2>
+      <p>Пройдите вход через тестовый Яндекс ID. Выберите «Новый пользователь», затем заполните профиль на сайте.</p>
+      <p><a href="/local-oauth/start">Начать тестовый вход через Яндекс ID</a></p>
+      <p>Повторный вход с тем же аккаунтом открывает сохранённый профиль.</p>
+    </section>
+    <section>
       <h2>Проверить сайт</h2>
       <form method="post" action="/local-session">
         <input type="hidden" name="return_to" value="/">
@@ -23,11 +29,15 @@
     </section>
     <section>
       <h2>Штаб и модерация</h2>
+      <p>После входа администратором откройте раздел модерации на сайте, чтобы проверить ожидающие материалы.</p>
+      <form method="post" action="/local-session">
+        <input type="hidden" name="return_to" value="/">
+        <button name="account" value="admin">Открыть сайт администратором</button>
+      </form>
       <form method="post" action="/local-session">
         <input type="hidden" name="return_to" value="/local-staff">
         <button name="account" value="admin">Открыть панель штаба</button>
       </form>
-      <p>Для модерации войдите администратором и откройте соответствующий раздел сайта.</p>
     </section>
     <section>
       <h2>Перенос аккаунта</h2>

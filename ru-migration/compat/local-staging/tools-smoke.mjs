@@ -6,9 +6,13 @@ const page = await fetch(origin + '/local-tools');
 assert.equal(page.status, 200);
 assert.match(page.headers.get('content-security-policy'), /form-action 'self'/);
 const html = await page.text();
-for (const label of ['Ученик', 'Ученический совет', 'Открыть панель штаба', '/local-link', '/local-mail'])
+for (const label of ['Ученик', 'Ученический совет', 'Открыть панель штаба', '/local-link', '/local-mail',
+  'Открыть сайт администратором', '/local-oauth/start'])
   assert.ok(html.includes(label));
 assert.equal((await fetch(origin + '/local-tools.css')).status, 200);
+const oauth = await fetch(origin + '/local-oauth/start', { redirect: 'manual' });
+assert.equal(oauth.status, 302);
+assert.match(oauth.headers.get('location'), /^\/local-oauth\/authorize\?/);
 
 async function login(account, returnTo, requestOrigin = origin) {
   return fetch(origin + '/local-session', { method: 'POST', redirect: 'manual',
