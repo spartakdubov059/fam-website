@@ -49,8 +49,8 @@ test('cutover gate always blocks real cutover until external legal and technical
   const result = evaluateFamCutoverReadiness(ready(), { evaluation_at: evaluationAt });
   assert.equal(result.ok, false);
   assert.equal(result.live_cutover_authorized, false);
-  assert.ok(result.blockers.includes('legal: trusted operator and school evidence verification not implemented'));
-  assert.ok(result.blockers.includes('trusted technical and owner authorization verification not implemented'));
+  assert.ok(result.blockers.includes('legal: trusted operator and school verification configuration missing'));
+  assert.ok(result.blockers.includes('trusted technical and owner verification configuration missing'));
 });
 
 test('cutover gate stays fail-closed for synthetic mode and stale evidence', () => {

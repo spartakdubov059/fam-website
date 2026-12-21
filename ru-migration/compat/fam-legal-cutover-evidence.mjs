@@ -18,7 +18,7 @@ export function evaluateLegalCutoverEvidence(manifest, releaseSha256, now=Date.n
  }
  for(const {id} of LEGAL_CUTOVER_CRITERIA)if(!seen.has(id))blockers.push('legal: missing '+id);
  if (!verification) {
-   blockers.push('legal: trusted operator and school evidence verification not implemented');
+   blockers.push('legal: trusted operator and school verification configuration missing');
    return fail();
  }
  if (blockers.length) return fail();

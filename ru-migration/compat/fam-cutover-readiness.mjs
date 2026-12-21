@@ -97,7 +97,7 @@ export function evaluateFamCutoverReadiness(input, options = {}) {
   const legal = evaluateLegalCutoverEvidence(input.legal_evidence, owner?.subject_sha256, evaluatedAt, verification);
   blockers.push(...legal.blockers);
   if (!verification) {
-    blockers.push('trusted technical and owner authorization verification not implemented');
+    blockers.push('trusted technical and owner verification configuration missing');
     return fail(blockers);
   }
   const roles = {
