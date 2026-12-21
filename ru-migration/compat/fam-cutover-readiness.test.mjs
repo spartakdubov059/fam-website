@@ -155,3 +155,18 @@ test('tampered artifacts, signatures, duplicate approvals and shared principals 
     assert.equal(result.live_cutover_authorized,false);
   }
 });
+
+test('offline review loader preserves independent signatures and rejects ambiguous trust',async()=>{
+  const {parseTrustedSigners,loadCutoverVerification,reviewCutoverDirectories}=await import('./fam-cutover-readiness-review.mjs');
+  const {manifest,verification}=signedFixture();
+  const trust={version:1,signers:[...verification.trustedSigners].map(([signer_id,s])=>({
+    signer_id,principal_id:s.principal_id,roles:s.roles,
+    public_key:s.publicKey.export({type:'spki',format:'pem'})
+  }))};
+  const loaded=await loadCutoverVerification(trust,verification.attestations,async hash=>verification.artifacts.get(hash));
+  assert.equal(evaluateFamCutoverReadiness(manifest,{evaluation_at:evaluationAt,verification:loaded}).ok,true);
+  assert.throws(()=>parseTrustedSigners({...trust,signers:[...trust.signers,{...trust.signers[0],signer_id:'other_signer',principal_id:'other_person'}]}));
+  assert.throws(()=>parseTrustedSigners({...trust,signers:[{...trust.signers[0],roles:['unknown']}]}));
+  await assert.rejects(loadCutoverVerification(trust,[{artifact_sha256:'../escape'}],async()=>Buffer.from('x')));
+  await assert.rejects(reviewCutoverDirectories('.', '.'));
+});
