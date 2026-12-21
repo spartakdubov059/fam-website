@@ -481,6 +481,8 @@ try {
     form.elements.photo.files = transfer.files; form.requestSubmit();
   })()`);
   await until("document.querySelector('#ruSubmitStatus')?.textContent.includes('отправлено')");
+  // The profile must reflect the submission without a page reload.
+  await until("[...document.querySelectorAll('#ruOwnListings h3')].some(h => h.textContent === 'Синтетическая карта')");
   const photoListing = await evaluate("fetch('/api/v1/me/listings').then(r => r.json()).then(d => d.listings.find(l => l.title === 'Синтетическая карта'))");
   assert.ok(photoListing?.id); assert.equal(photoListing.photo_status, 'pending');
   await switchAccount('second');
