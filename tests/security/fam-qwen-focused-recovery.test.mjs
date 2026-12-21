@@ -35,6 +35,9 @@ async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]",
   t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
   const port = server.address().port;
   cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+  mkdirSync(join(dir, "supabase/functions/_shared"), { recursive: true });
+  cpSync(join(root, "supabase/functions/_shared/fam-legal-risk-options.mjs"),
+    join(dir, "supabase/functions/_shared/fam-legal-risk-options.mjs"));
   mkdirSync(join(dir, ".github/prompts"), { recursive: true });
   mkdirSync(join(dir, "docs"));
   cpSync(join(root, ".github/prompts/fam-codex-developer.md"), join(dir, ".github/prompts/fam-codex-developer.md"));

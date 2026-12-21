@@ -12,6 +12,14 @@ test("legal advice is projected only for the matching role and fixed topics",asy
  const result=await call(advisory)("get_task",{request_id:id});
  assert.deepEqual(result.legal_advisory.topics,["personal_data","access_control"]);
  assert.equal(result.legal_advisory.release_authorized,false);
+ assert.deepEqual(result.legal_advisory.guidance.map(item=>item.topic),advisory.topics);
+ for(const item of result.legal_advisory.guidance){
+   assert.ok(item.recommendation && item.qa_check);
+   assert.equal(item.alternatives.length,2);
+ }
+ const general=await call({...advisory,topics:["general_review"]})("get_task",{request_id:id});
+ assert.equal(general.legal_advisory.guidance[0].topic,"general_review");
+ assert.equal(general.legal_advisory.source_verification,"not_performed");
  for(const bad of [{...advisory,release_authority:true},{...advisory,topics:["untrusted"]},
    {...advisory,topics:["personal_data","personal_data"]},{...advisory,raw:"private"},null]) {
    assert.equal((await call(bad)("get_task",{request_id:id})).legal_advisory,null);
