@@ -12,6 +12,16 @@ import { buildLegalConsultation } from '../app/backend/services/fam-legal-consul
 import { createCoderTaskBridge } from '../app/backend/services/coder-task-bridge.mjs';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
+import { RU_SANDBOX_TESTS, failedRuSandboxSuites, sanitizeRuSandboxSuites } from './ru-agent-sandbox-diagnostics.mjs';
+
+test('sandbox diagnostics expose only fixed suite identifiers', () => {
+  const output = `not ok 1 - private message\n  ---\n  location: '/workspace/${RU_SANDBOX_TESTS[0]}:12:4'\n  error: 'secret'\n  ...\n`
+    + `not ok 2 - arbitrary\n  ---\n  location: '/workspace/private/secret.mjs:1:2'\n  ...\n`
+    + `not ok 3 - another\n  ---\n  location: 'file:///workspace/${RU_SANDBOX_TESTS[2]}:8:1'\n  ...\n`;
+  assert.deepEqual(failedRuSandboxSuites(output), [RU_SANDBOX_TESTS[0], RU_SANDBOX_TESTS[2]]);
+  assert.deepEqual(sanitizeRuSandboxSuites(['secret', RU_SANDBOX_TESTS[0], RU_SANDBOX_TESTS[0]]), [RU_SANDBOX_TESTS[0]]);
+  assert.deepEqual(failedRuSandboxSuites('error: secret'), []);
+});
 
 test('local model configuration rejects external destinations and unsafe model identifiers', () => {
   for (const endpoint of [
@@ -151,14 +161,15 @@ test('isolated preflight can request one correction and cannot replace independe
   const result = await prepareRuAgentProposal({ ...f,
     model: async input => { calls.push(input); return f.patch; },
     preflight: async ({ revision, patch }) => calls.length === 1
-      ? { ok: false, code: 'SANDBOX_REGRESSION_FAILED' }
+      ? { ok: false, code: 'SANDBOX_REGRESSION_FAILED', failed_suites: [RU_SANDBOX_TESTS[0], 'secret'] }
       : { ok: true, code: 'SANDBOX_REGRESSION_PASSED', revision,
         patch_sha256: createHash('sha256').update(patch).digest('hex') },
   });
   assert.equal(result.ok, true);
   assert.equal(result.independent_qa_required, true);
   assert.equal(result.release_authorized, false);
-  assert.deepEqual(calls[1].correction, { reason: 'SANDBOX_REGRESSION_FAILED', previous_patch: f.patch });
+  assert.deepEqual(calls[1].correction, { reason: 'SANDBOX_REGRESSION_FAILED', previous_patch: f.patch,
+    failed_suites: [RU_SANDBOX_TESTS[0]] });
   let attempts = 0;
   const unavailable = await prepareRuAgentProposal({ ...f, model: async () => { attempts++; return f.patch; },
     preflight: async () => ({ ok: false, code: 'SANDBOX_QA_UNAVAILABLE' }) });

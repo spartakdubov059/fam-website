@@ -4,13 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { reviewRuPresentationPatch, RU_AGENT_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
+import { RU_SANDBOX_TESTS as TESTS, failedRuSandboxSuites } from './ru-agent-sandbox-diagnostics.mjs';
 
-const TESTS = [
-  'ru-migration/app/backend/test/hero-carousel.test.mjs',
-  'ru-migration/app/backend/test/navigation-ui.test.mjs',
-  'ru-migration/app/backend/test/messages-ui.test.mjs',
-  'ru-migration/app/backend/test/notifications-ui.test.mjs',
-];
 const SUPPORT = [...RU_AGENT_REVIEW_PATHS, 'ru-migration/app/web/shell.css', 'ru-migration/app/web/public-board.js', ...TESTS];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const fail = code => ({ ok: false, code, release_authorized: false });
@@ -51,7 +46,8 @@ export function runRuSandboxQa({ cwd, revision, patch, approvedPaths, imageId, e
       '--volume', dir + ':/workspace:ro', '--workdir=/workspace', '--entrypoint=node', imageId,
       '--test', ...TESTS]);
     if (result.error || result.status === null || result.status > 1) return fail('SANDBOX_QA_UNAVAILABLE');
-    if (result.status === 1) return fail('SANDBOX_REGRESSION_FAILED');
+    if (result.status === 1) return { ...fail('SANDBOX_REGRESSION_FAILED'),
+      failed_suites: failedRuSandboxSuites(result.stdout) };
     const expected = TESTS.reduce((total, path) => {
       const source = run('git', ['show', revision + ':' + path], { cwd });
       return source.status === 0 ? total + [...source.stdout.matchAll(/^test\(/gm)].length : NaN;

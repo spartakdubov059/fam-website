@@ -19,6 +19,7 @@ const result = runRuSandboxQa({ cwd, revision, patch, approvedPaths: [path],
   imageId: process.env.FAM_RU_QA_IMAGE_ID, engine: process.env.FAM_RU_QA_ENGINE || 'podman',
   connection: process.env.FAM_RU_QA_CONNECTION || undefined });
 assert.equal(result.code, 'SANDBOX_REGRESSION_FAILED');
+assert.ok(result.failed_suites.includes('ru-migration/app/backend/test/hero-carousel.test.mjs'));
 assert.equal(result.release_authorized, false);
 console.log('RU_AGENT_SANDBOX_REGRESSION_REJECTED');
 
@@ -32,6 +33,7 @@ const proposal = await prepareRuAgentProposal({ cwd, revision, branch: 'codex/fa
     attempts++;
     if (attempts === 1) return patch;
     assert.equal(correction.reason, 'SANDBOX_REGRESSION_FAILED');
+    assert.ok(correction.failed_suites.includes('ru-migration/app/backend/test/hero-carousel.test.mjs'));
     assert.equal(correction.previous_patch, patch);
     return correctedPatch;
   },
