@@ -39,14 +39,45 @@ function statement(name: string, a: Record<string, any>) {
 function check(ok: unknown, code: string) { if (!ok) throw Error(code); }
 await query("insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111'); " +
   "insert into private.fam_owner_authorizations(user_id,enabled) values ('11111111-1111-4111-8111-111111111111',true);");
+const { createOwnerTaskIntakeHandler } = await import(repo + "/supabase/functions/fam-owner-task-intake/handler.mjs");
+const ownerToken = "synthetic-owner-token-0000000000";
+const intake = createOwnerTaskIntakeHandler({
+  env: { SUPABASE_URL: "http://synthetic.invalid", SUPABASE_ANON_KEY: "synthetic-public" },
+  fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+    check(String(input)==="http://synthetic.invalid/rest/v1/rpc/submit_fam_owner_request","unexpected_intake_rpc");
+    const headers=new Headers(init?.headers);
+    check(headers.get("apikey")==="synthetic-public","invalid_public_key");
+    if (headers.get("authorization") !== "Bearer " + ownerToken) return Response.json({}, {status:401});
+    const a=JSON.parse(String(init?.body));
+    const sql="set \"request.jwt.claim.sub\"='11111111-1111-4111-8111-111111111111'; " +
+      "set \"request.jwt.claim.role\"='authenticated'; set role authenticated; " +
+      "select coalesce(jsonb_agg(t),'[]') from public.submit_fam_owner_request(" +
+      [quote(a.p_idempotency_key)+"::uuid",quote(a.p_scope),quote(a.p_request_text)].join(",") + ") t";
+    try { return Response.json(JSON.parse(await query(sql))); }
+    catch { return Response.json({code:"synthetic_sql_failed"},{status:500}); }
+  },
+});
 const ids: string[] = [];
-for (const phrase of ["Покажи состояние штаба","Проверь юридический регламент","Оцени интерфейс платформы",
-  "Проверь безопасность очереди","Проведи аудит доступности"]) {
-  const sql = "set \"request.jwt.claim.sub\"='11111111-1111-4111-8111-111111111111'; " +
-    "set \"request.jwt.claim.role\"='authenticated'; set role authenticated; " +
-    "select request_id from public.submit_fam_owner_request(" + quote(crypto.randomUUID()) + "::uuid,'FAM_CURRENT'," + quote(phrase) + ")";
-  ids.push(await query(sql));
+const origin="https://spartakdubov059.github.io";
+function intakeRequest(text:string, key:string, token=ownerToken, requestOrigin=origin) {
+  return new Request("http://synthetic.invalid",{method:"POST",headers:{origin:requestOrigin,
+    authorization:"Bearer "+token,"content-type":"application/json"},
+    body:JSON.stringify({request_text:text,scope:"FAM_CURRENT",idempotency_key:key,privacy_confirmed:true})});
 }
+const phrases=["Покажи состояние штаба","Проверь юридический регламент","Оцени интерфейс платформы",
+  "Проверь безопасность очереди","Проведи аудит доступности"];
+for (const phrase of phrases) {
+  const key=crypto.randomUUID();
+  const res=await intake(intakeRequest(phrase,key));
+  const body=await res.json();
+  check(res.status===202 && body.ok && typeof body.request_id==="string","intake_failed_"+res.status+"_"+body.error);
+  ids.push(body.request_id);
+  const duplicate=await intake(intakeRequest(phrase,key));
+  const dup=await duplicate.json();
+  check(duplicate.status===200 && dup.duplicate && dup.request_id===body.request_id,"intake_duplicate_failed");
+}
+check((await intake(intakeRequest(phrases[0],crypto.randomUUID(),"synthetic-invalid-token-000000"))).status===403,"intake_auth_failed");
+check((await intake(intakeRequest(phrases[0],crypto.randomUUID(),ownerToken,"https://invalid.example"))).status===403,"intake_origin_failed");
 await query("insert into private.fam_agent_tasks(agent_key,task_type,title,description,approval_required) values " +
   "('quality','queue_health_check','Synthetic queue check','Synthetic isolated queue check',false)");
 Deno.env.set("SUPABASE_URL","http://synthetic.invalid");
@@ -83,5 +114,5 @@ check(rows.length===5 && rows.filter((r:any)=>r.status==="plan_ready" && r.suppo
 check(await query("select count(*) from private.fam_agent_tasks where title='Synthetic queue check' and status='completed'")==="1","queue_task_not_completed");
 check(await query("select count(*) from private.fam_owner_support_reviews")==="4","support_not_persisted");
 check(calls.includes("record_fam_worker_execution") && calls.includes("finish_fam_agent_task"),"execution_not_recorded");
-console.log(JSON.stringify({success:true,scope:"synthetic_real_edge_sql_transport_shim",owner_requests:5,
+console.log(JSON.stringify({success:true,scope:"synthetic_real_edge_sql_transport_shim",owner_requests:5,intake_idempotency:true,intake_auth_origin_guard:true,
   plans_with_support:4,qwen_approval_gate:true,queue_task_completed:true,worker_heartbeat_recorded:true}));
