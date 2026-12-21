@@ -100,8 +100,17 @@ test('validly digested evidence for another release is rejected', () => {
   assert.equal(result.live_cutover_authorized, false);
 });
 
-function signedFixture() {
+function signedFixture(currentTime = null) {
   const manifest=ready(), release=manifest.owner_authorization.subject_sha256;
+  if(currentTime){
+    for(const key of ['source_inventory','ru_schema_inventory','ci_evidence','security_evidence',
+      'mobile_evidence','operational_evidence','legacy_identity_evidence','yandex_identity_evidence','cloud_evidence']){
+      const r=manifest[key];r.observed_at=currentTime;
+      r.evidence_sha256=sha(JSON.stringify({kind:r.kind,subject_sha256:r.subject_sha256,observed_at:r.observed_at,producer:r.producer}));
+    }
+    manifest.owner_authorization.observed_at=currentTime;
+    for(const r of manifest.legal_evidence.receipts)r.reviewed_at=currentTime;
+  }
   const verification={trustedSigners:new Map(),artifacts:new Map(),attestations:[]};
   const keys=new Map();
   function add(purpose,role,statement,artifact) {
@@ -114,7 +123,7 @@ function signedFixture() {
     const bytes=Buffer.from(artifact), artifact_sha256=sha(bytes);
     verification.artifacts.set(artifact_sha256,bytes);
     const attestation={purpose,role,release_sha256:release,statement_sha256:statementDigest(statement),
-      artifact_sha256,issued_at:'2026-11-27T06:00:00.000Z',signer_id:signerId,nonce:randomBytes(16).toString('hex')};
+      artifact_sha256,issued_at:currentTime||'2026-11-27T06:00:00.000Z',signer_id:signerId,nonce:randomBytes(16).toString('hex')};
     attestation.signature=sign(null,attestationBytes(attestation),privateKey).toString('base64url');
     verification.attestations.push(attestation);
   }
@@ -169,4 +178,33 @@ test('offline review loader preserves independent signatures and rejects ambiguo
   assert.throws(()=>parseTrustedSigners({...trust,signers:[{...trust.signers[0],roles:['unknown']}]}));
   await assert.rejects(loadCutoverVerification(trust,[{artifact_sha256:'../escape'}],async()=>Buffer.from('x')));
   await assert.rejects(reviewCutoverDirectories('.', '.'));
+});
+
+test('offline command verifies a real directory bundle and rejects changed artifacts',async()=>{
+  const {mkdtemp,mkdir,writeFile,realpath}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {fileURLToPath}=await import('node:url');
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const execute=promisify(execFile);
+  // Only synthetic files are created in the operating system temporary area.
+  const root=await mkdtemp(join(await realpath(tmpdir()),'volna-cutover-test-'));
+  const trustDir=join(root,'trust'),evidenceDir=join(root,'evidence'),artifactDir=join(evidenceDir,'artifacts');
+  await mkdir(trustDir);await mkdir(artifactDir,{recursive:true});
+  const {manifest,verification}=signedFixture(new Date().toISOString());
+  const signers=[...verification.trustedSigners].map(([signer_id,s])=>({
+    signer_id,principal_id:s.principal_id,roles:s.roles,public_key:s.publicKey.export({type:'spki',format:'pem'})
+  }));
+  await writeFile(join(trustDir,'signers.json'),JSON.stringify({version:1,signers}));
+  await writeFile(join(evidenceDir,'manifest.json'),JSON.stringify(manifest));
+  await writeFile(join(evidenceDir,'attestations.json'),JSON.stringify(verification.attestations));
+  for(const [hash,bytes] of verification.artifacts)await writeFile(join(artifactDir,hash),bytes);
+  const script=fileURLToPath(new URL('./fam-cutover-readiness-review.mjs',import.meta.url));
+  const args=[script,'--trust-dir',trustDir,'--evidence-dir',evidenceDir];
+  const result=JSON.parse((await execute(process.execPath,args)).stdout);
+  assert.equal(result.ready_for_owner_review,true);
+  assert.equal(result.live_cutover_authorized,false);
+  await writeFile(join(artifactDir,verification.attestations[0].artifact_sha256),'changed');
+  await assert.rejects(execute(process.execPath,args),error=>error.code===1);
 });
