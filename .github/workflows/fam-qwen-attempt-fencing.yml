@@ -3,6 +3,7 @@ name: FAM Qwen attempt fencing SQL
 on:
   pull_request:
     paths:
+      - ".github/workflows/staff-runtime-compat.yml"
       - "tests/security/fam-qwen-fencing-workflow.test.mjs"
       - "supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql"
       - "supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql"

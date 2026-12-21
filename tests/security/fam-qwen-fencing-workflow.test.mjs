@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
-test('fencing workflow runs each repository migration exactly once', () => {
-  const workflow = readFileSync('.github/workflows/fam-qwen-attempt-fencing.yml', 'utf8');
+for (const path of ['fam-qwen-attempt-fencing', 'staff-runtime-compat']) test(path + ' runs each migration once', () => {
+  const workflow = readFileSync('.github/workflows/' + path + '.yml', 'utf8');
   const files = [...workflow.matchAll(/-f (supabase\/migrations\/[^\s\\]+)/g)].map(m => m[1]);
   assert.equal(files.length, 4);
   assert.equal(new Set(files).size, files.length);
