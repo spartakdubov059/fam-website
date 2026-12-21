@@ -1655,3 +1655,14 @@ test('own listing lookup bounds IDs and scopes the query to owner, school and ac
   assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', []), []);
   assert.equal(calls.length, 1);
 });
+
+test('school administrators cannot verify their own staff position',async()=>{
+  let calls=0;
+  const sql=()=>{calls++;throw new Error('unexpected query');};
+  sql.begin=()=>{calls++;throw new Error('unexpected transaction');};
+  const repo=createYdbListingsRepository(sql);
+  assert.equal(await repo.reviewSchoolStaffVerification({
+    userId:'same-user',reviewerId:'same-user',schoolId:'school',decision:'approved'
+  }),false);
+  assert.equal(calls,0);
+});

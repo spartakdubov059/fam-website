@@ -1132,6 +1132,8 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
 
     async reviewSchoolStaffVerification({ userId, schoolId, reviewerId, decision }) {
       if (!userId || !schoolId || !reviewerId || !['approved', 'rejected'].includes(decision)) throw new TypeError('invalid staff verification decision');
+      // A staff member cannot independently verify their own position.
+      if (userId === reviewerId) return false;
       return sql.begin(async tx => {
         const admins = await tx`SELECT school_id, role, active FROM fam_user_profiles WHERE user_id = ${reviewerId} LIMIT 1;`;
         const admin = admins?.[0]?.[0];

@@ -90,3 +90,19 @@ await mutate('/api/v1/avatars/'+pendingAvatar.id+'/moderation',student,'PATCH',{
 await mutate('/api/v1/avatars/'+pendingAvatar.id+'/moderation',admin,'PATCH',{decision:'approve'},200);
 assert.match((await get('/api/v1/me',second)).profile.avatar_url,/^\/api\/v1\/avatars\/[0-9a-f-]{36}\/photo$/);
 console.log('LOCAL_AVATAR_JOURNEY_PASS: upload, pending review, role restriction, approval and photo read');
+
+const adminProfile=(await get('/api/v1/me',admin)).profile;
+const studentProfile=(await get('/api/v1/me',student)).profile;
+const staffFields={person_type:'school_staff',class_name:'',staff_position:'Тестовая должность'};
+await mutate('/api/v1/me',admin,'PATCH',{...staffFields,first_name:adminProfile.first_name,last_name:adminProfile.last_name},200);
+await mutate('/api/v1/me',student,'PATCH',{...staffFields,first_name:studentProfile.first_name,last_name:studentProfile.last_name,
+  role:'school_admin',school_id:'other-school'},200);
+assert.equal((await get('/api/v1/me',student)).profile.role,'student');
+const staffQueue=await get('/api/v1/staff-verifications',admin);
+assert.ok(staffQueue.requests.some(x=>x.user_id===studentProfile.id));
+assert.ok(!staffQueue.requests.some(x=>x.user_id===adminProfile.id));
+await mutate('/api/v1/staff-verifications/'+adminProfile.id,admin,'PATCH',{decision:'approved'},403);
+await mutate('/api/v1/staff-verifications/'+studentProfile.id,admin,'PATCH',{decision:'approved'},200);
+assert.equal((await get('/api/v1/me',student)).profile.staff_verification_status,'approved');
+assert.equal((await get('/api/v1/me',admin)).profile.staff_verification_status,'pending');
+console.log('LOCAL_STAFF_REVIEW_PASS: independent review, self-review denial and no role escalation');

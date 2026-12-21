@@ -1475,3 +1475,20 @@ test('own listing lookup accepts only visible IDs and uses authenticated school 
   actor = { id: 'owner' };
   assert.equal((await lookup({ listing_ids: [id] })).status, 403);
 });
+
+test('staff verification excludes the reviewer and refuses self approval or rejection',async()=>{
+  const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let writes=0;
+  const handler=createListingsApi({authenticate:async()=>({subject:'admin'}),
+    resolveActor:async()=>({id,school_id:'school-a',role:'school_admin'}),
+    repository:{getActiveAccountSuspension:async()=>null,
+      listPendingSchoolStaffVerifications:async()=>[{user_id:id},{user_id:'other'}],
+      reviewSchoolStaffVerification:async()=>{writes++;return true;}}});
+  const list=req({},'GET');list.url='/api/v1/staff-verifications';
+  assert.deepEqual((await handler(list)).body.requests,[{user_id:'other'}]);
+  for(const decision of ['approved','rejected']){
+    const patch=req({decision},'PATCH');patch.url='/api/v1/staff-verifications/'+id;
+    assert.equal((await handler(patch)).status,403);
+  }
+  assert.equal(writes,0);
+});
