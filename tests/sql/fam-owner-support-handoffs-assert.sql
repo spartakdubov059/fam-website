@@ -51,6 +51,21 @@ begin
      or e->'roles'->2->>'role' <> 'orchestrator' then raise exception 'Technical support invalid'; end if;
   select evidence into e from private.fam_owner_support_reviews where request_id=invalid_id;
   if e->>'contract_valid' <> 'false' or e->'roles' <> '[]'::jsonb then raise exception 'Invalid contract accepted'; end if;
+  if (select observed from public.get_fam_staff_handoff_evidence() where role_key='quality') is not null then
+    raise exception 'Small support sample exposed';
+  end if;
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  select id,'11111111-1111-4111-8111-111111111111',id,'FAM_CURRENT','Synthetic review only'
+  from (values('77777777-7777-4777-8777-777777777775'::uuid),('77777777-7777-4777-8777-777777777776'::uuid)) x(id);
+  update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+    plan='{"lead_role":"legal","next_step":"legal_advisory","reason_code":"legal_scope","support_roles":["safety","quality"]}'
+    where request_id in ('77777777-7777-4777-8777-777777777775','77777777-7777-4777-8777-777777777776');
+  n := public.process_fam_owner_support_handoffs(3);
+  if n <> 2
+     or (select observed from public.get_fam_staff_handoff_evidence() where role_key='quality') is distinct from true
+     or (select observed from public.get_fam_staff_handoff_evidence() where role_key='technical') is not null then
+    raise exception 'Support aggregate threshold invalid';
+  end if;
   if exists(select 1 from private.fam_owner_support_reviews where evidence::text like '%Synthetic review%') then
     raise exception 'Free text leaked into support evidence';
   end if;
@@ -67,7 +82,8 @@ begin
   if has_function_privilege('service_role','public.process_fam_owner_support_handoffs(integer)','execute')
      or (select count(*) from private.fam_owner_support_reviews where request_id in (
        '77777777-7777-4777-8777-777777777771','77777777-7777-4777-8777-777777777772',
-       '77777777-7777-4777-8777-777777777773','77777777-7777-4777-8777-777777777774')) <> 4 then
+       '77777777-7777-4777-8777-777777777773','77777777-7777-4777-8777-777777777774',
+       '77777777-7777-4777-8777-777777777775','77777777-7777-4777-8777-777777777776')) <> 6 then
     raise exception 'Support rollback boundary invalid';
   end if;
 end;
