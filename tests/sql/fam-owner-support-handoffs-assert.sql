@@ -51,5 +51,18 @@ begin
   exception when invalid_parameter_value then null; end;
 end;
 $test$;
+-- Rehearse the non-destructive rollback permission boundary.
+revoke execute on function public.process_fam_owner_support_handoffs(integer) from service_role;
+do $rollback_test$
+begin
+  if has_function_privilege('service_role','public.process_fam_owner_support_handoffs(integer)','execute')
+     or (select count(*) from private.fam_owner_support_reviews where request_id in (
+       '77777777-7777-4777-8777-777777777771','77777777-7777-4777-8777-777777777772',
+       '77777777-7777-4777-8777-777777777773')) <> 3 then
+    raise exception 'Support rollback boundary invalid';
+  end if;
+end;
+$rollback_test$;
+grant execute on function public.process_fam_owner_support_handoffs(integer) to service_role;
 rollback;
 \echo FAM_OWNER_SUPPORT_HANDOFFS_PASSED
