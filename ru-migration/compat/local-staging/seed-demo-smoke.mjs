@@ -74,3 +74,19 @@ await mutate('/api/v1/notification-reads',second,'POST',{notification_keys:[noti
 assert.ok((await get('/api/v1/notification-reads',second)).notification_keys.includes(notificationKey));
 assert.ok(!(await get('/api/v1/notification-reads',student)).notification_keys.includes(notificationKey));
 console.log('LOCAL_USER_JOURNEYS_PASS: event registration and cancellation, poll voting, council workflow, message privacy and notification state');
+
+const admin=await login('admin');
+const profile=await get('/api/v1/me',student);
+assert.match(profile.profile.avatar_url,/^\/api\/v1\/avatars\/[0-9a-f-]{36}\/photo$/);
+const photo=await fetch(origin+profile.profile.avatar_url,{headers:{cookie:student}});
+assert.equal(photo.status,200);
+assert.ok((await photo.arrayBuffer()).byteLength>0);
+const reviews=await get('/api/v1/avatars/moderation',admin);
+const pendingAvatar=reviews.requests.find(item=>item.user_id==='22222222-2222-4222-8222-222222222222');
+assert.ok(pendingAvatar,'second synthetic avatar must await review');
+const forbidden=await fetch(origin+'/api/v1/avatars/moderation',{headers:{cookie:student}});
+assert.equal(forbidden.status,403);
+await mutate('/api/v1/avatars/'+pendingAvatar.id+'/moderation',student,'PATCH',{decision:'approve'},403);
+await mutate('/api/v1/avatars/'+pendingAvatar.id+'/moderation',admin,'PATCH',{decision:'approve'},200);
+assert.match((await get('/api/v1/me',second)).profile.avatar_url,/^\/api\/v1\/avatars\/[0-9a-f-]{36}\/photo$/);
+console.log('LOCAL_AVATAR_JOURNEY_PASS: upload, pending review, role restriction, approval and photo read');

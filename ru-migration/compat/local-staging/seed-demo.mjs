@@ -108,4 +108,27 @@ if(book){
   const favorite=await request('/api/v1/listings/'+book.id+'/favorite',{cookie:second,method:'PUT'});
   assert.equal(favorite.status,200,JSON.stringify(favorite.data));
 }
+// Include a reviewed avatar and a second one awaiting school review.
+const avatarIds={student:'11111111-1111-4111-8111-111111111111',second:'22222222-2222-4222-8222-222222222222'};
+const avatarArt=await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+  <rect width="256" height="256" fill="#397c91"/><circle cx="128" cy="92" r="44" fill="#f3d9a1"/>
+  <path d="M37 241q5-91 91-91t91 91" fill="#162745"/></svg>`)).png().toBuffer();
+for(const [name,cookie] of [['student',student],['second',second]]){
+  const me=await get('/api/v1/me',cookie);
+  let reviews=(await get('/api/v1/avatars/moderation',admin)).requests;
+  let review=reviews.find(item=>item.user_id===avatarIds[name]);
+  if(!me.profile.avatar_url&&!review){
+    const uploaded=await request('/api/v1/avatars/media/pending',{cookie,method:'POST',type:'image/png',body:avatarArt});
+    assert.equal(uploaded.status,201,JSON.stringify(uploaded.data));
+    const submitted=await request('/api/v1/me/avatar',{cookie,method:'POST',body:{image_key:uploaded.data.image.key}});
+    assert.equal(submitted.status,202,JSON.stringify(submitted.data));
+    reviews=(await get('/api/v1/avatars/moderation',admin)).requests;
+    review=reviews.find(item=>item.id===submitted.data.request_id);
+    assert.ok(review);
+  }
+  if(name==='student'&&review){
+    const approved=await request('/api/v1/avatars/'+review.id+'/moderation',{cookie:admin,method:'PATCH',body:{decision:'approve'}});
+    assert.equal(approved.status,200,JSON.stringify(approved.data));
+  }
+}
 console.log('SYNTHETIC_DEMO_SEEDED');
