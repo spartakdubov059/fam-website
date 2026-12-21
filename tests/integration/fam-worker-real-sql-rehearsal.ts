@@ -31,6 +31,8 @@ function statement(name: string, a: Record<string, any>) {
       return "select public.get_fam_agent_queue_health()";
     case "finish_fam_agent_task":
       return "select to_json(public.finish_fam_agent_task(" + args(quote(a.p_task_id)+"::uuid",quote(a.p_worker_id),quote(a.p_status),quote(a.p_summary)) + "))";
+    case "get_fam_staff_handoff_evidence":
+      return "select coalesce(jsonb_agg(t),'[]') from public.get_fam_staff_handoff_evidence() t";
     case "record_fam_worker_execution":
       return "select to_json(public.record_fam_worker_execution(" + quote(a.p_outcome) + "))";
     default: throw Error("unexpected_rpc");
@@ -78,6 +80,17 @@ for (const phrase of phrases) {
 }
 check((await intake(intakeRequest(phrases[0],crypto.randomUUID(),"synthetic-invalid-token-000000"))).status===403,"intake_auth_failed");
 check((await intake(intakeRequest(phrases[0],crypto.randomUUID(),ownerToken,"https://invalid.example"))).status===403,"intake_origin_failed");
+// Four additional synthetic owners exercise the public summary threshold.
+for (let n=1;n<=4;n++) {
+  const id="00000000-0000-4000-8000-00000000000"+n;
+  await query("insert into auth.users(id) values ("+quote(id)+"); " +
+    "insert into private.fam_owner_authorizations(user_id,enabled) values ("+quote(id)+",true)");
+  for (const phrase of phrases.slice(0,4)) {
+    await query("set \"request.jwt.claim.sub\"="+quote(id)+"; set \"request.jwt.claim.role\"='authenticated'; " +
+      "set role authenticated; select request_id from public.submit_fam_owner_request("+
+      quote(crypto.randomUUID())+"::uuid,'FAM_CURRENT',"+quote(phrase)+")");
+  }
+}
 await query("insert into private.fam_agent_tasks(agent_key,task_type,title,description,approval_required) values " +
   "('quality','queue_health_check','Synthetic queue check','Synthetic isolated queue check',false)");
 Deno.env.set("SUPABASE_URL","http://synthetic.invalid");
@@ -99,7 +112,7 @@ globalThis.fetch=async (input,init) => {
 };
 await import(repo + "/supabase/functions/fam-agent-worker/index.ts");
 Object.defineProperty(Deno,"serve",descriptor);
-for (let i=0;i<2;i++) {
+for (let i=0;i<9;i++) {
   const res=await handler!(new Request("http://synthetic.invalid",{method:"POST",
     headers:{"x-fam-agent-token":"synthetic-worker-only","content-type":"application/json"},body:'{"limit":1}'}));
   const body=await res.json();
@@ -112,7 +125,26 @@ const rows=JSON.parse(await query("select jsonb_agg(jsonb_build_object('status',
 check(rows.length===5 && rows.filter((r:any)=>r.status==="plan_ready" && r.support).length===4 &&
   rows.some((r:any)=>r.status==="needs_clarification" && r.reason==="qwen_approval_required"),"handoff_mismatch");
 check(await query("select count(*) from private.fam_agent_tasks where title='Synthetic queue check' and status='completed'")==="1","queue_task_not_completed");
-check(await query("select count(*) from private.fam_owner_support_reviews")==="4","support_not_persisted");
+check(await query("select count(*) from private.fam_owner_support_reviews")==="20","support_not_persisted");
+Deno.env.set("FAM_AGENT_WORKER_TOKEN","synthetic-worker-only");
+let bridge: ((r:Request)=>Promise<Response>) | undefined;
+Object.defineProperty(Deno,"serve",{configurable:true,writable:true,value:(h:typeof bridge)=>{bridge=h;}});
+await import(repo + "/supabase/functions/fam-agent-coder-bridge/index.ts");
+Object.defineProperty(Deno,"serve",descriptor);
+const { fetchStaffHandoffs }=await import(repo + "/scripts/fam-staff-deadlines.mjs");
+const handoffs=await fetchStaffHandoffs({url:"https://synthetic.invalid/bridge",token:"synthetic-worker-only",
+  fetchImpl:async (input,init)=>await bridge!(new Request(input,init))});
+for (const k of ["orchestrator","safety","legal","growth","quality"]) {
+  check(handoffs[k]===true,"handoff_missing_"+k);
+}
+check(handoffs.technical===null,"unobserved_technical_reported");
+const { summarizeStaffCoverage, makeReport }=await import(repo + "/scripts/fam-agent-governance.mjs");
+const coverage=summarizeStaffCoverage({staffHandoffs:handoffs});
+check(coverage.length===9 && coverage.find((r:any)=>r.key==="qa")?.status==="partial" &&
+  coverage.find((r:any)=>r.key==="legal")?.status==="evidence_found" &&
+  coverage.find((r:any)=>r.key==="qwen")?.status==="no_data","coverage_misrepresented");
+const report=makeReport({staffCoverage:coverage});
+check(report.includes("предварительный разбор") || report.includes("предварительный"),"report_missing_legal");
 check(calls.includes("record_fam_worker_execution") && calls.includes("finish_fam_agent_task"),"execution_not_recorded");
-console.log(JSON.stringify({success:true,scope:"synthetic_real_edge_sql_transport_shim",owner_requests:5,intake_idempotency:true,intake_auth_origin_guard:true,
+console.log(JSON.stringify({success:true,scope:"synthetic_real_edge_sql_transport_shim",owner_requests:21,report_roles_observed:5,report_roles_total:9,intake_idempotency:true,intake_auth_origin_guard:true,
   plans_with_support:4,qwen_approval_gate:true,queue_task_completed:true,worker_heartbeat_recorded:true}));
