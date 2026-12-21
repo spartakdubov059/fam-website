@@ -12,6 +12,46 @@ import { buildLegalConsultation } from '../app/backend/services/fam-legal-consul
 import { createCoderTaskBridge } from '../app/backend/services/coder-task-bridge.mjs';
 import { createServer } from 'node:http';
 
+test('local model configuration rejects external destinations and unsafe model identifiers', () => {
+  for (const endpoint of [
+    'https://127.0.0.1:8080/v1/chat/completions',
+    'http://localhost:8080/v1/chat/completions',
+    'http://example.test:8080/v1/chat/completions',
+    'http://127.0.0.1:8080/v1/chat/completions?token=x',
+    'http://user@127.0.0.1:8080/v1/chat/completions',
+    'http://127.0.0.1:8080/other',
+  ]) assert.throws(() => createLocalRuModel({ enabled: true, endpoint }), /INVALID_LOCAL_MODEL_CONFIGURATION/);
+  assert.throws(() => createLocalRuModel({ enabled: true, modelId: 'bad model' }), /INVALID_LOCAL_MODEL_CONFIGURATION/);
+  assert.throws(() => createLocalRuModel({ enabled: false }), /LOCAL_MODEL_NOT_ENABLED/);
+});
+
+test('configured local model sends the selected ID and never follows redirects', async t => {
+  let received, redirect = false, requests = 0;
+  const server = createServer(async (req, res) => {
+    requests++;
+    if (redirect) { res.writeHead(302, { location: '/unexpected' }); return res.end(); }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    received = { path: req.url, body: JSON.parse(body) };
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ patch: '' }) } }] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const endpoint = 'http://127.0.0.1:' + server.address().port + '/v1/chat/completions';
+  const model = createLocalRuModel({ enabled: true, endpoint, modelId: 'local/Qwen-3.8',
+    fetchImpl: (url, options) => {
+      assert.equal(options.redirect, 'error');
+      return fetch(url, options);
+    } });
+  assert.equal(await model({ taskKey: 'audit_accessibility', sources: [], guidance: {} }), '');
+  assert.equal(received.path, '/v1/chat/completions');
+  assert.equal(received.body.model, 'local/Qwen-3.8');
+  redirect = true;
+  await assert.rejects(model({ taskKey: 'audit_accessibility', sources: [], guidance: {} }));
+  assert.equal(requests, 2, 'redirect must not trigger a second request');
+});
+
 test('developer watch processes sequentially, backs off and stops without issuing another claim', async () => {
   const controller = new AbortController(), waits = [], reports = [];
   let calls = 0;

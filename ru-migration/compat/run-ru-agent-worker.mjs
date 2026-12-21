@@ -18,7 +18,8 @@ try {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
     timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const bridge = createRuQaBridge({ url: env.FAM_RU_AGENT_BRIDGE_URL, token: env.FAM_RU_CODER_WORKER_TOKEN });
-  const model = createLocalRuModel({ enabled: env.FAM_RU_LOCAL_MODEL_ENABLED === '1' });
+  const model = createLocalRuModel({ enabled: env.FAM_RU_LOCAL_MODEL_ENABLED === '1',
+    endpoint: env.FAM_RU_LOCAL_MODEL_URL, modelId: env.FAM_RU_LOCAL_MODEL_ID });
   const runOne = async () => {
     const branch = git('symbolic-ref', '--short', 'HEAD');
     const revision = git('rev-parse', '--verify', 'HEAD');
