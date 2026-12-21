@@ -31,6 +31,8 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Install locked SDK dependencies
+        run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Verify read-only legal source monitoring
         run: node --test ru-migration/compat/legal-source-monitor.test.mjs
       - name: Enforce immutable FAM RU workflow actions
@@ -100,8 +102,6 @@ jobs:
             fi
           done < <(git ls-files -z -- 'ru-migration/app/backend/*.mjs' 'ru-migration/compat/*.mjs')
           echo FAM_RU_TRACKED_MODULE_SYNTAX_PASS
-      - name: Install locked SDK dependencies
-        run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Verify complete event image inventory
         run: node --test ru-migration/compat/legacy-event-image-inventory.test.mjs ru-migration/compat/legacy-event-image-migration.test.mjs
       - name: Start disposable local database
