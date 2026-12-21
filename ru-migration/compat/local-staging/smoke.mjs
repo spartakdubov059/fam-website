@@ -23,6 +23,16 @@ assert.equal((await request('/')).status, 200);
 assert.equal((await request('/api/v1/me')).status, 401);
 assert.equal((await request('/local-session', { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'account=admin', withOrigin: false })).status, 403);
 const student = await login('student'), second = await login('second'), admin = await login('admin');
+const tools=await request('/local-tools');
+const profileForm=[...tools.body.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)]
+  .map(match=>match[0]).find(form=>form.includes('Открыть профиль и проверку фото'));
+assert.ok(profileForm?.includes('name="account" value="admin"'));
+assert.ok(profileForm.includes('name="return_to" value="/#profile"'));
+const profileEntry=await request('/local-session',{method:'POST',type:'application/x-www-form-urlencoded',
+  body:'account=admin&return_to=%2F%23profile'});
+assert.equal(profileEntry.status,303);
+assert.equal(profileEntry.headers.get('location'),'/'+'#profile');
+
 assert.equal((await request('/api/v1/me', { cookie: student })).status, 200);
 // Create two independent local identities and approve both through the real API.
 async function createDemoIdentity() {
