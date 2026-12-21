@@ -208,6 +208,8 @@ export async function initializeListingSubmission({ document = globalThis.docume
       const result = await readJson(submitted);
       if (!submitted.ok || !result?.ok || result.status !== 'pending') throw new Error('submit_failed');
       form.reset();
+      const EventConstructor = document.defaultView?.Event || globalThis.Event;
+      if (typeof EventConstructor === 'function') document.dispatchEvent?.(new EventConstructor('ru:listing-submitted'));
       status.textContent = photoOmittedForQuota
         ? 'Объявление отправлено без фото. Оно появится на доске после проверки; фото можно добавить позже.'
         : 'Объявление отправлено. Оно появится на доске после проверки; фото проверяется отдельно.';

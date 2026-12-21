@@ -24,7 +24,7 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
   const more = node(document, 'button', 'ru-button', 'Показать старые идеи');
   more.type = 'button'; more.hidden = true;
   root.replaceChildren(heading, status, clearAll, list, refresh, more);
-  let generation = 0, owner = null, nextCursor = null;
+  let generation = 0, owner = null, nextCursor = null, suspended = false;
   const cursorValid = value => typeof value === 'string'
     && /^(0|[1-9][0-9]{0,18})\.[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
   const readPage = async before => {
@@ -40,6 +40,7 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
   };
 
   const load = async (append = false) => {
+    if (suspended) return;
     const request = ++generation;
     const cursor = append ? nextCursor : null;
     status.textContent = 'Загружаем историю идей…';
@@ -146,6 +147,17 @@ export async function initializeIdeaHistory({ document = globalThis.document, fe
   more.addEventListener('click', () => { if (nextCursor && !more.disabled) void load(true); });
   refresh.addEventListener('click', () => { void load(); });
   document.addEventListener?.('ru:idea-submitted', () => { void load(); });
+  document.addEventListener?.('famru:view-changed', () => {
+    if (document.getElementById('mainContent')?.getAttribute('data-ru-active-view') === 'profile') void load();
+  });
+  document.defaultView?.addEventListener?.('pagehide', () => {
+    suspended = true; generation++; owner = null; nextCursor = null;
+    root.hidden = true; list.replaceChildren(); clearAll.hidden = true; more.hidden = true;
+  });
+  document.defaultView?.addEventListener?.('pageshow', () => {
+    if (!suspended) return;
+    suspended = false; void load();
+  });
   const retry = node(document, 'button', 'ru-button', 'Повторить');
   retry.type = 'button'; retry.addEventListener('click', () => { void load(); });
   await load();

@@ -16,6 +16,21 @@ function firstCard(section) {
   return grid?.children[0];
 }
 
+test('new submissions and returning to the profile refresh own listings', async () => {
+  const section = new Element('section'), events = {};
+  let view = 'board', reads = 0;
+  const document = { getElementById: id => id === 'ruOwnListings' ? section : id === 'mainContent'
+    ? { getAttribute: () => view } : null, createElement: tag => new Element(tag),
+    addEventListener: (name, fn) => { events[name] = fn; } };
+  await initializeOwnListings({ document, fetchImpl: async () => ({ ok: true, status: 200,
+    json: async () => ({ ok: true, listings: [{ id: 'one', title: 'Запись ' + ++reads, status: 'pending' }] }) }) });
+  events['ru:listing-submitted'](); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(firstCard(section).children[0].textContent, 'Запись 2');
+  events['famru:view-changed'](); assert.equal(reads, 2);
+  view = 'profile'; events['famru:view-changed'](); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(firstCard(section).children[0].textContent, 'Запись 3');
+});
+
 test('own listing history renders statuses as text and never displays private storage fields', async () => {
   const section = new Element('section');
   let request;

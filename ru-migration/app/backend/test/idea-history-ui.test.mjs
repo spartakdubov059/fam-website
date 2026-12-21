@@ -15,6 +15,24 @@ function fixture() {
   return { root, document };
 }
 
+test('private idea history is cleared on pagehide and reloaded on return', async () => {
+  const f = fixture(), events = {};
+  let release, reads = 0;
+  f.document.defaultView = { addEventListener: (name, fn) => { events[name] = fn; } };
+  const pending = initializeIdeaHistory({ ...f, fetchImpl: async () => {
+    if (++reads === 1) return new Promise(resolve => { release = resolve; });
+    return { ok: true, json: async () => ({ ok: true, ideas: [] }) };
+  } });
+  events.pagehide();
+  release({ ok: true, json: async () => ({ ok: true, ideas: [{ id: '11111111-1111-4111-8111-111111111111', text: 'Private' }] }) });
+  await pending;
+  assert.equal(f.root.hidden, true);
+  assert.equal(f.root.children[3].children.length, 0);
+  events.pageshow(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.equal(f.root.hidden, false);
+});
+
 test('idea history renders only bounded own API fields as text and private image routes', async () => {
   const f = fixture();
   await initializeIdeaHistory({ ...f, fetchImpl: async (url, options) => {

@@ -32,6 +32,11 @@ export async function initializeOwnListings({ document = globalThis.document, fe
       lifecycle.suspended = false;
       void initializeOwnListings(lifecycle.options);
     });
+    document.addEventListener?.('ru:listing-submitted', () => { void initializeOwnListings(lifecycle.options); });
+    document.addEventListener?.('famru:view-changed', () => {
+      if (document.getElementById('mainContent')?.getAttribute('data-ru-active-view') === 'profile')
+        void initializeOwnListings(lifecycle.options);
+    });
   }
   lifecycle.options = { document, fetchImpl, confirmImpl };
   const generation = ++lifecycle.generation;
