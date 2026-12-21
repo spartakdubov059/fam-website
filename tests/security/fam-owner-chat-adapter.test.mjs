@@ -234,3 +234,22 @@ test("reviewed code commands reach Boss triage without forwarding free text",asy
     assert.equal((await call("submit_task",{...args,command,request_text:"extra instruction"})).ok,false);
   }
 });
+
+test("every supported legal topic returns bounded alternatives without legal approval", async () => {
+  const topics=["personal_data","access_control","external_processing","moderation"];
+  const advisory={version:1,role:"legal",status:"human_review_pending",
+    source_verification:"not_performed",release_authority:false,topics};
+  const call=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+    plan:{lead_role:"legal",next_step:"legal_advisory",legal_advisory:advisory}}]});
+  const result=(await call("get_task",{request_id:id})).legal_advisory;
+  assert.equal(result.release_authorized,false);
+  assert.equal(result.source_verification,"not_performed");
+  assert.deepEqual(result.guidance.map(item=>item.topic),topics);
+  for(const item of result.guidance){
+    assert.deepEqual(Object.keys(item).sort(),["alternatives","qa_check","recommendation","topic"]);
+    assert.equal(item.alternatives.length,2);
+    assert.ok(item.recommendation.length && item.qa_check.length);
+  }
+  assert.match(result.guidance.find(item=>item.topic==="external_processing").recommendation,/локальную обработку/);
+  assert.match(result.guidance.find(item=>item.topic==="moderation").qa_check,/травли/);
+});
