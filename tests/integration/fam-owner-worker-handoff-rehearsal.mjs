@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+import { createOwnerChatAdapter } from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
 
 // Only the disposable CI database. One transaction is rolled back on success
 // and on connection loss. No model or external service is contacted.
@@ -118,7 +119,28 @@ try {
       assert.ok(["unobserved","stale","healthy","issue","repeated_issue"].includes(plan.technical_snapshot.state));
     }
     if (role === "legal" || role === "growth") assert.equal(plan[field].release_authority, false);
-    if (role === "legal") assert.equal(plan[field].status, "human_review_pending");
+    if (role === "legal") {
+      assert.equal(plan[field].status, "human_review_pending");
+      const ownerChat = createOwnerChatAdapter({ownerRpc: async (name, args) => {
+        assert.equal(name, "get_fam_owner_request_triage");
+        assert.equal(args.p_request_id, id);
+        return query("reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+          "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; " +
+          result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_owner_request_triage(" + quote(id) + "::uuid) t"));
+      }});
+      const report = await ownerChat("get_boss_report", {request_id:id});
+      assert.equal(report.ok, true);
+      assert.equal(report.legal_advisory.status, "human_review_pending");
+      assert.equal(report.legal_advisory.source_verification, "not_performed");
+      assert.equal(report.legal_advisory.release_authorized, false);
+      assert.equal(report.release_authorized, false);
+      assert.deepEqual(report.legal_advisory.topics, plan[field].topics);
+      assert.equal(report.legal_advisory.guidance.length, plan[field].topics.length);
+      for (const guidance of report.legal_advisory.guidance) {
+        assert.ok(guidance.recommendation && guidance.qa_check);
+        assert.equal(guidance.alternatives.length, 2);
+      }
+    }
     if (role === "growth") {
       assert.equal(plan[field].state, "confirmed");
       assert.deepEqual(plan[field].proposal_keys, ["review_listing_discovery", "review_idea_feedback_loop"]);
