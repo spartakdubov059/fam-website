@@ -7,8 +7,13 @@ const ledger = [{ version: "20261201000000", name: "baseline" }];
 const files = ["20261201000000_baseline.sql", "20261202000000_next.sql"];
 const evidence = () => ({
   checks: STAFF_REQUIRED_CHECKS.map((name, i) => ({ name, head_sha: sha, status: "completed", conclusion: "success", run_id: String(100 + i) })),
-  backup_restore: { scope: "full", sha256: "b".repeat(64), verification_run_id: "123", result: "success", candidate_sha: sha },
-  qa_secret_configured: true,
+  backup_restore: { environment: "production_backup_isolated_restore", scope: "full", sha256: "b".repeat(64), verification_run_id: "123", result: "success", candidate_sha: sha,
+    components: ["schema", "table_data", "auth", "storage", "edge_configuration"].map(scope => ({
+      scope, environment: "production_backup_isolated_restore", backup_sha256: "b".repeat(64), sha256: "b".repeat(64), verification_run_id: "123", result: "success", candidate_sha: sha
+    })) },
+  qa_configuration: { result: "verified", candidate_sha: sha, verification_run_id: "124",
+    github_present: true, edge_present: true, values_match: true, distinct_from_worker: true,
+    role_isolation_test_passed: true },
 });
 const sql = Buffer.from("select 1;");
 const manifest = [{ file: files[1], sha256: createHash("sha256").update(sql).digest("hex") }];
@@ -46,7 +51,7 @@ test("runtime and scenario evidence cannot be omitted from release readiness", (
 test("schema-only backups and historical migrations require separate action", () => {
   const e = evidence();
   e.backup_restore.scope = "schema";
-  e.qa_secret_configured = false;
+  e.qa_configuration = undefined;
   const result = assess({ evidence: e, files: [...files, "20261101000000_historical.sql"] });
   assert.ok(result.blockers.includes("full_restore_evidence_missing"));
   assert.ok(result.blockers.includes("qa_secret_configuration_unverified"));
@@ -104,4 +109,35 @@ test("release readiness binds SQL and restore evidence to the candidate", () => 
   assert.ok(changed.blockers.includes("migration_bundle_unverified"));
   assert.equal(changed.evidence_complete, false);
   assert.ok(assess({ manifest: undefined }).blockers.includes("migration_bundle_unverified"));
+});
+
+test("a full label or a boolean cannot replace component recovery and QA evidence", () => {
+  const legacy = evidence();
+  delete legacy.backup_restore.components;
+  delete legacy.qa_configuration;
+  legacy.qa_secret_configured = true;
+  const blockers = assess({ evidence: legacy }).blockers;
+  for (const scope of ["schema", "table_data", "auth", "storage", "edge_configuration"])
+    assert.ok(blockers.includes("restore_component_unverified:" + scope));
+  assert.ok(blockers.includes("qa_secret_configuration_unverified"));
+});
+
+test("each recovery component and QA proof must be unique, successful and revision-bound", () => {
+  for (const mutate of [
+    e => e.backup_restore.components.pop(),
+    e => { e.backup_restore.environment = "synthetic"; },
+    e => { e.backup_restore.components[2].environment = "synthetic"; },
+    e => { e.backup_restore.components[3].backup_sha256 = "c".repeat(64); },
+    e => e.backup_restore.components.push({ ...e.backup_restore.components[2] }),
+    e => { e.backup_restore.components[3].result = "failure"; },
+    e => { e.backup_restore.components[2].candidate_sha = "c".repeat(40); },
+    e => { e.backup_restore.components[0].sha256 = ""; },
+    e => { e.qa_configuration.candidate_sha = "c".repeat(40); },
+    e => { e.qa_configuration.verification_run_id = ""; },
+    ...["github_present", "edge_present", "values_match", "distinct_from_worker", "role_isolation_test_passed"]
+      .map(key => e => { e.qa_configuration[key] = false; }),
+  ]) {
+    const e = evidence(); mutate(e);
+    assert.equal(assess({ evidence: e }).evidence_complete, false);
+  }
 });

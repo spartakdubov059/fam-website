@@ -46,12 +46,30 @@ export function assessStaffRelease({ candidateSha, ledger, files, manifest, read
         !RUN.test(String(matches[0].run_id ?? ""))) blockers.push("check_missing_or_unverified:" + name);
   }
   const backup = evidence.backup_restore;
+  // A single "full" label cannot prove that Auth, Storage and the function
+  // configuration were actually recovered. Require separate restore results.
+  const scopes = ["schema", "table_data", "auth", "storage", "edge_configuration"];
   if (!backup || backup.scope !== "full" || !DIGEST.test(backup.sha256 || "") ||
       !RUN.test(String(backup.verification_run_id ?? "")) || backup.result !== "success" ||
-      backup.candidate_sha !== candidateSha) {
+      backup.candidate_sha !== candidateSha || backup.environment !== "production_backup_isolated_restore") {
     blockers.push("full_restore_evidence_missing");
   }
-  if (evidence.qa_secret_configured !== true) blockers.push("qa_secret_configuration_unverified");
+  for (const scope of scopes) {
+    const rows = Array.isArray(backup?.components) ? backup.components.filter(row => row?.scope === scope) : [];
+    const row = rows[0];
+    if (rows.length !== 1 || row.result !== "success" || row.candidate_sha !== candidateSha ||
+        row.environment !== "production_backup_isolated_restore" ||
+        !DIGEST.test(backup?.sha256 || "") || row.backup_sha256 !== backup.sha256 ||
+        !DIGEST.test(row.sha256 || "") || !RUN.test(String(row.verification_run_id ?? ""))) {
+      blockers.push("restore_component_unverified:" + scope);
+    }
+  }
+  const qa = evidence.qa_configuration;
+  if (!qa || qa.result !== "verified" || qa.candidate_sha !== candidateSha ||
+      !RUN.test(String(qa.verification_run_id ?? "")) ||
+      qa.github_present !== true || qa.edge_present !== true || qa.values_match !== true ||
+      qa.distinct_from_worker !== true || qa.role_isolation_test_passed !== true)
+    blockers.push("qa_secret_configuration_unverified");
   return {
     candidate_sha: candidateSha, migration_plan: plan, migration_bundle_verified: migrationBundleVerified, blockers,
     evidence_complete: blockers.length === 0,

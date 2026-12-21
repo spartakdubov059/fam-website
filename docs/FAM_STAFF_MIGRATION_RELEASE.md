@@ -79,7 +79,20 @@ Supabase Edge и GitHub Actions. Значение должно отличать�
 
 `node scripts/fam-staff-release-readiness.mjs <ledger.json> <evidence.json>`
 сопоставляет журнал миграций, точную ревизию, результаты обязательных CI и
-ссылки на проверку полного восстановления. Формат примера находится в
+ссылки на проверку полного восстановления. В `backup_restore.components` нужны
+отдельные успешные проверки `schema`, `table_data`, `auth`, `storage`,
+`edge_configuration`. Каждая запись содержит `candidate_sha`, `sha256`,
+`verification_run_id` и `result`, а также
+`environment: production_backup_isolated_restore` и `backup_sha256`, равный
+`backup_restore.sha256`. Такая же среда указывается в `backup_restore`.
+Синтетическое испытание не подтверждает восстановление рабочей копии.
+Для `qa_configuration` нужны
+`candidate_sha`, `verification_run_id`, `result: verified` и подтверждённые
+флаги `github_present`, `edge_present`, `values_match`, `distinct_from_worker`,
+`role_isolation_test_passed`. Значения ключей и их отпечатки не записываются.
+Равенство проверяется только доверенным процессом после согласованной настройки. Одного
+флага наличия секрета или метки «full» недостаточно. Значения секретов
+в эти записи не включаются. Формат примера находится в
 `tests/security/fam-staff-release-readiness.test.mjs`. Историческая миграция
 требует отдельной записи `historical_reviews` с решением оставить её
 неприменённой и идентификатором решения.
