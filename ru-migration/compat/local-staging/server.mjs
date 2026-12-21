@@ -272,6 +272,7 @@ const server = createServer(async (req, res) => {
       const subject = form.get('account');
       const returnTo = form.get('return_to') || '/';
       // Only fixed in-app views may be selected by the local scenario launcher.
+      if (returnTo === '/#profile' && !['student','second','admin','council'].includes(subject)) { res.writeHead(400); return res.end(); }
       if (!['/', '/#favorites', '/#messages', '/#profile', '/local-staff', '/local-tools'].includes(returnTo)) { res.writeHead(400); return res.end(); }
       if (!Object.hasOwn(accounts, subject || '') && !demoIdentities.has(subject) && !['new', 'link'].includes(subject)) { res.writeHead(400); return res.end(); }
       for (const [key, session] of sessions) if (session.expires < Date.now()) sessions.delete(key);
