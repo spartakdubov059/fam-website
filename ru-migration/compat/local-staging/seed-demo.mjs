@@ -3,6 +3,9 @@ await verifyStagingInstance();
 // Populate only the loopback synthetic staging site with fictional examples.
 import sharp from 'sharp';
 import assert from 'node:assert/strict';
+import { Driver } from '@ydbjs/core';
+import { query } from '@ydbjs/query';
+import { ydbPort } from './staging-config.mjs';
 async function request(path,{cookie,method='GET',body,type}={}){
   const headers={};if(cookie)headers.cookie=cookie;
   if(method!=='GET')headers.origin=origin;
@@ -51,6 +54,28 @@ if(!pulse.announcements.some(x=>x.title==='Неделя чтения'))
   await post('/api/v1/pulse/announcements',admin,{title:'Неделя чтения',body:'В библиотеке открылась выставка книг.',kind:'news'});
 if(!pulse.polls.some(x=>x.question==='Какую выставку устроим?'))
   await post('/api/v1/pulse/polls',admin,{question:'Какую выставку устроим?',options:['Книги','Рисунки','Фотографии']});
+// Historical examples are inserted only into the verified disposable demo database.
+// Stable IDs make repeated seeding safe and keep the normal publishing quota intact.
+const demoDriver=new Driver(`grpc://127.0.0.1:${ydbPort}/local`,{'ydb.sdk.enable_discovery':false});
+try {
+  await demoDriver.ready();
+  const client=query(demoDriver);
+  const sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',()=>{});return statement;};
+  const examples=[
+    ['a0000000-0000-4000-8000-000000000001','Какой клуб открыть после уроков?'],
+    ['a0000000-0000-4000-8000-000000000002','Что обсудим в книжном клубе?'],
+    ['a0000000-0000-4000-8000-000000000003','Как провести школьную неделю?'],
+    ['a0000000-0000-4000-8000-000000000004','Какую игру выбрать для встречи?'],
+  ];
+  for(const [id,question] of examples){
+    const rows=(await sql`SELECT school_id FROM fam_school_polls WHERE poll_id = ${id};`)[0];
+    if(rows.length){assert.equal(rows[0].school_id,'synthetic-staging-school');continue;}
+    await sql`INSERT INTO fam_school_polls (poll_id, school_id, author_id, question, options_json, closes_at, created_at)
+      VALUES (${id}, 'synthetic-staging-school', '33333333-3333-4333-8333-333333333333', ${question},
+        '["Первый вариант","Второй вариант"]', Unwrap(CurrentUtcTimestamp() + Interval('P7D')),
+        Unwrap(CAST('2026-01-01T00:00:00Z' AS Timestamp))); `;
+  }
+} finally { await demoDriver.close(); }
 const ownIdeas=await get('/api/v1/me/ideas',student);
 let demoIdea=ownIdeas.ideas.find(x=>x.text==='Поставить полку для обмена книгами');
 if(!demoIdea) demoIdea=await post('/api/v1/ideas',student,{text:'Поставить полку для обмена книгами',image_keys:[]});

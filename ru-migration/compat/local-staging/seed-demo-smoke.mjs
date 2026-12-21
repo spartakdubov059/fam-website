@@ -22,7 +22,7 @@ async function snapshot(){
     messages:messages.messages.map(x=>x.id).sort(),favorites,workflow:workflow.ideas.map(x=>x.id).sort()};
 }
 await seed();const first=await snapshot();
-assert.equal(first.listings.length,4);assert.equal(first.announcements.length,2);assert.equal(first.polls.length,1);
+assert.equal(first.listings.length,4);assert.equal(first.announcements.length,2);assert.equal(first.polls.length,3);
 assert.equal(first.workflow.length,1);assert.equal(first.ideas.length,1);assert.equal(first.messages.length,1);
 await seed();assert.deepEqual(await snapshot(),first);
 console.log('LOCAL_DEMO_SEED_PASS: four listings, event, announcement, poll, idea, message and repeat without duplicates');
@@ -46,6 +46,9 @@ assert.deepEqual(lookup.favorite_ids,saved);
 assert.deepEqual((await mutate('/api/v1/favorites/lookup',student,'POST',{listing_ids:saved},200)).favorite_ids,[]);
 await mutate('/api/v1/favorites/lookup',second,'POST',{listing_ids:['invalid']},400);
 const feed=await get('/api/v1/pulse',second);
+assert.ok(feed.polls_next_cursor);
+const older=await get('/api/v1/pulse/polls?before='+encodeURIComponent(feed.polls_next_cursor),second);
+assert.ok(older.polls.length && !older.polls.some(p=>feed.polls.some(first=>first.id===p.id)));
 const event=feed.announcements.find(x=>x.title==='Книжный клуб в библиотеке'&&x.kind==='open_event');
 assert.ok(event,'approved event must be visible to another student');
 const registrationPath='/api/v1/listings/'+event.id+'/registrations';
