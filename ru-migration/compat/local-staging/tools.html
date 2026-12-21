@@ -28,6 +28,20 @@
       </form>
     </section>
     <section>
+      <h2>Быстрые сценарии</h2>
+      <p>Откройте нужный раздел под тестовым аккаунтом. Смена роли завершает предыдущий локальный сеанс.</p>
+      <form method="post" action="/local-session">
+        <input type="hidden" name="account" value="student">
+        <button name="return_to" value="/#profile">Профиль ученика</button>
+        <button name="return_to" value="/#favorites">Избранное ученика</button>
+        <button name="return_to" value="/#messages">Переписка ученика</button>
+      </form>
+      <form method="post" action="/local-session">
+        <input type="hidden" name="account" value="second">
+        <button name="return_to" value="/#messages">Переписка второго ученика</button>
+      </form>
+    </section>
+    <section>
       <h2>Штаб и модерация</h2>
       <p>После входа администратором откройте раздел модерации на сайте, чтобы проверить ожидающие материалы.</p>
       <form method="post" action="/local-session">

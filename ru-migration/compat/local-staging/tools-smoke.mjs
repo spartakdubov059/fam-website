@@ -7,7 +7,7 @@ assert.equal(page.status, 200);
 assert.match(page.headers.get('content-security-policy'), /form-action 'self'/);
 const html = await page.text();
 for (const label of ['Ученик', 'Ученический совет', 'Открыть панель штаба', '/local-link', '/local-mail',
-  'Открыть сайт администратором', '/local-oauth/start'])
+  'Открыть сайт администратором', '/local-oauth/start', '/#profile', '/#favorites', '/#messages'])
   assert.ok(html.includes(label));
 assert.equal((await fetch(origin + '/local-tools.css')).status, 200);
 const oauth = await fetch(origin + '/local-oauth/start', { redirect: 'manual' });
@@ -20,7 +20,14 @@ async function login(account, returnTo, requestOrigin = origin) {
     body: new URLSearchParams({ account, return_to: returnTo }) });
 }
 assert.equal((await login('admin', 'https://other.invalid')).status, 400);
+assert.equal((await login('student', '//other.invalid/#messages')).status, 400);
+assert.equal((await login('student', '/#unknown')).status, 400);
 assert.equal((await login('admin', '/local-staff', 'https://other.invalid')).status, 403);
+for (const view of ['/#profile', '/#favorites', '/#messages']) {
+  const response = await login('student', view);
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('location'), view);
+}
 for (const [account, expected] of [['admin', 200], ['student', 403]]) {
   const response = await login(account, '/local-staff');
   assert.equal(response.status, 303);
