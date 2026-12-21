@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
+import {posix} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const here=dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,10 @@ export function compareInterfaceInventory(entries,sourceBlobs,readTarget){
   for(const item of entries){
     const actual=sourceBlobs.get(item.source);
     if(actual!==item.git_blob) findings.push({source:item.source,reason:actual?'source_changed':'source_missing'});
+    if(item.mode==='excluded'){
+      if(!item.reason) findings.push({source:item.source,reason:'exclusion_unjustified'});
+      continue;
+    }
     let bytes;
     try { bytes=readTarget(item.target); } catch { /* reported below */ }
     if(!Buffer.isBuffer(bytes)) findings.push({source:item.source,target:item.target,reason:'target_missing'});
@@ -42,6 +47,31 @@ export function compareInterfaceInventory(entries,sourceBlobs,readTarget){
       findings.push({source:item.source,target:item.target,reason:'copy_changed'});
   }
   return {checked:entries.length,findings};
+}
+
+// Inspect local resources declared by the source page. Inline scripts may
+// contain HTML examples, so remove their bodies before scanning tags.
+export function interfacePageResources(html){
+  const markup=html.replace(/(<script\b(?:[^>"']|"[^"]*"|'[^']*')*>)[\s\S]*?<\/script\s*>/gi,'$1');
+  const paths=new Set();
+  for(const match of markup.matchAll(/<(script|link)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)){
+    const attrs=new Map();
+    for(const attr of match[0].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))
+      attrs.set(attr[1].toLowerCase(),attr[2]??attr[3]??attr[4]);
+    const tag=match[1].toLowerCase();
+    if(tag==='link'&&!/(^|\s)(stylesheet|manifest|icon|apple-touch-icon)(\s|$)/i.test(attrs.get('rel')??''))continue;
+    const value=attrs.get(tag==='script'?'src':'href');
+    if(!value||/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value))continue;
+    const path=value.split(/[?#]/,1)[0];
+    if(path)paths.add(posix.normalize(path.replace(/^\/+/,'')));
+  }
+  return [...paths].sort();
+}
+
+export function comparePageResources(html,entries){
+  const known=new Set(entries.map(item=>item.source));
+  return interfacePageResources(html).filter(source=>!known.has(source))
+    .map(source=>({source,reason:'page_resource_unclassified'}));
 }
 
 export function auditInterfaceSource(ref){
@@ -56,7 +86,10 @@ export function auditInterfaceSource(ref){
     const match=/^100644 blob ([a-f0-9]{40})$/.exec(record.slice(0,tab));
     if(match)sources.set(record.slice(tab+1),match[1]);
   }
-  return {revision,...compareInterfaceInventory(entries,sources,path=>readFileSync(resolve(web,path)))};
+  const result=compareInterfaceInventory(entries,sources,path=>readFileSync(resolve(web,path)));
+  const html=git(['show',revision+':index.html']);
+  result.findings.push(...comparePageResources(html,entries));
+  return {revision,...result};
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

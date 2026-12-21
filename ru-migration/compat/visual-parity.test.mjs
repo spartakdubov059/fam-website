@@ -2,12 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {compareInterfaceInventory,interfaceSourceEntries} from './audit-interface-source.mjs';
+import {compareInterfaceInventory,comparePageResources,interfacePageResources,interfaceSourceEntries} from './audit-interface-source.mjs';
 
 const rootHtml=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
 const ruStyle=readFileSync(new URL('../app/web/shell.css',import.meta.url),'utf8');
 const styleManifest=JSON.parse(readFileSync(new URL('./volna-style-source-manifest.json',import.meta.url),'utf8'));
 const rootStyle=ruStyle.match(/\/\* BEGIN PINNED SOURCE STYLE \*\/\n([\s\S]*?)\n\/\* END PINNED SOURCE STYLE \*\//)?.[1];
+
+test('new local page resources require an explicit RU mapping or exclusion',()=>{
+  assert.deepEqual(comparePageResources(rootHtml,interfaceSourceEntries()),[]);
+  const example='<script src="./new.js?v=2"></script><link rel="stylesheet" href="/new.css">'
+    +'<script>const example = \'<link rel="stylesheet" href="fake.css">\';</script>'
+    +'<script src="https://example.test/remote.js"></script>';
+  assert.deepEqual(interfacePageResources(example),['new.css','new.js']);
+  assert.deepEqual(comparePageResources(example,[{source:'new.js'}]),
+    [{source:'new.css',reason:'page_resource_unclassified'}]);
+  const excluded={source:'legacy.js',git_blob:'1'.repeat(40),mode:'excluded'};
+  assert.equal(compareInterfaceInventory([excluded],new Map([['legacy.js',excluded.git_blob]]),()=>null)
+    .findings[0].reason,'exclusion_unjustified');
+});
 
 test('interface source audit checks copied assets and reports changed or missing source',()=>{
   const entries=interfaceSourceEntries();

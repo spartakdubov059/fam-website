@@ -1,6 +1,11 @@
 {
   "revision": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
   "files": {
+    "supabase-cdn-fallback.js": {
+      "git_blob": "e88195a81b712f6b8b67dfc89207e68ff7157e79",
+      "mode": "excluded",
+      "reason": "RU uses its own backend authentication and does not load the Supabase SDK."
+    },
     "index.html": {
       "git_blob": "f253a683cb02b8d61f0c0ca459e91529846d936d",
       "target": "index.html",
