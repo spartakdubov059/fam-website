@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { runRuSandboxQa } from './ru-agent-sandbox-qa.mjs';
+import { prepareRuAgentProposal } from './ru-agent-proposal.mjs';
 
 // Explicit opt-in because this starts an offline disposable container.
 if (process.env.FAM_RU_SYNTHETIC_AGENT_QUEUE !== '1' || !process.env.FAM_RU_QA_IMAGE_ID)
@@ -20,6 +21,28 @@ const result = runRuSandboxQa({ cwd, revision, patch, approvedPaths: [path],
 assert.equal(result.code, 'SANDBOX_REGRESSION_FAILED');
 assert.equal(result.release_authorized, false);
 console.log('RU_AGENT_SANDBOX_REGRESSION_REJECTED');
+
+// Use the real offline regression suite as developer preflight. The model
+// response is synthetic; independent QA must still run after this step.
+const correctedPatch = 'diff --git a/' + path + ' b/' + path + '\n--- a/' + path + '\n+++ b/' + path
+  + '\n@@ -1,1 +1,2 @@\n+// Synthetic preflight correction\n function node(document, label, index) {\n';
+let attempts = 0;
+const proposal = await prepareRuAgentProposal({ cwd, revision, branch: 'codex/fam-ru-preflight-test',
+  taskKey: 'audit_frontend_runtime', model: async ({ correction }) => {
+    attempts++;
+    if (attempts === 1) return patch;
+    assert.equal(correction.reason, 'SANDBOX_REGRESSION_FAILED');
+    assert.equal(correction.previous_patch, patch);
+    return correctedPatch;
+  },
+  preflight: input => runRuSandboxQa({ ...input, imageId: process.env.FAM_RU_QA_IMAGE_ID,
+    engine: process.env.FAM_RU_QA_ENGINE || 'podman', connection: process.env.FAM_RU_QA_CONNECTION || undefined }),
+});
+assert.equal(attempts, 2);
+assert.equal(proposal.code, 'PROPOSAL_AWAITING_INDEPENDENT_QA');
+assert.equal(proposal.independent_qa_required, true);
+assert.equal(proposal.release_authorized, false);
+console.log('RU_AGENT_PREFLIGHT_CORRECTION_PASS: real offline regressions, independent QA still required');
 
 // Exercise the newly permitted client files in the actual offline container.
 const notificationPath = 'ru-migration/app/web/notifications.js';

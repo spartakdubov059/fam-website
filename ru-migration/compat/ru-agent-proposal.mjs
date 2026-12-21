@@ -59,9 +59,10 @@ export function createLocalRuModel({ enabled = false,
 
 // A proposal never changes files or advances a queue to QA/PR approval.
 // The caller must retain the patch privately and arrange independent QA.
-export async function prepareRuAgentProposal({ cwd, branch, revision, taskKey, taskEventCode, model } = {}) {
+export async function prepareRuAgentProposal({ cwd, branch, revision, taskKey, taskEventCode, model, preflight } = {}) {
   const task = Object.hasOwn(TASKS, taskKey || '') ? TASKS[taskKey] : null;
-  if (!task || typeof cwd !== 'string' || typeof model !== 'function') return fail('INVALID_AGENT_TASK');
+  if (!task || typeof cwd !== 'string' || typeof model !== 'function'
+      || (preflight !== undefined && typeof preflight !== 'function')) return fail('INVALID_AGENT_TASK');
   const paths = task.paths;
   try {
     const guidance = buildLegalConsultation({ scope: 'FAM_RU', branch, revision, taskKey, taskEventCode, changedFiles: paths });
@@ -77,9 +78,23 @@ export async function prepareRuAgentProposal({ cwd, branch, revision, taskKey, t
         ...(correction ? { correction } : {}) });
       if (typeof patch !== 'string' || !patch.trim()) return fail('NO_PATCH_PROPOSED');
       const review = reviewRuPresentationPatch({ cwd, revision, patch, approvedPaths: paths });
-      if (review.ok) return { ok: true, code: 'PROPOSAL_AWAITING_INDEPENDENT_QA', patch, review,
-        legal_status: guidance.status, independent_qa_required: true, release_authorized: false };
-      // Only a malformed patch or syntax error can be corrected automatically.
+      if (review.ok) {
+        if (preflight) {
+          const result = await preflight({ cwd, revision, patch, approvedPaths: paths });
+          if (result?.ok !== true || result.code !== 'SANDBOX_REGRESSION_PASSED'
+              || result.revision !== revision || result.patch_sha256 !== review.patch_sha256) {
+            if (!attempt && result?.ok === false && result.code === 'SANDBOX_REGRESSION_FAILED') {
+              correction = { reason: result.code, previous_patch: patch };
+              continue;
+            }
+            return fail('PREFLIGHT_NOT_CONFIRMED');
+          }
+        }
+        return { ok: true, code: 'PROPOSAL_AWAITING_INDEPENDENT_QA', patch, review,
+          legal_status: guidance.status, independent_qa_required: true, release_authorized: false };
+      }
+      // Only a malformed patch, syntax error or failed isolated preflight
+      // can be corrected once. Scope and authorization failures remain terminal.
       // Scope and authorization failures remain terminal.
       const headers = patch.split('\n').filter(line => /^(diff --git |--- |\+\+\+ )/.test(line));
       const inScope = headers.length >= 3 && headers.every(line => paths.some(path =>

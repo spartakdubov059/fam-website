@@ -23,9 +23,10 @@ export async function watchRuAgentQueue({ runOne, signal, wait = ms => delay(ms,
 
 // Transport and private artifact storage are supplied by the isolated operator.
 // Only the existing bridge may change queue state. No QA or PR stage is issued.
-export async function runRuAgentQueueTask({ cwd, branch, revision, bridge, model, saveProposal } = {}) {
+export async function runRuAgentQueueTask({ cwd, branch, revision, bridge, model, saveProposal, preflight } = {}) {
   if (typeof bridge !== 'function' || typeof model !== 'function' || typeof saveProposal !== 'function')
     return fail('INVALID_RUNNER_CONFIGURATION');
+  if (preflight !== undefined && typeof preflight !== 'function') return fail('INVALID_RUNNER_CONFIGURATION');
   if (typeof branch !== 'string' || !/^(?:codex\/|migration\/)/.test(branch)
       || typeof revision !== 'string' || !/^[a-f0-9]{40}$/.test(revision))
     return fail('ISOLATED_REVISION_REQUIRED');
@@ -44,7 +45,7 @@ export async function runRuAgentQueueTask({ cwd, branch, revision, bridge, model
     const started = await bridge({ action: 'start', ...lease });
     if (started?.ok !== true || started.started !== true) return fail('AGENT_START_REJECTED');
     const proposal = await prepareRuAgentProposal({ cwd, branch, revision, taskKey: task.task_key,
-      taskEventCode: task.event_code, model });
+      taskEventCode: task.event_code, model, preflight });
     if (!proposal.ok) {
       const resultCode = proposal.code === 'NO_PATCH_PROPOSED' ? 'model_no_patch' : 'model_blocked';
       const finished = await bridge({ action: 'finish', ...lease, result_code: resultCode });

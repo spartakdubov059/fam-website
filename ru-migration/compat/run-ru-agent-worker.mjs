@@ -4,6 +4,7 @@ import { isRuAgentArtifactDirectory, saveRuAgentArtifact } from './ru-agent-arti
 import { createRuQaBridge } from './ru-agent-qa-bridge.mjs';
 import { createLocalRuModel } from './ru-agent-proposal.mjs';
 import { runRuAgentQueueTask, watchRuAgentQueue } from './ru-agent-queue-runner.mjs';
+import { runRuSandboxQa } from './ru-agent-sandbox-qa.mjs';
 
 // Explicit operator entry point. This process never receives QA authority.
 try {
@@ -20,11 +21,21 @@ try {
   const bridge = createRuQaBridge({ url: env.FAM_RU_AGENT_BRIDGE_URL, token: env.FAM_RU_CODER_WORKER_TOKEN });
   const model = createLocalRuModel({ enabled: env.FAM_RU_LOCAL_MODEL_ENABLED === '1',
     endpoint: env.FAM_RU_LOCAL_MODEL_URL, modelId: env.FAM_RU_LOCAL_MODEL_ID });
+  let preflight;
+  if (env.FAM_RU_DEVELOPER_PREFLIGHT === '1') {
+    const imageId = env.FAM_RU_PREFLIGHT_IMAGE_ID;
+    const engine = env.FAM_RU_PREFLIGHT_ENGINE || 'podman';
+    const connection = env.FAM_RU_PREFLIGHT_CONNECTION || undefined;
+    if (!/^sha256:[a-f0-9]{64}$/.test(imageId || '') || !['podman', 'docker'].includes(engine)
+        || (connection && (engine !== 'podman' || !/^[a-zA-Z0-9_-]{1,100}$/.test(connection))))
+      throw Error('INVALID_PREFLIGHT_CONFIGURATION');
+    preflight = input => runRuSandboxQa({ ...input, imageId, engine, connection });
+  }
   const runOne = async () => {
     const branch = git('symbolic-ref', '--short', 'HEAD');
     const revision = git('rev-parse', '--verify', 'HEAD');
     if (!/^(?:codex\/|migration\/)/.test(branch)) throw Error('ISOLATED_BRANCH_REQUIRED');
-    return runRuAgentQueueTask({ cwd, branch, revision, bridge, model,
+    return runRuAgentQueueTask({ cwd, branch, revision, bridge, model, preflight,
       saveProposal: value => broker ? broker.save(value) : saveRuAgentArtifact({ directory: env.FAM_RU_AGENT_ARTIFACT_DIR, ...value }) });
   };
   let result;

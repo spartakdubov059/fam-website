@@ -11,6 +11,7 @@ import { reviewRuAgentTask } from './ru-agent-independent-qa.mjs';
 import { buildLegalConsultation } from '../app/backend/services/fam-legal-consultation.mjs';
 import { createCoderTaskBridge } from '../app/backend/services/coder-task-bridge.mjs';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 
 test('local model configuration rejects external destinations and unsafe model identifiers', () => {
   for (const endpoint of [
@@ -143,6 +144,30 @@ test('one bounded correction can repair an in-scope patch, but cannot bypass rev
   } });
   assert.equal(forbidden.ok, false);
   assert.equal(attempts, 1, 'scope violations must never trigger automatic correction');
+});
+
+test('isolated preflight can request one correction and cannot replace independent QA', async t => {
+  const f = fixture(t), calls = [];
+  const result = await prepareRuAgentProposal({ ...f,
+    model: async input => { calls.push(input); return f.patch; },
+    preflight: async ({ revision, patch }) => calls.length === 1
+      ? { ok: false, code: 'SANDBOX_REGRESSION_FAILED' }
+      : { ok: true, code: 'SANDBOX_REGRESSION_PASSED', revision,
+        patch_sha256: createHash('sha256').update(patch).digest('hex') },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.independent_qa_required, true);
+  assert.equal(result.release_authorized, false);
+  assert.deepEqual(calls[1].correction, { reason: 'SANDBOX_REGRESSION_FAILED', previous_patch: f.patch });
+  let attempts = 0;
+  const unavailable = await prepareRuAgentProposal({ ...f, model: async () => { attempts++; return f.patch; },
+    preflight: async () => ({ ok: false, code: 'SANDBOX_QA_UNAVAILABLE' }) });
+  assert.equal(unavailable.code, 'PREFLIGHT_NOT_CONFIRMED');
+  assert.equal(attempts, 1);
+  const mismatch = await prepareRuAgentProposal({ ...f, model: async () => f.patch,
+    preflight: async () => ({ ok: true, code: 'SANDBOX_REGRESSION_PASSED', revision: '0'.repeat(40),
+      patch_sha256: '0'.repeat(64) }) });
+  assert.equal(mismatch.code, 'PREFLIGHT_NOT_CONFIRMED');
 });
 
 test('queue runner saves reviewed proposal before reporting generation and never approves QA', async t => {
