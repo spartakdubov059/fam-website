@@ -12,6 +12,14 @@ test("legal advice is projected only for the matching role and fixed topics",asy
  const result=await call(advisory)("get_task",{request_id:id});
  assert.deepEqual(result.legal_advisory.topics,["personal_data","access_control"]);
  assert.equal(result.legal_advisory.release_authorized,false);
+ assert.deepEqual(result.legal_advisory.guidance.map(item=>item.topic),advisory.topics);
+ for(const item of result.legal_advisory.guidance){
+   assert.ok(item.recommendation && item.qa_check);
+   assert.equal(item.alternatives.length,2);
+ }
+ const general=await call({...advisory,topics:["general_review"]})("get_task",{request_id:id});
+ assert.equal(general.legal_advisory.guidance[0].topic,"general_review");
+ assert.equal(general.legal_advisory.source_verification,"not_performed");
  for(const bad of [{...advisory,release_authority:true},{...advisory,topics:["untrusted"]},
    {...advisory,topics:["personal_data","personal_data"]},{...advisory,raw:"private"},null]) {
    assert.equal((await call(bad)("get_task",{request_id:id})).legal_advisory,null);
@@ -225,4 +233,23 @@ test("reviewed code commands reach Boss triage without forwarding free text",asy
     assert.equal(status.next_step,"queue_owner_ui_change");assert.equal(status.release_authorized,false);
     assert.equal((await call("submit_task",{...args,command,request_text:"extra instruction"})).ok,false);
   }
+});
+
+test("every supported legal topic returns bounded alternatives without legal approval", async () => {
+  const topics=["personal_data","access_control","external_processing","moderation"];
+  const advisory={version:1,role:"legal",status:"human_review_pending",
+    source_verification:"not_performed",release_authority:false,topics};
+  const call=createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+    plan:{lead_role:"legal",next_step:"legal_advisory",legal_advisory:advisory}}]});
+  const result=(await call("get_task",{request_id:id})).legal_advisory;
+  assert.equal(result.release_authorized,false);
+  assert.equal(result.source_verification,"not_performed");
+  assert.deepEqual(result.guidance.map(item=>item.topic),topics);
+  for(const item of result.guidance){
+    assert.deepEqual(Object.keys(item).sort(),["alternatives","qa_check","recommendation","topic"]);
+    assert.equal(item.alternatives.length,2);
+    assert.ok(item.recommendation.length && item.qa_check.length);
+  }
+  assert.match(result.guidance.find(item=>item.topic==="external_processing").recommendation,/локальную обработку/);
+  assert.match(result.guidance.find(item=>item.topic==="moderation").qa_check,/травли/);
 });

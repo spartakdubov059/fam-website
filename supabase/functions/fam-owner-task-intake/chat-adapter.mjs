@@ -1,3 +1,4 @@
+import { ownerLegalGuidance } from "../_shared/fam-legal-risk-options.mjs";
 import { getDevelopmentBrief } from "../_shared/fam-development-advisor.mjs";
 // Transport-neutral adapter. It is not a public MCP endpoint or an auth provider.
 // The server MUST inject an owner-session-bound RPC client, never a service-role client.
@@ -26,7 +27,8 @@ function legalProjection(value, plan, status) {
       value.source_verification !== "not_performed" || value.release_authority !== false ||
       !Array.isArray(value.topics) || !value.topics.length || value.topics.length > 4 ||
       new Set(value.topics).size !== value.topics.length || value.topics.some(topic => !legalTopics.has(topic))) return null;
-  return Object.freeze({status:"human_review_pending",source_verification:"not_performed",topics:Object.freeze([...value.topics]),release_authorized:false});
+  return Object.freeze({status:"human_review_pending",source_verification:"not_performed",
+    topics:Object.freeze([...value.topics]),guidance:ownerLegalGuidance(value.topics),release_authorized:false});
 }
 const staffRoles = new Set(["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]);
 const staffCounts = ["queue_active","queue_completed_7d","queue_failed_7d","plans_7d"];
