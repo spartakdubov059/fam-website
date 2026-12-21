@@ -547,6 +547,10 @@ try {
   await until(`(${workflowCard})?.textContent.includes('Статус: В работе')`);
   await evaluate(`[...(${workflowCard}).querySelectorAll('button')].find(b => b.textContent === 'Отметить выполненной').click()`);
   await until(`(${workflowCard})?.textContent.includes('Статус: Выполнена')`);
+  await evaluate("[...document.querySelectorAll('#ruModerationQueue .ru-moderation-actions button')].find(b => b.textContent === 'Выполненные').click()");
+  await until("document.querySelector('#ruModerationQueue .ru-idea-workflow-folder:not([hidden]) article')?.textContent.includes('Школьный обмен настольными играми')");
+  await evaluate("[...document.querySelectorAll('#ruModerationQueue .ru-moderation-actions button')].find(b => b.textContent === 'Все').click()");
+  await until("document.querySelector('#ruModerationQueue .ru-idea-workflow-folder')?.hidden === true");
 
   await switchAccount('student');
   await until("document.querySelector('#ruIdeaHistory .ru-idea-history-status')?.textContent === 'Выполнено'");

@@ -1423,6 +1423,11 @@ test('school idea workflow pages are bounded and reject malformed cursors', asyn
   assert.equal(page.body.has_more, true); assert.equal('cursor_micros' in page.body.ideas[0], false);
   assert.equal((await handler(request('invalid'))).status, 400);
   assert.equal((await handler(request(cursor + '&before=' + cursor))).status, 400);
+  const filtered = req({}, 'GET'); filtered.url = '/api/v1/school/ideas/workflow?status=done&before=' + cursor;
+  assert.equal((await handler(filtered)).status, 200);
+  assert.deepEqual(received, ['school-a', id, cursor, 'done']);
+  for (const query of ['status=unknown', 'status=done&status=new', 'status='])
+    assert.equal((await handler({ method: 'GET', url: '/api/v1/school/ideas/workflow?' + query })).status, 400);
 });
 
 test('pending messages require the sender session and reject unscoped cursors', async () => {

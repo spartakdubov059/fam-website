@@ -876,11 +876,14 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (suspensionBlock) return suspensionBlock;
       const params = new URL(req.url || '/', 'http://localhost').searchParams;
       const before = params.get('before');
-      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+      const status = params.get('status');
+      if ([...params.keys()].some(key => !['before', 'status'].includes(key)) || params.getAll('before').length > 1
+          || params.getAll('status').length > 1 || (status !== null && !['new', 'in_progress', 'done', 'rejected'].includes(status))
           || (before !== null && !parseMessageCursor(before))) return { status: 400, body: { ok: false, error: 'invalid_idea_cursor' } };
       if (typeof repository?.listSchoolIdeaWorkflow !== 'function') return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
       try {
-        const rows = await repository.listSchoolIdeaWorkflow(actor.school_id, actor.id, ...(before === null ? [] : [before]));
+        const rows = await repository.listSchoolIdeaWorkflow(actor.school_id, actor.id,
+          ...(status !== null ? [before, status] : before === null ? [] : [before]));
         if (!Array.isArray(rows) || rows.length > 51) throw new Error('incomplete_ideas');
         const hasMore = rows.length > 50;
         const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;

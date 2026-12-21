@@ -72,6 +72,13 @@ try {
     formatMessageCursor(workflowPage[49].cursor_micros, workflowPage[49].id));
   assert.deepEqual(new Set([...workflowPage.slice(0, 50), ...workflowNext].map(row => row.id)), new Set(workflowIds));
   assert.ok([...workflowPage, ...workflowNext].every(row => row.is_own && !Object.hasOwn(row, 'user_id')));
+  await sql`UPDATE fam_ideas SET admin_status = 'done' WHERE id = ${workflowIds[52]};`;
+  const completedIdeas = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer, null, 'done');
+  assert.deepEqual(completedIdeas.map(row => row.id), [workflowIds[52]]);
+  assert.deepEqual(await repo.listSchoolIdeaWorkflow('synthetic-other-school', ideaReviewer, null, 'done'), []);
+  const newIdeas = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer, null, 'new');
+  assert.equal(newIdeas.length, 51);
+  assert.ok(newIdeas.every(row => row.admin_status === 'new'));
 
   // Both administrative target lists must reach users beyond the first hundred.
   const targetSchool = 'synthetic-target-pages-' + randomUUID(), targetActor = randomUUID(), targetIds = [];

@@ -177,6 +177,12 @@ const workflowPath = '/api/v1/school/ideas/workflow/' + idea.body.id + '/status'
 assert.equal((await request(workflowPath, { cookie: student, method: 'PATCH', body: { status: 'in_progress' } })).status, 403);
 assert.equal((await request(workflowPath, { cookie: council, method: 'PATCH', body: { status: 'in_progress' } })).status, 200);
 assert.equal((await request(workflowPath, { cookie: council, method: 'PATCH', body: { status: 'done' } })).status, 200);
+const completedFolder = await request('/api/v1/school/ideas/workflow?status=done', { cookie: council });
+assert.equal(completedFolder.status, 200);
+assert.ok(completedFolder.body.ideas.some(item => item.id === idea.body.id));
+assert.ok(completedFolder.body.ideas.every(item => item.admin_status === 'done'));
+assert.equal((await request('/api/v1/school/ideas/workflow?status=done', { cookie: student })).status, 403);
+assert.equal((await request('/api/v1/school/ideas/workflow?status=unknown', { cookie: council })).status, 400);
 
 assert.equal((await request('/api/v1/pulse/polls', { cookie: student, method: 'POST', body: { question: 'Что читаем?', options: ['Сказки', 'Фантастика'] } })).status, 403);
 const poll = await request('/api/v1/pulse/polls', { cookie: admin, method: 'POST', body: { question: 'Что читаем?', options: ['Сказки', 'Фантастика'] } });

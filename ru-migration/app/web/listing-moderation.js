@@ -301,14 +301,15 @@ export async function initializeListingModeration({ document = globalThis.docume
       const renderIdeaWorkflowPanel = () => {
         const workflowPanel = node(document, 'section', 'ru-moderation-card');
         workflowPanel.append(node(document, 'h3', '', 'Работа с одобренными идеями'));
-        if (!ideaWorkflowAvailable) workflowPanel.append(node(document, 'p', '', 'Не удалось загрузить статусы идей школы.'));
-        else if (!workflowIdeas.length) workflowPanel.append(node(document, 'p', '', 'Одобренных идей пока нет.'));
+        const allContent = node(document, 'div', 'ru-idea-workflow-all');
+        if (!ideaWorkflowAvailable) allContent.append(node(document, 'p', '', 'Не удалось загрузить статусы идей школы.'));
+        else if (!workflowIdeas.length) allContent.append(node(document, 'p', '', 'Одобренных идей пока нет.'));
         if (ideaWorkflowAvailable && schoolIdeaWorkflowResult.has_more === false && me.profile.role === 'school_admin') {
           const folderNames = { in_progress: 'идеи в работе', done: 'выполненные идеи', rejected: 'отклонённые идеи' };
           for (const [folder, label] of Object.entries(folderNames)) {
             const matches = workflowIdeas.filter(item => item.admin_status === folder);
             if (!matches.length) continue;
-            workflowPanel.append(actionButton(document, `Очистить: ${label} (${matches.length})`, async () => {
+            allContent.append(actionButton(document, `Очистить: ${label} (${matches.length})`, async () => {
               if (!confirmImpl(`Удалить ${matches.length} ${label} и связанные фотографии?`)) return;
               const confirmation = 'УДАЛИТЬ ИДЕЮ ШКОЛЫ';
               if (matches.some(item => !item.is_own)
@@ -334,11 +335,11 @@ export async function initializeListingModeration({ document = globalThis.docume
           }
         }
         const seen = new Set();
-        const appendWorkflowIdea = (target, idea) => {
-          if (!idea || !UUID.test(idea.id || '') || seen.has(idea.id) || typeof idea.text !== 'string'
+        const appendWorkflowIdea = (target, idea, seenIds = seen) => {
+          if (!idea || !UUID.test(idea.id || '') || seenIds.has(idea.id) || typeof idea.text !== 'string'
               || idea.text.length > 1000 || typeof idea.is_own !== 'boolean'
               || !['new', 'in_progress', 'done', 'rejected'].includes(idea.admin_status)) return;
-          seen.add(idea.id);
+          seenIds.add(idea.id);
           const card = node(document, 'article', 'ru-moderation-card');
           const labels = { new: 'Новая', in_progress: 'В работе', done: 'Выполнена', rejected: 'Отклонена' };
           card.append(node(document, 'p', '', idea.text), node(document, 'p', 'ru-note', `Статус: ${labels[idea.admin_status]}`));
@@ -350,7 +351,64 @@ export async function initializeListingModeration({ document = globalThis.docume
           if (actions.children.length) card.append(actions);
           target.append(card);
         };
-        for (const idea of workflowIdeas) appendWorkflowIdea(workflowPanel, idea);
+        const folders = node(document, 'div', 'ru-moderation-actions');
+        folders.setAttribute('role', 'group'); folders.setAttribute('aria-label', 'Папки школьных идей');
+        const folderContent = node(document, 'div', 'ru-idea-workflow-folder');
+        folderContent.hidden = true;
+        const folderButtons = [];
+        let folderGeneration = 0;
+        const selectFolder = async (folder) => {
+          const generation = ++folderGeneration;
+          for (const [key, button] of folderButtons) button.setAttribute('aria-pressed', String(key === folder));
+          allContent.hidden = folder !== '';
+          folderContent.hidden = folder === '';
+          folderContent.replaceChildren();
+          if (!folder) return;
+          const list = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note', 'Загружаем папку…');
+          notice.setAttribute('role', 'status');
+          const more = node(document, 'button', 'ru-button', 'Загрузить ещё'); more.type = 'button'; more.hidden = true;
+          folderContent.append(list, notice, more);
+          const folderSeen = new Set(), cursors = new Set();
+          let cursor = null, loading = false;
+          const loadPage = async () => {
+            if (loading || generation !== folderGeneration) return;
+            loading = true; more.disabled = true; notice.textContent = 'Загружаем папку…';
+            try {
+              const params = new URLSearchParams({ status: folder });
+              if (cursor) params.set('before', cursor);
+              const response = await fetchImpl('/api/v1/school/ideas/workflow?' + params, {
+                method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (generation !== folderGeneration) return;
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.ideas)
+                  || result.ideas.some(idea => idea?.admin_status !== folder)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || cursors.has(result.next_cursor)))) throw Error('invalid_folder_page');
+              for (const idea of result.ideas) appendWorkflowIdea(list, idea, folderSeen);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              if (cursor) cursors.add(cursor);
+              notice.textContent = folderSeen.size ? '' : 'В этой папке пока пусто.';
+              more.hidden = !cursor;
+            } catch {
+              if (generation === folderGeneration) {
+                notice.textContent = 'Не удалось загрузить папку. Попробуйте ещё раз.';
+                more.hidden = false;
+              }
+            } finally { loading = false; more.disabled = false; }
+          };
+          more.addEventListener('click', () => { void loadPage(); });
+          await loadPage();
+        };
+        for (const [key, label] of [['', 'Все'], ['new', 'Новые'], ['in_progress', 'В работе'],
+          ['done', 'Выполненные'], ['rejected', 'Отклонённые']]) {
+          const button = node(document, 'button', 'ru-button', label); button.type = 'button';
+          button.setAttribute('aria-pressed', String(key === ''));
+          button.addEventListener('click', () => { void selectFolder(key); });
+          folderButtons.push([key, button]); folders.append(button);
+        }
+        workflowPanel.append(folders, folderContent);
+        for (const idea of workflowIdeas) appendWorkflowIdea(allContent, idea);
         let cursor = schoolIdeaWorkflowResult?.has_more === true ? schoolIdeaWorkflowResult.next_cursor : null;
         if (typeof cursor === 'string' && cursor.length) {
           const more = node(document, 'button', 'ru-button', 'Загрузить следующие статусы'); more.type = 'button';
@@ -372,10 +430,11 @@ export async function initializeListingModeration({ document = globalThis.docume
             } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
             finally { more.disabled = false; }
           });
-          workflowPanel.append(extra, more, notice);
+          allContent.append(extra, more, notice);
         } else if (schoolIdeaWorkflowResult?.has_more === true) {
-          workflowPanel.append(node(document, 'p', 'ru-note', 'Список загружен не полностью. Обновите список.'));
+          allContent.append(node(document, 'p', 'ru-note', 'Список загружен не полностью. Обновите список.'));
         }
+        workflowPanel.append(allContent);
         queue.append(workflowPanel);
       };
       const appendTargetPages = (panel, initial, path, appendTarget) => {

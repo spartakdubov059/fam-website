@@ -537,6 +537,11 @@ test('school idea workflow lists only approved same-school ideas and permits onl
   assert.match(calls[0].text, /school_id = \?/);
   assert.match(calls[0].text, /ai_status = 'approved'/);
   assert.doesNotMatch(calls[0].text, /SELECT[^;]*user_id,/, 'the workflow exposes only an ownership boolean, not the author id');
+  await createYdbListingsRepository(sql).listSchoolIdeaWorkflow('school-a', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null, 'done');
+  assert.match(calls[1].text, /admin_status = \?/);
+  assert.ok(calls[1].values.includes('done'));
+  await assert.rejects(() => createYdbListingsRepository(sql).listSchoolIdeaWorkflow('school-a',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null, 'unknown'), TypeError);
 
   const txCalls = [];
   let currentStatus = 'new';

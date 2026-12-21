@@ -140,12 +140,14 @@ test('school moderation UI moves approved ideas through work and completion stat
   } });
   const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Работа с одобренными идеями');
   assert.ok(panel, `workflow panel missing: ${f.status.textContent}; panels=${f.queue.children.map(item => item.children[0]?.textContent).join('|')}`);
-  assert.deepEqual(panel.children[1].children.at(-1).children.map(button => button.textContent), ['Взять в работу', 'Отклонить']);
-  await panel.children[1].children.at(-1).children[0].listeners.click();
+  const all = panel.children.find(item => item.className === 'ru-idea-workflow-all');
+  assert.deepEqual(all.children[0].children.at(-1).children.map(button => button.textContent), ['Взять в работу', 'Отклонить']);
+  await all.children[0].children.at(-1).children[0].listeners.click();
   const update = calls.find(call => call.url.endsWith('/status'));
   assert.deepEqual(JSON.parse(update.init.body), { status: 'in_progress' });
   const updatedPanel = f.queue.children.find(item => item.children[0]?.textContent === 'Работа с одобренными идеями');
-  assert.deepEqual(updatedPanel.children[1].children.at(-1).children.map(button => button.textContent), ['Отклонить', 'Отметить выполненной']);
+  const updatedAll = updatedPanel.children.find(item => item.className === 'ru-idea-workflow-all');
+  assert.deepEqual(updatedAll.children[0].children.at(-1).children.map(button => button.textContent), ['Отклонить', 'Отметить выполненной']);
 });
 
 test('school admin bulk idea cleanup uses source-authorized role and exact confirmation without auth_time', async () => {
@@ -166,7 +168,7 @@ test('school admin bulk idea cleanup uses source-authorized role and exact confi
     } });
   const panel = f.queue.children.find(item => item.children?.[0]?.textContent === 'Работа с одобренными идеями');
   assert.ok(panel);
-  await panel.children[1].listeners.click();
+  await panel.children.find(item => item.className === 'ru-idea-workflow-all').children[0].listeners.click();
   const deletion = calls.find(call => call.url === `/api/v1/ideas/${id}` && call.init.method === 'DELETE');
   assert.ok(deletion, 'Yandex cookie session can use the source-authorized same-school administrator action');
   assert.deepEqual(JSON.parse(deletion.init.body), { confirmation: prompt });
@@ -798,12 +800,44 @@ test('workflow loads further pages without offering partial bulk deletion', asyn
     return reply({ ok: true, listings: [], ideas: [], applications: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], users: [], audit: [], deletion_requests: [] });
   } });
   const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Работа с одобренными идеями');
-  assert.equal(panel.children.some(item => item.textContent.startsWith('Очистить:')), false);
-  const more = panel.children.find(item => item.textContent === 'Загрузить следующие статусы');
+  const all = panel.children.find(item => item.className === 'ru-idea-workflow-all');
+  assert.equal(all.children.some(item => item.textContent.startsWith('Очистить:')), false);
+  const more = all.children.find(item => item.textContent === 'Загрузить следующие статусы');
   await more.listeners.click();
   assert.equal(more.hidden, true);
-  assert.equal(panel.children.find(item => item.className === 'ru-moderation-pages' || item.tagName === 'div').children[0].children[0].textContent, 'Вторая');
+  assert.equal(all.children.find(item => item.className === 'ru-moderation-pages').children[0].children[0].textContent, 'Вторая');
   assert.ok(calls.includes('/api/v1/school/ideas/workflow?before=cursor'));
+});
+
+test('idea folders request server-filtered pages and ignore a response from a previous folder', async () => {
+  const f = fixture(), calls = [];
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const reply = body => ({ ok: true, json: async () => body });
+  await initializeListingModeration({ ...f, fetchImpl: async url => {
+    calls.push(url);
+    if (url === '/api/v1/me') return reply({ ok: true, profile: { role: 'council_member' } });
+    if (url.endsWith('workflow?status=new')) return delayed;
+    if (url.endsWith('workflow?status=done')) return reply({ ok: true, has_more: true, next_cursor: 'next',
+      ideas: [{ id, text: 'Выполненная идея', admin_status: 'done', is_own: false }] });
+    if (url.endsWith('workflow?status=done&before=next')) return reply({ ok: true, has_more: false, ideas: [] });
+    return reply({ ok: true, listings: [], ideas: [], requests: [], targets: [], suspensions: [], reports: [], messages: [], users: [], audit: [], deletion_requests: [] });
+  } });
+  const panel = f.queue.children.find(item => item.children[0]?.textContent === 'Работа с одобренными идеями');
+  const folders = panel.children.find(item => item.className === 'ru-moderation-actions');
+  const content = panel.children.find(item => item.className === 'ru-idea-workflow-folder');
+  folders.children[1].listeners.click();
+  folders.children[3].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  release(reply({ ok: true, ideas: [{ id, text: 'Устаревшая', admin_status: 'new', is_own: false }] }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(content.children[0].children[0].children[0].textContent, 'Выполненная идея');
+  await content.children[2].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.includes('/api/v1/school/ideas/workflow?status=done&before=next'));
+  assert.equal(content.children[2].hidden, true);
+  assert.equal(folders.children[3]['aria-pressed'], 'true');
 });
 
 test('school administrators can load target pages for restrictions and role management', async () => {

@@ -1557,3 +1557,4 @@ body[data-winter-mode="evening"] [data-campaign-design="2"] .winter-campaign-cop
   max-width: calc(100% - 24px);
   margin: 8px auto;
 }
+.ru-moderation-actions .ru-button[aria-pressed="false"] { background: #e9e3fa; color: #382078; }
