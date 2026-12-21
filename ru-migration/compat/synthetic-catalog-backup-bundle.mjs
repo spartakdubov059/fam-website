@@ -77,6 +77,13 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
     return fail('INVALID_CATALOG_BUNDLE_RESTORE');
   const decoded=decodeSyntheticCatalogBundle({bytes,sha256,key});
   if(!decoded.ok)return decoded;
+  // Reject conflicting existing identities before creating any objects.
+  // Missing identities may still be staged and independently linked later.
+  const expectedById=new Map(decoded.identities.map(row=>[row.user_id,row]));
+  const compatible=actual=>actual.ok&&actual.identities.every(row=>expectedById.has(row.user_id)
+    &&compareSyntheticLinkedIdentities([expectedById.get(row.user_id)],[row]).ok);
+  if(!compatible(await readSyntheticCatalogIdentityEvidence(sql,decoded.mediaInput.profileExport)))
+    return fail('CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
   const media=await restoreSyntheticLinkedMedia(decoded.media.bytes,decoded.media.sha256,decoded.mediaInput,{readObject,putIfAbsent});
   if(!media.ok)return media;
   const identitiesMatch=async()=>{
@@ -86,9 +93,7 @@ export async function restoreSyntheticCatalogBundle({bytes,sha256,key,sql,runId,
     if(!linkVerifiedSyntheticIdentities)return false;
     // Existing identities must already match exactly. Never overwrite a
     // conflicting account, role or disabled state through the recovery hook.
-    const expectedById=new Map(decoded.identities.map(row=>[row.user_id,row]));
-    if(actual.identities.some(row=>!expectedById.has(row.user_id)
-      ||!compareSyntheticLinkedIdentities([expectedById.get(row.user_id)],[row]).ok))return false;
+    if(!compatible(actual))return false;
     const existing=new Set(actual.identities.map(row=>row.user_id));
     const missing=decoded.identities.filter(row=>!existing.has(row.user_id));
     // The normal proof flow cannot safely re-enable a disabled account.

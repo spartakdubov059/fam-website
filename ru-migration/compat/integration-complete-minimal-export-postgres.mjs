@@ -635,6 +635,19 @@ try{
         const restoredIdentities=await readSyntheticLinkedIdentities(restoreSql,identityScope);
         assert.equal(restoredIdentities.ok,true,restoredIdentities.code);
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,restoredIdentities.identities).ok,true);
+        // A pre-existing role conflict must stop recovery before any object write.
+        const conflicting=restoredIdentities.identities[0];
+        let attemptedObjectWrites=0;
+        await restoreSql`UPDATE fam_user_profiles SET role=${conflicting.role==='student'?'council_member':'student'}
+          WHERE user_id=${conflicting.user_id};`;
+        try {
+          const rejected=await restoreSyntheticCatalogBundle({...bundleOptions,readObject:async()=>null,
+            async putIfAbsent(){attemptedObjectWrites++;return true;}});
+          assert.equal(rejected.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
+          assert.equal(attemptedObjectWrites,0);
+        } finally {
+          await restoreSql`UPDATE fam_user_profiles SET role=${conflicting.role} WHERE user_id=${conflicting.user_id};`;
+        }
         const changed=restoredIdentities.identities.map(r=>({...r}));
         changed[0].subject='99999999999999999999';
         assert.equal(compareSyntheticLinkedIdentities(recoveredIdentities.identities,changed).ok,false);

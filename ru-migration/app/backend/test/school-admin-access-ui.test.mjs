@@ -13,7 +13,9 @@ test('Russian school role request screen uses only the same-origin YDB API', () 
   assert.match(shell, /fetchImpl\(["']\/api\/v1\/role-requests["']/);
   assert.match(shell, /fetchImpl\(["']\/api\/v1\/role-requests\/email-verification["']/);
   assert.match(shell, /Подтвердите почту Яндекс ID/);
-  assert.match(shell, /fetchImpl\(["']\/api\/v1\/role-requests\/review["']/);
+  assert.match(moderation, /readQueue\(["']\/api\/v1\/role-requests\/review["']/);
+  assert.match(moderation, /readQueue\s*=\s*url\s*=>\s*fetchImpl\(url, options\)/);
+  assert.match(moderation, /options\s*=\s*\{[^}]*credentials:\s*["']same-origin["']/);
   assert.match(shell, /requested_role:\s*select\.value/);
   assert.match(shell, /action:\s*["']start_review["']/);
   assert.match(shell, /credentials:\s*["']same-origin["']/);
