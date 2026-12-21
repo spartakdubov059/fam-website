@@ -7,7 +7,7 @@ assert.equal(page.status, 200);
 assert.match(page.headers.get('content-security-policy'), /form-action 'self'/);
 const html = await page.text();
 for (const label of ['Ученик', 'Ученический совет', 'Открыть панель штаба', '/local-link', '/local-mail',
-  'Открыть сайт администратором', '/local-oauth/start', '/#profile', '/#favorites', '/#messages'])
+  'Открыть сайт администратором', '/local-oauth/start', '/#profile', '/#favorites', '/#messages', '/#afisha', '/#notifications'])
   assert.ok(html.includes(label));
 assert.equal((await fetch(origin + '/local-tools.css')).status, 200);
 const oauth = await fetch(origin + '/local-oauth/start', { redirect: 'manual' });

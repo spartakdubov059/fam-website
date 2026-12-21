@@ -56,9 +56,41 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
   document.defaultView?.addEventListener?.('blur', finishDrag);
   const viewWindow = document.defaultView;
   let restoringView = false;
+  let linkedNotifications = false;
+  function closeLinkedNotifications() {
+    if (!linkedNotifications) return;
+    linkedNotifications = false;
+    const open = document.getElementById('ruOpenNotifications');
+    if (open?.getAttribute('aria-expanded') === 'true') open.click();
+  }
+  document.getElementById('ruOpenNotifications')?.addEventListener?.('click', () => {
+    const open = document.getElementById('ruOpenNotifications');
+    if (linkedNotifications && open?.getAttribute('aria-expanded') === 'false') {
+      linkedNotifications = false;
+      if (viewWindow?.location?.hash === '#notifications') {
+        try { viewWindow.history?.replaceState?.(null, '', '#board'); } catch { /* Navigation still works. */ }
+      }
+    }
+  });
   function restoreLocationView() {
     const hash = viewWindow?.location?.hash;
     if (typeof hash !== 'string') return;
+    if (hash !== '#notifications') closeLinkedNotifications();
+    if (hash === '#afisha' || hash === '#notifications') {
+      restoringView = true;
+      try {
+        if (mainContent?.getAttribute('data-ru-active-view') !== 'board') buttons.find(item => item.getAttribute('data-ru-view') === 'board')?.click();
+        if (hash === '#afisha') {
+          const tile = document.querySelector?.('.cat-tile[data-ru-category="Мероприятия"]');
+          if (tile && !tile.classList?.contains?.('active')) tile.click();
+          else document.getElementById('ruAfishaFeed')?.scrollIntoView?.({ block: 'start' });
+        } else {
+          const open = document.getElementById('ruOpenNotifications');
+          if (open && open.getAttribute('aria-expanded') !== 'true') { open.click(); linkedNotifications = true; }
+        }
+      } finally { restoringView = false; }
+      return;
+    }
     const view = hash === '' ? 'board' : hash.slice(1);
     if (!VIEWS.has(view) || mainContent?.getAttribute('data-ru-active-view') === view) return;
     const button = buttons.find(item => item.getAttribute('data-ru-view') === view);
@@ -113,6 +145,7 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, finishDrag);
     button.addEventListener('click', event => {
       if (suppressedClick === button && event?.detail > 0) { suppressedClick = null; return; }
+      if (!restoringView) closeLinkedNotifications();
       const previous = mainContent?.getAttribute('data-ru-active-view') || 'board';
       const order = ['board', 'messages', 'favorites', 'profile'];
       if (previous !== view) {
@@ -124,7 +157,8 @@ export function initializeNavigation({ document = globalThis.document } = {}) {
       positionIndicator(button);
       mainContent?.setAttribute('data-ru-active-view', view);
       // Only public tab names enter the URL. Never include account or message data.
-      if (previous !== view && !restoringView && viewWindow?.location?.hash !== '#' + view) {
+      const linkedView = ['#afisha', '#notifications'].includes(viewWindow?.location?.hash);
+      if ((previous !== view || linkedView) && !restoringView && viewWindow?.location?.hash !== '#' + view) {
         try { viewWindow?.history?.pushState?.(null, '', '#' + view); } catch { /* Navigation still works. */ }
       }
       const EventConstructor = document.defaultView?.Event || globalThis.Event;

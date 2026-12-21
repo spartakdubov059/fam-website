@@ -193,3 +193,39 @@ test('tabs support direct links and browser history without adding entries on re
   location.hash = '#unknown'; events.hashchange();
   assert.equal(active(), 'board');
 });
+
+test('public afisha and notification links restore their views without toggling twice', () => {
+  const f = fixture(), events = {}, entries = [];
+  const location = { hash: '#afisha' };
+  const tile = new Node(), notification = new Node();
+  let selected = false;
+  tile.classList = { contains: () => selected };
+  tile.click = () => { selected = true; tile.clicked++; };
+  notification.setAttribute('aria-expanded', 'false');
+  notification.click = () => {
+    notification.clicked++;
+    notification.setAttribute('aria-expanded', String(notification.getAttribute('aria-expanded') !== 'true'));
+    notification.listeners.click?.();
+  };
+  f.nodes.set('ruOpenNotifications', notification);
+  const select = f.document.querySelector;
+  f.document.querySelector = selector => selector.includes('data-ru-category') ? tile : select(selector);
+  f.document.defaultView = { location, history: { pushState(_s, _t, hash) { entries.push(hash); location.hash = hash; },
+    replaceState(_s, _t, hash) { location.hash = hash; } },
+    addEventListener(name, fn) { events[name] = fn; } };
+  initializeNavigation({ document: f.document });
+  assert.equal(tile.clicked, 1);
+  events.hashchange();
+  assert.equal(tile.clicked, 1);
+  location.hash = '#notifications'; events.hashchange();
+  assert.equal(notification.getAttribute('aria-expanded'), 'true');
+  events.popstate();
+  assert.equal(notification.clicked, 1);
+  f.buttons[2].click();
+  assert.equal(notification.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(entries, ['#messages']);
+  location.hash = '#notifications'; events.hashchange();
+  notification.click();
+  assert.equal(location.hash, '#board');
+  assert.equal(notification.getAttribute('aria-expanded'), 'false');
+});
