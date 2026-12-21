@@ -1662,7 +1662,7 @@ test('school administrators cannot verify their own staff position',async()=>{
   sql.begin=()=>{calls++;throw new Error('unexpected transaction');};
   const repo=createYdbListingsRepository(sql);
   assert.equal(await repo.reviewSchoolStaffVerification({
-    userId:'same-user',reviewerId:'same-user',schoolId:'school',decision:'approved'
+    userId:'SAME-USER',reviewerId:'same-user',schoolId:'school',decision:'approved'
   }),false);
   assert.equal(calls,0);
 });
