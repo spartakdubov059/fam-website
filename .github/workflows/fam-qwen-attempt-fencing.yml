@@ -3,10 +3,13 @@ name: FAM Qwen attempt fencing SQL
 on:
   pull_request:
     paths:
-      - "supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql"
-      - "supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql"
+      - ".github/workflows/staff-runtime-compat.yml"
+      - "tests/security/fam-qwen-fencing-workflow.test.mjs"
+      - "tests/integration/fam-qwen-claim-concurrency.py"
       - "supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql"
       - "supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql"
+      - "supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql"
+      - "supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql"
       - "tests/fixtures/fam-qwen-attempt-fencing/**"
       - ".github/workflows/fam-qwen-attempt-fencing.yml"
 
@@ -33,6 +36,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Проверить пути миграций
+        run: node --test tests/security/fam-qwen-fencing-workflow.test.mjs
       - name: Проверить аренды на синтетической базе
         env:
           PGPASSWORD: postgres
@@ -43,9 +48,17 @@ jobs:
             -f supabase/migrations/20261123001553_fam_qwen_lease_and_lifecycle.sql \
             -f supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql \
             -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
-            -f supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql \
-            -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
             -f supabase/migrations/20261217140000_fam_qwen_qa_failure_transition.sql \
             -f tests/fixtures/fam-qwen-attempt-fencing/assertions.sql | tee "$RUNNER_TEMP/fencing.log"
           grep -q QWEN_ATTEMPT_FENCING_OK "$RUNNER_TEMP/fencing.log"
           grep -q QWEN_QA_FAILURE_OK "$RUNNER_TEMP/fencing.log"
+
+      - name: Проверить конкурентный захват и восстановление
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: postgres
+          FAM_DISPOSABLE_DB_TEST: "1"
+        run: python3 tests/integration/fam-qwen-claim-concurrency.py

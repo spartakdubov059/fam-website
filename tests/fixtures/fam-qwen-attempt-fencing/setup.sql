@@ -23,3 +23,6 @@ create table private.fam_agent_task_events (
 grant usage on schema private to service_role;
 grant select,insert,update,delete on all tables in schema private to service_role;
 grant usage,select on all sequences in schema private to service_role;
+
+-- Marker exists only in disposable CI fixtures.
+create table private.fam_disposable_qwen_test_marker (id integer primary key);

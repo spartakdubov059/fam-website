@@ -285,7 +285,9 @@ export function summarizeStaffCoverage({
     : qwenMetrics
     ? make("qwen", "checked_no_signal", "в проверенной выборке шаг модели не запускался")
     : make("qwen", "no_data", "статистика запусков недоступна");
-  const qa = qwenMetrics
+  const qa = staffHandoffs?.quality === true && !qwenMetrics?.qa_passed && !qwenMetrics?.qa_job_failed
+    ? make("qa", "partial", "проверена структура планов; независимая QA кода этим не подтверждена")
+    : qwenMetrics
     ? make("qa", qwenMetrics.qa_passed + (qwenMetrics.qa_job_failed || 0) > 0 ? "evidence_found" : "checked_no_signal",
       `QA успешно: ${qwenMetrics.qa_passed}; ошибка QA job: ${qwenMetrics.qa_job_failed || 0}`)
     : make("qa", "no_data", "статистика независимых QA job недоступна");
@@ -1174,7 +1176,8 @@ export async function main() {
       "; последовательных частичных сбоев: " + workerExecutionHealth.consecutive_failures +
       "; сбой за 24 часа: " + (workerExecutionHealth.recent_failure ? "да" : "нет") : "Данные недоступны.") +
     "\n" + renderTechnicalObservation(technicalObservation) + "\n## Передача результатов Боссу за 7 дней\n" +
-    (staffHandoffs ? [["orchestrator","Босс"],["safety","Проверка безопасности"],["legal","Предварительный разбор Юриста"],["growth","Советник по развитию"]]
+    (staffHandoffs ? [["orchestrator","Босс"],["safety","Проверка безопасности"],["legal","Предварительный разбор Юриста"],["growth","Советник по развитию"],
+      ["technical","Технические наблюдения, без подтверждения запуска Qwen"],["quality","Проверка структуры планов, без QA кода"]]
       .map(([key, label]) => "- " + label + " — " + (staffHandoffs[key] ? "результаты сохранены" : "недостаточно данных для открытой сводки")).join("\n") : "Данные недоступны.") +
     "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {

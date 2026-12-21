@@ -94,6 +94,49 @@ function developmentProjection(value, plan, status) {
 }
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
+function supportProjection(value, plan, status) {
+  const states = {safety:["catalog_checks_passed","issues_found"],quality:["plan_contract_checked"],
+    legal:["human_review_pending"],technical:["aggregate_observed","observation_unavailable"],orchestrator:["routing_checked","observation_unavailable"]};
+  const checks = ["protected_rpc_permissions","private_tables_rls_enabled","private_tables_no_client_grants"];
+  if (status!=="plan_ready" || !exact(value,["version","contract_valid","roles","security_checks","observations","release_authorized","checked_at"]) ||
+      value.version!==1 || typeof value.contract_valid!=="boolean" || value.release_authorized!==false ||
+      typeof value.checked_at!=="string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value.checked_at) ||
+      !Number.isFinite(Date.parse(value.checked_at)) || !Array.isArray(value.roles) || value.roles.length>3) return null;
+  const expected = value.contract_valid && Array.isArray(plan.support_roles)
+    ? plan.support_roles.filter(role=>role!==plan.lead_role) : [];
+  if (value.roles.length!==expected.length || new Set(expected).size!==expected.length ||
+      value.roles.some((r,i)=>!exact(r,["role","state"]) || r.role!==expected[i] ||
+        !Object.hasOwn(states,r.role) || !states[r.role].includes(r.state))) return null;
+  const hasSafety = expected.includes("safety");
+  if (hasSafety ? !exact(value.security_checks,checks) || checks.some(k=>typeof value.security_checks[k]!=="boolean") :
+      value.security_checks!==null) return null;
+  if (hasSafety && (value.roles.find(r=>r.role==="safety").state==="catalog_checks_passed") !==
+      checks.every(k=>value.security_checks[k]===true)) return null;
+  const o=value.observations, metrics=["queued","claimed","in_progress","failed_last_24h","expired_leases","oldest_queued_minutes"];
+  const reasons=new Set(["extensions","schedule","cron_execution","rpc_permissions"]);
+  if (!exact(o,["technical","operations","legal_topics"]) || !Array.isArray(o.legal_topics) ||
+      o.legal_topics.length>1 || o.legal_topics.some(t=>!["access_control","general_review"].includes(t)) ||
+      (expected.includes("legal") !== (o.legal_topics.length===1)) ||
+      (!expected.includes("technical") && o.technical!==null) ||
+      (!expected.includes("orchestrator") && o.operations!==null)) return null;
+  if (o.technical!==null && (!exact(o.technical,["state","consecutive_issues","reasons"]) ||
+      !["unobserved","stale","healthy","issue","repeated_issue"].includes(o.technical.state) ||
+      !Number.isSafeInteger(o.technical.consecutive_issues) || o.technical.consecutive_issues<0 || o.technical.consecutive_issues>1000 ||
+      !Array.isArray(o.technical.reasons) || o.technical.reasons.length>4 ||
+      new Set(o.technical.reasons).size!==o.technical.reasons.length || o.technical.reasons.some(r=>!reasons.has(r)))) return null;
+  if (o.operations!==null && (!exact(o.operations,metrics) ||
+      metrics.some(k=>!Number.isSafeInteger(o.operations[k]) || o.operations[k]<0 || o.operations[k]>999999999))) return null;
+  if (expected.includes("technical") && (value.roles.find(r=>r.role==="technical").state==="aggregate_observed") !==
+      (o.technical!==null && o.technical.state!=="unobserved")) return null;
+  if (expected.includes("orchestrator") && (value.roles.find(r=>r.role==="orchestrator").state==="routing_checked") !==
+      (o.operations!==null)) return null;
+  return Object.freeze({...value,roles:Object.freeze(value.roles.map(r=>Object.freeze({...r}))),
+    security_checks:hasSafety?Object.freeze({...value.security_checks}):null,
+    observations:Object.freeze({...o,legal_topics:Object.freeze([...o.legal_topics]),
+      ...(o.legal_topics.length?{legal_guidance:ownerLegalGuidance(o.legal_topics)}:{}),
+      technical:o.technical?Object.freeze({...o.technical,reasons:Object.freeze([...o.technical.reasons])}):null,
+      operations:o.operations?Object.freeze({...o.operations}):null})});
+}
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
   if(typeof ownerRpc !== "function") throw Error("owner_session_rpc_required");
   return async function call(operation, args) {
@@ -131,6 +174,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
           technical_snapshot:technicalProjection(plan.technical_snapshot,plan,row.triage_status),
           development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
+          ...(plan.support_review ? {support_review:supportProjection(plan.support_review,plan,row.triage_status)} : {}),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){

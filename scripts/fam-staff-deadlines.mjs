@@ -1,11 +1,13 @@
 const AGENTS = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
 const HANDOFF_ROLES = new Set(["orchestrator", "safety", "legal", "growth"]);
+const SUPPORT_ROLES = new Set([...HANDOFF_ROLES, "technical", "quality"]);
 export function validateStaffHandoffs(rows) {
-  if (!Array.isArray(rows) || rows.length !== HANDOFF_ROLES.size ||
-      new Set(rows.map(row => row?.role_key)).size !== HANDOFF_ROLES.size ||
-      rows.some(row => !row || Object.keys(row).length !== 2 || !HANDOFF_ROLES.has(row.role_key) ||
+  if (!Array.isArray(rows) || ![HANDOFF_ROLES.size,SUPPORT_ROLES.size].includes(rows.length) ||
+      new Set(rows.map(row => row?.role_key)).size !== rows.length ||
+      ![...HANDOFF_ROLES].every(role=>rows.some(row=>row?.role_key===role)) ||
+      rows.some(row => !row || Object.keys(row).length !== 2 || !SUPPORT_ROLES.has(row.role_key) ||
         (row.observed !== true && row.observed !== null))) throw new Error("invalid_staff_handoffs");
-  return Object.freeze(Object.fromEntries(rows.map(row => [row.role_key, row.observed])));
+  return Object.freeze({technical:null,quality:null,...Object.fromEntries(rows.map(row => [row.role_key, row.observed]))});
 }
 export async function fetchStaffHandoffs({ url, token, fetchImpl = fetch }) {
   if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12)
