@@ -147,7 +147,7 @@ jobs:
           # Isolate real Edge/SQL handoffs from the other replay fixtures.
           createdb --template=postgres fam_worker_e2e
           PGDATABASE=fam_worker_e2e FAM_DISPOSABLE_DB_TEST=1 deno run --no-lock \
-            --allow-run=psql --allow-read --allow-env=FAM_DISPOSABLE_DB_TEST,PGHOST,PGDATABASE,PGUSER,FAM_TEST_REPO,FAM_TEST_PSQL,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN \
+            --allow-run=psql --allow-read --allow-env=FAM_DISPOSABLE_DB_TEST,PGHOST,PGDATABASE,PGUSER,FAM_TEST_REPO,FAM_TEST_PSQL,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN \
             tests/integration/fam-worker-real-sql-rehearsal.ts
           FAM_DISPOSABLE_DB_TEST=1 PGDATABASE=fam_worker_e2e python3 tests/integration/fam-postgrest-role-rehearsal.py
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-execution-wait-assert.sql
