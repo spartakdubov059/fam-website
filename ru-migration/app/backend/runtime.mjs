@@ -33,23 +33,46 @@ import { createStepUpCookie } from './auth/step-up-cookie.mjs';
 import { initializeOptionalLocalModeration } from './services/optional-local-moderation.mjs';
 import { createLegacyLinkRuntime } from './services/legacy-link-runtime.mjs';
 
-export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, mediaConfigured, mediaReady = false }) {
+export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, schemaReady = false, mediaConfigured, mediaReady = false }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
   const databaseAvailable = databaseReady === true;
   const objectStorageAvailable = mediaConfigured === true && mediaReady === true;
   return {
     mode: 'isolated-copy',
-    ready: authConfigured && databaseAvailable && objectStorageAvailable,
-    services: { auth: authConfigured, database: databaseAvailable, objectStorage: objectStorageAvailable },
+    ready: authConfigured && databaseAvailable && schemaReady === true && objectStorageAvailable,
+    services: { auth: authConfigured, database: databaseAvailable, schema: schemaReady === true, objectStorage: objectStorageAvailable },
     message: !authConfigured
       ? 'Yandex ID web authentication or OIDC bearer authentication is not configured.'
       : !databaseAvailable
         ? 'Russian backend database is not ready.'
-        : !objectStorageAvailable
+        : schemaReady !== true
+          ? 'Russian database schema is incomplete or unavailable.'
+          : !objectStorageAvailable
           ? (mediaConfigured ? 'Russian object storage is unavailable.' : 'Russian object storage is not configured.')
           : yandexConfigured
             ? 'Russian backend, database, and object storage are configured.'
             : 'Russian backend, database, and object storage are configured with OIDC bearer authentication.',
+  };
+}
+
+// Checking all tables is more expensive than SELECT 1. Coalesce concurrent
+// requests and retry failures quickly without reading any user rows.
+export function createSchemaReadinessProbe(check, { cacheMs = 60_000, now = Date.now } = {}) {
+  if (typeof check !== 'function' || typeof now !== 'function' || !Number.isSafeInteger(cacheMs)
+      || cacheMs < 1000 || cacheMs > 300_000) throw new TypeError('invalid schema readiness probe');
+  let checkedAt = 0, cached = null, inFlight = null;
+  return async () => {
+    const time = now();
+    if (cached !== null && time >= checkedAt && time - checkedAt < (cached ? cacheMs : Math.min(cacheMs, 5000))) return cached;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try { const result = await check(); cached = result?.ok === true && result.content_read === false
+        && result.write_permissions_checked === false && Number.isSafeInteger(result.tables_checked) && result.tables_checked > 0; }
+      catch { cached = false; }
+      checkedAt = now();
+      return cached;
+    })();
+    try { return await inFlight; } finally { inFlight = null; }
   };
 }
 
@@ -144,6 +167,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     : async () => null);
   const probeYdbReadiness = createYdbReadinessProbe(sql);
   const schemaHealthCheck = createYdbSchemaHealthCheck(sql, { identifier, fragment, join });
+  const probeSchemaReadiness = createSchemaReadinessProbe(schemaHealthCheck);
   const resolveActor = createDatabaseActorResolver(sql);
   const repository = createYdbListingsRepository(sql);
   const sendRoleVerificationEmail = createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL });
@@ -174,8 +198,9 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     const [databaseReady, mediaReady] = await Promise.all([
       probeYdbReadiness(), mediaConfigured ? probeMediaReadiness() : false,
     ]);
+    const schemaReady = databaseReady ? await probeSchemaReadiness() : false;
     return getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
-      databaseReady, mediaConfigured, mediaReady });
+      databaseReady, schemaReady, mediaConfigured, mediaReady });
   };
   const systemHealthTask = allowBackgroundJobsOnly
     ? createBackgroundSystemHealthTask({ databaseCheck: probeYdbReadiness, schemaCheck: schemaHealthCheck, queueHealthCheck })

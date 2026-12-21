@@ -6,9 +6,10 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {Driver} from '@ydbjs/core';
-import {query} from '@ydbjs/query';
+import {query,identifier,fragment,join} from '@ydbjs/query';
 import sharp from 'sharp';
-import {createRuntime} from '../../app/backend/runtime.mjs';
+import {createRuntime,createSchemaReadinessProbe} from '../../app/backend/runtime.mjs';
+import {createYdbSchemaHealthCheck} from '../../app/backend/services/ydb-schema-health.mjs';
 import {createDatabaseActorResolver} from '../../app/backend/auth/database-actor.mjs';
 import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
@@ -100,7 +101,11 @@ try{
     let json;try{json=JSON.parse(bytes.toString());}catch{}
     return {status:response.status,bytes,json};
   };
-  assert.equal((await request('/api/health')).status,200);
+  const healthy=await request('/api/health');
+  assert.equal(healthy.status,200);
+  assert.equal(healthy.json.services.schema,true);
+  const missingSchema=createYdbSchemaHealthCheck(sql,{identifier,fragment,join,tables:['fam_synthetic_missing_schema_probe']});
+  assert.equal(await createSchemaReadinessProbe(missingSchema)(),false);
   assert.equal(bucketChecks,1,'readiness must check the actual bucket');
   assert.equal((await request('/api/health')).status,200);
   assert.equal(bucketChecks,1,'readiness must cache the bucket check');
