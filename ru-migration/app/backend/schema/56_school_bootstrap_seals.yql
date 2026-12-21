@@ -1,0 +1,7 @@
+-- A migrated school must never reopen first-admin provisioning. This records
+-- the target-side seal, without inventing a historical administrator or date.
+CREATE TABLE fam_school_bootstrap_seals (
+  school_id Utf8 NOT NULL,
+  sealed_at Timestamp NOT NULL,
+  PRIMARY KEY (school_id)
+);

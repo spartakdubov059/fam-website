@@ -3,10 +3,55 @@ import assert from 'node:assert/strict';
 import { createYdbListingsRepository } from '../repositories/ydb-listings.mjs';
 import { getSiteErrorDigestSlot } from '../services/site-error-digest.mjs';
 
+test('unread badge query is bounded and scoped to the recipient and school', async () => {
+  let query, values;
+  const repository = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([[{ id: 'one' }, { id: 'two' }]]);
+  });
+  assert.equal(await repository.countUnreadIncomingMessages('user-a', 'school-a'), 2);
+  assert.deepEqual(values, ['school-a', 'user-a']);
+  assert.match(query, /receiver_id = \? AND \(is_read = false OR is_read IS NULL\) LIMIT 10/);
+  await assert.rejects(repository.countUnreadIncomingMessages('', 'school-a'), TypeError);
+  const incomplete = createYdbListingsRepository(() => Promise.resolve([null]));
+  await assert.rejects(incomplete.countUnreadIncomingMessages('user-a', 'school-a'), /incomplete/);
+});
+
+test('notification detail queries only active listings in the current school and hides storage keys', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  let query, values;
+  const repository = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([[{ id, title: 'Тест', image_key: 'private/key', photo_status: 'pending' }]]);
+  });
+  const listing = await repository.getActiveSchoolListing('school-a', id);
+  assert.deepEqual(values, ['school-a', id]);
+  assert.match(query, /school_id = \? AND id = \? AND status = 'active'/);
+  assert.equal(listing.photo_url, null);
+  assert.equal(Object.hasOwn(listing, 'image_key'), false);
+  await assert.rejects(repository.getActiveSchoolListing('', id), TypeError);
+  await assert.rejects(repository.getActiveSchoolListing('school-a', 'invalid'), TypeError);
+});
+
 test('site error digest slot uses latest due hourly minute-30 slot and rejects invalid dates', () => {
   assert.equal(getSiteErrorDigestSlot(new Date('2026-11-18T06:29:59.999Z')), '2026-11-18T05:30');
   assert.equal(getSiteErrorDigestSlot(new Date('2026-11-18T06:30:00.000Z')), '2026-11-18T06:30');
   assert.throws(() => getSiteErrorDigestSlot(new Date('invalid')), /invalid site error digest time/);
+});
+
+test('school repository reads a bounded catalogue and binds school lookup IDs', async () => {
+  const calls = [];
+  const repository = createYdbListingsRepository((strings, ...values) => {
+    calls.push({ text: strings.join('?'), values });
+    return Promise.resolve([[{ id: 'school-from-ydb', name: 'Школа', city: null }]]);
+  });
+  assert.deepEqual(await repository.listSchools(), [{ id: 'school-from-ydb', name: 'Школа', city: null }]);
+  assert.match(calls[0].text, /FROM fam_schools ORDER BY name, id LIMIT 10001/);
+  assert.deepEqual(calls[0].values, []);
+  assert.deepEqual(await repository.getSchoolById('school-from-ydb'), { id: 'school-from-ydb', name: 'Школа', city: null });
+  assert.match(calls[1].text, /WHERE id = \? LIMIT 2/);
+  assert.deepEqual(calls[1].values, ['school-from-ydb']);
+  assert.equal(await repository.getSchoolById(''), null);
 });
 
 test('own listing summaries are scoped to owner and omit database ownership and storage keys', async () => {
@@ -17,10 +62,10 @@ test('own listing summaries are scoped to owner and omit database ownership and 
       price_text: 'Бесплатно', status: 'pending', photo_status: 'pending', created_at: '2026-01-01',
       image_key: 'private/key', user_id: 'private-owner', school_id: 'private-school' }]]);
   });
-  const result = await repository.listOwnListingSummaries('owner-a');
-  assert.deepEqual(values, ['owner-a']);
-  assert.match(query, /WHERE user_id = \?/);
-  assert.match(query, /ORDER BY created_at DESC LIMIT 100/);
+  const result = await repository.listOwnListingSummaries('11111111-1111-4111-8111-111111111111', 'school-a');
+  assert.deepEqual(values, ['11111111-1111-4111-8111-111111111111', 'school-a', true, '0', '0', '']);
+  assert.match(query, /WHERE user_id = \? AND school_id = \?/);
+  assert.match(query, /ORDER BY created_at DESC, id DESC LIMIT 101/);
   assert.equal(result[0].status, 'pending');
   assert.equal(result[0].photo_status, 'pending');
   assert.equal(Object.hasOwn(result[0], 'image_key'), false);
@@ -198,8 +243,13 @@ test('notification state queries and writes are scoped to one verified user', as
   assert.equal(states[0].notification_key, 'release:test');
   assert.ok(operations[0].values.includes('verified-user'));
   assert.match(operations[0].text, /ORDER BY notification_key LIMIT 10001/);
+  await repo.lookupNotificationReadStates('verified-user', ['release:test']);
+  assert.match(operations[1].text, /user_id = \? AND notification_key IN \?/);
+  assert.equal(operations[1].values[0], 'verified-user');
+  assert.deepEqual(await repo.lookupNotificationReadStates('verified-user', []), []);
+  await assert.rejects(repo.lookupNotificationReadStates('verified-user', Array(101).fill('key')), TypeError);
   await repo.saveNotificationReadStates('verified-user', ['release:test', 'dismissed:release:test']);
-  const writes = operations.slice(1);
+  const writes = operations.slice(2);
   assert.equal(writes.length, 2);
   assert.ok(writes.every(write => write.text.includes('UPSERT INTO fam_notification_reads') && write.values.includes('verified-user')));
   await assert.rejects(repo.saveNotificationReadStates('verified-user', Array(101).fill('key')), TypeError);
@@ -376,7 +426,10 @@ test('school idea review listing scopes pending text to admins and approved idea
   await repo.listPendingSchoolIdeas('school-a', reviewerId, 'school_admin');
   const adminQueue = calls.find(call => call.text.includes('FROM fam_ideas'));
   assert.match(adminQueue.text, /ai_status != 'rejected'/, 'school admins retain access to AI-pending ideas for adult review');
-  assert.doesNotMatch(adminQueue.text, /ai_status = 'approved'/);
+  assert.ok(adminQueue.values.includes('school_admin'));
+  assert.ok(councilQueue.values.includes('council_member'));
+  assert.match(adminQueue.text, /\? = 'school_admin' OR ai_status = 'approved'/);
+  await assert.rejects(repo.listPendingSchoolIdeas('school-a', reviewerId, 'school_admin', 'bad'), TypeError);
   await assert.rejects(repo.listPendingSchoolIdeas('school-a', reviewerId, 'student'), TypeError);
 });
 
@@ -484,6 +537,11 @@ test('school idea workflow lists only approved same-school ideas and permits onl
   assert.match(calls[0].text, /school_id = \?/);
   assert.match(calls[0].text, /ai_status = 'approved'/);
   assert.doesNotMatch(calls[0].text, /SELECT[^;]*user_id,/, 'the workflow exposes only an ownership boolean, not the author id');
+  await createYdbListingsRepository(sql).listSchoolIdeaWorkflow('school-a', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null, 'done');
+  assert.match(calls[1].text, /admin_status = \?/);
+  assert.ok(calls[1].values.includes('done'));
+  await assert.rejects(() => createYdbListingsRepository(sql).listSchoolIdeaWorkflow('school-a',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null, 'unknown'), TypeError);
 
   const txCalls = [];
   let currentStatus = 'new';
@@ -819,10 +877,11 @@ test('listing insert binds user content as data and writes only pending status',
 
 test('listing submissions enforce a durable per-user hourly quota before insertion', async () => {
   let count = 0;
+  const windowStart = new Date(Date.now() - 30 * 60_000);
   const tx = async (strings, ...values) => {
     const text = strings.join('?');
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return count ? [[{ submission_count: count }]] : [[]];
-    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger); return [[]]; }
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
+    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -834,12 +893,41 @@ test('listing submissions enforce a durable per-user hourly quota before inserti
   assert.equal(count, 5);
 });
 
-test('idea submissions enforce the upstream five-per-hour durable quota', async () => {
-  let count = 0;
+test('listing submissions combine legacy hour-bucket rows before the rolling quota check', async () => {
+  const earliest = new Date(Date.now() - 40 * 60_000);
+  const legacyRows = [
+    { window_start: earliest, submission_count: 3 },
+    { window_start: new Date(Date.now() - 10 * 60_000), submission_count: 1 },
+  ];
   const tx = async (strings, ...values) => {
     const text = strings.join('?');
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return count ? [[{ submission_count: count }]] : [[]];
-    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger); return [[]]; }
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return [legacyRows.slice()];
+    if (text.includes('DELETE FROM fam_submission_quotas')) { legacyRows.length = 0; return [[]]; }
+    if (text.includes('UPSERT INTO fam_submission_quotas')) {
+      legacyRows.push({ window_start: new Date(values[2]), submission_count: values.find(Number.isInteger) });
+      return [[]];
+    }
+    return [[]];
+  };
+  const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
+  const repo = createYdbListingsRepository(sql);
+  const listing = { user_id: 'synthetic-user', school_id: 'synthetic-school', title: 'Книга', description: 'Учебник',
+    category: 'Учёба', price_text: 'Бесплатно', is_event: false, max_seats: 0, status: 'pending' };
+
+  assert.ok((await repo.createListing(listing)).id);
+  assert.equal(legacyRows.length, 1, 'overlapping legacy buckets are folded into one active row');
+  assert.equal(legacyRows[0].submission_count, 5, 'counts from both active buckets are preserved');
+  assert.equal(legacyRows[0].window_start.getTime(), earliest.getTime(), 'the oldest active window boundary is preserved');
+  assert.deepEqual(await repo.createListing(listing), { ok: false, code: 'rate_limited' });
+});
+
+test('idea submissions enforce the upstream five-per-hour durable quota', async () => {
+  let count = 0;
+  const windowStart = new Date(Date.now() - 30 * 60_000);
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?');
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
+    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -943,7 +1031,7 @@ test('avatar upload is atomically queued as linked private media and only same-s
   const imageKey = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
   const request = await repo.createAvatarReview({ userId: '11111111-1111-4111-8111-111111111111', schoolId: 'school-a', imageKey });
   assert.equal(request.status, 'pending');
-  assert.ok(calls.some(call => call.text.includes('SELECT submission_count FROM fam_submission_quotas')
+  assert.ok(calls.some(call => call.text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')
     && call.values.includes('listing')), 'avatar review consumes the shared listing quota');
   assert.ok(calls.some(call => call.text.includes('INSERT INTO fam_avatar_reviews')));
   assert.ok(calls.some(call => call.text.includes("UPDATE fam_pending_media SET status = 'linked'")));
@@ -963,7 +1051,7 @@ test('avatar review rejects an exhausted shared listing quota before linking the
     const text = strings.join('?'); calls.push({ text, values });
     if (text.includes('SELECT user_id, status FROM fam_pending_media')) return [[{ user_id: '11111111-1111-4111-8111-111111111111', status: 'pending' }]];
     if (text.includes('SELECT id FROM fam_avatar_reviews WHERE user_id')) return [[]];
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return [[{ submission_count: 5 }]];
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return [[{ window_start: new Date(), submission_count: 5 }]];
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -983,13 +1071,13 @@ test('own listing deletion is owner-bound and removes dependents in one transact
       return [[{ user_id: '11111111-1111-4111-8111-111111111111', is_event: true,
         image_key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' }]];
     }
-    if (text.includes('SELECT status FROM fam_pending_media')) return [[{ status: 'linked' }]];
+    if (text.includes('SELECT user_id FROM fam_pending_media')) return [[{ user_id: '11111111-1111-4111-8111-111111111111' }]];
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
   const repo = createYdbListingsRepository(sql);
   const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-  const result = await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', id);
+  const result = await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', id, 'school-a');
   assert.equal(result.id, id);
   assert.equal(result.media_cleanup.object_key, 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp');
   assert.ok(calls.some(call => call.text.includes('DELETE FROM fam_event_registrations')));
@@ -998,8 +1086,29 @@ test('own listing deletion is owner-bound and removes dependents in one transact
   assert.ok(calls.some(call => call.text.includes("SET status = 'deleting'")));
   assert.ok(calls.some(call => call.text.includes('DELETE FROM fam_listings')));
   assert.ok(calls.find(call => call.text.includes('DELETE FROM fam_listings')).values.includes('11111111-1111-4111-8111-111111111111'));
-  assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id), null);
+  assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id, 'school-a'), null);
   await assert.rejects(repo.deleteOwnListing('student-id', 'not-a-uuid'), TypeError);
+});
+
+test('own listing deletion refuses a foreign or unverified media reference before writing', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  for (const [imageKey, mediaOwner] of [
+    [`pending/${other}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`, other],
+    [`pending/${owner}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`, other],
+    ['arbitrary/private.webp', null],
+  ]) {
+    const calls = [];
+    const tx = async strings => {
+      const text = strings.join('?'); calls.push(text);
+      if (text.includes('SELECT user_id, is_event, image_key FROM fam_listings')) return [[{ user_id: owner, is_event: true, image_key: imageKey }]];
+      if (text.includes('SELECT user_id FROM fam_pending_media')) return [[{ user_id: mediaOwner }]];
+      return [[]];
+    };
+    const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
+    await assert.rejects(createYdbListingsRepository(sql).deleteOwnListing(owner, id, 'school-a'), /ownership_unverified/);
+    assert.ok(calls.every(query => !/^(?:UPDATE|DELETE|INSERT)/.test(query.trim())));
+  }
 });
 
 test('favorite repository binds user and listing ids and refuses to favorite a missing listing', async () => {
@@ -1011,11 +1120,12 @@ test('favorite repository binds user and listing ids and refuses to favorite a m
     return Promise.resolve([[]]);
   };
   const repo = createYdbListingsRepository(sql);
-  assert.equal(await repo.setFavorite('synthetic-user', 'inactive-listing', true), false);
+  assert.equal(await repo.setFavorite('synthetic-user', 'inactive-listing', true, 'school-a'), false);
   assert.equal(calls.length, 1);
   assert.ok(calls[0].values.includes('inactive-listing'));
   assert.ok(calls[0].text.includes("status = 'active'"));
-  await repo.setFavorite('synthetic-user', 'listing-1', false);
+  assert.ok(calls[0].values.includes('school-a'));
+  await repo.setFavorite('synthetic-user', 'listing-1', false, 'school-a');
   assert.equal(calls[1].text.includes('synthetic-user'), false);
   assert.ok(calls[1].values.includes('synthetic-user'));
   assert.ok(calls[1].values.includes('listing-1'));
@@ -1068,7 +1178,7 @@ test('message repository verifies same-school active recipient before inserting 
   assert.ok(calls.some(call => call.values.includes('school-id')));
   assert.ok(calls.some(call => call.values.includes('recipient-id')));
   assert.ok(calls.some(call => call.values.includes('Привет')));
-  const quotaRead = calls.find(call => call.text.includes('SELECT submission_count FROM fam_submission_quotas'));
+  const quotaRead = calls.find(call => call.text.includes('SELECT window_start, submission_count FROM fam_submission_quotas'));
   assert.ok(quotaRead.values.includes('message'));
   assert.match(quotaRead.text, /window_start > CurrentUtcTimestamp\(\) - Interval\('PT1M'\)/, 'message quota rolls from the last message');
 
@@ -1122,10 +1232,12 @@ test('message repository blocks cross-school participants and listings unrelated
   assert.equal(inserts.length, 0, 'a listing outside the sender/recipient pair is rejected before insert');
 });
 
-test('directly delivered messages enforce a rolling eight-per-minute durable account quota', async () => {
+test('direct messages enforce the source-compatible eight messages until a full quiet minute', async () => {
   const statements = [];
   let count = 0;
   let now = Date.now();
+  const firstMessageTime = now;
+  let windowStart = null;
   const sql = (strings, ...values) => {
     const text = strings.join('?');
     statements.push({ text, values });
@@ -1134,24 +1246,27 @@ test('directly delivered messages enforce a rolling eight-per-minute durable acc
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]]);
     if (text.includes('FROM fam_listings')) return Promise.resolve([[{ user_id: 'recipient-id', school_id: 'school-id' }]]);
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) {
-      return Promise.resolve(now - lastSentAt < 60_000 && count ? [[{ submission_count: count }]] : [[]]);
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) {
+      return Promise.resolve(windowStart !== null && now - windowStart < 60_000
+        ? [[{ window_start: new Date(windowStart), submission_count: count }]] : [[]]);
     }
-    if (text.includes('DELETE FROM fam_submission_quotas')) { count = 0; return Promise.resolve([[]]); }
     if (text.includes('UPSERT INTO fam_submission_quotas')) {
-      count = values.find(Number.isInteger);
-      lastSentAt = now;
+      count = values.find(Number.isInteger) ?? 1;
+      const preservedWindow = values.find(value => value instanceof Date);
+      windowStart = preservedWindow?.getTime() ?? now;
+      if (text.includes('CurrentUtcTimestamp()')) windowStart = now;
       return Promise.resolve([[]]);
     }
     return Promise.resolve([[]]);
   };
-  let lastSentAt = 0;
   sql.begin = callback => callback(sql);
   const repo = createYdbListingsRepository(sql);
   for (let index = 0; index < 8; index++) {
+    now += 10_000;
     assert.match((await repo.createMessage({ sender_id: 'sender-id', receiver_id: 'recipient-id',
       school_id: 'school-id', body: `Message ${index}` })).id, /^[0-9a-f-]{36}$/);
   }
+  assert.ok(now - firstMessageTime > 60_000, 'the burst spans more than one minute from its first message');
   assert.deepEqual(await repo.createMessage({ sender_id: 'sender-id', receiver_id: 'recipient-id',
     school_id: 'school-id', body: 'Message 9' }), { ok: false, code: 'rate_limited' });
   assert.equal(statements.filter(statement => statement.text.includes('INSERT INTO fam_messages')).length, 8);
@@ -1164,6 +1279,7 @@ test('directly delivered messages enforce a rolling eight-per-minute durable acc
 test('pending messages share the upstream eight-per-minute quota with delivered messages', async () => {
   const statements = [];
   let count = 0;
+  const windowStart = new Date(Date.now() - 20_000);
   const tx = async (strings, ...values) => {
     const text = strings.join('?');
     statements.push({ text, values });
@@ -1172,9 +1288,8 @@ test('pending messages share the upstream eight-per-minute quota with delivered 
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]];
     if (text.includes('FROM fam_listings')) return [[{ user_id: 'recipient-id', school_id: 'school-id' }]];
-    if (text.includes('SELECT submission_count FROM fam_submission_quotas')) return count ? [[{ submission_count: count }]] : [[]];
-    if (text.includes('DELETE FROM fam_submission_quotas')) { count = 0; return [[]]; }
-    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger); return [[]]; }
+    if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
+    if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -1183,7 +1298,7 @@ test('pending messages share the upstream eight-per-minute quota with delivered 
   for (let index = 0; index < 8; index++) assert.ok((await repo.createPendingMessage(pending)).id);
   await assert.rejects(repo.createPendingMessage(pending), error => error.code === 'rate_limited');
   assert.equal(statements.filter(statement => statement.text.includes('INSERT INTO fam_pending_messages')).length, 8);
-  assert.equal(statements.filter(statement => statement.text.includes('SELECT submission_count FROM fam_submission_quotas')
+  assert.equal(statements.filter(statement => statement.text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')
     && statement.values.includes('message')).length, 9);
   assert.deepEqual(await repo.createMessage({ ...pending }), { ok: false, code: 'rate_limited' },
     'pending submissions consume the same message quota as messages sent directly to the inbox');
@@ -1387,7 +1502,7 @@ test('event cancellation and organizer review surface YDB serialization conflict
     } });
     return createYdbListingsRepository(sql);
   };
-  assert.equal(await makeRepo('confirmed').cancelEventRegistration('event-id', 'student-id'), true);
+  assert.equal(await makeRepo('confirmed').cancelEventRegistration('event-id', 'student-id', 'school-a'), true);
   assert.equal(await makeRepo('pending').moderateEventRegistration(
     'event-id', 'student-id', 'organizer', 'school-a', 'rejected'), true);
   assert.deepEqual(options, []);
@@ -1427,14 +1542,16 @@ test('event occupancy query includes active status and authenticated school scop
   const sql = (strings, ...values) => {
     const text = strings.join('?');
     calls.push({ text, values });
-    return Promise.resolve(text.includes('INNER JOIN fam_listings')
+    return Promise.resolve(text.includes('LEFT JOIN fam_event_occupancy')
       ? [[{ taken: 2 }]] : [[]]);
   };
   const repo = createYdbListingsRepository(sql);
   assert.equal(await repo.getPublicEventOccupancy('active-event-id', 'school-a'), 2);
   assert.deepEqual(calls[0].values, ['active-event-id', 'school-a']);
-  assert.match(calls[0].text, /INNER JOIN fam_listings AS l ON l\.id = o\.event_id/);
+  assert.match(calls[0].text, /FROM fam_listings AS l\s+LEFT JOIN fam_event_occupancy AS o ON o\.event_id = l\.id/);
   assert.match(calls[0].text, /l\.school_id = \? AND l\.is_event = true AND l\.status = 'active'/);
+  const noRegistrations = () => Promise.resolve([[{ taken: null }]]);
+  assert.equal(await createYdbListingsRepository(noRegistrations).getPublicEventOccupancy('active-event-id', 'school-a'), 0);
   const hiddenSql = strings => Promise.resolve([[]]);
   assert.equal(await createYdbListingsRepository(hiddenSql).getPublicEventOccupancy('inactive-event-id', 'school-a'), null);
   await assert.rejects(repo.getPublicEventOccupancy('', 'school-a'), TypeError);
@@ -1486,10 +1603,66 @@ test('own idea history is bounded and scopes both ideas and image counts to the 
   const ownQuery = calls.find(call => call.text.includes('FROM fam_ideas'));
   assert.match(ownQuery.text, /user_id = \?/);
   assert.match(ownQuery.text, /school_id = \?/);
-  assert.match(ownQuery.text, /LIMIT 50/);
+  assert.match(ownQuery.text, /LIMIT 51/);
   assert.ok(ownQuery.values.includes('11111111-1111-4111-8111-111111111111'));
   const imageQuery = calls.find(call => call.text.includes('FROM fam_idea_images'));
   assert.match(imageQuery.text, /user_id = \?/);
   assert.match(imageQuery.text, /school_id = \?/);
   assert.ok(imageQuery.values.includes('school-a'));
+});
+
+test('own listing pages and deletion require a school and cannot cross school boundaries', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const calls = [];
+  const tx = async (strings, ...values) => {
+    const query = strings.join('?'); calls.push({ query, values });
+    if (query.includes('SELECT user_id, is_event, image_key')) {
+      assert.match(query, /school_id = \?/);
+      return values[1] === 'school-a' ? [[{ user_id: owner, is_event: false, image_key: '' }]] : [[]];
+    }
+    return [[]];
+  };
+  const sql = Object.assign((strings, ...values) => {
+    calls.push({ query: strings.join('?'), values }); return Promise.resolve([[]]);
+  }, { begin: callback => callback(tx) });
+  const repo = createYdbListingsRepository(sql);
+  await assert.rejects(repo.listOwnListingSummariesPage(owner, ''), TypeError);
+  await assert.rejects(repo.listOwnActiveListingIds(owner, ''), TypeError);
+  await assert.rejects(repo.deleteOwnListing(owner, id, ''), TypeError);
+  await repo.listOwnListingSummariesPage(owner, 'school-b', '123456.' + id);
+  assert.ok(calls[0].query.includes('school_id = ?'));
+  assert.ok(calls[0].values.includes('school-b'));
+  assert.equal(await repo.deleteOwnListing(owner, id, 'school-b'), null);
+  assert.equal(calls.some(({ query }) => /^\s*(DELETE|UPDATE)/.test(query)), false);
+});
+
+test('own listing lookup bounds IDs and scopes the query to owner, school and active status', async () => {
+  const id = '11111111-1111-4111-8111-111111111111', calls = [];
+  const sql = (strings, ...values) => {
+    calls.push({ text: strings.join('?'), values });
+    return Promise.resolve([[{ id }]]);
+  };
+  const repo = createYdbListingsRepository(sql);
+  assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', [id, id]), [id]);
+  assert.match(calls[0].text, /user_id = \?/);
+  assert.match(calls[0].text, /school_id = \?/);
+  assert.match(calls[0].text, /status = 'active'/);
+  assert.match(calls[0].text, /id IN \?/);
+  assert.ok(calls[0].values.includes('owner') && calls[0].values.includes('school-a'));
+  await assert.rejects(repo.lookupOwnActiveListingIds('owner', '', [id]), TypeError);
+  await assert.rejects(repo.lookupOwnActiveListingIds('owner', 'school-a', Array(101).fill(id)), TypeError);
+  assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', []), []);
+  assert.equal(calls.length, 1);
+});
+
+test('school administrators cannot verify their own staff position',async()=>{
+  let calls=0;
+  const sql=()=>{calls++;throw new Error('unexpected query');};
+  sql.begin=()=>{calls++;throw new Error('unexpected transaction');};
+  const repo=createYdbListingsRepository(sql);
+  assert.equal(await repo.reviewSchoolStaffVerification({
+    userId:'SAME-USER',reviewerId:'same-user',schoolId:'school',decision:'approved'
+  }),false);
+  assert.equal(calls,0);
 });

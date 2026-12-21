@@ -15,6 +15,24 @@ function fixture() {
   return { root, document };
 }
 
+test('private idea history is cleared on pagehide and reloaded on return', async () => {
+  const f = fixture(), events = {};
+  let release, reads = 0;
+  f.document.defaultView = { addEventListener: (name, fn) => { events[name] = fn; } };
+  const pending = initializeIdeaHistory({ ...f, fetchImpl: async () => {
+    if (++reads === 1) return new Promise(resolve => { release = resolve; });
+    return { ok: true, json: async () => ({ ok: true, ideas: [] }) };
+  } });
+  events.pagehide();
+  release({ ok: true, json: async () => ({ ok: true, ideas: [{ id: '11111111-1111-4111-8111-111111111111', text: 'Private' }] }) });
+  await pending;
+  assert.equal(f.root.hidden, true);
+  assert.equal(f.root.children[3].children.length, 0);
+  events.pageshow(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.equal(f.root.hidden, false);
+});
+
 test('idea history renders only bounded own API fields as text and private image routes', async () => {
   const f = fixture();
   await initializeIdeaHistory({ ...f, fetchImpl: async (url, options) => {
@@ -59,4 +77,67 @@ test('a participant can confirm deletion of their idea and refresh the private h
     ['/api/v1/me/ideas', 'GET'], ['/api/v1/ideas/11111111-1111-4111-8111-111111111111', 'DELETE'], ['/api/v1/me/ideas', 'GET'],
   ]);
   assert.match(f.root.children[1].textContent, /ещё не отправляли/);
+});
+
+test('refresh reads the current private idea status again', async () => {
+  const f = fixture(); let reads = 0;
+  await initializeIdeaHistory({ ...f, fetchImpl: async () => {
+    reads++;
+    return { ok: true, json: async () => ({ ok: true, ideas: [{
+      id: '11111111-1111-4111-8111-111111111111', text: 'Тестовая идея',
+      admin_status: 'new', ai_status: reads === 1 ? 'pending' : 'approved',
+    }] }) };
+  } });
+  assert.equal(f.root.children[3].children[0].children[1].textContent, 'Ожидает проверки безопасности');
+  f.root.children[4].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.equal(f.root.children[3].children[0].children[1].textContent, 'Отправлено школьной команде');
+});
+
+
+test('older ideas load and bulk deletion enumerates all pages before confirmation', async () => {
+  const f = fixture(), calls = [];
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const first = '22222222-2222-4222-8222-222222222222', second = '33333333-3333-4333-8333-333333333333';
+  const cursor = '1234567890123456.' + first;
+  let deleted = false, confirmation = '';
+  const fetchImpl = async (url, options = {}) => {
+    calls.push([url, options.method]);
+    if (options.method === 'DELETE') {
+      if (url.endsWith(second)) deleted = true;
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    const older = url.includes('before=');
+    return { ok: true, json: async () => ({ ok: true, owner_id: owner,
+      ideas: deleted ? [] : [{ id: older ? second : first, text: 'Тестовая идея' }],
+      has_more: !older && !deleted, next_cursor: older || deleted ? null : cursor }) };
+  };
+  await initializeIdeaHistory({ ...f, fetchImpl, confirmImpl: message => { confirmation = message; return true; } });
+  assert.equal(f.root.children[5].hidden, false);
+  f.root.children[5].listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.root.children[3].children.length, 2);
+  assert.equal(f.root.children[5].hidden, true);
+  await f.root.children[2].onclick();
+  assert.match(confirmation, /2/);
+  const deletes = calls.filter(([, method]) => method === 'DELETE');
+  assert.deepEqual(deletes.map(([url]) => url), ['/api/v1/ideas/' + first, '/api/v1/ideas/' + second]);
+  assert.match(f.root.children[1].textContent, /Удалены все ваши идеи: 2/);
+});
+
+test('bulk deletion refuses a changed account during pagination', async () => {
+  const f = fixture(), deletes = [];
+  const first = '22222222-2222-4222-8222-222222222222';
+  await initializeIdeaHistory({ ...f, confirmImpl: () => { throw Error('must not confirm'); },
+    fetchImpl: async (url, options = {}) => {
+      if (options.method === 'DELETE') deletes.push(url);
+      const older = url.includes('before=');
+      return { ok: true, json: async () => ({ ok: true,
+        owner_id: older ? '33333333-3333-4333-8333-333333333333' : '11111111-1111-4111-8111-111111111111',
+        ideas: [{ id: first, text: 'Тестовая идея' }], has_more: !older, next_cursor: older ? null : '1234567890123456.' + first }) };
+    } });
+  await f.root.children[2].onclick();
+  assert.deepEqual(deletes, []);
+  assert.match(f.root.children[1].textContent, /Удалено идей: 0/);
 });

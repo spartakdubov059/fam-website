@@ -102,7 +102,7 @@ body {
 .ru-own-listing-status { margin: 0; font-size: 0.9rem; }
 .ru-contact-form { display: grid; gap: 0.5rem; margin-top: 1rem; }
 .ru-contact-form textarea { width: 100%; min-height: 5rem; padding: 0.65rem; border: 1px solid #454752; border-radius: 0.6rem; background: #111218; color: #f5f6f8; font: inherit; resize: vertical; }
-.ru-contact-submit, .ru-message-send { width: fit-content; min-height: 40px; padding: 0.6rem 0.9rem; border: 0; border-radius: 0.55rem; background: #e7e9ee; color: #101116; font: inherit; font-weight: 700; cursor: pointer; }
+.ru-contact-submit, .ru-contact-open, .ru-message-send { width: fit-content; min-height: 40px; padding: 0.6rem 0.9rem; border: 0; border-radius: 0.55rem; background: #e7e9ee; color: #101116; font: inherit; font-weight: 700; cursor: pointer; }
 .ru-contact-status, .ru-messages-status { margin: 0; color: #b8bbc7; font-size: 0.9rem; }
 .ru-messages { margin: 1.5rem 0; padding: 1rem; border: 1px solid #30323a; border-radius: 1rem; background: #191b22; }
 .ru-messages[hidden], .ru-message-form[hidden] { display: none; }
@@ -121,6 +121,44 @@ body {
 .ru-board-category[aria-pressed="true"] { border-color: #b8a1ff; background: #373044; }
 .ru-board-count { grid-column: 1 / -1; margin: 0; color: #b8bbc7; font-size: 0.9rem; }
 .ru-listing-card[hidden] { display: none; }
+.ru-listings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:stretch; margin:0; }
+.ru-listing-card { min-width:0; padding:7px; border:1px solid rgba(255,255,255,.06); border-radius:15px; background:var(--surface); color:var(--text); }
+.ru-listing-category { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.ru-listing-photo { display:block; width:100%; height:100%; max-height:none; object-fit:cover; border-radius:13px; }
+.ru-listing-title { margin:0; color:var(--text); }
+.ru-listing-description { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin:0; color:var(--muted); font-size:11px; }
+.ru-listing-price { color:var(--text); }
+.l-details-btn { min-height:36px; border:0; border-radius:999px; padding:7px 12px; background:var(--gradient-violet); color:#fff; font-weight:750; }
+.ru-favorite-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.ru-favorite-toggle { min-height:34px; border:1px solid var(--border); border-radius:999px; padding:6px 10px; background:var(--surface-hover); color:var(--text); font-size:11px; }
+.ru-favorite-status { flex-basis:100%; }
+.ru-hero { position:relative; }
+.ru-promo-create { background:linear-gradient(140deg,#2A2E36,#191C22 70%); }
+.ru-promo-things { background:linear-gradient(140deg,#30343B,#1B1E24 70%); }
+.ru-promo-safety { background:linear-gradient(140deg,#34383F,#1D2026 70%); }
+.ru-promo-study { background:linear-gradient(140deg,#292F38,#171B21 70%); }
+.hero-carousel-controls { position:absolute; inset:50% 10px auto; display:flex; justify-content:space-between; pointer-events:none; transform:translateY(-50%); }
+.hero-carousel-controls button { pointer-events:auto; width:38px; height:38px; border:1px solid rgba(255,255,255,.18); border-radius:50%; background:rgba(15,16,20,.58); color:#fff; font-size:25px; backdrop-filter:blur(12px); }
+#mainContent { max-width:1100px; margin:0 auto; padding:14px 16px calc(96px + env(safe-area-inset-bottom,0px)); flex:1 0 auto; width:100%; position:relative; z-index:1; overflow:hidden; }
+#mainContent:not([data-ru-active-view="profile"]) > #ruAccountWorkflow,
+#mainContent:not([data-ru-active-view="profile"]) > #ruAvatarWorkflow,
+#mainContent:not([data-ru-active-view="profile"]) > #ruIdeaHistory,
+#mainContent:not([data-ru-active-view="profile"]) > #ruOwnListings,
+#mainContent:not([data-ru-active-view="profile"]) > #ruProfileSettings { display:none !important; }
+#ruSubmitStatus:empty { display:none; }
+.ru-discovery { margin-top:14px; }
+.ru-discovery .search-pill input { min-width:0; }
+#ruTabbar .tab-btn { position:relative; z-index:1; display:flex; flex:1; flex-direction:column; align-items:center; gap:2px; min-height:48px; padding:4px 8px; border:0; background:none; color:var(--muted); }
+#ruTabbar .tab-btn.active { color:var(--text); }
+#ruTabbar .tab-btn.active .tab-ico { color:#0b0b10; }
+#ruTabbar .tab-ico svg { width:20px; height:20px; }
+#ruTabbar .tabbar-indicator { top:4px; left:calc(12px + (100% - 24px) * .125 - 21px); }
+#ruTabbar[data-active-index="1"] .tabbar-indicator { left:calc(12px + (100% - 24px) * .375 - 21px); }
+#ruTabbar[data-active-index="2"] .tabbar-indicator { left:calc(12px + (100% - 24px) * .625 - 21px); }
+#ruTabbar[data-active-index="3"] .tabbar-indicator { left:calc(12px + (100% - 24px) * .875 - 21px); }
+@media (min-width:560px) { .ru-listings { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; } }
+@media (min-width:900px) { .ru-listings { grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; } }
+@media (max-width:520px) { #mainContent { padding-left:14px; padding-right:14px; } .header-inner { padding:10px 14px; } .header-actions { gap:6px; } .header-actions .button { padding:8px 10px; font-size:11px; } .ru-listings { gap:8px; } .ru-listing-card { padding:6px; } .ru-listing-description { font-size:10px; } }
 .ru-pulse-card[hidden] { display: none; }
 #ruPulse:not([data-afisha-active="true"]) > h2,
 #ruPulse:not([data-afisha-active="true"]) > .ru-pulse-status,
@@ -155,3 +193,42 @@ body {
 .ru-pulse-form input, .ru-pulse-form textarea, .ru-pulse-form select { width: 100%; box-sizing: border-box; padding: 0.65rem; border: 1px solid #454752; border-radius: 0.6rem; background: #111218; color: #f5f6f8; font: inherit; }
 .ru-pulse-form textarea { min-height: 5rem; resize: vertical; }
 .ru-pulse-form input[hidden] { display: none; }
+
+/* Keep guest guidance legible over the seasonal artwork. */
+.ru-winter-active .ru-board-status,
+.ru-winter-active .ru-board-login {
+  grid-column: 1 / -1;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: .55rem .8rem;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: .75rem;
+  background: #101923;
+  color: #f5f6f8;
+}
+.ru-winter-active .ru-board-login { text-decoration: underline; }
+.ru-winter-active .foryou-row h2 { text-shadow: 0 2px 6px #101923, 0 0 16px #101923; }
+.ru-board-search, .ru-board-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.ru-board-search input { flex: 1 1 14rem; min-width: 0; width: auto; }
+.ru-board-category:disabled { opacity: 0.5; cursor: default; }
+
+/* Each tab has its own screen. The header and bottom navigation remain available. */
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"],[data-ru-active-view="profile"]) > #boardSection,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"],[data-ru-active-view="profile"]) > .ru-discovery,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="profile"]) > #ruAfishaFeed,
+#mainContent[data-ru-active-view="favorites"] #ruPulse,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"]) > #ruModeration {
+  display:none !important;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #mainContent[data-ru-active-view="board"] > #boardSection,
+  #mainContent[data-ru-active-view="messages"] > #ruMessages,
+  #mainContent[data-ru-active-view="favorites"] > #ruAfishaFeed,
+  #mainContent[data-ru-active-view="profile"] > :is(#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
+    animation:pageInRight .35s var(--ios-ease, cubic-bezier(.22,1,.36,1)) both;
+  }
+  #mainContent[data-ru-direction="back"] > :is(#boardSection,#ruMessages,#ruAfishaFeed,#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
+    animation-name:pageInLeft;
+  }
+}

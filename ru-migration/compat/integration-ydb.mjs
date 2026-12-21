@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { formatMessageCursor } from '../app/backend/services/message-page-cursor.mjs';
 import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { Driver } from '@ydbjs/core';
@@ -14,6 +16,7 @@ import { createScheduledSafeAgentRunner } from '../app/backend/services/schedule
 import { createDatabaseActorResolver } from '../app/backend/auth/database-actor.mjs';
 import { createSuspensionWriteGuard } from '../app/backend/auth/suspension-write-guard.mjs';
 import { createListingsApi } from '../app/backend/services/listings-api.mjs';
+import { createServer } from '../app/backend/server.mjs';
 import { createMediaApi } from '../app/backend/services/media-api.mjs';
 import { createS3PendingImageStore } from '../app/backend/media/s3-pending-store.mjs';
 import { createAccountDeletionRecoveryOperation } from '../app/backend/services/recover-account-deletions.mjs';
@@ -26,14 +29,131 @@ import { createStepUpCookie } from '../app/backend/auth/step-up-cookie.mjs';
 const driver = new Driver('grpc://127.0.0.1:2136/local');
 let syntheticPendingImages;
 let quotaPendingImages;
+let cleanupSyntheticSchool;
 try {
   await driver.ready();
   const client = query(driver);
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  // Equal timestamps exercise the ID tie-breaker across poll pages.
+  const pollSchool = 'synthetic-polls-' + randomUUID(), pollUser = randomUUID();
+  const pollStamp = '2026-01-01T00:00:00Z', pollIds = [];
+  for (let i = 0; i < 7; i++) {
+    const id = randomUUID(); pollIds.push(id);
+    await sql`INSERT INTO fam_school_polls (poll_id, school_id, author_id, question, options_json, closes_at, created_at)
+      VALUES (${id}, ${pollSchool}, ${pollUser}, 'Синтетический опрос', '["Да","Нет"]',
+        Unwrap(CurrentUtcTimestamp() + Interval('P7D')), Unwrap(CAST(${pollStamp} AS Timestamp))); `;
+  }
+  const firstPolls = await repo.listSchoolPulse(pollSchool, pollUser);
+  assert.equal(firstPolls.polls.length, 3);
+  assert.ok(firstPolls.polls_next_cursor);
+  const secondPolls = await repo.listSchoolPollPage(pollSchool, pollUser, firstPolls.polls_next_cursor);
+  assert.equal(secondPolls.polls.length, 3);
+  const thirdPolls = await repo.listSchoolPollPage(pollSchool, pollUser, secondPolls.next_cursor);
+  assert.equal(thirdPolls.next_cursor, null);
+  assert.deepEqual([...firstPolls.polls, ...secondPolls.polls, ...thirdPolls.polls].map(p => p.id), pollIds.sort().reverse());
+  assert.deepEqual((await repo.listSchoolPollPage('synthetic-other-school', pollUser, firstPolls.polls_next_cursor)).polls, []);
+  const ideaSchool = 'synthetic-ideas-' + randomUUID();
+  const ideaReviewer = randomUUID();
+  for (const status of ['approved', 'approved', 'pending', 'rejected']) {
+    await sql`INSERT INTO fam_ideas (id, user_id, school_id, text, image_status, ai_status, ai_summary, ai_reason, admin_status, created_at)
+      VALUES (${randomUUID()}, ${randomUUID()}, ${ideaSchool}, 'synthetic', 'none', ${status}, '', '', 'new', CurrentUtcTimestamp());`;
+  }
+  const adminIdeas = await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'school_admin');
+  const councilIdeas = await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'council_member');
+  assert.equal(adminIdeas.length, 3);
+  assert.equal(councilIdeas.length, 2);
+  assert.ok(councilIdeas.every(row => row.ai_status === 'approved' && !Object.hasOwn(row, 'user_id')));
+  const ideaCursor = formatMessageCursor(adminIdeas[0].cursor_micros, adminIdeas[0].id);
+  assert.deepEqual((await repo.listPendingSchoolIdeas(ideaSchool, ideaReviewer, 'school_admin', ideaCursor)).map(row => row.id),
+    adminIdeas.slice(1).map(row => row.id));
+  assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-other-school', ideaReviewer, 'school_admin', ideaCursor), []);
+  const workflowRows = await repo.listSchoolIdeaWorkflow(ideaSchool, ideaReviewer);
+  assert.equal(workflowRows.length, 2, 'workflow only includes approved ideas');
+  assert.ok(workflowRows.every(row => typeof row.is_own === 'boolean' && !Object.hasOwn(row, 'user_id')));
+  const workflowCursor = formatMessageCursor(workflowRows[0].cursor_micros, workflowRows[0].id);
+  assert.deepEqual((await repo.listSchoolIdeaWorkflow(ideaSchool, ideaReviewer, workflowCursor)).map(row => row.id),
+    workflowRows.slice(1).map(row => row.id));
+  assert.deepEqual(await repo.listSchoolIdeaWorkflow('synthetic-other-school', ideaReviewer, workflowCursor), []);
+  // The ID tie-breaker must recover every row when a page ends within one timestamp.
+  const workflowSchool = 'synthetic-workflow-' + randomUUID();
+  const workflowStamp = new Date('2026-01-01T00:00:00Z'), workflowIds = [];
+  for (let i = 0; i < 53; i++) {
+    const id = randomUUID(); workflowIds.push(id);
+    await sql`INSERT INTO fam_ideas (id, user_id, school_id, text, image_status, ai_status, ai_summary, ai_reason, admin_status, created_at)
+      VALUES (${id}, ${ideaReviewer}, ${workflowSchool}, 'synthetic', 'none', 'approved', '', '', 'new', ${workflowStamp});`;
+  }
+  const workflowPage = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer);
+  assert.equal(workflowPage.length, 51);
+  const workflowNext = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer,
+    formatMessageCursor(workflowPage[49].cursor_micros, workflowPage[49].id));
+  assert.deepEqual(new Set([...workflowPage.slice(0, 50), ...workflowNext].map(row => row.id)), new Set(workflowIds));
+  assert.ok([...workflowPage, ...workflowNext].every(row => row.is_own && !Object.hasOwn(row, 'user_id')));
+  await sql`UPDATE fam_ideas SET admin_status = 'done' WHERE id = ${workflowIds[52]};`;
+  const completedIdeas = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer, null, 'done');
+  assert.deepEqual(completedIdeas.map(row => row.id), [workflowIds[52]]);
+  assert.deepEqual(await repo.listSchoolIdeaWorkflow('synthetic-other-school', ideaReviewer, null, 'done'), []);
+  const newIdeas = await repo.listSchoolIdeaWorkflow(workflowSchool, ideaReviewer, null, 'new');
+  assert.equal(newIdeas.length, 51);
+  assert.ok(newIdeas.every(row => row.admin_status === 'new'));
+
+  // Both administrative target lists must reach users beyond the first hundred.
+  const targetSchool = 'synthetic-target-pages-' + randomUUID(), targetActor = randomUUID(), targetIds = [];
+  for (let i = 0; i < 103; i++) {
+    const id = randomUUID(); targetIds.push(id);
+    await sql`INSERT INTO fam_user_profiles (issuer, subject, user_id, school_id, role, active)
+      VALUES ('https://issuer.synthetic', ${id}, ${id}, ${targetSchool}, 'council_member', true);`;
+  }
+  for (const list of [repo.listSuspensionTargets, repo.listSchoolRoleTargets]) {
+    const first = await list(targetSchool, targetActor);
+    assert.equal(first.length, 101);
+    const second = await list(targetSchool, targetActor, first[99].id);
+    assert.deepEqual(new Set([...first.slice(0, 100), ...second].map(row => row.id)), new Set(targetIds));
+    assert.deepEqual(await list('synthetic-other-school', targetActor, first[99].id), []);
+  }
+
+  const reviewSchool = 'synthetic-review-' + randomUUID();
+  for (let i = 0; i < 3; i++) {
+    await sql`INSERT INTO fam_pending_messages (id, sender_id, receiver_id, school_id, listing_id, body, created_at)
+      VALUES (${randomUUID()}, 'synthetic-sender', 'synthetic-receiver', ${reviewSchool}, '', 'synthetic', CurrentUtcTimestamp());`;
+  }
+  const reviewRows = await repo.listPendingMessages(reviewSchool);
+  assert.equal(reviewRows.length, 3);
+  const reviewCursor = formatMessageCursor(reviewRows[0].cursor_micros, reviewRows[0].id);
+  const nextReviewRows = await repo.listPendingMessages(reviewSchool, reviewCursor);
+  assert.deepEqual(nextReviewRows.map(row => row.id), reviewRows.slice(1).map(row => row.id));
+  assert.deepEqual(await repo.listPendingMessages('synthetic-other-school', reviewCursor), []);
+
+  // Lookup remains bounded even for accounts with more history than the list endpoint supports.
+  const notificationOwner = 'synthetic-notification-owner';
+  await repo.saveNotificationReadStates(notificationOwner, ['release:one', 'dismissed:release:one']);
+  await repo.saveNotificationReadStates('synthetic-other-owner', ['release:other']);
+  const notificationRows = await repo.lookupNotificationReadStates(notificationOwner,
+    ['release:one', 'dismissed:release:one', 'release:other', 'release:missing']);
+  assert.deepEqual(new Set(notificationRows.map(row => row.notification_key)),
+    new Set(['release:one', 'dismissed:release:one']));
+  assert.deepEqual(await repo.lookupNotificationReadStates(notificationOwner, []), []);
+
+  const issueAccountSuspension = repo.issueAccountSuspension.bind(repo);
+  repo.issueAccountSuspension = async input => {
+    try { return await issueAccountSuspension(input); }
+    catch (error) {
+      const chain = [];
+      for (let current = error, depth = 0; current && depth < 4; current = current.cause, depth += 1) {
+        chain.push(`${current?.name || 'Error'}: ${String(current?.message || 'unknown')}`);
+        if (Array.isArray(current?.issues)) chain.push(JSON.stringify(current.issues));
+      }
+      console.error('YDB_SYNTHETIC_SUSPENSION_ISSUE_ERROR:', chain.join(' <- ').slice(0, 2400));
+      throw error;
+    }
+  };
   const schemaHealth = await createYdbSchemaHealthCheck(sql, { identifier, fragment, join })();
-  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 39, content_read: false, write_permissions_checked: false });
+  assert.deepEqual(schemaHealth, { ok: true, tables_checked: 45, content_read: false, write_permissions_checked: false });
+  const schoolSeedCollision = (await sql`SELECT id FROM fam_schools WHERE id = 'lyceum_3' LIMIT 1;`)[0];
+  assert.equal(schoolSeedCollision.length, 0, 'synthetic school catalogue fixture must not overwrite an existing row');
+  await sql`INSERT INTO fam_schools (id, name, city) VALUES ('lyceum_3', 'Синтетический лицей', 'Синтетический город');`;
+  cleanupSyntheticSchool = () => sql`DELETE FROM fam_schools WHERE id = 'lyceum_3';`;
   const stepClock = Math.floor(Date.now() / 1000) - 10;
   const stepVerifyClock = stepClock + 1;
   const stepIdentity = { issuer: 'https://issuer.synthetic', subject: 'step-up-subject', email: 'step-up@example.test' };
@@ -240,10 +360,18 @@ try {
   assert.equal((await mediaApi(apiRequest('GET', `/api/v1/listings/${ownerPrivateListing.id}/photo`, 'synthetic-media'))).status, 404,
     'another student in the same school cannot read a non-public listing photo');
   const syntheticPng = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 42, g: 90, b: 140 } } }).png().toBuffer();
-  const uploadRequest = Readable.from([syntheticPng]);
-  uploadRequest.method = 'POST'; uploadRequest.url = '/api/v1/media/pending';
-  uploadRequest.headers = { authorization: 'Bearer synthetic-media', 'content-type': 'image/png', 'content-length': String(syntheticPng.length) };
-  const mediaUpload = await mediaApi(uploadRequest);
+  const mediaServer = createServer({ mediaApi });
+  await new Promise((resolve, reject) => {
+    mediaServer.once('error', reject);
+    mediaServer.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+  const origin = `http://127.0.0.1:${mediaServer.address().port}`;
+  const mediaRequest = (method, path, token, body, contentType) => fetch(origin + path, { method,
+    headers: { authorization: `Bearer ${token}`, ...(contentType ? { 'content-type': contentType } : {}) },
+    ...(body ? { body } : {}) });
+  const uploaded = await mediaRequest('POST', '/api/v1/media/pending', 'synthetic-media', syntheticPng, 'image/png');
+  const mediaUpload = { status: uploaded.status, body: await uploaded.json() };
   assert.equal(mediaUpload.status, 201);
   const mediaKey = mediaUpload.body.image.key;
   const storedImage = privateObjects.get(mediaKey);
@@ -257,6 +385,22 @@ try {
   assert.ok(mediaListing?.id, 'the verified uploader can link their own private image to a pending listing');
   const linkedMediaRow = await sql`SELECT status FROM fam_pending_media WHERE object_key = ${mediaKey} LIMIT 1;`;
   assert.equal(linkedMediaRow[0][0].status, 'linked');
+  const photoPath = `/api/v1/listings/${mediaListing.id}/photo`;
+  assert.equal((await mediaRequest('GET', photoPath, 'synthetic-media')).status, 403);
+  const moderatorPhoto = await mediaRequest('GET', photoPath, 'synthetic-admin');
+  assert.equal(moderatorPhoto.status, 200);
+  assert.match(moderatorPhoto.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(Buffer.from(await moderatorPhoto.arrayBuffer()), storedImage.body);
+  const decision = JSON.stringify({ decision: 'approve' });
+  assert.equal((await mediaRequest('PATCH', photoPath, 'synthetic-media', decision, 'application/json')).status, 403);
+  const approved = await mediaRequest('PATCH', photoPath, 'synthetic-admin', decision, 'application/json');
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).photo_status, 'approved');
+  assert.equal((await mediaRequest('GET', photoPath, 'synthetic-media')).status, 200);
+  assert.equal((await mediaRequest('GET', photoPath, 'synthetic-registrant')).status, 404);
+  } finally {
+    await new Promise((resolve, reject) => mediaServer.close(error => error ? reject(error) : resolve()));
+  }
   await syntheticPendingImages.close();
   syntheticPendingImages = null;
   const savedNotificationState = await listingsApi(apiRequest('POST', '/api/v1/notification-reads', 'synthetic-registrant', {
@@ -273,6 +417,9 @@ try {
   assert.ok(Number.isInteger(globalAgentMetrics.listings.active));
   assert.ok(Number.isInteger(globalAgentMetrics.safety.unreviewed));
   assert.ok(Number.isInteger(globalAgentMetrics.ideas.pending));
+  assert.ok(Number.isInteger(globalAgentMetrics.safety.high_unreviewed));
+  assert.ok(globalAgentMetrics.safety.high_unreviewed <= globalAgentMetrics.safety.unreviewed);
+  assert.deepEqual(Object.keys(globalAgentMetrics.tasks).sort(), ['blocked_24h', 'completed_24h', 'failed_24h', 'queued']);
   await repo.saveGlobalAgentDailyReport({ date: '2026-11-14',
     summary: 'Синтетическая внутренняя сводка', metrics: globalAgentMetrics });
   const savedGlobalAgentReport = await sql`SELECT report_date, summary, metrics_json FROM fam_agent_daily_reports WHERE report_date = '2026-11-14';`;
@@ -519,9 +666,10 @@ try {
     { status: 200, body: { ok: true, email_verified: true } });
   console.log('YDB_PROFILE_EMAIL_VERIFICATION_PASS: unverified identity is blocked, synthetic code verifies, and YDB stores only HMAC digests');
   const profileSubmission = await listingsApi(apiRequest('POST', '/api/v1/profile-requests', 'synthetic-new-student', {
-    school_id: 'lyceum_3', first_name: 'Тест', last_name: 'Профиль', class_name: '7Б', role: 'school_admin',
+    school_id: 'lyceum_3', first_name: 'Тест', last_name: 'Профиль', class_name: '7Б',
+    person_type: 'student', role: 'school_admin',
   }));
-  assert.equal(profileSubmission.status, 202);
+  assert.equal(profileSubmission.status, 202, JSON.stringify(profileSubmission));
   assert.equal(profileSubmission.body.status, 'pending');
   const privateProfileStatus = await listingsApi(apiRequest('GET', '/api/v1/profile-requests', 'synthetic-new-student'));
   assert.equal(privateProfileStatus.status, 200);
@@ -637,21 +785,46 @@ try {
   assert.equal(changedStaffPosition.status, 200);
   assert.equal(changedStaffPosition.body.profile.staff_verification_status, 'pending',
     'changing a verified staff position requires school administrator review again');
-  const apiSubmission = await listingsApi(apiRequest('POST', '/api/v1/listings', 'synthetic-student', {
-    title: 'Обмен учебниками', description: 'Синтетическое объявление для интеграционной проверки', category: 'Учёба',
-  }));
-  assert.equal(apiSubmission.status, 201);
-  assert.equal(apiSubmission.body.status, 'pending');
-  const pendingApiListings = await repo.listActiveListings('synthetic-school');
-  assert.equal(pendingApiListings.some(row => row.id === apiSubmission.body.id), false,
-    'API submissions remain invisible before school moderation');
-  assert.equal((await listingsApi(apiRequest('PATCH', `/api/v1/listings/${apiSubmission.body.id}/moderation`, 'synthetic-student', { decision: 'approve' }))).status, 403,
-    'student cannot moderate even when using a valid database-backed identity');
-  const apiApproval = await listingsApi(apiRequest('PATCH', `/api/v1/listings/${apiSubmission.body.id}/moderation`, 'synthetic-admin', { decision: 'approve' }));
-  assert.deepEqual(apiApproval, { status: 200, body: { ok: true, status: 'active' } });
-  const approvedApiListings = await repo.listActiveListings('synthetic-school');
-  assert.equal(approvedApiListings.some(row => row.id === apiSubmission.body.id), true,
-    'approved API submission becomes visible through public projection');
+  // Exercise the actual HTTP routing, JSON serialization and YDB-backed
+  // authorization together. The identity provider is synthetic in this test.
+  const httpServer = createServer({ listingsApi });
+  await new Promise((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(0, '127.0.0.1', resolve);
+  });
+  let approvedListingId;
+  try {
+    const origin = `http://127.0.0.1:${httpServer.address().port}`;
+    const request = async (method, path, token, body) => {
+      const response = await fetch(origin + path, { method,
+        headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}) });
+      return { status: response.status, body: await response.json() };
+    };
+    const page = await fetch(origin + '/');
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /shell-bootstrap\.js/);
+    const apiSubmission = await request('POST', '/api/v1/listings', 'synthetic-student', {
+      title: 'Обмен учебниками', description: 'Синтетическое объявление для интеграционной проверки', category: 'Учёба',
+    });
+    assert.equal(apiSubmission.status, 201);
+    assert.equal(apiSubmission.body.status, 'pending');
+    const listingId = apiSubmission.body.id;
+    approvedListingId = listingId;
+    const before = await request('GET', '/api/v1/listings', 'synthetic-student');
+    assert.equal(before.status, 200);
+    assert.equal(before.body.listings.some(row => row.id === listingId), false);
+    assert.equal((await request('PATCH', `/api/v1/listings/${listingId}/moderation`, 'synthetic-student',
+      { decision: 'approve' })).status, 403);
+    const approval = await request('PATCH', `/api/v1/listings/${listingId}/moderation`, 'synthetic-admin',
+      { decision: 'approve' });
+    assert.deepEqual(approval, { status: 200, body: { ok: true, status: 'active' } });
+    const after = await request('GET', '/api/v1/listings', 'synthetic-student');
+    assert.equal(after.status, 200);
+    assert.equal(after.body.listings.some(row => row.id === listingId), true);
+  } finally {
+    await new Promise((resolve, reject) => httpServer.close(error => error ? reject(error) : resolve()));
+  }
   const title = "Синтетическая книга'); DELETE FROM fam_listings; --";
   const listing = await repo.createListing({ user_id: 'synthetic-user', school_id: 'synthetic-school', title,
     description: 'Учебник', category: 'Учёба', price_text: 'Бесплатно', is_event: false,
@@ -661,15 +834,15 @@ try {
   assert.equal(sets[0][0].user_id, 'synthetic-user');
   assert.equal(sets[0][0].school_id, 'synthetic-school');
   assert.equal(sets[0][0].status, 'pending');
-  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true), false, 'pending listings cannot be favorited');
+  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true, 'synthetic-school'), false, 'pending listings cannot be favorited');
   const beforeDirectModeration = await repo.listActiveListings('synthetic-school');
-  assert.equal(beforeDirectModeration.some(row => row.id === apiSubmission.body.id), true,
+  assert.equal(beforeDirectModeration.some(row => row.id === approvedListingId), true,
     'the separately API-approved item remains public');
   assert.equal(beforeDirectModeration.some(row => row.id === listing.id), false, 'pending content must not appear publicly');
   assert.equal(await repo.moderateListing(listing.id, 'other-school', '33333333-3333-4333-8333-333333333333', 'active'), false, 'other school cannot moderate');
   assert.equal(await repo.moderateListing(listing.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true, 'school moderator can approve pending listing');
   const publicListings = await repo.listActiveListings('synthetic-school');
-  assert.equal(publicListings.some(row => row.id === apiSubmission.body.id), true);
+  assert.equal(publicListings.some(row => row.id === approvedListingId), true);
   const publicDirectListing = publicListings.find(row => row.id === listing.id);
   assert.ok(publicDirectListing);
   assert.deepEqual(await repo.listActiveListings('other-school'), [], 'the public feed never returns another school\'s listings');
@@ -680,7 +853,7 @@ try {
   assert.equal(await repo.moderateListing(notificationOwnerListing.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true);
   const schoolNotificationFeed = await listingsApi(apiRequest('GET', '/api/v1/notifications/listings', 'synthetic-registrant'));
   assert.equal(schoolNotificationFeed.status, 200);
-  assert.ok(schoolNotificationFeed.body.listings.some(row => row.id === apiSubmission.body.id),
+  assert.ok(schoolNotificationFeed.body.listings.some(row => row.id === approvedListingId),
     'a member receives notifications for another active listing from their school');
   assert.ok(schoolNotificationFeed.body.listings.some(row => row.id === listing.id));
   assert.ok(!schoolNotificationFeed.body.listings.some(row => row.id === notificationOwnerListing.id),
@@ -690,7 +863,7 @@ try {
   const otherSchoolNotificationFeed = await listingsApi(apiRequest('GET', '/api/v1/notifications/listings', 'synthetic-other-school'));
   assert.deepEqual(otherSchoolNotificationFeed, { status: 200, body: { ok: true, listings: [] } },
     'notification query does not return another school\'s active content');
-  assert.ok(await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', notificationOwnerListing.id),
+  assert.ok(await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', notificationOwnerListing.id, 'synthetic-school'),
     'remove the isolated notification fixture before unrelated own-listing assertions');
   assert.equal(await repo.getListingContactRecipient(listing.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'), 'synthetic-user',
     'a same-school member can contact the owner of an active listing');
@@ -701,28 +874,42 @@ try {
   assert.equal(publicDirectListing.title, title);
   assert.equal(Object.hasOwn(publicDirectListing, 'user_id'), false);
   assert.equal(Object.hasOwn(publicDirectListing, 'school_id'), false);
-  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true), true);
-  assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), [listing.id]);
-  assert.equal(await repo.setFavorite('synthetic-user', listing.id, false), true);
-  assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), []);
+  assert.equal(await repo.setFavorite('synthetic-user', listing.id, true, 'synthetic-school'), true);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), [listing.id]);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','other-school'), [],
+    'favorites from a previous school must not be exposed in another school');
+  await assert.rejects(repo.listFavoriteIds('synthetic-user'), /invalid favorite scope/);
+  assert.deepEqual(await repo.lookupFavoriteIds('synthetic-user','synthetic-school',[listing.id,randomUUID()]),[listing.id]);
+  assert.deepEqual(await repo.lookupFavoriteIds('synthetic-user','other-school',[listing.id]),[]);
+  assert.deepEqual(await repo.lookupFavoriteIds('another-user','synthetic-school',[listing.id]),[]);
+  await assert.rejects(repo.lookupFavoriteIds('synthetic-user','synthetic-school',Array(101).fill(listing.id)),/invalid favorite scope/);
+  assert.equal(await repo.setFavorite('synthetic-user', listing.id, false, 'synthetic-school'), true);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), []);
 
   const deletionPhotoKey = 'pending/11111111-1111-4111-8111-111111111111/cccccccc-cccc-4ccc-8ccc-cccccccccccc.webp';  await repo.registerPendingImage('11111111-1111-4111-8111-111111111111', deletionPhotoKey);
   const deletable = await repo.createListing({ user_id: '11111111-1111-4111-8111-111111111111', school_id: 'synthetic-school',
     title: 'Своё синтетическое объявление', description: 'Проверка удаления владельцем', category: 'Учёба',
     price_text: 'Бесплатно', is_event: false, max_seats: 0, image_key: deletionPhotoKey, photo_status: 'approved', status: 'pending' });
   assert.equal(await repo.moderateListing(deletable.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true);
-  assert.equal(await repo.setFavorite('synthetic-user', deletable.id, true), true);
+  assert.equal(await repo.setFavorite('synthetic-user', deletable.id, true, 'synthetic-school'), true);
   assert.deepEqual((await listingsApi(apiRequest('GET', '/api/v1/me/listings', 'synthetic-registrant'))).body.listing_ids, [deletable.id],
     'private own-listing projection only returns the authenticated student’s active ids');
   assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-student', null))).status, 404,
     'a different student cannot remove someone else’s listing');
-  assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-admin', null))).status, 403,
-    'school staff cannot use the ordinary-student self-delete route');
+  assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-admin', null))).status, 404,
+    'school staff cannot use the owner route for someone else’s listing');
+  const foreignPhoto = 'pending/22222222-2222-4222-8222-222222222222/dddddddd-dddd-4ddd-8ddd-dddddddddddd.webp';
+  await sql`UPDATE fam_listings SET image_key = ${foreignPhoto} WHERE id = ${deletable.id};`;
+  assert.equal((await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-registrant', null))).status, 503,
+    'a corrupted foreign media reference blocks deletion');
+  assert.equal((await sql`SELECT id FROM fam_listings WHERE id = ${deletable.id};`)[0].length, 1);
+  assert.equal((await sql`SELECT status FROM fam_pending_media WHERE object_key = ${deletionPhotoKey};`)[0][0].status, 'linked');
+  await sql`UPDATE fam_listings SET image_key = ${deletionPhotoKey} WHERE id = ${deletable.id};`;
   const ownDelete = await listingsApi(apiRequest('DELETE', `/api/v1/listings/${deletable.id}`, 'synthetic-registrant', null));
   assert.deepEqual(ownDelete, { status: 200, body: { ok: true, deleted: true, image_cleanup: 'complete' } });
   assert.deepEqual(deletedMediaKeys, [deletionPhotoKey]);
   assert.equal((await repo.listActiveListings('synthetic-school')).some(row => row.id === deletable.id), false);
-  assert.deepEqual(await repo.listFavoriteIds('synthetic-user'), []);
+  assert.deepEqual(await repo.listFavoriteIds('synthetic-user','synthetic-school'), []);
   assert.equal((await sql`SELECT object_key FROM fam_pending_media WHERE object_key = ${deletionPhotoKey};`)?.[0]?.length ?? 0, 0,
     'deleted listing cleanup removes its media registry entry after the object store confirms deletion');
   const idea = await repo.createIdea({ user_id: 'synthetic-user', school_id: 'synthetic-school',
@@ -754,15 +941,18 @@ try {
   assert.equal((await sql`SELECT admin_status FROM fam_ideas WHERE id = ${idea.id};`)[0][0].admin_status, 'done');
   assert.deepEqual(new Set((await sql`SELECT action FROM fam_school_content_audit WHERE entity_id = ${idea.id};`)[0].map(row => row.action)),
     new Set(['idea_text_approved', 'idea_workflow_in_progress', 'idea_workflow_done']), 'status transitions are audited without storing idea text');
+  // Use a real fixture listing belonging to the sender, not an unrelated profile UUID.
   const linkedListingId = listing.id;
+  assert.ok(linkedListingId);
   const message = await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111', school_id: 'synthetic-school', listing_id: linkedListingId, body: 'Синтетическое одобренное сообщение' });
   assert.match(message.id, /^[0-9a-f-]{36}$/i, 'message linked to an existing same-school participant listing is inserted');
   for (let index = 0; index < 7; index++) {
-    await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
-      school_id: 'synthetic-school', body: `Синтетическое сообщение ${index}` });
+    const accepted = await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
+      school_id: 'synthetic-school', listing_id: linkedListingId, body: `Синтетическое сообщение ${index}` });
+    assert.ok(accepted?.id, `message ${index + 2} must be accepted before counting quota`);
   }
   assert.deepEqual(await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
-    school_id: 'synthetic-school', body: 'Девятое синтетическое сообщение' }), { ok: false, code: 'rate_limited' });
+    school_id: 'synthetic-school', listing_id: linkedListingId, body: 'Девятое синтетическое сообщение' }), { ok: false, code: 'rate_limited' });
   const messageQuota = await sql`SELECT submission_count FROM fam_submission_quotas
     WHERE user_id = 'synthetic-user' AND action = 'message' ORDER BY window_start DESC LIMIT 1;`;
   assert.equal(messageQuota?.[0]?.[0]?.submission_count, 8, 'direct messages enforce the eight-per-minute bucket');
@@ -777,15 +967,58 @@ try {
   assert.deepEqual(await repo.listMessages('unrelated-user', 'synthetic-school'), []);
   assert.equal(await repo.markMessageRead('synthetic-user', 'synthetic-school', message.id), false, 'sender cannot mark the recipient inbox as read');
   assert.equal(await repo.markMessageRead('11111111-1111-4111-8111-111111111111', 'synthetic-school', message.id), true);
+  // A separate synthetic school exercises pages beyond the old 100-row cap.
+  const inboxOwner = 'abababab-abab-4aba-8aba-abababababab';
+  const inboxPeer = 'bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';
+  const otherPeer = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+  for (let start = 0; start < 106; start += 10) {
+    await Promise.all(Array.from({ length: Math.min(10, 106 - start) }, (_, index) => {
+      const n = start + index;
+      const id = 'dddddddd-dddd-4ddd-8ddd-' + String(n + 1).padStart(12, '0');
+      return sql`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
+        VALUES (${id},${inboxOwner},${n === 105 ? otherPeer : inboxPeer},'synthetic-history-school','',
+          ${'Synthetic history ' + n},true,Unwrap(CAST('2026-01-01T00:00:00.000000Z' AS Timestamp)));`;
+    }));
+  }
+  const inboxFirst = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school');
+  const inboxNext = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { page: 1 });
+  assert.equal(inboxFirst.messages.length, 100); assert.equal(inboxFirst.has_more, true);
+  assert.equal(inboxNext.messages.length, 6); assert.equal(inboxNext.has_more, false);
+  assert.equal(new Set([...inboxFirst.messages, ...inboxNext.messages].map(row => row.id)).size, 106);
+  assert.ok(inboxFirst.next_cursor);
+  await sql`INSERT INTO fam_messages (id,sender_id,receiver_id,school_id,listing_id,body,is_read,created_at)
+    VALUES ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',${inboxOwner},${otherPeer},'synthetic-history-school','',
+      'New synthetic message',true,Unwrap(CAST('2026-01-02T00:00:00.000000Z' AS Timestamp))); `;
+  const inboxAfterInsert = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { before: inboxFirst.next_cursor });
+  assert.deepEqual(inboxAfterInsert.messages.map(row => row.id), inboxNext.messages.map(row => row.id),
+    'new messages must not shift the older page');
+  const peerFirst = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { peerId: inboxPeer });
+  const peerNext = await repo.listMessagesPage(inboxOwner, 'synthetic-history-school', { peerId: inboxPeer, page: 1 });
+  assert.equal(peerFirst.has_more, true); assert.equal(peerNext.messages.length, 5);
+  assert.ok([...peerFirst.messages, ...peerNext.messages].every(row => row.receiver_id === inboxPeer));
+  assert.deepEqual(await repo.listMessagesPage(inboxOwner, 'other-school'), { messages: [], has_more: false, next_cursor: null });
   const readRows = await sql`SELECT is_read FROM fam_messages WHERE id = ${message.id};`;
   assert.equal(readRows[0][0].is_read, true);
   assert.deepEqual(await repo.createMessage({ sender_id: 'synthetic-user', receiver_id: '22222222-2222-4222-8222-222222222222', school_id: 'synthetic-school', body: 'cross-school synthetic' }),
     { ok: false, code: 'recipient_unavailable' });
 
   await sql`DELETE FROM fam_submission_quotas WHERE user_id = 'synthetic-user' AND action = 'message';`;
-  const pendingMessageResponse = await listingsApi(apiRequest('POST', '/api/v1/messages', 'synthetic-user', {
+  const messageServer = createServer({ listingsApi });
+  await new Promise((resolve, reject) => {
+    messageServer.once('error', reject);
+    messageServer.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+  const origin = `http://127.0.0.1:${messageServer.address().port}`;
+  const request = async (method, path, token, body) => {
+    const response = await fetch(origin + path, { method,
+      headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: response.status, body: await response.json() };
+  };
+  const pendingMessageResponse = await request('POST', '/api/v1/messages', 'synthetic-user', {
     receiver_id: '11111111-1111-4111-8111-111111111111', body: 'Синтетическое сообщение ожидает школьной проверки',
-  }));
+  });
   assert.equal(pendingMessageResponse.status, 201);
   assert.deepEqual({ ok: pendingMessageResponse.body.ok, status: pendingMessageResponse.body.status }, { ok: true, status: 'pending' });
   const pendingMessageQuota = await sql`SELECT submission_count FROM fam_submission_quotas
@@ -799,14 +1032,25 @@ try {
   assert.equal((await repo.listPendingMessages('lyceum_3')).some(row => row.id === pendingMessageId), false,
     'pending messages are school-scoped');
   assert.equal(await repo.decidePendingMessage({ messageId: pendingMessageId, schoolId: 'synthetic-school', reviewerId: '44444444-4444-4444-8444-444444444444', decision: 'approve' }), false,    'an administrator from another school cannot approve the message');
-  const messageReviewQueue = await listingsApi(apiRequest('GET', '/api/v1/messages/moderation', 'synthetic-admin', null));
+  const beforeDelivery = await request('GET', '/api/v1/messages', 'synthetic-registrant');
+  assert.equal(beforeDelivery.status, 200);
+  assert.equal(beforeDelivery.body.messages.some(row => row.id === pendingMessageId), false);
+  assert.equal((await request('GET', '/api/v1/messages/moderation', 'synthetic-registrant')).status, 403);
+  const messageReviewQueue = await request('GET', '/api/v1/messages/moderation', 'synthetic-admin');
   assert.equal(messageReviewQueue.status, 200);
   assert.equal(messageReviewQueue.body.messages.some(row => row.id === pendingMessageId), true);
-  const messageReview = await listingsApi(apiRequest('PATCH', `/api/v1/messages/moderation/${pendingMessageId}`, 'synthetic-admin', { decision: 'approve' }));
+  const messageReview = await request('PATCH', `/api/v1/messages/moderation/${pendingMessageId}`, 'synthetic-admin', { decision: 'approve' });
   assert.equal(messageReview.status, 200);
   assert.equal((await repo.listPendingMessages('synthetic-school')).some(row => row.id === pendingMessageId), false);
   assert.equal((await repo.listMessages('11111111-1111-4111-8111-111111111111', 'synthetic-school')).some(row => row.id === pendingMessageId), true,
     'approved message is atomically delivered to the recipient inbox');
+  const delivered = await request('GET', '/api/v1/messages', 'synthetic-registrant');
+  assert.equal(delivered.status, 200);
+  assert.equal(delivered.body.messages.some(row => row.id === pendingMessageId), true);
+  assert.equal((await request('PATCH', `/api/v1/messages/${pendingMessageId}/read`, 'synthetic-registrant')).status, 200);
+  } finally {
+    await new Promise((resolve, reject) => messageServer.close(error => error ? reject(error) : resolve()));
+  }
 
   const rejectedPending = await repo.createPendingMessage({ sender_id: 'synthetic-user', receiver_id: '11111111-1111-4111-8111-111111111111',
     school_id: 'synthetic-school', body: 'Синтетическое сообщение будет отклонено' });
@@ -818,6 +1062,16 @@ try {
     title: 'Синтетическая встреча с ограниченным числом мест', description: 'Проверка атомарной записи', category: 'Афиша',
     price_text: 'Бесплатно', is_event: true, event_date: '2099-05-01', event_time: '12:00', event_type: 'limited', max_seats: 1, status: 'pending' });
   assert.equal(await repo.moderateListing(limitedEvent.id, 'synthetic-school', '33333333-3333-4333-8333-333333333333', 'active'), true);
+  const eventFavoriteUser = '11111111-1111-4111-8111-111111111111';
+  assert.equal(await repo.setFavorite(eventFavoriteUser, limitedEvent.id, true, 'synthetic-school'), true);
+  const favoriteEvents = await repo.listActiveListingsPage('synthetic-school', { favoriteUserId: eventFavoriteUser });
+  assert.ok(favoriteEvents.listings.some(row => row.id === limitedEvent.id && row.is_event === true),
+    'favorited events are included in the favorites page');
+  const publicEventCheckPage = await repo.listActiveListingsPage('synthetic-school');
+  assert.equal(publicEventCheckPage.listings.some(row => row.id === limitedEvent.id), false,
+    'events remain in the public agenda');
+  assert.equal(await repo.setFavorite(eventFavoriteUser, limitedEvent.id, false, 'synthetic-school'), true);
+
   const eventApiRequest = apiRequest('POST', `/api/v1/listings/${limitedEvent.id}/registrations`, 'synthetic-registrant', null);
   const registrationResponse = await listingsApi(eventApiRequest);
   assert.equal(registrationResponse.status, 201);
@@ -828,7 +1082,29 @@ try {
     'a student from another school cannot register for the event');
   assert.equal(await repo.getEventOccupancy(limitedEvent.id), 1, 'a rejected cross-school registration does not consume a seat');
   await assert.rejects(repo.registerForEvent(limitedEvent.id, '22222222-2222-4222-8222-222222222222', 'synthetic-school'), error => error.code === 'no_seats_available');
-  assert.equal(await repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111'), true);
+  assert.equal(await repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'other-school'), false);
+  assert.equal(await repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'), true);
+  // Exercise the real keyset boundary on a separate synthetic school.
+  const pageSchool = 'synthetic-event-pages', pageUser = 'synthetic-page-user';
+  const pageIds = Array.from({ length: 101 }, () => randomUUID());
+  const listingValues = join(pageIds.map(id => fragment`(${id},${pageUser},${pageSchool},'Тест','Тест',
+    'Мероприятия','Бесплатно',true,'2099-12-31','12:00','open',Unwrap(CAST(0 AS Uint32)),
+    '','none','active',CurrentUtcTimestamp())`), ',');
+  await sql`INSERT INTO fam_listings (id,user_id,school_id,title,description,category,price_text,is_event,
+    event_date,event_time,event_type,max_seats,image_key,photo_status,status,created_at) VALUES ${listingValues};`;
+  const registrationValues = join(pageIds.map(id => fragment`(${id},${pageUser},${pageSchool},'confirmed',CurrentUtcTimestamp())`), ',');
+  await sql`INSERT INTO fam_event_registrations (event_id,user_id,school_id,status,created_at) VALUES ${registrationValues};`;
+  const firstPage = await repo.listEventRegistrations(pageUser, pageSchool);
+  assert.equal(firstPage.registrations.length, 100);
+  assert.equal(firstPage.has_more, true);
+  const lastPage = await repo.listEventRegistrations(pageUser, pageSchool, firstPage.next_cursor);
+  assert.equal(lastPage.registrations.length, 1);
+  assert.equal(lastPage.has_more, false);
+  assert.deepEqual(new Set([...firstPage.registrations, ...lastPage.registrations].map(row => row.event_id)), new Set(pageIds));
+  assert.deepEqual((await repo.listEventRegistrations(pageUser, 'other-school')).registrations, []);
+  const scopedRegistrations = await repo.listEventRegistrations('11111111-1111-4111-8111-111111111111', 'synthetic-school');
+  assert.ok(scopedRegistrations.registrations.some(row => row.event_id === limitedEvent.id));
+  assert.deepEqual((await repo.listEventRegistrations('11111111-1111-4111-8111-111111111111', 'other-school')).registrations, []);
   assert.equal(await repo.getEventOccupancy(limitedEvent.id), 0);
   assert.deepEqual((await listingsApi(apiRequest('GET', '/api/v1/event-registrations', 'synthetic-registrant'))).body.registrations
     .filter(row => row.event_id === limitedEvent.id).map(row => row.status), ['cancelled']);
@@ -841,7 +1117,7 @@ try {
   assert.equal(reRegistration.status, 'confirmed', 'a cancelled registration can be created again');
   assert.equal(await repo.getEventOccupancy(limitedEvent.id), 1);
   const cancelRegisterRace = await Promise.allSettled([
-    repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111'),
+    repo.cancelEventRegistration(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'),
     repo.registerForEvent(limitedEvent.id, '11111111-1111-4111-8111-111111111111', 'synthetic-school'),
   ]);
   assert.equal(cancelRegisterRace.filter(result => result.status === 'fulfilled').length, 1,
@@ -1071,9 +1347,14 @@ try {
   const submittedIdea = ideaQueue.body.ideas.find(idea => idea.id === ideaSubmission.body.id);
   assert.equal(submittedIdea.image_status, 'pending');  assert.deepEqual(submittedIdea.image_keys, [attachedIdeaImageKey]);
   assert.equal(Object.hasOwn(submittedIdea, 'user_id'), false, 'school review queue omits the submitter identity');
-  assert.equal(submittedIdea.ai_status, 'approved', 'unflagged text follows the free local fallback review path');
+  assert.equal(submittedIdea.ai_status, 'pending', 'no provider means human review');
+  assert.equal((await listingsApi(apiRequest('GET', '/api/v1/school/ideas', 'synthetic-council'))).body.ideas
+    .some(item => item.id === ideaSubmission.body.id), false, 'pending text is not visible to council');
+  assert.equal((await listingsApi(apiRequest('PATCH', `/api/v1/school/ideas/${ideaSubmission.body.id}/images`, 'synthetic-council', { decision: 'approve' }))).status, 404);
+  assert.deepEqual(await listingsApi(apiRequest('PATCH', `/api/v1/school/ideas/${ideaSubmission.body.id}/moderation`, 'synthetic-admin', { decision: 'approve' })),
+    { status: 200, body: { ok: true, ai_status: 'approved' } });
   assert.ok((await listingsApi(apiRequest('GET', '/api/v1/school/ideas', 'synthetic-council'))).body.ideas
-    .some(item => item.id === ideaSubmission.body.id), 'council can review photos after the text passes the local safety gate');
+    .some(item => item.id === ideaSubmission.body.id), 'council can review photos after school approval');
   assert.deepEqual((await listingsApi(apiRequest('GET', '/api/v1/school/ideas', 'synthetic-lyceum-admin'))).body.ideas, [],
     'school idea queue is isolated by school');
   assert.deepEqual(await listingsApi(apiRequest('PATCH', `/api/v1/school/ideas/${ideaSubmission.body.id}/images`, 'synthetic-council', { decision: 'approve' })),
@@ -1089,8 +1370,10 @@ try {
     { status: 200, body: { ok: true, image_status: 'rejected' } });
   const rejectedIdeaRow = await sql`SELECT image_status FROM fam_ideas WHERE id = ${rejectedIdea.body.id};`;
   assert.deepEqual(rejectedIdeaRow[0][0], { image_status: 'rejected' });
-  assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-school', '66666666-6666-4666-8666-666666666666', 'council_member')
+  assert.deepEqual(await repo.listPendingSchoolIdeas('synthetic-school', '33333333-3333-4333-8333-333333333333', 'school_admin')
     .then(rows => rows.find(row => row.id === rejectedIdea.body.id)?.image_keys), []);
+  assert.equal((await repo.listPendingSchoolIdeas('synthetic-school', '66666666-6666-4666-8666-666666666666', 'council_member'))
+    .some(row => row.id === rejectedIdea.body.id), false, 'pending text remains hidden from council');
   assert.equal(await repo.getSchoolIdeaImage(rejectedIdea.body.id, 0), null,
     'rejected school idea image is no longer readable');
   assert.equal((await sql`SELECT status FROM fam_pending_media WHERE object_key = ${rejectedIdeaImageKey};`)[0][0].status, 'pending',
@@ -1218,6 +1501,26 @@ try {
   const quotaUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab';
   const quotaListing = { user_id: quotaUserId, school_id: 'synthetic-school', title: 'Синтетическое объявление',    description: 'Проверка ограничения количества', category: 'Учёба', price_text: 'Бесплатно', is_event: false,
     max_seats: 0, status: 'pending' };
+  const legacyBucketUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad';
+  const legacyBucketListing = { ...quotaListing, user_id: legacyBucketUserId, title: 'Синтетическая проверка старых окон' };
+  const firstLegacyWindow = new Date(Date.now() - 40 * 60_000);
+  const secondLegacyWindow = new Date(Date.now() - 10 * 60_000);
+  await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+    VALUES (${legacyBucketUserId}, 'listing', Unwrap(CAST(${firstLegacyWindow.toISOString()} AS Timestamp)), Unwrap(CAST(3 AS Uint32)));`;
+  await sql`INSERT INTO fam_submission_quotas (user_id, action, window_start, submission_count)
+    VALUES (${legacyBucketUserId}, 'listing', Unwrap(CAST(${secondLegacyWindow.toISOString()} AS Timestamp)), Unwrap(CAST(1 AS Uint32)));`;
+  assert.ok((await repo.createListing(legacyBucketListing)).id,
+    'one remaining listing is allowed after aggregating both active legacy hour buckets');
+  const consolidatedLegacyQuota = await sql`SELECT window_start, submission_count FROM fam_submission_quotas
+    WHERE user_id = ${legacyBucketUserId} AND action = 'listing' ORDER BY window_start;`;
+  assert.equal(consolidatedLegacyQuota[0].length, 1, 'legacy quota buckets are consolidated in YDB');
+  assert.equal(Number(consolidatedLegacyQuota[0][0].submission_count), 5, 'legacy quota counts are preserved');
+  assert.equal(new Date(consolidatedLegacyQuota[0][0].window_start).getTime(), firstLegacyWindow.getTime(),
+    'consolidation retains the earliest active quota window');
+  assert.deepEqual(await repo.createListing(legacyBucketListing), { ok: false, code: 'rate_limited' },
+    'the next listing remains blocked after legacy buckets are consolidated');
+  await sql`DELETE FROM fam_listings WHERE user_id = ${legacyBucketUserId};`;
+  await sql`DELETE FROM fam_submission_quotas WHERE user_id = ${legacyBucketUserId};`;
   for (let i = 0; i < 5; i++) await repo.createListing(quotaListing);
   const listingQuotaState = await sql`SELECT action, submission_count, window_start FROM fam_submission_quotas WHERE user_id = ${quotaUserId};`;
   assert.equal(Number(listingQuotaState[0].find(row => row.action === 'listing')?.submission_count), 5,
@@ -1282,7 +1585,7 @@ try {
   assert.equal(initialCoderQueueHealth.queued, 1);
   assert.equal(initialCoderQueueHealth.claimed, 0);
   assert.deepEqual(Object.keys(initialCoderQueueHealth).sort(),
-    ['claimed', 'expired_leases', 'failed_last_24h', 'in_progress', 'oldest_queued_minutes', 'queued']);
+    ['awaiting_approval', 'claimed', 'expired_leases', 'failed_last_24h', 'in_progress', 'oldest_queued_minutes', 'queued']);
   const initialAgentMetrics = await agentQueue.getAgentTaskMetrics();
   assert.ok(initialAgentMetrics.some(row => row.agent_key === 'technical' && row.status === 'queued' && row.count === 1));
   assert.ok(initialAgentMetrics.every(row => Object.keys(row).sort().join(',') === 'agent_key,count,status'),
@@ -1318,8 +1621,18 @@ try {
   assert.equal(claimedCoderQueueHealth.claimed, 1);
   const claimedAgentMetrics = await agentQueue.getAgentTaskMetrics();
   assert.ok(claimedAgentMetrics.some(row => row.agent_key === 'technical' && row.status === 'claimed' && row.count === 1));
+  assert.equal(await agentQueue.releaseSafeCoderTask({ id: coderClaim.id, workerId: 'fam-agent-qwen-coder-v1',
+    claimToken: coderClaim.claim_token }), true, 'archive failure can safely return an unstarted claim');
+  const releasedCoderRow = await sql`SELECT status, attempt_count, claim_token FROM fam_agent_tasks WHERE id = ${coderTask.id};`;
+  assert.equal(releasedCoderRow?.[0]?.[0]?.status, 'queued');
+  assert.equal(releasedCoderRow?.[0]?.[0]?.attempt_count, 0, 'archive failure does not consume an execution attempt');
+  assert.equal(releasedCoderRow?.[0]?.[0]?.claim_token, null);
+  const archiveRetryClaim = await agentQueue.claimSafeCoderTask({ workerId: 'fam-agent-qwen-coder-v1', leaseSeconds: 7200 });
+  assert.notEqual(archiveRetryClaim.claim_token, coderClaim.claim_token);
   assert.equal(await agentQueue.finishSafeCoderTask({ id: coderClaim.id, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: coderClaim.claim_token, resultCode: 'model_failed' }), true);
+    claimToken: coderClaim.claim_token, resultCode: 'model_failed' }), false, 'released claim token is stale');
+  assert.equal(await agentQueue.finishSafeCoderTask({ id: archiveRetryClaim.id, workerId: 'fam-agent-qwen-coder-v1',
+    claimToken: archiveRetryClaim.claim_token, resultCode: 'model_failed' }), true);
   assert.equal(await agentQueue.finishSafeCoderTask({ id: coderClaim.id, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: coderClaim.claim_token, resultCode: 'model_failed' }), false, 'finished coder leases cannot be replayed');
   const failedRetryClaim = await agentQueue.claimSafeCoderTask({ workerId: 'fam-agent-qwen-coder-v1', leaseSeconds: 7200 });
@@ -1421,20 +1734,27 @@ try {
   assert.equal(await agentQueue.heartbeatSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token }), true);
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: lifecycleClaim.claim_token, stage: 'model_generated' }), true);
+    claimToken: lifecycleClaim.claim_token, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
   assert.equal(await agentQueue.heartbeatSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token }), true);
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: lifecycleClaim.claim_token, stage: 'qa_passed' }), true);
+    claimToken: lifecycleClaim.claim_token, stage: 'qa_passed', patchSha256: 'a'.repeat(64), reviewerId: 'fam-ru-independent-qa-v1' }), true);
+  const lifecyclePrUrl = 'https://github.com/spartakdubov059/fam-website/pull/42';
+  const lifecycleCommitSha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(await agentQueue.advanceSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
-    claimToken: lifecycleClaim.claim_token, stage: 'pr_created', prNumber: 42 }), true);
-  const lifecycleResult = await sql`SELECT status, claimed_by, claim_token, lease_expires_at, result_summary
+    claimToken: lifecycleClaim.claim_token, stage: 'pr_created', prNumber: 42,
+    prUrl: lifecyclePrUrl, commitSha: lifecycleCommitSha }), true);
+  const lifecycleResult = await sql`SELECT status, claimed_by, claim_token, lease_expires_at, result_summary,
+      pr_url, pr_commit_sha
     FROM fam_agent_tasks WHERE id = ${lifecycleTaskId} LIMIT 1;`;
-  assert.equal(lifecycleResult?.[0]?.[0]?.status, 'in_progress');
+  assert.equal(lifecycleResult?.[0]?.[0]?.status, 'awaiting_approval');
   assert.equal(lifecycleResult?.[0]?.[0]?.claimed_by, null, 'PR handoff releases the worker');
   assert.equal(lifecycleResult?.[0]?.[0]?.claim_token, null);
   assert.equal(lifecycleResult?.[0]?.[0]?.lease_expires_at, null);
-  assert.match(lifecycleResult?.[0]?.[0]?.result_summary ?? '', /№42/);
+  assert.equal(lifecycleResult?.[0]?.[0]?.pr_url, lifecyclePrUrl);
+  assert.equal(lifecycleResult?.[0]?.[0]?.pr_commit_sha, lifecycleCommitSha);
+  assert.ok(lifecycleResult?.[0]?.[0]?.result_summary?.includes(`${lifecyclePrUrl} (${lifecycleCommitSha})`));
+  assert.match(lifecycleResult?.[0]?.[0]?.result_summary ?? '', /независимая проверка кода, CI и решение владельца ещё ожидаются/);
   assert.equal(await agentQueue.heartbeatSafeCoderTask({ id: lifecycleTaskId, workerId: 'fam-agent-qwen-coder-v1',
     claimToken: lifecycleClaim.claim_token }), false, 'a released claim cannot heartbeat or replay');
   await sql`DELETE FROM fam_agent_task_events WHERE task_id = ${lifecycleTaskId};`;
@@ -1510,12 +1830,13 @@ try {
     AND task_type IN ('system_health_check', 'daily_report_digest', 'site_error_digest');`;
   assert.deepEqual(new Set((scheduledRows?.[0] ?? []).map(row => `${row.task_type}:${row.status}`)),
     new Set(['system_health_check:completed', 'daily_report_digest:completed', 'site_error_digest:completed']));
-  console.log('YDB_LOCAL_INTEGRATION_PASS: school profile/role/deletion requests, same-school account and listing deletion, school content/polls, own-profile identity, private media cleanup, manual school-scoped avatar review and approval, aggregate agent reports and school-bound idea review, allowlisted hourly error telemetry, idempotent concurrent enqueue and exclusive lease-based safe agent queue, 03:40/04:00/04:30 UTC schedule-to-worker flows with negative 04:15/04:45 checks, synthetic health checks and real digest handlers, persistent hourly listing/idea/image-upload quotas, four secondary lookup indexes, listings, favorites, ideas, messages, events, all on disposable synthetic local database');
+  console.log('YDB_LOCAL_INTEGRATION_PASS: school profile/role/deletion requests, same-school account and listing deletion, school content/polls, own-profile identity, private media cleanup, manual school-scoped avatar review and approval, aggregate agent reports and school-bound idea review, allowlisted hourly error telemetry, idempotent concurrent enqueue and exclusive lease-based safe agent queue, exact PR URL and commit evidence on owner-approval tasks, 03:40/04:00/04:30 UTC schedule-to-worker flows with negative 04:15/04:45 checks, synthetic health checks and real digest handlers, persistent hourly listing/idea/image-upload quotas, four secondary lookup indexes, listings, favorites, ideas, messages, events, all on disposable synthetic local database');
 } catch (error) {
   console.error(inspect(error, { depth: null }));
   process.exitCode = 1;
 } finally {
   syntheticPendingImages?.close();
   quotaPendingImages?.close();
+  try { await cleanupSyntheticSchool?.(); } catch { /* disposable fixture cleanup is best effort */ }
   await driver.close();
 }

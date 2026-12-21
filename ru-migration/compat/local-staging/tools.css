@@ -1,0 +1,9 @@
+:root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #10131d; color: #eef4ff; }
+body { margin: 0; }
+main { max-width: 46rem; margin: auto; padding: 1.25rem; }
+section { margin: 1rem 0; padding: 1rem; border: 1px solid #39475c; border-radius: 1rem; background: #1b2535; }
+h1, h2 { line-height: 1.2; }
+a { color: #a8ddff; }
+form { display: flex; flex-wrap: wrap; gap: .6rem; }
+button { font: inherit; border: 0; border-radius: .7rem; padding: .65rem 1rem; color: #10131d; background: #a8ddff; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

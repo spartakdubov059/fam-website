@@ -18,6 +18,7 @@ function fixture(file = { type: 'image/png', size: 100, name: 'synthetic.png' })
     querySelector: () => login,
     createElement: tag => ({ tagName: tag, children: [], listeners: {}, append(...nodes) { this.children.push(...nodes); },
       addEventListener(name, handler) { this.listeners[name] = handler; }, setAttribute(name, value) { this[name] = value; },
+      remove() { const index = shellChildren.indexOf(this); if (index >= 0) shellChildren.splice(index, 1); },
       querySelector(selector) { return selector.includes('button') ? { disabled: false } : this.children.find(child => child.role === 'status'); },
       reset() { this.wasReset = true; } }) };
   class FormDataMock { get(name) { return values[name] ?? form.elements[name]?.value ?? ''; } }
@@ -58,7 +59,8 @@ test('large listing photos fail locally when browser compression cannot fit the 
 
 test('listing form authenticates first, then uploads a private photo and submits its key to the Russian API', async () => {
   const f = fixture();
-  const calls = [];
+  const calls = [], events = [];
+  f.document.dispatchEvent = event => events.push(event.type);
   await initializeListingSubmission({ ...f, fetchImpl: async (url, init = {}) => {
     calls.push({ url, init });
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
@@ -78,6 +80,7 @@ test('listing form authenticates first, then uploads a private photo and submits
   assert.equal(JSON.parse(calls[2].init.body).image_key, 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp');
   assert.equal(JSON.parse(calls[2].init.body).price_text, 'Бесплатно');
   assert.equal(f.form.wasReset, true);
+  assert.deepEqual(events, ['ru:listing-submitted']);
   assert.match(f.status.textContent, /отправлено/);
 });
 

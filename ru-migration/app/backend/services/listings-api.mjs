@@ -5,17 +5,38 @@ import { isSchoolClassName } from '../policies/school-catalog.mjs';
 import { requestSchoolProfile } from './request-school-profile.mjs';
 import { createSchoolPulseApi } from './school-pulse-api.mjs';
 import { createAccountDeletionApi } from './account-deletion-api.mjs';
-import { SCHOOL_CATALOG } from '../policies/school-catalog.mjs';
 import { createSiteErrorTelemetry } from './site-error-telemetry.mjs';
 import { hasFreshConfirmation } from '../auth/fresh-confirmation.mjs';
 import { createRoleEmailVerification } from './role-email-verification.mjs';
 import { createStepUpEmailVerification } from './step-up-email-verification.mjs';
+import { parseMessageCursor, formatMessageCursor } from './message-page-cursor.mjs';
 
 const MAX_CONTENT_SUBMISSION_BYTES = 16 * 1024;
 
-export function createListingsApi({ authenticate, resolveActor, repository, review, safetyKey, schools = SCHOOL_CATALOG,
+const TARGET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function targetPageCursor(url) {
+  const params = new URL(url || '/', 'http://localhost').searchParams;
+  const after = params.get('after');
+  if ([...params.keys()].some(key => key !== 'after') || params.getAll('after').length > 1
+      || (after !== null && !TARGET_ID.test(after))) return { valid: false };
+  return { valid: true, after };
+}
+async function targetPage(url, list, schoolId, actorId) {
+  const cursor = targetPageCursor(url);
+  if (!cursor.valid) return { status: 400, body: { ok: false, error: 'invalid_target_cursor' } };
+  try {
+    const rows = await list(schoolId, actorId, ...(cursor.after === null ? [] : [cursor.after]));
+    if (!Array.isArray(rows) || rows.length > 101) throw new Error('incomplete_targets');
+    const hasMore = rows.length > 100;
+    const next = hasMore ? rows[99].id : null;
+    if (hasMore && !TARGET_ID.test(next || '')) throw new Error('invalid_target');
+    return { status: 200, body: { ok: true, targets: rows.slice(0, 100), has_more: hasMore, next_after: next } };
+  } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+}
+
+export function createListingsApi({ authenticate, resolveActor, repository, review, safetyKey, schools = null,
   pendingImages = null, now = Date.now, verificationKey, sendRoleVerificationEmail, emailVerification = null,
-  stepUpCookie = null, sendStepUpEmail, stepUpEmailVerification = null }) {
+  stepUpCookie = null, sendStepUpEmail, stepUpEmailVerification = null, moderationAdvisor = null }) {
   const schoolPulseApi = createSchoolPulseApi({ authenticate, resolveActor, repository, now });
   const accountDeletionApi = createAccountDeletionApi({ authenticate, resolveActor, repository, pendingImages, now });
   const siteErrorTelemetry = createSiteErrorTelemetry({ repository, now: () => new Date(now()) });
@@ -52,6 +73,35 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
   };
   return async function handle(req, functionContext = null) {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    if (pathname === '/api/v1/moderation/advice' && req.method === 'POST') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id || !['school_admin', 'council_member'].includes(actor.role)) {
+        return { status: 403, body: { ok: false, error: 'forbidden' } };
+      }
+      const gate = await schoolRoleSuspensionGate(actor); if (gate) return gate;
+      let input;
+      try {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } }; chunks.push(chunk); }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      if (!input || Object.keys(input).length !== 2 || !['listing', 'message'].includes(input.kind)
+          || typeof input.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.id)) {
+        return { status: 400, body: { ok: false, error: 'invalid_advice_request' } };
+      }
+      if (input.kind === 'message' && actor.role !== 'school_admin') return { status: 403, body: { ok: false, error: 'forbidden' } };
+      if (typeof moderationAdvisor?.advise !== 'function' || typeof repository?.getPendingModerationText !== 'function') {
+        return { status: 503, body: { ok: false, error: 'advice_unavailable' } };
+      }
+      try {
+        const text = await repository.getPendingModerationText({ ...input, schoolId: actor.school_id });
+        if (typeof text !== 'string') return { status: 404, body: { ok: false, error: 'pending_item_unavailable' } };
+        const advice = await moderationAdvisor.advise(text);
+        return { status: 200, body: { ok: true, advice, advisory_only: true } };
+      } catch { return { status: 503, body: { ok: false, error: 'advice_unavailable' } }; }
+    }
     if (pathname === '/api/v1/me/step-up/email' && req.method === 'POST') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
@@ -68,7 +118,9 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         catch { return { status: 503, body: { ok: false, error: 'step_up_verification_unavailable' } }; }
         return result.ok ? { status: 200, body: { ok: true, sent: true } }
           : { status: ['step_up_unavailable', 'email_delivery_unavailable', 'verified_email_required'].includes(result.code) ? 503 : 429,
-            body: { ok: false, error: result.code || 'step_up_verification_unavailable' } };
+            body: { ok: false, error: result.code || 'step_up_verification_unavailable',
+              ...(Number.isSafeInteger(result.retry_after_seconds) && result.retry_after_seconds > 0 && result.retry_after_seconds <= 3600
+                ? { retry_after_seconds: result.retry_after_seconds } : {}) } };
       }
       if (input?.action === 'verify') {
         if (!stepUpCookie?.issue) return { status: 503, body: { ok: false, error: 'step_up_unavailable' } };
@@ -103,6 +155,20 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 16 * 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } }; chunks.push(chunk); }
         input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      if (input && Object.hasOwn(input, 'lookup_keys')) {
+        const keys = input.lookup_keys;
+        if (Object.hasOwn(input, 'notification_keys') || !Array.isArray(keys) || keys.length > 100
+            || keys.some(key => typeof key !== 'string' || key.length < 1 || key.length > 220 || /[\u0000-\u001f\u007f]/u.test(key)))
+          return { status: 400, body: { ok: false, error: 'invalid_notification_keys' } };
+        if (typeof repository?.lookupNotificationReadStates !== 'function')
+          return { status: 503, body: { ok: false, error: 'notification_state_unavailable' } };
+        try {
+          const rows = await repository.lookupNotificationReadStates(actor.id, [...new Set(keys)]);
+          if (!Array.isArray(rows) || rows.length > keys.length)
+            return { status: 503, body: { ok: false, error: 'notification_state_incomplete' } };
+          return { status: 200, body: { ok: true, notification_keys: rows.map(row => row.notification_key) } };
+        } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      }
       const keys = input?.notification_keys;
       if (!Array.isArray(keys) || keys.length > 100 || keys.some(key => typeof key !== 'string'
           || key.length < 1 || key.length > 220 || /[\u0000-\u001f\u007f]/u.test(key))) {
@@ -112,6 +178,54 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       try {
         await repository.saveNotificationReadStates(actor.id, [...new Set(keys)]);
         return { status: 200, body: { ok: true } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
+    if (req.method === 'GET' && pathname === '/api/v1/notifications/messages') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_notification_cursor' } };
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.listRecentIncomingNotificationMessages !== 'function')
+        return { status: 503, body: { ok: false, error: 'notification_feed_unavailable' } };
+      try {
+        const rows = await repository.listRecentIncomingNotificationMessages(actor.id, actor.school_id, ...(before === null ? [] : [before]));
+        if (!Array.isArray(rows) || rows.length > 51)
+          return { status: 503, body: { ok: false, error: 'notification_feed_incomplete' } };
+        const hasMore = rows.length > 50;
+        const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+        const messages = rows.slice(0, 50).filter(row => row?.receiver_id === actor.id).map(row => ({
+          id: row.id, sender_id: row.sender_id, receiver_id: row.receiver_id, listing_id: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.listing_id || '') ? row.listing_id : null,
+          body: typeof row.body === 'string' ? row.body.slice(0, 100) : '',
+          is_read: row.is_read === true, created_at: row.created_at,
+        }));
+        let unreadBadgeCount = null;
+        if (before === null && typeof repository.countUnreadIncomingMessages === 'function') {
+          try {
+            const count = await repository.countUnreadIncomingMessages(actor.id, actor.school_id);
+            if (Number.isInteger(count) && count >= 0 && count <= 10) unreadBadgeCount = count;
+          } catch { /* The feed remains available when the badge cannot be verified. */ }
+        }
+        return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor,
+          unread_badge_count: unreadBadgeCount } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
+    const activeListingMatch = pathname.match(/^\/api\/v1\/listings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
+    if (req.method === 'GET' && activeListingMatch) {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.getActiveSchoolListing !== 'function')
+        return { status: 503, body: { ok: false, error: 'listing_read_unavailable' } };
+      try {
+        const listing = await repository.getActiveSchoolListing(actor.school_id, activeListingMatch[1]);
+        return listing ? { status: 200, body: { ok: true, listing } }
+          : { status: 404, body: { ok: false, error: 'listing_unavailable' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/notifications/listings') {
@@ -287,7 +401,14 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/schools') {
-      return { status: 200, body: { ok: true, schools: schools.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string').map(({ id, name }) => ({ id, name })) } };
+      try {
+        const catalogue = typeof repository?.listSchools === 'function' ? await repository.listSchools() : schools;
+        if (!Array.isArray(catalogue) || catalogue.length > 10000
+            || catalogue.some(item => !item || typeof item.id !== 'string' || typeof item.name !== 'string')) {
+          return { status: 503, body: { ok: false, error: 'school_catalog_unavailable' } };
+        }
+        return { status: 200, body: { ok: true, schools: catalogue.map(({ id, name }) => ({ id, name })) } };
+      } catch { return { status: 503, body: { ok: false, error: 'school_catalog_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/profile-requests') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
@@ -434,8 +555,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listSchoolRoleTargets !== 'function') return { status: 503, body: { ok: false, error: 'role_management_unavailable' } };
-      try { return { status: 200, body: { ok: true, targets: await repository.listSchoolRoleTargets(actor.school_id, actor.id) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      return targetPage(req.url, repository.listSchoolRoleTargets.bind(repository), actor.school_id, actor.id);
     }
     const roleManagementTarget = pathname.match(/^\/api\/v1\/role-management\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
     if (req.method === 'PATCH' && roleManagementTarget) {
@@ -478,8 +598,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listSuspensionTargets !== 'function') return { status: 503, body: { ok: false, error: 'suspensions_unavailable' } };
-      try { return { status: 200, body: { ok: true, targets: await repository.listSuspensionTargets(actor.school_id, actor.id) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      return targetPage(req.url, repository.listSuspensionTargets.bind(repository), actor.school_id, actor.id);
     }
     const suspensionAction = pathname.match(/^\/api\/v1\/suspensions\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
     if (req.method === 'PATCH' && suspensionAction) {
@@ -674,7 +793,10 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listPendingSchoolStaffVerifications !== 'function') return { status: 503, body: { ok: false, error: 'staff_review_unavailable' } };
-      try { return { status: 200, body: { ok: true, requests: await repository.listPendingSchoolStaffVerifications(actor.school_id) } }; }
+      try {
+        const requests = await repository.listPendingSchoolStaffVerifications(actor.school_id);
+        return { status: 200, body: { ok: true, requests: requests.filter(item => item.user_id !== actor.id) } };
+      }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'PATCH' && staffVerificationMatch) {
@@ -688,6 +810,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       try { const chunks = []; let bytes = 0; for await (const chunk of req) { bytes += chunk.length; if (bytes > 4096) return { status: 413, body: { ok: false, error: 'request_too_large' } }; chunks.push(chunk); } input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
       if (!['approved', 'rejected'].includes(input?.decision)) return { status: 400, body: { ok: false, error: 'invalid_decision' } };
+      if (staffVerificationMatch[1].toLowerCase() === actor.id.toLowerCase()) return { status: 403, body: { ok: false, error: 'independent_review_required' } };
       if (typeof repository?.reviewSchoolStaffVerification !== 'function') return { status: 503, body: { ok: false, error: 'staff_review_unavailable' } };
       try {
         const changed = await repository.reviewSchoolStaffVerification({ userId: staffVerificationMatch[1], schoolId: actor.school_id, reviewerId: actor.id, decision: input.decision });
@@ -723,7 +846,8 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (typeof repository?.listPendingListings !== 'function') return { status: 503, body: { ok: false, error: 'moderation_unavailable' } };
-      try { return { status: 200, body: { ok: true, listings: await repository.listPendingListings(actor.school_id) } }; }
+      try { return { status: 200, body: { ok: true, listings: await repository.listPendingListings(actor.school_id),
+        ...(moderationAdvisor ? { advice_available: true } : {}) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/school/ideas') {
@@ -733,9 +857,19 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!actor || !['school_admin', 'council_member'].includes(actor.role) || !actor.school_id) return { status: 403, body: { ok: false, error: 'forbidden' } };
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before))) return { status: 400, body: { ok: false, error: 'invalid_idea_cursor' } };
       if (typeof repository?.listPendingSchoolIdeas !== 'function') return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
-      try { return { status: 200, body: { ok: true, ideas: await repository.listPendingSchoolIdeas(actor.school_id, actor.id, actor.role) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      try {
+        const rows = await repository.listPendingSchoolIdeas(actor.school_id, actor.id, actor.role, ...(before === null ? [] : [before]));
+        if (!Array.isArray(rows) || rows.length > 51) throw new Error('incomplete_ideas');
+        const hasMore = rows.length > 50;
+        const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+        return { status: 200, body: { ok: true, ideas: rows.slice(0, 50).map(({ cursor_micros, ...row }) => row),
+          has_more: hasMore, next_cursor: nextCursor } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/school/ideas/workflow') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
@@ -744,9 +878,22 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!actor || !['school_admin', 'council_member'].includes(actor.role) || !actor.school_id) return { status: 403, body: { ok: false, error: 'forbidden' } };
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      const status = params.get('status');
+      if ([...params.keys()].some(key => !['before', 'status'].includes(key)) || params.getAll('before').length > 1
+          || params.getAll('status').length > 1 || (status !== null && !['new', 'in_progress', 'done', 'rejected'].includes(status))
+          || (before !== null && !parseMessageCursor(before))) return { status: 400, body: { ok: false, error: 'invalid_idea_cursor' } };
       if (typeof repository?.listSchoolIdeaWorkflow !== 'function') return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
-      try { return { status: 200, body: { ok: true, ideas: await repository.listSchoolIdeaWorkflow(actor.school_id, actor.id) } }; }
-      catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      try {
+        const rows = await repository.listSchoolIdeaWorkflow(actor.school_id, actor.id,
+          ...(status !== null ? [before, status] : before === null ? [] : [before]));
+        if (!Array.isArray(rows) || rows.length > 51) throw new Error('incomplete_ideas');
+        const hasMore = rows.length > 50;
+        const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+        return { status: 200, body: { ok: true, ideas: rows.slice(0, 50).map(({ cursor_micros, ...row }) => row),
+          has_more: hasMore, next_cursor: nextCursor } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'PATCH' && schoolIdeaWorkflowMatch) {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
@@ -815,11 +962,16 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/event-registrations') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_registration_cursor' } };
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
-      try { return { status: 200, body: { ok: true, registrations: await repository.listEventRegistrations(actor.id) } }; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      try { return { status: 200, body: { ok: true, ...await repository.listEventRegistrations(actor.id, actor.school_id, before) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/event-registrations/review') {
@@ -876,9 +1028,9 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       try {
-        const cancelled = await repository.cancelEventRegistration(eventCancellationMatch[1], actor.id);
+        const cancelled = await repository.cancelEventRegistration(eventCancellationMatch[1], actor.id, actor.school_id);
         return cancelled ? { status: 200, body: { ok: true, status: 'cancelled' } }
           : { status: 404, body: { ok: false, error: 'registration_unavailable' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
@@ -957,11 +1109,60 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return updated ? { status: 200, body: { ok: true, is_read: true } } : { status: 404, body: { ok: false, error: 'message_not_found' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
+    if (req.method === 'GET' && pathname === '/api/v1/messages/review-results') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams, before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_review_cursor' } };
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.listOwnMessageReviewResults !== 'function')
+        return { status: 503, body: { ok: false, error: 'review_results_unavailable' } };
+      try {
+        const page = await repository.listOwnMessageReviewResults(actor.id, actor.school_id, before);
+        return { status: 200, body: { ok: true, ...page, owner_id: actor.id } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
+    if (req.method === 'GET' && pathname === '/api/v1/messages/pending') {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_pending_cursor' } };
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (typeof repository?.listOwnPendingMessagesPage !== 'function')
+        return { status: 503, body: { ok: false, error: 'pending_messages_unavailable' } };
+      try {
+        const page = await repository.listOwnPendingMessagesPage(actor.id, actor.school_id, before);
+        return { status: 200, body: { ok: true, ...page, owner_id: actor.id } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/messages') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
       if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const page = params.get('page') ?? '0', peer = params.get('peer'), before = params.get('before'), listing = params.get('listing');
+      if ([...params.keys()].some(key => !['page', 'peer', 'before', 'listing'].includes(key))
+          || params.getAll('page').length > 1 || params.getAll('peer').length > 1 || params.getAll('before').length > 1 || params.getAll('listing').length > 1
+          || !/^(0|[1-9]\d{0,4})$/.test(page) || Number(page) > 10000
+          || (listing !== null && (!peer || (listing !== 'none' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(listing))))
+          || (before !== null && (!parseMessageCursor(before) || Number(page) !== 0))
+          || (peer !== null && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(peer) || peer === actor.id)))
+        return { status: 400, body: { ok: false, error: 'invalid_message_page' } };
+      if (typeof repository?.listMessagesPage === 'function') {
+        try {
+          const result = await repository.listMessagesPage(actor.id, actor.school_id, { page: Number(page), peerId: peer, before, ...(listing !== null ? { listingId: listing === 'none' ? '' : listing } : {}) });
+          return { status: 200, body: { ok: true, ...result } };
+        } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+      }
+      if (params.size) return { status: 503, body: { ok: false, error: 'message_pagination_unavailable' } };
       try { return { status: 200, body: { ok: true, messages: await repository.listMessages(actor.id, actor.school_id) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
@@ -973,9 +1174,21 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
       if (req.method === 'GET') {
+        const params = new URL(req.url || '/', 'http://localhost').searchParams;
+        const before = params.get('after');
+        if ([...params.keys()].some(key => key !== 'after') || params.getAll('after').length > 1
+            || (before !== null && !parseMessageCursor(before)))
+          return { status: 400, body: { ok: false, error: 'invalid_review_cursor' } };
         if (typeof repository?.listPendingMessages !== 'function') return { status: 503, body: { ok: false, error: 'message_review_unavailable' } };
-        try { return { status: 200, body: { ok: true, messages: await repository.listPendingMessages(actor.school_id) } }; }
-        catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+        try {
+          const rows = await repository.listPendingMessages(actor.school_id, ...(before === null ? [] : [before]));
+          if (!Array.isArray(rows) || rows.length > 51) throw new Error('incomplete_review_queue');
+          const hasMore = rows.length > 50;
+          const nextCursor = hasMore ? formatMessageCursor(rows[49].cursor_micros, rows[49].id) : null;
+          const messages = rows.slice(0, 50).map(({ cursor_micros, ...row }) => row);
+          return { status: 200, body: { ok: true, messages, has_more: hasMore, next_cursor: nextCursor,
+            ...(moderationAdvisor ? { advice_available: true } : {}) } };
+        } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
       }
       let input;
       try {
@@ -1008,19 +1221,56 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         const result = await submitMessage({ actor, input: { body: input?.body, receiver_id, listing_id: listingContactMatch[1] }, repository, review, safetyKey });
         const status = result.ok ? 201 : result.code === 'database_unavailable' || result.status === 'pending' ? 503
           : result.code === 'recipient_unavailable' ? 404 : result.code === 'rate_limited' ? 429 : 400;
-        return { status, body: result };
+        return { status, body: result.ok ? { ...result, peer_id: receiver_id } : result };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
+    if (req.method === 'POST' && pathname === '/api/v1/me/listings/lookup') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      let input;
+      try {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 16 * 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } };
+          chunks.push(chunk);
+        }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      const ids = input?.listing_ids;
+      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string' || !TARGET_ID.test(id)))
+        return { status: 400, body: { ok: false, error: 'invalid_listing_ids' } };
+      if (typeof repository.lookupOwnActiveListingIds !== 'function')
+        return { status: 503, body: { ok: false, error: 'own_listings_unavailable' } };
+      try {
+        const found = await repository.lookupOwnActiveListingIds(actor.id, actor.school_id, [...new Set(ids)]);
+        if (!Array.isArray(found) || found.some(id => !ids.includes(id)))
+          return { status: 503, body: { ok: false, error: 'own_listings_incomplete' } };
+        return { status: 200, body: { ok: true, listing_ids: found } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (req.method === 'GET' && pathname === '/api/v1/me/listings') {
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor?.id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       if (typeof repository?.listOwnActiveListingIds !== 'function') return { status: 503, body: { ok: false, error: 'own_listings_unavailable' } };
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before' || params.getAll(key).length !== 1)
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_listing_cursor' } };
       try {
-        const listing_ids = await repository.listOwnActiveListingIds(actor.id);
+        const listing_ids = before ? [] : await repository.listOwnActiveListingIds(actor.id, actor.school_id);
+        if (typeof repository.listOwnListingSummariesPage === 'function') {
+          const page = await repository.listOwnListingSummariesPage(actor.id, actor.school_id, before);
+          return { status: 200, body: { ok: true, listing_ids, ...page, owner_id: actor.id } };
+        }
+        if (before) return { status: 503, body: { ok: false, error: 'own_listings_unavailable' } };
         const listings = typeof repository.listOwnListingSummaries === 'function'
-          ? await repository.listOwnListingSummaries(actor.id) : [];
+          ? await repository.listOwnListingSummaries(actor.id, actor.school_id) : [];
         return { status: 200, body: { ok: true, listing_ids, listings } };
       }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
@@ -1068,10 +1318,11 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor || actor.role !== 'student') return { status: 403, body: { ok: false, error: 'student_profile_required' } };
+      if (!actor?.id || !actor.school_id || !['student', 'council_member', 'school_admin'].includes(actor.role))
+        return { status: 403, body: { ok: false, error: 'school_profile_required' } };
       if (typeof repository?.deleteOwnListing !== 'function') return { status: 503, body: { ok: false, error: 'listing_delete_unavailable' } };
       try {
-        const deleted = await repository.deleteOwnListing(actor.id, ownListingMatch[1]);
+        const deleted = await repository.deleteOwnListing(actor.id, ownListingMatch[1], actor.school_id);
         if (!deleted) return { status: 404, body: { ok: false, error: 'listing_unavailable' } };
         let imageCleanup = deleted.media_cleanup ? 'queued' : 'not_needed';
         if (deleted.media_cleanup && typeof pendingImages?.delete === 'function'
@@ -1122,15 +1373,43 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       return { status: 200, body: { ok: true, deleted: true, image_cleanup: imageCleanup } };
     }
     const favoriteMatch = pathname.match(/^\/api\/v1\/listings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/favorite$/i);
+    if (req.method === 'POST' && pathname === '/api/v1/favorites/lookup') {
+      let identity; try { identity = await authenticate(req); } catch { identity = null; }
+      if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
+      let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      let input;
+      try {
+        const chunks = []; let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 16 * 1024) return { status: 413, body: { ok: false, error: 'request_too_large' } };
+          chunks.push(chunk);
+        }
+        input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
+      const ids = input?.listing_ids;
+      if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string'
+          || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))
+        return { status: 400, body: { ok: false, error: 'invalid_listing_ids' } };
+      if (typeof repository.lookupFavoriteIds !== 'function')
+        return { status: 503, body: { ok: false, error: 'favorite_read_unavailable' } };
+      try {
+        const found = await repository.lookupFavoriteIds(actor.id, actor.school_id, [...new Set(ids)]);
+        if (!Array.isArray(found) || found.some(id => !ids.includes(id)))
+          return { status: 503, body: { ok: false, error: 'favorite_read_incomplete' } };
+        return { status: 200, body: { ok: true, favorite_ids: found } };
+      } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
+    }
     if (req.method === 'GET' && pathname === '/api/v1/favorites') {
       let identity;
       try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor;
       try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.id || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       if (typeof repository.listFavoriteIds !== 'function') return { status: 503, body: { ok: false, error: 'favorite_read_unavailable' } };
-      try { return { status: 200, body: { ok: true, favorite_ids: await repository.listFavoriteIds(actor.id) } }; }
+      try { return { status: 200, body: { ok: true, favorite_ids: await repository.listFavoriteIds(actor.id, actor.school_id) } }; }
       catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
     }
     if (favoriteMatch && ['PUT', 'DELETE'].includes(req.method)) {
@@ -1139,10 +1418,10 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor;
       try { actor = await resolveActor(identity); } catch { actor = null; }
-      if (!actor) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+      if (!actor?.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
       if (typeof repository.setFavorite !== 'function') return { status: 503, body: { ok: false, error: 'favorite_write_unavailable' } };
       try {
-        const favorited = await repository.setFavorite(actor.id, favoriteMatch[1], req.method === 'PUT');
+        const favorited = await repository.setFavorite(actor.id, favoriteMatch[1], req.method === 'PUT', actor.school_id);
         if (!favorited) return { status: 404, body: { ok: false, error: 'listing_not_found' } };
         return { status: 200, body: { ok: true, listing_id: favoriteMatch[1], favorited: req.method === 'PUT' } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }
@@ -1201,6 +1480,26 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
         return { status: 503, body: { ok: false, error: 'listing_read_unavailable' } };
       }
       try {
+        const params = new URL(req.url || '/', 'http://localhost').searchParams;
+        const allowed = new Set(['page', 'q', 'category', 'view', 'before']);
+        if ([...params.keys()].some(key => !allowed.has(key) || params.getAll(key).length !== 1)) {
+          return { status: 400, body: { ok: false, error: 'invalid_listing_page' } };
+        }
+        const rawPage = params.get('page') ?? '0', search = params.get('q') ?? '';
+        const category = params.get('category') ?? 'Все', view = params.get('view') ?? 'all', before = params.get('before');
+        if (!/^(0|[1-9]\d{0,4})$/.test(rawPage) || Number(rawPage) > 10000 || search.length > 120
+            || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
+            || !['all','favorites'].includes(view) || (before !== null && (!parseMessageCursor(before) || Number(rawPage) !== 0))) {
+          return { status: 400, body: { ok: false, error: 'invalid_listing_page' } };
+        }
+        if (typeof repository.listActiveListingsPage === 'function') {
+          if (view === 'favorites' && !actor.id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
+          const result = await repository.listActiveListingsPage(actor.school_id, {
+            page: Number(rawPage), search, category, before, favoriteUserId: view === 'favorites' ? actor.id : null,
+          });
+          return { status: 200, body: { ok: true, ...result } };
+        }
+        if ([...params.keys()].length) return { status: 503, body: { ok: false, error: 'listing_read_unavailable' } };
         const listings = await repository.listActiveListings(actor.school_id);
         return { status: 200, body: { ok: true, listings } };
       } catch {
@@ -1212,8 +1511,18 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
       if (!actor || typeof actor.id !== 'string' || !actor.school_id) return { status: 403, body: { ok: false, error: 'profile_unavailable' } };
-      if (typeof repository?.listOwnIdeas !== 'function') return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before' || params.getAll(key).length !== 1)
+          || (before !== null && !parseMessageCursor(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_idea_cursor' } };
+      if (typeof repository?.listOwnIdeasPage !== 'function' && (before || typeof repository?.listOwnIdeas !== 'function'))
+        return { status: 503, body: { ok: false, error: 'ideas_unavailable' } };
       try {
+        if (typeof repository.listOwnIdeasPage === 'function') {
+          const page = await repository.listOwnIdeasPage(actor.id, actor.school_id, before);
+          return { status: 200, body: { ok: true, ...page, owner_id: actor.id } };
+        }
         const ideas = await repository.listOwnIdeas(actor.id, actor.school_id);
         return { status: 200, body: { ok: true, ideas: Array.isArray(ideas) ? ideas.slice(0, 50) : [] } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }

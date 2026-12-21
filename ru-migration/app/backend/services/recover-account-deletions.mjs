@@ -1,6 +1,6 @@
+import { isPrivateAccountMediaKey } from '../media/account-media-keys.mjs';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const USER_ID = new RegExp(`^${UUID}$`, 'i');
-const IMAGE_KEY = new RegExp(`^pending/${UUID}/${UUID}\\.webp$`, 'i');
 
 export function createAccountDeletionRecoveryOperation({ repository, pendingImages } = {}) {
   if (typeof repository?.claimIncompleteAccountDeletions !== 'function'
@@ -26,9 +26,8 @@ export async function recoverIncompleteAccountDeletions({ repository, pendingIma
       const ownedKeys = await repository.listAccountMediaKeys(job.user_id);
       if (!Array.isArray(ownedKeys)) throw new Error('invalid_storage_inventory');
       const keys = await pendingImages.listAccountObjects(job.user_id, ownedKeys);
-      if (!Array.isArray(keys) || keys.some(key => typeof key !== 'string' || !IMAGE_KEY.test(key)
-          || key.split('/')[1].toLowerCase() !== job.user_id.toLowerCase())) throw new Error('invalid_storage_inventory');
-      for (const key of new Set(keys)) await pendingImages.delete(key);
+      if (!Array.isArray(keys) || keys.some(key => !isPrivateAccountMediaKey(key, job.user_id))) throw new Error('invalid_storage_inventory');
+      for (const key of new Set(keys)) await pendingImages.delete(key, job.user_id);
       const finished = await repository.finishAccountDeletion({ issuer: job.issuer, subject: job.subject,
         userId: job.user_id, schoolId: job.school_id, claimToken: job.claim_token });
       if (!finished?.ok) throw new Error('database_deletion_failed');

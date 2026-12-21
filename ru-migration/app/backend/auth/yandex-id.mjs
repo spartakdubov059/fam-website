@@ -78,22 +78,27 @@ function cookie(name, value, { path, maxAge, secure }) {
   return `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
-export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetchImpl = globalThis.fetch, now = Date.now }) {
+export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessionStore, fetchImpl = globalThis.fetch, now = Date.now }) {
   if (typeof clientId !== 'string' || !clientId.trim() || typeof redirectUri !== 'string'
-      || typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32 || typeof fetchImpl !== 'function') {
+      || typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32 || typeof fetchImpl !== 'function'
+      || !['register', 'isActive', 'revoke'].every(method => typeof sessionStore?.[method] === 'function')) {
     throw new TypeError('complete Yandex ID auth configuration is required');
   }
   const callback = new URL(redirectUri);
-  if (callback.pathname !== '/auth/yandex/callback' || callback.search || callback.hash) {
+  if (callback.pathname !== '/auth/yandex/callback' || callback.search || callback.hash || callback.username || callback.password) {
     throw new TypeError('Yandex ID redirect URI must use the /auth/yandex/callback path');
   }
-  if (callback.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(callback.hostname)) {
+  if (callback.protocol !== 'https:' && !(callback.protocol === 'http:'
+      && ['localhost', '127.0.0.1', '[::1]'].includes(callback.hostname))) {
     throw new TypeError('Yandex ID redirect URI must use HTTPS outside localhost');
   }
   const secure = callback.protocol === 'https:';
   // __Host- cookies reject Domain attributes, preventing sibling subdomains
   // from planting a higher-precedence cookie with the same session name.
   const sessionCookieName = secure ? '__Host-fam_ru_session' : SESSION_COOKIE;
+  // A sibling subdomain must not be able to plant an OAuth state cookie.
+  const stateCookieName = secure ? '__Host-fam_ru_oauth_state' : STATE_COOKIE;
+  const stateCookiePath = secure ? '/' : callback.pathname;
   const secret = Buffer.from(sessionSecret);
   const nowSeconds = () => Math.floor(now() / 1000);
 
@@ -103,17 +108,29 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
       if (req.headers?.origin !== callback.origin) {
         return { status: 403, headers: { 'cache-control': 'no-store' }, body: { ok: false, error: 'invalid_origin' } };
       }
+      const session = decodeSigned(getCookie(req, sessionCookieName), secret, nowSeconds());
+      if (session?.kind === 'session' && typeof session.sid === 'string') {
+        try {
+          if (await sessionStore.revoke(session.sid) !== true) throw new Error('revocation_failed');
+        } catch {
+          return { status: 503, headers: { 'cache-control': 'no-store' }, body: { ok: false, error: 'logout_unavailable' } };
+        }
+      }
       return { status: 204, headers: { 'set-cookie': cookie(sessionCookieName, '', { path: '/', maxAge: 0, secure }), 'cache-control': 'no-store' }, body: null };
     }
     if (req.method === 'GET' && url.pathname === '/auth/yandex/start') {
+      const linkChallenge=url.searchParams.get('link_challenge');
+      if(linkChallenge!==null&&!/^[a-f0-9]{64}$/.test(linkChallenge))
+        return {status:400,headers:{'cache-control':'no-store'},body:{ok:false,error:'invalid_link_challenge'}};
       const state = randomBytes(32).toString('base64url');
       const verifier = randomBytes(32).toString('base64url');
       const challenge = createHash('sha256').update(verifier).digest('base64url');
       const nowValue = nowSeconds();
       // force_confirm requests OAuth consent; it does not prove fresh user authentication.
       // This consent-only step never writes an authentication timestamp to the session.
-      const consentRefresh = url.searchParams.get('reauth') === '1';
-      const stateToken = encodeSigned({ kind: 'oauth_state', state, verifier, exp: nowValue + STATE_SECONDS }, secret);
+      const consentRefresh = url.searchParams.get('reauth') === '1'||linkChallenge!==null;
+      const stateToken = encodeSigned({ kind: 'oauth_state', state, verifier, exp: nowValue + STATE_SECONDS,
+        ...(linkChallenge?{linkChallenge}: {}) }, secret);
       const authorize = new URL(AUTHORIZATION_ENDPOINT);
       authorize.search = new URLSearchParams({
         response_type: 'code', client_id: clientId, redirect_uri: callback.toString(),
@@ -122,22 +139,23 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
       }).toString();
       return { status: 302, headers: {
         location: authorize.toString(),
-        'set-cookie': cookie(STATE_COOKIE, stateToken, { path: callback.pathname, maxAge: STATE_SECONDS, secure }),
+        'set-cookie': cookie(stateCookieName, stateToken, { path: stateCookiePath, maxAge: STATE_SECONDS, secure }),
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
       }, body: null };
     }
     if (req.method === 'GET' && url.pathname === callback.pathname) {
-      const stateToken = decodeSigned(getCookie(req, STATE_COOKIE), secret, nowSeconds());
+      const stateToken = decodeSigned(getCookie(req, stateCookieName), secret, nowSeconds());
       const returnedState = url.searchParams.get('state');
       const code = url.searchParams.get('code');
-      const clearState = cookie(STATE_COOKIE, '', { path: callback.pathname, maxAge: 0, secure });
-      if (!stateToken || stateToken.kind !== 'oauth_state' || !returnedState || !code || returnedState !== stateToken.state) {
+      const clearState = cookie(stateCookieName, '', { path: stateCookiePath, maxAge: 0, secure });
+      if (!stateToken || stateToken.kind !== 'oauth_state' || !returnedState || !code || code.length > 2048
+          || returnedState !== stateToken.state) {
         return { status: 303, headers: { location: '/?auth_error=authorization_failed', 'set-cookie': clearState, 'cache-control': 'no-store' }, body: null };
       }
       try {
         const tokenResponse = await fetchImpl(TOKEN_ENDPOINT, {
-          method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+          method: 'POST', redirect: 'error', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: callback.toString(), code_verifier: stateToken.verifier }),
           signal: AbortSignal.timeout(5000),
         });
@@ -145,15 +163,19 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
         const tokens = await tokenResponse.json();
         if (typeof tokens?.access_token !== 'string' || !tokens.access_token || tokens.token_type?.toLowerCase() !== 'bearer') throw new Error('invalid_token_response');
         const profileResponse = await fetchImpl(USERINFO_ENDPOINT, {
-          headers: { accept: 'application/json', authorization: `OAuth ${tokens.access_token}` },
+          redirect: 'error', headers: { accept: 'application/json', authorization: `OAuth ${tokens.access_token}` },
           signal: AbortSignal.timeout(5000),
         });
         if (!profileResponse.ok) throw new Error('userinfo_failed');
         const profile = await profileResponse.json();
         if (profile?.client_id !== clientId || typeof profile.id !== 'string' || !/^\d{1,40}$/.test(profile.id)) throw new Error('invalid_yandex_profile');
         const issued = nowSeconds();
+        const sid = randomBytes(32).toString('hex');
+        if (await sessionStore.register({ sid, issuer: YANDEX_ISSUER, subject: profile.id,
+          expiresAt: issued + SESSION_SECONDS }) !== true) throw new Error('session_registration_failed');
         const email = encryptEmail(profile.default_email || profile.email, secret);
-        const session = encodeSigned({ kind: 'session', iss: YANDEX_ISSUER, sub: profile.id,
+        const session = encodeSigned({ kind: 'session', sid, iss: YANDEX_ISSUER, sub: profile.id,
+          ...(stateToken.linkChallenge?{linkChallenge:stateToken.linkChallenge}:{}),
           ...(email ? { email } : {}), iat: issued, exp: issued + SESSION_SECONDS }, secret);
         return { status: 303, headers: {
           location: '/',
@@ -172,10 +194,16 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, fetch
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers?.origin !== callback.origin) return null;
     const session = decodeSigned(getCookie(req, sessionCookieName), secret, nowSeconds());
     if (!session || session.kind !== 'session' || session.iss !== YANDEX_ISSUER || typeof session.sub !== 'string'
-        || !Number.isInteger(session.iat) || session.iat > nowSeconds()) return null;
+        || typeof session.sid !== 'string' || !/^[0-9a-f]{64}$/.test(session.sid)
+        || !/^\d{1,40}$/.test(session.sub) || !Number.isInteger(session.iat) || session.iat > nowSeconds()) return null;
+    try {
+      if (await sessionStore.isActive({ sid: session.sid, issuer: session.iss, subject: session.sub }) !== true) return null;
+    } catch { return null; }
     const email = decryptEmail(session.email, secret);
+    if(session.linkChallenge!==undefined&&typeof session.linkChallenge!=='string')return null;
+    if(session.linkChallenge!==undefined&&!/^[a-f0-9]{64}$/.test(session.linkChallenge))return null;
     return { issuer: YANDEX_ISSUER, subject: session.sub, ...(email ? { email } : {}),
-      authenticated_at: null, session_issued_at: session.iat };
+      ...(session.linkChallenge?{link_challenge:session.linkChallenge}:{}),authenticated_at: null, session_issued_at: session.iat };
   }
 
   return Object.freeze({ handle, authenticate });

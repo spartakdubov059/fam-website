@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,10 +16,11 @@ export const SECURITY_HEADERS = Object.freeze({
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   'strict-transport-security': 'max-age=31536000',
 });
-const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://storage.yandexcloud.net; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'], ['.json', 'application/json; charset=utf-8'],
+  ['.webmanifest', 'application/manifest+json; charset=utf-8'],
   ['.svg', 'image/svg+xml'], ['.webp', 'image/webp'], ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.ico', 'image/x-icon'],
 ]);
@@ -58,9 +60,20 @@ function sendMediaResult(res, result) {
   return sendJson(res, result.status, result.body);
 }
 
-export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, getReadiness = defaultReadiness } = {}) {
+export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, legacyLinkConfig = null, getReadiness = defaultReadiness } = {}) {
   return async (req, res, functionContext = null) => {
   const url = new URL(req.url || '/', 'http://localhost');
+  if (req.method === 'GET' && url.pathname === '/api/v1/account-link/config') {
+    return legacyLinkConfig ? sendJson(res, 200, { ok: true, ...legacyLinkConfig })
+      : sendJson(res, 404, { ok: false, error: 'link_unavailable' });
+  }
+  if (['/api/v1/account-link/challenge', '/api/v1/account-link/confirm'].includes(url.pathname)) {
+    if (!legacyLinkApi) return sendJson(res, 503, { ok: false, error: 'link_unavailable' });
+    try {
+      const result = await legacyLinkApi(req);
+      return sendJson(res, result.status, result.body);
+    } catch { return sendJson(res, 503, { ok: false, error: 'link_unavailable' }); }
+  }
   if (['/auth/yandex/start', '/auth/yandex/callback', '/auth/yandex/logout'].includes(url.pathname)) {
     if (!authApi) return sendJson(res, 503, { ok: false, error: 'auth_not_configured' });
     try {
@@ -90,6 +103,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     }
   }
   if ((req.method === 'POST' && url.pathname === '/api/v1/media/pending')
+      || (req.method === 'GET' && /^\/api\/v1\/me\/archived-event-images(?:\/[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif))?$/i.test(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/ideas/media/pending')
       || (req.method === 'POST' && url.pathname === '/api/v1/avatars/media/pending')
       || (req.method === 'DELETE' && /^\/api\/v1\/media\/pending\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
@@ -105,6 +119,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     }
   }
   if ((((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/v1/listings')
+      || (req.method === 'POST' && url.pathname === '/api/v1/moderation/advice')
       || (req.method === 'POST' && url.pathname === '/api/v1/ideas')
       || (req.method === 'DELETE' && /^\/api\/v1\/ideas\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/school/ideas')
@@ -113,11 +128,13 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'PATCH' && /^\/api\/v1\/school\/ideas\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:images|moderation)$/i.test(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/site-errors')
       || (req.method === 'POST' && url.pathname === '/api/v1/messages')
+      || (req.method === 'POST' && ['/api/v1/favorites/lookup', '/api/v1/me/listings/lookup'].includes(url.pathname))
       || ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/v1/notification-reads')
-      || (req.method === 'GET' && url.pathname === '/api/v1/notifications/listings')
+      || (req.method === 'GET' && ['/api/v1/notifications/listings', '/api/v1/notifications/messages'].includes(url.pathname))
+      || (req.method === 'GET' && /^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/messages/read')
       || (req.method === 'POST' && /^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/contact$/i.test(url.pathname))
-      || (req.method === 'GET' && ['/api/v1/me', '/api/v1/favorites', '/api/v1/messages'].includes(url.pathname))
+      || (req.method === 'GET' && ['/api/v1/me', '/api/v1/favorites', '/api/v1/messages', '/api/v1/messages/pending', '/api/v1/messages/review-results'].includes(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/messages/moderation')
       || (req.method === 'PATCH' && /^\/api\/v1\/messages\/moderation\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
       || (req.method === 'DELETE' && url.pathname === '/api/v1/me/account')
@@ -132,6 +149,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'GET' && url.pathname === '/api/v1/school/admin/agent-dashboard')
       || (req.method === 'PATCH' && /^\/api\/v1\/school\/admin\/agent-ideas\/[a-f0-9]{64}$/.test(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/me/listings')
+      || (req.method === 'GET' && url.pathname === '/api/v1/me/ideas')
       || (req.method === 'GET' && url.pathname === '/api/v1/event-registrations')
       || (req.method === 'GET' && url.pathname === '/api/v1/event-registrations/review')
       || (req.method === 'GET' && url.pathname === '/api/v1/schools')
@@ -144,6 +162,8 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'GET' && url.pathname === '/api/v1/suspensions')
       || (req.method === 'GET' && url.pathname === '/api/v1/suspensions/targets')
       || (req.method === 'PATCH' && /^\/api\/v1\/suspensions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
+      || (req.method === 'GET' && url.pathname === '/api/v1/role-management/targets')
+      || (req.method === 'PATCH' && /^\/api\/v1\/role-management\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
       || (req.method === 'GET' && url.pathname === '/api/v1/me/suspension')
       || (req.method === 'GET' && ['/api/v1/deletion-requests', '/api/v1/deletion-requests/targets', '/api/v1/deletion-requests/review'].includes(url.pathname))
       || (req.method === 'POST' && url.pathname === '/api/v1/deletion-requests')
@@ -154,15 +174,15 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       || (req.method === 'GET' && ['/api/v1/role-requests', '/api/v1/role-requests/review'].includes(url.pathname))
       || (/^\/api\/v1\/role-requests\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname) && req.method === 'PATCH')
       || (req.method === 'GET' && url.pathname === '/api/v1/listings/moderation')
-      || (req.method === 'GET' && url.pathname === '/api/v1/pulse')
+      || (req.method === 'GET' && ['/api/v1/pulse', '/api/v1/pulse/polls'].includes(url.pathname))
       || (req.method === 'POST' && ['/api/v1/pulse/announcements', '/api/v1/pulse/polls'].includes(url.pathname))
       || (req.method === 'POST' && /^\/api\/v1\/pulse\/polls\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/votes$/i.test(url.pathname))
-      || (req.method === 'GET' && url.pathname.startsWith('/api/v1/listings/') && url.pathname.endsWith('/registrations'))
+      || (req.method === 'GET' && /^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/registrations$/i.test(url.pathname))
       || (/^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/occupancy$/i.test(url.pathname) && req.method === 'GET')
       || (/^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/registrations$/i.test(url.pathname) && req.method === 'POST')
       || (/^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}\/registrations$/i.test(url.pathname) && req.method === 'GET')
       || (/^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/registrations\/me$/i.test(url.pathname) && req.method === 'DELETE')
-      || (/^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/registrations\/[0-9a-f-]{36}$/i.test(url.pathname) && req.method === 'PATCH')
+      || (/^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/registrations\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname) && req.method === 'PATCH')
       || (req.method === 'PATCH' && /^\/api\/v1\/messages\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/read$/i.test(url.pathname))
       || (req.method === 'PATCH' && url.pathname === '/api/v1/me')
       || (req.method === 'DELETE' && /^\/api\/v1\/listings\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.pathname))
@@ -197,12 +217,24 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
     const info = await stat(target);
     if (!info.isFile()) return sendJson(res, 404, { error: 'not_found' });
     const body = await readFile(target);
+    const extension = path.extname(target).toLowerCase();
+    // These URLs are stable across releases, so browsers must revalidate them.
+    const revalidate = ['.js', '.css', '.webmanifest'].includes(extension);
+    const etag = revalidate ? `"${createHash('sha256').update(body).digest('hex')}"` : null;
+    const suppliedTags = String(req.headers['if-none-match'] || '').split(',').map(tag => tag.trim().replace(/^W\//, ''));
+    if (etag && (suppliedTags.includes(etag) || suppliedTags.includes('*'))) {
+      res.writeHead(304, { etag, 'cache-control': 'no-cache', ...SECURITY_HEADERS });
+      return res.end();
+    }
     res.writeHead(200, {
       'content-type': mime.get(path.extname(target).toLowerCase()) || 'application/octet-stream',
       'content-length': body.length,
-      'cache-control': path.extname(target) === '.html' ? 'no-store' : 'public, max-age=3600',
+      'cache-control': extension === '.html' ? 'no-store' : revalidate ? 'no-cache' : 'public, max-age=3600',
+      ...(etag ? { etag } : {}),
       ...SECURITY_HEADERS,
-      'content-security-policy': CONTENT_SECURITY_POLICY,
+      'content-security-policy': legacyLinkConfig
+        ? CONTENT_SECURITY_POLICY.replace("connect-src 'self'", `connect-src 'self' ${new URL(legacyLinkConfig.issuer).origin}`)
+        : CONTENT_SECURITY_POLICY,
     });
     return res.end(req.method === 'HEAD' ? undefined : body);
   } catch {
@@ -218,7 +250,7 @@ export function createServer(options = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const runtime = await (await import('./runtime.mjs')).createRuntime();
   createServer({ listingsApi: runtime?.listingsApi, authApi: runtime?.authApi, mediaApi: runtime?.mediaApi,
-    coderTaskBridge: runtime?.coderTaskBridge,
+    coderTaskBridge: runtime?.coderTaskBridge, legacyLinkApi: runtime?.legacyLinkApi, legacyLinkConfig: runtime?.legacyLinkConfig,
     getReadiness: runtime?.getReadiness }).listen(port, host, () => {
     console.log(`FAM RU isolated copy listening on http://${host}:${port}`);
   });

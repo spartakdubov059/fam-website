@@ -1,0 +1,842 @@
+{
+  "private.avatar_image_moderation_queue": {
+    "columns": {
+      "attempts": "integer",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "image_path": "text",
+      "last_reason": "text",
+      "last_reason_code": "text",
+      "locked_until": "timestamp with time zone",
+      "next_attempt_at": "timestamp with time zone",
+      "status": "text",
+      "updated_at": "timestamp with time zone",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "private.content_rate_limits": {
+    "columns": {
+      "kind": "text",
+      "submission_count": "integer",
+      "user_id": "uuid",
+      "window_started_at": "timestamp with time zone"
+    },
+    "foreign_keys": [],
+    "primary_key": [
+      "user_id",
+      "kind"
+    ],
+    "rls": true
+  },
+  "private.fam_agent_daily_reports": {
+    "columns": {
+      "generated_at": "timestamp with time zone",
+      "metrics": "jsonb",
+      "report_date": "date",
+      "summary": "text"
+    },
+    "foreign_keys": [],
+    "primary_key": [
+      "report_date"
+    ],
+    "rls": true
+  },
+  "private.fam_agent_ideas": {
+    "columns": {
+      "agent_rule_key": "text",
+      "benefit": "text",
+      "complexity": "text",
+      "created_at": "timestamp with time zone",
+      "decision_note": "text",
+      "evidence_kind": "text",
+      "evidence_summary": "text",
+      "id": "uuid",
+      "proposed_by": "text",
+      "report_date": "date",
+      "reviewed_at": "timestamp with time zone",
+      "reviewed_by": "uuid",
+      "risk": "text",
+      "school_id": "text",
+      "status": "text",
+      "summary": "text",
+      "title": "text",
+      "updated_at": "timestamp with time zone"
+    },
+    "foreign_keys": [
+      [
+        "reviewed_by",
+        "auth.users",
+        "id"
+      ],
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "private.fam_agent_inspector_signals": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "event_id": "text",
+      "outcome": "text",
+      "signal_code": "text",
+      "signature": "text",
+      "task_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "task_id",
+        "private.fam_agent_tasks",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "event_id"
+    ],
+    "rls": true
+  },
+  "private.fam_agent_school_daily_reports": {
+    "columns": {
+      "generated_at": "timestamp with time zone",
+      "metrics": "jsonb",
+      "report_date": "date",
+      "school_id": "text",
+      "summary": "text"
+    },
+    "foreign_keys": [
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "school_id",
+      "report_date"
+    ],
+    "rls": true
+  },
+  "private.fam_agent_task_events": {
+    "columns": {
+      "actor": "text",
+      "created_at": "timestamp with time zone",
+      "event_type": "text",
+      "id": "bigint",
+      "metadata": "jsonb",
+      "summary": "text",
+      "task_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "task_id",
+        "private.fam_agent_tasks",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "private.fam_agent_tasks": {
+    "columns": {
+      "agent_key": "text",
+      "approval_required": "boolean",
+      "attempt_count": "integer",
+      "available_at": "timestamp with time zone",
+      "claimed_at": "timestamp with time zone",
+      "claimed_by": "text",
+      "created_at": "timestamp with time zone",
+      "description": "text",
+      "finished_at": "timestamp with time zone",
+      "id": "uuid",
+      "idea_id": "uuid",
+      "lease_expires_at": "timestamp with time zone",
+      "max_attempts": "integer",
+      "payload": "jsonb",
+      "priority": "text",
+      "result_summary": "text",
+      "source": "text",
+      "started_at": "timestamp with time zone",
+      "status": "text",
+      "task_type": "text",
+      "title": "text",
+      "updated_at": "timestamp with time zone"
+    },
+    "foreign_keys": [
+      [
+        "idea_id",
+        "private.fam_agent_ideas",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "private.fam_site_error_counts": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "event_code": "text",
+      "event_count": "integer",
+      "hour_bucket": "timestamp with time zone",
+      "page_area": "text",
+      "updated_at": "timestamp with time zone"
+    },
+    "foreign_keys": [],
+    "primary_key": [
+      "hour_bucket",
+      "event_code",
+      "page_area"
+    ],
+    "rls": true
+  },
+  "private.idea_image_moderation_queue": {
+    "columns": {
+      "attempts": "integer",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "idea_id": "uuid",
+      "image_path": "text",
+      "last_reason": "text",
+      "last_reason_code": "text",
+      "locked_until": "timestamp with time zone",
+      "next_attempt_at": "timestamp with time zone",
+      "school_id": "text",
+      "status": "text",
+      "updated_at": "timestamp with time zone",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "idea_id",
+        "public.ideas",
+        "id"
+      ],
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "private.listing_image_moderation_queue": {
+    "columns": {
+      "attempts": "integer",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "image_path": "text",
+      "last_reason": "text",
+      "last_reason_code": "text",
+      "listing_id": "uuid",
+      "locked_until": "timestamp with time zone",
+      "next_attempt_at": "timestamp with time zone",
+      "status": "text",
+      "updated_at": "timestamp with time zone",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "listing_id",
+        "public.listings",
+        "id"
+      ],
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.account_deletion_requests": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "reason": "text",
+      "reason_code": "text",
+      "requester_email_masked": "text",
+      "requester_id": "uuid",
+      "review_note": "text",
+      "reviewed_at": "timestamp with time zone",
+      "reviewer_id": "uuid",
+      "school_id": "text",
+      "status": "text",
+      "target_email_masked": "text",
+      "target_id": "uuid",
+      "target_role": "text"
+    },
+    "foreign_keys": [
+      [
+        "requester_id",
+        "auth.users",
+        "id"
+      ],
+      [
+        "reviewer_id",
+        "auth.users",
+        "id"
+      ],
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ],
+      [
+        "target_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.account_suspensions": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "duration_hours": "smallint",
+      "expires_at": "timestamp with time zone",
+      "id": "uuid",
+      "issued_by": "uuid",
+      "lift_reason": "text",
+      "lifted_at": "timestamp with time zone",
+      "lifted_by": "uuid",
+      "reason": "text",
+      "school_id": "text",
+      "status": "text",
+      "target_id": "uuid",
+      "target_role": "text"
+    },
+    "foreign_keys": [
+      [
+        "issued_by",
+        "auth.users",
+        "id"
+      ],
+      [
+        "lifted_by",
+        "auth.users",
+        "id"
+      ],
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ],
+      [
+        "target_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.council_admin_audit": {
+    "columns": {
+      "action": "text",
+      "actor_id": "uuid",
+      "created_at": "timestamp with time zone",
+      "details": "jsonb",
+      "id": "uuid",
+      "school_id": "text",
+      "target_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "actor_id",
+        "auth.users",
+        "id"
+      ],
+      [
+        "target_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.event_occupancy": {
+    "columns": {
+      "event_id": "uuid",
+      "taken": "integer"
+    },
+    "foreign_keys": [
+      [
+        "event_id",
+        "public.listings",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "event_id"
+    ],
+    "rls": true
+  },
+  "public.event_registrations": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "event_id": "uuid",
+      "id": "uuid",
+      "status": "text",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "event_id",
+        "public.listings",
+        "id"
+      ],
+      [
+        "user_id",
+        "public.profiles",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.events": {
+    "columns": {
+      "city": "text",
+      "created_at": "timestamp with time zone",
+      "description": "text",
+      "event_date": "timestamp with time zone",
+      "id": "uuid",
+      "image_url": "text",
+      "organizer_id": "uuid",
+      "participants_needed": "integer",
+      "school_id": "uuid",
+      "status": "text",
+      "title": "text"
+    },
+    "foreign_keys": [
+      [
+        "organizer_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.fam_safety_incidents": {
+    "columns": {
+      "actor_id": "uuid",
+      "category": "text",
+      "created_at": "timestamp with time zone",
+      "evidence_excerpt": "text",
+      "id": "uuid",
+      "pair_fingerprint": "text",
+      "reviewed_at": "timestamp with time zone",
+      "reviewed_by": "uuid",
+      "school_id": "text",
+      "severity": "text",
+      "source_kind": "text",
+      "source_origin": "text",
+      "target_id": "uuid"
+    },
+    "foreign_keys": [],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.fam_school_announcements": {
+    "columns": {
+      "author_id": "uuid",
+      "body": "text",
+      "created_at": "timestamp with time zone",
+      "event_starts_at": "timestamp with time zone",
+      "expires_at": "timestamp with time zone",
+      "id": "uuid",
+      "kind": "text",
+      "published_at": "timestamp with time zone",
+      "school_id": "text",
+      "title": "text"
+    },
+    "foreign_keys": [
+      [
+        "author_id",
+        "auth.users",
+        "id"
+      ],
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.fam_school_poll_votes": {
+    "columns": {
+      "choice_index": "smallint",
+      "created_at": "timestamp with time zone",
+      "poll_id": "uuid",
+      "voter_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "poll_id",
+        "public.fam_school_polls",
+        "id"
+      ],
+      [
+        "voter_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "poll_id",
+      "voter_id"
+    ],
+    "rls": true
+  },
+  "public.fam_school_polls": {
+    "columns": {
+      "author_id": "uuid",
+      "closes_at": "timestamp with time zone",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "options": "jsonb",
+      "question": "text",
+      "school_id": "text"
+    },
+    "foreign_keys": [
+      [
+        "author_id",
+        "auth.users",
+        "id"
+      ],
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.favorites": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "listing_id": "uuid",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "listing_id",
+        "public.listings",
+        "id"
+      ],
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.feedbacks": {
+    "columns": {
+      "created_at": "timestamp with time zone",
+      "event_id": "uuid",
+      "id": "uuid",
+      "stars": "integer",
+      "text": "text",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "event_id",
+        "public.listings",
+        "id"
+      ],
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.ideas": {
+    "columns": {
+      "admin_status": "text",
+      "ai_reason": "text",
+      "ai_status": "text",
+      "ai_summary": "text",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "image_paths": "ARRAY",
+      "school_id": "text",
+      "text": "text",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.listings": {
+    "columns": {
+      "category": "text",
+      "city": "text",
+      "created_at": "timestamp with time zone",
+      "description": "text",
+      "event_date": "date",
+      "event_time": "time without time zone",
+      "event_type": "text",
+      "id": "uuid",
+      "image_url": "text",
+      "is_event": "boolean",
+      "max_seats": "integer",
+      "moderation_status": "text",
+      "photo_status": "text",
+      "price_text": "text",
+      "school_id": "text",
+      "status": "text",
+      "title": "text",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.message_limits": {
+    "columns": {
+      "count_last_minute": "integer",
+      "last_sent_at": "timestamp with time zone",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "user_id"
+    ],
+    "rls": true
+  },
+  "public.messages": {
+    "columns": {
+      "body": "text",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "is_read": "boolean",
+      "listing_id": "uuid",
+      "receiver_id": "uuid",
+      "sender_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "listing_id",
+        "public.listings",
+        "id"
+      ],
+      [
+        "receiver_id",
+        "auth.users",
+        "id"
+      ],
+      [
+        "sender_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.notification_reads": {
+    "columns": {
+      "notification_key": "text",
+      "read_at": "timestamp with time zone",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "user_id",
+      "notification_key"
+    ],
+    "rls": true
+  },
+  "public.profiles": {
+    "columns": {
+      "avatar_url": "text",
+      "city": "text",
+      "class_name": "text",
+      "created_at": "timestamp with time zone",
+      "email": "text",
+      "first_name": "text",
+      "id": "uuid",
+      "last_name": "text",
+      "pending_avatar_request_id": "uuid",
+      "person_type": "text",
+      "role": "text",
+      "school_id": "text",
+      "staff_position": "text",
+      "staff_verification_status": "text"
+    },
+    "foreign_keys": [
+      [
+        "id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.school_accounts": {
+    "columns": {
+      "account_name": "text",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "is_verified": "boolean",
+      "school_id": "uuid",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.school_admin_requests": {
+    "columns": {
+      "applicant_note": "text",
+      "created_at": "timestamp with time zone",
+      "id": "uuid",
+      "review_note": "text",
+      "review_started_at": "timestamp with time zone",
+      "review_started_by": "uuid",
+      "reviewed_at": "timestamp with time zone",
+      "reviewed_by": "uuid",
+      "school_id": "text",
+      "status": "text",
+      "user_id": "uuid"
+    },
+    "foreign_keys": [
+      [
+        "review_started_by",
+        "auth.users",
+        "id"
+      ],
+      [
+        "reviewed_by",
+        "auth.users",
+        "id"
+      ],
+      [
+        "school_id",
+        "public.schools",
+        "id"
+      ],
+      [
+        "user_id",
+        "auth.users",
+        "id"
+      ]
+    ],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  },
+  "public.schools": {
+    "columns": {
+      "city": "text",
+      "id": "text",
+      "name": "text"
+    },
+    "foreign_keys": [],
+    "primary_key": [
+      "id"
+    ],
+    "rls": true
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "revision": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
+  "files": {
+    "volna-pwa-192.png": {
+      "source": "volna-192.png",
+      "git_blob": "9fe92fce927c9a17accb876b725b6d359160c004",
+      "sha256": "63fb81f6216138765a118fdeecb2c6668f773cfb175496727483c2b0c8b9bc60",
+      "size": 192
+    },
+    "volna-pwa-512.png": {
+      "source": "volna-512.png",
+      "git_blob": "2bde75ba155bde8bb5812083ee09de056aa5e216",
+      "sha256": "1958233295ff69f52844e1a724de1ddea441cb7fbb61f657a47393d6e17163ed",
+      "size": 512
+    }
+  }
+}

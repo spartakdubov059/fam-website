@@ -1,0 +1,7 @@
+-- Preserve the nullable historical source shape without changing RU-native writes.
+ALTER TABLE fam_agent_ideas ADD COLUMN source_updated_at Timestamp?;
+ALTER TABLE fam_agent_ideas ALTER COLUMN school_id DROP NOT NULL;
+ALTER TABLE fam_agent_ideas ALTER COLUMN report_date DROP NOT NULL;
+ALTER TABLE fam_agent_ideas ALTER COLUMN agent_rule_key DROP NOT NULL;
+ALTER TABLE fam_agent_ideas ALTER COLUMN benefit DROP NOT NULL;
+ALTER TABLE fam_agent_ideas ALTER COLUMN evidence_summary DROP NOT NULL;

@@ -21,3 +21,16 @@ test('school analyst creates dated aggregate reports and deterministic non-LLM s
   assert.match(saved[0].summary, /высокого уровня 1/);
   assert.match(saved[0].summary, /аналитических правил ждут решения 2/);
 });
+
+test('school reports load the current database catalogue on each run', async () => {
+  let catalogue = [{ id: 'school-first' }];
+  const visited = [];
+  const refresh = createSchoolAgentReports({ schools: async () => catalogue, repository: {
+    getSchoolAgentMetrics: async id => { visited.push(id); return { listings: { active: 0, new_24h: 0 }, safety: { unreviewed: 0, high_unreviewed: 0 }, account_requests: { deletion_pending: 0, active_suspensions: 0 }, ideas: { awaiting_council: 0 } }; },
+    countPendingSchoolAgentIdeas: async () => 0, saveSchoolAgentReport: async () => {}, createSchoolAgentIdea: async () => {},
+  } });
+  assert.deepEqual(await refresh(), { refreshed: 1 });
+  catalogue = [{ id: 'school-second' }];
+  assert.deepEqual(await refresh(), { refreshed: 1 });
+  assert.deepEqual(visited, ['school-first', 'school-second']);
+});

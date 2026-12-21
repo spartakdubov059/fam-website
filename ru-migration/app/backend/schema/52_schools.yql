@@ -1,0 +1,7 @@
+-- Public school directory only; no student, staff, or account data is stored here.
+CREATE TABLE fam_schools (
+  id Utf8 NOT NULL,
+  name Utf8 NOT NULL,
+  city Utf8?,
+  PRIMARY KEY (id)
+);

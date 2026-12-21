@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPublicBoard } from '../../web/public-board.js';
+import { loadPublicBoard, loadMyEventRegistrations } from '../../web/public-board.js';
+
+test('event registration state loads all pages and fails closed on a repeated cursor', async () => {
+  const first = '11111111-1111-4111-8111-111111111111';
+  const second = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  const reply = body => ({ ok: true, json: async () => body });
+  const state = await loadMyEventRegistrations(async url => {
+    calls.push(url);
+    return url.includes('?') ? reply({ ok: true, registrations: [{ event_id: second, status: 'confirmed' }], has_more: false })
+      : reply({ ok: true, registrations: [{ event_id: first, status: 'pending' }], has_more: true, next_cursor: first });
+  });
+  assert.deepEqual(calls, ['/api/v1/event-registrations', '/api/v1/event-registrations?before=' + first]);
+  assert.equal(state.state, 'authenticated');
+  assert.equal(state.registrations.get(second).status, 'confirmed');
+  const invalid = await loadMyEventRegistrations(async () => reply({ ok: true,
+    registrations: [{ event_id: first, status: 'pending' }], has_more: true, next_cursor: first }));
+  assert.equal(invalid.state, 'unavailable');
+  assert.equal(invalid.registrations.size, 0);
+});
 
 class FakeNode {
   constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ''; this.hidden = false; this.open = false; }
@@ -35,6 +54,109 @@ function createFakeDocument() {
   };
 }
 
+test('returning from the browser cache discards old board data and reloads the current session', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), events = {};
+  document.defaultView = { addEventListener(name, handler) { events[name] = handler; } };
+  let title = 'Первый сеанс', calls = 0;
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      calls++;
+      return { ok: true, json: async () => ({ ok: true, listings: [{
+        id: 'listing-test', title, description: 'Синтетическое описание', category: 'Учёба'
+      }] }) };
+    }
+    return { ok: false, status: 401 };
+  };
+  await loadPublicBoard({ root, document, fetchImpl });
+  assert.ok(boardCard(root));
+  events.pagehide();
+  assert.equal(root.children.length, 0);
+  title = 'Второй сеанс';
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body')
+    .children[0].textContent, title);
+  events.pageshow();
+  assert.equal(calls, 2);
+});
+
+test('a board request finishing after pagehide cannot restore the old session', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), events = {};
+  document.defaultView = { addEventListener(name, handler) { events[name] = handler; } };
+  let release, signal;
+  const pending = loadPublicBoard({ root, document, fetchImpl: (_, options) => {
+    signal = options.signal;
+    return new Promise(resolve => { release = resolve; });
+  } });
+  events.pagehide();
+  assert.equal(signal.aborted, true);
+  release({ ok: true, json: async () => ({ ok: true, listings: [] }) });
+  await pending;
+  assert.equal(root.children.length, 0);
+});
+
+test('a delayed empty board cannot replace a newer populated board', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  let release, waiting;
+  const started = new Promise(resolve => { waiting = resolve; });
+  const first = loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
+    waiting();
+    return new Promise(resolve => { release = () => resolve({ ok: false, status: 401 }); });
+  } });
+  await started;
+  await loadPublicBoard({ root, document, fetchImpl: async url => url === '/api/v1/listings'
+    ? { ok: true, json: async () => ({ ok: true, listings: [{ id: 'listing-new', title: 'Новое объявление',
+      description: 'Синтетическое описание', category: 'Учёба', price_text: 'Бесплатно', is_event: false }] }) }
+    : { ok: false, status: 401 } });
+  const current = root.children;
+  release(); await first;
+  assert.equal(root.children, current);
+  assert.ok(boardCard(root));
+});
+
+test('board stops waiting for an unresponsive listings request', async () => {
+  const root = new FakeNode('section');
+  let signal;
+  await loadPublicBoard({ root, document: createFakeDocument(), listingTimeoutMs: 10,
+    fetchImpl: async (_, options) => {
+      signal = options.signal;
+      return new Promise(() => {});
+    } });
+  assert.equal(signal.aborted, true);
+  assert.match(root.children[0].textContent, /Не удалось/);
+});
+
+test('a newer board cancels an unresponsive listings request', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  let signal;
+  const first = loadPublicBoard({ root, document, fetchImpl: async (_, options) => {
+    signal = options.signal;
+    return new Promise(() => {});
+  } });
+  await loadPublicBoard({ root, document, fetchImpl: async url => url === '/api/v1/listings'
+    ? { ok: true, json: async () => ({ ok: true, listings: [{ id: 'listing-new', title: 'Новое объявление',
+      description: 'Синтетическое описание', category: 'Учёба', price_text: 'Бесплатно', is_event: false }] }) }
+    : { ok: false, status: 401 } });
+  await first;
+  assert.equal(signal.aborted, true);
+  assert.ok(boardCard(root));
+});
+
+test('empty board stops waiting for an unresponsive session check', async () => {
+  const root = new FakeNode('section');
+  let signal;
+  await loadPublicBoard({ root, document: createFakeDocument(), personalDataTimeoutMs: 10,
+    fetchImpl: async (url, options) => {
+      if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [] }) };
+      signal = options.signal;
+      return new Promise(() => {});
+    } });
+  assert.equal(signal.aborted, true);
+  assert.match(root.children[0].textContent, /Не удалось проверить доступ/);
+});
+
 test('school board request includes the same-origin session and writes listing data as text', async () => {
   const root = new FakeNode('section');
   let options;
@@ -45,7 +167,7 @@ test('school board request includes the same-origin session and writes listing d
   assert.equal(options.url, '/api/v1/listings');
   assert.equal(options.init.credentials, 'same-origin');
   assert.equal(options.init.cache, 'no-store');
-  const title = boardCard(root).children[1];
+  const title = boardCard(root).children.find(node => node.className === 'l-body').children[0];
   assert.equal(title.textContent, '<script>alert(1)</script>');
   assert.equal(title.children.length, 0, 'untrusted listing title is never parsed as markup');
 });
@@ -59,7 +181,7 @@ test('listing details open an accessible modal with safe text and only the appro
       is_event: true, event_date: '2026-12-01', event_time: '18:30', photo_url: '/api/v1/listings/listing-safe/photo' }] }) }
     : { ok: false, status: 401, json: async () => ({}) } });
   const card = boardCard(root);
-  const detailsButton = card.children.find(node => node.className === 'l-details-btn');
+  const detailsButton = card.children.find(node => node.className === 'l-body').children.find(node => node.className === 'l-details-btn');
   const dialog = root.children.find(node => node.tagName === 'dialog');
   assert.ok(detailsButton);
   assert.equal(dialog.getAttribute('aria-modal'), 'true');
@@ -190,8 +312,8 @@ test('authenticated board opens the saved favorites view and removes an item fro
       { id: favoriteId, title: 'Сохранённая книга', description: 'В избранном', category: 'Учёба' },
       { id: otherId, title: 'Другая вещь', description: 'Обычное объявление', category: 'Вещи' },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [favoriteId] }) };
-    if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [favoriteId] }) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     if (url === `/api/v1/listings/${favoriteId}/favorite` && options.method === 'DELETE') return { ok: true, json: async () => ({ ok: true, favorited: false }) };
     throw new Error(`unexpected request ${url}`);
   } });
@@ -219,7 +341,7 @@ test('favorite navigation selected during loading is applied when the board arri
       { id: savedId, title: 'Сохранённое', description: 'Да', category: 'Учёба' },
       { id: otherId, title: 'Обычное', description: 'Нет', category: 'Вещи' },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [savedId] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [savedId] }) };
     return { ok: false, status: 401, json: async () => ({}) };
   } });
   const cards = root.children.filter(node => node.className === 'ru-listing-card');
@@ -262,8 +384,8 @@ test('board renders safely when a personal-data request stalls past its deadline
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [
       { id: '11111111-1111-4111-8111-111111111111', title: 'Синтетическая книга', description: 'Проверка задержки', category: 'Учёба' },
     ] }) };
-    if (url === '/api/v1/favorites') { favoriteSignal = options.signal; return new Promise(() => {}); }
-    if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) { favoriteSignal = options.signal; return new Promise(() => {}); }
+    if (url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     throw new Error(`unexpected request ${url}`);
   } });
   const card = boardCard(root);
@@ -282,8 +404,8 @@ test('event card reads only the user own registrations and supports reservation 
       { id: eventId, title: 'Синтетический концерт', description: 'Проверка записи', category: 'Афиша', price_text: 'Бесплатно', is_event: true, event_type: 'limited', max_seats: 12, event_date: '2099-05-01', event_time: '12:00' },
     ] }) };
     if (url === '/api/v1/event-registrations') return { ok: true, status: 200, json: async () => ({ ok: true, registrations: [] }) };
-    if (url === '/api/v1/favorites') return { ok: true, status: 200, json: async () => ({ ok: true, favorite_ids: [] }) };
-    if (url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, status: 200, json: async () => ({ ok: true, favorite_ids: [] }) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     if (url === `/api/v1/listings/${eventId}/registrations`) return { ok: true, status: 201, json: async () => ({ ok: true, registration: { event_id: eventId, user_id: 'synthetic-user', status: 'confirmed' } }) };
     if (url === `/api/v1/listings/${eventId}/registrations/me`) return { ok: true, status: 200, json: async () => ({ ok: true, status: 'cancelled' }) };
     throw new Error(`unexpected request ${url}`);
@@ -317,10 +439,14 @@ test('authenticated board users can toggle favorites through their own Russian A
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [
       { id, title: 'Учебник', description: 'Описание', category: 'Учёба', is_event: false },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
     return { ok: true, json: async () => ({ ok: true, favorited: options.method === 'PUT' }) };
   } });
   const card = boardCard(root);
+  const lookup = calls.find(call => call.url === '/api/v1/favorites/lookup');
+  assert.equal(lookup.options.method, 'POST');
+  assert.deepEqual(JSON.parse(lookup.options.body), { listing_ids: [id] });
+  assert.equal(calls.some(call => call.url === '/api/v1/favorites'), false);
   const actions = card.children.find(node => node.className === 'ru-favorite-actions');
   const [toggle] = actions.children;
   assert.equal(toggle.textContent, 'Убрать из избранного');
@@ -341,7 +467,7 @@ test('guest favorite action sends the user to Yandex login without a write', asy
   let writes = 0;
   await loadPublicBoard({ root, document: createFakeDocument(), location: { assign: value => { loginUrl = value; } }, fetchImpl: async url => {
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [{ id, title: 'Учебник', description: '', category: 'Учёба' }] }) };
-    if (url === '/api/v1/favorites' || url === '/api/v1/me/listings') return { ok: false, status: 401, json: async () => ({}) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings/lookup') return { ok: false, status: 401, json: async () => ({}) };
     if (options?.method === 'PUT' || options?.method === 'DELETE') writes++;
     return { ok: true, json: async () => ({ ok: true }) };
   } });
@@ -362,11 +488,14 @@ test('only the authenticated owner sees the own-listing delete action, and confi
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, listings: [
       { id, title: 'Моя книга', description: 'Описание', category: 'Учёба', price_text: 'Бесплатно' },
     ] }) };
-    if (url === '/api/v1/favorites') return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
-    if (url === '/api/v1/me/listings') return { ok: true, json: async () => ({ ok: true, listing_ids: [id] }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
+    if (url === '/api/v1/me/listings/lookup') return { ok: true, json: async () => ({ ok: true, listing_ids: [id] }) };
     if (url === `/api/v1/listings/${id}` && options.method === 'DELETE') return { ok: true, json: async () => ({ ok: true, deleted: true, image_cleanup: 'not_needed' }) };
     throw new Error(`unexpected request ${url}`);
   } });
+  const lookup = calls.find(call => call.url === '/api/v1/me/listings/lookup');
+  assert.equal(lookup.options.method, 'POST');
+  assert.deepEqual(JSON.parse(lookup.options.body), { listing_ids: [id] });
   const card = boardCard(root);
   const actions = card.children.find(node => node.className === 'ru-own-listing-actions');
   assert.ok(actions);
@@ -439,7 +568,7 @@ test('limited event checks live seat availability only when requested', async ()
       { id: eventId, title: 'Синтетическое мероприятие', description: 'Событие', category: 'Мероприятия',
         is_event: true, event_type: 'limited', max_seats: 8 },
     ] }) };
-    if (url === '/api/v1/event-registrations' || url === '/api/v1/favorites' || url === '/api/v1/me/listings') {
+    if (url === '/api/v1/event-registrations' || ['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url) || url === '/api/v1/me/listings/lookup') {
       return { ok: false, status: 401, json: async () => ({}) };
     }
     if (url === `/api/v1/listings/${eventId}/occupancy`) {
@@ -458,4 +587,151 @@ test('limited event checks live seat availability only when requested', async ()
   assert.equal(occupancyRequest.options.credentials, 'same-origin');
   assert.equal(occupancyRequest.options.cache, 'no-store');
   assert.equal(status.textContent, 'Свободно: 5 из 8 мест.');
+});
+
+test('paged board requests the next page and searches the entire selected category', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      requests.push(url);
+      const params = new URL(url, 'http://localhost').searchParams;
+      const second = params.get('page') === '1', searched = params.get('q') === 'Редкий атлас';
+      return { ok: true, json: async () => ({ ok: true, has_more: !second && !searched, listings: [
+        { id: 'listing-a', title: searched ? 'Редкий атлас' : second ? 'Вторая страница' : 'Первая страница',
+          description: 'Синтетическое объявление', category: 'Учёба', is_event: false },
+      ] }) };
+    }
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await loadPublicBoard({ root, document, fetchImpl });
+  let toolbar = root.children[0];
+  const next = toolbar.children.find(node => node.className === 'ru-board-pages').children[2];
+  assert.equal(next.disabled, false);
+  next.listeners.click(); await settle();
+  assert.equal(new URL(requests.at(-1), 'http://localhost').searchParams.get('page'), '1');
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Вторая страница');
+  toolbar = root.children[0];
+  toolbar.children[0].value = 'Редкий атлас';
+  toolbar.children.find(node => node.textContent === 'Найти по всей доске').listeners.click();
+  await settle();
+  const search = new URL(requests.at(-1), 'http://localhost').searchParams;
+  assert.equal(search.get('q'), 'Редкий атлас');
+  assert.equal(search.get('page'), null);
+  assert.equal(boardCard(root).children.find(node => node.className === 'l-body').children[0].textContent, 'Редкий атлас');
+});
+
+
+test('board uses cursor history for next, back and a new search', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const cursor = '1234567890123456.11111111-1111-4111-8111-111111111111';
+  const fetchImpl = async url => {
+    if (!url.startsWith('/api/v1/listings')) return { ok: false, status: 401, json: async () => ({}) };
+    const params = new URL(url, 'http://localhost').searchParams;
+    requests.push(params);
+    return { ok: true, json: async () => ({ ok: true, has_more: !params.has('before'),
+      next_cursor: params.has('before') ? null : cursor, listings: [
+        { id: 'listing-a', title: 'Книга', description: 'Синтетическое объявление', category: 'Учёба', is_event: false },
+      ] }) };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const controls = () => root.children[0].children.find(node => node.className === 'ru-board-pages').children;
+  await loadPublicBoard({ root, document, fetchImpl });
+  controls()[2].listeners.click(); await settle();
+  assert.equal(requests.at(-1).get('before'), cursor);
+  assert.equal(requests.at(-1).has('page'), false);
+  controls()[0].listeners.click(); await settle();
+  assert.equal(requests.at(-1).has('before'), false);
+  controls()[2].listeners.click(); await settle();
+  const toolbar = root.children[0];
+  toolbar.children[0].value = 'Атлас';
+  toolbar.children.find(node => node.textContent === 'Найти по всей доске').listeners.click(); await settle();
+  assert.equal(requests.at(-1).get('q'), 'Атлас');
+  assert.equal(requests.at(-1).has('before'), false);
+});
+
+test('favorite events remain visible in favorites without moving to the public agenda', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  const id = '11111111-1111-4111-8111-111111111111';
+  await loadPublicBoard({ root, document, board: { page: 0, search: '', category: 'Все', view: 'favorites' },
+    fetchImpl: async url => {
+      if (url.startsWith('/api/v1/listings?')) return { ok: true, json: async () => ({
+        ok: true, has_more: false, next_cursor: null,
+        listings: [{ id, title: 'Встреча', description: 'Синтетическое событие', category: 'Мероприятия', is_event: true }],
+      }) };
+      if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [id] }) };
+      if (url === '/api/v1/event-registrations') return { ok: true, json: async () => ({ ok: true, registrations: [] }) };
+      return { ok: false, status: 401, json: async () => ({}) };
+    } });
+  assert.equal(boardCard(root)?.hidden, false);
+  assert.equal(document.pulseRoot.children.includes(boardCard(root)), false);
+});
+
+test('switching to favorites clears the previous board search and category', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument(), requests = [];
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/v1/listings')) {
+      requests.push(new URL(url, 'http://localhost').searchParams);
+      return { ok: true, json: async () => ({ ok: true, has_more: false, next_cursor: null,
+        listings: [{ id: 'listing-a', title: 'Велосипед', description: 'Синтетическое объявление', category: 'Вещи' }] }) };
+    }
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  await loadPublicBoard({ root, document, fetchImpl,
+    board: { page: 0, search: 'книга', category: 'Учёба', view: 'all' } });
+  const views = root.children[0].children.find(node => node.className === 'ru-board-views');
+  views.children.find(node => node.getAttribute('data-view') === 'favorites').listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.at(-1).get('view'), 'favorites');
+  assert.equal(requests.at(-1).has('q'), false);
+  assert.equal(requests.at(-1).has('category'), false);
+});
+
+test('listing contact opens only the server-selected conversation and identifies pending review', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  const id = '11111111-1111-4111-8111-111111111111', peer = '22222222-2222-4222-8222-222222222222';
+  let status = 'approved', dispatched;
+  document.defaultView = { CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } } };
+  document.dispatchEvent = event => { dispatched = event; };
+  await loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url.startsWith('/api/v1/listings?') || url === '/api/v1/listings') return { ok: true, json: async () => ({
+      ok: true, has_more: false, listings: [{ id, title: 'Книга', description: 'Тест', category: 'Учёба' }],
+    }) };
+    if (url.endsWith('/contact')) return { ok: true, json: async () => ({ ok: true, status, peer_id: peer, id: '33333333-3333-4333-8333-333333333333' }) };
+    if (['/api/v1/favorites', '/api/v1/favorites/lookup'].includes(url)) return { ok: true, json: async () => ({ ok: true, favorite_ids: [] }) };
+    return { ok: false, status: 401, json: async () => ({}) };
+  } });
+  const form = boardCard(root).children.find(n => n.className === 'ru-contact-form');
+  const [input, , , open] = form.children;
+  assert.equal(open.hidden, true);
+  input.value = 'Привет';
+  await form.listeners.submit({ preventDefault() {} });
+  assert.equal(open.hidden, false);
+  open.listeners.click();
+  assert.equal(dispatched.type, 'famru:open-message');
+  assert.deepEqual(dispatched.detail, { peerId: peer, listingId: id, pendingMessageId: null });
+  status = 'pending'; input.value = 'Второе сообщение';
+  await form.listeners.submit({ preventDefault() {} });
+  assert.equal(open.hidden, false);
+  assert.match(form.children[2].textContent, /ожидает проверки/);
+  open.listeners.click();
+  assert.equal(dispatched.detail.pendingMessageId, '33333333-3333-4333-8333-333333333333');
+});
+
+
+test('listing contact explains the message rate limit without opening a conversation', async () => {
+  const root = new FakeNode('section'), document = createFakeDocument();
+  await loadPublicBoard({ root, document, fetchImpl: async url => {
+    if (url.startsWith('/api/v1/listings?') || url === '/api/v1/listings') return { ok:true,
+      json:async()=>({ok:true,has_more:false,listings:[{id:'11111111-1111-4111-8111-111111111111',title:'Книга',description:'Тест',category:'Учёба'}]}) };
+    if (url.endsWith('/contact')) return {ok:false,status:429,json:async()=>({ok:false,code:'rate_limited'})};
+    if (['/api/v1/favorites','/api/v1/favorites/lookup'].includes(url)) return {ok:true,json:async()=>({ok:true,favorite_ids:[]})};
+    return {ok:false,status:401,json:async()=>({})};
+  }});
+  const form=boardCard(root).children.find(n=>n.className==='ru-contact-form');
+  const [input,,status,open]=form.children;
+  input.value='Привет';
+  await form.listeners.submit({preventDefault(){}});
+  assert.match(status.textContent,/Подождите минуту/);
+  assert.equal(open.hidden,true);
 });

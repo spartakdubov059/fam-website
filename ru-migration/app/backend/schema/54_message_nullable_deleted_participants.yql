@@ -1,0 +1,4 @@
+-- Preserve reviewed legacy conversation history after source account deletion.
+-- New message writes still require two active, verified participants.
+ALTER TABLE fam_messages ALTER COLUMN sender_id DROP NOT NULL;
+ALTER TABLE fam_messages ALTER COLUMN receiver_id DROP NOT NULL;

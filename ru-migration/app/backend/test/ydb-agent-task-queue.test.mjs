@@ -103,11 +103,28 @@ test('coder producer refuses unknown aggregate event codes even if returned by t
   assert.equal(calls.some(call => call.query.includes('INSERT INTO fam_agent_tasks')), false);
 });
 
+test('coder task release restores an unstarted claim without consuming a retry attempt', async () => {
+  const taskId = '11111111-1111-4111-8111-111111111111';
+  const claimToken = '22222222-2222-4222-8222-222222222222';
+  const { sql, calls } = fakeSql(query => query.includes('SELECT status, claimed_by, claim_token, attempt_count')
+    ? [[{ status: 'claimed', claimed_by: 'fam-agent-qwen-coder-v1', claim_token: claimToken,
+      attempt_count: 1, lease_valid: true }]] : [[]]);
+  const queue = createYdbAgentTaskQueue(sql);
+  assert.equal(await queue.releaseSafeCoderTask({ id: taskId, workerId: 'fam-agent-qwen-coder-v1', claimToken }), true);
+  const update = calls.find(call => call.query.includes('UPDATE fam_agent_tasks SET status ='));
+  assert.ok(update);
+  assert.match(update.query, /attempt_count > 0/);
+  assert.match(update.query, /status = 'claimed'/);
+  assert.ok(calls.some(call => call.query.includes("'retry_scheduled'")));
+  assert.equal(await queue.releaseSafeCoderTask({ id: taskId, workerId: 'fam-agent-qwen-coder-v1', claimToken }), true);
+  await assert.rejects(queue.releaseSafeCoderTask({ id: taskId, workerId: 'other-worker', claimToken }), /coder task release/);
+});
+
 test('coder queue health returns only bounded aggregate status fields', async () => {
   const { sql, calls } = fakeSql(query => {
     if (query.includes('GROUP BY status')) return [[
       { status: 'queued', count: '4' }, { status: 'claimed', count: 1 }, { status: 'in_progress', count: 2 },
-      { status: 'failed', count: 7 }, { status: 'completed', count: 10 },
+      { status: 'awaiting_approval', count: 1 }, { status: 'failed', count: 7 }, { status: 'completed', count: 10 },
     ]];
     if (query.includes("status = 'failed'")) return [[{ count: '3' }]];
     if (query.includes("lease_expires_at <= CurrentUtcTimestamp()")) return [[{ count: 1 }]];
@@ -116,11 +133,12 @@ test('coder queue health returns only bounded aggregate status fields', async ()
   });
   const health = await createYdbAgentTaskQueue(sql).getAgentTaskQueueHealth();
   assert.deepEqual(Object.keys(health).sort(), [
-    'claimed', 'expired_leases', 'failed_last_24h', 'in_progress', 'oldest_queued_minutes', 'queued',
+    'awaiting_approval', 'claimed', 'expired_leases', 'failed_last_24h', 'in_progress', 'oldest_queued_minutes', 'queued',
   ]);
   assert.equal(health.queued, 4);
   assert.equal(health.claimed, 1);
   assert.equal(health.in_progress, 2);
+  assert.equal(health.awaiting_approval, 1);
   assert.equal(health.failed_last_24h, 3);
   assert.equal(health.expired_leases, 1);
   assert.ok(health.oldest_queued_minutes >= 17 && health.oldest_queued_minutes <= 18);
@@ -185,7 +203,8 @@ test('coder task lifecycle enforces claim capability, bounded leases and ordered
   const id = '11111111-1111-4111-8111-111111111111';
   const claimToken = '22222222-2222-4222-8222-222222222222';
   const workerId = 'fam-agent-qwen-coder-v1';
-  const state = { status: 'claimed', claimed_by: workerId, claim_token: claimToken, lease_valid: true, result_summary: null };
+  const state = { status: 'claimed', claimed_by: workerId, claim_token: claimToken, lease_valid: true,
+    result_summary: null, pr_url: null, pr_commit_sha: null };
   const calls = [];
   const { sql } = fakeSql((query, values) => {
     calls.push({ query, values });
@@ -195,6 +214,7 @@ test('coder task lifecycle enforces claim capability, bounded leases and ordered
       state.status = 'in_progress'; state.result_summary = values[0];
     } else if (query.includes('SET status = ?')) {
       state.status = values[0]; state.result_summary = values[1];
+      if (query.includes('pr_url = ?')) { state.pr_url = values[2]; state.pr_commit_sha = values[3]; }
       if (query.includes('claim_token = CAST(NULL AS Utf8?)')) { state.claimed_by = null; state.claim_token = null; }
     }
     return [[]];
@@ -205,18 +225,64 @@ test('coder task lifecycle enforces claim capability, bounded leases and ordered
   assert.equal(state.result_summary, 'Задание принято локальным анализатором; независимая QA ещё не подтверждена.');
   assert.ok(calls[1].query.includes("Interval('PT30M')"));
   assert.equal(await queue.heartbeatSafeCoderTask({ id, workerId, claimToken }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated' }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), true);
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'pr_created', prNumber: 42 }), true);
-  assert.match(state.result_summary, /№42/);
-  assert.equal(state.status, 'in_progress', 'a created PR awaits the owner decision');
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
+  assert.equal(await queue.heartbeatSafeCoderTask({ id, workerId, claimToken }), true);
+  await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), /coder task stage/);
+  await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: workerId }), /coder task stage/);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'b'.repeat(64) }), false);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'a'.repeat(64) }), true);
+  assert.match(state.result_summary, /Независимая проверка сообщила/);
+  assert.match(state.result_summary, /sha256:a{64}/);
+  assert.doesNotMatch(state.result_summary, /Независимая QA прошла/);
+  const prUrl = 'https://github.com/spartakdubov059/fam-website/pull/42';
+  const commitSha = '0123456789abcdef0123456789abcdef01234567';
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'pr_created',
+    prNumber: 42, prUrl, commitSha }), true);
+  assert.equal(state.pr_url, prUrl);
+  assert.equal(state.pr_commit_sha, commitSha);
+  assert.ok(state.result_summary.includes(`${prUrl} (${commitSha})`));
+  assert.ok(state.result_summary.includes('[sha256:' + 'a'.repeat(64) + ']'));
+  assert.match(state.result_summary, /независимая проверка кода, CI и решение владельца ещё ожидаются/);
+  assert.equal(state.status, 'awaiting_approval', 'a created PR is visible without an active worker lease');
   assert.equal(state.claimed_by, null, 'PR transition releases the worker lease');
-  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed' }), false);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_passed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'a'.repeat(64) }), false);
   assert.ok(calls.filter(call => call.query.includes('coder_patch_request')).every(call =>
     call.query.includes('source IN (\'system\', \'scheduled_audit\')') && call.query.includes('approval_required = false')),
   'all lifecycle reads and writes stay within the approved internal queue scope');
   await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'pr_created' }), /coder task stage/);
+  await assert.rejects(queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'pr_created',
+    prNumber: 42, prUrl: 'https://github.com/attacker/repo/pull/42', commitSha }), /coder task stage/);
   await assert.rejects(queue.startSafeCoderTask({ id, workerId: 'wrong-worker', claimToken }), /coder task start/);
+});
+
+test('coder QA failure can close a task before qa_passed is recorded', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const claimToken = '22222222-2222-4222-8222-222222222222';
+  const workerId = 'fam-agent-qwen-coder-v1';
+  const state = { status: 'claimed', claimed_by: workerId, claim_token: claimToken, lease_valid: true, result_summary: null };
+  const { sql, calls } = fakeSql((query, values) => {
+    if (query.includes('SELECT status, result_summary, claimed_by, claim_token')) return [[{ ...state }]];
+    if (query.includes('SELECT status, claimed_by, claim_token')) return [[{ ...state }]];
+    if (query.includes("SET status = 'in_progress'")) {
+      state.status = 'in_progress'; state.result_summary = values[0];
+    } else if (query.includes('SET status = ?')) {
+      state.status = values[0]; state.result_summary = values[1];
+      if (query.includes('claim_token = CAST(NULL AS Utf8?)')) { state.claimed_by = null; state.claim_token = null; }
+    }
+    calls.push({ query, values });
+    return [[]];
+  });
+  const queue = createYdbAgentTaskQueue(sql);
+  assert.equal(await queue.startSafeCoderTask({ id, workerId, claimToken }), true);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'model_generated', patchSha256: 'a'.repeat(64) }), true);
+  assert.equal(await queue.advanceSafeCoderTask({ id, workerId, claimToken, stage: 'qa_failed', reviewerId: 'fam-ru-independent-qa-v1', patchSha256: 'a'.repeat(64) }), true);
+  assert.equal(state.status, 'blocked');
+  assert.match(state.result_summary, /Независимая проверка не подтвердила/);
+  assert.match(state.result_summary, /до разбора/);
+  assert.equal(state.claim_token, null, 'failed QA releases the worker lease');
+  const qaUpdate = calls.find(call => call.query.includes('SET status = ?') && call.values[0] === 'blocked');
+  assert.ok(qaUpdate.values.includes('Модель подготовила предложение; независимая QA ещё не подтверждена. [sha256:' + 'a'.repeat(64) + ']'),
+    'the state transition is compare-and-set against the exact stage that was recorded');
 });
 
 test('coder claim closes expired final leases and requeues expired retryable leases before claim', async () => {
@@ -343,7 +409,7 @@ test('agent task metrics expose only bounded aggregates for known agents and sta
   const queue = createYdbAgentTaskQueue(sql);
   assert.deepEqual(await queue.getAgentTaskMetrics(), [{ agent_key: 'technical', status: 'completed', count: 7 }]);
   assert.match(calls[0].query, /GROUP BY agent_key, status/);
-  assert.match(calls[0].query, /LIMIT 50/);
+  assert.match(calls[0].query, /LIMIT 56/);
   assert.doesNotMatch(calls[0].query, /SELECT[^;]*(?:\bid\b|payload_json|result_summary|school_id|user_id)/i);
   for (const invalid of [
     { agent_key: 'unknown', status: 'completed', count: 1 },
@@ -353,7 +419,7 @@ test('agent task metrics expose only bounded aggregates for known agents and sta
     const invalidQueue = createYdbAgentTaskQueue(fakeSql(() => [[invalid]]).sql);
     await assert.rejects(invalidQueue.getAgentTaskMetrics(), /invalid agent task metrics/);
   }
-  const overfullQueue = createYdbAgentTaskQueue(fakeSql(() => [[...Array(50)].map((_, index) => ({
+  const overfullQueue = createYdbAgentTaskQueue(fakeSql(() => [[...Array(57)].map((_, index) => ({
     agent_key: 'technical', status: 'completed', count: index,
   }))]).sql);
   await assert.rejects(overfullQueue.getAgentTaskMetrics(), /invalid agent task metrics/);
@@ -404,4 +470,90 @@ test('task finish rejects invalid inputs and refuses an expired or mismatched le
   assert.ok(calls.some(call => call.query.includes('INSERT INTO fam_agent_task_events') && call.values.includes(result.summary)));
   await assert.rejects(queue.finishSafeTask({ ...result, status: 'cancelled' }), /safe agent task result/);
   await assert.rejects(queue.finishSafeTask({ ...result, summary: 'x'.repeat(1001) }), /safe agent task result/);
+});
+
+test('inspector signal enqueue is bounded, deduplicated and creates an infrastructure audit task', async () => {
+  let existing = false;
+  let cooldown = false;
+  let active = false;
+  const { sql, calls } = fakeSql(query => {
+    if (query.includes('SELECT outcome FROM fam_agent_inspector_signals')) return existing ? [[{ outcome: 'queued' }]] : [[]];
+    if (query.includes('SELECT event_id FROM fam_agent_inspector_signals')) return cooldown ? [[{ event_id: 'old:event' }]] : [[]];
+    if (query.includes('SELECT id FROM fam_agent_tasks') && query.includes("task_type = 'coder_patch_request'")) return active ? [[{ id: '33333333-3333-4333-8333-333333333333' }]] : [[]];
+    if (query.includes('INSERT INTO fam_agent_tasks')) existing = true;
+    return [[]];
+  });
+  const queue = createYdbAgentTaskQueue(sql);
+  const accepted = await queue.enqueueInspectorSignal({
+    signalCode: 'worker_queue_failure',
+    eventId: 'ci:worker:queue',
+    occurrences: 4,
+  });
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.task_created, true);
+  assert.equal(accepted.reason, 'queued');
+  assert.ok(calls.some(call => call.query.includes('fam_agent_inspector_signals')));
+  assert.ok(calls.some(call => call.values.includes(JSON.stringify({
+    task_key: 'audit_agent_infrastructure',
+    event_code: 'worker_queue_failure',
+    page_area: 'agent_infrastructure',
+    occurrences: 4,
+  }))));
+  await assert.rejects(queue.enqueueInspectorSignal({
+    signalCode: 'unknown',
+    eventId: 'ci:unknown',
+    occurrences: 1,
+  }), /inspector signal/);
+  existing = false;
+  active = true;
+  const activeResult = await queue.enqueueInspectorSignal({
+    signalCode: 'qwen_stuck_run',
+    eventId: 'ci:qwen:stuck',
+    occurrences: 2,
+  });
+  assert.deepEqual(activeResult, { ok: true, task_created: false, reason: 'coder_task_already_active' });
+});
+
+test('manual Qwen runtime smoke uses a separate INSPECTOR cooldown signature', async () => {
+  const seenEvents = new Set();
+  const queuedSignatures = new Set();
+  const signatures = [];
+  const { sql } = fakeSql((query, values) => {
+    if (query.includes('SELECT outcome FROM fam_agent_inspector_signals')) {
+      return seenEvents.has(values[0]) ? [[{ outcome: 'queued' }]] : [[]];
+    }
+    if (query.includes('SELECT event_id FROM fam_agent_inspector_signals')) {
+      return queuedSignatures.has(values[0]) ? [[{ event_id: 'prior:queued' }]] : [[]];
+    }
+    if (query.includes('SELECT id FROM fam_agent_tasks') && query.includes("task_type = 'coder_patch_request'")) return [[]];
+    if (query.includes('INSERT INTO fam_agent_inspector_signals')) {
+      const eventId = values[0];
+      const signature = values[2];
+      const outcome = query.includes("'queued'") ? 'queued' : query.includes("'deduped'") ? 'deduped' : 'active_task';
+      seenEvents.add(eventId);
+      signatures.push({ eventId, signature, outcome });
+      if (outcome === 'queued') queuedSignatures.add(signature);
+    }
+    return [[]];
+  });
+  const queue = createYdbAgentTaskQueue(sql);
+
+  const regular = await queue.enqueueInspectorSignal({
+    signalCode: 'synthetic_ci_workflow_failure', eventId: 'ci:synthetic:1', occurrences: 1,
+  });
+  const smoke = await queue.enqueueInspectorSignal({
+    signalCode: 'synthetic_ci_workflow_failure', eventId: 'runtime_smoke:manual:1', occurrences: 1,
+  });
+  const repeatSmoke = await queue.enqueueInspectorSignal({
+    signalCode: 'synthetic_ci_workflow_failure', eventId: 'runtime_smoke:manual:2', occurrences: 1,
+  });
+
+  assert.equal(regular.reason, 'queued');
+  assert.equal(smoke.reason, 'queued', 'a prior CI signal must not suppress the manual smoke run');
+  assert.deepEqual(repeatSmoke, { ok: true, task_created: false, reason: 'signal_cooldown' });
+  assert.deepEqual(signatures, [
+    { eventId: 'ci:synthetic:1', signature: 'synthetic_ci_workflow_failure', outcome: 'queued' },
+    { eventId: 'runtime_smoke:manual:1', signature: 'synthetic_ci_workflow_failure:runtime_smoke', outcome: 'queued' },
+    { eventId: 'runtime_smoke:manual:2', signature: 'synthetic_ci_workflow_failure:runtime_smoke', outcome: 'deduped' },
+  ]);
 });

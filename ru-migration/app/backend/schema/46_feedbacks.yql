@@ -1,0 +1,11 @@
+-- Imported legacy feedback is private to the RU backend. Public responses must
+-- omit user_id, matching the source column grants and RLS policy.
+CREATE TABLE fam_feedbacks (
+  id Utf8 NOT NULL,
+  event_id Utf8 NOT NULL,
+  user_id Utf8 NOT NULL,
+  stars Int32 NOT NULL,
+  text Utf8?,
+  created_at Timestamp?,
+  PRIMARY KEY (id)
+);

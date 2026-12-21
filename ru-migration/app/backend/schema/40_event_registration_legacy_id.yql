@@ -1,0 +1,3 @@
+-- Preserve the source registration UUID on imported rows.
+-- RU-native registrations leave this nullable field unset.
+ALTER TABLE fam_event_registrations ADD COLUMN legacy_source_id Utf8?;

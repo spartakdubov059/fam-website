@@ -55,3 +55,19 @@
 ### Дополнение: все три safe-worker расписания — 22 ноября 2026
 
 На коммите [`dfcc508`](https://github.com/spartakdubov059/fam-website/commit/dfcc508866f930048ee4453031987d8af251c446) disposable YDB integration прошла запуск `system_health_check` в `03:40 UTC`, `daily_report_digest` в `04:00 UTC` и `site_error_digest` в `:30`: каждый слот создал YDB-задачу, worker захватил её и завершил. Для digest использованы production RU-обработчики с синтетической базой; у health handler проверки auth/systemd заданы синтетическими успешными ответами, а schema и агрегаты очередей читаются из настоящего disposable YDB. [YDB CI #44966236776](https://github.com/spartakdubov059/fam-website/actions/runs/44966236776) и [SDK/Sharp CI #44966236848](https://github.com/spartakdubov059/fam-website/actions/runs/44966236848) завершились успешно. Контейнер удалён; таймеры и облачная инфраструктура не включались.
+## Live read-only сверка cron в Supabase FAM — 5 декабря 2026
+
+Подключённый `cron.job` каталог подтвердил 8 активных заданий. Были прочитаны имя задания, cron-выражение и `active`; полный текст `command` не возвращался. Для `hide-old-listings` отдельно вычислены только нужные условия в redacted-режиме: правило известно, но назначение и фактический результат выполнения не проверялись.
+
+| Исходное задание | Live UTC | Состояние RU по отслеживаемому коду |
+|---|---:|---|
+| `fam-agent-coder-task-producer` | `10 3 * * *` | Безопасный producer есть; таймер выключен, задача не запускает модель и инструменты |
+| `fam-agent-orchestrator-daily-digest` | `0 4 * * *` | Локальный агрегатный digest есть; таймер выключен |
+| `fam-agent-school-daily-report` | `30 3 * * *` | Школьные агрегаты есть; таймер выключен |
+| `fam-agent-site-error-audit` | `30 * * * *` | RU агрегатный audit/digest есть; таймер выключен |
+| `fam-agent-technical-system-health` | `40 3 * * *` | RU проверка health есть; таймер выключен |
+| `fam-agent-worker-every-5-minutes` | `*/5 * * * *` | RU worker умеет ограниченный allowlist типов; таймер выключен и не вызывает coder bridge, поэтому полного соответствия нет |
+| `fam-listing-image-moderation-every-minute` | `* * * * *` | В RU изображения идут в закрытую ручную очередь; автоматический вызов исходного worker/vision не переносится |
+| `hide-old-listings` | `0 3 * * *` | В отслеживаемом SQL/коде аналога нет. Redacted read-only predicate check подтвердил правило `active → hidden` при `created_at` старше 30 дней. До человеческого решения по сохранению срока и поведения не реализовывать |
+
+LEGAL preflight перед возможной реализацией на точной ревизии `b6614b17a6d3aa91083c68ac6189b3b4c13b4783` вернул `advisory_review_pending`, `human_review_required=true`, `legal_opinion=false`, `release_authority=false`, `source_verification=not_performed`. Он лишь требует минимизации данных и независимой проверки; он не разрешает правило и не заменяет решение владельца/квалифицированного юриста. Поэтому реализация отложена, пока это правило не будет одобрено. Полный текст source command не выводился. Все RU timers остаются неустановленными/выключенными до staging, тестирования и финансово-безопасной схемы запуска; текущий аудит не менял ни source cron, ни объявления.

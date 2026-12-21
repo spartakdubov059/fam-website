@@ -25,9 +25,8 @@ export async function reviewText(value, { review } = {}) {
   }
 }
 
-// Match the source idea moderator's no-provider fallback. Benign ideas can
-// proceed to the existing school review; clear local policy flags are rejected,
-// while high-risk hate/threat signals stay pending for a human decision.
+// Local checks can reject or flag content, but cannot approve it.
+// Without an independent provider every accepted idea needs human review.
 export function reviewIdeaText(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 1000) {
     return { action: 'reject', reason_code: 'invalid_text', local_flag: null };
@@ -43,5 +42,5 @@ export function reviewIdeaText(value) {
   if (flag) {
     return { action: 'reject', reason_code: 'unsafe_content', local_flag: flag.code };
   }
-  return { action: 'ok', reason_code: 'safe_local_fallback', local_flag: null };
+  return { action: 'pending', reason_code: 'review_unavailable', local_flag: null };
 }

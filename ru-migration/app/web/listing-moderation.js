@@ -1,4 +1,4 @@
-import { requestWithEmailStepUp } from './step-up-email.js';
+import { requestWithEmailStepUp, stepUpFailureMessage } from './step-up-email.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STAFF_ROLES = new Set(['school_admin', 'council_member']);
@@ -8,6 +8,28 @@ function node(document, tag, className, text = '') {
   if (className) result.className = className;
   result.textContent = text;
   return result;
+}
+
+function appendLocalAdvice(document, card, fetchImpl, kind, id) {
+  const button = node(document, 'button', 'ru-button', 'Запросить локальную подсказку'); button.type = 'button';
+  const status = node(document, 'p', 'ru-note', 'Подсказка не принимает решение о публикации.');
+  status.setAttribute('role', 'status');
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true; status.textContent = 'Проверяем локальной моделью…';
+    try {
+      const response = await fetchImpl('/api/v1/moderation/advice', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, id }) });
+      const result = await json(response), scores = result?.advice?.scores;
+      const labels = [['non-toxic', 'нейтральный'], ['insult', 'оскорбление'], ['obscenity', 'грубая речь'],
+        ['threat', 'угроза'], ['dangerous', 'рискованный текст']];
+      if (!response.ok || result?.advisory_only !== true || !scores || labels.some(([key]) =>
+        !Number.isFinite(scores[key]) || scores[key] < 0 || scores[key] > 1)) throw new Error('unavailable');
+      status.textContent = `Оценки модели · ${labels.map(([key, title]) => `${title} ${scores[key].toFixed(3)}`).join(' · ')}. Решение принимает модератор.`;
+    } catch { status.textContent = 'Подсказка недоступна. Проведите ручную проверку.'; }
+    finally { button.disabled = false; }
+  });
+  card.append(button, status);
 }
 
 async function json(response) {
@@ -21,6 +43,14 @@ export async function initializeListingModeration({ document = globalThis.docume
   const panel = document.getElementById('ruModeration');
   const status = document.getElementById('ruModerationStatus');
   const queue = document.getElementById('ruModerationQueue');
+  const safetyBadge = document.getElementById('ruSafetyBadge');
+  const clearSafetyBadge = () => {
+    if (!safetyBadge) return;
+    safetyBadge.hidden = true;
+    safetyBadge.textContent = '';
+    safetyBadge.title = '';
+  };
+  clearSafetyBadge();
   if (!panel || !status || !queue) return;
 
   let me;
@@ -47,15 +77,14 @@ export async function initializeListingModeration({ document = globalThis.docume
     }
     status.textContent = 'Проверяем возможность безопасного удаления аккаунта…';
     try {
-      const { response, result, stepUpError } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
+      const { response, result, stepUpError, retryAfterSeconds } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
         url: `/api/v1/school/accounts/${encodeURIComponent(account.id)}`, init: {
         method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ confirmation }),
       } });
       if (result?.error === 'fresh_authentication_required') {
-        status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Аккаунт не изменён.'
-          : 'Не удалось подтвердить действие по почте. Аккаунт не изменён.';
+        status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
         return;
       }
       if (!response.ok || result?.ok !== true) throw new Error('account_deletion_failed');
@@ -66,18 +95,49 @@ export async function initializeListingModeration({ document = globalThis.docume
     }
   }
 
+  async function deleteSchoolListing(listing) {
+    if (me.profile.role !== 'school_admin' || !UUID.test(listing?.id || '')) return;
+    const title = typeof listing.title === 'string' ? listing.title.slice(0, 100) : 'Объявление';
+    if (!confirmImpl(`Удалить объявление «${title}»? Связанные записи и фотография будут удалены.`)) return;
+    const confirmation = 'УДАЛИТЬ ОБЪЯВЛЕНИЕ ШКОЛЫ';
+    if (promptImpl(`Для подтверждения введите точно: ${confirmation}`) !== confirmation) {
+      status.textContent = 'Удаление отменено: фраза подтверждения не совпала.';
+      return;
+    }
+    status.textContent = 'Проверяем возможность удаления объявления…';
+    try {
+      const { response, result, stepUpError, retryAfterSeconds } = await requestWithEmailStepUp({ fetchImpl, promptImpl,
+        url: `/api/v1/school/listings/${listing.id}`, init: {
+          method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ confirmation }),
+        } });
+      if (result?.error === 'fresh_authentication_required') {
+        status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
+        return;
+      }
+      if (!response.ok || result?.ok !== true) throw new Error('listing_deletion_failed');
+      await load();
+      status.textContent = result.image_cleanup === 'queued'
+        ? 'Объявление удалено. Очистка фотографии ожидает завершения.'
+        : 'Объявление удалено.';
+    } catch { status.textContent = 'Не удалось удалить объявление. Проверьте его состояние перед повтором.'; }
+  }
+
   async function load() {
     status.textContent = 'Загружаем очередь…';
+    queue.replaceChildren();
     try {
       const options = { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } };
+      const readQueue = url => fetchImpl(url, options).catch(() => ({ ok: false, status: 0, json: async () => null }));
       const [response, eventResponse, profileResponse, staffVerificationResponse, roleResponse, suspensionResponse, suspensionTargetsResponse, roleManagementResponse, safetyResponse, pendingMessagesResponse, schoolOverviewResponse, schoolIdeasResponse, schoolIdeaWorkflowResponse] = await Promise.all([
-        fetchImpl('/api/v1/listings/moderation', options),
-        fetchImpl('/api/v1/event-registrations/review', options),
-        me.profile.role === 'school_admin' ? fetchImpl('/api/v1/profile-requests/review', options)
+        readQueue('/api/v1/listings/moderation'),
+        readQueue('/api/v1/event-registrations/review'),
+        me.profile.role === 'school_admin' ? readQueue('/api/v1/profile-requests/review')
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, requests: [] }) }),
         me.profile.role === 'school_admin' ? fetchImpl('/api/v1/staff-verifications', options).catch(() => ({ ok: false, json: async () => null }))
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, requests: [] }) }),
-        me.profile.role === 'school_admin' ? fetchImpl('/api/v1/role-requests/review', options)
+        me.profile.role === 'school_admin' ? readQueue('/api/v1/role-requests/review')
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, requests: [] }) }),
         me.profile.role === 'school_admin' ? fetchImpl('/api/v1/suspensions', options)
           : Promise.resolve({ ok: true, json: async () => ({ ok: true, suspensions: [] }) }),
@@ -94,12 +154,17 @@ export async function initializeListingModeration({ document = globalThis.docume
         fetchImpl('/api/v1/school/ideas', options).catch(() => ({ ok: false, json: async () => null })),
         fetchImpl('/api/v1/school/ideas/workflow', options).catch(() => ({ ok: false, json: async () => null })),
       ]);
-      const [result, eventResult, profileResult, staffVerificationResult, roleResult, suspensionResult, suspensionTargetsResult, roleManagementResult, safetyResult, pendingMessagesResult, schoolOverviewResult, schoolIdeasResult, schoolIdeaWorkflowResult] = await Promise.all([json(response), json(eventResponse), json(profileResponse), json(staffVerificationResponse), json(roleResponse), json(suspensionResponse), json(suspensionTargetsResponse), json(roleManagementResponse), json(safetyResponse), json(pendingMessagesResponse), json(schoolOverviewResponse), json(schoolIdeasResponse), json(schoolIdeaWorkflowResponse)]);
-      if (!response.ok || !result?.ok || !Array.isArray(result.listings)
-        || !eventResponse.ok || !eventResult?.ok || !Array.isArray(eventResult.applications)
-        || !profileResponse.ok || !profileResult?.ok || !Array.isArray(profileResult.requests)
-        || !roleResponse.ok || !roleResult?.ok || !Array.isArray(roleResult.requests)) throw new Error('queue_unavailable');
-      queue.replaceChildren();
+      const [rawListings, rawEvents, rawProfiles, staffVerificationResult, rawRoles, suspensionResult, suspensionTargetsResult, roleManagementResult, safetyResult, pendingMessagesResult, schoolOverviewResult, schoolIdeasResult, schoolIdeaWorkflowResult] = await Promise.all([json(response), json(eventResponse), json(profileResponse), json(staffVerificationResponse), json(roleResponse), json(suspensionResponse), json(suspensionTargetsResponse), json(roleManagementResponse), json(safetyResponse), json(pendingMessagesResponse), json(schoolOverviewResponse), json(schoolIdeasResponse), json(schoolIdeaWorkflowResponse)]);
+      if ([response, eventResponse, profileResponse, roleResponse].some(item => [401, 403].includes(item.status)))
+        throw new Error('moderation_access_changed');
+      const valid = (reply, data, key) => reply.ok && data?.ok && Array.isArray(data[key]);
+      const availability = [valid(response, rawListings, 'listings'), valid(eventResponse, rawEvents, 'applications'),
+        valid(profileResponse, rawProfiles, 'requests'), valid(roleResponse, rawRoles, 'requests')];
+      const result = availability[0] ? rawListings : { listings: [] };
+      const eventResult = availability[1] ? rawEvents : { applications: [] };
+      const profileResult = availability[2] ? rawProfiles : { requests: [] };
+      const roleResult = availability[3] ? rawRoles : { requests: [] };
+      const incomplete = availability.some(item => !item);
       const applications = eventResult.applications.filter(application => application
         && UUID.test(application.event_id) && UUID.test(application.user_id)
         && application.status === 'pending' && typeof application.event_title === 'string');
@@ -132,6 +197,15 @@ export async function initializeListingModeration({ document = globalThis.docume
           && ['targeted_harassment', 'hate_or_discrimination', 'threat_or_intimidation', 'negative_personal_call',
             'spam_or_repeated_abuse', 'unsafe_image', 'personal_data_in_image', 'unclear_safety_signal'].includes(item.category)
           && ['medium', 'high'].includes(item.severity) && Number.isInteger(item.occurrences)) : [];
+      if (safetyBadge) {
+        clearSafetyBadge();
+        if (me.profile.role === 'school_admin' && safetyReportsAvailable && safetyReports.length) {
+          const highCount = safetyReports.filter(report => report.severity === 'high').length;
+          safetyBadge.textContent = safetyReports.length > 9 ? '9+' : String(safetyReports.length);
+          safetyBadge.title = `Новых групп сигналов: ${safetyReports.length}, повышенное внимание: ${highCount}`;
+          safetyBadge.hidden = false;
+        }
+      }
       const pendingMessagesAvailable = me.profile.role !== 'school_admin'
         || (pendingMessagesResponse.ok && pendingMessagesResult?.ok && Array.isArray(pendingMessagesResult.messages));
       const pendingMessages = me.profile.role === 'school_admin' && pendingMessagesAvailable
@@ -155,7 +229,14 @@ export async function initializeListingModeration({ document = globalThis.docume
         ideasPanel.append(node(document, 'h3', '', 'Школьные идеи и фотографии'));
         if (!schoolIdeasAvailable) ideasPanel.append(node(document, 'p', '', 'Не удалось загрузить предложения школы.'));
         else if (!schoolIdeas.length) ideasPanel.append(node(document, 'p', '', 'Новых предложений нет.'));
-        for (const idea of schoolIdeas) {
+        const seen = new Set();
+        const appendIdea = (target, idea) => {
+          if (!idea || !UUID.test(idea.id || '') || seen.has(idea.id) || typeof idea.text !== 'string'
+              || idea.text.length > 1000 || !['pending', 'approved'].includes(idea.ai_status)
+              || (me.profile.role !== 'school_admin' && idea.ai_status !== 'approved')
+              || !Array.isArray(idea.image_keys) || idea.image_keys.length > 3
+              || !['none', 'pending', 'approved', 'rejected'].includes(idea.image_status)) return;
+          seen.add(idea.id);
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'p', '', idea.text));
           card.append(node(document, 'p', 'ru-note', idea.ai_status === 'pending' ? 'Текст ожидает решения школы.'
@@ -187,21 +268,48 @@ export async function initializeListingModeration({ document = globalThis.docume
           } else if (idea.image_status === 'rejected') {
             card.append(node(document, 'p', '', 'Фото отклонены.'));
           }
-          ideasPanel.append(card);
+          target.append(card);
+        };
+        for (const idea of schoolIdeas) appendIdea(ideasPanel, idea);
+        let cursor = schoolIdeasResult?.has_more === true ? schoolIdeasResult.next_cursor : null;
+        if (typeof cursor === 'string' && cursor.length) {
+          const more = node(document, 'button', 'ru-button', 'Загрузить следующие идеи'); more.type = 'button';
+          const extra = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+          more.addEventListener('click', async () => {
+            if (more.disabled || !cursor) return;
+            more.disabled = true; notice.textContent = '';
+            try {
+              const response = await fetchImpl('/api/v1/school/ideas?before=' + encodeURIComponent(cursor),
+                { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.ideas)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || result.next_cursor === cursor))) throw new Error('incomplete');
+              for (const idea of result.ideas) appendIdea(extra, idea);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              more.hidden = !cursor;
+            } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+            finally { more.disabled = false; }
+          });
+          ideasPanel.append(extra, more, notice);
+        } else if (schoolIdeasResult?.has_more === true) {
+          ideasPanel.append(node(document, 'p', '', 'Список загружен не полностью. Обновите список.'));
         }
         queue.append(ideasPanel);
       };
       const renderIdeaWorkflowPanel = () => {
         const workflowPanel = node(document, 'section', 'ru-moderation-card');
         workflowPanel.append(node(document, 'h3', '', 'Работа с одобренными идеями'));
-        if (!ideaWorkflowAvailable) workflowPanel.append(node(document, 'p', '', 'Не удалось загрузить статусы идей школы.'));
-        else if (!workflowIdeas.length) workflowPanel.append(node(document, 'p', '', 'Одобренных идей пока нет.'));
-        if (ideaWorkflowAvailable && me.profile.role === 'school_admin') {
+        const allContent = node(document, 'div', 'ru-idea-workflow-all');
+        if (!ideaWorkflowAvailable) allContent.append(node(document, 'p', '', 'Не удалось загрузить статусы идей школы.'));
+        else if (!workflowIdeas.length) allContent.append(node(document, 'p', '', 'Одобренных идей пока нет.'));
+        if (ideaWorkflowAvailable && schoolIdeaWorkflowResult.has_more === false && me.profile.role === 'school_admin') {
           const folderNames = { in_progress: 'идеи в работе', done: 'выполненные идеи', rejected: 'отклонённые идеи' };
           for (const [folder, label] of Object.entries(folderNames)) {
             const matches = workflowIdeas.filter(item => item.admin_status === folder);
             if (!matches.length) continue;
-            workflowPanel.append(actionButton(document, `Очистить: ${label} (${matches.length})`, async () => {
+            allContent.append(actionButton(document, `Очистить: ${label} (${matches.length})`, async () => {
               if (!confirmImpl(`Удалить ${matches.length} ${label} и связанные фотографии?`)) return;
               const confirmation = 'УДАЛИТЬ ИДЕЮ ШКОЛЫ';
               if (matches.some(item => !item.is_own)
@@ -226,7 +334,12 @@ export async function initializeListingModeration({ document = globalThis.docume
             }));
           }
         }
-        for (const idea of workflowIdeas) {
+        const seen = new Set();
+        const appendWorkflowIdea = (target, idea, seenIds = seen) => {
+          if (!idea || !UUID.test(idea.id || '') || seenIds.has(idea.id) || typeof idea.text !== 'string'
+              || idea.text.length > 1000 || typeof idea.is_own !== 'boolean'
+              || !['new', 'in_progress', 'done', 'rejected'].includes(idea.admin_status)) return;
+          seenIds.add(idea.id);
           const card = node(document, 'article', 'ru-moderation-card');
           const labels = { new: 'Новая', in_progress: 'В работе', done: 'Выполнена', rejected: 'Отклонена' };
           card.append(node(document, 'p', '', idea.text), node(document, 'p', 'ru-note', `Статус: ${labels[idea.admin_status]}`));
@@ -236,9 +349,121 @@ export async function initializeListingModeration({ document = globalThis.docume
           if (idea.admin_status === 'in_progress') actions.append(actionButton(document, 'Отметить выполненной', () => patch(`/api/v1/school/ideas/workflow/${idea.id}/status`, { status: 'done' })));
           if (me.profile.role === 'school_admin' || idea.is_own) actions.append(actionButton(document, 'Удалить идею', () => removeSchoolIdea(idea)));
           if (actions.children.length) card.append(actions);
-          workflowPanel.append(card);
+          target.append(card);
+        };
+        const folders = node(document, 'div', 'ru-moderation-actions');
+        folders.setAttribute('role', 'group'); folders.setAttribute('aria-label', 'Папки школьных идей');
+        const folderContent = node(document, 'div', 'ru-idea-workflow-folder');
+        folderContent.hidden = true;
+        const folderButtons = [];
+        let folderGeneration = 0;
+        const selectFolder = async (folder) => {
+          const generation = ++folderGeneration;
+          for (const [key, button] of folderButtons) button.setAttribute('aria-pressed', String(key === folder));
+          allContent.hidden = folder !== '';
+          folderContent.hidden = folder === '';
+          folderContent.replaceChildren();
+          if (!folder) return;
+          const list = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note', 'Загружаем папку…');
+          notice.setAttribute('role', 'status');
+          const more = node(document, 'button', 'ru-button', 'Загрузить ещё'); more.type = 'button'; more.hidden = true;
+          folderContent.append(list, notice, more);
+          const folderSeen = new Set(), cursors = new Set();
+          let cursor = null, loading = false;
+          const loadPage = async () => {
+            if (loading || generation !== folderGeneration) return;
+            loading = true; more.disabled = true; notice.textContent = 'Загружаем папку…';
+            try {
+              const params = new URLSearchParams({ status: folder });
+              if (cursor) params.set('before', cursor);
+              const response = await fetchImpl('/api/v1/school/ideas/workflow?' + params, {
+                method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (generation !== folderGeneration) return;
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.ideas)
+                  || result.ideas.some(idea => idea?.admin_status !== folder)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || cursors.has(result.next_cursor)))) throw Error('invalid_folder_page');
+              for (const idea of result.ideas) appendWorkflowIdea(list, idea, folderSeen);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              if (cursor) cursors.add(cursor);
+              notice.textContent = folderSeen.size ? '' : 'В этой папке пока пусто.';
+              more.hidden = !cursor;
+            } catch {
+              if (generation === folderGeneration) {
+                notice.textContent = 'Не удалось загрузить папку. Попробуйте ещё раз.';
+                more.hidden = false;
+              }
+            } finally { loading = false; more.disabled = false; }
+          };
+          more.addEventListener('click', () => { void loadPage(); });
+          await loadPage();
+        };
+        for (const [key, label] of [['', 'Все'], ['new', 'Новые'], ['in_progress', 'В работе'],
+          ['done', 'Выполненные'], ['rejected', 'Отклонённые']]) {
+          const button = node(document, 'button', 'ru-button', label); button.type = 'button';
+          button.setAttribute('aria-pressed', String(key === ''));
+          button.addEventListener('click', () => { void selectFolder(key); });
+          folderButtons.push([key, button]); folders.append(button);
         }
+        workflowPanel.append(folders, folderContent);
+        for (const idea of workflowIdeas) appendWorkflowIdea(allContent, idea);
+        let cursor = schoolIdeaWorkflowResult?.has_more === true ? schoolIdeaWorkflowResult.next_cursor : null;
+        if (typeof cursor === 'string' && cursor.length) {
+          const more = node(document, 'button', 'ru-button', 'Загрузить следующие статусы'); more.type = 'button';
+          const extra = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+          more.addEventListener('click', async () => {
+            if (more.disabled || !cursor) return;
+            more.disabled = true; notice.textContent = '';
+            try {
+              const response = await fetchImpl('/api/v1/school/ideas/workflow?before=' + encodeURIComponent(cursor),
+                { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.ideas)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || result.next_cursor === cursor))) throw new Error('incomplete');
+              for (const idea of result.ideas) appendWorkflowIdea(extra, idea);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              more.hidden = !cursor;
+            } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+            finally { more.disabled = false; }
+          });
+          allContent.append(extra, more, notice);
+        } else if (schoolIdeaWorkflowResult?.has_more === true) {
+          allContent.append(node(document, 'p', 'ru-note', 'Список загружен не полностью. Обновите список.'));
+        }
+        workflowPanel.append(allContent);
         queue.append(workflowPanel);
+      };
+      const appendTargetPages = (panel, initial, path, appendTarget) => {
+        if (initial?.has_more !== true) return;
+        let after = initial.next_after;
+        if (!UUID.test(after || '')) {
+          panel.append(node(document, 'p', 'ru-note', 'Список загружен не полностью. Обновите список.')); return;
+        }
+        const seen = new Set((initial.targets || []).map(target => target?.id));
+        const more = node(document, 'button', 'ru-button', 'Загрузить следующих пользователей'); more.type = 'button';
+        const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+        more.addEventListener('click', async () => {
+          if (more.disabled || !after) return;
+          more.disabled = true; notice.textContent = '';
+          try {
+            const response = await fetchImpl(path + '?after=' + encodeURIComponent(after),
+              { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+            const result = await json(response);
+            if (!response.ok || result?.ok !== true || !Array.isArray(result.targets)
+                || (result.has_more === true && (!UUID.test(result.next_after || '') || result.next_after === after))) throw new Error('incomplete');
+            for (const target of result.targets) {
+              if (!target || !UUID.test(target.id || '') || seen.has(target.id)) continue;
+              seen.add(target.id); appendTarget(target);
+            }
+            after = result.has_more === true ? result.next_after : null; more.hidden = !after;
+          } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+          finally { more.disabled = false; }
+        });
+        panel.append(more, notice);
       };
       if (me.profile.role === 'school_admin' && suspensionTargetsResponse.ok && suspensionTargetsResult?.ok && Array.isArray(suspensionTargetsResult.targets)) {
         const targets = suspensionTargetsResult.targets.filter(item => item && UUID.test(item.id) && ['student', 'council_member'].includes(item.role));
@@ -249,11 +474,13 @@ export async function initializeListingModeration({ document = globalThis.docume
           const form = document.createElement('form'); form.className = 'ru-suspension-form';
           const select = document.createElement('select'); select.required = true; select.setAttribute('aria-label', 'Аккаунт');
           const prompt = node(document, 'option', '', 'Выберите аккаунт'); prompt.value = ''; prompt.disabled = true; prompt.selected = true; select.append(prompt);
-          for (const target of targets) {
+          const appendOption = target => {
+            if (!['student', 'council_member'].includes(target.role)) return;
             const name = [target.first_name, target.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ');
             const option = node(document, 'option', '', `${name || 'Ученик'} · ${target.role === 'student' ? 'ученик' : 'Совет'}`);
             option.value = target.id; select.append(option);
-          }
+          };
+          for (const target of targets) appendOption(target);
           const duration = document.createElement('select'); duration.required = true; duration.setAttribute('aria-label', 'Срок ограничения');
           for (const [hours, label] of [[24, '24 часа'], [72, '3 дня'], [168, '7 дней']]) { const option = node(document, 'option', '', label); option.value = String(hours); duration.append(option); }
           const reason = document.createElement('textarea'); reason.required = true; reason.minLength = 15; reason.maxLength = 400; reason.placeholder = 'Причина (15–400 символов, без контактов)';
@@ -263,14 +490,16 @@ export async function initializeListingModeration({ document = globalThis.docume
           };
           const submit = actionButton(document, 'Установить ограничение', issueSuspension);
           form.addEventListener('submit', async event => { event.preventDefault(); await issueSuspension(); });
-          form.append(select, duration, reason, submit); panel.append(note, form); queue.append(panel);
+          form.append(select, duration, reason, submit); panel.append(note, form);
+          appendTargetPages(panel, suspensionTargetsResult, '/api/v1/suspensions/targets', appendOption); queue.append(panel);
         }
       }
       if (me.profile.role === 'school_admin' && roleManagementTargets.length) {
         const panel = node(document, 'section', 'ru-moderation-card');
         panel.append(node(document, 'h3', '', 'Управление полномочиями школы'));
         panel.append(node(document, 'p', '', 'После подтверждения полномочий аккаунт останется активным.'));
-        for (const target of roleManagementTargets) {
+        const appendRoleTarget = target => {
+          if (!['council_member', 'school_admin'].includes(target.role)) return;
           const row = node(document, 'div', 'ru-moderation-actions');
           const name = [target.first_name, target.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ');
           row.append(node(document, 'span', '', `${name || 'Пользователь'} · ${target.role === 'school_admin' ? 'администратор школы' : 'участник Совета'}${target.class_name ? ` · ${target.class_name}` : ''}`));
@@ -280,7 +509,9 @@ export async function initializeListingModeration({ document = globalThis.docume
             await patch(`/api/v1/role-management/${target.id}`, { action: 'revoke' });
           }));
           panel.append(row);
-        }
+        };
+        for (const target of roleManagementTargets) appendRoleTarget(target);
+        appendTargetPages(panel, roleManagementResult, '/api/v1/role-management/targets', appendRoleTarget);
         queue.append(panel);
       }
       const renderSafetyPanel = () => {
@@ -289,6 +520,14 @@ export async function initializeListingModeration({ document = globalThis.docume
         safetyPanel.append(node(document, 'h3', '', 'Сигналы безопасности'));
         safetyPanel.append(node(document, 'p', '', 'Сводка неполная: система записывает локально обнаруженные угрозы и дискриминацию; другие сигналы пока не перенесены.'));
         if (!safetyReportsAvailable) safetyPanel.append(node(document, 'p', '', 'Не удалось загрузить сохранённые сигналы.'));
+        else {
+          const days = Number.isInteger(safetyResult.period_days) && safetyResult.period_days > 0 && safetyResult.period_days <= 365
+            ? safetyResult.period_days : 30;
+          const highCount = safetyReports.filter(report => report.severity === 'high').length;
+          safetyPanel.append(node(document, 'p', '', safetyReports.length
+            ? `Новых групп сигналов: ${safetyReports.length} · повышенное внимание: ${highCount} · период: ${days} дней`
+            : `За последние ${days} дней новых сигналов нет.`));
+        }
         const categoryNames = { targeted_harassment: 'Травля', hate_or_discrimination: 'Ненависть или дискриминация',
           threat_or_intimidation: 'Угроза или запугивание', negative_personal_call: 'Оскорбление',
           spam_or_repeated_abuse: 'Спам или повторное нарушение', unsafe_image: 'Небезопасное изображение',
@@ -297,12 +536,25 @@ export async function initializeListingModeration({ document = globalThis.docume
         for (const report of safetyReports) {
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'h4', '', `${report.severity === 'high' ? 'Высокая' : 'Средняя'} важность · ${categoryNames[report.category]}`));
-          card.append(node(document, 'p', '', `Источник: ${sourceNames[report.source_kind]} · Повторений: ${report.occurrences}`));
-          const personName = person => person ? [person.first_name, person.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ') || `Аккаунт ${person.account_code || ''}` : 'Неизвестно';
+          card.append(node(document, 'p', '', `Источник: ${sourceNames[report.source_kind]} · Повторений: ${report.occurrences}${report.repeated ? ' · повторяется' : ''}`));
+          const roleNames = { student: 'Ученик', school_admin: 'Администратор', council_member: 'Ученический совет' };
+          const personName = person => {
+            if (!person || typeof person !== 'object') return 'Неизвестно';
+            const name = [person.first_name, person.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ') || 'Аккаунт';
+            const details = [];
+            if (typeof person.class_name === 'string' && person.class_name) details.push(`${person.class_name} класс`);
+            if (roleNames[person.role]) details.push(roleNames[person.role]);
+            if (typeof person.account_code === 'string' && person.account_code) details.push(`#${person.account_code}`);
+            return [name, ...details].join(' · ');
+          };
           card.append(node(document, 'p', '', `Участник: ${personName(report.actor)} · Затронут: ${personName(report.target)}`));
           if (typeof report.evidence_excerpt === 'string') card.append(node(document, 'p', '', `Фрагмент: ${report.evidence_excerpt}`));
           if (typeof report.source_origin === 'string') card.append(node(document, 'p', '', `Раздел: ${report.source_origin}`));
-          if (typeof report.last_seen === 'string') card.append(node(document, 'p', '', `Последний сигнал: ${new Date(report.last_seen).toLocaleString('ru-RU')}`));
+          const dateText = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
+            ? new Date(value).toLocaleString('ru-RU') : '';
+          const first = dateText(report.first_seen), last = dateText(report.last_seen);
+          if (first && last) card.append(node(document, 'p', '', `Период: ${first} — ${last}`));
+          else if (last) card.append(node(document, 'p', '', `Последний сигнал: ${last}`));
           card.append(actionButton(document, 'Отметить просмотренным', () => patch('/api/v1/school/admin/safety-reports', {
             fingerprint: report.fingerprint, category: report.category, source_kind: report.source_kind,
           })));
@@ -316,15 +568,47 @@ export async function initializeListingModeration({ document = globalThis.docume
         reviewPanel.append(node(document, 'h3', '', 'Сообщения на школьной проверке'));
         if (!pendingMessagesAvailable) reviewPanel.append(node(document, 'p', '', 'Не удалось загрузить сообщения на проверку.'));
         if (!pendingMessages.length && pendingMessagesAvailable) reviewPanel.append(node(document, 'p', '', 'Сообщений на проверке нет.'));
-        for (const message of pendingMessages) {
+        const seen = new Set();
+        const appendMessage = (target, message, adviceAvailable) => {
+          if (!message || !UUID.test(message.id || '') || !UUID.test(message.sender_id || '')
+              || typeof message.body !== 'string' || !message.body.length || message.body.length > 1000
+              || seen.has(message.id)) return;
+          seen.add(message.id);
           const card = node(document, 'article', 'ru-moderation-card');
           card.append(node(document, 'p', '', `Отправитель · ${message.sender_id.slice(-6).toUpperCase()}`));
           card.append(node(document, 'p', '', message.body));
+          if (adviceAvailable) appendLocalAdvice(document, card, fetchImpl, 'message', message.id);
           if (typeof message.created_at === 'string') card.append(node(document, 'p', '', `Получено: ${new Date(message.created_at).toLocaleString('ru-RU')}`));
           const actions = node(document, 'div', 'ru-moderation-actions');
           actions.append(actionButton(document, 'Одобрить и доставить', () => patch(`/api/v1/messages/moderation/${message.id}`, { decision: 'approve' })));
           actions.append(actionButton(document, 'Отклонить', () => patch(`/api/v1/messages/moderation/${message.id}`, { decision: 'reject' })));
-          card.append(actions); reviewPanel.append(card);
+          card.append(actions); target.append(card);
+        };
+        for (const message of pendingMessages) appendMessage(reviewPanel, message, pendingMessagesResult.advice_available === true);
+        let cursor = pendingMessagesResult?.has_more === true ? pendingMessagesResult.next_cursor : null;
+        if (typeof cursor === 'string' && cursor.length) {
+          const more = node(document, 'button', 'ru-button', 'Загрузить следующие сообщения'); more.type = 'button';
+          const extra = node(document, 'div', 'ru-moderation-pages');
+          const notice = node(document, 'p', 'ru-note'); notice.setAttribute('role', 'status');
+          more.addEventListener('click', async () => {
+            if (more.disabled || !cursor) return;
+            more.disabled = true; notice.textContent = '';
+            try {
+              const response = await fetchImpl('/api/v1/messages/moderation?after=' + encodeURIComponent(cursor),
+                { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+              const result = await json(response);
+              if (!response.ok || result?.ok !== true || !Array.isArray(result.messages)
+                  || (result.has_more === true && (typeof result.next_cursor !== 'string'
+                    || !result.next_cursor || result.next_cursor === cursor))) throw new Error('incomplete');
+              for (const message of result.messages) appendMessage(extra, message, result.advice_available === true);
+              cursor = result.has_more === true ? result.next_cursor : null;
+              more.hidden = !cursor;
+            } catch { notice.textContent = 'Не удалось загрузить следующую страницу. Попробуйте ещё раз.'; }
+            finally { more.disabled = false; }
+          });
+          reviewPanel.append(extra, more, notice);
+        } else if (pendingMessagesResult?.has_more === true) {
+          reviewPanel.append(node(document, 'p', '', 'Очередь загружена не полностью. Обновите список.'));
         }
         queue.append(reviewPanel);
       };
@@ -366,6 +650,18 @@ export async function initializeListingModeration({ document = globalThis.docume
         }
         if (!users.length) accounts.append(node(document, 'p', '', 'Активные профили школы не найдены.'));
         overview.append(accounts);
+        const listingPanel = node(document, 'section', 'ru-school-account-list');
+        listingPanel.append(node(document, 'h4', '', 'Объявления школы'));
+        const listingStatuses = { active: 'Опубликовано', pending: 'На проверке', rejected: 'Отклонено', removed: 'Удалено' };
+        for (const listing of listings) {
+          const card = node(document, 'article', 'ru-school-account-card');
+          card.append(node(document, 'b', '', typeof listing.title === 'string' ? listing.title.slice(0, 100) : 'Объявление'));
+          card.append(node(document, 'p', '', listingStatuses[listing.status]));
+          if (listing.status !== 'removed') card.append(actionButton(document, 'Удалить объявление', () => deleteSchoolListing(listing)));
+          listingPanel.append(card);
+        }
+        if (!listings.length) listingPanel.append(node(document, 'p', '', 'Объявления школы не найдены.'));
+        overview.append(listingPanel);
         const actionNames = { role_revoked: 'Снята школьная роль', account_deleted: 'Удалён аккаунт по решению школы',
           account_deleted_by_admin: 'Удалён аккаунт администратором', listing_deleted: 'Удалено объявление',
           issued: 'Выдано временное ограничение', lifted: 'Снято временное ограничение',
@@ -392,15 +688,18 @@ export async function initializeListingModeration({ document = globalThis.docume
                 : !schoolIdeasAvailable ? 'Очереди проверки пусты, но не удалось загрузить школьные идеи.'
               : !ideaWorkflowAvailable ? 'Не удалось загрузить школьные идеи.'
                 : 'Очереди школьной проверки пусты.';
+        if (incomplete) status.textContent = 'Часть очередей недоступна. Обновите список позже.';
         return;
       }
       status.textContent = `Очереди: объявлений — ${result.listings.length}, заявок на мероприятия — ${applications.length}, школьных профилей — ${profileRequests.length}, запросов ролей — ${roleRequests.length}, действующих ограничений — ${suspensions.length}, сообщений на проверке — ${pendingMessages.length}, школьных идей — ${schoolIdeas.length}, статусов школьных идей — ${workflowIdeas.length}, сигналов безопасности — ${safetyReports.length}.${suspensionsAvailable && pendingMessagesAvailable && safetyReportsAvailable && schoolIdeasAvailable && ideaWorkflowAvailable ? '' : ' Не все очереди удалось загрузить; список неполный.'}`;
+      if (incomplete) status.textContent += ' Часть очередей недоступна. Обновите список позже.';
       for (const listing of result.listings) {
         if (!listing || !UUID.test(listing.id) || typeof listing.title !== 'string' || typeof listing.description !== 'string') continue;
         const card = node(document, 'article', 'ru-moderation-card');
         card.append(node(document, 'h3', '', listing.title));
         card.append(node(document, 'p', '', `${listing.category || ''} · ${listing.price_text || 'Бесплатно'}`));
         card.append(node(document, 'p', '', listing.description));
+        if (result.advice_available === true) appendLocalAdvice(document, card, fetchImpl, 'listing', listing.id);
         if (listing.photo_url === `/api/v1/listings/${listing.id}/photo` && ['pending', 'approved'].includes(listing.photo_status)) {
           const photo = document.createElement('img');
           photo.className = 'ru-listing-photo';
@@ -496,7 +795,7 @@ export async function initializeListingModeration({ document = globalThis.docume
       renderIdeaWorkflowPanel();
       renderSafetyPanel();
       renderSchoolOverviewPanel();
-    } catch { status.textContent = 'Не удалось загрузить очередь. Проверьте подключение и попробуйте позже.'; }
+    } catch { queue.replaceChildren(); clearSafetyBadge(); status.textContent = 'Не удалось загрузить очередь. Проверьте сеанс и подключение, затем обновите список.'; }
   }
 
   async function decide(path, decision) {
@@ -540,16 +839,15 @@ export async function initializeListingModeration({ document = globalThis.docume
       const needsFreshConfirmation = path.startsWith('/api/v1/suspensions/')
         || path.startsWith('/api/v1/role-management/');
       const request = needsFreshConfirmation ? requestWithEmailStepUp : async options => {
-        const response = await options.fetchImpl(options.url, options.init);
+        const response = await fetchImpl(options.url, options.init);
         return { response, result: await json(response), stepUpError: null };
       };
-      const { response, result, stepUpError } = await request({ fetchImpl, promptImpl, url: path,
+      const { response, result, stepUpError, retryAfterSeconds } = await request({ fetchImpl, promptImpl, url: path,
         init: { method: 'PATCH', credentials: 'same-origin', cache: 'no-store',
           headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) } });
       if (!response.ok) {
         if (result?.error === 'fresh_authentication_required') {
-          status.textContent = stepUpError === 'code_entry_cancelled' ? 'Подтверждение отменено. Изменений нет.'
-            : 'Не удалось подтвердить административное действие по почте. Изменений нет.';
+          status.textContent = stepUpFailureMessage(stepUpError, retryAfterSeconds);
           return;
         }
         if (result?.error === 'already_suspended') { status.textContent = 'У этого аккаунта уже есть действующее ограничение.'; return; }

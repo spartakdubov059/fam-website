@@ -16,6 +16,21 @@ function firstCard(section) {
   return grid?.children[0];
 }
 
+test('new submissions and returning to the profile refresh own listings', async () => {
+  const section = new Element('section'), events = {};
+  let view = 'board', reads = 0;
+  const document = { getElementById: id => id === 'ruOwnListings' ? section : id === 'mainContent'
+    ? { getAttribute: () => view } : null, createElement: tag => new Element(tag),
+    addEventListener: (name, fn) => { events[name] = fn; } };
+  await initializeOwnListings({ document, fetchImpl: async () => ({ ok: true, status: 200,
+    json: async () => ({ ok: true, listings: [{ id: 'one', title: 'Запись ' + ++reads, status: 'pending' }] }) }) });
+  events['ru:listing-submitted'](); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(firstCard(section).children[0].textContent, 'Запись 2');
+  events['famru:view-changed'](); assert.equal(reads, 2);
+  view = 'profile'; events['famru:view-changed'](); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(firstCard(section).children[0].textContent, 'Запись 3');
+});
+
 test('own listing history renders statuses as text and never displays private storage fields', async () => {
   const section = new Element('section');
   let request;
@@ -53,4 +68,51 @@ test('own listing history does not create delete links from malformed server ids
     json: async () => ({ ok: true, listings: [{ id: '../../api/v1/me/account', title: 'Synthetic', status: 'pending' }] }) }) });
   const card = firstCard(section);
   assert.equal(card.children.some(child => child.className === 'ru-own-listing-actions'), false);
+});
+
+test('own listing history loads subsequent pages and clears cards when the account changes', async () => {
+  const section = new Element('section');
+  const document = { getElementById: () => section, createElement: tag => new Element(tag) };
+  const cursor = '123456.11111111-1111-4111-8111-111111111111';
+  let count = 0;
+  await initializeOwnListings({ document, fetchImpl: async url => {
+    count++;
+    if (count === 1) return { ok: true, status: 200, json: async () => ({ ok: true, owner_id: 'a', has_more: true,
+      next_cursor: cursor, listings: [{ id: 'one', title: 'Первое', status: 'active' }] }) };
+    assert.equal(url, '/api/v1/me/listings?before=' + encodeURIComponent(cursor));
+    return { ok: true, status: 200, json: async () => ({ ok: true, owner_id: count === 2 ? 'a' : 'b',
+      has_more: count === 2, next_cursor: cursor, listings: [{ id: 'two', title: 'Второе', status: 'pending' }] }) };
+  } });
+  const grid = section.children.find(child => child.className === 'ru-own-listings-grid');
+  const more = section.children.find(child => child.className === 'ru-own-listing-more');
+  await more.listeners.click();
+  assert.equal(grid.children.length, 2);
+  await more.listeners.click();
+  assert.equal(grid.children.length, 0);
+  assert.equal(more.hidden, true);
+});
+
+test('back navigation clears private listings and verifies the session again, ignoring stale responses', async () => {
+  const section = new Element('section'), events = {};
+  const document = { getElementById: () => section, createElement: tag => new Element(tag),
+    defaultView: { addEventListener: (name, fn) => { events[name] = fn; } } };
+  let release, calls = 0;
+  const fetchImpl = async () => {
+    calls++;
+    if (calls === 1) return new Promise(resolve => { release = resolve; });
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  const initial = initializeOwnListings({ document, fetchImpl });
+  events.pagehide();
+  assert.equal(section.hidden, true);
+  assert.deepEqual(section.children, []);
+  release({ ok: true, status: 200, json: async () => ({ ok: true,
+    listings: [{ id: 'one', title: 'Private old account', status: 'pending' }] }) });
+  await initial;
+  assert.deepEqual(section.children, []);
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(section.hidden, true);
+  assert.equal(firstCard(section), undefined);
 });

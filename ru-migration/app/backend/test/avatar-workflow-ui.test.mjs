@@ -103,3 +103,46 @@ test('RU avatar workflow stays hidden for guests and rejects invalid image types
   assert.equal(fetchCount, 1);
   assert.match(f.elements.ruAvatarWorkflow.children[1].textContent, /JPEG, PNG или WebP/);
 });
+
+test('avatar review is cleared on navigation and stale responses cannot restore it after logout', async () => {
+  const f = fixture(), events = {};
+  f.document.defaultView = { addEventListener: (name, handler) => { events[name] = handler; } };
+  let releaseReview, reviewStarted;
+  const started = new Promise(resolve => { reviewStarted = resolve; });
+  const delayed = new Promise(resolve => { releaseReview = resolve; });
+  let signedIn = true;
+  const initialization = initializeAvatarWorkflow({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return signedIn
+      ? { ok: true, json: async () => ({ ok: true, profile: staff }) }
+      : { ok: false, status: 401 };
+    if (url === '/api/v1/avatars/moderation') { reviewStarted(); return delayed; }
+    throw Error('unexpected route');
+  } });
+  await started;
+  events.pagehide();
+  assert.equal(f.elements.ruAvatarWorkflow.hidden, true);
+  assert.deepEqual(f.elements.ruAvatarReviewQueue.children, []);
+  signedIn = false;
+  events.pageshow();
+  releaseReview({ ok: true, json: async () => ({ ok: true, requests: [
+    { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', photo_url: photoUrl },
+  ] }) });
+  await initialization;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.elements.ruAvatarWorkflow.hidden, true);
+  assert.deepEqual(f.elements.ruAvatarReviewQueue.children, []);
+});
+
+test('avatar identity response arriving after pagehide cannot render a profile', async () => {
+  const f = fixture(), events = {};
+  f.document.defaultView = { addEventListener: (name, handler) => { events[name] = handler; } };
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const initialization = initializeAvatarWorkflow({ ...f, fetchImpl: () => pending });
+  events.pagehide();
+  release({ ok: true, json: async () => ({ ok: true, profile: staff }) });
+  await initialization;
+  assert.equal(f.elements.ruAvatarWorkflow.hidden, true);
+  assert.deepEqual(f.elements.ruAvatarWorkflow.children, []);
+  assert.deepEqual(f.elements.ruAvatarReviewQueue.children, []);
+});

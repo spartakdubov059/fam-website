@@ -1,0 +1,10 @@
+-- Preserve terminal source history after PostgreSQL ON DELETE SET NULL.
+-- Active requests still require reconciled requester and target identities.
+ALTER TABLE fam_account_deletion_requests DROP INDEX fam_account_deletion_requester_id_idx;
+ALTER TABLE fam_account_deletion_requests DROP INDEX fam_account_deletion_target_id_idx;
+ALTER TABLE fam_account_deletion_requests ALTER COLUMN requester_id DROP NOT NULL;
+ALTER TABLE fam_account_deletion_requests ALTER COLUMN target_id DROP NOT NULL;
+ALTER TABLE fam_account_deletion_requests
+  ADD INDEX fam_account_deletion_requester_id_idx GLOBAL ON (requester_id);
+ALTER TABLE fam_account_deletion_requests
+  ADD INDEX fam_account_deletion_target_id_idx GLOBAL ON (target_id);

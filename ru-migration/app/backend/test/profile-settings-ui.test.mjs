@@ -5,6 +5,7 @@ import { initializeProfileSettings } from '../../web/profile-settings.js';
 class Element {
   constructor(tagName = 'div') { this.tagName = tagName; this.children = []; this.attributes = {}; this.textContent = ''; this.hidden = false; this.listeners = {}; this.value = ''; }
   append(...items) { this.children.push(...items); }
+  replaceChildren(...items) { this.children = [...items]; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, handler) { (this.listeners[name] ||= []).push(handler); }
   async dispatch(name, event = {}) { return Promise.all((this.listeners[name] || []).map(handler => handler({ ...event, type: name }))); }
@@ -105,4 +106,84 @@ test('an approved school staff position is visibly confirmed', async () => {
   const form = section.children.find(item => item.tagName === 'form');
   assert.match(form.children[5].textContent, /подтверждена администратором школы/);
   assert.equal(form.children[5].hidden, false);
+});
+
+test('owner can load their archived event photos using fresh short-lived Yandex links', async () => {
+  const f = fixture();
+  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.jpg`;
+  const calls = [];
+  await initializeProfileSettings({ ...f, fetchImpl: async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true,
+      profile: { id: 'student-user', first_name: 'Аня', person_type: 'student' } }) };
+    if (url === '/api/v1/me/archived-event-images') return { ok: true, json: async () => ({ ok: true, images: [{ id, url: `/api/v1/me/archived-event-images/${id}` }] }) };
+    return { ok: true, json: async () => ({ ok: true, url: `https://storage.yandexcloud.net/private/photo?X-Amz-Expires=60`, expires_in_seconds: 60 }) };
+  } });
+  const section = f.shell.children[0];
+  const gallery = section.children.find(item => item.className === 'ru-archive');
+  const button = gallery.children.find(item => item.tagName === 'button');
+  await button.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].init.cache, 'no-store');
+  assert.equal(calls[2].url, `/api/v1/me/archived-event-images/${id}`);
+  const images = gallery.children.find(item => item.className === 'ru-archive-grid');
+  assert.equal(images.children.length, 1);
+  assert.equal(images.children[0].referrerPolicy, 'no-referrer');
+  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Фотографий в архиве: 1/);
+  assert.match(images.children[0].src, /^https:\/\/storage\.yandexcloud\.net\//);
+});
+
+test('archive gallery rejects a signed URL outside Yandex Object Storage', async () => {
+  const f = fixture();
+  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.jpg`;
+  await initializeProfileSettings({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true,
+      profile: { id: 'student-user', person_type: 'student' } }) };
+    if (url === '/api/v1/me/archived-event-images') return { ok: true, json: async () => ({ ok: true, images: [{ id, url: `/api/v1/me/archived-event-images/${id}` }] }) };
+    return { ok: true, json: async () => ({ ok: true, url: 'https://attacker.example/photo', expires_in_seconds: 60 }) };
+  } });
+  const gallery = f.shell.children[0].children.find(item => item.className === 'ru-archive');
+  await gallery.children.find(item => item.tagName === 'button').dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  const images = gallery.children.find(item => item.className === 'ru-archive-grid').children;
+  assert.equal(images.length, 1);
+  assert.equal(images[0].src, undefined);
+  assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Часть фотографий недоступна/);
+});
+
+test('back navigation removes profile and ignores a late response from the previous session', async () => {
+  const f = fixture(), events = {};
+  f.document.defaultView = { addEventListener: (name, fn) => { events[name] = fn; } };
+  let release, calls = 0;
+  const fetchImpl = async () => {
+    if (++calls === 1) return new Promise(resolve => { release = resolve; });
+    return { status: 401, ok: false, json: async () => ({}) };
+  };
+  const initial = initializeProfileSettings({ ...f, fetchImpl });
+  events.pagehide();
+  release({ ok: true, json: async () => ({ ok: true, profile: { id: 'old', first_name: 'Private' } }) });
+  await initial;
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.deepEqual(f.shell.children, [f.listingForm]);
+});
+
+test('back navigation removes the rendered profile before rechecking identity', async () => {
+  const f = fixture(), events = {};
+  f.document.defaultView = { addEventListener: (name, fn) => { events[name] = fn; } };
+  let calls = 0;
+  const fetchImpl = async () => ++calls === 1
+    ? { ok: true, json: async () => ({ ok: true, profile: { id: 'old', first_name: 'Private' } }) }
+    : { status: 401, ok: false, json: async () => ({}) };
+  await initializeProfileSettings({ ...f, fetchImpl });
+  const section = f.shell.children[0];
+  section.remove = () => { f.shell.children.splice(f.shell.children.indexOf(section), 1); };
+  events.pagehide();
+  assert.deepEqual(f.shell.children, [f.listingForm]);
+  events.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.deepEqual(f.shell.children, [f.listingForm]);
 });

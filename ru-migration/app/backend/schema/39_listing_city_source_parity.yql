@@ -1,0 +1,3 @@
+-- Preserve the nullable source listing city during an approved migration.
+-- Moderation and school-scoped read policy remain enforced by the application.
+ALTER TABLE fam_listings ADD COLUMN city Utf8?;
