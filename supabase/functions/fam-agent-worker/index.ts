@@ -1,5 +1,6 @@
 import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { analyzeCronRunHealth } from "./cron-health.mjs";
+import { requireAggregateCount, requireReportDate, requireSiteErrorEvents } from "./aggregate-validation.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
 import { workerOutcome, processQueueBatch } from "./worker-outcome.mjs";
 
@@ -139,10 +140,7 @@ Deno.serve(async (req: Request) => {
       let status: "completed" | "blocked" = "blocked";
       let summary = "Задача остановлена: её тип не входит в разрешённый список безопасного исполнителя.";
 
-      const count = (value: unknown): number => {
-        const parsedValue = Number(value);
-        return Number.isSafeInteger(parsedValue) && parsedValue >= 0 ? parsedValue : 0;
-      };
+      const count = requireAggregateCount;
 
       if (queueHealthTask) {
         // This RPC returns aggregate queue counts only; it never reads task payloads or student content.
@@ -175,7 +173,7 @@ Deno.serve(async (req: Request) => {
           throw new Error("daily_report_digest_unavailable");
         }
 
-        const reportDate = typeof digest.report_date === "string" ? digest.report_date : "дата не указана";
+        const reportDate = requireReportDate(digest.report_date);
         status = "completed";
         summary = "Ежедневная операционная сводка FAM за " + reportDate + ". " +
           "Активных объявлений: " + count(digest.active_listings) + "; новых за сутки: " +
@@ -223,14 +221,14 @@ Deno.serve(async (req: Request) => {
         ];
         // Unknown failure modes must not be stored as a healthy observation.
         if (!overallOk && reasons.length === 0) throw new Error("technical_health_reason_unavailable");
+        const queued = count(queue.queued);
+        const expiredLeases = count(queue.expired_leases);
+        const failedLast24h = count(queue.failed_last_24h);
         const recorded = await rpc("record_fam_technical_health_observation", {
           p_task_id: task.id, p_worker_id: executionId, p_healthy: overallOk, p_reasons: reasons,
         });
         if (recorded !== true) throw new Error("technical_health_observation_not_saved");
 
-        const queued = count(queue.queued);
-        const expiredLeases = count(queue.expired_leases);
-        const failedLast24h = count(queue.failed_last_24h);
         const cronIssues = cronHealth.issues.slice(0, 4).map((issue) =>
           issue.job + ": " + issue.reason
         );
@@ -260,11 +258,8 @@ Deno.serve(async (req: Request) => {
 
         const total24h = count(digest.total_events_24h);
         const lastHour = count(digest.events_last_hour);
-        const events = Array.isArray(digest.events) ? digest.events.slice(0, 6) : [];
-        const details = events.map((item: any) =>
-          String(item?.event_code ?? "unknown") + "/" +
-          String(item?.page_area ?? "unknown") + ": " +
-          count(item?.occurrences)
+        const details = requireSiteErrorEvents(digest.events).slice(0, 6).map((item: any) =>
+          item.event_code + "/" + item.page_area + ": " + item.occurrences
         ).join("; ");
 
         status = "completed";

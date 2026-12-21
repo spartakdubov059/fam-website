@@ -26,7 +26,7 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       calls.push({ name, body });
       if (name === "claim_fam_agent_tasks") {
         if (body.p_limit !== 1 || !(init?.signal instanceof AbortSignal)) throw new Error("unsafe_claim");
-        if (mode !== "partial" || claimedInInvocation) return Response.json([]);
+        if (!["partial", "malformed"].includes(mode) || claimedInInvocation) return Response.json([]);
         claimedInInvocation = true;
         return Response.json([{ id: "00000000-0000-4000-8000-000000000001", agent_key: "quality",
           task_type: "queue_health_check", approval_required: false }]);
@@ -38,7 +38,9 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
         if (body.p_limit !== 3) throw new Error("unsafe_support_limit");
         return mode === "support_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json(0);
       }
-      if (name === "get_fam_agent_queue_health") return Response.json({ queued: 0 });
+      if (name === "get_fam_agent_queue_health") return Response.json(mode === "malformed"
+        ? { queued: 0 } : { queued: 0, claimed: 0, in_progress: 0, failed_last_24h: 0,
+          expired_leases: 0, oldest_queued_minutes: 0 });
       if (name === "finish_fam_agent_task") return Response.json(false);
       if (name === "record_fam_worker_execution") {
         return mode === "heartbeat_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json(true);
@@ -63,6 +65,13 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
     const partial = await invoke();
     const result = await partial.json();
     if (partial.status !== 503 || result.unsaved !== 1 || calls.at(-1)?.body.p_outcome !== "partial") throw new Error("partial_not_recorded");
+    mode = "malformed";
+    claimedInInvocation = false;
+    const finishCalls = calls.filter(call => call.name === "finish_fam_agent_task").length;
+    if ((await invoke()).status !== 503 ||
+        calls.filter(call => call.name === "finish_fam_agent_task").length !== finishCalls) {
+      throw new Error("malformed_aggregate_accepted");
+    }
     mode = "triage_failure";
     if ((await invoke()).status !== 503 || calls.at(-1)?.body.p_outcome !== "partial") throw new Error("triage_failure_hidden");
     mode = "support_failure";
