@@ -75,6 +75,12 @@ try {
   await until("location.hash === '#favorites' && document.querySelector('#mainContent').dataset.ruActiveView === 'favorites'");
   await send('Page.navigate', { url: origin + '/#profile' });
   await until("location.hash === '#profile' && document.querySelector('#mainContent')?.dataset.ruActiveView === 'profile'");
+  await send('Page.navigate', { url: origin + '/#afisha' });
+  await until("location.hash === '#afisha' && document.querySelector('.cat-tile[data-ru-category=Мероприятия]')?.classList.contains('active')");
+  await send('Page.navigate', { url: origin + '/#notifications' });
+  await until("location.hash === '#notifications' && document.querySelector('#ruOpenNotifications')?.getAttribute('aria-expanded') === 'true'");
+  await evaluate("document.querySelector('#ruTabbar [data-ru-view=messages]').click()");
+  await until("document.querySelector('#ruOpenNotifications')?.getAttribute('aria-expanded') === 'false' && document.querySelector('#mainContent')?.dataset.ruActiveView === 'messages'");
   await send('Page.navigate', { url: origin });
   await until("document.readyState === 'complete' && document.querySelector('#mainContent')?.dataset.ruActiveView === 'board'");
 
