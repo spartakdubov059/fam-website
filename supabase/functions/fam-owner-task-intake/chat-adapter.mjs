@@ -96,7 +96,7 @@ const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
 function supportProjection(value, plan, status) {
   const states = {safety:["catalog_checks_passed","issues_found"],quality:["plan_contract_checked"],
-    legal:["human_review_pending"],technical:["aggregate_observed","observation_unavailable"],orchestrator:["routing_checked"]};
+    legal:["human_review_pending"],technical:["aggregate_observed","observation_unavailable"],orchestrator:["routing_checked","observation_unavailable"]};
   const checks = ["protected_rpc_permissions","private_tables_rls_enabled","private_tables_no_client_grants"];
   if (status!=="plan_ready" || !exact(value,["version","contract_valid","roles","security_checks","observations","release_authorized","checked_at"]) ||
       value.version!==1 || typeof value.contract_valid!=="boolean" || value.release_authorized!==false ||
@@ -128,6 +128,8 @@ function supportProjection(value, plan, status) {
       metrics.some(k=>!Number.isSafeInteger(o.operations[k]) || o.operations[k]<0 || o.operations[k]>999999999))) return null;
   if (expected.includes("technical") && (value.roles.find(r=>r.role==="technical").state==="aggregate_observed") !==
       (o.technical!==null && o.technical.state!=="unobserved")) return null;
+  if (expected.includes("orchestrator") && (value.roles.find(r=>r.role==="orchestrator").state==="routing_checked") !==
+      (o.operations!==null)) return null;
   return Object.freeze({...value,roles:Object.freeze(value.roles.map(r=>Object.freeze({...r}))),
     security_checks:hasSafety?Object.freeze({...value.security_checks}):null,
     observations:Object.freeze({...o,legal_topics:Object.freeze([...o.legal_topics]),

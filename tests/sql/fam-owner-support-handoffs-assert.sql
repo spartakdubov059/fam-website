@@ -75,6 +75,43 @@ begin
   exception when invalid_parameter_value then null; end;
 end;
 $test$;
+-- A broken observation source must not poison unrelated queued handoffs.
+insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+select id,'11111111-1111-4111-8111-111111111111',id,'FAM_CURRENT','Synthetic source failure'
+from (values('77777777-7777-4777-8777-777777777777'::uuid),
+            ('77777777-7777-4777-8777-777777777778'::uuid)) x(id);
+update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+  plan='{"lead_role":"safety","next_step":"confirm_technical_issue","reason_code":"technical_issue","support_roles":["technical","quality","orchestrator"]}'
+where request_id='77777777-7777-4777-8777-777777777777';
+update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+  plan='{"lead_role":"legal","next_step":"legal_advisory","reason_code":"legal_scope","support_roles":["safety","quality"]}'
+where request_id='77777777-7777-4777-8777-777777777778';
+create or replace function public.get_fam_technical_health_observation()
+returns jsonb language plpgsql stable security invoker set search_path='' as $fail$
+begin raise exception 'synthetic_source_failure'; end;
+$fail$;
+create or replace function public.get_fam_agent_queue_health()
+returns jsonb language plpgsql stable security invoker set search_path='' as $fail$
+begin raise exception 'synthetic_source_failure'; end;
+$fail$;
+do $failure$
+declare e jsonb;
+begin
+  if public.process_fam_owner_support_handoffs(3) <> 2 then
+    raise exception 'Source failure blocked unrelated handoffs'; end if;
+  select evidence into e from private.fam_owner_support_reviews
+    where request_id='77777777-7777-4777-8777-777777777777';
+  if e->'roles'->0->>'state' is distinct from 'observation_unavailable'
+     or e->'roles'->2->>'state' is distinct from 'observation_unavailable'
+     or e::text like '%synthetic_source_failure%' then
+    raise exception 'Unavailable source was misreported'; end if;
+  select evidence into e from private.fam_owner_support_reviews
+    where request_id='77777777-7777-4777-8777-777777777778';
+  if e->>'contract_valid' is distinct from 'true' or e->>'release_authorized' is distinct from 'false' then
+    raise exception 'Unrelated handoff failed'; end if;
+end;
+$failure$;
+
 -- Rehearse the non-destructive rollback permission boundary.
 savepoint support_rollback;
 \ir ../../docs/sql/fam-owner-support-rollback.sql

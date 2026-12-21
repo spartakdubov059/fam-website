@@ -32,6 +32,7 @@ test("technical and legal support observations remain bounded and advisory",asyn
  assert.equal((await call(review)("get_boss_report",{request_id:id})).support_review.observations.technical.state,"issue");
  for(const bad of [{...review,observations:{...review.observations,technical:{...review.observations.technical,reasons:["raw"]}}},
    {...review,observations:{...review.observations,operations:{...review.observations.operations,queued:-1}}},
+   {...review,observations:{...review.observations,operations:null}},
    {...review,roles:[{role:"technical",state:"aggregate_observed"}]}]) {
    assert.equal((await call(bad)("get_boss_report",{request_id:id})).support_review,null);
  }

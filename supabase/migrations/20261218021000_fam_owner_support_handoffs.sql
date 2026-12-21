@@ -104,6 +104,7 @@ begin
         end if;
       end loop;
       if expected ? 'technical' then
+        begin
         technical := public.get_fam_technical_health_observation();
         if technical is null or technical->>'state' is null
           or technical->>'state' not in ('unobserved','stale','healthy','issue','repeated_issue')
@@ -118,8 +119,11 @@ begin
         ) then technical := null;
         else technical := pg_catalog.jsonb_build_object('state',technical->'state',
           'consecutive_issues',technical->'consecutive_issues','reasons',technical->'reasons'); end if;
+        exception when others then technical := null;
+        end;
       end if;
       if expected ? 'orchestrator' and item.plan->>'lead_role'<>'orchestrator' then
+        begin
         operations := public.get_fam_agent_queue_health();
         foreach metric in array array['queued','claimed','in_progress','failed_last_24h','expired_leases','oldest_queued_minutes'] loop
           if pg_catalog.jsonb_typeof(operations->metric) is distinct from 'number'
@@ -130,6 +134,8 @@ begin
             'in_progress',operations->'in_progress','failed_last_24h',operations->'failed_last_24h',
             'expired_leases',operations->'expired_leases','oldest_queued_minutes',operations->'oldest_queued_minutes');
         end if;
+        exception when others then operations := null;
+        end;
       end if;
       if expected ? 'legal' then
         legal_topics := case when item.plan->>'next_step'='security_review'
@@ -143,7 +149,7 @@ begin
           when 'legal' then 'human_review_pending'
           when 'technical' then case when technical is null or technical->>'state'='unobserved'
             then 'observation_unavailable' else 'aggregate_observed' end
-          when 'orchestrator' then 'routing_checked'
+          when 'orchestrator' then case when operations is null then 'observation_unavailable' else 'routing_checked' end
           else 'not_evaluated' end;
         roles := roles || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('role',role_key,'state',role_state));
       end loop;
