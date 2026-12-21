@@ -1,7 +1,7 @@
 import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { analyzeCronRunHealth } from "./cron-health.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
-import { workerOutcome, processClaimedTasks } from "./worker-outcome.mjs";
+import { workerOutcome, processQueueBatch } from "./worker-outcome.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -62,6 +62,7 @@ async function rpc(name: string, body: Record<string, unknown>): Promise<any> {
     method: "POST",
     headers: adminHeaders(),
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   });
   const raw = await response.text();
   let data: any = null;
@@ -102,14 +103,6 @@ Deno.serve(async (req: Request) => {
     // Fence each invocation independently. A late response from an expired
     // invocation must not finish a task reclaimed by a newer invocation.
     const executionId = WORKER_ID + "-" + crypto.randomUUID();
-    const tasks = await rpc("claim_fam_agent_tasks", {
-      p_worker_id: executionId,
-      p_limit: limit,
-      p_lease_seconds: 120,
-    });
-
-    if (!Array.isArray(tasks)) return json({ ok: false, error: "invalid_queue_response" }, 502);
-
     let triageUnavailable = false;
     let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
     try {
@@ -118,7 +111,9 @@ Deno.serve(async (req: Request) => {
       triageUnavailable = true;
       console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
     }
-    const { completed, blocked, unsaved } = await processClaimedTasks(tasks, async (task: any) => {
+    const batch = await processQueueBatch(limit, () => rpc("claim_fam_agent_tasks", {
+      p_worker_id: executionId, p_limit: 1, p_lease_seconds: 120,
+    }), async (task: any) => {
       const queueHealthTask = task?.agent_key === "quality" &&
         task?.task_type === "queue_health_check" &&
         task?.approval_required === false;
@@ -280,7 +275,7 @@ Deno.serve(async (req: Request) => {
       return saved === true ? status : "unsaved";
     });
 
-    const outcome = workerOutcome({ claimed: tasks.length, completed, blocked, unsaved, ownerTriage, triageUnavailable });
+    const outcome = workerOutcome({ ...batch, ownerTriage, triageUnavailable });
     if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
     // Record only a fixed outcome. If the database cannot be reached, the
     // missing heartbeat becomes stale in the control tower.
