@@ -36,14 +36,23 @@ async function rehearseWithAccountCoverage({sql,runId,mediaStore,plans,beforeImp
     return coverage.missing_user_ids.length?'CATALOG_ACCOUNT_LINKS_REQUIRED':null;
   }
   try{
-    const result=await rehearseSyntheticLinkedMigration({sql,runId,mediaStore,plans,afterImport,
+    const result=await rehearseSyntheticLinkedMigration({sql,runId,mediaStore,plans,
       async beforeImport(step){
-        if(!checked&&step!=='school_catalog'&&step!=='legacy_profiles'){
-          blocked=await check(true);
+        // Recovery may establish independently verified links in this hook.
+        // The coverage check below must still pass before the next write.
+        if(beforeImport)await beforeImport(step);
+        if(step!=='school_catalog'&&step!=='legacy_profiles'){
+          blocked=await check(!checked);
           if(blocked)throw Error('catalog_account_coverage_required');
           checked=true;
         }
-        if(beforeImport)await beforeImport(step);
+      },
+      async afterImport(step){
+        if(afterImport)await afterImport(step);
+        if(step!=='school_catalog'&&step!=='legacy_profiles'){
+          blocked=await check(false);
+          if(blocked)throw Error('catalog_account_coverage_required');
+        }
       }});
     if(blocked)return fail(blocked);
     if(result.ok){
@@ -123,12 +132,13 @@ export async function backupSyntheticCatalogMigration(options = {}) {
   return backupSyntheticLinkedMigration(options);
 }
 
-export async function restoreSyntheticCatalogBackup({ sql, runId, bytes, sha256, mediaStore, beforeImport, afterImport } = {}) {
+export async function restoreSyntheticCatalogBackup({ sql, runId, bytes, sha256, mediaStore, beforeImport, afterImport, linkSyntheticIdentities } = {}) {
   const decoded = decodeSyntheticLinkedBackup(bytes, sha256);
   if (!decoded.ok) return decoded;
   if (decoded.plans.length !== SYNTHETIC_CATALOG_STEP_COUNT)
     return { ok: false, code: 'CATALOG_BACKUP_COVERAGE_REQUIRED', live_cutover_authorized: false };
-  return rehearseSyntheticLinkedMigration({ sql, runId, mediaStore, beforeImport, afterImport, plans: decoded.plans });
+  return rehearseWithAccountCoverage({ sql, runId, mediaStore, beforeImport, afterImport,
+    linkSyntheticIdentities, plans: decoded.plans });
 }
 
 // Keys and ciphertext digests must be stored separately by the operator.

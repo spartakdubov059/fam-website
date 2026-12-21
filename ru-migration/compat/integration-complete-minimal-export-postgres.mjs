@@ -602,6 +602,16 @@ try{
         assert.equal(stagedOnly.code,'LINKED_REHEARSAL_INTERRUPTED_OR_FAILED');
         assert.equal((await restoreSql`SELECT user_id FROM fam_legacy_migration_profiles WHERE user_id=${visitor};`)[0].length,1);
         assert.equal((await restoreSql`SELECT user_id FROM fam_user_profiles WHERE user_id=${visitor};`)[0].length,0);
+        // The records-only and encrypted-records entry points must enforce
+        // the same identity gate as the full bundle, including on resume.
+        const directUnlinked=await restoreSyntheticCatalogBackup({sql:restoreSql,
+          mediaStore:{get:bundleRead},runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256});
+        assert.equal(directUnlinked.code,'CATALOG_ACCOUNT_LINKS_REQUIRED');
+        const encryptedUnlinked=await openSyntheticCatalogBackup({...sealedCatalog,key:catalogKey,
+          sql:restoreSql,mediaStore:{get:bundleRead},runId:restoreRun});
+        assert.equal(encryptedUnlinked.code,'CATALOG_ACCOUNT_LINKS_REQUIRED');
+        assert.equal((await restoreSql`SELECT id FROM fam_listings LIMIT 1;`)[0].length,0,
+          'no dependent rows may be restored through an unlinked records archive');
         const unlinked=await restoreSyntheticCatalogBundle(bundleOptions);
         assert.equal(unlinked.code,'CATALOG_RESTORE_IDENTITIES_REQUIRE_VERIFICATION');
         assert.equal(unlinked.live_cutover_authorized,false);
@@ -717,6 +727,24 @@ try{
         assert.equal(fresh.ok,true,JSON.stringify(fresh));
         assert.equal((await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,runId:restoreRun,bytes:backup.bytes,sha256:backup.sha256})).ok,true);
         assert.deepEqual((await restoreSql`SELECT body FROM fam_messages WHERE id=${message};`)[0],[{body:sourceMessage.body}]);
+        const directRun='synthetic-linked-'+randomUUID();
+        let changedDirect=false;
+        try {
+          const stopped=await restoreSyntheticCatalogBackup({sql:restoreSql,mediaStore:restoreMediaStore,
+            runId:directRun,bytes:backup.bytes,sha256:backup.sha256,async afterImport(step){
+              if(step==='listings'){
+                await restoreSql`UPDATE fam_user_profiles SET active=false WHERE user_id=${monitored.user_id};`;
+                changedDirect=true;
+              }
+            }});
+          assert.equal(stopped.code,'SYNTHETIC_CATALOG_IDENTITY_CONFLICT');
+          assert.equal(changedDirect,true);
+          const checkpoints=(await restoreSql`SELECT step_number FROM fam_linked_rehearsal_checkpoints
+            WHERE run_id=${directRun};`)[0];
+          assert.equal(checkpoints.length,3,'changed identity must prevent the listing checkpoint and later steps');
+        } finally {
+          if(changedDirect)await restoreSql`UPDATE fam_user_profiles SET active=true WHERE user_id=${monitored.user_id};`;
+        }
       }finally{await restoreDriver.close();}
       console.log('POSTGRES_YDB_COMPLETE_MINIMAL_PASS: coordinated export, linked accounts and repeated imports');
     }finally{
