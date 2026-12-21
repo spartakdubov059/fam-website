@@ -810,7 +810,7 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       try { const chunks = []; let bytes = 0; for await (const chunk of req) { bytes += chunk.length; if (bytes > 4096) return { status: 413, body: { ok: false, error: 'request_too_large' } }; chunks.push(chunk); } input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return { status: 400, body: { ok: false, error: 'invalid_json' } }; }
       if (!['approved', 'rejected'].includes(input?.decision)) return { status: 400, body: { ok: false, error: 'invalid_decision' } };
-      if (staffVerificationMatch[1] === actor.id) return { status: 403, body: { ok: false, error: 'independent_review_required' } };
+      if (staffVerificationMatch[1].toLowerCase() === actor.id.toLowerCase()) return { status: 403, body: { ok: false, error: 'independent_review_required' } };
       if (typeof repository?.reviewSchoolStaffVerification !== 'function') return { status: 503, body: { ok: false, error: 'staff_review_unavailable' } };
       try {
         const changed = await repository.reviewSchoolStaffVerification({ userId: staffVerificationMatch[1], schoolId: actor.school_id, reviewerId: actor.id, decision: input.decision });

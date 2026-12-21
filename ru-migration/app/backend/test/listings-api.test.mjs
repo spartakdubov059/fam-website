@@ -1487,7 +1487,7 @@ test('staff verification excludes the reviewer and refuses self approval or reje
   const list=req({},'GET');list.url='/api/v1/staff-verifications';
   assert.deepEqual((await handler(list)).body.requests,[{user_id:'other'}]);
   for(const decision of ['approved','rejected']){
-    const patch=req({decision},'PATCH');patch.url='/api/v1/staff-verifications/'+id;
+    const patch=req({decision},'PATCH');patch.url='/api/v1/staff-verifications/'+id.toUpperCase();
     assert.equal((await handler(patch)).status,403);
   }
   assert.equal(writes,0);
