@@ -104,12 +104,20 @@ Deno.serve(async (req: Request) => {
     // invocation must not finish a task reclaimed by a newer invocation.
     const executionId = WORKER_ID + "-" + crypto.randomUUID();
     let triageUnavailable = false;
+    let supportUnavailable = false;
     let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
     try {
       ownerTriage = await processOwnerTriage(rpc, WORKER_ID);
     } catch {
       triageUnavailable = true;
       console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
+    }
+    try {
+      const count = await rpc("process_fam_owner_support_handoffs", { p_limit: 3 });
+      if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error("invalid_support_result");
+    } catch {
+      supportUnavailable = true;
+      console.error("fam_owner_support_failed", JSON.stringify({ code: "support_unavailable" }));
     }
     const batch = await processQueueBatch(limit, () => rpc("claim_fam_agent_tasks", {
       p_worker_id: executionId, p_limit: 1, p_lease_seconds: 120,
@@ -275,7 +283,7 @@ Deno.serve(async (req: Request) => {
       return saved === true ? status : "unsaved";
     });
 
-    const outcome = workerOutcome({ ...batch, ownerTriage, triageUnavailable });
+    const outcome = workerOutcome({ ...batch, ownerTriage, triageUnavailable, supportUnavailable });
     if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
     // Record only a fixed outcome. If the database cannot be reached, the
     // missing heartbeat becomes stale in the control tower.

@@ -1,0 +1,55 @@
+-- Disposable synthetic records only. Never commit fixtures.
+begin;
+select set_config('request.jwt.claim.role','service_role',true);
+do $test$
+declare
+  legal_id uuid := '77777777-7777-4777-8777-777777777771';
+  safety_id uuid := '77777777-7777-4777-8777-777777777772';
+  invalid_id uuid := '77777777-7777-4777-8777-777777777773';
+  n integer;
+  e jsonb;
+begin
+  if has_function_privilege('authenticated','public.process_fam_owner_support_handoffs(integer)','execute')
+     or has_function_privilege('anon','public.process_fam_owner_support_handoffs(integer)','execute')
+     or not has_function_privilege('service_role','public.process_fam_owner_support_handoffs(integer)','execute')
+     or has_table_privilege('authenticated','private.fam_owner_support_reviews','select') then
+    raise exception 'Support handoff privileges invalid';
+  end if;
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  select id,'11111111-1111-4111-8111-111111111111',id,'FAM_CURRENT','Synthetic review only'
+  from (values(legal_id),(safety_id),(invalid_id)) x(id);
+  update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+    plan='{"lead_role":"legal","next_step":"legal_advisory","reason_code":"legal_scope","support_roles":["safety","quality"]}'
+    where request_id=legal_id;
+  update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+    plan='{"lead_role":"safety","next_step":"security_review","reason_code":"security_scope","support_roles":["legal","quality"]}'
+    where request_id=safety_id;
+  update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+    plan='{"lead_role":"legal","next_step":"unknown","reason_code":"legal_scope","support_roles":["unsafe"]}'
+    where request_id=invalid_id;
+  n := public.process_fam_owner_support_handoffs(1);
+  if n<>1 then raise exception 'Support batch bound failed'; end if;
+  n := public.process_fam_owner_support_handoffs(3);
+  if n<>2 or public.process_fam_owner_support_handoffs(3)<>0 then
+    raise exception 'Support replay not idempotent';
+  end if;
+  select evidence into e from private.fam_owner_support_reviews where request_id=legal_id;
+  if e->>'contract_valid' <> 'true' or e->>'release_authorized' <> 'false'
+     or e->'roles'->0->>'role' <> 'safety' or e->'roles'->1->>'state' <> 'plan_contract_checked'
+     or e->'security_checks' is null then raise exception 'Legal support evidence invalid'; end if;
+  select evidence into e from private.fam_owner_support_reviews where request_id=safety_id;
+  if e->'roles'->0->>'state' <> 'human_review_pending'
+     or e->'roles'->1->>'state' <> 'plan_contract_checked' then raise exception 'Safety support invalid'; end if;
+  select evidence into e from private.fam_owner_support_reviews where request_id=invalid_id;
+  if e->>'contract_valid' <> 'false' or e->'roles' <> '[]'::jsonb then raise exception 'Invalid contract accepted'; end if;
+  if exists(select 1 from private.fam_owner_support_reviews where evidence::text like '%Synthetic review%') then
+    raise exception 'Free text leaked into support evidence';
+  end if;
+  begin
+    perform public.process_fam_owner_support_handoffs(4);
+    raise exception 'Invalid batch accepted';
+  exception when invalid_parameter_value then null; end;
+end;
+$test$;
+rollback;
+\echo FAM_OWNER_SUPPORT_HANDOFFS_PASSED

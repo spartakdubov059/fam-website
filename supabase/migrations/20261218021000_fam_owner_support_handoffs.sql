@@ -1,0 +1,128 @@
+-- Process bounded, deterministic support handoffs. This checks plan contracts
+-- and catalog permissions only. It never approves code, legal conclusions or releases.
+begin;
+create table private.fam_owner_support_reviews (
+  request_id uuid primary key references private.fam_owner_request_triage(request_id) on delete restrict,
+  evidence jsonb not null check (pg_catalog.jsonb_typeof(evidence)='object'),
+  checked_at timestamptz not null default pg_catalog.clock_timestamp()
+);
+alter table private.fam_owner_support_reviews enable row level security;
+alter table private.fam_owner_support_reviews force row level security;
+revoke all on private.fam_owner_support_reviews from public,anon,authenticated,service_role;
+grant select,insert on private.fam_owner_support_reviews to service_role;
+create index fam_owner_support_pending_idx on private.fam_owner_request_triage(updated_at,request_id)
+  where status='plan_ready' and request_scope='FAM_CURRENT' and not (plan ? 'support_review');
+
+create function public.process_fam_owner_support_handoffs(p_limit integer default 3)
+returns integer language plpgsql security invoker set search_path = ''
+as $function$
+declare
+  item record;
+  expected jsonb;
+  valid boolean;
+  checks jsonb;
+  roles jsonb;
+  role_key text;
+  role_state text;
+  evidence jsonb;
+  total integer := 0;
+  rpc_ok boolean;
+  rls_ok boolean;
+  grants_ok boolean;
+  fn oid;
+  rel oid;
+  signature text;
+  relation_name text;
+begin
+  if pg_catalog.current_setting('request.jwt.claim.role',true) is distinct from 'service_role'
+     and current_user <> 'service_role' then
+    raise exception 'protected support worker required' using errcode='42501';
+  end if;
+  if p_limit is null or p_limit < 1 or p_limit > 3 then
+    raise exception 'invalid support batch limit' using errcode='22023';
+  end if;
+  for item in
+    select t.request_id,t.plan from private.fam_owner_request_triage t
+    where t.status='plan_ready' and t.request_scope='FAM_CURRENT'
+      and not (t.plan ? 'support_review')
+    order by t.updated_at,t.request_id
+    for update skip locked limit p_limit
+  loop
+    expected := case item.plan->>'next_step'
+      when 'legal_advisory' then '["safety","quality"]'::jsonb
+      when 'security_review' then '["legal","quality"]'::jsonb
+      when 'confirm_technical_issue' then '["technical","quality","orchestrator"]'::jsonb
+      when 'prepare_safe_preview_options' then '["technical","quality","legal"]'::jsonb
+      when 'inspect_aggregate_operations' then case
+        when item.plan->'support_roles'='["safety","quality","orchestrator"]'::jsonb
+          then '["safety","quality","orchestrator"]'::jsonb else '["safety","quality"]'::jsonb end
+      else null end;
+    valid := coalesce(expected is not null and item.plan->'support_roles'=expected and
+      case item.plan->>'next_step'
+        when 'legal_advisory' then item.plan->>'lead_role'='legal' and item.plan->>'reason_code'='legal_scope'
+          and item.plan->'legal_advisory'->>'status'='human_review_pending'
+        when 'security_review' then item.plan->>'lead_role'='safety' and item.plan->>'reason_code'='security_scope'
+          and item.plan->'security_snapshot'->>'state'='observed'
+        when 'confirm_technical_issue' then item.plan->>'lead_role'='safety' and item.plan->>'reason_code'='technical_issue'
+          and item.plan->'technical_snapshot'->>'request_issue_verified'='false'
+        when 'prepare_safe_preview_options' then item.plan->>'lead_role'='growth' and item.plan->>'reason_code'='product_improvement'
+          and item.plan->'development_advisory'->>'release_authority'='false'
+        when 'inspect_aggregate_operations' then item.plan->>'lead_role'='orchestrator' and item.plan->>'reason_code'='operations_scope'
+          and item.plan->'operations_snapshot'->>'state'='observed'
+        else false end, false);
+    checks := null;
+    roles := '[]'::jsonb;
+    if valid then
+      rpc_ok := true; rls_ok := true; grants_ok := true;
+      foreach signature in array array[
+        'public.claim_fam_agent_coder_tasks(text,integer,integer)',
+        'public.finish_fam_agent_coder_task(uuid,text,text)',
+        'public.claim_fam_owner_request_triage(text,integer,integer)',
+        'public.finish_fam_owner_request_triage(uuid,text,uuid,text,jsonb)'
+      ] loop
+        fn := pg_catalog.to_regprocedure(signature);
+        if fn is null then rpc_ok := false;
+        elsif pg_catalog.has_function_privilege('anon',fn,'EXECUTE')
+          or pg_catalog.has_function_privilege('authenticated',fn,'EXECUTE')
+          or not pg_catalog.has_function_privilege('service_role',fn,'EXECUTE')
+          or exists(select 1 from pg_catalog.pg_proc p where p.oid=fn and p.prosecdef)
+        then rpc_ok := false; end if;
+      end loop;
+      foreach relation_name in array array['private.fam_agent_tasks','private.fam_owner_requests','private.fam_owner_request_triage'] loop
+        rel := pg_catalog.to_regclass(relation_name);
+        if rel is null then rls_ok := false; grants_ok := false;
+        else
+          if not exists(select 1 from pg_catalog.pg_class c where c.oid=rel and c.relrowsecurity) then rls_ok := false; end if;
+          if pg_catalog.has_table_privilege('anon',rel,'SELECT,INSERT,UPDATE,DELETE')
+            or pg_catalog.has_table_privilege('authenticated',rel,'SELECT,INSERT,UPDATE,DELETE') then grants_ok := false; end if;
+        end if;
+      end loop;
+      for role_key in select pg_catalog.jsonb_array_elements_text(expected) loop
+        if role_key=item.plan->>'lead_role' then continue; end if;
+        role_state := case role_key
+          when 'safety' then case when rpc_ok and rls_ok and grants_ok then 'catalog_checks_passed' else 'issues_found' end
+          when 'quality' then 'plan_contract_checked'
+          when 'legal' then 'human_review_pending'
+          when 'technical' then 'execution_not_authorized'
+          when 'orchestrator' then 'routing_checked'
+          else 'not_evaluated' end;
+        roles := roles || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('role',role_key,'state',role_state));
+      end loop;
+      if expected ? 'safety' then
+        checks := pg_catalog.jsonb_build_object('protected_rpc_permissions',rpc_ok,
+          'private_tables_rls_enabled',rls_ok,'private_tables_no_client_grants',grants_ok);
+      end if;
+    end if;
+    evidence := pg_catalog.jsonb_build_object('version',1,'contract_valid',valid,
+      'roles',roles,'security_checks',checks,'release_authorized',false,'checked_at',pg_catalog.clock_timestamp());
+    insert into private.fam_owner_support_reviews(request_id,evidence) values(item.request_id,evidence);
+    update private.fam_owner_request_triage set plan=plan || pg_catalog.jsonb_build_object('support_review',evidence)
+      where request_id=item.request_id;
+    total := total+1;
+  end loop;
+  return total;
+end;
+$function$;
+revoke all on function public.process_fam_owner_support_handoffs(integer) from public,anon,authenticated;
+grant execute on function public.process_fam_owner_support_handoffs(integer) to service_role;
+commit;

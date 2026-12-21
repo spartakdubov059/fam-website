@@ -166,5 +166,9 @@
   {
     "file": "20261218020000_fam_owner_execution_approval_reason.sql",
     "sha256": "48788e0d9902849435841529afa94de3d1593cd06f2871e5a8ce2b74f65784ce"
+  },
+  {
+    "file": "20261218021000_fam_owner_support_handoffs.sql",
+    "sha256": "6583940047e37f645db3c4b55245483b41533533f2862cbb1b3f318eb63d381f"
   }
 ]

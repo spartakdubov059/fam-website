@@ -4,6 +4,21 @@ import {createOwnerChatAdapter} from "../../supabase/functions/fam-owner-task-in
 import {processOwnerTriage} from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 const id="8d9f09ef-168c-43c5-9927-6a576a06d83f", key="4f4f0114-d465-44bd-bbb5-4448d2bb7b42", task="0e9f09ef-168c-43c5-9927-6a576a06d83f";
 const args={command:"audit_accessibility",scope:"FAM_CURRENT",idempotency_key:key};
+test("support evidence is bound to the planned roles and cannot grant approval",async()=>{
+ const review={version:1,contract_valid:true,roles:[{role:"safety",state:"issues_found"},
+   {role:"quality",state:"plan_contract_checked"}],security_checks:{protected_rpc_permissions:false,
+   private_tables_rls_enabled:true,private_tables_no_client_grants:true},release_authorized:false,
+   checked_at:"2026-12-21T10:00:00+00:00"};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"legal",support_roles:["safety","quality"],support_review:value}}]});
+ assert.equal((await call(review)("get_boss_report",{request_id:id})).support_review.roles[0].state,"issues_found");
+ for(const bad of [{...review,release_authorized:true},{...review,raw:"private"},
+   {...review,roles:[{role:"safety",state:"catalog_checks_passed"},review.roles[1]]},
+   {...review,roles:[{role:"legal",state:"approved"}]},
+   {...review,security_checks:null},{...review,checked_at:"invalid"}]) {
+   assert.equal((await call(bad)("get_boss_report",{request_id:id})).support_review,null);
+ }
+});
 test("legal advice is projected only for the matching role and fixed topics",async()=>{
  const advisory={version:1,role:"legal",status:"human_review_pending",source_verification:"not_performed",
    release_authority:false,topics:["personal_data","access_control"]};

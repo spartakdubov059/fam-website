@@ -94,6 +94,27 @@ function developmentProjection(value, plan, status) {
 }
 const deny = code => Object.freeze({ok:false,code});
 const pick = (set, value) => set.has(value) ? value : null;
+function supportProjection(value, plan, status) {
+  const states = {safety:["catalog_checks_passed","issues_found"],quality:["plan_contract_checked"],
+    legal:["human_review_pending"],technical:["execution_not_authorized"],orchestrator:["routing_checked"]};
+  const checks = ["protected_rpc_permissions","private_tables_rls_enabled","private_tables_no_client_grants"];
+  if (status!=="plan_ready" || !exact(value,["version","contract_valid","roles","security_checks","release_authorized","checked_at"]) ||
+      value.version!==1 || typeof value.contract_valid!=="boolean" || value.release_authorized!==false ||
+      typeof value.checked_at!=="string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value.checked_at) ||
+      !Number.isFinite(Date.parse(value.checked_at)) || !Array.isArray(value.roles) || value.roles.length>3) return null;
+  const expected = value.contract_valid && Array.isArray(plan.support_roles)
+    ? plan.support_roles.filter(role=>role!==plan.lead_role) : [];
+  if (value.roles.length!==expected.length || new Set(expected).size!==expected.length ||
+      value.roles.some((r,i)=>!exact(r,["role","state"]) || r.role!==expected[i] ||
+        !Object.hasOwn(states,r.role) || !states[r.role].includes(r.state))) return null;
+  const hasSafety = expected.includes("safety");
+  if (hasSafety ? !exact(value.security_checks,checks) || checks.some(k=>typeof value.security_checks[k]!=="boolean") :
+      value.security_checks!==null) return null;
+  if (hasSafety && (value.roles.find(r=>r.role==="safety").state==="catalog_checks_passed") !==
+      checks.every(k=>value.security_checks[k]===true)) return null;
+  return Object.freeze({...value,roles:Object.freeze(value.roles.map(r=>Object.freeze({...r}))),
+    security_checks:hasSafety?Object.freeze({...value.security_checks}):null});
+}
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
   if(typeof ownerRpc !== "function") throw Error("owner_session_rpc_required");
   return async function call(operation, args) {
@@ -131,6 +152,7 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
           technical_snapshot:technicalProjection(plan.technical_snapshot,plan,row.triage_status),
           development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
+          ...(plan.support_review ? {support_review:supportProjection(plan.support_review,plan,row.triage_status)} : {}),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){

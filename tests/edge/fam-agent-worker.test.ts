@@ -34,6 +34,10 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       if (name === "claim_fam_owner_request_triage") {
         return mode === "triage_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json([]);
       }
+      if (name === "process_fam_owner_support_handoffs") {
+        if (body.p_limit !== 3) throw new Error("unsafe_support_limit");
+        return mode === "support_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json(0);
+      }
       if (name === "get_fam_agent_queue_health") return Response.json({ queued: 0 });
       if (name === "finish_fam_agent_task") return Response.json(false);
       if (name === "record_fam_worker_execution") {
@@ -61,6 +65,9 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
     if (partial.status !== 503 || result.unsaved !== 1 || calls.at(-1)?.body.p_outcome !== "partial") throw new Error("partial_not_recorded");
     mode = "triage_failure";
     if ((await invoke()).status !== 503 || calls.at(-1)?.body.p_outcome !== "partial") throw new Error("triage_failure_hidden");
+    mode = "support_failure";
+    const support = await invoke();
+    if (support.status !== 503 || !(await support.json()).support_unavailable) throw new Error("support_failure_hidden");
     mode = "heartbeat_failure";
     if ((await invoke()).status !== 500) throw new Error("heartbeat_failure_hidden");
     if (logs.some(line => line.includes("synthetic-private-error") || line.includes("synthetic-worker-token"))) {

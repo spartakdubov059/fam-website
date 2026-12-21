@@ -91,7 +91,7 @@ test("reviewed staff manifest matches the recorded ledger and repository SQL", (
   const files = readdirSync(directory).filter(file => file.endsWith(".sql"));
   const bundle = buildStaffMigrationBundle({ candidateSha: sha, ledger, files, manifest,
     readSql: file => readFileSync(new URL(file, directory)) });
-  assert.equal(bundle.ordered.length, 42);
+  assert.equal(bundle.ordered.length, 43);
   assert.deepEqual(bundle.historical_held, ["20261118212000"]);
 });
 
