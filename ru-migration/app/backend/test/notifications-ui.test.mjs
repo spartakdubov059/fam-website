@@ -18,6 +18,49 @@ function fixture() {
   return { document: { getElementById: id => values[id] || null, createElement: tag => new FakeNode(tag) }, values };
 }
 
+test('a session change during notification loading never renders the mixed feed', async () => {
+  const { document, values } = fixture();
+  let profileReads = 0;
+  const reply = body => ({ ok: true, status: 200, json: async () => body });
+  await initializeNotifications({ document, fetchImpl: async url => {
+    if (url === '/api/v1/me') return reply({ profile: {
+      id: ++profileReads === 1 ? '11111111-1111-4111-8111-111111111111' : '22222222-2222-4222-8222-222222222222', role: 'student',
+    } });
+    if (url === '/api/v1/notifications/messages') return reply({ messages: [], unread_badge_count: 0 });
+    if (url === '/api/v1/notifications/listings') return reply({ listings: [] });
+    if (url === '/api/v1/role-requests') return reply({ request: null });
+    if (url === '/api/v1/notification-reads') return reply({ notification_keys: [] });
+    throw Error('unexpected request');
+  } });
+  assert.equal(values.ruNotificationList.children.length, 0);
+  assert.equal(values.ruNotificationBadge.hidden, true);
+  assert.match(values.ruNotificationStatus.textContent, /Сеанс изменился/);
+});
+
+test('unconfirmed notification session clears previously displayed data', async () => {
+  const { document, values } = fixture();
+  let profileReads = 0, fail = false;
+  const reply = body => ({ ok: true, status: 200, json: async () => body });
+  await initializeNotifications({ document, fetchImpl: async url => {
+    if (url === '/api/v1/me') {
+      if (fail && ++profileReads % 2 === 0) throw Error('offline');
+      if (!fail) profileReads++;
+      return reply({ profile: { id: '11111111-1111-4111-8111-111111111111', role: 'student' } });
+    }
+    if (url === '/api/v1/notifications/messages') return reply({ messages: [], unread_badge_count: 0 });
+    if (url === '/api/v1/notifications/listings') return reply({ listings: [] });
+    if (url === '/api/v1/role-requests') return reply({ request: null });
+    if (url === '/api/v1/notification-reads') return reply({ notification_keys: [] });
+    throw Error('unexpected request');
+  } });
+  assert.ok(values.ruNotificationList.children.length > 0);
+  fail = true;
+  await values.ruOpenNotifications.listeners.click();
+  assert.equal(values.ruNotificationList.children.length, 0);
+  assert.equal(values.ruNotificationBadge.hidden, true);
+  assert.match(values.ruNotificationStatus.textContent, /Не удалось подтвердить сеанс/);
+});
+
 test('back navigation hides notifications until the original session is confirmed', async () => {
   const { document, values } = fixture(), events = {};
   const owner = '11111111-1111-4111-8111-111111111111';

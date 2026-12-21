@@ -332,6 +332,22 @@ export async function initializeNotifications({ document = globalThis.document, 
         for (const key of states.result.notification_keys) readKeys.add(key);
       }
       if (refreshId !== sequence) return;
+      // Requests can span an account switch in another tab. Never render a
+      // mixed feed under the identity captured before the requests started.
+      let confirmed;
+      try { confirmed = await request('/api/v1/me'); }
+      catch {
+        if (refreshId !== sequence) return;
+        clearFeed(); status.textContent = 'Не удалось подтвердить сеанс. Обновите уведомления заново.';
+        return;
+      }
+      if (refreshId !== sequence) return;
+      if (!confirmed.response.ok || confirmed.result?.profile?.id !== profile.id
+          || confirmed.result?.profile?.role !== role || confirmed.result?.profile?.school_id !== profile.school_id) {
+        clearFeed();
+        status.textContent = 'Сеанс изменился. Обновите уведомления заново.';
+        return;
+      }
       const dismissed = new Set([...readKeys].filter(key => key.startsWith('dismissed:')).map(key => key.slice(10)));
       const updated = ordered.filter(item => !dismissed.has(item.id)).map(item => ({ ...item,
         isRead: item.kind === 'message' && item.is_read === true || readKeys.has(item.id) }));
