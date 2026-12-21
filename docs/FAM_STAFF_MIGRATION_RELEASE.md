@@ -87,7 +87,10 @@ Supabase Edge и GitHub Actions. Значение должно отличать�
 `backup_restore.sha256`. Такая же среда указывается в `backup_restore`.
 Синтетическое испытание не подтверждает восстановление рабочей копии.
 Для `qa_configuration` нужны
-`candidate_sha`, `verification_run_id` и `result: verified`. Одного
+`candidate_sha`, `verification_run_id`, `result: verified` и подтверждённые
+флаги `github_present`, `edge_present`, `values_match`, `distinct_from_worker`,
+`role_isolation_test_passed`. Значения ключей и их отпечатки не записываются.
+Равенство проверяется только доверенным процессом после согласованной настройки. Одного
 флага наличия секрета или метки «full» недостаточно. Значения секретов
 в эти записи не включаются. Формат примера находится в
 `tests/security/fam-staff-release-readiness.test.mjs`. Историческая миграция

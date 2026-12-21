@@ -11,7 +11,9 @@ const evidence = () => ({
     components: ["schema", "table_data", "auth", "storage", "edge_configuration"].map(scope => ({
       scope, environment: "production_backup_isolated_restore", backup_sha256: "b".repeat(64), sha256: "b".repeat(64), verification_run_id: "123", result: "success", candidate_sha: sha
     })) },
-  qa_configuration: { result: "verified", candidate_sha: sha, verification_run_id: "124" },
+  qa_configuration: { result: "verified", candidate_sha: sha, verification_run_id: "124",
+    github_present: true, edge_present: true, values_match: true, distinct_from_worker: true,
+    role_isolation_test_passed: true },
 });
 const sql = Buffer.from("select 1;");
 const manifest = [{ file: files[1], sha256: createHash("sha256").update(sql).digest("hex") }];
@@ -132,6 +134,8 @@ test("each recovery component and QA proof must be unique, successful and revisi
     e => { e.backup_restore.components[0].sha256 = ""; },
     e => { e.qa_configuration.candidate_sha = "c".repeat(40); },
     e => { e.qa_configuration.verification_run_id = ""; },
+    ...["github_present", "edge_present", "values_match", "distinct_from_worker", "role_isolation_test_passed"]
+      .map(key => e => { e.qa_configuration[key] = false; }),
   ]) {
     const e = evidence(); mutate(e);
     assert.equal(assess({ evidence: e }).evidence_complete, false);

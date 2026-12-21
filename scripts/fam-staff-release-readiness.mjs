@@ -66,7 +66,10 @@ export function assessStaffRelease({ candidateSha, ledger, files, manifest, read
   }
   const qa = evidence.qa_configuration;
   if (!qa || qa.result !== "verified" || qa.candidate_sha !== candidateSha ||
-      !RUN.test(String(qa.verification_run_id ?? ""))) blockers.push("qa_secret_configuration_unverified");
+      !RUN.test(String(qa.verification_run_id ?? "")) ||
+      qa.github_present !== true || qa.edge_present !== true || qa.values_match !== true ||
+      qa.distinct_from_worker !== true || qa.role_isolation_test_passed !== true)
+    blockers.push("qa_secret_configuration_unverified");
   return {
     candidate_sha: candidateSha, migration_plan: plan, migration_bundle_verified: migrationBundleVerified, blockers,
     evidence_complete: blockers.length === 0,
