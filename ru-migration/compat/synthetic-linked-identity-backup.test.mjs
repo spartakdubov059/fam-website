@@ -83,3 +83,16 @@ test('catalog identity evidence checks every staged account and refuses unproven
  assert.equal((await readSyntheticCatalogIdentityEvidence(empty,{stage_snapshots:[...plan.stage_snapshots,...plan.stage_snapshots]})).ok,false);
  assert.equal(validateSyntheticLinkedIdentityEvidence([row,row]).ok,false);
 });
+
+test('catalog evidence uses bounded batches and rejects foreign or duplicate rows',async()=>{
+ const ids=Array.from({length:451},(_,i)=>'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'));
+ const plan={stage_snapshots:ids.map(id=>({profile:{id}}))};
+ let calls=0;
+ const empty=async()=>{calls++;return [[]];};
+ assert.deepEqual((await readSyntheticCatalogIdentityEvidence(empty,plan)).identities,[]);
+ assert.equal(calls,6);
+ for(const rows of [[{user_id:row.user_id}],[{user_id:ids[0]},{user_id:ids[0]}]]){
+   const malformed=async()=>[rows];
+   assert.equal((await readSyntheticCatalogIdentityEvidence(malformed,plan)).code,'SYNTHETIC_IDENTITY_LINK_CONFLICT');
+ }
+});

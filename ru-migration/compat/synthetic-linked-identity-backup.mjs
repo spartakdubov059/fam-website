@@ -1,4 +1,6 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
+import {List} from '@ydbjs/value/list';
+import {Text} from '@ydbjs/value/primitive';
 import {sealSyntheticBackup,openSyntheticBackup} from './synthetic-backup-encryption.mjs';
 import {mapLegacyProfileSnapshot,legacyProfileStageDigest} from '../app/backend/services/legacy-profile-migration.mjs';
 
@@ -25,29 +27,46 @@ function canonical(rows){
   return result.sort((a,b)=>a.user_id.localeCompare(b.user_id));
 }
 
+// Bound query size while avoiding one round trip per account.
+const batchSize=200;
+function* batches(users){
+  for(let i=0;i<users.length;i+=batchSize)yield users.slice(i,i+batchSize);
+}
+const userList=users=>new List(...users.map(user=>new Text(user)));
+function checkedIds(rows,users){
+  if(!Array.isArray(rows))return null;
+  const allowed=new Set(users),found=new Set();
+  for(const row of rows){
+    if(!row||!allowed.has(row.user_id)||found.has(row.user_id))return null;
+    found.add(row.user_id);
+  }
+  return found;
+}
 export async function readSyntheticLinkedIdentities(sql,users){
   if(typeof sql!=='function'||!Array.isArray(users)||!users.length||users.length>10000
       ||users.some(x=>typeof x!=='string'||!uuid.test(x))||new Set(users).size!==users.length)
     return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
   try{
     const result=[];
-    for(const user of users){
+    for(const batch of batches(users)){
       const [rows]=await sql`SELECT p.user_id AS user_id,p.school_id AS school_id,p.issuer AS issuer,p.subject AS subject,p.role AS role,p.active AS active,
         l.profile_version AS profile_version,l.issuer AS link_issuer,l.subject AS link_subject,
         s.profile_version AS staged_version,s.school_id AS staged_school,s.ready AS ready
         FROM fam_user_profiles AS p
         INNER JOIN fam_legacy_migration_links AS l ON p.user_id=l.user_id
         INNER JOIN fam_legacy_migration_profiles AS s ON p.user_id=s.user_id
-        WHERE p.user_id=${user} LIMIT 2;`;
-      if(rows.length!==1) return fail('SYNTHETIC_IDENTITY_LINK_MISSING');
-      const r=rows[0];
-      if(r.issuer!==r.link_issuer||r.subject!==r.link_subject||r.profile_version!==r.staged_version
-          ||r.school_id!==r.staged_school||r.ready!==false)
-        return fail('SYNTHETIC_IDENTITY_LINK_CONFLICT_'+[
-          r.issuer!==r.link_issuer&&'ISSUER',r.subject!==r.link_subject&&'SUBJECT',
-          r.profile_version!==r.staged_version&&'VERSION',r.school_id!==r.staged_school&&'SCHOOL',
-          r.ready!==false&&'READY'].filter(Boolean).join('_'));
-      result.push(Object.fromEntries(fields.map(k=>[k,r[k]])));
+        WHERE p.user_id IN ${userList(batch)};`;
+      const found=checkedIds(rows,batch);
+      if(!found||found.size!==batch.length)return fail('SYNTHETIC_IDENTITY_LINK_MISSING');
+      for(const r of rows){
+        if(r.issuer!==r.link_issuer||r.subject!==r.link_subject||r.profile_version!==r.staged_version
+            ||r.school_id!==r.staged_school||r.ready!==false)
+          return fail('SYNTHETIC_IDENTITY_LINK_CONFLICT_'+[
+            r.issuer!==r.link_issuer&&'ISSUER',r.subject!==r.link_subject&&'SUBJECT',
+            r.profile_version!==r.staged_version&&'VERSION',r.school_id!==r.staged_school&&'SCHOOL',
+            r.ready!==false&&'READY'].filter(Boolean).join('_'));
+        result.push(Object.fromEntries(fields.map(k=>[k,r[k]])));
+      }
     }
     const identities=canonical(result);
     return identities?{ok:true,identities,live_cutover_authorized:false}:fail('INVALID_SYNTHETIC_IDENTITIES');
@@ -70,13 +89,16 @@ export async function readSyntheticCatalogIdentityEvidence(sql,profilePlan){
     return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
   try{
     const linked=[];
-    for(const user of users){
-      const [rows]=await sql`SELECT user_id FROM fam_legacy_migration_links WHERE user_id=${user} LIMIT 2;`;
-      if(!Array.isArray(rows)||rows.length>1)return fail('SYNTHETIC_IDENTITY_LINK_CONFLICT');
-      if(rows.length===1)linked.push(user);
-      else {
-        const [profiles]=await sql`SELECT user_id FROM fam_user_profiles WHERE user_id=${user} LIMIT 2;`;
-        if(!Array.isArray(profiles)||profiles.length)return fail('SYNTHETIC_IDENTITY_UNPROVEN');
+    for(const batch of batches(users)){
+      const [links]=await sql`SELECT user_id FROM fam_legacy_migration_links WHERE user_id IN ${userList(batch)};`;
+      const found=checkedIds(links,batch);
+      if(!found)return fail('SYNTHETIC_IDENTITY_LINK_CONFLICT');
+      linked.push(...found);
+      const unlinked=batch.filter(user=>!found.has(user));
+      if(unlinked.length){
+        const [profiles]=await sql`SELECT user_id FROM fam_user_profiles WHERE user_id IN ${userList(unlinked)};`;
+        const existing=checkedIds(profiles,unlinked);
+        if(!existing||existing.size)return fail('SYNTHETIC_IDENTITY_UNPROVEN');
       }
     }
     return linked.length?readSyntheticLinkedIdentities(sql,linked)
