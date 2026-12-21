@@ -9,7 +9,7 @@ const pr = { number: 167, state: 'open', head: { sha, ref: 'codex/fam-ru-test',
   repo: { full_name: 'spartakdubov059/fam-website' } } };
 const definitions = [
   ['Installed SDK & Sharp smoke test', 'fam-ru-sdk-compat.yml', '24086c8aabb7c2ac909707c3c91a13566ab721e9'],
-  ['local-ydb', 'fam-ru-ydb-local.yml', '05b4c228afd98d4fd46d8abf9b5655956f803c85'],
+  ['local-ydb', 'fam-ru-ydb-local.yml', 'cb3c09607673db38b987b7468a2d9e52e91715bc'],
   ['Russian content safety tests', 'moderation-regression.yml', '59a6d0eba2153b31fd4416d71014286452b1aa54'],
   ['Изолированные тесты штаба FAM RU', 'fam-ru-agent-governance.yml', 'c21d784757ac9f59b5f1b0bbc964160042cb1c1c'],
 ];

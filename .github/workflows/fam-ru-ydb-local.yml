@@ -6,6 +6,7 @@ on:
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/compat/**"
+      - "ru-migration/deploy/cloud-ru/**"
       - ".github/workflows/fam-ru-ydb-local.yml"
   pull_request:
     branches: ["migration/yandex-cloud"]
@@ -13,6 +14,7 @@ on:
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/compat/**"
+      - "ru-migration/deploy/cloud-ru/**"
       - ".github/workflows/fam-ru-ydb-local.yml"
   workflow_dispatch:
 permissions:
@@ -368,6 +370,10 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Verify isolated portable container build and startup
+        env:
+          CONTAINER_ENGINE: docker
+        run: bash ru-migration/deploy/cloud-ru/smoke.sh HEAD
       - name: Install locked preview dependencies
         run: |
           npm ci --prefix ru-migration/compat --no-audit --no-fund
