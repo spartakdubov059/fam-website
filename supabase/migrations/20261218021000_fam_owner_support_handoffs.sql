@@ -25,6 +25,11 @@ declare
   role_key text;
   role_state text;
   evidence jsonb;
+  observations jsonb;
+  technical jsonb;
+  operations jsonb;
+  legal_topics jsonb;
+  metric text;
   total integer := 0;
   rpc_ok boolean;
   rls_ok boolean;
@@ -72,6 +77,7 @@ begin
         else false end, false);
     checks := null;
     roles := '[]'::jsonb;
+    technical := null; operations := null; legal_topics := '[]'::jsonb;
     if valid then
       rpc_ok := true; rls_ok := true; grants_ok := true;
       foreach signature in array array[
@@ -97,13 +103,46 @@ begin
             or pg_catalog.has_table_privilege('authenticated',rel,'SELECT,INSERT,UPDATE,DELETE') then grants_ok := false; end if;
         end if;
       end loop;
+      if expected ? 'technical' then
+        technical := public.get_fam_technical_health_observation();
+        if technical is null or technical->>'state' is null
+          or technical->>'state' not in ('unobserved','stale','healthy','issue','repeated_issue')
+          or pg_catalog.jsonb_typeof(technical->'consecutive_issues') is distinct from 'number'
+          or (technical->>'consecutive_issues') !~ '^[0-9]{1,4}$'
+          or (technical->>'consecutive_issues')::integer > 1000
+          or pg_catalog.jsonb_typeof(technical->'reasons') is distinct from 'array' then
+          technical := null;
+        elsif pg_catalog.jsonb_array_length(technical->'reasons') > 4 or exists (
+          select 1 from pg_catalog.jsonb_array_elements(technical->'reasons') r
+          where pg_catalog.jsonb_typeof(r)<>'string' or (r #>> '{}') not in ('extensions','schedule','cron_execution','rpc_permissions')
+        ) then technical := null;
+        else technical := pg_catalog.jsonb_build_object('state',technical->'state',
+          'consecutive_issues',technical->'consecutive_issues','reasons',technical->'reasons'); end if;
+      end if;
+      if expected ? 'orchestrator' and item.plan->>'lead_role'<>'orchestrator' then
+        operations := public.get_fam_agent_queue_health();
+        foreach metric in array array['queued','claimed','in_progress','failed_last_24h','expired_leases','oldest_queued_minutes'] loop
+          if pg_catalog.jsonb_typeof(operations->metric) is distinct from 'number'
+             or (operations->>metric) !~ '^[0-9]{1,9}$' then operations := null; exit; end if;
+        end loop;
+        if operations is not null then
+          operations := pg_catalog.jsonb_build_object('queued',operations->'queued','claimed',operations->'claimed',
+            'in_progress',operations->'in_progress','failed_last_24h',operations->'failed_last_24h',
+            'expired_leases',operations->'expired_leases','oldest_queued_minutes',operations->'oldest_queued_minutes');
+        end if;
+      end if;
+      if expected ? 'legal' then
+        legal_topics := case when item.plan->>'next_step'='security_review'
+          then '["access_control"]'::jsonb else '["general_review"]'::jsonb end;
+      end if;
       for role_key in select pg_catalog.jsonb_array_elements_text(expected) loop
         if role_key=item.plan->>'lead_role' then continue; end if;
         role_state := case role_key
           when 'safety' then case when rpc_ok and rls_ok and grants_ok then 'catalog_checks_passed' else 'issues_found' end
           when 'quality' then 'plan_contract_checked'
           when 'legal' then 'human_review_pending'
-          when 'technical' then 'execution_not_authorized'
+          when 'technical' then case when technical is null or technical->>'state'='unobserved'
+            then 'observation_unavailable' else 'aggregate_observed' end
           when 'orchestrator' then 'routing_checked'
           else 'not_evaluated' end;
         roles := roles || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('role',role_key,'state',role_state));
@@ -113,8 +152,9 @@ begin
           'private_tables_rls_enabled',rls_ok,'private_tables_no_client_grants',grants_ok);
       end if;
     end if;
+    observations := pg_catalog.jsonb_build_object('technical',technical,'operations',operations,'legal_topics',legal_topics);
     evidence := pg_catalog.jsonb_build_object('version',1,'contract_valid',valid,
-      'roles',roles,'security_checks',checks,'release_authorized',false,'checked_at',pg_catalog.clock_timestamp());
+      'roles',roles,'security_checks',checks,'observations',observations,'release_authorized',false,'checked_at',pg_catalog.clock_timestamp());
     insert into private.fam_owner_support_reviews(request_id,evidence) values(item.request_id,evidence);
     update private.fam_owner_request_triage set plan=plan || pg_catalog.jsonb_build_object('support_review',evidence)
       where request_id=item.request_id;

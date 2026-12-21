@@ -7,7 +7,8 @@ const args={command:"audit_accessibility",scope:"FAM_CURRENT",idempotency_key:ke
 test("support evidence is bound to the planned roles and cannot grant approval",async()=>{
  const review={version:1,contract_valid:true,roles:[{role:"safety",state:"issues_found"},
    {role:"quality",state:"plan_contract_checked"}],security_checks:{protected_rpc_permissions:false,
-   private_tables_rls_enabled:true,private_tables_no_client_grants:true},release_authorized:false,
+   private_tables_rls_enabled:true,private_tables_no_client_grants:true},
+   observations:{technical:null,operations:null,legal_topics:[]},release_authorized:false,
    checked_at:"2026-12-21T10:00:00+00:00"};
  const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
    plan:{lead_role:"legal",support_roles:["safety","quality"],support_review:value}}]});
@@ -15,7 +16,23 @@ test("support evidence is bound to the planned roles and cannot grant approval",
  for(const bad of [{...review,release_authorized:true},{...review,raw:"private"},
    {...review,roles:[{role:"safety",state:"catalog_checks_passed"},review.roles[1]]},
    {...review,roles:[{role:"legal",state:"approved"}]},
-   {...review,security_checks:null},{...review,checked_at:"invalid"}]) {
+   {...review,security_checks:null},{...review,checked_at:"invalid"},
+   {...review,observations:{technical:null,operations:null,legal_topics:["private"]}}]) {
+   assert.equal((await call(bad)("get_boss_report",{request_id:id})).support_review,null);
+ }
+});
+test("technical and legal support observations remain bounded and advisory",async()=>{
+ const review={version:1,contract_valid:true,release_authorized:false,checked_at:"2026-12-21T10:00:00Z",
+   roles:[{role:"technical",state:"aggregate_observed"},{role:"quality",state:"plan_contract_checked"},
+     {role:"orchestrator",state:"routing_checked"}],security_checks:null,
+   observations:{technical:{state:"issue",consecutive_issues:1,reasons:["schedule"]},
+     operations:{queued:2,claimed:0,in_progress:0,failed_last_24h:1,expired_leases:0,oldest_queued_minutes:3},legal_topics:[]}};
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{lead_role:"safety",support_roles:["technical","quality","orchestrator"],support_review:value}}]});
+ assert.equal((await call(review)("get_boss_report",{request_id:id})).support_review.observations.technical.state,"issue");
+ for(const bad of [{...review,observations:{...review.observations,technical:{...review.observations.technical,reasons:["raw"]}}},
+   {...review,observations:{...review.observations,operations:{...review.observations.operations,queued:-1}}},
+   {...review,roles:[{role:"technical",state:"aggregate_observed"}]}]) {
    assert.equal((await call(bad)("get_boss_report",{request_id:id})).support_review,null);
  }
 });
