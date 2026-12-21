@@ -51,13 +51,15 @@ export function assessStaffRelease({ candidateSha, ledger, files, manifest, read
   const scopes = ["schema", "table_data", "auth", "storage", "edge_configuration"];
   if (!backup || backup.scope !== "full" || !DIGEST.test(backup.sha256 || "") ||
       !RUN.test(String(backup.verification_run_id ?? "")) || backup.result !== "success" ||
-      backup.candidate_sha !== candidateSha) {
+      backup.candidate_sha !== candidateSha || backup.environment !== "production_backup_isolated_restore") {
     blockers.push("full_restore_evidence_missing");
   }
   for (const scope of scopes) {
     const rows = Array.isArray(backup?.components) ? backup.components.filter(row => row?.scope === scope) : [];
     const row = rows[0];
     if (rows.length !== 1 || row.result !== "success" || row.candidate_sha !== candidateSha ||
+        row.environment !== "production_backup_isolated_restore" ||
+        !DIGEST.test(backup?.sha256 || "") || row.backup_sha256 !== backup.sha256 ||
         !DIGEST.test(row.sha256 || "") || !RUN.test(String(row.verification_run_id ?? ""))) {
       blockers.push("restore_component_unverified:" + scope);
     }

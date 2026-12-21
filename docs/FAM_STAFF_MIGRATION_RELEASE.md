@@ -82,7 +82,11 @@ Supabase Edge и GitHub Actions. Значение должно отличать�
 ссылки на проверку полного восстановления. В `backup_restore.components` нужны
 отдельные успешные проверки `schema`, `table_data`, `auth`, `storage`,
 `edge_configuration`. Каждая запись содержит `candidate_sha`, `sha256`,
-`verification_run_id` и `result`. Для `qa_configuration` нужны
+`verification_run_id` и `result`, а также
+`environment: production_backup_isolated_restore` и `backup_sha256`, равный
+`backup_restore.sha256`. Такая же среда указывается в `backup_restore`.
+Синтетическое испытание не подтверждает восстановление рабочей копии.
+Для `qa_configuration` нужны
 `candidate_sha`, `verification_run_id` и `result: verified`. Одного
 флага наличия секрета или метки «full» недостаточно. Значения секретов
 в эти записи не включаются. Формат примера находится в
