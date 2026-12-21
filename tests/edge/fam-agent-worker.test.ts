@@ -8,6 +8,7 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
   const originalError = console.error;
   let handler: ((request: Request) => Promise<Response>) | undefined;
   let mode = "healthy";
+  let claimedInInvocation = false;
   const calls: { name: string; body: Record<string, unknown> }[] = [];
   const logs: string[] = [];
   try {
@@ -23,10 +24,13 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       const name = url.split("/").at(-1)!;
       const body = JSON.parse(String(init?.body));
       calls.push({ name, body });
-      if (name === "claim_fam_agent_tasks") return Response.json(mode === "partial" ? [{
-        id: "00000000-0000-4000-8000-000000000001", agent_key: "quality",
-        task_type: "queue_health_check", approval_required: false,
-      }] : []);
+      if (name === "claim_fam_agent_tasks") {
+        if (body.p_limit !== 1 || !(init?.signal instanceof AbortSignal)) throw new Error("unsafe_claim");
+        if (mode !== "partial" || claimedInInvocation) return Response.json([]);
+        claimedInInvocation = true;
+        return Response.json([{ id: "00000000-0000-4000-8000-000000000001", agent_key: "quality",
+          task_type: "queue_health_check", approval_required: false }]);
+      }
       if (name === "claim_fam_owner_request_triage") {
         return mode === "triage_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json([]);
       }

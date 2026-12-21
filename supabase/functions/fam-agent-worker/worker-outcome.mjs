@@ -15,9 +15,29 @@ export async function processClaimedTasks(tasks, processTask) {
   return counts;
 }
 
+// Claim immediately before execution. Never retry an ambiguous claim here:
+// the database lease recovery path owns it if the response was lost.
+export async function processQueueBatch(limit, claim, processTask) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5) throw Error("invalid_batch_limit");
+  const counts = { claimed: 0, completed: 0, blocked: 0, unsaved: 0, queueUnavailable: false };
+  for (let i = 0; i < limit; i++) {
+    let rows;
+    try { rows = await claim(); } catch { counts.queueUnavailable = true; break; }
+    if (!Array.isArray(rows) || rows.length > 1 || (rows.length === 1 && !rows[0]?.id)) {
+      counts.queueUnavailable = true;
+      break;
+    }
+    if (!rows.length) break;
+    counts.claimed++;
+    const outcome = await processClaimedTasks(rows, processTask);
+    for (const key of ["completed", "blocked", "unsaved"]) counts[key] += outcome[key];
+  }
+  return counts;
+}
+
 // A partial write failure must be visible to the caller. Completed work is
 // already committed; lease recovery, not an immediate retry, owns the rest.
-export function workerOutcome({ claimed, completed, blocked, unsaved, ownerTriage, triageUnavailable = false }) {
+export function workerOutcome({ claimed, completed, blocked, unsaved, ownerTriage, triageUnavailable = false, queueUnavailable = false }) {
   const counts = [claimed, completed, blocked, unsaved, ownerTriage?.claimed,
     ownerTriage?.plans, ownerTriage?.dispatched, ownerTriage?.clarification, ownerTriage?.unsaved];
   if (counts.some(n => !Number.isSafeInteger(n) || n < 0) ||
@@ -26,9 +46,9 @@ export function workerOutcome({ claimed, completed, blocked, unsaved, ownerTriag
     return { status: 502, body: { ok: false, error: "invalid_worker_outcome" } };
   }
   const body = { ok: true, claimed, completed, blocked, owner_triage: ownerTriage };
-  if (unsaved || ownerTriage.unsaved || triageUnavailable) {
+  if (unsaved || ownerTriage.unsaved || triageUnavailable || queueUnavailable) {
     return { status: 503, body: { ...body, ok: false, error: "worker_partial_write_failure", unsaved,
-      triage_unavailable: triageUnavailable } };
+      triage_unavailable: triageUnavailable, queue_unavailable: queueUnavailable } };
   }
   return { status: 200, body };
 }

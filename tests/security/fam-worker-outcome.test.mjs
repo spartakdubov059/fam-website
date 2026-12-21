@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workerOutcome, processClaimedTasks } from "../../supabase/functions/fam-agent-worker/worker-outcome.mjs";
+import { workerOutcome, processClaimedTasks, processQueueBatch } from "../../supabase/functions/fam-agent-worker/worker-outcome.mjs";
 
 const triage = { claimed: 2, plans: 0, dispatched: 1, clarification: 1, unsaved: 0 };
 const base = { claimed: 3, completed: 2, blocked: 1, unsaved: 0, ownerTriage: triage };
@@ -35,4 +35,35 @@ test("one failed or ambiguous task does not strand unrelated leases", async () =
   assert.deepEqual(visited, ["failed", "ok", "ambiguous", "blocked"]);
   assert.deepEqual(counts, { completed: 1, blocked: 1, unsaved: 2 });
   assert.equal(workerOutcome({ claimed: 4, ...counts, ownerTriage: triage }).status, 503);
+});
+
+test("leases are acquired one at a time after the preceding task finishes", async () => {
+  const events = [];
+  let next = 0;
+  const batch = await processQueueBatch(3, async () => {
+    events.push("claim");
+    return [{ id: ++next }];
+  }, async task => {
+    events.push("finish:" + task.id);
+    return task.id === 2 ? "unsaved" : "completed";
+  });
+  assert.deepEqual(events, ["claim","finish:1","claim","finish:2","claim","finish:3"]);
+  assert.deepEqual(batch, { claimed:3, completed:2, blocked:0, unsaved:1, queueUnavailable:false });
+});
+
+test("ambiguous claims stop the batch without retrying or hiding partial progress", async () => {
+  let calls = 0;
+  const batch = await processQueueBatch(5, async () => {
+    if (++calls === 2) throw Error("synthetic timeout");
+    return [{ id:1 }];
+  }, async () => "completed");
+  assert.equal(calls, 2);
+  assert.deepEqual(batch, { claimed:1, completed:1, blocked:0, unsaved:0, queueUnavailable:true });
+  assert.equal(workerOutcome({ ...batch, ownerTriage:triage }).status, 503);
+  for (const invalid of [null, [{id:1},{id:2}], [{}]]) {
+    const result = await processQueueBatch(1, async () => invalid, async () => { throw Error("unreachable"); });
+    assert.equal(result.queueUnavailable, true);
+    assert.equal(result.claimed, 0);
+  }
+  await assert.rejects(() => processQueueBatch(6, async () => [], async () => "completed"));
 });
