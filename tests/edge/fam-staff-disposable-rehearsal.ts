@@ -86,6 +86,16 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
   const descriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
   const handlers: ((request: Request) => Promise<Response>)[] = [];
   const workerClaims: string[] = [];
+  const workerInvocations = new Set<string>();
+  function checkWorkerInvocation(start: number) {
+    const claims = workerClaims.slice(start);
+    const id = claims[0];
+    if (!id || !/^fam-agent-worker-v1-[0-9a-f-]{36}$/.test(id) ||
+        claims.some(value => value !== id) || workerInvocations.has(id)) {
+      throw new Error("worker_invocation_fence_missing");
+    }
+    workerInvocations.add(id);
+  }
   let failNextTaskFinish = false;
   const db = new LocalTransaction();
   try {
@@ -154,8 +164,10 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
           fetchImpl: (url: RequestInfo | URL, options?: RequestInit) => handlers[index](new Request(url, options)),
         });
       }
+      const start = workerClaims.length;
       const response = await handlers[index](new Request("http://synthetic.invalid", { method: "POST",
         headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" }, body: JSON.stringify(body) }));
+      if (index === 0) checkWorkerInvocation(start);
       if (!response.ok) throw new Error("synthetic_edge_failed_" + response.status);
       return await response.json();
     }
@@ -337,9 +349,11 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
              ('66666666-6666-4666-8666-666666666662','quality','queue_health_check','Synthetic second','Synthetic test only','queued',false);
       set local role service_role;`);
     failNextTaskFinish = true;
+    const partialStart = workerClaims.length;
     const partialResponse = await handlers[0](new Request("http://synthetic.invalid", { method: "POST",
       headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" },
       body: JSON.stringify({ limit: 5 }) }));
+    checkWorkerInvocation(partialStart);
     const partial = await partialResponse.json();
     if (partialResponse.status !== 503 || partial.unsaved !== 1 || partial.completed < 1) {
       throw new Error("task_failure_isolation_failed");
@@ -359,8 +373,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         'retried',count(*) filter(where attempt_count=2)) from private.fam_agent_tasks
       where id in ('66666666-6666-4666-8666-666666666661','66666666-6666-4666-8666-666666666662');`));
     if (finalBatch.completed !== 2 || finalBatch.retried !== 1) throw new Error("task_failure_recovery_state_invalid");
-    if (workerClaims.length < 2 || new Set(workerClaims).size !== workerClaims.length ||
-        workerClaims.some(id => !/^fam-agent-worker-v1-[0-9a-f-]{36}$/.test(id))) {
+    if (workerInvocations.size < 2) {
       throw new Error("worker_invocation_fence_missing");
     }
   } finally {
