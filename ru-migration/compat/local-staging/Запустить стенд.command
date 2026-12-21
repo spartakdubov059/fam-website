@@ -31,6 +31,7 @@ command -v node >/dev/null && node -e 'process.exit(process.versions.node.starts
 command -v podman >/dev/null || { echo 'Podman не найден.' >&2; exit 1; }
 [[ -d ru-migration/compat/node_modules && -d ru-migration/app/backend/node_modules ]] ||
   { echo 'Сначала установите зависимости по инструкции local-staging/README.md.' >&2; exit 1; }
+export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
 machine="${FAM_RU_PODMAN_CONNECTION:-}"
 if [[ -z "$machine" ]]; then
   machine=$(podman machine list --format '{{.Name}}' | sed 's/[*]$//' | grep '^famru-demo-rosetta' | head -n 1 || true)
@@ -39,7 +40,6 @@ fi
 [[ "$(podman machine inspect "$machine" --format '{{.Rosetta}}')" == true ]] ||
   { echo 'В выбранной машине Rosetta выключена.' >&2; exit 1; }
 if (( check_only )); then echo "Настройки готовы. Машина $machine."; exit 0; fi
-export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
 export FAM_RU_PODMAN_CONNECTION="$machine" FAM_RU_PODMAN_ROSETTA=1
 if [[ "$(podman machine inspect "$machine" --format '{{.State}}')" != running ]]; then
   podman machine start "$machine" </dev/null
