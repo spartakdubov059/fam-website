@@ -221,9 +221,9 @@ Deno.serve(async (req: Request) => {
       const rows = await rpc("get_fam_staff_deadline_aggregates", {});
       const agents = new Set(["orchestrator","technical","database","moderation","safety","quality","growth"]);
       if (!Array.isArray(rows) || rows.length > agents.size || new Set(rows.map(r => r?.agent_key)).size !== rows.length ||
-          rows.some(r => !r || !agents.has(r.agent_key) ||
-            !Number.isSafeInteger(Number(r.overdue_queued)) || Number(r.overdue_queued) < 0 || Number(r.overdue_queued) > 10_000_000 ||
-            !Number.isSafeInteger(Number(r.expired_leases)) || Number(r.expired_leases) < 0 || Number(r.expired_leases) > 10_000_000)) {
+          rows.some(r => !r || Object.keys(r).length !== 3 || !agents.has(r.agent_key) ||
+            !Number.isSafeInteger(r.overdue_queued) || r.overdue_queued < 0 || r.overdue_queued > 10_000_000 ||
+            !Number.isSafeInteger(r.expired_leases) || r.expired_leases < 0 || r.expired_leases > 10_000_000)) {
         return json({ ok: false, error_code: "invalid_staff_deadlines", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
       }
       return json({ ok: true, rows: rows.map(r => ({ agent_key: r.agent_key,

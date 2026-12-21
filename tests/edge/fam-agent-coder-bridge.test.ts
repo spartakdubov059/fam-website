@@ -36,6 +36,15 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         if (body.p_from !== "2026-12-11" || body.p_to !== "2026-12-17") throw new Error("unexpected_range");
         return Response.json([{ publication_date: mode === "bad_dates" ? "2020-01-01" : "2026-12-17" }]);
       }
+      if (name === "get_fam_staff_deadline_aggregates") {
+        const row = { agent_key: "technical", overdue_queued: 2, expired_leases: 0 };
+        if (mode === "deadline_null") return Response.json([{ ...row, expired_leases: null }]);
+        if (mode === "deadline_boolean") return Response.json([{ ...row, overdue_queued: false }]);
+        if (mode === "deadline_string") return Response.json([{ ...row, overdue_queued: "" }]);
+        if (mode === "deadline_duplicate") return Response.json([row, row]);
+        if (mode === "deadline_extra") return Response.json([{ ...row, private_payload: "synthetic" }]);
+        return Response.json([row]);
+      }
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
       if (name === "schedule_fam_qwen_qa_retry") return Response.json(true);
       if (name === "advance_fam_agent_coder_task") return Response.json(true);
@@ -98,6 +107,13 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     mode = "claim";
     const memory = await (await invoke({ action: "verified_memory" })).json();
     if (memory.rows?.length !== 1 || memory.rows[0].task_count !== 2) throw new Error("invalid_memory_projection");
+    mode = "deadline_valid";
+    const deadlines = await (await invoke({ action: "staff_deadlines" })).json();
+    if (deadlines.rows?.[0]?.overdue_queued !== 2) throw new Error("valid_deadlines_rejected");
+    for (const invalid of ["deadline_null", "deadline_boolean", "deadline_string", "deadline_duplicate", "deadline_extra"]) {
+      mode = invalid;
+      if ((await invoke({ action: "staff_deadlines" })).status !== 502) throw new Error("invalid_deadlines_accepted");
+    }
     const publication = { action: "legal_publication_observation", date: "2026-12-17", ids: ["0001202612170001"] };
     const beforePublication = calls.length;
     if ((await invoke({ ...publication, ids: ["0001202612160001"] })).status !== 400 ||
