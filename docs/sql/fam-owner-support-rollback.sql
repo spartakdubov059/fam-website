@@ -1,6 +1,7 @@
 -- Run only after the previous worker and report code are restored.
 -- Use psql --single-transaction -v ON_ERROR_STOP=1. Preserve all audit rows.
 revoke execute on function public.process_fam_owner_support_handoffs(integer) from service_role;
+revoke all on private.fam_owner_support_retries from service_role;
 create or replace function public.get_fam_staff_handoff_evidence()
 returns table(role_key text, observed boolean)
 language sql stable security invoker set search_path = ''

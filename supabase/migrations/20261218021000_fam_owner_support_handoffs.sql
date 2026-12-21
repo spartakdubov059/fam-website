@@ -10,6 +10,18 @@ alter table private.fam_owner_support_reviews enable row level security;
 alter table private.fam_owner_support_reviews force row level security;
 revoke all on private.fam_owner_support_reviews from public,anon,authenticated,service_role;
 grant select,insert on private.fam_owner_support_reviews to service_role;
+-- Keep bounded retry state separate from immutable final review evidence.
+create table private.fam_owner_support_retries (
+  request_id uuid primary key references private.fam_owner_request_triage(request_id) on delete restrict,
+  failures integer not null check (failures between 1 and 3),
+  next_attempt_at timestamptz,
+  reason text not null check (reason='source_unavailable'),
+  updated_at timestamptz not null default pg_catalog.clock_timestamp()
+);
+alter table private.fam_owner_support_retries enable row level security;
+alter table private.fam_owner_support_retries force row level security;
+revoke all on private.fam_owner_support_retries from public,anon,authenticated,service_role;
+grant select,insert,update on private.fam_owner_support_retries to service_role;
 create index fam_owner_support_pending_idx on private.fam_owner_request_triage(updated_at,request_id)
   where status='plan_ready' and request_scope='FAM_CURRENT' and not (plan ? 'support_review');
 
@@ -31,6 +43,8 @@ declare
   legal_topics jsonb;
   metric text;
   total integer := 0;
+  retry_count integer;
+  source_missing boolean;
   rpc_ok boolean;
   rls_ok boolean;
   grants_ok boolean;
@@ -50,6 +64,8 @@ begin
     select t.request_id,t.plan from private.fam_owner_request_triage t
     where t.status='plan_ready' and t.request_scope='FAM_CURRENT'
       and not (t.plan ? 'support_review')
+      and not exists (select 1 from private.fam_owner_support_retries r
+        where r.request_id=t.request_id and r.next_attempt_at > pg_catalog.clock_timestamp())
     order by t.updated_at,t.request_id
     for update skip locked limit p_limit
   loop
@@ -157,6 +173,31 @@ begin
         checks := pg_catalog.jsonb_build_object('protected_rpc_permissions',rpc_ok,
           'private_tables_rls_enabled',rls_ok,'private_tables_no_client_grants',grants_ok);
       end if;
+    end if;
+    -- Retry only missing source responses, never a failed authorization or
+    -- an invalid plan. The triage row is locked, so attempts cannot race.
+    source_missing := valid and (
+      ((expected ? 'technical') and technical is null) or
+      ((expected ? 'orchestrator') and item.plan->>'lead_role'<>'orchestrator' and operations is null)
+    );
+    if source_missing then
+      select coalesce((select failures from private.fam_owner_support_retries
+        where request_id=item.request_id),0) + 1 into retry_count;
+      if retry_count > 3 then raise exception 'Support retry limit exceeded'; end if;
+      insert into private.fam_owner_support_retries as r(request_id,failures,next_attempt_at,reason,updated_at)
+      values(item.request_id,retry_count,case retry_count when 1 then pg_catalog.clock_timestamp()+interval '5 minutes'
+        when 2 then pg_catalog.clock_timestamp()+interval '15 minutes' else null end,
+        'source_unavailable',pg_catalog.clock_timestamp())
+      on conflict (request_id) do update set failures=excluded.failures,next_attempt_at=excluded.next_attempt_at,
+        reason=excluded.reason,updated_at=excluded.updated_at;
+      if retry_count < 3 then
+        total := total+1;
+        continue;
+      end if;
+    else
+      -- A recovered source cancels its scheduled retry while retaining the record.
+      update private.fam_owner_support_retries set next_attempt_at=null,updated_at=pg_catalog.clock_timestamp()
+      where request_id=item.request_id and next_attempt_at is not null;
     end if;
     observations := pg_catalog.jsonb_build_object('technical',technical,'operations',operations,'legal_topics',legal_topics);
     evidence := pg_catalog.jsonb_build_object('version',1,'contract_valid',valid,
