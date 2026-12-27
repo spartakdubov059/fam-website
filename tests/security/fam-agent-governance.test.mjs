@@ -37,6 +37,7 @@ test("daily report does not call a dated snapshot fresh without a valid generati
   assert.match(formatDailyReportTiming(options), /время формирования не подтверждено/);
   assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-17T10:00:00Z" }), /устарела/);
   assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-21T10:00:00Z" }), /из будущего/);
+  assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-19T23:59:00Z" }), /не совпадает/);
   assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-20T04:00:00.000Z" }), /за текущую дату/);
 });
 

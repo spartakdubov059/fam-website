@@ -19,6 +19,11 @@ node scripts/experiments/paired-search-eval.mjs /tmp/paired-search.json
 Замеры конкретного запуска находятся в `docs/evidence/paired-search-candidate-20261227.json`.
 # Дополнительный эксперимент поиска SQL
 
+Для включения экспериментального поиска миграций и SQL-тестов используйте
+`node scripts/experiments/paired-search-cli.mjs --sql HEAD 'claim lease'`.
+Без `--sql` действует прежний поиск. Результат содержит тип связи и остаётся
+подсказкой для человека или агента.
+
 `prepareSqlPairs` и `suggestSqlPairs` предлагают до двух пар файла и теста.
 Миграции и `index.html` включаются только в этом эксперименте. Совпадение
 имени SQL-функции или таблицы с текстом теста помечается как

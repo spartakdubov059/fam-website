@@ -726,7 +726,8 @@ export function formatDailyReportTiming({ now = Date.now(), scheduled = false, l
   const freshness = !source ? "нет подтверждения" : source > utcDay ? "дата из будущего, нужна проверка" :
     source < utcDay ? "отстаёт от текущей даты UTC" : !Number.isFinite(generated) ? "время формирования не подтверждено" :
     generated > now + 5 * 60_000 ? "время формирования из будущего, нужна проверка" :
-    now - generated > 48 * 60 * 60_000 ? "сводка устарела, несмотря на дату" : "за текущую дату UTC";
+    now - generated > 48 * 60 * 60_000 ? "сводка устарела, несмотря на дату" :
+    new Date(generated).toISOString().slice(0, 10) !== source ? "дата формирования не совпадает с датой сводки" : "за текущую дату UTC";
   return "## Время доклада\nПодготовлен " + moscow + " МСК. " +
     (scheduled ? (delay >= 0 ? "От целевого времени 07:00 прошло минут: " + delay + "." :
       "Подготовлен до целевого времени 07:00.") : "Запуск вне расписания.") +
