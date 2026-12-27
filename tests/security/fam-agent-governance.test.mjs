@@ -32,6 +32,14 @@ test("daily report distinguishes preparation time, schedule delay and stale sour
   assert.match(formatDailyReportTiming({ now: Date.parse("2026-12-20T22:00:00Z"), scheduled: true }), /до целевого/);
 });
 
+test("daily report does not call a dated snapshot fresh without a valid generation time", () => {
+  const options = { now: Date.parse("2026-12-20T10:26:00Z"), latestReportDate: "2026-12-20" };
+  assert.match(formatDailyReportTiming(options), /время формирования не подтверждено/);
+  assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-17T10:00:00Z" }), /устарела/);
+  assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-21T10:00:00Z" }), /из будущего/);
+  assert.match(formatDailyReportTiming({ ...options, latestGeneratedAt: "2026-12-20T04:00:00.000Z" }), /за текущую дату/);
+});
+
 test("advisor recommends investigation from validated queue categories without inventing staff performance", () => {
   const rows = [
     { agent: "technical", completed: 8, failed: 4 },

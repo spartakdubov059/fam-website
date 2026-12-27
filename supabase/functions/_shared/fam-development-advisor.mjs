@@ -107,6 +107,7 @@ export function buildDevelopmentAdvisor(rows = [], { now = Date.now() } = {}) {
   const empty = (reason) => Object.freeze({
     state: "no_data", reason, snapshot_count: snapshots.length,
     latest_report_date: snapshots[0]?.report_date || null,
+    latest_generated_at: snapshots[0]?.generated_at || null,
     proposals: Object.freeze([]),
   });
   if (snapshots.length < REQUIRED_DAYS) return empty("insufficient_history");
@@ -173,6 +174,7 @@ export function buildDevelopmentAdvisor(rows = [], { now = Date.now() } = {}) {
     idea_data_state: hasCompleteIdeaBands ? "complete" : "partial",
     snapshot_count: REQUIRED_DAYS,
     latest_report_date: snapshots[0].report_date,
+    latest_generated_at: snapshots[0].generated_at,
     proposals: Object.freeze(proposals),
   });
 }

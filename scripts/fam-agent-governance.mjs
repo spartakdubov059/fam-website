@@ -712,7 +712,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
 }
 
 
-export function formatDailyReportTiming({ now = Date.now(), scheduled = false, latestReportDate = null } = {}) {
+export function formatDailyReportTiming({ now = Date.now(), scheduled = false, latestReportDate = null, latestGeneratedAt = null } = {}) {
   const date = new Date(now);
   const utcDay = date.toISOString().slice(0, 10);
   const moscowIso = new Date(now + 3 * 60 * 60_000).toISOString();
@@ -721,8 +721,12 @@ export function formatDailyReportTiming({ now = Date.now(), scheduled = false, l
   const delay = Math.floor((now - target) / 60_000);
   const source = typeof latestReportDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(latestReportDate)
     ? latestReportDate : null;
-  const freshness = !source ? "нет подтверждения" : source === utcDay ? "за текущую дату UTC" :
-    source < utcDay ? "отстаёт от текущей даты UTC" : "дата из будущего, нужна проверка";
+  const generated = typeof latestGeneratedAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(latestGeneratedAt)
+    ? Date.parse(latestGeneratedAt) : NaN;
+  const freshness = !source ? "нет подтверждения" : source > utcDay ? "дата из будущего, нужна проверка" :
+    source < utcDay ? "отстаёт от текущей даты UTC" : !Number.isFinite(generated) ? "время формирования не подтверждено" :
+    generated > now + 5 * 60_000 ? "время формирования из будущего, нужна проверка" :
+    now - generated > 48 * 60 * 60_000 ? "сводка устарела, несмотря на дату" : "за текущую дату UTC";
   return "## Время доклада\nПодготовлен " + moscow + " МСК. " +
     (scheduled ? (delay >= 0 ? "От целевого времени 07:00 прошло минут: " + delay + "." :
       "Подготовлен до целевого времени 07:00.") : "Запуск вне расписания.") +
@@ -1176,7 +1180,7 @@ export async function main() {
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
     limited, unreviewedPulls: pulls.filter(p => p.files === null).map(p => p.number),
   }) + "\n" + formatDailyReportTiming({ scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
-    latestReportDate: developmentAdvisor?.latest_report_date }) +
+    latestReportDate: developmentAdvisor?.latest_report_date, latestGeneratedAt: developmentAdvisor?.latest_generated_at }) +
     "\n## Последние запуски штаба\n" + renderStaffWorkflowHealth(staffWorkflowHealth, qwenEvidence.details) +
     "\nСостояние workflow не подтверждает выполнение поручения или исправление.\n" +
     "\n## Фактический запуск работника\n" +
