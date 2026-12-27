@@ -23,15 +23,20 @@ jobs:
           import { observeLegalPublications } from "./scripts/fam-legal-publication-monitor.mjs";
           // Public source probe only. No Supabase access or production writes.
           let diagnostic = "not_requested";
+          let attempt = 0;
           const result = await observeLegalPublications({
             diagnostic: code => console.log(JSON.stringify({ diagnostic_code: code })),
             fetchImpl: async (url, options) => {
+              const source_attempt = ++attempt;
+              const started = Date.now();
               try {
                 const response = await fetch(url, options);
                 diagnostic = "http_" + response.status;
+                console.log(JSON.stringify({ source_attempt, diagnostic, elapsed_ms: Date.now() - started }));
                 return response;
               } catch (error) {
                 diagnostic = error?.name === "TimeoutError" ? "network_timeout" : "network_error";
+                console.log(JSON.stringify({ source_attempt, diagnostic, elapsed_ms: Date.now() - started }));
                 throw error;
               }
             },
