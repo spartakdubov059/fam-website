@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import sharp from 'sharp';
-import { verifySyntheticS3Signature } from './synthetic-s3-signature.mjs';
+import { verifySyntheticS3Signature, verifySyntheticS3PresignedGet } from './synthetic-s3-signature.mjs';
 import { createS3PendingImageStore } from '../app/backend/media/s3-pending-store.mjs';
 import { importLegacyEventImageBatch } from './legacy-event-image-import.mjs';
 import { stageLegacyEventMedia } from './legacy-event-media-staging.mjs';
@@ -28,7 +28,8 @@ const server = createServer(async (request, response) => {
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
-    if (bucket !== 'fam-synthetic-private' || !verifySyntheticS3Signature(request, body, credentials)) {
+    if (bucket !== 'fam-synthetic-private' || !(verifySyntheticS3Signature(request, body, credentials)
+        || verifySyntheticS3PresignedGet(request, credentials))) {
       response.writeHead(403, { 'content-type': 'application/xml' });
       response.end('<Error><Code>AccessDenied</Code></Error>');
       return;
@@ -63,6 +64,12 @@ const server = createServer(async (request, response) => {
       response.writeHead(200, { 'content-type': 'application/xml' });
       response.end(`<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>fam-synthetic-private</Name><Prefix>${xml(prefix)}</Prefix><KeyCount>${matching.length}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`);
       return;
+    }
+    if (request.method === 'HEAD' && key) {
+      const item = objects.get(key);
+      if (!item) { response.writeHead(404); response.end(); return; }
+      response.writeHead(200, { 'content-type': item.contentType, 'content-length': item.body.length });
+      response.end(); return;
     }
     if (request.method === 'GET' && key) {
       const item = objects.get(key);
@@ -171,6 +178,23 @@ try {
   const archivedFirst = await store.putArchivedEventImage(archivedInput);
   assert.deepEqual(archivedFirst, { target_key: archivedTargetKey, owner_id: userId, sha256: archivedSha, created: true });
   assert.deepEqual(objects.get(archivedTargetKey).body, archivedBytes);
+  const signedUrl = await store.createArchivedEventImageUrl(userId, archivedTargetKey.split('/').at(-1));
+  const signedLocation = new URL(signedUrl);
+  const signedRequest = { method: 'GET', url: signedLocation.pathname + signedLocation.search,
+    headers: { host: signedLocation.host } };
+  assert.equal(verifySyntheticS3PresignedGet(signedRequest, credentials, Date.now() + 61_000), false,
+    'an expired signed URL must not authorize access');
+  assert.equal(verifySyntheticS3PresignedGet({ ...signedRequest, headers: { host: 'other.invalid' } }, credentials), false,
+    'a signed URL must be bound to the storage host');
+  const signedResponse = await fetch(signedUrl);
+  assert.equal(signedResponse.status, 200, 'a private image needs a valid signed URL');
+  assert.deepEqual(Buffer.from(await signedResponse.arrayBuffer()), archivedBytes);
+  const alteredUrl = new URL(signedUrl);
+  alteredUrl.searchParams.set('response-cache-control', 'public');
+  assert.equal((await fetch(alteredUrl)).status, 403, 'altered signed response parameters must be rejected');
+  const alteredKey = new URL(signedUrl);
+  alteredKey.pathname += '-other';
+  assert.equal((await fetch(alteredKey)).status, 403, 'a signed URL must not authorize another object');
   const archivedReplay = await store.putArchivedEventImage(archivedInput);
   assert.equal(archivedReplay.created, false, 'conditional retry must verify the stored object');
   assert.deepEqual(objects.get(archivedTargetKey).body, archivedBytes);
