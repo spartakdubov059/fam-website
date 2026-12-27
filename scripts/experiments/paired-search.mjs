@@ -3,12 +3,13 @@ import { prepareSearch, legacyRank, isTest } from './test-link-search.mjs';
 const stop=new Set('a an the and or to of in on for is it its with when can this that be as at by from'.split(' '));
 const words=s=>(s.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z0-9]+/g)||[])
   .filter(w=>w.length>1&&!stop.has(w)).map(w=>w.replace(/(?:ing|ed|s)$/,''));
-const sourcePath=p=>!isTest(p)&&/^(?:scripts\/|supabase\/functions\/|js\/|\.github\/workflows\/)/.test(p)&&/\.(?:[cm]?[jt]sx?|ya?ml)$/.test(p)&&!/(?:^|\/)tests?\//.test(p);
+const sourcePath=(p,extended)=>!isTest(p)&&((extended&&(p==='index.html'||/^supabase\/migrations\/[^/]+\.sql$/.test(p)))||
+  /^(?:scripts\/|supabase\/functions\/|js\/|\.github\/workflows\/)/.test(p)&&/\.(?:[cm]?[jt]sx?|ya?ml)$/.test(p)&&!/(?:^|\/)tests?\//.test(p));
 
-export function prepareSource(files) {
+export function prepareSource(files,{extended=false}={}) {
   const docs=[];
   for(const [path,source] of files) {
-    if(!sourcePath(path)) continue;
+    if(!sourcePath(path,extended)) continue;
     const lines=source.split('\n');
     // Bound the indexing cost of unusually large files.
     for(let i=0;i<Math.min(lines.length,4000);i+=20) {
@@ -22,8 +23,8 @@ export function prepareSource(files) {
   for(const d of docs) for(const w of d.counts.keys()) df.set(w,(df.get(w)||0)+1);
   return {docs,df,average:docs.reduce((n,d)=>n+d.length,0)/(docs.length||1)};
 }
-export function preparePaired(files) {
-  return {...prepareSource(files),links:prepareSearch(files)};
+export function preparePaired(files,options={}) {
+  return {...prepareSource(files,options),links:prepareSearch(files)};
 }
 export function rankFiles(index,query) {
   const q=[...new Set(words(query))], scores=new Map();

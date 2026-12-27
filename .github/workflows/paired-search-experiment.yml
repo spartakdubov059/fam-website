@@ -3,9 +3,11 @@ on:
   pull_request:
     paths:
       - 'scripts/experiments/paired-search*.mjs'
+      - 'scripts/experiments/sql-paired-search*.mjs'
       - 'scripts/experiments/test-link-search*.mjs'
       - 'tests/experiments/test-link-search.test.mjs'
       - 'tests/experiments/paired-search.test.mjs'
+      - 'tests/experiments/sql-paired-search.test.mjs'
       - 'tests/fixtures/paired-search-cases.json'
       - 'docs/PAIRED_SEARCH_EXPERIMENT.md'
       - '.github/workflows/paired-search-experiment.yml'
@@ -28,5 +30,5 @@ jobs:
           node -e 'for (const c of require("./tests/fixtures/paired-search-cases.json")) { if (!/^[a-f0-9]{40}$/.test(c.revision)) process.exit(1); console.log(c.revision) }' | while read -r sha; do
             git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$sha" || exit 1
           done
-      - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs
+      - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs tests/experiments/sql-paired-search.test.mjs
       - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
