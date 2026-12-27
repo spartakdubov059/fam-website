@@ -139,42 +139,10 @@ begin
           and r.metrics #>> '{staff_digest,version}'='1'
         then r.metrics #> '{staff_digest,roles}' else '[]'::jsonb end) e
       where e->>'role' in ('orchestrator','safety','legal','technical','quality','integrator','recruiter','moderation','growth')
-        and pg_catalog.jsonb_typeof(e->'active')='number' and e->>'active' ~ '^[0-9]{1,9}
-  into v_digest
-  from private.fam_agent_daily_reports as r
-  where r.report_date = v_report_date;
-
-  return v_digest;
-end;
-$function$;
-
-        and pg_catalog.jsonb_typeof(e->'completed_24h')='number' and e->>'completed_24h' ~ '^[0-9]{1,9}
-  into v_digest
-  from private.fam_agent_daily_reports as r
-  where r.report_date = v_report_date;
-
-  return v_digest;
-end;
-$function$;
-
-        and pg_catalog.jsonb_typeof(e->'failed_or_blocked_24h')='number' and e->>'failed_or_blocked_24h' ~ '^[0-9]{1,9}
-  into v_digest
-  from private.fam_agent_daily_reports as r
-  where r.report_date = v_report_date;
-
-  return v_digest;
-end;
-$function$;
-
-        and pg_catalog.jsonb_typeof(e->'plans_24h')='number' and e->>'plans_24h' ~ '^[0-9]{1,9}
-  into v_digest
-  from private.fam_agent_daily_reports as r
-  where r.report_date = v_report_date;
-
-  return v_digest;
-end;
-$function$;
-
+        and pg_catalog.jsonb_typeof(e->'active')='number' and e->>'active' ~ '^[0-9]{1,9}$'
+        and pg_catalog.jsonb_typeof(e->'completed_24h')='number' and e->>'completed_24h' ~ '^[0-9]{1,9}$'
+        and pg_catalog.jsonb_typeof(e->'failed_or_blocked_24h')='number' and e->>'failed_or_blocked_24h' ~ '^[0-9]{1,9}$'
+        and pg_catalog.jsonb_typeof(e->'plans_24h')='number' and e->>'plans_24h' ~ '^[0-9]{1,9}$'
     )
   )
   into v_digest
