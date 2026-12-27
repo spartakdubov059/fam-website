@@ -4,7 +4,7 @@ const REPO = 'spartakdubov059/fam-website';
 // Reviewed workflow Git blob IDs. Updating a workflow requires an explicit pin review.
 export const REQUIRED_RU_WORKFLOWS = Object.freeze([
   { name: 'Installed SDK & Sharp smoke test', file: 'fam-ru-sdk-compat.yml', blob: 'cf865557c67326a32065e0d11a7ac7f04babb71e' },
-  { name: 'local-ydb', file: 'fam-ru-ydb-local.yml', blob: '3865f75efb36812326f50aa4d32278fa650f2a4b' },
+  { name: 'local-ydb', file: 'fam-ru-ydb-local.yml', blob: 'd8ec4dcac5b53609394fb2ce9518fe624b01834d' },
   { name: 'Russian content safety tests', file: 'moderation-regression.yml', blob: '59a6d0eba2153b31fd4416d71014286452b1aa54' },
   { name: 'Изолированные тесты штаба FAM RU', file: 'fam-ru-agent-governance.yml', blob: 'c21d784757ac9f59b5f1b0bbc964160042cb1c1c' },
 ].map(Object.freeze));
