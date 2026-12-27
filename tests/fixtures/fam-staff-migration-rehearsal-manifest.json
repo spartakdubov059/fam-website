@@ -170,5 +170,9 @@
   {
     "file": "20261218021000_fam_owner_support_handoffs.sql",
     "sha256": "f718c6161a9c04c63a8199343acf7784d50d34aad6f9d64d8265dceb5962a935"
+  },
+  {
+    "file": "20261218022000_fam_staff_daily_digest.sql",
+    "sha256": "ece07ca286d24fbc727e9b9c44947556ab50a05c6e1e2f957077cc0000be4d0f"
   }
 ]

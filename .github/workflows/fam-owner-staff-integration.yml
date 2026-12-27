@@ -144,6 +144,9 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218019000_fam_owner_revision_changed.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218020000_fam_owner_execution_approval_reason.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218021000_fam_owner_support_handoffs.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-daily-digest-fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218022000_fam_staff_daily_digest.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-daily-digest-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-execution-wait-assert.sql
           psql -v ON_ERROR_STOP=1 -c "insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111')"
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-bounded-recovery-assert.sql

@@ -27,8 +27,10 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       calls.push({ name, body });
       if (name === "claim_fam_agent_tasks") {
         if (body.p_limit !== 1 || !(init?.signal instanceof AbortSignal)) throw new Error("unsafe_claim");
-        if (!["partial", "malformed"].includes(mode) || claimedInInvocation) return Response.json([]);
+        if (!["partial", "malformed", "daily"].includes(mode) || claimedInInvocation) return Response.json([]);
         claimedInInvocation = true;
+        if (mode === "daily") return Response.json([{ id: "00000000-0000-4000-8000-000000000001",
+          agent_key: "orchestrator", task_type: "daily_report_digest", approval_required: false }]);
         return Response.json([{ id: "00000000-0000-4000-8000-000000000001", agent_key: "quality",
           task_type: "queue_health_check", approval_required: false }]);
       }
@@ -42,7 +44,13 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       if (name === "get_fam_agent_queue_health") return Response.json(mode === "malformed"
         ? { queued: 0 } : { queued: 0, claimed: 0, in_progress: 0, failed_last_24h: 0,
           expired_leases: 0, oldest_queued_minutes: 0 });
-      if (name === "finish_fam_agent_task") return Response.json(false);
+      if (name === "get_fam_agent_task_daily_digest" && mode === "daily") return Response.json({
+        report_date: "2026-12-27", active_listings: 0, new_listings_24h: 0, pending_ideas: 0,
+        queued_tasks: 0, completed_tasks_24h: 0, blocked_tasks_24h: 0, failed_tasks_24h: 0,
+        staff_digest: ["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]
+          .map(role => ({ role, active: 0, completed_24h: 1, failed_or_blocked_24h: 0, plans_24h: 0 })),
+      });
+      if (name === "finish_fam_agent_task") return Response.json(mode === "daily");
       if (name === "record_fam_worker_execution") {
         return mode === "heartbeat_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json(true);
       }
@@ -62,7 +70,14 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
     if ((await invoke("wrong")).status !== 401 || calls.length) throw new Error("auth_not_enforced");
     if ((await invoke(undefined, "https://example.invalid")).status !== 403 || calls.length) throw new Error("origin_not_rejected");
     if ((await invoke()).status !== 200 || calls.at(-1)?.body.p_outcome !== "ok") throw new Error("healthy_not_recorded");
+    mode = "daily";
+    claimedInInvocation = false;
+    if ((await invoke()).status !== 200) throw new Error("daily_digest_not_saved");
+    const daily = calls.filter(call => call.name === "finish_fam_agent_task").at(-1)?.body.p_summary;
+    if (typeof daily !== "string" || !daily.includes("Босс 0/1/0/0") ||
+        !daily.includes("Советник по развитию") || daily.length > 2000) throw new Error("daily_staff_missing");
     mode = "partial";
+    claimedInInvocation = false;
     const partial = await invoke();
     const result = await partial.json();
     if (partial.status !== 503 || result.unsaved !== 1 || calls.at(-1)?.body.p_outcome !== "partial") throw new Error("partial_not_recorded");

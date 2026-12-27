@@ -3,6 +3,7 @@ import { analyzeCronRunHealth } from "./cron-health.mjs";
 import { requireAggregateCount, requireReportDate, requireSiteErrorEvents } from "./aggregate-validation.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
 import { workerOutcome, processQueueBatch } from "./worker-outcome.mjs";
+import { formatStaffDailyDigest } from "./staff-daily-digest.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -182,7 +183,8 @@ Deno.serve(async (req: Request) => {
           count(digest.completed_tasks_24h) + "; заблокировано за сутки: " +
           count(digest.blocked_tasks_24h) + "; ошибок за сутки: " + count(digest.failed_tasks_24h) + ". " +
           "Использованы только агрегированные рабочие показатели; личные данные, сообщения, " +
-          "объявления, сигналы безопасности и обращения по аккаунтам не читались.";
+          "объявления, сигналы безопасности и обращения по аккаунтам не читались. " +
+          (formatStaffDailyDigest(digest.staff_digest) ?? "Разбивка по сотрудникам не подтверждена.");
       } else if (systemHealthTask) {
         // The RPC exposes fixed infrastructure metadata and aggregate counters only.
         // It verifies that this exact task is leased to the current worker.

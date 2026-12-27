@@ -1,0 +1,50 @@
+begin;
+insert into auth.users(id) values ('22222222-2222-4222-8222-222222222222');
+insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+values
+ ('00000000-0000-4000-8000-000000000091','22222222-2222-4222-8222-222222222222','00000000-0000-4000-8000-000000000091','FAM_CURRENT','Synthetic request one'),
+ ('00000000-0000-4000-8000-000000000092','22222222-2222-4222-8222-222222222222','00000000-0000-4000-8000-000000000092','FAM_CURRENT','Synthetic request two');
+insert into private.fam_owner_request_triage(request_id,status,plan,finished_at,updated_at)
+values
+ ('00000000-0000-4000-8000-000000000091','plan_ready','{"lead_role":"technical"}',now()-interval '25 hours',now()),
+ ('00000000-0000-4000-8000-000000000092','plan_ready','{"lead_role":"technical"}',now()-interval '1 hour',now()-interval '25 hours');
+insert into private.fam_agent_tasks(agent_key,task_type,title,description,status,finished_at,updated_at)
+values
+  ('technical','synthetic','Synthetic task','Synthetic task only','completed',now()-interval '1 hour',now()),
+  ('quality','synthetic','Synthetic task','Synthetic task only','failed',null,now()),
+  ('safety','synthetic','Synthetic task','Synthetic task only','queued',null,now()),
+  ('technical','synthetic','Synthetic task','Synthetic task only','completed',now()-interval '25 hours',now()-interval '25 hours');
+insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
+values ((now() at time zone 'UTC')::date,now(),'Synthetic summary','{"existing":true}')
+on conflict (report_date) do update set generated_at=excluded.generated_at,
+  summary=excluded.summary, metrics=excluded.metrics;
+-- Repeated updates must not duplicate the summary or lose existing metrics.
+update private.fam_agent_daily_reports set summary=summary, metrics=metrics
+where report_date=(now() at time zone 'UTC')::date;
+insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
+values ('2099-01-01',now(),'Mismatched date','{}');
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,approval_required,
+  claimed_by,lease_expires_at,payload)
+values ('00000000-0000-4000-8000-000000000099','orchestrator','daily_report_digest',
+  'Synthetic digest','Synthetic digest only','claimed',false,'synthetic-worker',now()+interval '1 hour',
+  jsonb_build_object('report_date',to_char(now() at time zone 'UTC','YYYY-MM-DD')));
+do $test$
+declare r private.fam_agent_daily_reports%rowtype; digest jsonb;
+begin
+  select * into strict r from private.fam_agent_daily_reports where report_date=(now() at time zone 'UTC')::date;
+  digest := public.get_fam_agent_task_daily_digest('00000000-0000-4000-8000-000000000099','synthetic-worker');
+  if jsonb_array_length(r.metrics #> '{staff_digest,roles}') <> 9
+     or r.metrics->>'existing' <> 'true'
+     or not (r.metrics #> '{staff_digest,roles}' @>
+       '[{"role":"technical","completed_24h":1,"plans_24h":1},{"role":"quality","failed_or_blocked_24h":1},{"role":"safety","active":1}]'::jsonb)
+     or (length(r.summary)-length(replace(r.summary,'Штаб за сутки: ',''))) <> length('Штаб за сутки: ')
+     or r.metrics::text like '%Synthetic task%'
+     or has_function_privilege('authenticated','private.enrich_fam_staff_daily_digest()','execute')
+     or exists (select 1 from private.fam_agent_daily_reports where report_date='2099-01-01' and metrics ? 'staff_digest')
+     or jsonb_array_length(digest->'staff_digest') is distinct from 9
+     or public.get_fam_agent_task_daily_digest('00000000-0000-4000-8000-000000000099','wrong-worker') is not null
+     or digest::text like '%Synthetic task%'
+  then raise exception 'staff_digest_contract_failed'; end if;
+end;
+$test$;
+rollback;
