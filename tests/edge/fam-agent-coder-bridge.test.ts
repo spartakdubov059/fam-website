@@ -2,7 +2,7 @@
 // production credentials are available to this test.
 Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", async () => {
   const keys = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY",
-    "SUPABASE_SECRET_KEY", "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_QA_TOKEN"];
+    "SUPABASE_SECRET_KEY", "FAM_AGENT_WORKER_TOKEN", "FAM_AGENT_QA_TOKEN", "FAM_AGENT_GOVERNANCE_TOKEN"];
   const previous = new Map(keys.map(key => [key, Deno.env.get(key)]));
   const serveDescriptor = Object.getOwnPropertyDescriptor(Deno, "serve")!;
   const originalFetch = globalThis.fetch;
@@ -14,6 +14,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     Deno.env.set("SUPABASE_SECRET_KEYS", "synthetic-opaque-key");
     Deno.env.set("FAM_AGENT_WORKER_TOKEN", "synthetic-worker-token");
     Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-qa-token");
+    Deno.env.set("FAM_AGENT_GOVERNANCE_TOKEN", "synthetic-governance-token");
     Object.defineProperty(Deno, "serve", { configurable: true, writable: true,
       value: (callback: (request: Request) => Promise<Response>) => { handler = callback; } });
     globalThis.fetch = async (input, init) => {
@@ -38,6 +39,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         return Response.json([{ publication_date: mode === "bad_dates" ? "2020-01-01" : "2026-12-17" }]);
       }
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
+      if (name === "list_fam_owner_pr_observations") return Response.json([]);
       if (name === "schedule_fam_qwen_qa_retry") return Response.json(true);
       if (name === "advance_fam_agent_coder_task") return Response.json(true);
       if (name === "get_fam_verified_agent_memory") {
@@ -58,6 +60,16 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       return await handler!(new Request("http://bridge.invalid", { method: "POST", headers, body: JSON.stringify(body) }));
     };
     const worker_id = "fam-agent-qwen-coder-v1-1001-1";
+    const observations = { action: "owner_pr_observations" };
+    if ((await invoke(observations)).status !== 403 ||
+        (await invoke(observations, "synthetic-qa-token")).status !== 403 || calls.length) {
+      throw new Error("owner_evidence_authority_not_separated");
+    }
+    if (!(await (await invoke(observations, "synthetic-governance-token")).json()).ok ||
+        (await invoke({ action: "claim", worker_id }, "synthetic-governance-token")).status !== 403) {
+      throw new Error("governance_scope_invalid");
+    }
+    calls.length = 0;
     if ((await invoke({ action: "claim", worker_id }, "wrong")).status !== 401 || calls.length) {
       throw new Error("authentication_not_enforced");
     }
@@ -123,6 +135,13 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?shared-token-test");
     if ((await invoke(qa)).status !== 403) throw new Error("shared_token_accepted_for_qa");
     if ((await invoke(retry)).status !== 403) throw new Error("shared_token_accepted_for_retry");
+    Deno.env.set("FAM_AGENT_GOVERNANCE_TOKEN", "synthetic-worker-token");
+    await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?shared-governance-test");
+    if ((await invoke(observations)).status !== 403) throw new Error("shared_worker_token_accepted_for_governance");
+    Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-qa-token");
+    Deno.env.set("FAM_AGENT_GOVERNANCE_TOKEN", "synthetic-qa-token");
+    await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?shared-qa-governance-test");
+    if ((await invoke(observations, "synthetic-qa-token")).status !== 403) throw new Error("shared_qa_token_accepted_for_governance");
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", serveDescriptor);

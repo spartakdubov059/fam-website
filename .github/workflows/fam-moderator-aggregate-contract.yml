@@ -55,7 +55,7 @@ jobs:
           PGDATABASE: postgres
           PGUSER: postgres
           PGPASSWORD: postgres
-        run: deno test --no-lock --allow-run=psql --allow-env=GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN tests/edge/fam-moderator-report-rehearsal.ts
+        run: deno test --no-lock --allow-run=psql --allow-env=GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN,FAM_AGENT_GOVERNANCE_TOKEN tests/edge/fam-moderator-report-rehearsal.ts
       - name: Проверить порог скрытия и права
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
