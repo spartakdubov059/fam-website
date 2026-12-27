@@ -71,13 +71,13 @@ test('avatar migration refuses stale, terminal, malformed-path, and unreviewed s
   assert.equal((await map(terminal)).result.code,'AVATAR_REVIEW_MANIFEST_REQUIRED');
 });
 
-test('avatar transfer failure removes only bytes created during this attempt',async()=>{
+test('avatar transfer failure retains deterministic bytes for concurrent retries',async()=>{
   const removed=[];
   const store=mediaStore({created:true,onDelete:key=>removed.push(key)});
   store.get=async()=>Buffer.from('corrupt target bytes');
   const {result}=await map(source(queue(currentId,'queued')),{store});
   assert.equal(result.code,'AVATAR_MEDIA_TRANSFER_FAILED');
-  assert.deepEqual(removed,[imageKey(owner,currentId)]);
+  assert.deepEqual(removed,[]);
 });
 
 function importFixture(){
@@ -147,12 +147,12 @@ test('avatar YDB importer validates, inserts private media atomically, and exact
   assert.deepEqual(removed,[]);
 });
 
-test('avatar YDB importer rolls back when reviewer is suspended and cleans only unreferenced new bytes',async()=>{
+test('avatar YDB importer rolls back when reviewer is suspended and preserves staged bytes',async()=>{
   const mapped=importFixture(),removed=[],database=syntheticYdb({suspended:true});
   const importer=createAvatarReviewYdbImporter(database.sql,{mediaStore:{delete:async key=>removed.push(key)}});
   assert.equal((await importer.importBatch(mapped)).code,'AVATAR_REVIEW_REVIEWER_SUSPENDED');
   assert.deepEqual(database.state,{reviews:[],media:[]});
-  assert.deepEqual(removed,[imageKey(owner,currentId)]);
+  assert.deepEqual(removed,[]);
 });
 
 test('avatar import refuses edited, incomplete, duplicate, or live-authorized plans before opening YDB',async()=>{
@@ -166,4 +166,63 @@ test('avatar import refuses edited, incomplete, duplicate, or live-authorized pl
     [value=>{value.source_receipts[0].current_request_match=false;},'AVATAR_REVIEW_DECISION_MISMATCH'],
   ]){const invalid=structuredClone(importFixture());mutate(invalid);assert.equal((await importer.importBatch(invalid)).code,code);}
   assert.equal(begins,0);
+});
+
+test('reviewed exclusions preserve receipts without reading or copying private media',async()=>{
+  const rows=[queue(staleId,'superseded')];
+  const mapped=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(),reviewManifest:reviews(rows)});
+  assert.equal(mapped.ok,true,JSON.stringify(mapped));
+  assert.deepEqual(mapped.reviews,[]);assert.deepEqual(mapped.pending_media,[]);
+  assert.equal(mapped.source_receipts[0].decision,'exclude');
+  assert.equal(prepareAvatarReviewImportPlan(mapped).ok,true);
+  assert.equal(prepareAvatarReviewImportPlan({...mapped,source_receipts:[]}).ok,false);
+  const invalid=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(staleId),reviewManifest:reviews(rows)});
+  assert.equal(invalid.ok,false,'a current request cannot be excluded as stale');
+});
+
+test('501 reviewed avatar receipts import in bounded transactions and resume after interruption',async()=>{
+  const rows=Array.from({length:501},(_,i)=>queue(
+    `cccccccc-cccc-4ccc-8ccc-${(i+1).toString(16).padStart(12,'0')}`,'superseded'));
+  const manifest=rows.map(row=>({queue_id:row.id,source_sha256:legacyAvatarQueueDigest(row),
+    decision:'exclude',reason_code:'stale_not_current',reviewed_by:reviewer,reviewed_at:'2026-11-25T10:00:00Z'}));
+  const mapped=await mapLegacyAvatarQueueWithMedia(rows,{profiles:profile(),reviewManifest:manifest});
+  assert.equal(mapped.ok,true);
+  const database=syntheticYdb();let transactions=0;
+  const sql=(...args)=>database.sql(...args);
+  sql.begin=async callback=>{if(++transactions===2)throw Error('interrupted');return database.sql.begin(callback);};
+  const importer=createAvatarReviewYdbImporter(sql,{mediaStore:{delete:async()=>{}}});
+  const interrupted=await importer.importBatch(mapped);
+  assert.equal(interrupted.ok,false);assert.equal(interrupted.completed_source_rows,500);
+  const retry=await importer.importBatch(mapped);
+  assert.equal(retry.ok,true);assert.equal(retry.excluded,501);assert.equal(transactions,4);
+  const invalid=structuredClone(mapped);invalid.review_manifest.at(-1).source_sha256='0'.repeat(64);
+  assert.equal((await importer.importBatch(invalid)).ok,false);assert.equal(transactions,4);
+});
+
+test('interrupted multi-batch avatar import retains staged files for retry',async()=>{
+  const uid=i=>`bbbbbbbb-bbbb-4bbb-8bbb-${(i+1).toString(16).padStart(12,'0')}`;
+  const qid=i=>`aaaaaaaa-aaaa-4aaa-8aaa-${(i+1).toString(16).padStart(12,'0')}`;
+  const rows=Array.from({length:501},(_,i)=>({...queue(qid(i),'queued'),user_id:uid(i),
+    image_path:`${uid(i)}/avatar_${uid(i)}_upload-1.webp`}));
+  const profiles=rows.map(row=>({id:row.user_id,school_id:school,pending_avatar_request_id:row.id}));
+  const manifest=rows.map(row=>({queue_id:row.id,source_sha256:legacyAvatarQueueDigest(row),decision:'retain',
+    reason_code:null,reviewed_by:reviewer,reviewed_at:'2026-11-25T10:00:00Z'}));
+  const store={async put({userId,idempotencyKey,sourceSha256}){
+    const t=idempotencyKey,id=`${t.slice(0,8)}-${t.slice(8,12)}-4${t.slice(13,16)}-8${t.slice(17,20)}-${t.slice(20,32)}`;
+    return {key:`pending/${userId}/${id}.webp`,contentType:'image/webp',bytes:targetBytes.length,
+      sha256:digest(targetBytes),sourceSha256,created:true,readbackVerified:true};
+  },async get(){return targetBytes;},async delete(){throw Error('staged media must survive interruption');}};
+  const mapped=await mapLegacyAvatarQueueWithMedia(rows,{profiles,reviewManifest:manifest,mediaStore:store,
+    readSourceObject:async()=>({bytes:sourceBytes,contentType:'image/webp'})});
+  assert.equal(mapped.ok,true);
+  const database=syntheticYdb();let transactions=0,deletes=0;
+  const sql=(...args)=>database.sql(...args);
+  sql.begin=async callback=>{if(++transactions===2)throw Error('interrupted');return database.sql.begin(callback);};
+  const importer=createAvatarReviewYdbImporter(sql,{mediaStore:{async delete(){deletes++;}}});
+  const interrupted=await importer.importBatch(mapped);
+  assert.equal(interrupted.completed_source_rows,500);assert.equal(interrupted.staged_media_preserved,true);
+  assert.equal(deletes,0);
+  const retry=await importer.importBatch(mapped);
+  assert.equal(retry.ok,true);assert.equal(retry.inserted,1);assert.equal(retry.unchanged,500);
+  assert.equal(database.state.reviews.length,501);
 });

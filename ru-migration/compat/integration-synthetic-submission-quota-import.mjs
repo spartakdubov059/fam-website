@@ -11,7 +11,7 @@ const users=['edededed-eded-4ded-8ded-edededed0401','edededed-eded-4ded-8ded-ede
 const sourceNow=Date.now();
 const windowStartedAt=new Date(sourceNow-5_000).toISOString().replace(/\.(\d{3})Z$/,(_match,millis)=>`.${millis}456Z`);
 const lastMessageAt=new Date(sourceNow-1_000).toISOString().replace(/\.(\d{3})Z$/,(_match,millis)=>`.${millis}789Z`);
-const driver=new Driver('grpc://127.0.0.1:2136/local');
+const driver=new Driver(`grpc://127.0.0.1:${process.env.FAM_RU_SYNTHETIC_YDB_PORT??2136}/local`,{'ydb.sdk.enable_discovery':false});
 let sql,connected=false;
 try{
   await driver.ready();connected=true;
@@ -24,7 +24,7 @@ try{
     await tx`INSERT INTO fam_submission_quotas (user_id,action,window_start,submission_count)
       VALUES (${users[2]},'listing',Unwrap(CAST(${windowStartedAt} AS Timestamp)),Unwrap(CAST(4 AS Uint32)));`;
   });
-  const importer=createSubmissionQuotaYdbImporter(sql);
+  const importer=createSubmissionQuotaYdbImporter(sql,{batchSize:1});
   const sourceRows=[
     {user_id:users[0],kind:'listing',window_started_at:windowStartedAt,submission_count:6},
     {user_id:users[0],kind:'message',window_started_at:windowStartedAt,submission_count:9},
@@ -57,7 +57,7 @@ try{
     {user_id:users[2],kind:'listing',window_started_at:windowStartedAt,submission_count:2},
   ],{now:sourceNow});
   assert.equal(conflictMapped.ok,true,JSON.stringify(conflictMapped));
-  assert.equal((await importer.importBatch(conflictMapped)).code,'SUBMISSION_QUOTA_TARGET_CONFLICT');
+  assert.equal((await createSubmissionQuotaYdbImporter(sql).importBatch(conflictMapped)).code,'SUBMISSION_QUOTA_TARGET_CONFLICT');
   assert.equal((await sql`SELECT action FROM fam_submission_quotas WHERE user_id=${users[1]};`)[0].length,0,
     'the earlier inserted row in the failed multi-user transaction must roll back');
   const preservedConflict=(await sql`SELECT submission_count FROM fam_submission_quotas WHERE user_id=${users[2]} AND action='listing';`)[0];

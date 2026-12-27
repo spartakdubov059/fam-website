@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {canTransferLegacyAvatar} from './legacy-avatar-eligibility.mjs';
+import {mapLegacyProfileSnapshot,legacyProfileStageDigest} from '../app/backend/services/legacy-profile-migration.mjs';
 import {toYdbTimestamp} from './notification-read-ydb-import.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,6 +55,32 @@ export function prepareProfileAvatarYdbImportPlan(exported){
         ||profiles.has(entry.profile.id))return fail('INVALID_PROFILE_AVATAR_STAGE');
     profiles.set(entry.profile.id,entry);
   }
+  if(exported.avatar_deferred_count===0&&exported.deferred_avatar_receipts!==undefined
+    &&(!Array.isArray(exported.deferred_avatar_receipts)||exported.deferred_avatar_receipts.length!==0
+      ||!HASH.test(exported.deferred_avatar_manifest_sha256||'')
+      ||sha256(JSON.stringify(exported.deferred_avatar_receipts))!==exported.deferred_avatar_manifest_sha256))
+    return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
+  if(exported.avatar_deferred_count>0){
+    const receipts=exported.deferred_avatar_receipts;
+    if(!Array.isArray(receipts)||receipts.length!==exported.avatar_deferred_count
+      ||!HASH.test(exported.deferred_avatar_manifest_sha256||'')
+      ||sha256(JSON.stringify(receipts))!==exported.deferred_avatar_manifest_sha256)
+      return fail('DEFERRED_AVATAR_REVIEW_REQUIRED');
+    const seen=new Set();
+    for(const receipt of receipts){
+      if(!exact(receipt,['user_id','source_sha256','disposition','reviewed_by','reason_code','archive_receipt'])
+        ||!UUID.test(receipt.user_id)||!UUID.test(receipt.reviewed_by)||!HASH.test(receipt.source_sha256)
+        ||seen.has(receipt.user_id)||!profiles.has(receipt.user_id)
+        ||!['restricted_archive','exclude'].includes(receipt.disposition)
+        ||(receipt.disposition==='restricted_archive'?(receipt.reason_code!=='preserve_for_review'||!HASH.test(receipt.archive_receipt))
+          :(!['account_deleted','legal_exclusion'].includes(receipt.reason_code)||receipt.archive_receipt!==null)))
+        return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
+      const entry=profiles.get(receipt.user_id),auth=entry.authStatus;
+      const eligible=canTransferLegacyAvatar(entry.profile,auth);
+      if(eligible)return fail('INVALID_DEFERRED_AVATAR_RECEIPT');
+      seen.add(receipt.user_id);
+    }
+  }
   const seenIds=new Set(),seenKeys=new Set(),rows=[];let totalSourceBytes=0,totalTargetBytes=0;
   for(const item of exported.pending_avatar_media){
     const fields=['review_id','user_id','school_id','image_key','source_key_sha256','source_sha256','target_sha256',
@@ -67,12 +95,9 @@ export function prepareProfileAvatarYdbImportPlan(exported){
       return fail('INVALID_PROFILE_AVATAR_RECEIPT');
     const profile=profiles.get(item.user_id);
     const auth=profile?.authStatus;
-    const eligible=profile&&profile.profile.role==='student'&&profile.profile.person_type==='student'
-      &&profile.profile.staff_verification_status==='not_required'
-      &&(profile.profile.staff_position===null||profile.profile.staff_position==='')
-      &&profile.authorityReviewRequired===false&&auth.deletedAt===null&&auth.isAnonymous===false
-      &&(auth.bannedUntil===null||Date.parse(auth.bannedUntil)<=auth.checkedAt*1000);
-    if(!profile||profile.profile.school_id!==item.school_id||profile.profile.avatar_url!==''||!eligible)
+    const eligible=profile&&canTransferLegacyAvatar(profile.profile,auth);
+    if(!profile||profile.profile.school_id!==item.school_id||profile.profile.avatar_url!==''||!eligible
+      ||exported.deferred_avatar_receipts?.some(receipt=>receipt.user_id===item.user_id))
       return fail('PROFILE_AVATAR_LINK_OR_AUTHORITY_REQUIRED');
     seenIds.add(item.review_id);seenKeys.add(item.image_key);rows.push(Object.freeze({...item}));
     totalSourceBytes+=item.byte_length;totalTargetBytes+=item.target_byte_length;
@@ -89,33 +114,18 @@ export function prepareProfileAvatarYdbImportPlan(exported){
   return Object.freeze({ok:true,rows:Object.freeze(rows),manifestSha256:sha256(JSON.stringify(rows))});
 }
 
-// Imports only already-linked student profiles. Every copied image remains private and
+// Imports only verified linked profiles. Every copied image remains private and
 // pending until a separate same-school moderator makes a new decision in FAM RU.
 export function createProfileAvatarYdbImporter(sql,{mediaStore,onError=()=>{}}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof mediaStore?.get!=='function'
-      ||typeof mediaStore?.delete!=='function'||typeof onError!=='function')throw new TypeError('transactional YDB and private media storage are required');
+      ||typeof onError!=='function')throw new TypeError('transactional YDB and private media storage are required');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid profile avatar query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
-  async function cleanup(plan){
-    const failures=[];
-    for(const item of [...plan.rows].reverse())if(item.created){
-      try{
-        const [media,reviews,listings,ideas]=await Promise.all([
-          sql`SELECT object_key FROM fam_pending_media WHERE object_key = ${item.image_key} LIMIT 1;`,
-          sql`SELECT id FROM fam_avatar_reviews WHERE image_key = ${item.image_key} LIMIT 1;`,
-          sql`SELECT id FROM fam_listings WHERE image_key = ${item.image_key} LIMIT 1;`,
-          sql`SELECT idea_id FROM fam_idea_images WHERE object_key = ${item.image_key} LIMIT 1;`,
-        ]);
-        if([media,reviews,listings,ideas].some(result=>rows(result).length>0))continue;
-        await mediaStore.delete(item.image_key);
-      }catch{failures.push(item.image_key);}
-    }
-    return failures;
-  }
   return Object.freeze({async importBatch(exported){
     const plan=prepareProfileAvatarYdbImportPlan(exported);if(!plan.ok)return plan;
     let inserted=0,unchanged=0,completedChunks=0;
     try{
+      const sourceProfiles=new Map(exported.stage_snapshots.map(entry=>[entry.profile.id,entry]));
       for(const item of plan.rows){
         const bytes=await mediaStore.get(item.image_key);
         if(!Buffer.isBuffer(bytes)||bytes.length!==item.target_byte_length||sha256(bytes)!==item.target_sha256)
@@ -128,8 +138,20 @@ export function createProfileAvatarYdbImporter(sql,{mediaStore,onError=()=>{}}={
         const result=await sql.begin(async tx=>{
           let batchInserted=0,batchUnchanged=0;
           for(const item of chunk){
-          const owner=rows(await tx`SELECT user_id,school_id,role,active FROM fam_user_profiles WHERE user_id = ${item.user_id} LIMIT 2;`);
-          if(owner.length!==1||owner[0].school_id!==item.school_id||owner[0].active!==true||owner[0].role!=='student')
+          const source=sourceProfiles.get(item.user_id);
+          const mapped=mapLegacyProfileSnapshot(source.profile,source.authStatus,{
+            schoolIds:[item.school_id],nowSeconds:source.authStatus.checkedAt});
+          if(!mapped.ok||!mapped.link_eligible)abort('PROFILE_AVATAR_OWNER_NOT_VERIFIED');
+          const version=legacyProfileStageDigest(mapped.profile,{linkEligible:true});
+          const owner=rows(await tx`SELECT user_id,school_id,role,active,person_type,staff_verification_status
+            FROM fam_user_profiles WHERE user_id = ${item.user_id} LIMIT 2;`);
+          const link=rows(await tx`SELECT profile_version,issuer,subject FROM fam_legacy_migration_links
+            WHERE user_id=${item.user_id} LIMIT 2;`);
+          if(owner.length!==1||owner[0].school_id!==item.school_id||owner[0].active!==true
+            ||owner[0].role!==source.profile.role||owner[0].person_type!==source.profile.person_type
+            ||owner[0].staff_verification_status!==source.profile.staff_verification_status
+            ||link.length!==1||link[0].profile_version!==version||link[0].issuer!=='https://login.yandex.ru'
+            ||typeof link[0].subject!=='string'||!/^\d{1,40}$/.test(link[0].subject))
             abort('PROFILE_AVATAR_OWNER_NOT_VERIFIED');
           const pending=rows(await tx`SELECT id FROM fam_avatar_reviews WHERE user_id = ${item.user_id} AND status = 'pending' LIMIT 2;`);
           if(pending.length>1||(pending.length===1&&pending[0].id!==item.review_id))abort('PROFILE_AVATAR_PENDING_REVIEW_CONFLICT');
@@ -185,9 +207,10 @@ export function createProfileAvatarYdbImporter(sql,{mediaStore,onError=()=>{}}={
           committed_chunks:completedChunks,inserted,unchanged,resume_supported:true,
           manifest_sha256:plan.manifestSha256,live_import_authorized:false});
       }
-      const leftovers=await cleanup(plan);
+      // A reference check followed by deletion races with concurrent imports.
+      // Keep staged objects for retry or separately leased cleanup.
       try{onError(error);}catch{}
-      return fail(leftovers.length?'PROFILE_AVATAR_CLEANUP_REQUIRED':errorCode(error)??'PROFILE_AVATAR_IMPORT_ROLLED_BACK');
+      return Object.freeze({...fail(errorCode(error)??'PROFILE_AVATAR_IMPORT_ROLLED_BACK'),staged_media_preserved:true});
     }
   }});
 }

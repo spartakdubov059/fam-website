@@ -1,0 +1,9 @@
+FROM mirror.gcr.io/library/node@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+WORKDIR /app/ru-migration/app/backend
+COPY app/backend/ ./
+COPY app/web/ /app/ru-migration/app/web/
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+ENV NODE_ENV=production FAM_RU_HOST=0.0.0.0 FAM_RU_PORT=8080
+USER node
+EXPOSE 8080
+CMD ["node", "server.mjs"]

@@ -63,16 +63,16 @@ const importCode=error=>{const seen=new Set();let current=error;for(let i=0;i<8&
 
 // Transactional target-only writer. It preserves request state and audit
 // history, but never changes profile roles or imports free-form decision notes.
-export function createSchoolRoleRequestYdbImporter(sql){
+export function createSchoolRoleRequestYdbImporter(sql,{batchSize=250}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
+  if(!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>250)throw new RangeError('invalid school role request batch size');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid school role request query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
   const verifyProfile=async(tx,{userId,issuer,subject,schoolId})=>{
     const found=rows(await tx`SELECT user_id FROM fam_user_profiles WHERE issuer = ${issuer} AND subject = ${subject} AND user_id = ${userId} AND school_id = ${schoolId} LIMIT 2;`);
     if(found.length!==1)abort('SCHOOL_ROLE_REQUEST_TARGET_PROFILE_MISSING_OR_CONFLICT');
   };
-  return Object.freeze({async importBatch(mapped){
-    const plan=prepare(mapped);if(!plan.ok)return plan;if(!plan.requests.length&&!plan.history.length)return fail('EMPTY_SCHOOL_ROLE_REQUEST_IMPORT');
+  const importChunk=async(plan,sourceRequestCount)=>{
     try{return await sql.begin(async tx=>{
       let requestInserted=0,requestUnchanged=0,historyInserted=0,historyUnchanged=0;
       const requestById=new Map(plan.requests.map(row=>[row.request_id,row]));
@@ -138,7 +138,25 @@ export function createSchoolRoleRequestYdbImporter(sql){
         if(confirmed.length!==1||confirmed[0].request_id!==row.request_id)throw Error('school role request postcondition failed');requestInserted++;
       }
       return {ok:true,code:'SCHOOL_ROLE_REQUEST_BATCH_IMPORTED',requests_inserted:requestInserted,requests_unchanged:requestUnchanged,
-        history_inserted:historyInserted,history_unchanged:historyUnchanged,source_request_count:mapped.source_request_count,live_import_authorized:false};
+        history_inserted:historyInserted,history_unchanged:historyUnchanged,source_request_count:sourceRequestCount,live_import_authorized:false};
     });}catch(error){return fail(importCode(error)??'SCHOOL_ROLE_REQUEST_IMPORT_ROLLED_BACK');}
+  };
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepare(mapped);if(!plan.ok)return plan;
+    if(!plan.requests.length&&!plan.history.length)return fail('EMPTY_SCHOOL_ROLE_REQUEST_IMPORT');
+    const groups=new Map();
+    for(const row of plan.history){const group=groups.get(row.request_id)??[];group.push(row);groups.set(row.request_id,group);}
+    const requests=new Map(plan.requests.map(row=>[row.request_id,row]));
+    const ids=[...groups.keys()].sort();
+    const totals={requests_inserted:0,requests_unchanged:0,history_inserted:0,history_unchanged:0};
+    let completed=0;
+    for(let offset=0;offset<ids.length;offset+=batchSize){
+      const chunk=ids.slice(offset,offset+batchSize);
+      const result=await importChunk({requests:chunk.flatMap(id=>requests.has(id)?[requests.get(id)]:[]),history:chunk.flatMap(id=>groups.get(id))},chunk.length);
+      if(!result.ok)return Object.freeze({...result,...totals,completed_source_requests:completed});
+      for(const key of Object.keys(totals))totals[key]+=result[key];
+      completed+=chunk.length;
+    }
+    return {ok:true,code:'SCHOOL_ROLE_REQUEST_BATCH_IMPORTED',...totals,source_request_count:completed,live_import_authorized:false};
   }});
 }

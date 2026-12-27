@@ -51,7 +51,7 @@ export function initializeCategoryHints({ document = globalThis.document } = {})
   const eventOption = Array.from(category.options || []).find(option => option.value === 'Мероприятия');
   const update = () => {
     const input = `${title.value || ''} ${description.value || ''}`.trim();
-    if (!input) { hint.textContent = 'Начните вводить название и описание — FAM подскажет подходящую категорию.'; return; }
+    if (!input) { hint.textContent = 'Начните вводить название и описание — Волна подскажет подходящую категорию.'; return; }
     const suggestions = suggestListingCategories(title.value, description.value, { allowEvents: !eventOption || !eventOption.disabled && !eventOption.hidden });
     if (!suggestions.length) { hint.textContent = 'Пока не могу уверенно определить категорию. Проверьте текст и выберите её вручную.'; return; }
     if (suggestions.length === 1 && category.value === suggestions[0]) {

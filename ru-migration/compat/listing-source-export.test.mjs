@@ -58,11 +58,10 @@ function source(rows, { mutateOnSecondRead = false, failOnRead = false, queueRow
             assert.equal(listingsReadInTransaction, true);
             queueRequests.push({ sql, params });
             if (failQueueRead) throw new Error('synthetic private queue read failure');
-            const [listingIds, after, limit] = params;
-            const ids = new Set(listingIds);
-            const data = inTransaction.queue.filter(item => ids.has(item.listing_id)
-              && (after === null || item.listing_id > after))
-              .sort((a, b) => a.listing_id.localeCompare(b.listing_id)).slice(0, limit);
+            const [after, limit] = params;
+            const data = inTransaction.queue.map(item=>({queue_id:item.queue_id??item.listing_id,...item}))
+              .filter(item => after === null || item.queue_id > after)
+              .sort((a, b) => a.queue_id.localeCompare(b.queue_id)).slice(0, limit);
             return { rows: data };
           }
           throw new Error('unexpected SQL in synthetic source');
@@ -138,7 +137,8 @@ test('PostgreSQL snapshot reads public listings and private queue in one read-on
             snapshot = { listings, queue: [rowValue] }; return { rows: [] };
           }
           if (sql.includes('FROM public.listings')) return { rows: snapshot.listings.slice(0, params[1]) };
-          if (sql.includes('FROM private.listing_image_moderation_queue')) return { rows: snapshot.queue.slice(0, params[2]) };
+          if (sql.includes('FROM private.listing_image_moderation_queue')) return { rows: snapshot.queue.slice(0, params[1])
+            .map(row=>({queue_id:row.listing_id,...row})) };
           return { rows: [] };
         },
         release() {},
@@ -151,9 +151,9 @@ test('PostgreSQL snapshot reads public listings and private queue in one read-on
   assert.equal(calls[0].sql, 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   assert.match(calls.find(call => call.sql.includes('FROM public.listings')).sql, /FROM public\.listings/);
   const queueQuery = calls.find(call => call.sql.includes('FROM private.listing_image_moderation_queue'));
-  assert.match(queueQuery.sql, /^SELECT listing_id, user_id, image_path, status,/);
+  assert.match(queueQuery.sql, /^SELECT id AS queue_id, listing_id, user_id, image_path, status,/);
   assert.doesNotMatch(queueQuery.sql, /attempts|next_attempt_at|locked_until|last_reason/i);
-  assert.deepEqual(queueQuery.params, [[item], null, 25]);
+  assert.deepEqual(queueQuery.params, [null, 25]);
   assert.equal(calls.at(-1).sql, 'COMMIT');
 });
 
@@ -274,7 +274,7 @@ test('reconciles an unapproved private photo queue only as a fresh pending revie
   assert.equal(objects.size, 1);
 });
 
-test('removes earlier staged photos if a later photo transfer fails', async () => {
+test('preserves earlier staged photos if a later photo transfer fails', async () => {
   const image = Buffer.from('synthetic listing photo');
   const targetKey = `pending/${owner}/cccccccc-cccc-4ccc-8ccc-cccccccccccc.webp`;
   const objects = new Map();
@@ -301,8 +301,8 @@ test('removes earlier staged photos if a later photo transfer fails', async () =
   });
   assert.equal(result.code, 'LISTING_MEDIA_TRANSFER_FAILED');
   assert.equal(result.live_import_authorized, false);
-  assert.equal(result.orphaned_object_count, 0);
-  assert.equal(objects.size, 0, 'failed batch must remove any object it created earlier in the batch');
+  assert.equal(result.staged_media_may_remain, true);
+  assert.equal(objects.size, 1, 'another attempt may already be using the staged object');
 });
 
 test('rejects invalid limits and missing owner profile evidence', async () => {
@@ -313,4 +313,23 @@ test('rejects invalid limits and missing owner profile evidence', async () => {
   const otherSource = source([another]);
   assert.equal((await exportPublicListings({ snapshotReader: otherSource.snapshotReader, profiles: profileRows })).code,
     'LISTING_OWNER_MISMATCH');
+});
+
+test('rejects orphan image queue rows even when no listings exist',async()=>{
+  const orphan={listing_id:'12345678-1234-4234-8234-123456789099',user_id:owner,
+    image_path:'synthetic.webp',status:'queued',created_at:'2026-12-01T10:00:00Z'};
+  const fixture=source([],{queueRows:[orphan]});
+  const result=await fixture.snapshotReader.readSnapshot();
+  assert.equal(result.code,'LISTING_IMAGE_QUEUE_SCOPE_INVALID');
+  assert.equal(result.ok,false);
+});
+
+test('detects multiple queue records for one listing across page boundaries',async()=>{
+  const listing='12345678-1234-4234-8234-123456789001';
+  const base={listing_id:listing,user_id:owner,image_path:'synthetic.webp',status:'queued',created_at:'2026-12-01T10:00:00Z'};
+  const fixture=source([row(listing)],{queueRows:[
+    {...base,queue_id:'12345678-1234-4234-8234-123456789011'},
+    {...base,queue_id:'12345678-1234-4234-8234-123456789012'},
+  ]});
+  assert.equal((await fixture.snapshotReader.readSnapshot({pageSize:1})).code,'LISTING_IMAGE_QUEUE_AMBIGUOUS');
 });

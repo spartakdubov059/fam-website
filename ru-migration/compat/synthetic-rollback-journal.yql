@@ -1,0 +1,8 @@
+CREATE TABLE fam_synthetic_rollback_journal (
+  run_id Utf8 NOT NULL,
+  plan_digest Utf8 NOT NULL,
+  ownership_json Utf8 NOT NULL,
+  ownership_digest Utf8 NOT NULL,
+  state Utf8 NOT NULL,
+  PRIMARY KEY (run_id)
+);

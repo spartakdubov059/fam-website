@@ -36,3 +36,24 @@ test('own idea history does not query data for guests or profiles without a scho
   assert.equal((await noSchool(request())).status, 403);
   assert.equal(reads, 0);
 });
+
+
+test('own idea cursor is validated and scoped to the current account and school', async () => {
+  const calls = [], cursor = '1234567890123456.11111111-1111-4111-8111-111111111111';
+  const api = createListingsApi({
+    authenticate: async () => ({ subject: 'synthetic' }),
+    resolveActor: async () => ({ id: '11111111-1111-4111-8111-111111111111', school_id: 'school-a' }),
+    repository: { listOwnIdeasPage: async (...args) => {
+      calls.push(args); return { ideas: [], has_more: false, next_cursor: null };
+    } },
+  });
+  const req = request(); req.url += '?before=' + cursor;
+  const response = await api(req);
+  assert.equal(response.body.owner_id, '11111111-1111-4111-8111-111111111111');
+  assert.deepEqual(calls, [['11111111-1111-4111-8111-111111111111', 'school-a', cursor]]);
+  for (const query of ['before=invalid', 'before=' + cursor + '&before=' + cursor, 'owner=other']) {
+    const invalid = request(); invalid.url += '?' + query;
+    assert.equal((await api(invalid)).status, 400);
+  }
+  assert.equal(calls.length, 1);
+});

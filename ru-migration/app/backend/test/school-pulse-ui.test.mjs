@@ -6,6 +6,7 @@ import { initializeHeroCarousel } from '../../web/hero-carousel.js';
 class FakeNode {
   constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ''; this.value = ''; this.hidden = false; this.offsetLeft = 0; this.scrollLeft = 0; this.classList = { toggle() {} }; }
   append(...nodes) { this.children.push(...nodes); }
+  insertBefore(node, reference) { this.children.splice(this.children.indexOf(reference), 0, node); }
   replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, handler) { this.listeners[name] = handler; }
@@ -13,11 +14,34 @@ class FakeNode {
   querySelector() { return null; }
   scrollTo({ left }) { this.scrollLeft = left; }
 }
+
+test('older poll pages are loaded once and retain the vote action', async () => {
+  const f = fixture();
+  const cursor = '123456789.11111111-1111-4111-8111-111111111111';
+  const poll = { id: 'old', question: 'Старый опрос', options: ['Да', 'Нет'], closes_at: '2099-01-01T00:00:00Z' };
+  const calls = [];
+  await initializeSchoolPulse({ ...f, fetchImpl: async url => {
+    calls.push(url);
+    const body = url === '/api/v1/me' ? { profile: { school_id: 'school' } }
+      : url === '/api/v1/pulse' ? { announcements: [], polls: [], polls_next_cursor: cursor }
+        : { polls: [poll], next_cursor: null };
+    return { ok: true, json: async () => ({ ok: true, ...body }) };
+  } });
+  const feed = f.root.children[2];
+  const more = feed.children.find(node => node.textContent === 'Показать предыдущие опросы');
+  await more.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.at(-1), '/api/v1/pulse/polls?before=' + cursor);
+  assert.equal(more.hidden, true);
+  const card = feed.children.find(node => node.className === 'ru-pulse-poll-page').children[0];
+  assert.equal(card.className, 'ru-pulse-card ru-pulse-poll');
+  assert.ok(card.children.find(node => node.className === 'ru-pulse-options').children[0].children[0].listeners.click);
+});
 function fixture({ withHero = false } = {}) {
   const root = new FakeNode('section');
   const track = new FakeNode('div'); const dots = new FakeNode('div');
   if (withHero) track.children = [new FakeNode('div'), new FakeNode('div')];
-  const document = { getElementById: id => id === 'ruPulse' ? root : id === 'ruHeroTrack' && withHero ? track : id === 'ruHeroDots' && withHero ? dots : null, createElement: tag => new FakeNode(tag) };
+  const document = { getElementById: id => id === 'ruPulse' ? root : id === 'bannerCarousel' && withHero ? track : id === 'ruHeroDots' && withHero ? dots : null, createElement: tag => new FakeNode(tag) };
   return { root, track, dots, document };
 }
 
@@ -69,6 +93,47 @@ test('school feed renders mixed cards in FAM priority order', async () => {
   ]);
 });
 
+test('board event cards show the event date and local time', async () => {
+  const f = fixture();
+  await initializeSchoolPulse({ ...f, fetchImpl: async url => url === '/api/v1/me'
+    ? { ok: true, json: async () => ({ profile: { school_id: 'school-a', role: 'student' } }) }
+    : { ok: true, json: async () => ({ announcements: [{ title: 'Встреча', body: 'Описание',
+      kind: 'open_event', published_at: '2026-12-01T10:00:00Z', event_date: '2027-01-15', event_time: '14:30' }], polls: [] }) } });
+  const date = f.root.children[2].children[0].children.find(node => node.tagName === 'time');
+  assert.equal(date.textContent, new Date('2027-01-15T12:00:00').toLocaleDateString('ru-RU') + ' · 14:30');
+});
+
+test('board event cards can navigate to the board search', async () => {
+  const f = fixture(); let clicked = false, query;
+  f.document.querySelector = () => ({ click() { clicked = true; } });
+  f.document.dispatchEvent = event => { if (event.type === 'famru:board-query') query = event.detail; };
+  await initializeSchoolPulse({ ...f, fetchImpl: async url => url === '/api/v1/me'
+    ? { ok: true, json: async () => ({ profile: { school_id: 'school-a', role: 'student' } }) }
+    : { ok: true, json: async () => ({ announcements: [{ title: 'Встреча', body: 'Описание',
+      kind: 'open_event', listing_id: '11111111-1111-4111-8111-111111111111' }], polls: [] }) } });
+  const button = f.root.children[2].children[0].children.find(node => node.textContent === 'Найти на доске');
+  button.listeners.click();
+  assert.equal(clicked, true);
+  assert.deepEqual(query, { search: 'Встреча', category: 'Все' });
+});
+
+test('school event details open the exact listing and report unavailable listings', async () => {
+  const f = fixture(), id = '11111111-1111-4111-8111-111111111111';
+  const opened = [];
+  await initializeSchoolPulse({ ...f, openListing: async options => { opened.push(options); throw Error('unavailable'); },
+    fetchImpl: async url => url === '/api/v1/me'
+      ? { ok: true, json: async () => ({ profile: { school_id: 'school-a', role: 'student' } }) }
+      : { ok: true, json: async () => ({ announcements: [{ title: 'Встреча', body: 'Описание',
+        kind: 'open_event', listing_id: id }], polls: [] }) } });
+  const card = f.root.children[2].children[0];
+  const button = card.children.find(node => node.textContent === 'Подробнее о мероприятии');
+  await button.listeners.click();
+  assert.equal(opened[0].id, id);
+  assert.equal(opened[0].trigger, button);
+  assert.ok(card.children.some(node => node.textContent.includes('Мероприятие недоступно')));
+  assert.equal(button.disabled, false);
+});
+
 test('school feed is private for guests and publisher controls appear only for trusted school roles', async () => {
   const guest = fixture();
   await initializeSchoolPulse({ ...guest, fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
@@ -88,11 +153,19 @@ test('school feed is private for guests and publisher controls appear only for t
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'admin', school_id: 'school-a', role: 'school_admin' } }) };
     if (url === '/api/v1/pulse') return { ok: true, json: async () => ({ ok: true, announcements: [], polls: [] }) };
     if (url === '/api/v1/pulse/announcements') return { ok: true, status: 201, json: async () => ({ ok: true }) };
+    if (url === '/api/v1/pulse/polls') return { ok: true, status: 201, json: async () => ({ ok: true }) };
     throw new Error(`unexpected URL ${url}`);
   } });
   const panel = admin.root.children[2].children.find(node => node.className === 'ru-pulse-publish');
   const form = panel.children[1];
-  assert.equal(panel.children[2].children.length, 11, 'publisher has a question, eight choices, submit and status');
+  const pollForm = panel.children[2];
+  assert.equal(pollForm.children.length, 12, 'publisher has a question, eight choices, deadline, submit and status');
+  pollForm.children[0].value = 'Какую книгу обсудим?';
+  pollForm.children[1].value = 'Первая'; pollForm.children[2].value = 'Вторая';
+  pollForm.children[9].children[0].value = '2027-01-03T12:00';
+  await pollForm.listeners.submit({ preventDefault() {} });
+  const pollRequest = requests.find(call => call.url === '/api/v1/pulse/polls');
+  assert.equal(JSON.parse(pollRequest.init.body).closes_at, new Date('2027-01-03T12:00').toISOString());
   form.children[0].value = 'Новость школы'; form.children[1].value = 'В пятницу будет собрание';
   await form.listeners.submit({ preventDefault() {} });
   const sent = requests.find(call => call.url === '/api/v1/pulse/announcements');
@@ -170,7 +243,7 @@ test('featured school cards join the hero carousel and preserve poll voting hand
   assert.equal(f.dots.children.length, 2);
   await initializeSchoolPulse({ ...f, fetchImpl: async url => {
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'student', school_id: 'school-a', role: 'student' } }) };
-    if (url === '/api/v1/pulse/polls/poll-a/votes') { voted = true; return { ok: true, status: 201, json: async () => ({ ok: true }) }; }
+    if (url === '/api/v1/pulse/polls/poll-a/votes') { voted = true; return { ok: true, status: 201, json: async () => ({ ok: true, voted: true }) }; }
     if (url === '/api/v1/pulse') return { ok: true, json: async () => ({ ok: true, announcements: [
       { id: 'notice-a', title: 'Важная новость', body: 'Текст', kind: 'important' },
     ], polls: [{ id: 'poll-a', question: 'Выбор?', options: ['Да', 'Нет'], closes_at: '2099-01-01T00:00:00Z', total_votes: voted ? 1 : 0, my_vote: voted ? 0 : null }] }) };
@@ -182,11 +255,69 @@ test('featured school cards join the hero carousel and preserve poll voting hand
   assert.equal(f.track.children[0].className.includes('hero-pulse-important'), true);
   assert.equal(f.track.children[1].className.includes('hero-pulse-poll'), true);
   assert.equal(f.root.children[2].children.length, 2, 'featured cards remain available in the Afisha feed');
+  assert.equal(f.track.children[0].children[0].className, 'pulse-card pulse-announcement');
+  assert.equal(f.track.children[0].children[0].children[0].className, 'pulse-card-overline');
   const pollCard = f.track.children[1].children[0];
+  assert.equal(pollCard.className, 'pulse-card pulse-poll');
+  assert.equal(pollCard.children[2].className, 'pulse-options');
   await pollCard.children[2].children[0].children[0].listeners.click();
   assert.equal(voted, true, 'moving the card preserves its vote handler');
   assert.equal(f.track.children[1].children[0].children[2].children[0].children[0].disabled, true,
     'a successful vote reloads the carousel card with the updated state');
   assert.equal(f.root.children[2].children[1].children[2].children[0].children[0].disabled, true,
     'the matching Afisha card also reflects the updated vote state');
+});
+
+test('school feed and hero discard the previous session on browser history navigation',async()=>{
+  const f=fixture({withHero:true}), events={};let school='first';
+  f.document.defaultView={addEventListener(name,fn){events[name]=fn;}};
+  const fetchImpl=async url=>url==='/api/v1/me'
+    ? {ok:true,json:async()=>({profile:{school_id:school,role:'student'}})}
+    : {ok:true,json:async()=>({announcements:[{title:school,body:'School-only news',kind:'news'}],polls:[]})};
+  await initializeSchoolPulse({...f,fetchImpl});
+  assert.equal(f.root.children[2].children.length,1);
+  assert.equal(f.track.children.length,3);
+  events.pagehide();
+  assert.equal(f.root.children[2].children.length,0);
+  assert.equal(f.track.children.length,2,'private featured slide is removed');
+  school='second';events.pageshow();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.root.children[2].children[0].children[1].textContent,'second');
+});
+
+test('a late school response cannot repopulate the feed after pagehide',async()=>{
+  const f=fixture({withHero:true}), events={};let release,started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  f.document.defaultView={addEventListener(name,fn){events[name]=fn;}};
+  const init=initializeSchoolPulse({...f,fetchImpl:async url=>{
+    if(url==='/api/v1/me')return {ok:true,json:async()=>({profile:{school_id:'first',role:'student'}})};
+    started();
+    return new Promise(resolve=>{release=()=>resolve({ok:true,json:async()=>({
+      announcements:[{title:'Old school',body:'Private',kind:'news'}],polls:[]})});});
+  }});
+  await waiting;events.pagehide();release();await init;
+  assert.equal(f.root.children[2].children.length,0);
+  assert.equal(f.track.children.length,2);
+});
+
+test('a confirmed vote remains visible while the next poll read is stale', async () => {
+  const f = fixture();
+  const poll = { id: 'poll-a', question: 'Что читаем?', options: ['Сказки', 'Фантастика'], closes_at: '2099-01-01T00:00:00Z',
+    total_votes: 0, my_vote: null, counts: null };
+  let posted = false;
+  await initializeSchoolPulse({ ...f, fetchImpl: async (url, init = {}) => {
+    let body;
+    if (url === '/api/v1/me') body = { ok: true, profile: { id: 'student-a', school_id: 'school-a', role: 'student' } };
+    else if (url === '/api/v1/pulse') body = { ok: true, announcements: [], polls: [poll] };
+    else if (url === '/api/v1/pulse/polls/poll-a/votes') {
+      assert.deepEqual(JSON.parse(init.body), { choice_index: 0 }); posted = true; body = { ok: true, voted: true };
+    } else throw Error('unexpected URL ' + url);
+    return { ok: true, json: async () => body };
+  } });
+  const button = f.root.children[2].children[0].children[2].children[0].children[0];
+  await button.listeners.click();
+  assert.equal(posted, true);
+  const updated = f.root.children[2].children[0];
+  assert.ok(updated.children.some(node => node.textContent.includes('Спасибо')));
+  assert.ok(updated.children[2].children.every(option => option.children[0].disabled));
 });

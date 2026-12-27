@@ -1,5 +1,6 @@
+import { isPrivateAccountMediaKey } from './account-media-keys.mjs';
 import { createHash } from 'node:crypto';
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
 import { createPendingImageStore } from './pending-images.mjs';
@@ -27,7 +28,7 @@ async function readBoundedBody(body, maxBytes) {
   return Buffer.concat(chunks, totalBytes);
 }
 
-export function createS3PendingImageStore(env = process.env, { send, get, remove, list, head, signUrl } = {}) {
+export function createS3PendingImageStore(env = process.env, { send, get, remove, list, head, signUrl, checkBucket } = {}) {
   const endpoint = env.FAM_RU_S3_ENDPOINT;
   const bucket = env.FAM_RU_S3_BUCKET;
   const accessKeyId = env.FAM_RU_S3_ACCESS_KEY_ID;
@@ -79,7 +80,7 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     let metadata;
     try { metadata = await sharp(image.bytes, { limitInputPixels: 20_000_000, failOn: 'error' }).metadata(); }
     catch { throw new TypeError('invalid archived event image bytes'); }
-    const format = ARCHIVE_FORMATS[metadata.format];
+    const format = ARCHIVE_FORMATS[metadata.format === 'heif' && metadata.compression === 'av1' ? 'avif' : metadata.format];
     if (!format || !Number.isSafeInteger(metadata.width) || !Number.isSafeInteger(metadata.height)
         || metadata.width < 1 || metadata.height < 1 || metadata.width * metadata.height > 20_000_000
         || image.content_type !== format[0]) throw new TypeError('invalid archived event image format');
@@ -87,21 +88,24 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     if (image.target_key !== expectedKey) throw new TypeError('invalid archived event image target key');
     const input = { Bucket: bucket, Key: expectedKey, Body: Buffer.from(image.bytes), ContentType: format[0],
       ServerSideEncryption: 'AES256', IfNoneMatch: '*' };
+    let created = true;
     try {
       await (send || ((value) => client.send(new PutObjectCommand(value))))(input);
-      return { target_key: expectedKey, owner_id: image.owner_id.toLowerCase(), sha256: image.sha256, created: true };
     } catch (error) {
       const preconditionFailed = error?.name === 'PreconditionFailed' || error?.Code === 'PreconditionFailed'
         || error?.code === 'PreconditionFailed' || error?.$metadata?.httpStatusCode === 412;
       if (!preconditionFailed) throw error;
-      const existing = await getObject({ Bucket: bucket, Key: expectedKey });
-      if (existing?.ContentType !== format[0] || !Number.isSafeInteger(Number(existing.ContentLength))
-          || Number(existing.ContentLength) !== image.bytes.length
-          || sha256(await readBoundedBody(existing.Body, MAX_ARCHIVED_EVENT_IMAGE_BYTES)) !== image.sha256) {
-        throw new Error('archived event image key contains different or invalid bytes');
-      }
-      return { target_key: expectedKey, owner_id: image.owner_id.toLowerCase(), sha256: image.sha256, created: false };
+      created = false;
     }
+    // Verify newly written objects as well as conditional-write retries. A failed
+    // readback leaves the object untouched; a later retry verifies it again.
+    const existing = await getObject({ Bucket: bucket, Key: expectedKey });
+    if (existing?.ContentType !== format[0] || !Number.isSafeInteger(Number(existing.ContentLength))
+        || Number(existing.ContentLength) !== image.bytes.length
+        || sha256(await readBoundedBody(existing.Body, MAX_ARCHIVED_EVENT_IMAGE_BYTES)) !== image.sha256) {
+      throw new Error('archived event image key contains different or invalid bytes');
+    }
+    return { target_key: expectedKey, owner_id: image.owner_id.toLowerCase(), sha256: image.sha256, created };
   };
   const listArchivedEventImageIds = async ownerId => {
     if (typeof ownerId !== 'string' || !UUID.test(ownerId)) throw new TypeError('invalid archived image owner');
@@ -146,10 +150,62 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     return signGetObject({ Bucket: bucket, Key: key, ResponseCacheControl: 'private, no-store',
       ResponseContentDisposition: 'inline' }, 60);
   };
+  // Internal backup reader. The caller must supply a verified owner and archive ID.
+  const getArchivedEventImage = async (ownerId, id) => {
+    if (typeof ownerId !== 'string' || !UUID.test(ownerId) || typeof id !== 'string' || !ARCHIVE_ID.test(id))
+      throw new TypeError('invalid archived event image reference');
+    const match = ARCHIVE_ID.exec(id.toLowerCase());
+    const format = Object.values(ARCHIVE_FORMATS).find(([, ext]) => ext === match[3]);
+    const key = `legacy-event-images/${ownerId.toLowerCase()}/${id.toLowerCase()}`;
+    let result;
+    try { result = await getObject({ Bucket: bucket, Key: key }); }
+    catch (error) {
+      if (error?.$metadata?.httpStatusCode === 404 || ['NoSuchKey','NotFound'].includes(error?.name)) return null;
+      throw error;
+    }
+    const size = Number(result.ContentLength);
+    if (!format || result.ContentType !== format[0] || !Number.isSafeInteger(size) || size < 1
+      || size > MAX_ARCHIVED_EVENT_IMAGE_BYTES) throw new Error('invalid archived event image object');
+    const bytes = await readBoundedBody(result.Body, MAX_ARCHIVED_EVENT_IMAGE_BYTES);
+    if (bytes.length !== size || sha256(bytes) !== match[2]) throw new Error('invalid archived event image bytes');
+    return bytes;
+  };
   const store = createPendingImageStore({ sharp, bucket, putObject });
+  const putVerifiedPrivateImage = async ({ key, bytes, sha256: expected } = {}) => {
+    const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+    if (typeof key !== 'string' || !new RegExp(`^pending/${uuid}/${uuid}\\.webp$`, 'i').test(key)
+        || !Buffer.isBuffer(bytes) || bytes.length < 12 || bytes.length > MAX_IMAGE_OBJECT_BYTES
+        || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) || sha256(bytes) !== expected) {
+      throw new TypeError('invalid verified private image');
+    }
+    // Restoration preserves the original WebP bytes. Decode before writing so
+    // a matching digest alone cannot admit a corrupt or oversized image.
+    try {
+      const image = sharp(bytes, { limitInputPixels: 20_000_000, failOn: 'error' });
+      const metadata = await image.metadata();
+      if (metadata.format !== 'webp' || !Number.isSafeInteger(metadata.width)
+          || !Number.isSafeInteger(metadata.height) || metadata.width < 1 || metadata.height < 1
+          || metadata.width * metadata.height > 20_000_000 || (metadata.pages ?? 1) !== 1) throw Error();
+      await image.raw().toBuffer();
+    } catch { throw new TypeError('invalid verified private image content'); }
+    const result = await putObject({ Bucket: bucket, Key: key, Body: Buffer.from(bytes),
+      ContentType: 'image/webp', ServerSideEncryption: 'AES256', IfNoneMatch: '*' });
+    return result.created;
+  };
   return Object.freeze({
     ...store,
+    putVerifiedPrivateImage,
+    // A read-only authenticated bucket check. It does not prove write access
+    // or that the bucket policy is private.
+    async checkAvailability() {
+      try {
+        if (checkBucket) await checkBucket({ Bucket: bucket });
+        else await client.send(new HeadBucketCommand({ Bucket: bucket }), { abortSignal: AbortSignal.timeout(3000) });
+        return true;
+      } catch { return false; }
+    },
     putArchivedEventImage,
+    getArchivedEventImage,
     listArchivedEventImageIds,
     createArchivedEventImageUrl,
     async get(key) {
@@ -157,13 +213,17 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
       if (typeof key !== 'string' || !new RegExp(`^pending/${uuid}/${uuid}\\.webp$`, 'i').test(key)) throw new TypeError('invalid private image key');
       const result = await getObject({ Bucket: bucket, Key: key });
       if (result.ContentType !== 'image/webp' || !Number.isSafeInteger(Number(result.ContentLength)) || Number(result.ContentLength) < 1 || Number(result.ContentLength) > MAX_IMAGE_OBJECT_BYTES) throw new Error('invalid private image object');
-      const bytes = await readBoundedBody(result.Body, MAX_IMAGE_OBJECT_BYTES);
-      if (!bytes.length || bytes.length > MAX_IMAGE_OBJECT_BYTES) throw new Error('invalid private image object');
+      const expectedLength = Number(result.ContentLength);
+      const bytes = await readBoundedBody(result.Body, expectedLength);
+      if (bytes.length !== expectedLength) throw new Error('invalid private image object');
       return bytes;
     },
-    async delete(key) {
-      const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-      if (typeof key !== 'string' || !new RegExp(`^pending/${uuid}/${uuid}\\.webp$`, 'i').test(key)) throw new TypeError('invalid private image key');
+    async delete(key, ownerId) {
+      // Archive deletion is reserved for an explicitly scoped account deletion.
+      if (!isPrivateAccountMediaKey(key, ownerId)
+          || (key.toLowerCase().startsWith('legacy-event-images/') && typeof ownerId !== 'string')) {
+        throw new TypeError('invalid private image key');
+      }
       await deleteObject({ Bucket: bucket, Key: key });
       return true;
     },
@@ -198,6 +258,13 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
       if (!Array.isArray(ownedKeys) || ownedKeys.length > 100_000) throw new TypeError('invalid account media inventory');
       const keyPattern = new RegExp(`^pending/${userId}/${uuid}\\.webp$`, 'i');
       const keys = new Set(await this.listUserObjects(userId));
+      // Archived event photos use a separate owner-scoped prefix.
+      // Fail before deleting anything if either inventory is incomplete.
+      for (const id of await listArchivedEventImageIds(userId)) {
+        const key = `legacy-event-images/${userId.toLowerCase()}/${id}`;
+        if (!isPrivateAccountMediaKey(key, userId)) throw new Error('unexpected account media key');
+        keys.add(key);
+      }
       for (const key of ownedKeys) {
         if (typeof key !== 'string' || !keyPattern.test(key)) throw new Error('unexpected account media key');
         keys.add(key);

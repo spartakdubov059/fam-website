@@ -143,6 +143,10 @@ export function createSyntheticYdbBatchWriter({
         if (!planRows.length && storedTables.size) return fail('ORPHANED_STORED_PLAN_TABLES');
 
         if (!planRows.length) {
+          // A lost manifest must never turn an interrupted run into a new run.
+          const receipts = rows(await tx`SELECT table_name, batch_offset, row_count, batch_digest
+            FROM fam_migration_rehearsal_batches WHERE snapshot_id = ${plan.snapshot_id};`);
+          if (receipts.length) return fail('ORPHANED_STORED_CHECKPOINTS');
           await tx`INSERT INTO fam_migration_rehearsal_plans
             (snapshot_id, plan_digest, table_count, batch_count, created_at)
             VALUES (${plan.snapshot_id}, ${expectedPlanDigest}, Unwrap(CAST(${plan.table_count} AS Uint32)),

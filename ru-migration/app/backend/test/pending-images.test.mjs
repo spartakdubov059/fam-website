@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createPendingImageStore } from '../media/pending-images.mjs';
 
+test('persist cleanup record before sending bytes, including uncertain storage failures', async () => {
+  const events = [];
+  const sharp = () => ({
+    metadata: async () => ({ format: 'png' }),
+    rotate() { return this; }, resize() { return this; }, webp() { return this; },
+    toBuffer: async () => Buffer.from('webp'),
+  });
+  const store = createPendingImageStore({ sharp, bucket: 'private-test', putObject: async ({ Key }) => {
+    events.push(['write', Key]); throw new Error('storage response lost');
+  } });
+  const input = { userId: '11111111-1111-4111-8111-111111111111', bytes: Buffer.from('png'), contentType: 'image/png' };
+  await assert.rejects(store.put({ ...input, beforeWrite: async key => {
+    events.push(['registered', key]);
+  } }), /storage response lost/);
+  assert.equal(events[0][0], 'registered');
+  assert.deepEqual(events[1], ['write', events[0][1]]);
+  events.length = 0;
+  await assert.rejects(store.put({ ...input, beforeWrite: async () => { throw new Error('database unavailable'); } }), /database unavailable/);
+  assert.deepEqual(events, [], 'storage must not be called without a durable record');
+});
+
 test('private image store enforces per-upload limits on both source and converted WebP bytes', async () => {
   let writes = 0;
   const sharp = () => ({

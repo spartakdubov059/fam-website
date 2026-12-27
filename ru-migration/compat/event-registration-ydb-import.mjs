@@ -59,6 +59,14 @@ function prepare(registrations,occupancy){
   return {ok:true,registrations:registrationRows,sourceCounts,eventIds:[...eventIds].sort()};
 }
 
+// Validate the full source plan before splitting it into event-scoped transactions.
+export function validateEventRegistrationImportPlan(registration,occupancy){
+  const plan=prepare(registration,occupancy);
+  if(!plan.ok)return plan;
+  if(!plan.registrations.length&&!plan.sourceCounts.size)return fail('EMPTY_EVENT_REGISTRATION_IMPORT');
+  return {ok:true,code:'EVENT_REGISTRATION_PLAN_VALID',live_cutover_authorized:false};
+}
+
 // Replays registration rows and their derived occupancy in one transaction.
 // This does not read a source database or authorize an account/data cutover.
 export function createEventRegistrationYdbImporter(sql){
@@ -133,7 +141,7 @@ export function createEventRegistrationYdbImporter(sql){
         const sourceCount=plan.sourceCounts.get(eventId)??0;
         if(finalCount!==sourceCount||(event.event_type==='limited'&&finalCount>event.max_seats))
           abort('EVENT_OCCUPANCY_SOURCE_MISMATCH');
-        baseline.set(eventId,{finalCount});
+        baseline.set(eventId,{finalCount,previousCount:count,hasOccupancy:occupancyRows.length===1});
       }
       for(const row of plan.registrations){
         const existing=rows(await tx`SELECT legacy_source_id FROM fam_event_registrations
@@ -152,7 +160,10 @@ export function createEventRegistrationYdbImporter(sql){
         if(confirmed.length!==1||confirmed[0].legacy_source_id!==row.legacy_source_id)throw Error('registration import postcondition failed');
       }
       for(const [eventId,state] of baseline){
-        if(plan.sourceCounts.has(eventId)){
+        // A resumed or incremental import can add registrations to an event
+        // whose occupancy row already exists. Keep the counter in the same
+        // transaction as the registrations in that case as well.
+        if(plan.sourceCounts.has(eventId)&&(!state.hasOccupancy||state.previousCount!==state.finalCount)){
           await tx`UPSERT INTO fam_event_occupancy (event_id,taken)
             VALUES (${eventId},Unwrap(CAST(${state.finalCount} AS Uint32)));`;
           const confirmed=rows(await tx`SELECT taken FROM fam_event_occupancy WHERE event_id = ${eventId} LIMIT 2;`);

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IDEA_IMAGE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -179,6 +181,9 @@ export function createMediaApi({ authenticate, resolveActor, pendingImages, repo
     if (!pendingImages || typeof pendingImages.put !== 'function') {
       return { status: 503, body: { ok: false, error: 'media_unavailable' } };
     }
+    const uploadId = req.headers?.['x-upload-id'];
+    if (uploadId !== undefined && (typeof uploadId !== 'string' || !/^[a-f0-9]{32}$/.test(uploadId)))
+      return { status: 400, body: { ok: false, error: 'invalid_upload_id' } };
     let identity; try { identity = await authenticate(req); } catch { identity = null; }
     if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
     let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
@@ -213,26 +218,27 @@ export function createMediaApi({ authenticate, resolveActor, pendingImages, repo
     try {
       // Reserve before Sharp decodes the supplied bytes so repeated invalid files are bounded too.
       if (!await repository.reserveImageUpload(actor.id)) return { status: 429, body: { ok: false, error: 'rate_limited' } };
-      const result = await pendingImages.put({ userId: actor.id, bytes: Buffer.concat(chunks), contentType, maxBytes: imageByteLimit });
       const keyPattern = new RegExp(`^pending/${actor.id}/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.webp$`, 'i');
-      if (!result || typeof result.key !== 'string' || !keyPattern.test(result.key)
+      let registeredKey = null;
+      const beforeWrite = async key => {
+        if (registeredKey || typeof key !== 'string' || !keyPattern.test(key)) throw new Error('invalid pending key');
+        const registered = uploadId === undefined ? await repository.registerPendingImage(actor.id, key)
+          : typeof repository.registerPendingImageReplay === 'function' && await repository.registerPendingImageReplay(actor.id, key);
+        if (registered !== true) throw new Error('registration failed');
+        registeredKey = key;
+      };
+      // Scope retries to the authenticated user and upload endpoint. The object
+      // store verifies the bytes on a conditional-write conflict.
+      const idempotencyKey = uploadId === undefined ? undefined : createHash('sha256')
+        .update(`${actor.id}\0${pathname}\0${uploadId}`).digest('hex').slice(0, 32);
+      const result = await pendingImages.put({ userId: actor.id, bytes: Buffer.concat(chunks), contentType,
+        maxBytes: imageByteLimit, ...(idempotencyKey ? { idempotencyKey } : {}), beforeWrite });
+      if (!registeredKey || !result || result.key !== registeredKey
           || result.contentType !== 'image/webp' || !Number.isInteger(result.bytes) || result.bytes < 1) {
-        if (result?.key && typeof pendingImages.delete === 'function' && keyPattern.test(result.key)) {
-          try { await pendingImages.delete(result.key); } catch { /* account inventory can remove an unregistered object later */ }
-        }
+        // Registered objects remain private and can be cleaned after expiry.
         return { status: 503, body: { ok: false, error: 'media_unavailable' } };
       }
-      if (result.bytes > imageByteLimit) {
-        try { await pendingImages.delete(result.key); }
-        catch { try { await repository.registerPendingImage(actor.id, result.key); } catch { /* account inventory can remove an unregistered object later */ } }
-        return { status: 413, body: { ok: false, error: 'image_too_large' } };
-      }
-      try {
-        await repository.registerPendingImage(actor.id, result.key);
-      } catch {
-        try { await pendingImages.delete(result.key); } catch { /* no key is returned to the caller; cleanup can retry manually */ }
-        return { status: 503, body: { ok: false, error: 'media_unavailable' } };
-      }
+      if (result.bytes > imageByteLimit) return { status: 413, body: { ok: false, error: 'image_too_large' } };
       return { status: 201, body: { ok: true, image: { key: result.key, content_type: result.contentType, bytes: result.bytes } } };
     } catch (error) {
       if (error?.code === 'rate_limited') return { status: 429, body: { ok: false, error: 'rate_limited' } };

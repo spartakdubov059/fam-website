@@ -109,3 +109,22 @@ test('pinned CI runs quota writer tests and the YDB rehearsal after schema creat
   assert.match(sdk,/npm test --prefix ru-migration\/compat/);
   assert.ok(ydb.indexOf('28_submission_quotas.yql')<ydb.indexOf('integration-synthetic-submission-quota-import.mjs'));
 });
+
+test('quota imports resume after a failed chunk and reject cross-chunk duplicates before writes',async()=>{
+  const f=fixture(),originalBegin=f.sql.begin;let attempts=0;
+  f.sql.begin=async callback=>{
+    if(++attempts===2)throw Error('synthetic interruption');
+    return originalBegin(callback);
+  };
+  const users=Array.from({length:501},(_,i)=>`00000000-0000-4000-8000-${(i+1).toString(16).padStart(12,'0')}`);
+  for(const id of users)f.profiles.add(id);
+  const input=plan(users.map(id=>row(id)));
+  const importer=createSubmissionQuotaYdbImporter(f.sql);
+  const first=await importer.importBatch(input);
+  assert.equal(first.ok,false);assert.equal(first.completed_rows,250);assert.equal(f.quotas.size,250);
+  const replay=await importer.importBatch(input);
+  assert.equal(replay.ok,true);assert.equal(replay.unchanged,250);assert.equal(replay.inserted,251);
+  const before=attempts;
+  assert.equal((await importer.importBatch(plan([...input.rows,input.rows[0]]))).code,'DUPLICATE_SUBMISSION_QUOTA_IMPORT_ROW');
+  assert.equal(attempts,before);
+});

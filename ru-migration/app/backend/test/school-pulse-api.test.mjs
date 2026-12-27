@@ -70,3 +70,18 @@ test('poll vote input is bounded and repository enforces school, expiry, and one
   const denied = api({ repository: { voteSchoolPoll: async () => ({ ok: false, code: 'already_voted' }) } });
   assert.equal((await denied(request('POST', `/api/v1/pulse/polls/${pollId}/votes`, { choice_index: 0 }))).status, 409);
 });
+
+test('older poll pages use the authenticated school and reject malformed cursors', async () => {
+  const cursor = '123456789.11111111-1111-4111-8111-111111111111';
+  const calls = [];
+  const handler = api({ repository: { listSchoolPollPage: async (...args) => {
+    calls.push(args); return { polls: [], next_cursor: null };
+  } } });
+  assert.equal((await handler(request('GET', '/api/v1/pulse/polls?before=' + cursor))).status, 200);
+  assert.deepEqual(calls, [['school-a', 'student-a', cursor]]);
+  for (const suffix of ['', '?before=bad', '?before=' + cursor + '&before=' + cursor, '?before=' + cursor + '&school=other']) {
+    assert.equal((await handler(request('GET', '/api/v1/pulse/polls' + suffix))).status, 400);
+  }
+  assert.equal((await api({ authenticated: false })(request('GET', '/api/v1/pulse/polls?before=' + cursor))).status, 401);
+  assert.equal(calls.length, 1);
+});

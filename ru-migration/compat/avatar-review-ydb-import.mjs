@@ -16,9 +16,12 @@ const validTime=value=>{try{toYdbTimestamp(value);return Number.isFinite(Date.pa
 export function prepareAvatarReviewImportPlan(mapped){
   if(!exact(mapped,['ok','code','reviews','pending_media','integrity','source_receipts','review_manifest','excluded','live_import_authorized'])
       ||mapped.ok!==true||mapped.code!=='AVATAR_REVIEW_MAPPING_READY'||mapped.live_import_authorized!==false
-      ||!Array.isArray(mapped.reviews)||mapped.reviews.length<1||mapped.reviews.length>500
+      ||!Array.isArray(mapped.reviews)||mapped.reviews.length>10000
       ||!Array.isArray(mapped.pending_media)||!Array.isArray(mapped.integrity)||!Array.isArray(mapped.source_receipts)
-      ||!Array.isArray(mapped.review_manifest)||!Array.isArray(mapped.excluded))return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
+      ||!Array.isArray(mapped.review_manifest)||!Array.isArray(mapped.excluded)||mapped.source_receipts.length>10000)return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
+  if(!mapped.reviews.length&&(!mapped.source_receipts.length||mapped.source_receipts.length>10000
+      ||mapped.source_receipts.some(row=>row?.decision!=='exclude')))
+    return fail('INVALID_AVATAR_REVIEW_IMPORT_PLAN');
   const receiptById=new Map(),decisionById=new Map(),excludedById=new Map(),reviewById=new Map(),mediaByKey=new Map(),integrityById=new Map();
   for(const receipt of mapped.source_receipts){
     if(!exact(receipt,['source_id','user_id','school_id','source_status','created_at','source_sha256','current_request_match','decision'])
@@ -100,39 +103,28 @@ function exactStoredAvatar(row,expected){
 // Recreates only current pending requests after private-byte reconciliation and
 // verified account linking. It leaves them pending for a fresh human decision.
 export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}){
-  if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof mediaStore?.delete!=='function'||typeof onError!=='function')
-    throw new TypeError('transactional YDB and private media cleanup are required');
+  if(typeof sql!=='function'||typeof sql.begin!=='function'||typeof onError!=='function')
+    throw new TypeError('transactional YDB is required');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid avatar review query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
-  return Object.freeze({async importBatch(mapped){
+  async function importChunk(mapped){
     const plan=prepareAvatarReviewImportPlan(mapped);if(!plan.ok)return plan;
-    const cleanup=async()=>{
-      const failures=[];
-      for(const item of [...plan.integrityById.values()].reverse())if(item.created){
-        try{
-          const [media,reviews,listings,ideas]=await Promise.all([
-            sql`SELECT object_key FROM fam_pending_media WHERE object_key = ${item.image_key} LIMIT 1;`,
-            sql`SELECT id FROM fam_avatar_reviews WHERE image_key = ${item.image_key} LIMIT 1;`,
-            sql`SELECT id FROM fam_listings WHERE image_key = ${item.image_key} LIMIT 1;`,
-            sql`SELECT idea_id FROM fam_idea_images WHERE object_key = ${item.image_key} LIMIT 1;`,
-          ]);
-          if([media,reviews,listings,ideas].some(result=>rows(result).length>0))continue;
-          await mediaStore.delete(item.image_key);
-        }catch{failures.push(item.image_key);}
-      }
-      return failures;
-    };
     try{return await sql.begin(async tx=>{
       let inserted=0,unchanged=0;
+      const authorizedReviewers=new Set();
       for(const decision of plan.decisions){
         const receipt=plan.receiptById.get(decision.queue_id);
+        if(decision.reviewed_by===receipt.user_id)abort('AVATAR_REVIEW_REVIEWER_NOT_AUTHORIZED');
+        const scope=JSON.stringify([decision.reviewed_by,receipt.school_id]);
+        if(authorizedReviewers.has(scope))continue;
         const reviewer=rows(await tx`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id = ${decision.reviewed_by} LIMIT 2;`);
         if(reviewer.length!==1||reviewer[0].school_id!==receipt.school_id||reviewer[0].active!==true
-            ||!['school_admin','council_member'].includes(reviewer[0].role)||decision.reviewed_by===receipt.user_id)
+            ||!['school_admin','council_member'].includes(reviewer[0].role))
           abort('AVATAR_REVIEW_REVIEWER_NOT_AUTHORIZED');
         const suspension=rows(await tx`SELECT suspension_id FROM fam_account_suspensions WHERE target_id = ${decision.reviewed_by}
           AND school_id = ${receipt.school_id} AND status = 'active' AND expires_at > CurrentUtcTimestamp() LIMIT 1;`);
         if(suspension.length)abort('AVATAR_REVIEW_REVIEWER_SUSPENDED');
+        authorizedReviewers.add(scope);
       }
       for(const review of plan.reviews){
         const owner=rows(await tx`SELECT school_id,active FROM fam_user_profiles WHERE user_id = ${review.user_id} LIMIT 2;`);
@@ -186,10 +178,30 @@ export function createAvatarReviewYdbImporter(sql,{mediaStore,onError=()=>{}}={}
       return {ok:true,code:'AVATAR_REVIEW_BATCH_IMPORTED',inserted,unchanged,excluded:plan.excluded.size,
         review_manifest_sha256:createHash('sha256').update(JSON.stringify(plan.decisions)).digest('hex'),live_import_authorized:false};
     });}catch(error){
-      let leftovers=[];try{leftovers=await cleanup();}catch{leftovers=['cleanup-failed'];}
-      if(leftovers.length)return fail('AVATAR_MEDIA_CLEANUP_REQUIRED');
+      // A check-then-delete races with other imports. Preserve staged objects.
       try{onError(error);}catch{}
-      return fail(errCode(error)??'AVATAR_REVIEW_IMPORT_ROLLED_BACK');
+      return Object.freeze({...fail(errCode(error)??'AVATAR_REVIEW_IMPORT_ROLLED_BACK'),staged_media_preserved:true});
     }
+  }
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepareAvatarReviewImportPlan(mapped);if(!plan.ok)return plan;
+    if(mapped.source_receipts.length<=500)return importChunk(mapped);
+    // Validate the entire manifest before committing any bounded transaction.
+    let inserted=0,unchanged=0,excluded=0,completed=0;
+    for(let offset=0;offset<plan.decisions.length;offset+=500){
+      const decisions=plan.decisions.slice(offset,offset+500);
+      const ids=new Set(decisions.map(row=>row.queue_id));
+      const reviews=plan.reviews.filter(row=>ids.has(row.id));
+      const keys=new Set(reviews.map(row=>row.image_key));
+      const chunk={...mapped,reviews,pending_media:mapped.pending_media.filter(row=>keys.has(row.object_key)),
+        integrity:mapped.integrity.filter(row=>ids.has(row.review_id)),
+        source_receipts:mapped.source_receipts.filter(row=>ids.has(row.source_id)),review_manifest:decisions,
+        excluded:mapped.excluded.filter(row=>ids.has(row.source_id))};
+      const result=await importChunk(chunk);
+      if(!result.ok)return {...result,completed_source_rows:completed,staged_media_preserved:true,inserted,unchanged,excluded};
+      inserted+=result.inserted;unchanged+=result.unchanged;excluded+=result.excluded;completed+=decisions.length;
+    }
+    return {ok:true,code:'AVATAR_REVIEW_BATCH_IMPORTED',inserted,unchanged,excluded,
+      review_manifest_sha256:createHash('sha256').update(JSON.stringify(plan.decisions)).digest('hex'),live_import_authorized:false};
   }});
 }

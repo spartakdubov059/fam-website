@@ -1,3 +1,4 @@
+import { readStableLegacyImage } from './stable-legacy-image-read.mjs';
 import { createHash, createHmac } from 'node:crypto';
 import { legacyEventRowDigest, mapLegacyEvents } from './legacy-event-migration.mjs';
 
@@ -32,7 +33,7 @@ export async function stageLegacyEventMedia(event, { reviewDecision, targetUserI
       || reviewDecision?.source_digest !== legacyEventRowDigest(event) || reviewDecision?.target_user_id !== targetUserId
       || reviewDecision?.image_disposition !== 'private_media_verified'
       || typeof readSourceObject !== 'function' || typeof mediaStore?.put !== 'function'
-      || typeof mediaStore?.get !== 'function' || typeof mediaStore?.delete !== 'function') return fail('INVALID_LEGACY_EVENT_MEDIA_INPUT');
+      || typeof mediaStore?.get !== 'function') return fail('INVALID_LEGACY_EVENT_MEDIA_INPUT');
   const reviewPreflight = mapLegacyEvents([event], [reviewDecision], { existingListingIds: new Set(), eventMedia: [{
     event_id: event.id, source_url: event.image_url, user_id: targetUserId,
     image_key: `pending/${targetUserId}/${event.id}.webp`, source_sha256: 'a'.repeat(64),
@@ -43,7 +44,7 @@ export async function stageLegacyEventMedia(event, { reviewDecision, targetUserI
   const source = parseEventImageUrl(event.image_url, { sourceOrigin, organizerId: event.organizer_id });
   if (!source) return fail('INVALID_LEGACY_EVENT_IMAGE_REFERENCE');
   let object;
-  try { object = await readSourceObject({ ...source, userId: event.organizer_id }); }
+  try { object = await readStableLegacyImage(readSourceObject, { ...source, userId: event.organizer_id }); }
   catch { return fail('LEGACY_EVENT_IMAGE_READ_FAILED'); }
   if (!object || Object.keys(object).length !== 2 || !Object.hasOwn(object, 'bytes') || !Object.hasOwn(object, 'contentType')
       || !Buffer.isBuffer(object.bytes) || object.bytes.length < 1 || object.bytes.length > MAX_SOURCE_BYTES
@@ -53,19 +54,19 @@ export async function stageLegacyEventMedia(event, { reviewDecision, targetUserI
   let stored;
   try { stored = await mediaStore.put({ userId: targetUserId, bytes: object.bytes, contentType: object.contentType,
     maxBytes: MAX_SOURCE_BYTES, idempotencyKey, sourceSha256 }); }
-  catch { return fail('LEGACY_EVENT_IMAGE_TRANSFER_FAILED'); }
+  catch { return {...fail('LEGACY_EVENT_IMAGE_TRANSFER_FAILED'), staged_media_may_remain:true}; }
   if (!stored || typeof stored.key !== 'string' || !new RegExp(`^pending/${targetUserId}/${UUID.source.slice(1, -1)}\\.webp$`, 'i').test(stored.key)
       || stored.contentType !== 'image/webp' || !Number.isSafeInteger(stored.bytes) || stored.bytes < 1 || stored.bytes > MAX_TARGET_BYTES
       || !/^[a-f0-9]{64}$/.test(stored.sha256 ?? '') || stored.sourceSha256 !== sourceSha256) {
-    if (stored?.created === true && typeof stored.key === 'string') try { await mediaStore.delete(stored.key); } catch { /* report remains fail-closed */ }
-    return fail('INVALID_LEGACY_EVENT_IMAGE_TARGET');
+    // A deterministic key may already be in use by another migration attempt.
+    // Never delete a staged object without an exclusive cleanup lease.
+    return {...fail('INVALID_LEGACY_EVENT_IMAGE_TARGET'), staged_media_may_remain:true};
   }
   let targetBytes;
   if (stored.readbackVerified !== true) {
     try { targetBytes = await mediaStore.get(stored.key); } catch { targetBytes = null; }
     if (!Buffer.isBuffer(targetBytes) || targetBytes.length !== stored.bytes || sha256(targetBytes) !== stored.sha256) {
-      if (stored.created === true) try { await mediaStore.delete(stored.key); } catch { /* cleanup is best effort */ }
-      return fail('LEGACY_EVENT_IMAGE_READBACK_MISMATCH');
+      return {...fail('LEGACY_EVENT_IMAGE_READBACK_MISMATCH'), staged_media_may_remain:true};
     }
   }
   return Object.freeze({ ok: true, code: 'LEGACY_EVENT_IMAGE_STAGED_FOR_REVIEW', media: Object.freeze({

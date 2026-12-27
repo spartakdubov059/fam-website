@@ -8,6 +8,21 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
+// Decode bounded image data before accepting it. Sharp reports AVIF as HEIF
+// with AV1 compression; other HEIF files are outside the archive format list.
+export async function inspectLegacyEventImage(bytes, { maxPixels = 20_000_000 } = {}) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > MAX_OBJECT_BYTES
+      || !Number.isSafeInteger(maxPixels) || maxPixels < 1 || maxPixels > 20_000_000) throw Error('invalid image');
+  const { default:sharp } = await import('sharp');
+  const image = sharp(bytes, { limitInputPixels:maxPixels, failOn:'error', animated:true });
+  const metadata = await image.metadata();
+  const format = metadata.format === 'heif' && metadata.compression === 'av1' ? 'avif' : metadata.format;
+  if (!Object.hasOwn(FORMAT, format) || !Number.isSafeInteger(metadata.width) || !Number.isSafeInteger(metadata.height)
+      || metadata.width < 1 || metadata.height < 1 || metadata.width * metadata.height > maxPixels) throw Error('invalid image');
+  await image.raw().toBuffer();
+  return { format, width:metadata.width, height:metadata.height };
+}
+
 function parseOwner(sourceKey) {
   if (typeof sourceKey !== 'string' || sourceKey.length > 1024 || sourceKey.includes('\\') || /[%?#\u0000-\u001f\u007f]/u.test(sourceKey)) return null;
   const parts = sourceKey.split('/');

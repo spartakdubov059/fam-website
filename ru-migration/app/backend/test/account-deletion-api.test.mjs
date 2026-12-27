@@ -7,7 +7,7 @@ const now = Date.parse('2027-01-01T00:00:00.000Z');
 const identity = { issuer: 'https://id.yandex.ru', subject: 'synthetic-subject', authenticated_at: Math.floor(now / 1000) };
 const actor = { id: '11111111-1111-4111-8111-111111111111', school_id: 'school-a', role: 'student' };
 const key = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
-function request(body = { confirmation: 'УДАЛИТЬ МОЙ АККАУНТ' }) {
+function request(body = { confirmation: 'УДАЛИТЬ МОЙ АККАУНТ', expected_account_id: actor.id }) {
   const req = Readable.from([Buffer.from(JSON.stringify(body))]);
   req.method = 'DELETE'; req.url = '/api/v1/me/account'; req.headers = {};
   return req;
@@ -44,9 +44,20 @@ test('account deletion requires fresh Yandex authentication and the exact confir
     repository: { beginAccountDeletion: async () => { calls++; } },
   });
   assert.equal((await handler(request())).status, 403);
-  const noPhrase = await api({ repository: { beginAccountDeletion: async () => { calls++; } } })(request({ confirmation: 'удалить' }));
+  const noPhrase = await api({ repository: { beginAccountDeletion: async () => { calls++; } } })(request({ confirmation: 'удалить', expected_account_id: actor.id }));
   assert.equal(noPhrase.status, 400);
   assert.equal(calls, 0);
+});
+
+test('self deletion cannot target a different account after a session switch', async () => {
+  let began = 0;
+  const handler = api({ repository: { beginAccountDeletion: async () => { began++; } } });
+  const missing = await handler(request({ confirmation: 'УДАЛИТЬ МОЙ АККАУНТ' }));
+  const changed = await handler(request({ confirmation: 'УДАЛИТЬ МОЙ АККАУНТ',
+    expected_account_id: '22222222-2222-4222-8222-222222222222' }));
+  assert.deepEqual(missing, { status: 400, body: { ok: false, error: 'account_confirmation_required' } });
+  assert.deepEqual(changed, { status: 409, body: { ok: false, error: 'account_changed' } });
+  assert.equal(began, 0);
 });
 
 test('ordinary Yandex sessions and OAuth consent refresh do not satisfy fresh authentication', async () => {
@@ -225,4 +236,25 @@ test('direct school-admin deletion deactivates only the eligible same-school acc
   assert.deepEqual(response, { status: 200, body: { ok: true, deleted: true, removed_images: 1 } });
   assert.deepEqual(calls.map(call => call[0]), ['begin', 'list', 'delete', 'finish']);
   assert.equal(calls[3][1].claimToken, 'claim-a');
+});
+
+test('confirmed deletion removes archived photos and rejects foreign archive keys before any deletion', async () => {
+  const archive = `legacy-event-images/${actor.id}/${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  for (const foreign of [false, true]) {
+    const deleted = [];
+    let finished = false, restored = false;
+    const handler = api({ repository: {
+      beginAccountDeletion: async () => ({ ok: true, claim_token: 'claim-a' }),
+      finishAccountDeletion: async () => { finished = true; return { ok: true }; },
+      restoreAccountAfterDeletionFailure: async () => { restored = true; },
+    }, pendingImages: {
+      listAccountObjects: async () => [key, foreign ? archive.replace(actor.id, '22222222-2222-4222-8222-222222222222') : archive],
+      delete: async k => deleted.push(k),
+    } });
+    const result = await handler(request());
+    assert.equal(result.status, foreign ? 503 : 200);
+    assert.deepEqual(deleted, foreign ? [] : [key, archive]);
+    assert.equal(finished, !foreign);
+    assert.equal(restored, foreign);
+  }
 });

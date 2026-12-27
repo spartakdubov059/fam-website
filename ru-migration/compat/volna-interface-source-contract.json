@@ -1,0 +1,85 @@
+{
+  "revision": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
+  "files": {
+    "supabase-cdn-fallback.js": {
+      "git_blob": "e88195a81b712f6b8b67dfc89207e68ff7157e79",
+      "mode": "excluded",
+      "reason": "RU uses its own backend authentication and does not load the Supabase SDK."
+    },
+    "index.html": {
+      "git_blob": "f253a683cb02b8d61f0c0ca459e91529846d936d",
+      "target": "index.html",
+      "mode": "adapted"
+    },
+    "price-format.js": {
+      "git_blob": "5873274a15e3ff99bc07ee9d8619ec6529c00b56",
+      "target": "price-format.js",
+      "mode": "copy"
+    },
+    "school-pulse.css": {
+      "git_blob": "b04a67cf12414bd973ce6cfd12768f24252f9243",
+      "target": "source-pulse.css",
+      "mode": "copy"
+    },
+    "school-pulse.js": {
+      "git_blob": "db6e90489b74749a6eee4085e57d797a5f38d0cb",
+      "target": "pulse.js",
+      "mode": "adapted"
+    },
+    "fam-holiday-config.js": {
+      "git_blob": "e4128bbfc9c42ed5f6e1b913293e795bd7993df1",
+      "target": "winter-season.js",
+      "mode": "adapted"
+    },
+    "fam-holiday.js": {
+      "git_blob": "308a676f0ba397d7edde78ba104669c3cd5403db",
+      "target": "winter-season.js",
+      "mode": "adapted"
+    },
+    "fam-holiday.css": {
+      "git_blob": "28be6c8960c818927eebc659e5a05f17c4e812d3",
+      "target": "winter-world.css",
+      "mode": "adapted"
+    },
+    "fam-ambient-world.js": {
+      "git_blob": "6b7f329724bf9f829d7f6adce9f3452664439217",
+      "target": "winter-world.js",
+      "mode": "adapted"
+    },
+    "fam-ambient-world.css": {
+      "git_blob": "8a3d42ddeac188468e6a603410a547e7438671ba",
+      "target": "winter-world.css",
+      "mode": "adapted"
+    },
+    "holiday-preview/season-policy.js": {
+      "git_blob": "341031335d8a117b459375b7189be25576967363",
+      "target": "winter-season.js",
+      "mode": "adapted"
+    },
+    "volna-brand.css": {
+      "git_blob": "e3091e942524e6d9d7f6671684f2b9954c0a6bef",
+      "target": "shell.css",
+      "mode": "adapted"
+    },
+    "volna-install.js": {
+      "git_blob": "abd8a1ea3d5b48308c121c910d49c4e852a1ef27",
+      "target": "volna-install.js",
+      "mode": "adapted"
+    },
+    "volna-install.css": {
+      "git_blob": "622c074f854c898d4a1c32814001ab9e902f3daf",
+      "target": "volna-install.css",
+      "mode": "adapted"
+    },
+    "manifest.webmanifest": {
+      "git_blob": "64a61681a1f2a7af00e3cc750de82e780da52674",
+      "target": "manifest.webmanifest",
+      "mode": "adapted"
+    },
+    "volna-mark.svg": {
+      "git_blob": "b83da1ab29d802efa315994801c369e9895e16dc",
+      "target": "assets/volna-mark.svg",
+      "mode": "copy"
+    }
+  }
+}

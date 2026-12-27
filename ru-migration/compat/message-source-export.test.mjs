@@ -17,6 +17,8 @@ function source(rows,{mutateOnSecond=false,failRead=false}={}){
     log.push(sql);
     if(sql.startsWith('BEGIN TRANSACTION')){count++;current=structuredClone(rows);
       if(mutateOnSecond&&count===2)current[0].body+=' изменено';return{rows:[]};}
+    if(sql==='SET LOCAL row_security = off')return{rows:[]};
+    if(sql.includes('FROM public.listings')){queries.push({sql,params});return{rows:[]};}
     if(sql==='COMMIT'||sql==='ROLLBACK'){current=null;return{rows:[]};}
     queries.push({sql,params});if(failRead)throw Error('synthetic read failure');assert.ok(current);
     const[after,limit]=params;
@@ -71,4 +73,33 @@ test('refuses drift, source failures, stale review digests, and cross-school mes
   const otherProfiles=[...profiles,{user_id:receiver,school_id:'school-b'}];
   assert.equal((await exportLegacyMessages({snapshotReader:source(messages).reader,profiles:otherProfiles,listings,
     reviewManifest:decisions(messages)})).code,'INVALID_MESSAGE_PROFILES');
+});
+
+test('historical listing export checks source absence with row security disabled',async()=>{
+  const messages=[row('12345678-1234-4234-8234-123456789001')];
+  const proof={source_id:messages[0].id,source_sha256:legacyMessageReviewDigest(messages[0]),listing_id:listing,
+    school_id:'school-a',decision:'retain_historical_reference'};
+  const pool=source(messages);
+  const missing=await exportLegacyMessages({snapshotReader:pool.reader,profiles,listings:[],
+    reviewManifest:decisions(messages),orphanListingReviews:[proof]});
+  assert.equal(missing.ok,true,JSON.stringify(missing));
+  assert.ok(pool.log.includes('SET LOCAL row_security = off'));
+  assert.ok(pool.queries.some(q=>q.sql.includes('FROM public.listings')));
+  const existing={...pool.reader,verifyMissingListings:async()=>({ok:false,code:'HISTORICAL_LISTING_STILL_EXISTS'})};
+  assert.equal((await exportLegacyMessages({snapshotReader:existing,profiles,listings:[],
+    reviewManifest:decisions(messages),orphanListingReviews:[proof]})).code,'HISTORICAL_LISTING_STILL_EXISTS');
+  const noVerifier={readSnapshot:pool.reader.readSnapshot};
+  assert.equal((await exportLegacyMessages({snapshotReader:noVerifier,profiles,listings:[],
+    reviewManifest:decisions(messages),orphanListingReviews:[proof]})).code,'HISTORICAL_LISTING_CHECK_REQUIRED');
+});
+
+test('source listing check fails closed on a present listing or database error',async()=>{
+  for(const [result,expected] of [[{rows:[{id:listing}]},'HISTORICAL_LISTING_STILL_EXISTS'],[null,'HISTORICAL_LISTING_CHECK_FAILED']]){
+    const log=[];
+    const pool={async connect(){return{async query(sql){log.push(sql);
+      if(sql.includes('FROM public.listings')){if(!result)throw Error('offline');return result;}return {rows:[]};},
+      release(){log.push('RELEASE');}};}};
+    const check=await createPostgresMessageSnapshotReader(pool).verifyMissingListings([listing]);
+    assert.equal(check.code,expected);assert.ok(log.includes('ROLLBACK'));assert.equal(log.at(-1),'RELEASE');
+  }
 });

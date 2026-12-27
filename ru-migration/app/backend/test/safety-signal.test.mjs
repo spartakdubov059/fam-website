@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocalSafetySignal } from '../policies/safety-signal.mjs';
+import { submitMessage } from '../services/submit-message.mjs';
+import { submitListing } from '../services/submit-listing.mjs';
+import { submitIdea } from '../services/submit-idea.mjs';
 
 const key = 'synthetic-test-secret-key-at-least-32-bytes';
 const actor = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', school_id: 'school-a' };
@@ -74,4 +77,21 @@ test('safety incident recording requires a long key and valid same-school identi
   const base = { actor, sourceKind: 'message', sourceOrigin: 'messages', localFlag: 'serious_hate_or_threat', text: 'угроза' };
   assert.throws(() => buildLocalSafetySignal({ ...base, safetyKey: 'too-short' }), TypeError);
   assert.throws(() => buildLocalSafetySignal({ ...base, safetyKey: key, targetId: 'external-subject' }), TypeError);
+});
+
+test('all submission routes stop with a rate limit when the safety quota is exhausted', async () => {
+  let submissions = 0;
+  const unexpected = async () => { submissions++; return { id: 'unexpected' }; };
+  const repository = {
+    async recordSafetySignal() { throw Object.assign(new Error('limited'), { code: 'rate_limited' }); },
+    createMessage: unexpected, createPendingMessage: unexpected, createListing: unexpected, createIdea: unexpected,
+  };
+  const common = { actor, repository, safetyKey: key };
+  const results = await Promise.all([
+    submitMessage({ ...common, input: { receiver_id: targetId, body: 'Поступали угрозы.' } }),
+    submitListing({ ...common, input: { title: 'Поступали угрозы', description: 'Проверка', category: 'Учёба' } }),
+    submitIdea({ ...common, input: { text: 'Поступали угрозы.' } }),
+  ]);
+  assert.ok(results.every(result => result.ok === false && result.code === 'rate_limited'));
+  assert.equal(submissions, 0);
 });

@@ -1,73 +1,63 @@
+import { announceSessionEnd, listenForSessionEnd } from './session-change.js';
+import { prepareGatewayImage } from './gateway-image.js';
+export { prepareGatewayImage as prepareListingUploadImage } from './gateway-image.js';
+
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_GATEWAY_IMAGE_BYTES = 2 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const PENDING_KEY = /^pending\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/i;
 const IDEA_MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+function contentRejectionMessage(code) {
+  if (code === 'personal_contact_data') return 'Уберите телефон, почту и другие контактные данные из текста.';
+  if (code === 'unsafe_content') return 'Текст не прошёл проверку безопасности. Измените формулировку.';
+  if (code === 'invalid_text' || code === 'invalid_idea') return 'Проверьте длину и содержание текста.';
+  return null;
+}
+function uploadRejectionMessage(status, code) {
+  if (status === 429 || code === 'rate_limited') return 'Лимит загрузки фото исчерпан. Попробуйте позже.';
+  if (status === 413 || code === 'image_too_large') return 'Фото слишком большое. Выберите файл меньшего размера.';
+  if (status === 415 || code === 'invalid_image' || code === 'unsupported_image_type')
+    return 'Не удалось прочитать фото. Выберите другой файл JPEG, PNG или WebP.';
+  return null;
+}
 
 async function readJson(response) {
   try { return await response.json(); } catch { return null; }
 }
 
-export async function prepareListingUploadImage(file, { document = globalThis.document,
-  createImageBitmapImpl = globalThis.createImageBitmap } = {}) {
-  if (!file || file.size <= MAX_GATEWAY_IMAGE_BYTES) return file;
-  if (typeof createImageBitmapImpl !== 'function' || typeof document?.createElement !== 'function') {
-    const error = new Error('image_compression_unavailable');
-    error.code = 'image_compression_unavailable';
-    throw error;
-  }
-
-  let bitmap;
-  try {
-    bitmap = await createImageBitmapImpl(file, { imageOrientation: 'from-image' });
-    const sourcePixels = bitmap.width * bitmap.height;
-    if (!Number.isSafeInteger(sourcePixels) || sourcePixels < 1 || sourcePixels > 20_000_000) {
-      const error = new Error('image_dimensions_unsupported');
-      error.code = 'image_dimensions_unsupported';
-      throw error;
-    }
-    const fitScale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d', { alpha: true });
-    if (!context) throw new Error('image_canvas_unavailable');
-
-    for (const dimensionScale of [1, 0.85, 0.7, 0.55]) {
-      canvas.width = Math.max(1, Math.round(bitmap.width * fitScale * dimensionScale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * fitScale * dimensionScale));
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      for (const quality of [0.84, 0.72, 0.6, 0.48]) {
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality));
-        if (blob && blob.type === 'image/webp' && blob.size > 0 && blob.size <= MAX_GATEWAY_IMAGE_BYTES) return blob;
-      }
-    }
-    const error = new Error('image_compression_limit');
-    error.code = 'image_compression_limit';
-    throw error;
-  } catch (error) {
-    if (error?.code) throw error;
-    const wrapped = new Error('image_compression_failed');
-    wrapped.code = 'image_compression_failed';
-    throw wrapped;
-  } finally {
-    bitmap?.close?.();
-  }
-}
 
 export async function initializeListingSubmission({ document = globalThis.document, fetchImpl = globalThis.fetch,
   FormDataCtor = globalThis.FormData, location = globalThis.location,
-  prepareUploadImage = prepareListingUploadImage,
+  prepareUploadImage = prepareGatewayImage, requestTimeoutMs = 8000,
   confirmImpl = message => typeof globalThis.confirm === 'function' && globalThis.confirm(message) } = {}) {
   if (!document || typeof fetchImpl !== 'function') return;
   const form = document.getElementById('ruListingForm');
   const status = document.getElementById('ruSubmitStatus');
+  const authStatus = document.getElementById('ruAuthStatus') || status;
   const login = document.querySelector('.ru-auth-link');
   const logout = document.getElementById('ruLogout');
   if (!form || !status) return;
+  const boundedRequest = async (url, init) => {
+    const controller = new AbortController();
+    let timer;
+    try {
+      return await Promise.race([
+        (async () => {
+          const response = await fetchImpl(url, { ...init, signal: controller.signal });
+          return { response, result: await readJson(response) };
+        })(),
+        new Promise((_, reject) => { timer = setTimeout(() => {
+          reject(Error('request_timeout')); controller.abort();
+        }, requestTimeoutMs); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  };
 
   let authenticatedProfile = false;
   let ideaForm;
   let ideaSubmitting = false;
   let listingSubmitting = false;
+  let listingAttempt = null;
   try {
     const response = await fetchImpl('/api/v1/me', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
     const result = await readJson(response);
@@ -75,102 +65,176 @@ export async function initializeListingSubmission({ document = globalThis.docume
       if (response.status === 403 && result?.error === 'profile_unavailable') {
         if (login) login.hidden = true;
         if (logout) logout.hidden = false;
-        status.textContent = 'Вход выполнен. Чтобы пользоваться FAM этой школы, отправьте заявку на профиль.';
-        await createProfileRequestForm(document, status, fetchImpl, location);
-        attachYandexLogout({ logout, fetchImpl, location, status });
+        authStatus.textContent = 'Вход выполнен. Чтобы пользоваться Волной этой школы, отправьте заявку на профиль.';
+        await createProfileRequestForm(document, authStatus, fetchImpl, location);
+        attachYandexLogout({ logout, fetchImpl, location, status: authStatus });
       }
       return;
     }
     authenticatedProfile = true;
-    form.hidden = false;
+    form.setAttribute('data-ru-listing-ready', 'true');
     status.textContent = 'Объявление и фото будут отправлены на проверку вашей школы.';
     initializeEventFields(document, form, result.profile.role);
     createProfileIdentityForm(document, form, result.profile, fetchImpl);
-    if (result.profile.role === 'student') await createSchoolRoleRequestForm(document, form, fetchImpl);
+    // Role status loads independently. Do not delay listing handlers while
+    // that request is in flight after revealing the listing form.
+    if (result.profile.role === 'student') void createSchoolRoleRequestForm(document, form, fetchImpl);
     ideaForm = createIdeaForm(document, form);
     if (login) login.hidden = true;
     if (logout) logout.hidden = false;
   } catch { return; }
 
-  if (authenticatedProfile) attachYandexLogout({ logout, fetchImpl, location, status });
+  if (authenticatedProfile) attachYandexLogout({ logout, fetchImpl, location, status: authStatus });
 
-  if (ideaForm) ideaForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (ideaSubmitting) return;
-    const submit = ideaForm.querySelector('button[type="submit"]');
-    const text = String(ideaForm.elements.idea?.value || '').trim();
-    const files = Array.from(ideaForm.elements.idea_images?.files || []);
-    if (files.length > 3 || files.some(file => !IMAGE_TYPES.has(file.type) || file.size < 1 || file.size > IDEA_MAX_IMAGE_BYTES)) {
-      ideaForm.querySelector('[role="status"]').textContent = 'Добавьте не более 3 файлов JPEG, PNG или WebP размером до 2 МБ каждый.';
+  if (ideaForm) {
+    let ideaAttempt = null;
+    const ideaStatus = ideaForm.querySelector('[role="status"]');
+    const retry = document.createElement('button');
+    retry.type = 'button'; retry.textContent = 'Повторить предыдущую отправку'; retry.hidden = true;
+    ideaForm.append(retry);
+    const currentDraft = () => ({
+      text: String(ideaForm.elements.idea?.value || '').trim(),
+      files: Array.from(ideaForm.elements.idea_images?.files || []),
+    });
+    const matches = (a, b) => a.text === b.text && a.files.length === b.files.length
+      && a.files.every((file, index) => file === b.files[index]);
+    async function sendIdea(retryOriginal = false) {
+      if (ideaSubmitting) return;
+      const draft = currentDraft();
+      if (!retryOriginal && (draft.files.length > 3 || draft.files.some(file => !IMAGE_TYPES.has(file.type) || file.size < 1 || file.size > IDEA_MAX_IMAGE_BYTES))) {
+        ideaStatus.textContent = 'Добавьте не более 3 файлов JPEG, PNG или WebP размером до 2 МБ каждый.';
+        return;
+      }
+      if (ideaAttempt && !retryOriginal && !matches(ideaAttempt, draft)) {
+        ideaStatus.textContent = 'Предыдущая отправка не подтверждена. Повторите её кнопкой ниже. Новый черновик сохранится.';
+        retry.hidden = false;
+        return;
+      }
+      if (!ideaAttempt) {
+        const id = globalThis.crypto?.randomUUID?.();
+        if (!id) { ideaStatus.textContent = 'Безопасная отправка сейчас недоступна.'; return; }
+        ideaAttempt = { ...draft, id, keys: [], prepared: [] };
+      }
+      const attempt = ideaAttempt;
+      ideaSubmitting = true;
+      const submit = ideaForm.querySelector('button[type="submit"]');
+      if (submit) submit.disabled = true;
+      ideaStatus.textContent = 'Передаём предложение на проверку…';
+      let submitted = false, definiteFailure = false, uploading = false, uploadRejected = false, rejectionMessage = null;
+      try {
+        for (let index = attempt.keys.length; index < attempt.files.length; index++) {
+          const file = attempt.files[index];
+          attempt.prepared[index] ||= await prepareUploadImage(file, { document });
+          const uploadFile = attempt.prepared[index];
+          const uploadId = attempt.id.replaceAll('-', '').slice(0, 31) + index.toString(16);
+          uploading = true; uploadRejected = false;
+          const { response: upload, result: uploaded } = await boundedRequest('/api/v1/ideas/media/pending', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'content-type': uploadFile.type || file.type, 'x-upload-id': uploadId }, body: uploadFile });
+          uploadRejected = upload.status >= 400 && upload.status < 500 && !attempt.uncertain;
+          if (!upload.ok || typeof uploaded?.image?.key !== 'string' || !PENDING_KEY.test(uploaded.image.key)) {
+            rejectionMessage = uploadRejectionMessage(upload.status, uploaded?.error);
+            throw new Error('image_upload_failed');
+          }
+          attempt.keys.push(uploaded.image.key);
+          attempt.uncertain = false; // No submission has happened while uploads remain.
+          uploading = false;
+        }
+        submitted = true;
+        const { response, result } = await boundedRequest('/api/v1/ideas', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ submission_id: attempt.id, text: attempt.text, image_keys: attempt.keys }),
+        });
+        if (!response.ok || !result?.ok) {
+          definiteFailure = response.status >= 400 && response.status < 500 && !attempt.uncertain;
+          rejectionMessage = contentRejectionMessage(result?.code);
+          throw new Error('idea_submission_failed');
+        }
+        ideaAttempt = null; retry.hidden = true;
+        if (matches(attempt, currentDraft())) ideaForm.reset();
+        ideaStatus.textContent = result.image_status === 'pending'
+          ? 'Идея отправлена. Фото закрыты для просмотра до школьной проверки.'
+          : result.status === 'pending'
+            ? 'Предложение сохранено и ждёт проверки безопасности.'
+            : 'Предложение отправлено школьной команде.';
+        document.dispatchEvent?.(new Event('ru:idea-submitted'));
+      } catch (error) {
+        if ((uploading && !uploadRejected) || (submitted && !definiteFailure)) {
+          attempt.uncertain = true;
+          retry.hidden = false;
+          ideaStatus.textContent = 'Нет подтверждения от сервера. Повторная отправка использует те же фото и номер заявки.';
+          return;
+        }
+        ideaAttempt = null; retry.hidden = true;
+        ideaStatus.textContent = rejectionMessage || 'Не удалось отправить предложение. Проверьте текст и подключение.';
+        for (const key of attempt.keys) {
+          const match = key.match(/\/([0-9a-f-]{36})\.webp$/i);
+          if (match) try { await fetchImpl(`/api/v1/media/pending/${match[1]}`, { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' }); } catch { /* expiry cleanup can retry */ }
+        }
+      } finally { ideaSubmitting = false; if (submit) submit.disabled = false; }
+    }
+    ideaForm.addEventListener('submit', async event => { event.preventDefault(); await sendIdea(); });
+    retry.addEventListener('click', () => {
+      // The stored request is retried without replacing edited fields.
+      if (ideaAttempt && !ideaSubmitting) void sendIdea(true);
+    });
+  }
+
+  const retryListing = document.createElement('button');
+  retryListing.type = 'button'; retryListing.textContent = 'Повторить предыдущую отправку'; retryListing.hidden = true;
+  form.append(retryListing);
+  const fields = ['title','description','category','price_text','event_date','event_time','event_type','max_seats'];
+  function listingDraft() {
+    const formData = new FormDataCtor(form);
+    const values = new Map(fields.map(name => [name, String(formData.get(name) || '')]));
+    return { data: values, file: form.elements.photo.files?.[0] || null,
+      fingerprint: JSON.stringify([...values.values()]) };
+  }
+  async function sendListing(retryOriginal = false) {
+    if (listingSubmitting || (retryOriginal && !listingAttempt)) return;
+    const submit = form.querySelector('button[type="submit"]');
+    let draft = listingDraft();
+    if (listingAttempt && !retryOriginal
+      && (listingAttempt.fingerprint !== draft.fingerprint || listingAttempt.file !== draft.file)) {
+      status.textContent = 'Предыдущая отправка не подтверждена. Повторите её кнопкой ниже. Новый черновик сохранится.';
+      retryListing.hidden = false;
       return;
     }
-    ideaSubmitting = true;
-    if (submit) submit.disabled = true;
-    const ideaStatus = ideaForm.querySelector('[role="status"]');
-    ideaStatus.textContent = 'Передаём предложение на проверку…';
-    const uploadedKeys = [];
-    try {
-      for (const file of files) {
-        const upload = await fetchImpl('/api/v1/ideas/media/pending', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-          headers: { 'content-type': file.type }, body: file });
-        const uploaded = await readJson(upload);
-        if (!upload.ok || typeof uploaded?.image?.key !== 'string' || !PENDING_KEY.test(uploaded.image.key)) throw new Error('image_upload_failed');
-        uploadedKeys.push(uploaded.image.key);
-      }
-      const response = await fetchImpl('/api/v1/ideas', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ text, image_keys: uploadedKeys }),
-      });
-      const result = await readJson(response);
-      if (!response.ok || !result?.ok) {
-        throw new Error(result?.error === 'rejected' ? 'rejected' : 'idea_submission_failed');
-      }
-      uploadedKeys.length = 0; // YDB linked these keys atomically to the idea.
-      ideaForm.reset();
-      ideaStatus.textContent = result.image_status === 'pending'
-        ? 'Идея отправлена. Фото закрыты для просмотра до школьной проверки.'
-        : result.status === 'pending'
-          ? 'Предложение сохранено и ждёт проверки безопасности.'
-          : 'Предложение отправлено школьной команде.';
-    } catch (error) {
-      ideaStatus.textContent = error?.message === 'rejected'
-          ? 'Предложение не принято. Уберите личные данные и попробуйте снова.'
-          : 'Не удалось отправить предложение. Проверьте текст и подключение.';
-      for (const key of uploadedKeys) {
-        const match = key.match(/\/([0-9a-f-]{36})\.webp$/i);
-        if (match) try { await fetchImpl(`/api/v1/media/pending/${match[1]}`, { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' }); } catch { /* expiry cleanup can retry */ }
-      }
-    } finally { ideaSubmitting = false; if (submit) submit.disabled = false; }
-  });
-
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (listingSubmitting) return;
-    const submit = form.querySelector('button[type="submit"]');
-    const data = new FormDataCtor(form);
-    const file = form.elements.photo.files?.[0] || null;
+    if (retryOriginal) draft = listingAttempt.draft;
+    const { data, file, fingerprint } = draft;
     if (file && (!IMAGE_TYPES.has(file.type) || file.size < 1 || file.size > MAX_IMAGE_BYTES)) {
       status.textContent = 'Выберите JPEG, PNG или WebP размером не более 5 МБ.';
       return;
     }
+    if (!listingAttempt) {
+      const id = globalThis.crypto?.randomUUID?.();
+      if (!id) { status.textContent = 'Безопасная отправка недоступна в этом браузере.'; return; }
+      listingAttempt = { id, fingerprint, file, draft, imageKey: null, prepared: null, withoutPhoto: false, uncertain: false };
+    }
     listingSubmitting = true;
     if (submit) submit.disabled = true;
-    let imageKey = null;
-    let photoOmittedForQuota = false;
+    let imageKey = listingAttempt.imageKey;
+    let submissionSent = false;
+    let definitiveFailure = false;
+    let uploading = false, uploadRejected = false;
+    let photoOmittedForQuota = listingAttempt.withoutPhoto;
+    let failureMessage = 'Не удалось отправить объявление. Проверьте свои объявления перед повтором.';
     try {
       status.textContent = 'Отправляем объявление на проверку…';
-      if (file) {
-        let uploadFile;
-        try { uploadFile = await prepareUploadImage(file, { document }); }
+      if (file && !imageKey && !photoOmittedForQuota) {
+        try { listingAttempt.prepared ||= await prepareUploadImage(file, { document }); }
         catch {
           status.textContent = 'Не удалось подготовить фото для безопасной загрузки. Выберите другое изображение.';
           return;
         }
-        const upload = await fetchImpl('/api/v1/media/pending', {
+        const uploadFile = listingAttempt.prepared;
+        uploading = true;
+        const { response: upload, result: uploaded } = await boundedRequest('/api/v1/media/pending', {
           method: 'POST', credentials: 'same-origin', cache: 'no-store',
-          headers: { 'content-type': uploadFile.type || file.type }, body: uploadFile,
+          headers: { 'content-type': uploadFile.type || file.type, 'x-upload-id': listingAttempt.id.replaceAll('-', '') }, body: uploadFile,
         });
-        const uploaded = await readJson(upload);
+        uploadRejected = upload.status >= 400 && upload.status < 500 && !listingAttempt.uncertain;
+        uploading = false;
         if (!upload.ok && upload.status === 429 && uploaded?.error === 'rate_limited') {
           const accepted = typeof confirmImpl === 'function' && confirmImpl(
             'Лимит загрузки фото исчерпан. Отправить объявление без фото? Оно появится после проверки школы.',
@@ -180,13 +244,20 @@ export async function initializeListingSubmission({ document = globalThis.docume
             return;
           }
           photoOmittedForQuota = true;
+          listingAttempt.withoutPhoto = true;
           status.textContent = 'Лимит фото исчерпан. Отправляем объявление без фото…';
         } else {
-          if (!upload.ok || typeof uploaded?.image?.key !== 'string' || !PENDING_KEY.test(uploaded.image.key)) throw new Error('upload_failed');
+          if (!upload.ok || typeof uploaded?.image?.key !== 'string' || !PENDING_KEY.test(uploaded.image.key)) {
+            failureMessage = uploadRejectionMessage(upload.status, uploaded?.error) || failureMessage;
+            uploading = true; throw new Error('upload_failed');
+          }
           imageKey = uploaded.image.key;
+          listingAttempt.imageKey = imageKey;
+          listingAttempt.uncertain = false;
         }
       }
       const payload = {
+        submission_id: listingAttempt.id,
         title: String(data.get('title') || ''),
         description: String(data.get('description') || ''),
         category: String(data.get('category') || ''),
@@ -198,27 +269,61 @@ export async function initializeListingSubmission({ document = globalThis.docume
           ? Number(data.get('max_seats')) : 0,
         ...(imageKey ? { image_key: imageKey } : {}),
       };
-      const submitted = await fetchImpl('/api/v1/listings', {
+      submissionSent = true;
+      const { response: submitted, result } = await boundedRequest('/api/v1/listings', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(payload),
       });
-      const result = await readJson(submitted);
-      if (!submitted.ok || !result?.ok || result.status !== 'pending') throw new Error('submit_failed');
-      form.reset();
+      if (!submitted.ok || !result?.ok || result.status !== 'pending') {
+        definitiveFailure = submitted.status >= 400 && submitted.status < 500 && submitted.status !== 409 && !listingAttempt.uncertain;
+        const rejection = contentRejectionMessage(result?.code);
+        if (rejection) failureMessage = rejection;
+        else if (submitted.status === 409)
+          failureMessage = 'Не удалось подтвердить повторную отправку. Проверьте свои объявления.';
+        else if (submitted.status === 429 || result?.code === 'rate_limited')
+          failureMessage = 'Достигнут лимит объявлений. Попробуйте позже.';
+        else if (submitted.status === 401 || submitted.status === 403)
+          failureMessage = 'Не удалось подтвердить доступ. Войдите снова и повторите попытку.';
+        else if (result?.code === 'invalid_listing')
+          failureMessage = 'Проверьте название, описание и категорию объявления.';
+        throw new Error('submit_failed');
+      }
+      listingAttempt = null; retryListing.hidden = true;
+      const current = listingDraft();
+      if (current.fingerprint === fingerprint && current.file === file) form.reset();
+      const EventConstructor = document.defaultView?.Event || globalThis.Event;
+      if (typeof EventConstructor === 'function') document.dispatchEvent?.(new EventConstructor('ru:listing-submitted'));
       status.textContent = photoOmittedForQuota
         ? 'Объявление отправлено без фото. Оно появится на доске после проверки; фото можно добавить позже.'
         : 'Объявление отправлено. Оно появится на доске после проверки; фото проверяется отдельно.';
+      if (current.fingerprint !== fingerprint || current.file !== file) status.textContent += ' Новый черновик сохранён в форме.';
     } catch {
+      // A lost response may follow a committed insert. Retain the same ID
+      // and private image for an exact retry; never delete a linked image.
+      if ((uploading && !uploadRejected) || (submissionSent && !definitiveFailure)) {
+        listingAttempt.uncertain = true; retryListing.hidden = false;
+        status.textContent = failureMessage + ' Повторите предыдущую отправку кнопкой ниже.';
+        return;
+      }
+      listingAttempt = null; retryListing.hidden = true;
       if (imageKey) {
         const photoId = imageKey.split('/').at(-1)?.replace(/\.webp$/i, '');
         try {
           const cleanup = await fetchImpl(`/api/v1/media/pending/${photoId}`, { method: 'DELETE', credentials: 'same-origin', cache: 'no-store' });
-          if (!cleanup.ok) status.textContent = 'Не удалось отправить объявление. Фото сохранено закрытым и не опубликовано; автоматическая уборка ещё не настроена.';
-          else status.textContent = 'Не удалось отправить объявление. Временное фото удалено.';
-        } catch { status.textContent = 'Не удалось отправить объявление. Временное фото осталось закрытым.'; }
-      } else status.textContent = 'Не удалось отправить объявление. Проверьте подключение и попробуйте снова.';
-    } finally { listingSubmitting = false; if (submit) submit.disabled = false; }
-  });
+          if (!cleanup.ok) status.textContent = failureMessage + ' Фото осталось закрытым и не опубликовано.';
+          else status.textContent = failureMessage + ' Временное фото удалено.';
+        } catch { status.textContent = failureMessage + ' Временное фото осталось закрытым.'; }
+      } else status.textContent = failureMessage;
+    } finally {
+      if (!submissionSent && !listingAttempt?.uncertain) listingAttempt = null;
+      listingSubmitting = false;
+      if (submit) submit.disabled = false;
+    }
+  }
+  form.addEventListener('submit', async event => { event.preventDefault(); await sendListing(); });
+  retryListing.addEventListener('click', () => { if (listingAttempt && !listingSubmitting) void sendListing(true); });
+  const EventConstructor = document.defaultView?.Event || globalThis.Event;
+  if (typeof EventConstructor === 'function') document.dispatchEvent?.(new EventConstructor('ru:listing-workflows-ready'));
 }
 
 function initializeEventFields(document, listingForm, role) {
@@ -266,9 +371,10 @@ function initializeEventFields(document, listingForm, role) {
 }
 
 function createProfileIdentityForm(document, listingForm, profile, fetchImpl) {
-  const shell = listingForm.parentElement;
+  const shell = document.getElementById('mainContent') || listingForm.parentElement;
   if (!shell || typeof document.createElement !== 'function') return;
   const section = document.createElement('section'); section.className = 'ru-moderation';
+  section.setAttribute('data-ru-profile-form', '');
   section.setAttribute('aria-label', 'Мои данные');
   const heading = document.createElement('h2'); heading.textContent = 'Мои данные';
   const note = document.createElement('p'); note.className = 'ru-note';
@@ -302,9 +408,10 @@ function createProfileIdentityForm(document, listingForm, profile, fetchImpl) {
 }
 
 async function createSchoolRoleRequestForm(document, listingForm, fetchImpl) {
-  const shell = listingForm.parentElement;
+  const shell = document.getElementById('mainContent') || listingForm.parentElement;
   if (!shell || typeof document.createElement !== 'function') return;
   const section = document.createElement('section'); section.className = 'ru-moderation';
+  section.setAttribute('data-ru-profile-form', '');
   section.setAttribute('aria-label', 'Заявка на роль школьного Совета');
   const heading = document.createElement('h2'); heading.textContent = 'Роль школьного Совета';
   const note = document.createElement('p'); note.className = 'ru-note';
@@ -397,10 +504,11 @@ async function createSchoolRoleRequestForm(document, listingForm, fetchImpl) {
 
 function createIdeaForm(document, listingForm) {
   if (document.getElementById('ruIdeaForm')) return document.getElementById('ruIdeaForm');
-  const shell = listingForm.parentElement;
+  const shell = document.getElementById('mainContent') || listingForm.parentElement;
   if (!shell || typeof document.createElement !== 'function') return null;
   const section = document.createElement('section');
   section.className = 'ru-moderation';
+  section.setAttribute('data-ru-profile-form', '');
   section.setAttribute('aria-label', 'Предложить школьную идею');
   const heading = document.createElement('h2'); heading.textContent = 'Предложить идею';
   const note = document.createElement('p'); note.className = 'ru-note';
@@ -421,10 +529,26 @@ function createIdeaForm(document, listingForm) {
   return form;
 }
 
+function showProfileLoadRetry(document, shell, status, message, retryLoad) {
+  const section = document.createElement('section'); section.className = 'ru-moderation';
+  const note = document.createElement('p'); note.className = 'ru-note';
+  note.setAttribute('role', 'status'); note.textContent = message;
+  const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'ru-button';
+  retry.textContent = 'Повторить загрузку';
+  retry.addEventListener('click', async () => {
+    if (retry.disabled) return;
+    retry.disabled = true; section.remove();
+    status.textContent = 'Загружаем данные заявки…';
+    await retryLoad();
+    if (status.textContent === 'Загружаем данные заявки…') status.textContent = 'Заполните заявку на школьный профиль.';
+  });
+  section.append(note, retry); shell.append(section); shell.hidden = false;
+  status.textContent = message;
+}
+
 async function createProfileRequestForm(document, status, fetchImpl, location = globalThis.location) {
   if (document.getElementById('ruProfileRequestForm')) return;
-  const listingForm = document.getElementById('ruListingForm');
-  const shell = listingForm?.parentElement;
+  const shell = document.getElementById('ruProfileOnboarding');
   if (!shell || typeof document.createElement !== 'function') return;
   let previousRequest = null;
   let emailVerified = false;
@@ -432,12 +556,17 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
   try {
     const response = await fetchImpl('/api/v1/profile-requests', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
     const result = await readJson(response);
-    if (response.ok && result?.ok) {
-      previousRequest = result.request || null;
-      emailVerified = result.email_verified === true;
-      emailVerificationAvailable = result.email_verification_available === true;
-    }
-  } catch { /* Request status is private and can be retried after the form mounts. */ }
+    if (!response.ok || !result?.ok || (!['pending', 'reviewing', 'approved'].includes(result.request?.status)
+        && (typeof result.email_verified !== 'boolean' || typeof result.email_verification_available !== 'boolean')))
+      throw Error('profile_status_unavailable');
+    previousRequest = result.request || null;
+    emailVerified = result.email_verified;
+    emailVerificationAvailable = result.email_verification_available;
+  } catch {
+    showProfileLoadRetry(document, shell, status, 'Не удалось загрузить статус заявки. Проверьте подключение и повторите.',
+      () => createProfileRequestForm(document, status, fetchImpl, location));
+    return;
+  }
   if (previousRequest && ['pending', 'reviewing', 'approved'].includes(previousRequest.status)) {
     const section = document.createElement('section'); section.className = 'ru-moderation';
     section.setAttribute('aria-label', 'Статус заявки на школьный профиль');
@@ -462,14 +591,17 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
           section.remove();
           await createProfileRequestForm(document, status, fetchImpl, location);
         } else if (previousRequest.status === 'approved') {
-          note.textContent = 'Заявка одобрена. Профиль появится после обновления страницы.';
+          const profileResponse = await fetchImpl('/api/v1/me', { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+          const profile = await readJson(profileResponse);
+          if (profileResponse.ok && profile?.profile?.id) { location?.reload?.(); return; }
+          note.textContent = 'Заявка одобрена, но профиль пока недоступен. Проверьте статус позже.';
         } else {
           note.textContent = 'Заявка всё ещё ожидает решения школы.';
         }
       } catch { note.textContent = 'Не удалось обновить статус. Проверьте подключение и попробуйте позже.'; }
       finally { refresh.disabled = false; }
     });
-    section.append(heading, note, refresh); shell.append(section);
+    section.append(heading, note, refresh); shell.append(section); shell.hidden = false;
     status.textContent = previousRequest.status === 'approved' ? 'Школа одобрила профиль.' : 'Заявка на школьный профиль ожидает проверки.';
     return;
   }
@@ -479,8 +611,10 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
     const result = await readJson(response);
     if (!response.ok || !result?.ok || !Array.isArray(result.schools) || result.schools.length === 0) throw new Error('schools_unavailable');
     schools = result.schools.filter(item => typeof item?.id === 'string' && typeof item?.name === 'string');
+    if (!schools.length) throw Error('schools_unavailable');
   } catch {
-    status.textContent = 'Не удалось загрузить список школ. Попробуйте позже.';
+    showProfileLoadRetry(document, shell, status, 'Не удалось загрузить список школ. Попробуйте снова.',
+      () => createProfileRequestForm(document, status, fetchImpl, location));
     return;
   }
   const section = document.createElement('section'); section.className = 'ru-moderation'; section.setAttribute('aria-label', 'Заявка на школьный профиль');
@@ -513,8 +647,10 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
   const staffPosition = document.createElement('input'); staffPosition.name = 'staff_position'; staffPosition.maxLength = 100;
   staffPosition.autocomplete = 'organization-title'; staffLabel.append(staffPosition);
   const updateParticipantFields = () => {
-    classLabel.hidden = personType.value !== 'student'; className.required = personType.value === 'student';
-    staffLabel.hidden = personType.value !== 'school_staff'; staffPosition.required = personType.value === 'school_staff';
+    classLabel.hidden = personType.value !== 'student';
+    className.required = !classLabel.hidden; className.disabled = classLabel.hidden;
+    staffLabel.hidden = personType.value !== 'school_staff';
+    staffPosition.required = !staffLabel.hidden; staffPosition.disabled = staffLabel.hidden;
   };
   personType.addEventListener('change', updateParticipantFields); updateParticipantFields();
   const result = document.createElement('p'); result.className = 'ru-note'; result.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
@@ -526,7 +662,7 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
   submit.textContent = emailVerified ? 'Отправить заявку' : 'Получить код подтверждения';
   submit.disabled = !emailVerificationAvailable;
   form.append(schoolLabel, ...fields, personTypeLabel, classLabel, staffLabel, verificationLabel, result, submit);
-  section.append(heading, note, form); shell.append(section);
+  section.append(heading, note, form); shell.append(section); shell.hidden = false;
   form.addEventListener('submit', async event => {
     event.preventDefault(); submit.disabled = true; result.textContent = 'Отправляем заявку…';
     try {
@@ -567,8 +703,9 @@ async function createProfileRequestForm(document, status, fetchImpl, location = 
       });
       const reply = await readJson(response);
       if (!response.ok || !reply?.ok) throw new Error(reply?.error || 'request_failed');
-      form.hidden = true;
-      status.textContent = 'Заявка отправлена администратору школы. Доступ откроется после одобрения; затем обновите страницу.';
+      section.remove();
+      status.textContent = 'Заявка отправлена администратору школы. Доступ откроется после одобрения.';
+      await createProfileRequestForm(document, status, fetchImpl, location);
     } catch (error) {
       result.textContent = error?.message === 'email_verification_unavailable'
         ? 'Не удалось отправить код. Подтверждение почты временно недоступно.'
@@ -587,11 +724,14 @@ function attachYandexLogout({ logout, fetchImpl, location, status }) {
     logout.disabled = true;
     try {
       const response = await fetchImpl('/auth/yandex/logout', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
-      if (response.ok) location?.reload?.();
+      if (response.ok) { announceSessionEnd(); location?.reload?.(); }
       else status.textContent = 'Не удалось завершить сеанс. Попробуйте ещё раз.';
     } catch { status.textContent = 'Не удалось завершить сеанс. Проверьте подключение.'; }
     finally { logout.disabled = false; }
   });
 }
 
-if (globalThis.document) void initializeListingSubmission();
+if (globalThis.document) {
+  listenForSessionEnd();
+  void initializeListingSubmission();
+}

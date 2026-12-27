@@ -35,13 +35,15 @@ const boundedText=(value,min,max)=>typeof value==='string'&&value.trim().length>
   &&![...value].some(char=>char.charCodeAt(0)<32||char.charCodeAt(0)===127)
   &&[...value.trim()].length>=min&&[...value].length<=max;
 
-function prepare(mapped,schoolIds){
-  if(!(schoolIds instanceof Set)||schoolIds.size===0||[...schoolIds].some(id=>typeof id!=='string'||!id.trim())
+function prepare(mapped,schoolIds,now){
+  if(!(schoolIds instanceof Set)||[...schoolIds].some(id=>typeof id!=='string'||!id.trim())
       ||!exact(mapped,['ok','code','announcements','polls','votes','live_import_authorized'])
       ||mapped.ok!==true||mapped.code!=='SCHOOL_PULSE_MAPPING_READY'||mapped.live_import_authorized!==false
       ||!Array.isArray(mapped.announcements)||mapped.announcements.length>10000
       ||!Array.isArray(mapped.polls)||mapped.polls.length>10000
       ||!Array.isArray(mapped.votes)||mapped.votes.length>10000)return fail('INVALID_SCHOOL_PULSE_IMPORT_PLAN');
+  if(!Number.isSafeInteger(now)||now<0)return fail('INVALID_SCHOOL_PULSE_IMPORT_CLOCK');
+  const nowMicros=BigInt(now)*1000n,dayMicros=86400n*1000000n;
   const announcements=[],polls=[],votes=[],announcementIds=new Set(),pollById=new Map(),voteKeys=new Set();
   const timestamp=value=>{try{return toYdbSchoolPulseTimestamp(value);}catch{return null;}};
   for(const row of mapped.announcements){
@@ -58,6 +60,8 @@ function prepare(mapped,schoolIds){
           ||expires<=timestampMicros(row.event_starts_at))
         ||row.kind!=='open_event'&&row.event_starts_at!==null
         ||announcementIds.has(row.announcement_id))return fail('INVALID_SCHOOL_PULSE_IMPORT_ROW');
+    // YDB asynchronously deletes rows after expires_at + P1D. Never silently lose history.
+    if(expires+dayMicros<=nowMicros)return fail('SCHOOL_PULSE_RETENTION_REVIEW_REQUIRED');
     announcementIds.add(row.announcement_id);announcements.push(Object.freeze({...row}));
   }
   for(const row of mapped.polls){
@@ -81,6 +85,8 @@ function prepare(mapped,schoolIds){
     const poll=pollById.get(row.poll_id),created=timestampMicros(row.created_at);
     if(!poll||poll.row.school_id!==row.school_id||row.choice_index>=poll.options.length
         ||created<poll.created||created>=poll.closes)return fail('SCHOOL_PULSE_IMPORT_LINK_MISMATCH');
+    // Votes have a P180D TTL in the target schema.
+    if(created+180n*dayMicros<=nowMicros)return fail('SCHOOL_PULSE_RETENTION_REVIEW_REQUIRED');
     const key=JSON.stringify([row.poll_id,row.voter_id]);
     if(voteKeys.has(key))return fail('DUPLICATE_SCHOOL_PULSE_IMPORT_VOTE');
     voteKeys.add(key);votes.push(Object.freeze({...row}));
@@ -94,13 +100,14 @@ function prepare(mapped,schoolIds){
 
 // Transactional target writer for a reviewed offline mapper result only.
 // This module has no source connection and cannot authorize live import or cutover.
-export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
+export function createSchoolPulseYdbImporter(sql,{schoolIds,onError,now=Date.now,batchSize=250}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
+  if(!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>250)throw new TypeError('invalid school pulse batch size');
   const allowedSchools=schoolIds instanceof Set?new Set(schoolIds):null;
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid school pulse query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
-  return Object.freeze({async importBatch(mapped){
-    const plan=prepare(mapped,allowedSchools);if(!plan.ok)return plan;
+  async function importChunk(mapped,clock,{requireExistingPolls=false}={}){
+    const plan=prepare(mapped,allowedSchools,clock);if(!plan.ok)return plan;
     try{
       return await sql.begin(async tx=>{
         let insertedAnnouncements=0,unchangedAnnouncements=0,insertedPolls=0,unchangedPolls=0,insertedVotes=0,unchangedVotes=0;
@@ -173,6 +180,7 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
           const closes=toYdbSchoolPulseTimestamp(row.closes_at),created=toYdbSchoolPulseTimestamp(row.created_at);
           const existing=rows(await tx`SELECT poll_id FROM fam_school_polls WHERE poll_id = ${row.poll_id} LIMIT 2;`);
           if(existing.length>1)abort('SCHOOL_POLL_TARGET_DUPLICATE');
+          if(requireExistingPolls&&!existing.length)abort('SCHOOL_POLL_IMPORT_TARGET_POLL_MISSING');
           if(existing.length===1){
             const matches=row.author_id===null
               ? rows(await tx`SELECT school_id = ${row.school_id} AS school,author_id IS NULL AS author,
@@ -225,5 +233,36 @@ export function createSchoolPulseYdbImporter(sql,{schoolIds,onError}={}){
           unchanged:{announcements:unchangedAnnouncements,polls:unchangedPolls,votes:unchangedVotes},live_import_authorized:false};
       });
     }catch(error){if(typeof onError==='function')onError(error);return fail(importCodeOf(error)??'SCHOOL_PULSE_IMPORT_ROLLED_BACK');}
+  }
+  return Object.freeze({async importBatch(mapped){
+    const clock=typeof now==='function'?now():null;
+    const plan=prepare(mapped,allowedSchools,clock);if(!plan.ok)return plan;
+    const size=batchSize;
+    if(plan.announcements.length+plan.polls.length+plan.votes.length<=size)return importChunk(mapped,clock);
+    const counts=()=>({announcements:0,polls:0,votes:0});
+    const inserted=counts(),unchanged=counts();
+    const pollById=new Map(plan.polls.map(row=>[row.poll_id,row]));
+    const work=[];
+    for(let i=0;i<plan.announcements.length;i+=size)
+      work.push({announcements:plan.announcements.slice(i,i+size),polls:[],votes:[]});
+    for(let i=0;i<plan.polls.length;i+=size)
+      work.push({announcements:[],polls:plan.polls.slice(i,i+size),votes:[]});
+    for(let i=0;i<plan.votes.length;i+=size){
+      const votes=plan.votes.slice(i,i+size);
+      const polls=[...new Set(votes.map(row=>row.poll_id))].map(id=>pollById.get(id));
+      work.push({announcements:[],polls,votes,requireExistingPolls:true});
+    }
+    let completed=0;
+    for(const {announcements,polls,votes,requireExistingPolls=false} of work){
+      const result=await importChunk({...mapped,announcements,polls,votes},clock,{requireExistingPolls});
+      if(!result.ok)return {...result,completed_batches:completed,inserted,unchanged};
+      for(const key of Object.keys(inserted)){
+        // Polls repeated alongside votes are verified, not counted again.
+        if(key==='polls'&&requireExistingPolls)continue;
+        inserted[key]+=result.inserted[key];unchanged[key]+=result.unchanged[key];
+      }
+      completed++;
+    }
+    return {ok:true,code:'SCHOOL_PULSE_BATCH_IMPORTED',inserted,unchanged,live_import_authorized:false};
   }});
 }

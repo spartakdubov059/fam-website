@@ -81,7 +81,7 @@ export function initializeDescriptionHelper({ document = globalThis.document } =
   apply.addEventListener('click', () => {
     const value = String(draft.value || '').trim();
     if (!value) { note.textContent = 'Черновик пуст. Добавьте текст или откройте шаблон.'; return; }
-    if (value.length > 1000) { note.textContent = 'Черновик длиннее лимита FAM в 1000 символов. Сократите его перед применением.'; return; }
+    if (value.length > 1000) { note.textContent = 'Черновик длиннее лимита Волны в 1000 символов. Сократите его перед применением.'; return; }
     description.value = value;
     description.dispatchEvent(new Event('input', { bubbles: true }));
     note.textContent = 'Текст перенесён в описание. Проверьте его и заполните недостающие детали.';

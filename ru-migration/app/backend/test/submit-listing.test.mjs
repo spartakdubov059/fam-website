@@ -48,3 +48,34 @@ test('surfaces persistent submission quotas as a rate limit instead of a databas
     repository: { createListing: async () => ({ ok: false, code: 'rate_limited' }) } });
   assert.deepEqual(result, { ok: false, code: 'rate_limited' });
 });
+
+test('listing replay IDs are validated and conflicts are returned without creating a listing', async () => {
+  let calls = 0, received;
+  const repository = { async createListing(record) { calls++; received = record; return { ok: false, code: 'submission_conflict' }; } };
+  assert.equal((await submitListing({ actor, input: { ...input, submission_id: '../other' }, repository, review: approve })).code, 'invalid_listing');
+  assert.equal(calls, 0);
+  const submission_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  assert.equal((await submitListing({ actor, input: { ...input, submission_id }, repository, review: approve })).code, 'submission_conflict');
+  assert.equal(received.submission_id, submission_id);
+  assert.equal(received.user_id, actor.id);
+});
+
+test('event dates and times must exist on the calendar', async () => {
+  const eventActor = { ...actor, role: 'school_admin' };
+  const event = { ...input, category: 'Мероприятия' };
+  const repository = { createListing: async () => ({ id: 'event' }) };
+  for (const fields of [
+    { event_date: '2027-02-29' }, { event_date: '2028-04-31' }, { event_date: '2028-13-01' },
+    { event_time: '24:00' }, { event_time: '12:60' }, { event_date: 123 },
+  ]) assert.equal((await submitListing({ actor: eventActor, input: { ...event, ...fields }, repository, review: approve })).code, 'invalid_listing');
+  assert.equal((await submitListing({ actor: eventActor, input: { ...event, event_date: '2028-02-29', event_time: '23:59' }, repository, review: approve })).ok, true);
+});
+
+test('limited events require an integer seat count, without coercion', async () => {
+  const eventActor = { ...actor, role: 'school_admin' };
+  const event = { ...input, category: 'Мероприятия', event_type: 'limited' };
+  const repository = { createListing: async () => ({ id: 'event' }) };
+  for (const max_seats of [null, '1', [1], true, 0, 501, 1.5])
+    assert.equal((await submitListing({ actor: eventActor, input: { ...event, max_seats }, repository, review: approve })).code, 'invalid_listing');
+  assert.equal((await submitListing({ actor: eventActor, input: { ...event, max_seats: 500 }, repository, review: approve })).ok, true);
+});

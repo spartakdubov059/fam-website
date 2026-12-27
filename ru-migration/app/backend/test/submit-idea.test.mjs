@@ -4,15 +4,15 @@ import { submitIdea } from '../services/submit-idea.mjs';
 
 const actor = { id: 'synthetic-user', school_id: 'synthetic-school', role: 'student' };
 
-test('benign idea uses the free local fallback and enters the existing school review for its authenticated profile', async () => {
+test('benign idea awaits human review without a provider and preserves its authenticated profile', async () => {
   let saved;
   const result = await submitIdea({ actor, input: { text: 'Нужен школьный книжный обмен', user_id: 'forged' },
     repository: { createIdea: async value => { saved = value; return { id: 'synthetic-idea' }; } } });
   assert.equal(result.ok, true);
-  assert.equal(result.status, 'approved');
+  assert.equal(result.status, 'pending');
   assert.equal(saved.user_id, actor.id);
   assert.equal(saved.school_id, actor.school_id);
-  assert.equal(saved.ai_status, 'approved');
+  assert.equal(saved.ai_status, 'pending');
   assert.equal(saved.admin_status, 'new');
 });
 
@@ -65,10 +65,30 @@ test('idea images accept at most three own pending WebP keys and remain pending 
   }
   const invalidActor = await submitIdea({ actor, input: { text: 'Идея школы', image_keys: [keys[0]] }, repository: {} });
   assert.equal(invalidActor.code, 'invalid_idea', 'image ownership path requires a UUID account id');
+  let reviewed = false;
+  let stored = false;
+  const foreignKey = 'pending/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/11111111-1111-4111-8111-111111111111.webp';
+  const foreign = await submitIdea({ actor: { ...actor, id: userId },
+    input: { text: 'Идея школы', image_keys: [foreignKey] },
+    review: async () => { reviewed = true; return { action: 'ok' }; },
+    repository: { createIdea: async () => { stored = true; return { id: 'unexpected' }; } } });
+  assert.equal(foreign.code, 'invalid_idea');
+  assert.equal(reviewed, false);
+  assert.equal(stored, false);
 });
 
 test('surfaces persistent idea quotas as a rate limit instead of a database failure', async () => {
   const result = await submitIdea({ actor, input: { text: 'Школьный книжный клуб' },
     repository: { createIdea: async () => ({ ok: false, code: 'rate_limited' }) } });
   assert.deepEqual(result, { ok: false, code: 'rate_limited' });
+});
+
+test('idea retries require a valid submission ID and surface conflicts', async () => {
+  const submission_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  let saved;
+  const repository = { createIdea: async value => { saved = value; return { ok: false, code: 'submission_conflict' }; } };
+  assert.equal((await submitIdea({ actor, input: { text: 'Школьный клуб', submission_id: 'invalid' }, repository })).code, 'invalid_idea');
+  assert.deepEqual(await submitIdea({ actor, input: { text: 'Школьный клуб', submission_id }, repository }),
+    { ok: false, code: 'submission_conflict' });
+  assert.equal(saved.submission_id, submission_id);
 });

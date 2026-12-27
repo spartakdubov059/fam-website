@@ -5,7 +5,8 @@ function decodeJson(segment) {
 }
 function safeUrl(value, label) {
   const url = new URL(value);
-  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname)) throw new TypeError(`${label} must use HTTPS`);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+    throw new TypeError(`${label} must use HTTPS`);
   if (url.username || url.password || url.hash) throw new TypeError(`${label} is invalid`);
   return url;
 }
@@ -34,7 +35,8 @@ export function createOidcBearerAuthenticator({ issuer, audience, jwksUri, fetch
           || (Object.hasOwn(claims, 'nbf') && (!Number.isFinite(claims.nbf) || claims.nbf > now + 5))) return null;
       if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 255) return null;
       if (!cachedKeys || clock() - cachedAt > cacheMs) {
-        const response = await fetchImpl(keysUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+        const response = await fetchImpl(keysUrl, { headers: { accept: 'application/json' }, redirect: 'error',
+          signal: AbortSignal.timeout(5000) });
         if (!response.ok) return null;
         const body = await response.json();
         if (!Array.isArray(body.keys)) return null;

@@ -18,6 +18,7 @@ test('issues random server challenges bound to the authenticated target', async 
 });
 test('rejects unverified, stale and client-selected identities before writing', async () => {
   for (const identity of [null, { ...target, issuer: 'https://other.invalid' }, { ...target, step_up_confirmed_at: null },
+    { ...target, step_up_confirmed_at: null, authenticated_at: seconds },
     { ...target, step_up_confirmed_at: seconds - 301 }, { ...target, step_up_confirmed_at: seconds + 1 }]) {
     const f = fixture(identity); assert.equal((await f.service.issue({ legacyUserId: user }, {})).ok, false); assert.equal(f.calls.length, 0);
   }

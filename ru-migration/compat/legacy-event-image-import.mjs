@@ -29,6 +29,8 @@ export async function importLegacyEventImageBatch(objects, options = {}) {
     }
     imported.push({ target_key: image.target_key, owner_id: image.owner_id, sha256: image.sha256, created: result.created });
   }
+  const manifest = plan.images.map(({ source_key, owner_id, target_key, content_type, size, sha256 }) =>
+    ({ source_key, owner_id, target_key, content_type, size, sha256 }));
   return { ok: true, code: 'LEGACY_EVENT_IMAGE_IMPORT_PASS', inventory_sha256: plan.inventory_sha256,
-    imported, live_cutover_authorized: false };
+    imported, manifest, live_cutover_authorized: false };
 }

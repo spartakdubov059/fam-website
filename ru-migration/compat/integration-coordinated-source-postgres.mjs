@@ -23,7 +23,28 @@ try {
   await admin.query('INSERT INTO public.synthetic_snapshot_links VALUES($1,$2)',[listing,'before']);
   await admin.query('INSERT INTO public.notification_reads VALUES($1,$2,$3)',[user,'synthetic:notice','2026-12-01T10:00:00.123456Z']);
   await assert.rejects(reader.query('UPDATE public.favorites SET created_at=NULL'));
+  await admin.query(`CREATE TABLE public.synthetic_rls_guard(id uuid PRIMARY KEY);
+    INSERT INTO public.synthetic_rls_guard VALUES ('12345678-1234-4234-8234-123456789001');
+    ALTER TABLE public.synthetic_rls_guard ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY hide_rows ON public.synthetic_rls_guard FOR SELECT USING (false);
+    GRANT SELECT ON public.synthetic_rls_guard TO synthetic_snapshot_reader;`);
+  assert.equal((await reader.query('SELECT id FROM public.synthetic_rls_guard')).rows.length,0);
   await withCoordinatedSourceSnapshot(reader, async scoped => {
+    const client = await scoped.connect();
+    try {
+      await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await assert.rejects(client.query('SELECT id FROM public.synthetic_rls_guard'), error => error.code === '42501');
+      await client.query('ROLLBACK');
+    } finally { client.release(); }
+  });
+  await withCoordinatedSourceSnapshot(reader, async scoped => {
+    const guarded = await scoped.connect();
+    try {
+      await guarded.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      await assert.rejects(guarded.query('SELECT 1; COMMIT; SELECT 2'), /READ_REQUIRED/);
+      assert.equal((await guarded.query('SELECT $1::text AS value;', ['a;b'])).rows[0].value, 'a;b');
+      await guarded.query('COMMIT');
+    } finally { guarded.release(); }
     const source = createPostgresFavoriteSnapshotReader(scoped);
     const before = await exportLegacyFavorites({snapshotReader:source,...catalogs,pageSize:1});
     assert.equal(before.ok,true,JSON.stringify(before));
@@ -62,5 +83,5 @@ try {
   assert.equal(batch.ok,true,JSON.stringify(batch));
   assert.equal(batch.exports[1].mapping.rows[0].read_at,'2026-12-01T10:00:00.123456Z');
   assert.equal(batch.live_import_authorized,false);
-  console.log('POSTGRES_COORDINATED_SNAPSHOT_PASS: concurrent update isolated across exporter transactions');
+  console.log('POSTGRES_COORDINATED_SNAPSHOT_PASS: concurrent updates isolated; multi-statement escape rejected');
 } finally { await reader.end(); await admin.end(); }

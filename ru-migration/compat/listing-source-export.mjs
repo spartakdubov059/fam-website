@@ -6,7 +6,7 @@ const SOURCE_COLUMNS = Object.freeze([
   'image_url', 'city', 'school_id', 'is_event', 'max_seats', 'event_date', 'event_time', 'event_type',
   'moderation_status', 'photo_status',
 ]);
-const IMAGE_QUEUE_COLUMNS = Object.freeze(['listing_id', 'user_id', 'image_path', 'status', 'created_at']);
+const IMAGE_QUEUE_COLUMNS = Object.freeze(['queue_id','listing_id', 'user_id', 'image_path', 'status', 'created_at']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail = code => Object.freeze({ ok: false, code, live_import_authorized: false });
 const digest = (label, rows) => createHash('sha256')
@@ -15,20 +15,19 @@ const digest = (label, rows) => createHash('sha256')
 
 const LISTINGS_SQL = `SELECT id, user_id, title, category, description, price_text, status,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
-  image_url, city, school_id, is_event, max_seats, event_date, event_time, event_type,
+  image_url, city, school_id, is_event, max_seats, event_date::text AS event_date, event_time::text AS event_time, event_type,
   moderation_status, photo_status
   FROM public.listings
   WHERE ($1::uuid IS NULL OR id > $1::uuid)
   ORDER BY id ASC
   LIMIT $2`;
 
-const IMAGE_QUEUE_SQL = `SELECT listing_id, user_id, image_path, status,
+const IMAGE_QUEUE_SQL = `SELECT id AS queue_id, listing_id, user_id, image_path, status,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
   FROM private.listing_image_moderation_queue
-  WHERE listing_id = ANY($1::uuid[])
-    AND ($2::uuid IS NULL OR listing_id > $2::uuid)
-  ORDER BY listing_id ASC
-  LIMIT $3`;
+  WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  ORDER BY id ASC
+  LIMIT $2`;
 
 const exactFields = (row, fields) => row !== null && typeof row === 'object' && !Array.isArray(row)
   && Object.keys(row).length === fields.length && fields.every(field => Object.hasOwn(row, field));
@@ -93,13 +92,20 @@ export function createPostgresListingSnapshotReader(pool) {
         });
         const ids = listings.map(row => row.id);
         if (ids.some(id => !UUID.test(id)) || new Set(ids).size !== ids.length) throw sourceError('LISTING_IDS_INVALID');
-        const imageQueue = ids.length ? await readPages(client.query.bind(client), {
+        // Read the entire queue, including orphaned rows. Filtering by known
+        // listings would silently hide broken source relationships.
+        const queueRows = await readPages(client.query.bind(client), {
           sql: IMAGE_QUEUE_SQL, fields: IMAGE_QUEUE_COLUMNS, pageSize, maxRows,
-          afterOf: row => row.listing_id,
-          paramsForPage: (after, limit) => [ids, after, limit],
+          afterOf: row => row.queue_id,
+          paramsForPage: (after, limit) => [after, limit],
           readFailureCode: 'LISTING_IMAGE_QUEUE_READ_FAILED',
-        }) : [];
-        if (imageQueue.some(row => !ids.includes(row.listing_id))) throw sourceError('LISTING_IMAGE_QUEUE_SCOPE_INVALID');
+        });
+        const imageQueue=queueRows.map(({queue_id,...row})=>row);
+        if(queueRows.some(row=>!UUID.test(row.queue_id)))throw sourceError('LISTING_IMAGE_QUEUE_ID_INVALID');
+        const listingIds=new Set(ids);
+        if (imageQueue.some(row => !listingIds.has(row.listing_id))) throw sourceError('LISTING_IMAGE_QUEUE_SCOPE_INVALID');
+        if(new Set(imageQueue.map(row=>row.listing_id)).size!==imageQueue.length)
+          throw sourceError('LISTING_IMAGE_QUEUE_AMBIGUOUS');
         await client.query('COMMIT');
         inTransaction = false;
         return Object.freeze({
@@ -123,7 +129,7 @@ export function createPostgresListingSnapshotReader(pool) {
 // Reads two complete, transactionally consistent snapshots and refuses drift.
 // Optional mediaStore may stage private objects. No YDB, auth, or cutover access.
 export async function exportPublicListings({ snapshotReader, profiles, pageSize = 100, maxRows = 10000,
-  sourceOrigin, readSourceObject, mediaStore } = {}) {
+  sourceOrigin, readSourceObject, mediaStore, maxMediaBytes } = {}) {
   if (typeof snapshotReader?.readSnapshot !== 'function' || !Array.isArray(profiles)
       || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500
       || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > 10000) {
@@ -147,13 +153,12 @@ export async function exportPublicListings({ snapshotReader, profiles, pageSize 
   const mediaPresent = second.imageQueue.length > 0 || second.listings.some(row =>
     (typeof row.image_url === 'string' && row.image_url !== '') || row.photo_status !== 'none');
   if (mediaPresent && (typeof sourceOrigin !== 'string' || typeof readSourceObject !== 'function'
-      || typeof mediaStore?.put !== 'function' || typeof mediaStore?.get !== 'function'
-      || typeof mediaStore?.delete !== 'function')) {
+      || typeof mediaStore?.put !== 'function' || typeof mediaStore?.get !== 'function')) {
     return fail('LISTING_MEDIA_RECONCILIATION_REQUIRED');
   }
   const mapping = mediaPresent
     ? await mapLegacyListingsWithMedia(second.listings, { profiles, sourceOrigin, readSourceObject, mediaStore,
-      imageReviewQueue: second.imageQueue })
+      imageReviewQueue: second.imageQueue, maxTotalBytes: maxMediaBytes })
     : mapLegacyListings(second.listings, { profiles });
   if (!mapping.ok) return Object.freeze({ ...mapping, live_import_authorized: false });
   const profileSnapshotDigest = digest('fam-ru-listing-owner-school-map-v1',
@@ -162,6 +167,7 @@ export async function exportPublicListings({ snapshotReader, profiles, pageSize 
     ok: true,
     code: 'LISTING_SOURCE_EXPORTED',
     source_table: 'public.listings',
+    source_tables: Object.freeze(['public.listings','private.listing_image_moderation_queue']),
     row_count: second.listings.length,
     source_digest: second.listingsDigest,
     image_queue_digest: second.imageQueueDigest,

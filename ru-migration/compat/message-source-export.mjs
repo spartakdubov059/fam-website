@@ -56,12 +56,32 @@ export function createPostgresMessageSnapshotReader(pool){
       if(inTransaction)try{await client.query('ROLLBACK');}catch{/* release still runs */}
       return fail(error?.sourceCode??'MESSAGE_SOURCE_READ_FAILED');
     }finally{try{client?.release?.();}catch{/* connection owner handles discard */}}
+  },async verifyMissingListings(ids){
+    if(!Array.isArray(ids)||!ids.length||ids.length>10000||new Set(ids).size!==ids.length
+      ||ids.some(id=>typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))
+      return fail('INVALID_MISSING_LISTING_CHECK');
+    let client,begun=false;
+    try{
+      client=await pool.connect();
+      await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');begun=true;
+      await client.query('SET LOCAL row_security = off');
+      for(let offset=0;offset<ids.length;offset+=500){
+        const result=await client.query('SELECT id FROM public.listings WHERE id = ANY($1::uuid[]) LIMIT 1',[ids.slice(offset,offset+500)]);
+        if(!Array.isArray(result?.rows)||result.rows.length>1)throw Error('invalid listing lookup');
+        if(result.rows.length){await client.query('ROLLBACK');begun=false;return fail('HISTORICAL_LISTING_STILL_EXISTS');}
+      }
+      await client.query('COMMIT');begun=false;
+      return {ok:true,live_import_authorized:false};
+    }catch{
+      if(begun)try{await client.query('ROLLBACK');}catch{}
+      return fail('HISTORICAL_LISTING_CHECK_FAILED');
+    }finally{try{client?.release?.();}catch{}}
   }});
 }
 
 // Message bodies require a separate exact-row human review manifest. Missing
 // or stale decisions fail closed; this helper does not establish reviewer authority.
-export async function exportLegacyMessages({snapshotReader,profiles,listings,reviewManifest,pageSize=100,maxRows=10000}={}){
+export async function exportLegacyMessages({snapshotReader,profiles,listings,reviewManifest,orphanListingReviews=[],pageSize=100,maxRows=10000}={}){
   if(typeof snapshotReader?.readSnapshot!=='function'||!Array.isArray(profiles)||!Array.isArray(listings)
       ||(reviewManifest!==undefined&&!Array.isArray(reviewManifest))||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
       ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_MESSAGE_EXPORT_CONFIG');
@@ -75,8 +95,16 @@ export async function exportLegacyMessages({snapshotReader,profiles,listings,rev
   if(!validSnapshot(first)||!validSnapshot(second))return fail('INVALID_MESSAGE_SOURCE_SNAPSHOT');
   if(first.snapshotDigest!==second.snapshotDigest||first.messages.length!==second.messages.length)
     return fail('MESSAGE_SOURCE_CHANGED_DURING_EXPORT');
-  const mapping=mapLegacyMessages(second.messages,{profiles,listings,reviewManifest:reviewManifest??[]});
+  const mapping=mapLegacyMessages(second.messages,{profiles,listings,reviewManifest:reviewManifest??[],orphanListingReviews});
   if(!mapping.ok)return Object.freeze({...mapping,live_import_authorized:false});
+  if(mapping.orphan_listing_references?.length){
+    if(typeof snapshotReader.verifyMissingListings!=='function')return fail('HISTORICAL_LISTING_CHECK_REQUIRED');
+    try{
+      const ids=[...new Set(mapping.orphan_listing_references.map(row=>row.listing_id))];
+      const check=await snapshotReader.verifyMissingListings(ids);
+      if(!check?.ok||check.live_import_authorized!==false)return fail(check?.code??'HISTORICAL_LISTING_CHECK_FAILED');
+    }catch{return fail('HISTORICAL_LISTING_CHECK_FAILED');}
+  }
   return Object.freeze({ok:true,code:'MESSAGE_SOURCE_EXPORTED',source_table:'public.messages',
     row_count:second.messages.length,source_digest:second.sourceDigest,snapshot_digest:second.snapshotDigest,
     mapping,live_import_authorized:false});

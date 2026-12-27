@@ -23,7 +23,7 @@ const snapshotReader={async readSnapshot(){return {ok:true,requests:sourceReques
 const exported=await exportLegacySchoolRoleRequests({snapshotReader,linkedProfiles:profiles});
 assert.equal(exported.ok,true,JSON.stringify(exported));
 const mapped=exported.mapping;
-const driver=new Driver('grpc://127.0.0.1:2136/local');let sql,connected=false;
+const driver=new Driver(`grpc://127.0.0.1:${process.env.FAM_RU_SYNTHETIC_YDB_PORT??2136}/local`,{'ydb.sdk.enable_discovery':false});let sql,connected=false;
 try{
   await driver.ready();connected=true;
   const client=query(driver);sql=(strings,...values)=>{const stmt=client(strings,...values);stmt.on('error',()=>{});return stmt;};sql.begin=client.begin.bind(client);
@@ -31,7 +31,7 @@ try{
     await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active) VALUES (${issuer},${subject},${userId},${schoolId},'student',true);`;
     await tx`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active) VALUES (${issuer},${adminSubject},${adminId},${schoolId},'school_admin',true);`;
   });
-  const importer=createSchoolRoleRequestYdbImporter(sql);
+  const importer=createSchoolRoleRequestYdbImporter(sql,{batchSize:1});
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SCHOOL_ROLE_REQUEST_BATCH_IMPORTED',requests_inserted:1,requests_unchanged:0,history_inserted:4,history_unchanged:0,source_request_count:2,live_import_authorized:false});
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SCHOOL_ROLE_REQUEST_BATCH_IMPORTED',requests_inserted:0,requests_unchanged:1,history_inserted:0,history_unchanged:4,source_request_count:2,live_import_authorized:false});
   const latest=(await sql`SELECT request_id,requested_role,status,review_note FROM fam_school_role_requests WHERE issuer=${issuer} AND subject=${subject};`)[0];

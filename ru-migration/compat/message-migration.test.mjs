@@ -77,3 +77,18 @@ test('synthetic YDB rehearsal connects the source snapshot, reviewed mapper and 
   assert.ok(workflow.includes('integration-synthetic-message-import.mjs'));
   assert.ok(workflow.includes('54_message_nullable_deleted_participants.yql'));
 });
+
+test('historical listing references require exact separate review and never override a known listing',()=>{
+  const messages=[row()];
+  const orphan={source_id:messageId,source_sha256:legacyMessageReviewDigest(messages[0]),listing_id:listingId,
+    school_id:'synthetic-school',decision:'retain_historical_reference'};
+  const options={profiles,listings:[],...review(messages)};
+  assert.equal(mapLegacyMessages(messages,options).code,'MESSAGE_LISTING_SCOPE_MISMATCH');
+  const result=mapLegacyMessages(messages,{...options,orphanListingReviews:[orphan]});
+  assert.equal(result.ok,true); assert.equal(result.rows[0].listing_id,listingId);
+  assert.deepEqual(result.orphan_listing_references,[orphan]);
+  assert.equal(mapLegacyMessages(messages,{...options,orphanListingReviews:[{...orphan,school_id:'other'}]}).ok,false);
+  assert.equal(mapLegacyMessages(messages,{...options,orphanListingReviews:[{...orphan,source_sha256:'a'.repeat(64)}]}).ok,false);
+  assert.equal(mapLegacyMessages(messages,{...options,listings,orphanListingReviews:[orphan]}).ok,false);
+  assert.equal(mapLegacyMessages(messages,{...options,orphanListingReviews:[orphan,orphan]}).ok,false);
+});

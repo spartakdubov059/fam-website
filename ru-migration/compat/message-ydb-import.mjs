@@ -1,4 +1,5 @@
 import { toYdbTimestamp } from './notification-read-ydb-import.mjs';
+import { legacyMessageReviewDigest } from './message-migration.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
@@ -14,7 +15,7 @@ const importCodeOf=error=>{
 };
 
 function prepare(mapped){
-  if(!exact(mapped,['ok','code','rows','live_import_authorized'])||mapped.ok!==true
+  if(!(exact(mapped,['ok','code','rows','live_import_authorized'])||exact(mapped,['ok','code','rows','live_import_authorized','orphan_listing_references']))||mapped.ok!==true
       ||mapped.code!=='MESSAGE_MAPPING_READY'||mapped.live_import_authorized!==false
       ||!Array.isArray(mapped.rows)||mapped.rows.length>10000)return fail('INVALID_MESSAGE_IMPORT_PLAN');
   const ids=new Set(),rows=[];
@@ -33,7 +34,24 @@ function prepare(mapped){
     ids.add(row.id);rows.push(Object.freeze({...row}));
   }
   rows.sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
-  return {ok:true,rows};
+  const orphanReferences=new Map();
+  if(Object.hasOwn(mapped,'orphan_listing_references')){
+    if(!Array.isArray(mapped.orphan_listing_references)||!mapped.orphan_listing_references.length
+      ||mapped.orphan_listing_references.length>rows.length)return fail('INVALID_MESSAGE_ORPHAN_REFERENCES');
+    const byId=new Map(rows.map(row=>[row.id,row]));
+    for(const entry of mapped.orphan_listing_references){
+      if(!exact(entry,['source_id','source_sha256','listing_id','school_id','decision'])||orphanReferences.has(entry.source_id)
+        ||entry.decision!=='retain_historical_reference')return fail('INVALID_MESSAGE_ORPHAN_REFERENCES');
+      const row=byId.get(entry.source_id);
+      if(!row||!UUID.test(row.listing_id)||entry.listing_id!==row.listing_id||entry.school_id!==row.school_id)
+        return fail('INVALID_MESSAGE_ORPHAN_REFERENCES');
+      const source={id:row.id,sender_id:row.sender_id,receiver_id:row.receiver_id,listing_id:row.listing_id,
+        body:row.body,is_read:row.is_read,created_at:row.created_at};
+      if(entry.source_sha256!==legacyMessageReviewDigest(source))return fail('INVALID_MESSAGE_ORPHAN_REFERENCES');
+      orphanReferences.set(row.id,Object.freeze({...entry}));
+    }
+  }
+  return {ok:true,rows,orphanReferences};
 }
 
 // Transactional writer for a reviewed offline mapper result. It reads no source
@@ -55,7 +73,8 @@ export function createMessageYdbImporter(sql){
           }
           if(row.listing_id!==''){
             const listing=rows(await tx`SELECT user_id,school_id FROM fam_listings WHERE id = ${row.listing_id} LIMIT 2;`);
-            if(listing.length!==1||listing[0].school_id!==row.school_id
+            const historical=plan.orphanReferences.has(row.id);
+            if(historical ? listing.length!==0 : listing.length!==1||listing[0].school_id!==row.school_id
                 ||![row.sender_id,row.receiver_id].includes(listing[0].user_id))abort('MESSAGE_TARGET_LISTING_SCOPE_MISMATCH');
           }
           const timestamp=toYdbTimestamp(row.created_at);
@@ -94,3 +113,5 @@ export function createMessageYdbImporter(sql){
     }catch(error){return fail(importCodeOf(error)??'MESSAGE_IMPORT_ROLLED_BACK');}
   }});
 }
+
+export { prepare as validateMessageImportPlan };

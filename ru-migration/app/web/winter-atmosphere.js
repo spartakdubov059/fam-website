@@ -5,8 +5,37 @@ export function winterTime(date) {
   return hour >= 5 && hour < 10 ? 'morning' : hour >= 10 && hour < 17 ? 'day'
     : hour >= 17 && hour < 21 ? 'evening' : 'night';
 }
+export const WINTER_TIME_CHOICES = Object.freeze({ auto: 'Авто', morning: 'Утро', day: 'День', evening: 'Вечер', night: 'Ночь' });
+export function resolveWinterTime(date, choice = 'auto') {
+  return choice !== 'auto' && Object.hasOwn(WINTER_TIME_CHOICES, choice) ? choice : winterTime(date);
+}
 export function winterActive(date) {
   return Number.isFinite(date.getTime()) && date.getTime() < WINTER_END;
+}
+
+// Weather profiles follow the seasonal settings of the original interface.
+const WEATHER = {
+  fairytale: [['light', .22, 7, 3], ['steady', .46, 12, 6], ['soft-flurry', .66, 22, 2],
+    ['heavy', .84, 18, 1], ['quiet', .08, 3, 1]],
+  soviet: [['light', .2, 9, 2], ['steady', .5, 15, 6], ['wind-gust', .78, 34, 2],
+    ['heavy', .9, 19, 1], ['quiet', .08, 4, 1]],
+  evening: [['light', .18, 8, 3], ['steady', .42, 18, 4], ['wind-vortex', .58, 42, 2],
+    ['heavy', .78, 29, 1], ['lull', .035, 2, 2]],
+};
+export function chooseWinterWeather(mode, previous, random = Math.random) {
+  const exposure = mode === 'evening' ? 1.15 : mode === 'soviet' ? 1 : .72;
+  const extra = [['calm', .31, 5 * exposure, 2], ['spindrift', .42, 36 * exposure, 1],
+    ['blizzard', .96, 68 * exposure, 1]];
+  if (mode !== 'soviet') extra.push(['wind-gust', .56, 44 * exposure, 1]);
+  if (mode !== 'evening') extra.push(['wind-vortex', .62, 24 * exposure, 1]);
+  const options = [...(WEATHER[mode] || WEATHER.fairytale), ...extra].filter(([name]) => name !== previous);
+  let pick = random() * options.reduce((sum, item) => sum + item[3], 0);
+  for (const [name, density, wind, weight] of options) {
+    pick -= weight;
+    if (pick < 0) return { name, density, wind };
+  }
+  const [name, density, wind] = options.at(-1);
+  return { name, density, wind };
 }
 
 export function mountWinterAtmosphere({ document = globalThis.document, window = globalThis.window } = {}) {
@@ -21,7 +50,35 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
   document.body.prepend(layer);
   document.body.classList.add('ru-winter-active');
   const context = canvas.getContext('2d');
-  let frame = 0, last = 0, timer = 0, width = 0, height = 0, flakes = [];
+  let frame = 0, last = 0, timer = 0, width = 0, height = 0, flakes = [], timeChoice = 'auto';
+  let weatherTimer = 0, mode = '', weather = 'steady', density = .38, targetDensity = .38;
+  let wind = 0, targetWind = 0, swirl = null;
+  const random = (a, b) => a + Math.random() * (b - a);
+  function scheduleWeather(delay = random(15000, 31000)) {
+    window.clearTimeout(weatherTimer);
+    if (document.hidden || motion.matches || !mode) return;
+    weatherTimer = window.setTimeout(() => {
+      const state = chooseWinterWeather(mode, weather);
+      weather = state.name; targetDensity = state.density;
+      const direction = Math.random() < .5 ? -1 : 1;
+      targetWind = direction * random(state.wind * .38, state.wind);
+      swirl = weather === 'wind-vortex' ? { x: random(.28, .72) * width, y: random(.38, .74) * height,
+        radius: Math.min(width, height) * .32, start: window.performance.now(), direction } : null;
+      layer.dataset.weather = weather;
+      layer.style.setProperty('--smoke-wind', `${targetWind * .56}px`);
+      scheduleWeather(weather === 'blizzard' ? random(6800, 10500) : random(15000, 31000));
+    }, delay);
+  }
+  function syncTheme() {
+    const next = document.body.dataset.winterMode;
+    const valid = Object.hasOwn(WEATHER, next) ? next : 'fairytale';
+    if (mode === valid) return;
+    mode = valid; weather = 'steady'; swirl = null; wind = 0;
+    density = targetDensity = { fairytale: .38, soviet: .46, evening: .34 }[mode];
+    targetWind = { fairytale: 8, soviet: 13, evening: 10 }[mode];
+    layer.dataset.weather = weather;
+    scheduleWeather(random(4500, 8000));
+  }
   function resize() {
     width = window.innerWidth; height = window.innerHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -30,7 +87,7 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     const count = Math.min(112, Math.max(24, Math.round(width * height / 11000)));
     flakes = Array.from({ length: count }, () => ({
       x: Math.random() * width, y: Math.random() * height, depth: Math.random(),
-      phase: Math.random() * Math.PI * 2,
+      phase: Math.random() * Math.PI * 2, activation: Math.random(),
     }));
   }
   function stop() {
@@ -45,14 +102,27 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     if (last && time - last < 1000 / 24) return;
     const delta = last ? Math.min((time - last) / 1000, .1) : 0;
     last = time;
+    const blend = 1 - Math.exp(-delta * .7);
+    wind += (targetWind - wind) * blend; density += (targetDensity - density) * blend;
+    const turnAge = swirl ? (time - swirl.start) / 9000 : 1;
+    if (turnAge >= 1) swirl = null;
+    const rotation = swirl ? swirl.direction * Math.sin(Math.PI * turnAge) * delta * 3.4 : 0;
     context.clearRect(0, 0, width, height);
     for (const flake of flakes) {
       flake.phase += delta * (.5 + flake.depth);
-      flake.x += delta * (5 + 13 * flake.depth + Math.sin(flake.phase) * 8);
+      flake.x += delta * (wind * (.35 + flake.depth) + Math.sin(flake.phase) * 8);
       flake.y += delta * (12 + 35 * flake.depth);
+      if (swirl) {
+        const dx = flake.x - swirl.x, dy = flake.y - swirl.y;
+        const turn = rotation * Math.max(0, 1 - (dx * dx + dy * dy) / (swirl.radius * swirl.radius));
+        flake.x -= dy * turn; flake.y += dx * turn;
+      }
       if (flake.y > height + 4) { flake.y = -4; flake.x = Math.random() * width; }
       if (flake.x > width + 4) flake.x = -4;
-      context.globalAlpha = .18 + .5 * flake.depth;
+      if (flake.x < -4) flake.x = width + 4;
+      const visibility = Math.max(0, Math.min(1, (density - flake.activation) * 9 + .12));
+      if (!visibility) continue;
+      context.globalAlpha = (.18 + .5 * flake.depth) * visibility;
       context.fillStyle = '#f4faff';
       context.beginPath();
       const radius = .6 + 1.7 * flake.depth;
@@ -63,24 +133,36 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
   }
   function syncMotion() {
     stop();
-    if (!document.hidden && !motion.matches && context) frame = window.requestAnimationFrame(draw);
+    window.clearTimeout(weatherTimer);
+    if (!document.hidden && !motion.matches && context) {
+      scheduleWeather(random(4500, 8000));
+      frame = window.requestAnimationFrame(draw);
+    }
   }
+  const observer = typeof window.MutationObserver === 'function' ? new window.MutationObserver(syncTheme) : null;
+  observer?.observe(document.body, { attributes: true, attributeFilter: ['data-winter-mode'] });
   function dispose() {
-    stop(); window.clearTimeout(timer);
+    stop(); window.clearTimeout(timer); window.clearTimeout(weatherTimer); observer?.disconnect();
     window.removeEventListener('resize', resize);
     document.removeEventListener('visibilitychange', syncMotion);
     motion.removeEventListener?.('change', syncMotion);
     layer.remove(); document.body.classList.remove('ru-winter-active');
   }
   function updateTime() {
+    window.clearTimeout(timer);
     const now = new Date();
     if (!winterActive(now)) { dispose(); return; }
-    layer.dataset.time = winterTime(now);
-    timer = window.setTimeout(updateTime, 60000);
+    layer.dataset.time = resolveWinterTime(now, timeChoice);
+    document.body.dataset.winterTime = layer.dataset.time;
+    if (timeChoice === 'auto') timer = window.setTimeout(updateTime, 60000);
   }
-  resize(); updateTime(); syncMotion();
+  resize(); updateTime(); syncTheme(); syncMotion();
   window.addEventListener('resize', resize, { passive: true });
   document.addEventListener('visibilitychange', syncMotion);
   motion.addEventListener?.('change', syncMotion);
+  dispose.setTimeChoice = choice => {
+    timeChoice = Object.hasOwn(WINTER_TIME_CHOICES, choice) ? choice : 'auto';
+    updateTime();
+  };
   return dispose;
 }

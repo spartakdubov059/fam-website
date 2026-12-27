@@ -63,3 +63,14 @@ test('rejects unsafe URLs, unsupported bytes, and target readback drift', async 
   assert.equal((await stageLegacyEventMedia(event, options({ mediaStore: imageStore({ sha256: '0'.repeat(64) }) }))).code,
     'LEGACY_EVENT_IMAGE_READBACK_MISMATCH');
 });
+
+test('a changing event image is rejected before target storage is written', async () => {
+  let reads = 0, writes = 0;
+  const result = await stageLegacyEventMedia(event, options({
+    readSourceObject: async () => ({ bytes: Buffer.from(String(++reads)), contentType: 'image/png' }),
+    mediaStore: { async put() { writes++; }, async get() {} },
+  }));
+  assert.equal(result.code, 'LEGACY_EVENT_IMAGE_READ_FAILED');
+  assert.equal(reads, 2);
+  assert.equal(writes, 0);
+});

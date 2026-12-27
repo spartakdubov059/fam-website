@@ -40,16 +40,18 @@ async function readSuspensions(query,{pageSize,maxRows}){
 // email, credentials, or tokens. A caller must supply a truly read-only pool.
 export function createPostgresSuspensionSnapshotReader(pool){
   if(typeof pool?.connect!=='function')throw new TypeError('read-only PostgreSQL pool required');
-  return Object.freeze({async readSnapshot({pageSize=100,maxRows=500}={}){
+  return Object.freeze({async readSnapshot({pageSize=100,maxRows=10000,reviewerIds=[]}={}){
     if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>250
-        ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>500)return fail('INVALID_SUSPENSION_EXPORT_CONFIG');
+        ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000
+        ||!Array.isArray(reviewerIds)||reviewerIds.length>10000||reviewerIds.some(id=>!UUID.test(id))
+        ||new Set(reviewerIds).size!==reviewerIds.length)return fail('INVALID_SUSPENSION_EXPORT_CONFIG');
     let client,inTransaction=false;
     try{
       client=await pool.connect();
       if(typeof client?.query!=='function'||typeof client?.release!=='function')return fail('SUSPENSION_SOURCE_READ_FAILED');
       await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');inTransaction=true;
       const suspensions=await readSuspensions(client.query.bind(client),{pageSize,maxRows});
-      const ids=[...new Set(suspensions.flatMap(row=>[row.target_id,row.issued_by,row.lifted_by].filter(Boolean)))].sort();
+      const ids=[...new Set(suspensions.flatMap(row=>[row.target_id,row.issued_by,row.lifted_by].filter(Boolean)).concat(reviewerIds))].sort();
       let profiles=[];
       if(ids.length){
         const result=await client.query(PROFILE_SQL,[ids]);const expected=new Set(ids);
@@ -70,15 +72,15 @@ export function createPostgresSuspensionSnapshotReader(pool){
 }
 
 const validSnapshot=value=>exact(value,['ok','suspensions','profiles','snapshotDigest'])&&value.ok===true
-  &&Array.isArray(value.suspensions)&&value.suspensions.length<=500&&value.suspensions.every(row=>exact(row,FIELDS))
-  &&Array.isArray(value.profiles)&&value.profiles.length<=1500&&value.profiles.every(row=>exact(row,PROFILE_FIELDS)
+  &&Array.isArray(value.suspensions)&&value.suspensions.length<=10000&&value.suspensions.every(row=>exact(row,FIELDS))
+  &&Array.isArray(value.profiles)&&value.profiles.length<=40000&&value.profiles.every(row=>exact(row,PROFILE_FIELDS)
     &&typeof row.id==='string'&&UUID.test(row.id)&&typeof row.school_id==='string'&&Boolean(row.school_id.trim())&&row.school_id.length<=128)
   &&value.profiles.every((row,index)=>index===0||row.id>value.profiles[index-1].id)
   &&typeof value.snapshotDigest==='string'&&/^[a-f0-9]{64}$/.test(value.snapshotDigest)
   &&digest([value.suspensions,value.profiles])===value.snapshotDigest;
 
 function prepareVerifiedLinks(links,sourceProfiles){
-  if(!Array.isArray(links)||links.length>1500)return null;
+  if(!Array.isArray(links)||links.length>40000)return null;
   const schoolBySource=new Map(sourceProfiles.map(row=>[row.id,row.school_id]));const seen=new Set();
   for(const row of links){
     if(!exact(row,['source_user_id','user_id','issuer','subject','school_id'])||!UUID.test(row.source_user_id)
@@ -93,20 +95,23 @@ function prepareVerifiedLinks(links,sourceProfiles){
 // Identity proof must come from the separate two-sided link flow, and audit
 // decisions are row-level data review only. Neither is supplied by this module.
 export async function exportLegacySuspensions({snapshotReader,linkedProfiles,auditReviewManifest,snapshotAt,
-  pageSize=100,maxRows=500}={}){
+  pageSize=100,maxRows=10000}={}){
   if(typeof snapshotReader?.readSnapshot!=='function'||!Array.isArray(auditReviewManifest)
       ||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>250
-      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>500)return fail('INVALID_SUSPENSION_EXPORT_CONFIG');
+      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_SUSPENSION_EXPORT_CONFIG');
+  if(auditReviewManifest.length>maxRows||auditReviewManifest.some(row=>!UUID.test(row?.reviewed_by)))
+    return fail('INVALID_SUSPENSION_AUDIT_REVIEW_MANIFEST');
+  const reviewerIds=[...new Set(auditReviewManifest.map(row=>row.reviewed_by))].sort();
   let first,second;
   try{
-    first=await snapshotReader.readSnapshot({pageSize,maxRows});if(!first?.ok)return fail(first?.code??'SUSPENSION_SOURCE_READ_FAILED');
-    second=await snapshotReader.readSnapshot({pageSize,maxRows});if(!second?.ok)return fail(second?.code??'SUSPENSION_SOURCE_READ_FAILED');
+    first=await snapshotReader.readSnapshot({pageSize,maxRows,reviewerIds});if(!first?.ok)return fail(first?.code??'SUSPENSION_SOURCE_READ_FAILED');
+    second=await snapshotReader.readSnapshot({pageSize,maxRows,reviewerIds});if(!second?.ok)return fail(second?.code??'SUSPENSION_SOURCE_READ_FAILED');
   }catch{return fail('SUSPENSION_SOURCE_READ_FAILED');}
   if(!validSnapshot(first)||!validSnapshot(second))return fail('INVALID_SUSPENSION_SOURCE_SNAPSHOT');
   if(first.snapshotDigest!==second.snapshotDigest)return fail('SUSPENSION_SOURCE_CHANGED_DURING_EXPORT');
   const verified=prepareVerifiedLinks(linkedProfiles,second.profiles);
   if(!verified)return fail('SUSPENSION_LINKED_PROFILES_INVALID');
-  const sourceIds=new Set(second.suspensions.flatMap(row=>[row.target_id,row.issued_by,row.lifted_by].filter(Boolean)));
+  const sourceIds=new Set(second.suspensions.flatMap(row=>[row.target_id,row.issued_by,row.lifted_by].filter(Boolean)).concat(reviewerIds));
   if([...sourceIds].some(id=>!verified.has(id)))return fail('SUSPENSION_UNLINKED_ACCOUNT');
   const profiles=second.profiles.map(row=>({user_id:row.id,school_id:row.school_id}));
   const mapping=mapLegacySuspensions(second.suspensions,{profiles,snapshotAt,auditReviewManifest});

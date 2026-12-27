@@ -118,3 +118,19 @@ test('synthetic suspension rehearsal calls source exporter before YDB import',()
   const source=readFileSync(new URL('./integration-synthetic-suspension-import.mjs',import.meta.url),'utf8');
   assert.match(source,/exportLegacySuspensions/);assert.match(source,/createSuspensionYdbImporter/);
 });
+
+test('independent audit reviewer is read in the same snapshot and must have a verified link',async()=>{
+  const reviewer='ffffffff-ffff-4fff-8fff-ffffffff0206';
+  const reviewerProfile={id:reviewer,school_id:school};
+  const fixture=poolFor({sourceProfiles:[...profiles,reviewerProfile]});
+  const snapshotReader=createPostgresSuspensionSnapshotReader(fixture.pool);
+  const auditReviewManifest=review(rows).map(row=>({...row,reviewed_by:reviewer}));
+  const reviewerLink={source_user_id:reviewer,user_id:reviewer,school_id:school,
+    issuer:'https://synthetic.invalid',subject:'synthetic-reviewer'};
+  const exported=await exportLegacySuspensions({snapshotReader,linkedProfiles:[...links,reviewerLink],
+    auditReviewManifest,snapshotAt:now});
+  assert.equal(exported.ok,true,JSON.stringify(exported));
+  assert.ok(fixture.calls.filter(call=>call.sql.includes('public.profiles')).every(call=>call.values[0].includes(reviewer)));
+  assert.equal((await exportLegacySuspensions({snapshotReader,linkedProfiles:links,auditReviewManifest,snapshotAt:now})).code,
+    'SUSPENSION_UNLINKED_ACCOUNT');
+});

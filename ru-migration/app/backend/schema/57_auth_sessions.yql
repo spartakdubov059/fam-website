@@ -1,0 +1,9 @@
+-- Short-lived login sessions. Revocation is checked on every authenticated request.
+CREATE TABLE fam_auth_sessions (
+  sid Utf8 NOT NULL,
+  issuer Utf8 NOT NULL,
+  subject Utf8 NOT NULL,
+  expires_at Timestamp NOT NULL,
+  revoked Bool NOT NULL,
+  PRIMARY KEY (sid)
+) WITH (TTL = Interval("PT0S") ON expires_at);

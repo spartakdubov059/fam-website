@@ -77,7 +77,7 @@ export function createPostgresLegacyEventSnapshotReader(pool) {
 }
 
 /** Double-reads a bounded snapshot and maps only stable snapshots with per-row decisions. */
-export async function exportLegacyEvents({ snapshotReader, decisions, existingListingIds,
+export async function exportLegacyEvents({ snapshotReader, decisions, existingListingIds, eventMedia = [],
   pageSize = 100, maxRows = 10_000 } = {}) {
   if (typeof snapshotReader?.readSnapshot !== 'function' || !Array.isArray(decisions)
       || !(existingListingIds instanceof Set) || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500
@@ -93,7 +93,7 @@ export async function exportLegacyEvents({ snapshotReader, decisions, existingLi
   if (!validSnapshot(first) || !validSnapshot(second)) return fail('INVALID_LEGACY_EVENT_SOURCE_SNAPSHOT');
   if (first.snapshotDigest !== second.snapshotDigest || first.rows.length !== second.rows.length)
     return fail('LEGACY_EVENT_SOURCE_CHANGED_DURING_EXPORT');
-  const mapping = mapLegacyEvents(second.rows, decisions, { existingListingIds });
+  const mapping = mapLegacyEvents(second.rows, decisions, { existingListingIds, eventMedia });
   if (!mapping.ok) return Object.freeze({ ...mapping, live_import_authorized: false });
   return Object.freeze({ ok: true, code: 'LEGACY_EVENT_SOURCE_EXPORTED', source_table: 'public.events',
     row_count: second.rows.length, source_digest: second.sourceDigest, snapshot_digest: second.snapshotDigest,

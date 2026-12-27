@@ -1,12 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createYandexIdAuth } from '../auth/yandex-id.mjs';
+import { createTestYandexAuth as createYandexIdAuth } from './helpers/yandex-test-auth.mjs';
+import { createStepUpCookie } from '../auth/step-up-cookie.mjs';
 
 function cookiePair(header) { return header.split(';', 1)[0]; }
 function cookieValue(header) { return decodeURIComponent(cookiePair(header).split('=').slice(1).join('=')); }
 function callbackRequest(state, stateCookie, code = 'synthetic-code') {
   return { method: 'GET', url: `/auth/yandex/callback?${new URLSearchParams({ state, code })}`, headers: { cookie: stateCookie } };
 }
+
+test('a step-up from one login cannot authorize another session of the same account', async () => {
+  const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback',
+    sessionSecret: 'test-session-secret-with-32-bytes-minimum',
+    fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
+      ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) }
+      : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
+  async function login() {
+    const start = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+    const response = await auth.handle(callbackRequest(new URL(start.headers.location).searchParams.get('state'), cookiePair(start.headers['set-cookie'])));
+    const session = response.headers['set-cookie'].find(value => value.startsWith('__Host-fam_ru_session='));
+    return auth.authenticate({ method: 'GET', headers: { cookie: cookiePair(session) } });
+  }
+  const first = await login(), second = await login();
+  assert.equal(first.subject, second.subject);
+  assert.notEqual(first.session_binding, second.session_binding);
+  const stepUp = createStepUpCookie({ secret: 'test-step-up-secret-with-32-bytes-minimum' });
+  const request = { headers: { cookie: cookiePair(stepUp.issue(first).setCookie) } };
+  assert.ok(stepUp.read(request, first));
+  assert.equal(stepUp.read(request, second), null);
+});
 
 test('Yandex ID login uses server-side PKCE, checks client identity, and issues only a short HttpOnly session', async () => {
   let currentTime = 1_800_000_000_000;
@@ -27,11 +49,19 @@ test('Yandex ID login uses server-side PKCE, checks client identity, and issues 
   assert.equal(authorization.searchParams.get('scope'), 'login:info login:email');
   assert.equal(authorization.searchParams.has('force_confirm'), false);
   const stateCookie = cookiePair(start.headers['set-cookie']);
+  assert.match(start.headers['set-cookie'], /^__Host-fam_ru_oauth_state=/);
+  assert.match(start.headers['set-cookie'], /; Path=\/(?:;|$)/);
+  assert.match(start.headers['set-cookie'], /; Secure(?:;|$)/);
+  assert.doesNotMatch(start.headers['set-cookie'], /Domain=/i);
   const state = authorization.searchParams.get('state');
+  const planted = await auth.handle(callbackRequest(state, stateCookie.replace('__Host-fam_ru_oauth_state=', 'fam_ru_oauth_state=')));
+  assert.equal(planted.headers.location, '/?auth_error=authorization_failed');
+  assert.equal(fetchCalls.length, 0, 'unprefixed state cookies cannot authorize a production callback');
   const callback = await auth.handle(callbackRequest(state, stateCookie));
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.location, '/');
   assert.equal(fetchCalls.length, 2);
+  assert.ok(fetchCalls.every(call => call.options.redirect === 'error'), 'credentials must not follow redirects');
   assert.match(fetchCalls[0].options.body.toString(), /code_verifier=/);
   assert.equal(new URL(fetchCalls[1].url).search, '?format=json', 'the OAuth token never appears in a URL');
   assert.equal(fetchCalls[1].options.headers.authorization, 'OAuth temporary-yandex-access-token');
@@ -45,7 +75,8 @@ test('Yandex ID login uses server-side PKCE, checks client identity, and issues 
   assert.equal(sessionCookie.includes('temporary-yandex-access-token'), false);
   assert.equal(sessionCookie.includes('student@example.test'), false, 'email is encrypted in the HttpOnly session cookie');
   const identity = await auth.authenticate({ method: 'GET', headers: { cookie: cookiePair(sessionCookie) } });
-  assert.deepEqual(identity, { issuer: 'https://login.yandex.ru', subject: '123456789', email: 'student@example.test', authenticated_at: null, session_issued_at: 1_800_000_000 });
+  assert.match(identity.session_binding, /^[a-f0-9]{64}$/);
+  assert.deepEqual(identity, { issuer: 'https://login.yandex.ru', subject: '123456789', session_binding: identity.session_binding, email: 'student@example.test', authenticated_at: null, session_issued_at: 1_800_000_000 });
   assert.deepEqual(await auth.authenticate({ method: 'POST', headers: { cookie: cookiePair(sessionCookie), origin: 'https://fam.example' } }), identity);
   assert.equal(await auth.authenticate({ method: 'POST', headers: { cookie: cookiePair(sessionCookie), origin: 'https://attacker.example' } }), null);
   assert.equal(await auth.authenticate({ method: 'POST', headers: { cookie: cookiePair(sessionCookie) } }), null, 'unsafe cookie requests require an Origin header');
@@ -138,6 +169,8 @@ test('localhost development keeps a non-Secure session cookie while HTTPS produc
       ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'token' }) }
       : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
   const start = await local.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  assert.match(start.headers['set-cookie'], /^fam_ru_oauth_state=/);
+  assert.match(start.headers['set-cookie'], /Path=\/auth\/yandex\/callback/);
   const state = new URL(start.headers.location).searchParams.get('state');
   const callback = await local.handle(callbackRequest(state, cookiePair(start.headers['set-cookie'])));
   const session = callback.headers['set-cookie'].find(value => value.startsWith('fam_ru_session='));
@@ -150,4 +183,52 @@ test('localhost development keeps a non-Secure session cookie while HTTPS produc
 test('Yandex auth requires HTTPS off localhost and a strong session secret', () => {
   assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri: 'http://fam.example/auth/yandex/callback', sessionSecret: 'test-session-secret-with-32-bytes-minimum' }), /HTTPS/);
   assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback', sessionSecret: 'short' }), /configuration/);
+  for (const redirectUri of ['ftp://localhost/auth/yandex/callback', 'https://user:pass@fam.example/auth/yandex/callback']) {
+    assert.throws(() => createYandexIdAuth({ clientId: 'client', redirectUri,
+      sessionSecret: 'test-session-secret-with-32-bytes-minimum' }));
+  }
+});
+
+test('logout revokes the server session, including a copied cookie', async () => {
+  const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback',
+    sessionSecret: 'test-session-secret-with-32-bytes-minimum',
+    fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
+      ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) }
+      : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
+  const start = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const callback = await auth.handle(callbackRequest(new URL(start.headers.location).searchParams.get('state'), cookiePair(start.headers['set-cookie'])));
+  const copied = cookiePair(callback.headers['set-cookie'].find(value => value.startsWith('__Host-fam_ru_session=')));
+  assert.ok(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }));
+  assert.equal((await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: copied, origin: 'https://attacker.example' } })).status, 403);
+  assert.ok(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }));
+  assert.equal((await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: copied, origin: 'https://fam.example' } })).status, 204);
+  assert.equal(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }), null);
+});
+
+test('session store failures deny authentication and do not claim successful logout', async () => {
+  let available = true;
+  const store = {
+    async register() { return available; },
+    async isActive() { if (!available) throw Error('unavailable'); return true; },
+    async revoke() { if (!available) throw Error('unavailable'); return true; },
+  };
+  const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback',
+    sessionSecret: 'test-session-secret-with-32-bytes-minimum', sessionStore: store,
+    fetchImpl: async url => String(url) === 'https://oauth.yandex.ru/token'
+      ? { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) }
+      : { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) } });
+  const start = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const callback = await auth.handle(callbackRequest(new URL(start.headers.location).searchParams.get('state'), cookiePair(start.headers['set-cookie'])));
+  const copied = cookiePair(callback.headers['set-cookie'].find(value => value.startsWith('__Host-fam_ru_session=')));
+  available = false;
+  assert.equal(await auth.authenticate({ method: 'GET', headers: { cookie: copied } }), null);
+  const logout = await auth.handle({ method: 'POST', url: '/auth/yandex/logout',
+    headers: { cookie: copied, origin: 'https://fam.example' } });
+  assert.equal(logout.status, 503);
+  assert.equal(logout.headers['set-cookie'], undefined, 'allow retry after storage recovers');
+  const retry = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const rejected = await auth.handle(callbackRequest(new URL(retry.headers.location).searchParams.get('state'), cookiePair(retry.headers['set-cookie'])));
+  assert.equal(rejected.headers.location, '/?auth_error=authorization_failed');
 });

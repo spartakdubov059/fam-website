@@ -51,6 +51,7 @@ test('initial school admin bootstrap is one-time, school-scoped, and audited', a
   const calls = [];
   const tx = async (strings, ...values) => {
     const text = strings.join('?'); calls.push({ text, values });
+    if (text.includes('FROM fam_schools')) return [[{ id: values[0] }]];
     if (text.includes('fam_initial_school_admin_bootstrap')) return calls.filter(call => call.text.includes('fam_initial_school_admin_bootstrap')).length === 1 ? [[]] : [[{ school_id: 'gymnasium_4' }]];
     if (text.includes("role = 'school_admin'")) return [[]];
     if (text.includes('FROM fam_user_profiles') && text.includes('issuer =')) return [[]];
@@ -68,6 +69,28 @@ test('initial school admin bootstrap is one-time, school-scoped, and audited', a
   }
   await assert.rejects(repo.bootstrapInitialSchoolAdmin({ ...input, issuer: 'https://attacker.example' }), TypeError);
   await assert.rejects(repo.bootstrapInitialSchoolAdmin({ ...input, schoolId: 'unapproved_school' }), TypeError);
+});
+
+test('a sealed migrated school cannot provision a first administrator', async () => {
+  const calls = [];
+  const tx = async strings => {
+    const statement = strings.join('?');
+    calls.push(statement);
+    if (statement.includes('fam_school_bootstrap_seals')) return [[{ school_id: 'gymnasium_4' }]];
+    throw new Error('No further queries or writes should occur');
+  };
+  const repo = createYdbListingsRepository(Object.assign(async () => [[]], { begin: async work => work(tx) }));
+  const result = await repo.bootstrapInitialSchoolAdmin({ issuer: 'https://login.yandex.ru', subject: '123456789',
+    userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', schoolId: 'gymnasium_4', firstName: 'Тест', lastName: 'Проверка' });
+  assert.deepEqual(result, { ok: false, code: 'school_bootstrap_sealed' });
+  assert.equal(calls.length, 1);
+});
+
+test('bootstrap refuses an unreadable seal lookup', async () => {
+  const repo = createYdbListingsRepository(Object.assign(async () => [[]], { begin: async work => work(async () => undefined) }));
+  await assert.rejects(repo.bootstrapInitialSchoolAdmin({ issuer: 'https://login.yandex.ru', subject: '123456789',
+    userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', schoolId: 'gymnasium_4', firstName: 'Тест', lastName: 'Проверка' }),
+  /invalid school bootstrap seal query/);
 });
 
 test('profile request repository is idempotent and binds Yandex identity values', async () => {
@@ -95,6 +118,7 @@ test('profile approval keeps app role student, applies participant type, and cle
   const calls = [];
   const tx = async (strings, ...values) => {
     const text = strings.join('?'); calls.push({ text, values });
+    if (text.includes('SELECT school_id, role, active, issuer, subject FROM fam_user_profiles')) return [[{ school_id: 'lyceum_3', role: 'school_admin', active: true, issuer: 'issuer', subject: 'admin' }]];
     if (text.includes('SELECT status FROM fam_profile_requests')) return [[{ status: 'approved' }]];
     if (text.includes('FROM fam_profile_requests') && text.includes('request_id =')) return [[{ issuer: 'https://login.yandex.ru', subject: '123456', school_id: 'lyceum_3', first_name: 'Аня', last_name: 'Иванова', class_name: '8А', person_type: 'school_staff', staff_position: 'Учитель', status: 'pending' }]];
     if (text.includes('FROM fam_user_profiles')) return [[]];
@@ -127,4 +151,22 @@ test('profile request status is scoped to the authenticated identity and exposes
   assert.match(query.text, /WHERE issuer = \? AND subject = \?/);
   assert.doesNotMatch(query.text, /first_name|last_name|class_name|SELECT \*/);
   await assert.rejects(repo.getSchoolProfileRequest('', 'student-subject'), TypeError);
+});
+
+test('bootstrap requires an operator allowlist and an existing unsealed catalogue entry', async () => {
+  const calls = [];
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?'); calls.push(text);
+    if (text.includes('fam_schools')) return [[]];
+    return [[]];
+  };
+  const sql = Object.assign(async () => [[]], { begin: async work => work(tx) });
+  const input = { issuer: 'https://login.yandex.ru', subject: '123456789',
+    userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', schoolId: 'source-school-203', firstName: 'Тест', lastName: 'Проверка' };
+  const repository = createYdbListingsRepository(sql, { initialAdminSchoolIds: [input.schoolId] });
+  assert.deepEqual(await repository.bootstrapInitialSchoolAdmin(input), { ok: false, code: 'school_not_in_catalog' });
+  assert.equal(calls.some(text => text.includes('INSERT')), false);
+  await assert.rejects(repository.bootstrapInitialSchoolAdmin({ ...input, schoolId: 'another-school' }), TypeError);
+  assert.throws(() => createYdbListingsRepository(sql, { initialAdminSchoolIds: ['bad' + String.fromCharCode(10) + 'value'] }), TypeError);
+  assert.throws(() => createYdbListingsRepository(sql, { initialAdminSchoolIds: ['duplicate', 'duplicate'] }), TypeError);
 });

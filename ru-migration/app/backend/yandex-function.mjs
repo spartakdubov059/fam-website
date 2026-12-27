@@ -2,6 +2,10 @@ import { Readable } from 'node:stream';
 import { createRequestHandler, SECURITY_HEADERS } from './server.mjs';
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
+// Match the largest supported upload. Individual API routes enforce smaller
+// limits for JSON, avatars and ideas after this transport-level check.
+const MAX_EVENT_BODY_BYTES = 5 * 1024 * 1024;
+const bodyTooLarge = () => Object.assign(new Error('request_too_large'), { code: 'REQUEST_TOO_LARGE' });
 
 function eventHeaders(event) {
   const result = Object.create(null);
@@ -19,8 +23,12 @@ function eventHeaders(event) {
 
 function eventUrl(event) {
   const supplied = typeof event?.url === 'string' ? event.url : '';
-  if (supplied.startsWith('/') && !supplied.startsWith('//')) return supplied;
-  const path = typeof event?.path === 'string' && event.path.startsWith('/') ? event.path : '/';
+  const isLocalPath = value => value.startsWith('/') && !value.startsWith('//') && !value.includes('\\');
+  const fallback = typeof event?.path === 'string' ? event.path : '';
+  const path = isLocalPath(supplied) ? supplied : isLocalPath(fallback) ? fallback : '/';
+  // API Gateway may provide the actual path in url and query values separately.
+  // Preserve a query already present in the URL without duplicating its values.
+  if (path.includes('?')) return path;
   const query = event?.multiValueQueryStringParameters;
   if (query && typeof query === 'object') {
     const params = new URLSearchParams();
@@ -44,14 +52,23 @@ function eventBody(event) {
   if (event?.body === undefined || event.body === null || event.body === '') return Buffer.alloc(0);
   if (typeof event.body === 'string') {
     if (event.isBase64Encoded === true) {
-      if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(event.body)) {
+      if (event.body.length > 4 * Math.ceil(MAX_EVENT_BODY_BYTES / 3)) throw bodyTooLarge();
+      // Avoid repeated groups on multi-megabyte strings in the JS regex engine.
+      if (event.body.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(event.body)) {
         throw new TypeError('invalid base64 request body');
       }
+      const padding = event.body.endsWith('==') ? 2 : event.body.endsWith('=') ? 1 : 0;
+      if (event.body.length / 4 * 3 - padding > MAX_EVENT_BODY_BYTES) throw bodyTooLarge();
       return Buffer.from(event.body, 'base64');
     }
+    if (Buffer.byteLength(event.body, 'utf8') > MAX_EVENT_BODY_BYTES) throw bodyTooLarge();
     return Buffer.from(event.body, 'utf8');
   }
-  if (typeof event.body === 'object' && event.isBase64Encoded !== true) return Buffer.from(JSON.stringify(event.body), 'utf8');
+  if (typeof event.body === 'object' && event.isBase64Encoded !== true) {
+    const body = JSON.stringify(event.body);
+    if (Buffer.byteLength(body, 'utf8') > MAX_EVENT_BODY_BYTES) throw bodyTooLarge();
+    return Buffer.from(body, 'utf8');
+  }
   throw new TypeError('invalid request body');
 }
 
@@ -82,13 +99,28 @@ function toFunctionResponse(statusCode, headers, body) {
   };
 }
 
-export function createYandexFunctionHandler({ requestHandler = createRequestHandler() } = {}) {
+function gatewayVersionMatches(event, context) {
+  const expected = event?.requestContext?.apiGateway?.operationContext?.expectedFunctionVersionId;
+  return typeof expected === 'string' && /^[a-z0-9]{20,50}$/.test(expected) && context?.functionVersion === expected;
+}
+function unverifiedVersion() {
+  return toFunctionResponse(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    JSON.stringify({ ok: false, error: 'function_version_unverified' }));
+}
+
+export function createYandexFunctionHandler({ requestHandler = createRequestHandler(), requireGatewayVersionBinding = false } = {}) {
   if (typeof requestHandler !== 'function') throw new TypeError('request handler is required');
   return async function handleYandexFunction(event, context = null) {
+    // Gateway tags can be reassigned. Compare the platform's actual version
+    // with the version pinned in the gateway configuration before handling data.
+    if (requireGatewayVersionBinding) {
+      if (!gatewayVersionMatches(event, context)) return unverifiedVersion();
+    }
     let body;
-    try { body = eventBody(event); } catch {
-      return toFunctionResponse(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-        JSON.stringify({ ok: false, error: 'invalid_request_body' }));
+    try { body = eventBody(event); } catch (error) {
+      const oversized = error?.code === 'REQUEST_TOO_LARGE';
+      return toFunctionResponse(oversized ? 413 : 400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        JSON.stringify({ ok: false, error: oversized ? 'request_too_large' : 'invalid_request_body' }));
     }
 
     const req = Readable.from(body.length ? [body] : []);
@@ -133,11 +165,13 @@ async function getProductionHandler() {
     productionHandler = (async () => {
       const { createRuntime } = await import('./runtime.mjs');
       const runtime = await createRuntime();
-      return createYandexFunctionHandler({ requestHandler: createRequestHandler({
+      return createYandexFunctionHandler({ requireGatewayVersionBinding: true, requestHandler: createRequestHandler({
         listingsApi: runtime?.listingsApi,
         authApi: runtime?.authApi,
         mediaApi: runtime?.mediaApi,
         coderTaskBridge: runtime?.coderTaskBridge,
+        legacyLinkApi: runtime?.legacyLinkApi,
+        legacyLinkConfig: runtime?.legacyLinkConfig,
         getReadiness: runtime?.getReadiness,
       }) });
     })().catch(error => { productionHandler = null; throw error; });
@@ -146,6 +180,8 @@ async function getProductionHandler() {
 }
 
 export async function handler(event, context) {
+  // Reject before opening database connections or initializing the runtime.
+  if (!gatewayVersionMatches(event, context)) return unverifiedVersion();
   try { return await (await getProductionHandler())(event, context); } catch {
     return toFunctionResponse(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
       JSON.stringify({ ok: false, error: 'backend_not_ready' }));

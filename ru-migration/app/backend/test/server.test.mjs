@@ -13,6 +13,38 @@ async function withServer(handler, run) {
   finally { await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }
 
+test('stable script and style URLs revalidate without downloading unchanged files', async () => {
+  await withServer({}, async origin => {
+    for (const path of ['/navigation.js', '/shell.css', '/sw.js', '/manifest.webmanifest']) {
+      const first = await fetch(origin + path);
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('cache-control'), 'no-cache');
+      const etag = first.headers.get('etag');
+      assert.match(etag, /^"[a-f0-9]{64}"$/);
+      const unchanged = await fetch(origin + path, { headers: { 'if-none-match': `W/${etag}` } });
+      assert.equal(unchanged.status, 304);
+      assert.equal(await unchanged.text(), '');
+      const changed = await fetch(origin + path, { headers: { 'if-none-match': '"old-release"' } });
+      assert.equal(changed.status, 200);
+      assert.equal(changed.headers.get('etag'), etag);
+    }
+    assert.equal((await fetch(origin)).headers.get('cache-control'), 'no-store');
+    assert.equal((await fetch(origin + '/api/v1/status', { headers: { 'if-none-match': '*' } })).headers.get('cache-control'), 'no-store');
+  });
+});
+
+test('legacy source config and CSP are exposed only for an explicitly configured link',async()=>{
+  await withServer({},async origin=>{
+    assert.equal((await fetch(origin+'/api/v1/account-link/config')).status,404);
+    assert.doesNotMatch((await fetch(origin)).headers.get('content-security-policy'),/supabase/);
+  });
+  const config={issuer:'https://synthetic.supabase.co/auth/v1',publicKey:'sb_publishable_synthetic'};
+  await withServer({legacyLinkConfig:config},async origin=>{
+    assert.deepEqual(await (await fetch(origin+'/api/v1/account-link/config')).json(),{ok:true,...config});
+    assert.match((await fetch(origin)).headers.get('content-security-policy'),/connect-src 'self' https:\/\/synthetic\.supabase\.co/);
+  });
+});
+
 test('isolated server serves the local FAM RU shell and its price formatter without remote SDKs', async () => {
   await withServer({}, async origin => {
     const page = await fetch(origin);
@@ -29,6 +61,20 @@ test('isolated server serves the local FAM RU shell and its price formatter with
     assert.doesNotMatch(page.headers.get('content-security-policy'), /style-src[^;]*unsafe-inline/);
     assert.match(page.headers.get('content-security-policy'), /img-src[^;]*https:\/\/storage\.yandexcloud\.net/);
     assert.match(html, /<script src="\/shell-bootstrap\.js"><\/script>/);
+    assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+    const manifestResponse = await fetch(new URL('/manifest.webmanifest', origin));
+    assert.match(manifestResponse.headers.get('content-type'), /application\/manifest\+json/);
+    const manifest = await manifestResponse.json();
+    assert.equal(manifest.display, 'standalone');
+    for (const icon of manifest.icons) {
+      const response = await fetch(new URL(icon.src, origin));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'image/png');
+    }
+    const worker = await fetch(new URL('/sw.js', origin));
+    assert.match(worker.headers.get('content-type'), /javascript/);
+    assert.equal(worker.headers.get('cache-control'), 'no-cache');
+    assert.equal((await fetch(new URL('/offline.html', origin))).status, 200);
     for (const module of [
       'public-board.js', 'messages.js', 'notifications.js', 'listing-submit.js', 'category-hints.js',
       'description-helper.js', 'listing-moderation.js', 'avatar-workflow.js',
@@ -558,6 +604,23 @@ test('isolated server routes the event registration API only to its configured b
   });
 });
 
+test('event registration routes reject malformed identifiers before invoking the backend', async () => {
+  let calls = 0;
+  await withServer({ listingsApi: async () => { calls++; return { status: 200, body: {} }; } }, async origin => {
+    const valid = '11111111-1111-4111-8111-111111111111';
+    for (const [method, pathname] of [
+      ['GET', '/api/v1/listings/not-a-uuid/registrations'],
+      ['GET', '/api/v1/listings/11111111-1111-4111-7111-111111111111/registrations'],
+      ['PATCH', `/api/v1/listings/${valid}/registrations/------------------------------------`],
+      ['PATCH', `/api/v1/listings/${valid}/registrations/22222222-2222-4222-7222-222222222222`],
+    ]) {
+      const response = await fetch(new URL(pathname, origin), { method });
+      assert.equal(response.status, 404, pathname);
+    }
+  });
+  assert.equal(calls, 0);
+});
+
 test('isolated server routes school catalog and access-request lifecycle to the configured backend', async () => {
   const routed = [];
   const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -624,5 +687,48 @@ test('isolated server does not expose global technical alerts through a school-a
   await withServer({ listingsApi: async request => ({ status: 200, body: { ok: true, route: request.url } }) }, async origin => {
     const response = await fetch(new URL('/api/v1/school/admin/technical-alerts', origin));
     assert.equal(response.status, 404);
+  });
+});
+
+test('own listing lookup reaches the HTTP handler only for POST', async () => {
+  const calls = [];
+  await withServer({ listingsApi: async req => {
+    calls.push([req.method, req.url]);
+    return { status: 200, body: { ok: true, listing_ids: [] } };
+  } }, async origin => {
+    const response = await fetch(origin + '/api/v1/me/listings/lookup', { method: 'POST', body: '{}' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, listing_ids: [] });
+    assert.equal((await fetch(origin + '/api/v1/me/listings/lookup')).status, 404);
+    assert.deepEqual(calls, [['POST', '/api/v1/me/listings/lookup']]);
+  });
+});
+
+test('own listing status is routed only for a valid listing ID', async () => {
+  const calls = [];
+  await withServer({ listingsApi: async req => {
+    calls.push(req.url); return { status: 200, body: { ok: true, owner_id: 'owner', exists: true } };
+  } }, async origin => {
+    const path = '/api/v1/me/listings/11111111-1111-4111-8111-111111111111';
+    assert.deepEqual(await (await fetch(origin + path)).json(), { ok: true, owner_id: 'owner', exists: true });
+    assert.equal((await fetch(origin + '/api/v1/me/listings/not-an-id')).status, 404);
+    assert.deepEqual(calls, [path]);
+  });
+});
+
+test('poll votes and event registration lists route only canonical UUIDs',async()=>{
+  const calls=[];
+  await withServer({listingsApi:async req=>{
+    calls.push([req.method,req.url]);return {status:200,body:{ok:true}};
+  }},async origin=>{
+    const id='11111111-1111-4111-8111-111111111111';
+    const votes='/api/v1/pulse/polls/'+id+'/votes';
+    const registrations='/api/v1/listings/'+id+'/registrations';
+    assert.equal((await fetch(origin+votes,{method:'POST'})).status,200);
+    assert.equal((await fetch(origin+registrations)).status,200);
+    assert.equal((await fetch(origin+votes.replace(id,'11111111-1111-4111-8111111111111'),{method:'POST'})).status,404);
+    assert.equal((await fetch(origin+registrations.replace(id,'11111111-1111-4111-8111111111111'))).status,404);
+    assert.equal((await fetch(origin+votes)).status,404);
+    assert.deepEqual(calls,[['POST',votes],['GET',registrations]]);
   });
 });

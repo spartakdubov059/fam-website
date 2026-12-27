@@ -11,6 +11,7 @@ const consultation = (revision = 'a'.repeat(40), scope = 'FAM_RU') => buildLegal
 
 function memorySql() {
   const rows = [];
+  const sequenceNumber = value => Number(value?.value ?? value);
   const sql = (strings, ...values) => run(strings, values);
   const run = (strings, values) => {
     const query = strings.join('?');
@@ -24,13 +25,15 @@ function memorySql() {
     if (query.includes('INSERT INTO fam_legal_decision_archive')) {
       const [scope, sequence, entry_digest, previousIsNull, previousValue, branch, revision, status,
         decision_digest, decision_json, created_at] = values;
-      if (rows.some(row => row.scope === scope && Number(row.sequence) === Number(sequence))) throw new Error('duplicate key');
+      if (rows.some(row => row.scope === scope && sequenceNumber(row.sequence) === sequenceNumber(sequence))) throw new Error('duplicate key');
       rows.push({ scope, sequence, entry_digest, previous_digest: previousIsNull ? null : previousValue, branch, revision, status,
         decision_digest, decision_json, created_at: created_at instanceof Timestamp ? new Date(Number(created_at.value / 1000n)) : created_at });
       return Promise.resolve([[]]);
     }
     if (query.includes('SELECT scope, sequence, entry_digest')) {
-      return Promise.resolve([rows.filter(row => row.scope === values[0]).sort((a, b) => Number(a.sequence) - Number(b.sequence))]);
+      return Promise.resolve([rows.filter(row => row.scope === values[0]
+        && (values.length === 1 || sequenceNumber(row.sequence) > sequenceNumber(values[1])))
+        .sort((a, b) => sequenceNumber(a.sequence) - sequenceNumber(b.sequence)).slice(0, 200)]);
     }
     throw new Error('unexpected synthetic query');
   };
@@ -65,6 +68,30 @@ test('LEGAL archive stores scoped advisory decisions as a tamper-evident append-
   });
 });
 
+test('LEGAL archive verifies and appends beyond the first page', async () => {
+  const { sql, rows } = memorySql();
+  const archive = createYdbLegalDecisionArchive(sql, { now: () => at });
+  for (let i = 0; i < 201; i++) {
+    const receipt = await archive.append(consultation(i.toString(16).padStart(40, '0')));
+    assert.equal(receipt.ok, true);
+  }
+  const listed = await archive.list('FAM_RU');
+  assert.equal(listed.verification.entries, 201);
+  rows[200].decision_json = 'tampered';
+  assert.deepEqual(await archive.append(consultation()), { ok: false, code: 'ARCHIVE_DECISION_TAMPER' });
+  assert.equal(rows.length, 201);
+});
+
+test('LEGAL archive never skips an invalid zero sequence', async () => {
+  const { sql, rows } = memorySql();
+  const archive = createYdbLegalDecisionArchive(sql, { now: () => at });
+  assert.equal((await archive.append(consultation())).ok, true);
+  rows[0].sequence = 0;
+  assert.equal((await archive.list('FAM_RU')).ok, false);
+  assert.equal((await archive.append(consultation('b'.repeat(40)))).ok, false);
+  assert.equal(rows.length, 1);
+});
+
 test('LEGAL archive keeps only bounded allowlisted task event evidence', async () => {
   const { sql, rows } = memorySql();
   const archive = createYdbLegalDecisionArchive(sql, { now: () => new Date('2026-12-04T08:00:00.000Z') });
@@ -88,8 +115,14 @@ test('LEGAL archive detects altered decisions, deleted sequence links, and refus
   const original = rows[0].decision_json;
   rows[0].decision_json = original.replace('advisory_review_pending', 'approved');
   assert.equal((await archive.list('FAM_RU')).code, 'ARCHIVE_DECISION_TAMPER');
+  assert.deepEqual(await archive.append(consultation()), { ok: false, code: 'ARCHIVE_DECISION_TAMPER' });
+  assert.deepEqual(await archive.append(consultation('c'.repeat(40))), { ok: false, code: 'ARCHIVE_DECISION_TAMPER' });
+  assert.equal(rows.length, 2);
   rows[0].decision_json = original;
   assert.equal(verifyLegalDecisionArchive([rows[1]]).code, 'ARCHIVE_CHAIN_GAP_OR_TAMPER');
+  const first = rows.shift();
+  assert.deepEqual(await archive.append(consultation('c'.repeat(40))), { ok: false, code: 'ARCHIVE_CHAIN_GAP_OR_TAMPER' });
+  rows.unshift(first);
   assert.deepEqual(await archive.append({ ...consultation(), release_authority: true }), {
     ok: false, code: 'INVALID_CONSULTATION',
   });

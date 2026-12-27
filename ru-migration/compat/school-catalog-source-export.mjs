@@ -6,16 +6,13 @@ const digestRows = rows => createHash('sha256')
   .update(JSON.stringify(['fam-ru-public-school-catalog-v1', rows]))
   .digest('hex');
 
-async function readOnce(client, { pageSize, maxRows }) {
+async function readOnce(readPage, { pageSize, maxRows }) {
   const rows = [];
   const ids = new Set();
   let afterId = null;
   for (;;) {
-    let query;
     try {
-      query = client.from('schools').select('id,name,city').order('id', { ascending: true }).limit(pageSize);
-      if (afterId !== null) query = query.gt('id', afterId);
-      const result = await query;
+      const result = await readPage({after:afterId,limit:pageSize});
       if (!result || result.error || !Array.isArray(result.data)) return fail('SCHOOL_CATALOG_SOURCE_READ_FAILED');
       if (result.data.length > pageSize || rows.length + result.data.length > maxRows) {
         return fail('SCHOOL_CATALOG_SOURCE_TOO_LARGE');
@@ -43,14 +40,19 @@ async function readOnce(client, { pageSize, maxRows }) {
 // Reads only the reviewed public, three-column school catalogue. Two bounded
 // keyset passes must agree before the snapshot is offered to the YDB writer.
 // This does not read user rows or authorize a live import.
-export async function exportPublicSchoolCatalog({ client, pageSize = 250, maxRows = 10000 } = {}) {
-  if (typeof client?.from !== 'function' || !Number.isSafeInteger(pageSize) || pageSize < 100 || pageSize > 500
+export async function exportPublicSchoolCatalog({ client, readPage, pageSize = 250, maxRows = 10000 } = {}) {
+  if ((typeof client?.from !== 'function' && typeof readPage!=='function') || !Number.isSafeInteger(pageSize) || pageSize < 100 || pageSize > 500
       || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > 10000) {
     return fail('INVALID_SCHOOL_CATALOG_EXPORT_CONFIG');
   }
-  const first = await readOnce(client, { pageSize, maxRows });
+  const page=readPage??(async({after,limit})=>{
+    let query=client.from('schools').select('id,name,city').order('id',{ascending:true}).limit(limit);
+    if(after!==null)query=query.gt('id',after);
+    return await query;
+  });
+  const first = await readOnce(page, { pageSize, maxRows });
   if (!first.ok) return first;
-  const second = await readOnce(client, { pageSize, maxRows });
+  const second = await readOnce(page, { pageSize, maxRows });
   if (!second.ok) return second;
   if (first.digest !== second.digest || first.rows.length !== second.rows.length) {
     return fail('SCHOOL_CATALOG_CHANGED_DURING_EXPORT');
@@ -70,4 +72,31 @@ export async function exportPublicSchoolCatalog({ client, pageSize = 250, maxRow
     mapping,
     live_import_authorized: false,
   });
+}
+
+// PostgreSQL adapter for the same reviewed public catalogue. All pages and both
+// passes use one read-only snapshot, including when the pool is coordinated.
+export async function exportLegacySchoolCatalog({pool,pageSize=250,maxRows=10000}={}) {
+  if(typeof pool?.connect!=='function')return fail('INVALID_SCHOOL_CATALOG_EXPORT_CONFIG');
+  let client,active=false;
+  try {
+    client=await pool.connect();
+    if(typeof client?.query!=='function'||typeof client?.release!=='function')
+      return fail('SCHOOL_CATALOG_SOURCE_READ_FAILED');
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');active=true;
+    // Fail if row-level security would silently filter the source.
+    await client.query('SET LOCAL row_security = off');
+    const result=await exportPublicSchoolCatalog({pageSize,maxRows,readPage:async({after,limit})=>{
+      const page=await client.query(
+        'SELECT id,name,city FROM public.schools WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT $2',
+        [after,limit]);
+      return {data:page.rows,error:null};
+    }});
+    await client.query('COMMIT');active=false;
+    return result;
+  }catch{return fail('SCHOOL_CATALOG_SOURCE_READ_FAILED');}
+  finally {
+    if(active)try{await client.query('ROLLBACK');}catch{}
+    if(typeof client?.release==='function')client.release();
+  }
 }

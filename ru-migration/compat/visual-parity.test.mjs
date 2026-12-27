@@ -2,10 +2,63 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {compareInterfaceInventory,comparePageResources,comparePinnedInterfaceStyle,interfacePageResources,interfaceSourceEntries} from './audit-interface-source.mjs';
 
 const rootHtml=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
-const rootStyle=rootHtml.match(/<style>([\s\S]*?)<\/style>/)?.[1];
 const ruStyle=readFileSync(new URL('../app/web/shell.css',import.meta.url),'utf8');
+const styleManifest=JSON.parse(readFileSync(new URL('./volna-style-source-manifest.json',import.meta.url),'utf8'));
+// Independent snapshot of the pinned source index.html, verified against the manifest.
+const rootStyle=readFileSync(new URL('../source-reference/volna-inline-style.css',import.meta.url),'utf8').trim();
+
+test('inline style audit detects source changes and stale RU styles independently',()=>{
+  const style='body { color: red; }';
+  const manifest={index_blob:'a'.repeat(40),style_sha256:createHash('sha256').update(style).digest('hex')};
+  const input={html:`<style>\n${style}\n</style>`,indexBlob:manifest.index_blob,
+    ruCss:`/* BEGIN PINNED SOURCE STYLE */\n${style}\n/* END PINNED SOURCE STYLE */`,manifest};
+  assert.deepEqual(comparePinnedInterfaceStyle(input),[]);
+  assert.deepEqual(comparePinnedInterfaceStyle({...input,indexBlob:'b'.repeat(40),html:'<style>body { color: blue; }</style>'})
+    .map(x=>x.reason),['index_source_changed','inline_style_source_changed']);
+  assert.deepEqual(comparePinnedInterfaceStyle({...input,ruCss:'body {}'}).map(x=>x.reason),['inline_style_target_changed']);
+  assert.deepEqual(comparePinnedInterfaceStyle({...input,html:input.html+input.html}).map(x=>x.reason),['inline_style_source_changed']);
+});
+
+test('new local page resources require an explicit RU mapping or exclusion',()=>{
+  assert.deepEqual(comparePageResources(rootHtml,interfaceSourceEntries()),[]);
+  const example='<script src="./new.js?v=2"></script><link rel="stylesheet" href="/new.css">'
+    +'<script>const example = \'<link rel="stylesheet" href="fake.css">\';</script>'
+    +'<script src="https://example.test/remote.js"></script>';
+  assert.deepEqual(interfacePageResources(example),['new.css','new.js']);
+  assert.deepEqual(comparePageResources(example,[{source:'new.js'}]),
+    [{source:'new.css',reason:'page_resource_unclassified'}]);
+  const excluded={source:'legacy.js',git_blob:'1'.repeat(40),mode:'excluded'};
+  assert.equal(compareInterfaceInventory([excluded],new Map([['legacy.js',excluded.git_blob]]),()=>null)
+    .findings[0].reason,'exclusion_unjustified');
+});
+
+test('interface source audit checks copied assets and reports changed or missing source',()=>{
+  const entries=interfaceSourceEntries();
+  const pinned=new Map(entries.map(item=>[item.source,item.git_blob]));
+  const readTarget=path=>readFileSync(new URL('../app/web/'+path,import.meta.url));
+  assert.deepEqual(compareInterfaceInventory(entries,pinned,readTarget).findings,[]);
+  const sample=entries.find(item=>item.mode==='copy');
+  const changed=new Map(pinned);
+  changed.set(sample.source,'0'.repeat(40));
+  const findings=compareInterfaceInventory([sample],changed,()=>Buffer.from('changed')).findings;
+  assert.deepEqual(findings.map(item=>item.reason),['source_changed','copy_changed']);
+  assert.deepEqual(compareInterfaceInventory([sample],new Map(),()=>{throw Error('missing');})
+    .findings.map(item=>item.reason),['source_missing','target_missing']);
+});
+test('RU source stylesheet matches the pinned current main revision',()=>{
+  assert.match(styleManifest.revision,/^[0-9a-f]{40}$/);
+  assert.match(styleManifest.index_blob,/^[0-9a-f]{40}$/);
+  assert.ok(rootStyle);
+  assert.equal(createHash('sha256').update(rootStyle).digest('hex'),styleManifest.style_sha256);
+  const pulseCss=readFileSync(new URL('../app/web/source-pulse.css',import.meta.url));
+  assert.equal(createHash('sha256').update(pulseCss).digest('hex'),styleManifest.pulse_css_sha256);
+  assert.match(styleManifest.pulse_css_blob,/^[0-9a-f]{40}$/);
+  for(const name of ['famBannerDrift','famBannerLightSweep'])assert.ok(rootStyle.includes('@keyframes '+name));
+});
+
 const ruShell=readFileSync(new URL('../app/web/shell-bootstrap.js',import.meta.url),'utf8');
 
 function normalizedRule(css,selector){
@@ -57,7 +110,7 @@ function normalizedTopLevelRules(css){
       else if(css[end]==='}')depth--;
     }
     if(!selector.startsWith('@')&&selector&&!rules.has(selector)){
-      rules.set(selector,css.slice(ruleStart,end).replace(/\s+/g,' ').trim());
+      rules.set(selector,css.slice(ruleStart,end).replace(/\/\*[\s\S]*?\*\//g,'').replace(/\s+/g,' ').trim());
     }
     index=end-1;
     ruleStart=end;
@@ -141,4 +194,24 @@ test('FAM RU serves the exact six original banner image files',()=>{
     assert.equal(createHash('sha256').update(russian).digest('hex'),
       createHash('sha256').update(original).digest('hex'),`${name} differs from original FAM`);
   }
+});
+
+test('PWA and installation use the pinned current source icons',()=>{
+  const pinned=JSON.parse(readFileSync(new URL('./volna-pwa-source-manifest.json',import.meta.url),'utf8'));
+  const manifest=JSON.parse(readFileSync(new URL('../app/web/manifest.webmanifest',import.meta.url),'utf8'));
+  assert.match(pinned.revision,/^[0-9a-f]{40}$/);
+  assert.equal(manifest.icons.length,Object.keys(pinned.files).length);
+  for(const [name,source] of Object.entries(pinned.files)){
+    const bytes=readFileSync(new URL(`../app/web/assets/${name}`,import.meta.url));
+    assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16),source.size);
+    assert.equal(bytes.readUInt32BE(20),source.size);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),source.sha256);
+    assert.equal(createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),source.git_blob);
+    assert.ok(manifest.icons.some(icon=>icon.src===`/assets/${name}`&&icon.sizes===`${source.size}x${source.size}`));
+  }
+  assert.match(readFileSync(new URL('../app/web/index.html',import.meta.url),'utf8'),
+    /rel="apple-touch-icon" href="\/assets\/volna-pwa-192\.png"/);
+  assert.equal((ruShell.match(/src="\/assets\/volna-pwa-192\.png"/g)??[]).length,2,
+    'both installation dialog illustrations use the current icon');
 });

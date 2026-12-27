@@ -50,21 +50,16 @@ function prepare(mapped){
 
 // Transactional target writer for an offline mapper result. It reads no source
 // data and does not infer retention approval, operator authority, or cutover.
-export function createSubmissionQuotaYdbImporter(sql){
+export function createSubmissionQuotaYdbImporter(sql,{batchSize=250}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
+  if(!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>500)throw new RangeError('invalid quota batch size');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid quota query result');return result[0];};
-  return Object.freeze({async importBatch(mapped){
-    const plan=prepare(mapped);if(!plan.ok)return plan;
-    if(!plan.rows.length){
-      if(plan.expired_rows_omitted>0)return {ok:true,code:'SUBMISSION_QUOTA_NO_ACTIVE_ROWS',inserted:0,unchanged:0,
-        expired_rows_omitted:plan.expired_rows_omitted,live_import_authorized:false};
-      return fail('EMPTY_SUBMISSION_QUOTA_IMPORT');
-    }
-    const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
+  const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
+  const importChunk=async chunk=>{
     try{
       return await sql.begin(async tx=>{
         let inserted=0,unchanged=0;
-        for(const row of plan.rows){
+        for(const row of chunk){
           const users=rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${row.user_id} LIMIT 2;`);
           if(users.length!==1)abort('SUBMISSION_QUOTA_TARGET_USER_MISSING_OR_AMBIGUOUS');
           const targetTime=timestampParameter(row.window_start);
@@ -90,10 +85,25 @@ export function createSubmissionQuotaYdbImporter(sql){
             throw Error('submission quota import postcondition failed');
           inserted++;
         }
-        return {ok:true,code:'SUBMISSION_QUOTA_BATCH_IMPORTED',inserted,unchanged,
-          expired_rows_omitted:plan.expired_rows_omitted,live_import_authorized:false};
+        return {ok:true,inserted,unchanged};
       });
     }catch(error){return fail(importCodeOf(error)??'SUBMISSION_QUOTA_IMPORT_ROLLED_BACK');}
+  };
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepare(mapped);if(!plan.ok)return plan;
+    if(!plan.rows.length){
+      if(plan.expired_rows_omitted>0)return {ok:true,code:'SUBMISSION_QUOTA_NO_ACTIVE_ROWS',inserted:0,unchanged:0,
+        expired_rows_omitted:plan.expired_rows_omitted,live_import_authorized:false};
+      return fail('EMPTY_SUBMISSION_QUOTA_IMPORT');
+    }
+    let inserted=0,unchanged=0;
+    for(let offset=0;offset<plan.rows.length;offset+=batchSize){
+      const result=await importChunk(plan.rows.slice(offset,offset+batchSize));
+      if(!result.ok)return offset?{...result,inserted,unchanged,completed_rows:offset}:result;
+      inserted+=result.inserted;unchanged+=result.unchanged;
+    }
+    return {ok:true,code:'SUBMISSION_QUOTA_BATCH_IMPORTED',inserted,unchanged,
+      expired_rows_omitted:plan.expired_rows_omitted,live_import_authorized:false};
   }});
 }
 

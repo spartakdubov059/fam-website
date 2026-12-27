@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { createMediaApi } from '../services/media-api.mjs';
+import sharp from 'sharp';
+import { createPendingImageStore } from '../media/pending-images.mjs';
+import { createMediaApi as createRealMediaApi } from '../services/media-api.mjs';
+
+// Stub the image processor. Real storage ordering is exercised separately
+// against createPendingImageStore in pending-images.test.mjs.
+function createMediaApi(options) {
+  const media = options.pendingImages;
+  if (typeof media?.put !== 'function') return createRealMediaApi(options);
+  return createRealMediaApi({ ...options, pendingImages: { ...media, async put(input) {
+    const result = await media.put(input);
+    await input.beforeWrite(result.key);
+    return result;
+  } } });
+}
 
 function request({ method = 'POST', path = '/api/v1/media/pending', body = Buffer.from('synthetic-image-bytes'), contentType = 'image/png', contentLength } = {}) {
   const req = Readable.from(body.length ? [body] : []);
@@ -10,6 +24,29 @@ function request({ method = 'POST', path = '/api/v1/media/pending', body = Buffe
   req.headers = { 'content-type': contentType, ...(contentLength === undefined ? {} : { 'content-length': String(contentLength) }) };
   return req;
 }
+
+test('upload retries use a user- and endpoint-scoped key and never fall back to a fresh registration', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const key = `pending/${owner}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
+  const keys = [], registrations = [];
+  const api = createRealMediaApi({ authenticate: async () => ({}), resolveActor: async () => ({ id: owner }),
+    repository: { reserveImageUpload: async () => true, registerPendingImage: async () => { throw Error('unexpected'); },
+      registerPendingImageReplay: async (...args) => { registrations.push(args); return true; } },
+    pendingImages: { put: async input => {
+      keys.push(input.idempotencyKey); await input.beforeWrite(key);
+      return { key, contentType: 'image/webp', bytes: 42 };
+    } } });
+  const upload = async (id, path = '/api/v1/avatars/media/pending') => {
+    const req = request({ path }); req.headers['x-upload-id'] = id; return api(req);
+  };
+  assert.equal((await upload('a'.repeat(32))).status, 201);
+  assert.equal((await upload('a'.repeat(32))).status, 201);
+  assert.equal((await upload('a'.repeat(32), '/api/v1/ideas/media/pending')).status, 201);
+  assert.equal((await upload('invalid')).status, 400);
+  assert.match(keys[0], /^[a-f0-9]{32}$/);
+  assert.equal(keys[0], keys[1]); assert.notEqual(keys[0], keys[2]);
+  assert.deepEqual(registrations, [[owner, key], [owner, key], [owner, key]]);
+});
 
 test('archived event image listing and short-lived links are bound to the authenticated owner', async () => {
   const ownerId = '11111111-1111-4111-8111-111111111111';
@@ -61,14 +98,16 @@ test('pending media upload requires an authenticated database profile and binds 
     authenticate: async () => ({ subject: 'verified-subject' }),
     resolveActor: async () => ({ id: '11111111-1111-4111-8111-111111111111', role: 'student' }),
     repository: { reserveImageUpload: async userId => { assert.equal(userId, '11111111-1111-4111-8111-111111111111'); return true; },
-      registerPendingImage: async (userId, key) => { assert.equal(userId, '11111111-1111-4111-8111-111111111111'); assert.match(key, /^pending\//); } },
+      registerPendingImage: async (userId, key) => { assert.equal(userId, '11111111-1111-4111-8111-111111111111'); assert.match(key, /^pending\//); return true; } },
     pendingImages: { put: async input => { saved = input; return { key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp', contentType: 'image/webp', bytes: 42 }; } },
   });
   const req = request();
   req.headers['content-type'] = 'image/png; charset=binary';
   const result = await api(req);
   assert.equal(result.status, 201);
-  assert.deepEqual(saved, {
+  const { beforeWrite, ...savedInput } = saved;
+  assert.equal(typeof beforeWrite, 'function');
+  assert.deepEqual(savedInput, {
     userId: '11111111-1111-4111-8111-111111111111',
     bytes: Buffer.from('synthetic-image-bytes'),
     contentType: 'image/png',
@@ -106,7 +145,7 @@ test('idea image uploads enforce the smaller 2 MB source limit before storage', 
   let writes = 0;
   let saved;
   const api = createMediaApi({ authenticate: async () => ({ subject: 'x' }), resolveActor: async () => ({ id: '33333333-3333-4333-8333-333333333333' }),
-    repository: { reserveImageUpload: async () => true, registerPendingImage: async () => {} },
+    repository: { reserveImageUpload: async () => true, registerPendingImage: async () => true },
     pendingImages: { put: async input => { writes++; saved = input; return { key: 'pending/33333333-3333-4333-8333-333333333333/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp', contentType: 'image/webp', bytes: 12 }; } } });
   const path = '/api/v1/ideas/media/pending';
   assert.equal((await api(request({ path, body: Buffer.alloc(2 * 1024 * 1024 + 1) }))).status, 413);
@@ -127,17 +166,39 @@ test('pending media upload rejects storage keys that do not belong to the authen
   assert.equal((await api(request())).status, 503);
 });
 
-test('pending media upload removes the object and returns no key when YDB cannot register it', async () => {
-  const removed = [];
-  const key = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
-  const api = createMediaApi({ authenticate: async () => ({ subject: 'x' }),
+test('uncertain registration never starts an object write', async () => {
+  let writes = 0;
+  const api = createRealMediaApi({ authenticate: async () => ({ subject: 'x' }),
     resolveActor: async () => ({ id: '11111111-1111-4111-8111-111111111111' }),
-    repository: { reserveImageUpload: async () => true, registerPendingImage: async () => { throw new Error('db offline'); } },
-    pendingImages: { put: async () => ({ key, contentType: 'image/webp', bytes: 10 }), delete: async objectKey => removed.push(objectKey) } });
-  const result = await api(request());
-  assert.equal(result.status, 503);
-  assert.deepEqual(result.body, { ok: false, error: 'media_unavailable' });
-  assert.deepEqual(removed, [key]);
+    repository: { reserveImageUpload: async () => true, registerPendingImage: async () => { throw new Error('response lost'); } },
+    pendingImages: { put: async ({ beforeWrite }) => {
+      await beforeWrite('pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp');
+      writes++;
+    } } });
+  assert.deepEqual(await api(request()), { status: 503, body: { ok: false, error: 'media_unavailable' } });
+  assert.equal(writes, 0);
+});
+
+test('real image processing registers the exact object before storage and preserves its recovery record on failure', async () => {
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#446688' } }).png().toBuffer();
+  for (const failRegistration of [false, true]) {
+    const events = [];
+    const pendingImages = createPendingImageStore({ sharp, bucket: 'synthetic-private', putObject: async ({ Key }) => {
+      events.push(['write', Key]);
+      throw new Error('storage response lost');
+    } });
+    const api = createRealMediaApi({ authenticate: async () => ({ subject: 'synthetic' }),
+      resolveActor: async () => ({ id: '11111111-1111-4111-8111-111111111111' }),
+      repository: { reserveImageUpload: async () => true, registerPendingImage: async (_user, key) => {
+        events.push(['register', key]);
+        if (failRegistration) throw new Error('database response lost');
+        return true;
+      } }, pendingImages });
+    assert.equal((await api(request({ body: png }))).status, 503);
+    assert.equal(events.length, failRegistration ? 1 : 2);
+    assert.equal(events[0][0], 'register');
+    if (!failRegistration) assert.deepEqual(events[1], ['write', events[0][1]]);
+  }
 });
 
 test('upload quota is reserved before image decoding and returns 429 when exhausted', async () => {

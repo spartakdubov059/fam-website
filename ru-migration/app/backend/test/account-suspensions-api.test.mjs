@@ -131,3 +131,26 @@ test('school role revocation requires a fresh school-admin session and preserves
   const wrongRole = await api({ role: 'council_member', repository })(request('GET', '/api/v1/role-management/targets'));
   assert.equal(wrongRole.status, 403);
 });
+
+test('school target pages validate cursors and preserve administrator school scope', async () => {
+  const calls = [];
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    id: '00000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'), role: 'council_member',
+  }));
+  const list = async (...args) => { calls.push(args); return rows; };
+  const handler = api({ repository: { listSuspensionTargets: list, listSchoolRoleTargets: list } });
+  for (const path of ['/api/v1/suspensions/targets', '/api/v1/role-management/targets']) {
+    const page = await handler(request('GET', path));
+    assert.equal(page.body.targets.length, 100);
+    assert.equal(page.body.next_after, rows[99].id);
+    assert.equal(page.body.has_more, true);
+    const after = rows[99].id;
+    assert.equal((await handler(request('GET', path + '?after=' + after))).status, 200);
+    assert.deepEqual(calls.at(-1), ['school-a', admin.id, after]);
+    assert.equal((await handler(request('GET', path + '?after=bad'))).status, 400);
+    assert.equal((await handler(request('GET', path + '?after=' + after + '&after=' + after))).status, 400);
+    assert.equal((await handler(request('GET', path + '?school=other'))).status, 400);
+  }
+  assert.equal((await api({ role: 'council_member', repository: { listSuspensionTargets: list } })
+    (request('GET', '/api/v1/suspensions/targets?after=' + rows[99].id))).status, 403);
+});

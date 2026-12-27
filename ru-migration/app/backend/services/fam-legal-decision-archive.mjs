@@ -6,6 +6,7 @@ import { buildLegalConsultation } from './fam-legal-consultation.mjs';
 const SCOPES = new Set(['FAM_CURRENT', 'FAM_RU', 'SHARED']);
 const SHA256 = /^[0-9a-f]{64}$/;
 const STATUSES = new Set(['advisory_review_pending', 'no_trigger_detected_not_legal_approval']);
+const ARCHIVE_PAGE_SIZE = 200;
 
 function digest(value) {
   return createHash('sha256').update(value).digest('hex');
@@ -89,6 +90,31 @@ function chainDigest({ scope, sequence, previousDigest, decisionDigest, createdA
   return digest(JSON.stringify([scope, sequence, previousDigest, decisionDigest, createdAt]));
 }
 
+// Use a single transaction for append's complete read and write. A malformed
+// or non-advancing page must never be treated as the end of the journal.
+async function readArchiveRows(sql, scope) {
+  const rows = [];
+  let cursor = null;
+  for (;;) {
+    const result = cursor === null
+      ? await sql`SELECT scope, sequence, entry_digest, previous_digest, branch, revision,
+          status, decision_digest, decision_json, created_at FROM fam_legal_decision_archive
+          WHERE scope = ${scope} ORDER BY sequence ASC LIMIT 200;`
+      : await sql`SELECT scope, sequence, entry_digest, previous_digest, branch, revision,
+          status, decision_digest, decision_json, created_at FROM fam_legal_decision_archive
+          WHERE scope = ${scope} AND sequence > ${new Uint64(BigInt(cursor))} ORDER BY sequence ASC LIMIT 200;`;
+    const page = result?.[0];
+    if (!Array.isArray(page) || page.length > ARCHIVE_PAGE_SIZE) throw new Error('invalid archive page');
+    for (const row of page) {
+      const sequence = rowSequence(row.sequence);
+      if (row.scope !== scope || (cursor !== null && sequence <= cursor)) throw new Error('invalid archive cursor');
+      rows.push(row);
+      cursor = sequence;
+    }
+    if (page.length < ARCHIVE_PAGE_SIZE) return rows;
+  }
+}
+
 export function verifyLegalDecisionArchive(rows) {
   if (!Array.isArray(rows)) return { ok: false, code: 'INVALID_ARCHIVE_ROWS' };
   const ordered = [...rows];
@@ -137,17 +163,15 @@ export function createYdbLegalDecisionArchive(sql, { now = () => new Date(), max
       for (let attempt = 0; attempt < maxRetries; attempt += 1) {
         try {
           const result = await sql.begin(async tx => {
-            const existing = await tx`SELECT sequence, entry_digest FROM fam_legal_decision_archive
-              WHERE scope = ${consultation.scope} AND decision_digest = ${prepared.decisionDigest} LIMIT 1;`;
-            const found = existing?.[0]?.[0];
+            const rows = await readArchiveRows(tx, consultation.scope);
+            const verification = verifyLegalDecisionArchive(rows);
+            if (!verification.ok) return { ok: false, code: verification.code };
+            const found = rows.find(row => row.decision_digest === prepared.decisionDigest);
             if (found) return { ok: true, code: 'ARCHIVED', entry_digest: found.entry_digest, duplicate: true };
 
-            const heads = await tx`SELECT sequence, entry_digest FROM fam_legal_decision_archive
-              WHERE scope = ${consultation.scope} ORDER BY sequence DESC LIMIT 1;`;
-            const head = heads?.[0]?.[0] ?? null;
-            const sequence = head ? rowSequence(head.sequence) + 1 : 1;
+            const sequence = verification.entries + 1;
             if (!Number.isSafeInteger(sequence)) throw new Error('archive sequence exhausted');
-            const previousDigest = head?.entry_digest ?? null;
+            const previousDigest = verification.head_digest;
             const createdAt = isoDate(now());
             const entryDigest = chainDigest({ scope: consultation.scope, sequence, previousDigest,
               decisionDigest: prepared.decisionDigest, createdAt });
@@ -172,11 +196,7 @@ export function createYdbLegalDecisionArchive(sql, { now = () => new Date(), max
     async list(scope) {
       if (!SCOPES.has(scope)) return { ok: false, code: 'INVALID_SCOPE' };
       try {
-        const result = await sql`SELECT scope, sequence, entry_digest, previous_digest, branch, revision,
-          status, decision_digest, decision_json, created_at FROM fam_legal_decision_archive
-          WHERE scope = ${scope} ORDER BY sequence ASC;`;
-        const rows = result?.[0];
-        if (!Array.isArray(rows)) return { ok: false, code: 'ARCHIVE_READ_FAILED' };
+        const rows = await readArchiveRows(sql, scope);
         const verification = verifyLegalDecisionArchive(rows);
         return verification.ok ? { ok: true, entries: rows, verification }
           : { ok: false, code: verification.code, verification };

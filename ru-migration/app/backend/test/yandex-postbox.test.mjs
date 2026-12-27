@@ -10,6 +10,7 @@ test('Yandex Postbox receives only a plaintext verification code over the fixed 
   } });
   await send({ to: 'student@example.test', code: '123456', accessToken: 'synthetic-function-iam-token-0123456789' });
   assert.equal(call[0], 'https://postbox.cloud.yandex.net/v2/email/outbound-emails');
+  assert.equal(call[1].redirect, 'error', 'mail codes and subject tokens must never follow redirects');
   assert.equal(call[1].headers['x-yacloud-subjecttoken'], 'synthetic-function-iam-token-0123456789');
   const body = JSON.parse(call[1].body);
   assert.deepEqual(body.Destination.ToAddresses, ['student@example.test']);

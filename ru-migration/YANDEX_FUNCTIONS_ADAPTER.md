@@ -18,7 +18,7 @@
 Команда:
 
 ```sh
-node ru-migration/deploy/package-yandex-function.mjs /tmp/fam-ru-yandex-function.zip --storage
+node ru-migration/deploy/package-yandex-function.mjs /tmp/fam-ru-yandex-function.zip --storage --revision=HEAD
 ```
 
 Повторная проверка на commit `89cef58` (23 ноября 2026): собран ZIP размером `1,021,629` байт (141 файл; SHA-256 `bd76e7e90e7d7f8013beed84999c58761861fbe6891cc949d1e9aa7aa196b83e`), runtime `nodejs22`, entrypoints `index.handler` и `timer.handler`. В свежую распакованную копию установлены 87 закреплённых пакетов через `npm ci`. С пустым окружением HTTP-вход вернул `GET /` с HTTP 200 и интерфейсом FAM RU. Timer-вход принял синтетическое событие с точным форматом Yandex Timer и без DB-конфигурации отказал закрыто (`FAM_RU_TIMER_JOB_FAILED:runtime_health`). Сборщик проверил архив на исключённые тесты/секреты и лимит прямой загрузки 3.5 MB. Это не проверка фактического запуска Cloud Functions, YDB, OAuth или S3 в облаке.
@@ -38,7 +38,7 @@ Yandex Cloud Functions предлагает месячную квоту бесп
 
 ## API Gateway specification template
 
-The checked OpenAPI skeleton is [deploy/api-gateway.openapi.yaml](deploy/api-gateway.openapi.yaml). It maps / and /{proxy+} to the same private Cloud Function, uses payload format 0.1 (the adapter reads httpMethod, path, query parameters and headers), and requires an explicit immutable function version tag. Replace every REPLACE_WITH_... placeholder before creating a gateway; do not paste secrets into this file.
+The OpenAPI skeleton is [deploy/api-gateway.openapi.yaml](deploy/api-gateway.openapi.yaml). It maps / and /{proxy+} to the same private Cloud Function and uses payload format 0.1. Replace every REPLACE_WITH_... placeholder before creating a gateway; do not paste secrets into this file. Tags can be reassigned. Pin the reviewed version ID in `context.expectedFunctionVersionId` as well as selecting its tag. The HTTP handler rejects missing or mismatched platform version IDs before initializing the runtime. Restrict permission to change tags and gateway configuration; older versions without this check must not be reachable. Timer invocations require separate verification.
 
 Use two separate service accounts: the gateway caller gets functions.functionInvoker on this one function only; the function runtime account receives only the YDB database and Object Storage bucket permissions the backend needs. The gateway is public to serve the app, while the function stays private; end-user API authorization remains in the RU backend. Do not grant database or bucket permissions to the gateway caller.
 
@@ -51,7 +51,7 @@ Use the non-secret placeholder list in [deploy/yandex-cloud.env.example](deploy/
 
 Required: FAM_RU_DATABASE_URL and exactly one auth mode. Yandex ID web auth requires FAM_RU_YANDEX_CLIENT_ID, FAM_RU_YANDEX_REDIRECT_URI, and FAM_RU_SESSION_SECRET (at least 32 bytes). Register the exact HTTPS callback path /auth/yandex/callback. The alternative bearer mode uses FAM_RU_AUTH_ISSUER, FAM_RU_AUTH_AUDIENCE, and FAM_RU_AUTH_JWKS_URL.
 
-Photo uploads and reviews also require FAM_RU_S3_ENDPOINT, FAM_RU_S3_BUCKET, FAM_RU_S3_ACCESS_KEY_ID, and FAM_RU_S3_SECRET_ACCESS_KEY; FAM_RU_S3_REGION is optional and defaults to ru-central1. Leave media disabled until the bucket is private and its access scope is checked. FAM_RU_SAFETY_HMAC_KEY is optional; use a separate random value when setting it. FAM_RU_YDB_METADATA_URL is normally omitted in Yandex Cloud Functions. Leave FAM_RU_CODER_WORKER_TOKEN unset unless a separately audited trusted worker is configured.
+Photo uploads and reviews also require FAM_RU_S3_ENDPOINT, FAM_RU_S3_BUCKET, FAM_RU_S3_ACCESS_KEY_ID, and FAM_RU_S3_SECRET_ACCESS_KEY; FAM_RU_S3_REGION is optional and defaults to ru-central1. Leave media disabled until the bucket is private and its access scope is checked. FAM_RU_SAFETY_HMAC_KEY is optional; use a separate random value when setting it. FAM_RU_YDB_METADATA_URL is normally omitted in Yandex Cloud Functions. Leave FAM_RU_CODER_WORKER_TOKEN unset unless a separately audited trusted worker is configured. Independent QA requires a different FAM_RU_QA_WORKER_TOKEN, supplied only to the independently controlled reviewer. Without it, QA transitions are rejected. Neither token authorizes deployment.
 
 When a trusted RU worker is eventually configured, its `claim` request must include the exact checked-out `target_branch` and `target_revision`. The bridge returns FAM_RU-scoped technical LEGAL guidance in that claimed task before worker processing. A missing or invalid target is rejected before queue claim. The guidance is preliminary only; it does not fetch or verify current laws, grant release authority, or replace human/legal review. The current FAM Qwen client is not an RU worker and must not be pointed at this endpoint. No RU model runner is currently deployed.
 

@@ -46,9 +46,24 @@ test('RU account deletion sends the exact confirmation, then logs out and refres
   await f.elements.ruAccountWorkflow.children[3].listeners.click();
   assert.deepEqual(calls.map(call => call.url), ['/api/v1/me', '/api/v1/me/suspension', '/api/v1/me/account', '/auth/yandex/logout']);
   assert.equal(calls[2].init.method, 'DELETE');
-  assert.deepEqual(JSON.parse(calls[2].init.body), { confirmation: 'УДАЛИТЬ МОЙ АККАУНТ' });
+  assert.deepEqual(JSON.parse(calls[2].init.body), { confirmation: 'УДАЛИТЬ МОЙ АККАУНТ', expected_account_id: '11111111-1111-4111-8111-111111111111' });
   assert.equal(reloaded, true);
   assert.equal(f.elements.ruAccountWorkflow.children[0].textContent, 'Аккаунт удалён');
+});
+
+test('a changed account disables deletion until the profile is reopened', async () => {
+  const f = fixture(); let deletes = 0;
+  f.document.defaultView = { confirm: () => true, prompt: () => 'УДАЛИТЬ МОЙ АККАУНТ' };
+  await initializeAccountWorkflow({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: '11111111-1111-4111-8111-111111111111' } }) };
+    if (url === '/api/v1/me/suspension') return { ok: true, json: async () => ({ ok: true }) };
+    if (url === '/api/v1/me/account') { deletes++; return { ok: false, status: 409, json: async () => ({ error: 'account_changed' }) }; }
+    throw Error('unexpected request');
+  } });
+  const button = f.elements.ruAccountWorkflow.children[3];
+  await button.listeners.click(); await button.listeners.click();
+  assert.equal(deletes, 1); assert.equal(button.disabled, true);
+  assert.match(f.elements.ruAccountWorkflow.children[2].textContent, /Сеанс изменился/);
 });
 
 test('RU account deletion fails safely when the email step-up endpoint is unavailable', async () => {

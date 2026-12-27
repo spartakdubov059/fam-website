@@ -31,8 +31,8 @@ export function legacySuspensionAuditDigest(row){
 // Maps restriction state and a separately reviewed reconstruction of events
 // represented by the source timestamps/actors. No source DB is read here.
 export function mapLegacySuspensions(sourceRows,{profiles,snapshotAt,auditReviewManifest}={}){
-  if(!Array.isArray(sourceRows)||sourceRows.length>500||!Array.isArray(profiles)
-      ||!Array.isArray(auditReviewManifest)||auditReviewManifest.length>500)return fail('INVALID_SUSPENSION_ROWS');
+  if(!Array.isArray(sourceRows)||sourceRows.length>10000||!Array.isArray(profiles)
+      ||!Array.isArray(auditReviewManifest)||auditReviewManifest.length>10000)return fail('INVALID_SUSPENSION_ROWS');
   let cutoff;try{cutoff=micros(snapshotAt);}catch{return fail('INVALID_SUSPENSION_SNAPSHOT_TIME');}
   const profileSchool=new Map();
   for(const profile of profiles){

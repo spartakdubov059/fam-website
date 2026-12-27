@@ -30,7 +30,13 @@ test('S3 archive writer preserves validated event image bytes under a private ow
   const ownerId = '11111111-1111-4111-8111-111111111111';
   const image = await archivedEventImage(ownerId);
   let request;
-  const store = createS3PendingImageStore(env, { send: async input => { request = input; } });
+  const store = createS3PendingImageStore(env, {
+    send: async input => { request = input; },
+    get: async input => {
+      assert.equal(input.Key, image.target_key);
+      return { ContentType: request.ContentType, ContentLength: request.Body.length, Body: Readable.from([request.Body]) };
+    },
+  });
   const result = await store.putArchivedEventImage(image);
   assert.equal(result.created, true);
   assert.equal(result.owner_id, ownerId);
@@ -41,6 +47,63 @@ test('S3 archive writer preserves validated event image bytes under a private ow
   assert.equal(request.ContentType, 'image/png');
   assert.equal(request.ServerSideEncryption, 'AES256');
   assert.equal(request.IfNoneMatch, '*');
+  await store.close();
+});
+
+test('archive backup reads only scoped keys and verifies content and size', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const image = await archivedEventImage(owner);
+  const id = image.target_key.split('/').at(-1);
+  let corrupt = false, missing = false, calls = 0;
+  const store = createS3PendingImageStore(env, { get: async input => {
+    calls++;
+    assert.equal(input.Key,image.target_key);
+    if (missing) throw Object.assign(Error('missing'),{name:'NoSuchKey'});
+    const bytes = corrupt ? Buffer.alloc(image.size) : image.bytes;
+    return {ContentType:image.content_type,ContentLength:bytes.length,Body:Readable.from([bytes])};
+  } });
+  await assert.rejects(store.getArchivedEventImage(owner,'../other'),/invalid archived event image reference/);
+  assert.equal(calls,0);
+  assert.deepEqual(await store.getArchivedEventImage(owner,id),image.bytes);
+  corrupt = true;
+  await assert.rejects(store.getArchivedEventImage(owner,id),/invalid archived event image bytes/);
+  missing = true;
+  assert.equal(await store.getArchivedEventImage(owner,id),null);
+  await store.close();
+});
+
+test('new archive writes require verified readback and retry without overwriting', async () => {
+  const image = await archivedEventImage('11111111-1111-4111-8111-111111111111');
+  let written, corrupted = true;
+  const store = createS3PendingImageStore(env, {
+    send: async input => {
+      if (written) throw Object.assign(new Error('conditional conflict'), { name: 'PreconditionFailed' });
+      written = Buffer.from(input.Body);
+    },
+    get: async () => ({ ContentType: image.content_type, ContentLength: written.length,
+      Body: Readable.from([corrupted ? Buffer.alloc(written.length) : written]) }),
+  });
+  await assert.rejects(store.putArchivedEventImage(image), /different or invalid bytes/);
+  assert.deepEqual(written, image.bytes);
+  corrupted = false;
+  assert.equal((await store.putArchivedEventImage(image)).created, false);
+  await store.close();
+});
+
+test('archive writer accepts AVIF decoded by Sharp as HEIF with AV1 compression', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const bytes = await sharp({ create:{ width:8, height:8, channels:3, background:'#336699' } }).avif().toBuffer();
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const source = owner + '/event/photo.avif', digest = hash(bytes);
+  const image = { source_key:source, owner_id:owner, target_key:'legacy-event-images/'+owner+'/'+hash(source).slice(0,20)+'-'+digest+'.avif',
+    content_type:'image/avif', size:bytes.length, sha256:digest, bytes };
+  let stored;
+  const store = createS3PendingImageStore(env, {
+    send:async input=>{stored=input;},
+    get:async()=>({ContentType:stored.ContentType,ContentLength:stored.Body.length,Body:Readable.from([stored.Body])}),
+  });
+  assert.equal((await store.putArchivedEventImage(image)).created,true);
+  assert.deepEqual(stored.Body,bytes);
   await store.close();
 });
 
@@ -196,6 +259,15 @@ test('S3 photo reads reject objects that could exceed the Yandex API Gateway res
   await store.close();
 });
 
+test('S3 photo reads reject truncated streams even when the declared size is valid', async () => {
+  const store = createS3PendingImageStore(env, { get: async () => ({
+    ContentType: 'image/webp', ContentLength: 4, Body: Readable.from([Buffer.from([1, 2, 3])]),
+  }) });
+  const key = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
+  await assert.rejects(store.get(key), /invalid private image object/);
+  await store.close();
+});
+
 test('S3 photo reads stop a streamed object when actual bytes exceed its declared length and size limit', async () => {
   let secondChunkRead = false;
   let streamClosed = false;
@@ -268,4 +340,67 @@ test('S3 account inventory rejects incomplete or malformed pagination metadata',
     await assert.rejects(store.listUserObjects(userId), /incomplete account image inventory/);
     await store.close();
   }
+});
+
+test('bucket availability fails closed on an authenticated check failure', async () => {
+  let bucket;
+  const store = createS3PendingImageStore(env, { checkBucket: async input => { bucket = input.Bucket; } });
+  assert.equal(await store.checkAvailability(), true);
+  assert.equal(bucket, 'private-test');
+  store.close();
+  const unavailable = createS3PendingImageStore(env, { checkBucket: async () => { throw Error('unavailable'); } });
+  assert.equal(await unavailable.checkAvailability(), false);
+  unavailable.close();
+});
+
+test('account inventory includes archived event photos and deletes only valid object keys', async () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const pending = `pending/${userId}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
+  const archive = `legacy-event-images/${userId}/${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  const deleted = [];
+  const store = createS3PendingImageStore(env, {
+    list: async ({ Prefix }) => ({ IsTruncated: false, Contents: [{ Key: Prefix.startsWith('pending/') ? pending : archive }] }),
+    remove: async input => deleted.push(input.Key),
+  });
+  assert.deepEqual(await store.listAccountObjects(userId), [pending, archive]);
+  await assert.rejects(store.delete(archive), /invalid private image key/);
+  await assert.rejects(store.delete(archive, '22222222-2222-4222-8222-222222222222'), /invalid private image key/);
+  assert.equal(await store.delete(archive, userId), true);
+  assert.deepEqual(deleted, [archive]);
+  await assert.rejects(store.delete(archive + '/extra'), /invalid private image key/);
+  await store.close();
+});
+
+test('account inventory fails closed when archived photo listing is incomplete', async () => {
+  const store = createS3PendingImageStore(env, { list: async ({ Prefix }) => Prefix.startsWith('pending/')
+    ? { IsTruncated: false, Contents: [] } : { IsTruncated: true, Contents: [] } });
+  await assert.rejects(store.listAccountObjects('11111111-1111-4111-8111-111111111111'), /incomplete archived event image inventory/);
+  await store.close();
+});
+
+test('verified private image restore preserves bytes and refuses corrupt or conflicting objects', async () => {
+  const key = 'pending/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp';
+  const bytes = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#123456' } }).webp().toBuffer();
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let saved, request;
+  const store = createS3PendingImageStore(env, {
+    send: async input => {
+      request = input;
+      if (saved) throw Object.assign(new Error('exists'), { name: 'PreconditionFailed' });
+      saved = Buffer.from(input.Body);
+    },
+    get: async () => ({ ContentType: 'image/webp', ContentLength: saved.length, Body: Readable.from([saved]) }),
+  });
+  assert.equal(await store.putVerifiedPrivateImage({ key, bytes, sha256 }), true);
+  assert.equal(request.IfNoneMatch, '*'); assert.equal(request.ServerSideEncryption, 'AES256');
+  assert.deepEqual(saved, bytes);
+  assert.equal(await store.putVerifiedPrivateImage({ key, bytes, sha256 }), false);
+  await assert.rejects(store.putVerifiedPrivateImage({ key: '../bad', bytes, sha256 }), TypeError);
+  await assert.rejects(store.putVerifiedPrivateImage({ key, bytes, sha256: '0'.repeat(64) }), TypeError);
+  const corrupt = Buffer.from('not a valid webp image');
+  await assert.rejects(store.putVerifiedPrivateImage({ key, bytes: corrupt,
+    sha256: createHash('sha256').update(corrupt).digest('hex') }), TypeError);
+  saved = Buffer.from(bytes); saved[0] ^= 1;
+  await assert.rejects(store.putVerifiedPrivateImage({ key, bytes, sha256 }), /different bytes/);
+  store.close();
 });

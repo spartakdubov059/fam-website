@@ -25,42 +25,67 @@ function valid(row) {
   try { toYdbTimestamp(row.created_at); return true; } catch { return false; }
 }
 
+// Validate and snapshot a minimized archive without granting live import authority.
+export function validateAgentEventArchivePlan(plan, current = Date.now()) {
+  if (!exact(plan, ['ok','rows','excluded','source_digest','archive_digest','live_import_authorized'])
+      || plan.ok !== true || plan.live_import_authorized !== false || !Array.isArray(plan.rows)
+      || plan.rows.length > 10000 || !Number.isSafeInteger(plan.excluded) || plan.excluded < 0
+      || !hex(plan.source_digest) || !hex(plan.archive_digest) || hash(plan.rows) !== plan.archive_digest) return fail('INVALID_ARCHIVE_PLAN');
+  const records = plan.rows.map(row => Object.freeze({ ...row }));
+  let previous = 0n;
+  if (!Number.isSafeInteger(current)) return fail('INVALID_ARCHIVE_CLOCK');
+  for (const row of records) {
+    if (!valid(row) || BigInt(row.source_id) <= previous) return fail('INVALID_ARCHIVE_ROW');
+    previous = BigInt(row.source_id);
+    const age = current - Date.parse(row.created_at);
+    if (age < 0 || age >= 180 * 86400000) return fail('ARCHIVE_RETENTION_REVIEW_REQUIRED');
+  }
+  return { ok: true, rows: Object.freeze(records), excluded: plan.excluded, source_digest: plan.source_digest,
+    archive_digest: plan.archive_digest, live_import_authorized: false };
+}
+
 // Archive only. Historical task IDs are provenance, never executable queue entries.
 // The caller must separately establish authority for the reviewed plan.
-export function createYdbAgentEventArchiveWriter(sql, { now = Date.now } = {}) {
-  if (typeof sql !== 'function' || typeof sql.begin !== 'function' || typeof now !== 'function') {
+export function createYdbAgentEventArchiveWriter(sql, { now = Date.now, requireCompleteTarget = false } = {}) {
+  if (typeof sql !== 'function' || typeof sql.begin !== 'function' || typeof now !== 'function'
+      || typeof requireCompleteTarget !== 'boolean') {
     throw new TypeError('transactional query client required');
   }
   const rows = result => { if (!Array.isArray(result?.[0])) throw new Error('invalid query result'); return result[0]; };
   return Object.freeze({ async importBatch(plan) {
-    if (!exact(plan, ['ok','rows','excluded','source_digest','archive_digest','live_import_authorized'])
-        || plan.ok !== true || plan.live_import_authorized !== false || !Array.isArray(plan.rows)
-        || plan.rows.length > 10000 || !Number.isSafeInteger(plan.excluded) || plan.excluded < 0
-        || !hex(plan.source_digest) || !hex(plan.archive_digest) || hash(plan.rows) !== plan.archive_digest) return fail('INVALID_ARCHIVE_PLAN');
-    const current = now(); let previous = 0n;
-    if (!Number.isSafeInteger(current)) return fail('INVALID_ARCHIVE_CLOCK');
-    for (const row of plan.rows) {
-      if (!valid(row) || BigInt(row.source_id) <= previous) return fail('INVALID_ARCHIVE_ROW');
-      previous = BigInt(row.source_id);
-      const age = current - Date.parse(row.created_at);
-      if (age < 0 || age >= 180 * 86400000) return fail('ARCHIVE_RETENTION_REVIEW_REQUIRED');
-    }
+    const checked = validateAgentEventArchivePlan(plan, now());
+    if (!checked.ok) return checked;
+    const records = checked.rows, excluded = checked.excluded;
     try { return await sql.begin(async tx => {
+      const expected = new Set(records.map(row => row.source_id));
+      async function checkInventory(complete) {
+        const found = rows(await tx`SELECT source_id FROM fam_legacy_agent_event_archive LIMIT 10001;`);
+        const seen = new Set();
+        for (const row of found) {
+          if (!exact(row, ['source_id']) || !id(row.source_id) || !expected.has(row.source_id) || seen.has(row.source_id))
+            throw new Error('archive inventory conflict');
+          seen.add(row.source_id);
+        }
+        if (complete && seen.size !== expected.size) throw new Error('archive inventory incomplete');
+      }
+      if (requireCompleteTarget) await checkInventory(false);
       let inserted = 0, unchanged = 0;
-      for (const row of plan.rows) {
+      for (const row of records) {
         const time = toYdbTimestamp(row.created_at);
         const existing = rows(await tx`SELECT task_id = ${row.task_id} AS same_task, event_type = ${row.event_type} AS same_type,
           actor_code = ${row.actor_code} AS same_actor, source_digest = ${row.source_digest} AS same_digest,
           created_at = CAST(${time} AS Timestamp) AS same_time FROM fam_legacy_agent_event_archive WHERE source_id = ${row.source_id};`);
         if (existing.length) {
-          if (existing.length !== 1 || Object.values(existing[0]).some(value => value !== true)) throw new Error('archive conflict');
+          const checks = ['same_task','same_type','same_actor','same_digest','same_time'];
+          if (existing.length !== 1 || !exact(existing[0], checks) || checks.some(key => existing[0][key] !== true)) throw new Error('archive conflict');
           unchanged++; continue;
         }
         await tx`INSERT INTO fam_legacy_agent_event_archive (source_id, task_id, event_type, actor_code, source_digest, created_at)
           VALUES (${row.source_id}, ${row.task_id}, ${row.event_type}, ${row.actor_code}, ${row.source_digest}, Unwrap(CAST(${time} AS Timestamp)));`;
         inserted++;
       }
-      return { ok: true, code: 'AGENT_EVENT_ARCHIVE_IMPORTED', inserted, unchanged, excluded: plan.excluded, live_import_authorized: false };
+      if (requireCompleteTarget) await checkInventory(true);
+      return { ok: true, code: 'AGENT_EVENT_ARCHIVE_IMPORTED', inserted, unchanged, excluded, live_import_authorized: false };
     }); } catch { return fail('AGENT_EVENT_ARCHIVE_CONFLICT_OR_WRITE_FAILED'); }
   } });
 }
@@ -75,6 +100,8 @@ export function createPostgresAgentEventArchiveReader(pool) {
     try {
       client = await pool.connect();
       await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'); transaction = true;
+      // Fail if row-level security would silently filter the source.
+      await client.query('SET LOCAL row_security = off');
       await client.query("SET LOCAL statement_timeout = '10s'");
       const rows = []; let after = null;
       for (;;) {

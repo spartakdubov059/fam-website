@@ -30,8 +30,13 @@ export const LINK_GATED_TARGETS=Object.freeze({
  'legacy-account-link-ydb.mjs':['fam_user_profiles'],
 });
 
-export function classifyMigrationCoverage(tables,policy,targets=IMPORTER_TARGETS,linkGated=LINK_GATED_TARGETS){
- const allowed=new Set(tables),direct=new Map(),derived=new Map(),gated=new Map();
+// Minimized history goes to a restricted archive, never the executable task queue.
+export const REVIEWED_ARCHIVE_TARGETS=Object.freeze({
+ 'legacy-agent-event-archive.mjs':Object.freeze({source:'fam_agent_task_events',target:'fam_legacy_agent_event_archive'}),
+});
+
+export function classifyMigrationCoverage(tables,policy,targets=IMPORTER_TARGETS,linkGated=LINK_GATED_TARGETS,archives=targets===IMPORTER_TARGETS?REVIEWED_ARCHIVE_TARGETS:{}){
+ const allowed=new Set(tables),direct=new Map(),derived=new Map(),gated=new Map(),archived=new Map();
  const nextAction={
   retain_reviewed:'review_then_import',
   derive:'rebuild_from_reconciled_rows',
@@ -50,12 +55,19 @@ export function classifyMigrationCoverage(tables,policy,targets=IMPORTER_TARGETS
    throw new Error(`invalid link-gated writer classification: ${table}`);
   gated.set(table,writer);
  }
+ for(const [writer,{source,target}] of Object.entries(archives)){
+  if(!allowed.has(source)||policy[source]?.disposition!=='retain_reviewed'||!/^fam_[a-z0-9_]+$/.test(target)
+    ||allowed.has(target)||archived.has(source)||direct.has(source)||derived.has(source)||gated.has(source))
+   throw new Error(`invalid reviewed archive classification: ${source}`);
+  archived.set(source,{writer,target});
+ }
  return Object.freeze([...tables].sort().map(table=>Object.freeze({
   table,
-  status:direct.has(table)?'direct':derived.has(table)?'derived':gated.has(table)?'link_gated':'no_writer',
-  writer:direct.get(table)??derived.get(table)??gated.get(table)??null,
+  status:direct.has(table)?'direct':derived.has(table)?'derived':gated.has(table)?'link_gated':archived.has(table)?'reviewed_archive':'no_writer',
+  writer:direct.get(table)??derived.get(table)??gated.get(table)??archived.get(table)?.writer??null,
+  archive_target:archived.get(table)?.target??null,
   disposition:policy[table]?.disposition??null,
-  next_action:gated.has(table)?'require_both_account_proofs_before_link':nextAction[policy[table]?.disposition]??'UNCLASSIFIED',
+  next_action:gated.has(table)?'require_both_account_proofs_before_link':archived.has(table)?'require_row_review_before_minimized_archive':nextAction[policy[table]?.disposition]??'UNCLASSIFIED',
   required_review:policy[table]?.required_review??null,
  })));
 }

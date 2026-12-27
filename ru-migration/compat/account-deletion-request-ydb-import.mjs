@@ -49,17 +49,16 @@ function prepare(mapped){
 
 // Transactional target-only writer. It preserves requests and rebuilds pending
 // locks, but intentionally creates no deletion job and deactivates no profile.
-export function createAccountDeletionRequestYdbImporter(sql){
+export function createAccountDeletionRequestYdbImporter(sql,{batchSize=250}={}){
   if(typeof sql!=='function'||typeof sql.begin!=='function')throw new TypeError('transactional query client required');
+  if(!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>500)throw new RangeError('invalid deletion request batch size');
   const rows=result=>{if(!Array.isArray(result)||!Array.isArray(result[0]))throw Error('invalid deletion request query result');return result[0];};
   const abort=code=>{const error=new Error(code);error.importCode=code;throw error;};
   const verifyProfile=async(tx,id,school)=>{
     const found=rows(await tx`SELECT user_id FROM fam_user_profiles WHERE user_id = ${id} AND school_id = ${school} LIMIT 2;`);
     if(found.length!==1)abort('DELETION_REQUEST_TARGET_PROFILE_MISSING_OR_CONFLICT');
   };
-  return Object.freeze({async importBatch(mapped){
-    const plan=prepare(mapped);if(!plan.ok)return plan;
-    if(!plan.requests.length)return {ok:true,code:'DELETION_REQUEST_BATCH_IMPORTED',inserted:0,unchanged:0,open_inserted:0,open_unchanged:0,live_import_authorized:false};
+  const importChunk=async(plan)=>{
     try{return await sql.begin(async tx=>{
       let inserted=0,unchanged=0,openInserted=0,openUnchanged=0;
       for(const row of plan.requests){
@@ -116,5 +115,31 @@ export function createAccountDeletionRequestYdbImporter(sql){
       }
       return {ok:true,code:'DELETION_REQUEST_BATCH_IMPORTED',inserted,unchanged,open_inserted:openInserted,open_unchanged:openUnchanged,live_import_authorized:false};
     });}catch(error){return fail(importCode(error)??'DELETION_REQUEST_IMPORT_ROLLED_BACK');}
+  };
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepare(mapped);if(!plan.ok)return plan;
+    // A target's history and its pending lock must be handled together.
+    const groups=new Map();
+    for(const row of plan.requests){
+      const key=row.target_id===null?'request:'+row.request_id:'target:'+row.target_id;
+      const group=groups.get(key)??[];group.push(row);groups.set(key,group);
+    }
+    if([...groups.values()].some(group=>group.length>500))return fail('DELETION_REQUEST_TARGET_HISTORY_TOO_LARGE');
+    const batches=[];let batch=[];
+    for(const group of groups.values()){
+      if(batch.length&&batch.length+group.length>batchSize){batches.push(batch);batch=[];}
+      batch.push(...group);
+    }
+    if(batch.length)batches.push(batch);
+    const totals={inserted:0,unchanged:0,open_inserted:0,open_unchanged:0};
+    let completed=0;
+    for(const chunk of batches){
+      const openByTarget=new Map(chunk.flatMap(row=>plan.openByTarget.has(row.target_id)?[[row.target_id,plan.openByTarget.get(row.target_id)]]:[]));
+      const result=await importChunk({requests:chunk,openByTarget});
+      if(!result.ok)return completed?Object.freeze({...result,...totals,completed_requests:completed}):result;
+      for(const key of Object.keys(totals))totals[key]+=result[key];
+      completed+=chunk.length;
+    }
+    return {ok:true,code:'DELETION_REQUEST_BATCH_IMPORTED',...totals,live_import_authorized:false};
   }});
 }

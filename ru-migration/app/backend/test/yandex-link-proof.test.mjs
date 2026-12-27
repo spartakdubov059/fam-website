@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createYandexLinkProofVerifier } from '../auth/yandex-link-proof.mjs';
-import { createYandexIdAuth } from '../auth/yandex-id.mjs';
+import { createTestYandexAuth as createYandexIdAuth } from './helpers/yandex-test-auth.mjs';
 import { createLegacyAccountLinkService } from '../services/legacy-account-link.mjs';
 import { createStepUpCookie } from '../auth/step-up-cookie.mjs';
 
@@ -16,6 +16,8 @@ test('Yandex link proof binds the verified session subject, challenge and five-m
   });
   assert.equal(await verifier({identity:identity({link_challenge:'b'.repeat(64)})},challenge),null);
   assert.equal(await verifier({identity:identity({step_up_confirmed_at:null})},challenge),null);
+  assert.equal(await verifier({identity:identity({step_up_confirmed_at:null,authenticated_at:1_800_000_000})},challenge),null,
+    'provider authentication time cannot replace the signed step-up');
   assert.equal(await verifier({identity:identity({step_up_confirmed_at:1_800_000_000-301})},challenge),null);
   assert.equal(await verifier({identity:identity({step_up_confirmed_at:1_800_000_001})},challenge),null);
 });

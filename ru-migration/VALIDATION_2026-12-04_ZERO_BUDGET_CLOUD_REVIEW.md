@@ -68,3 +68,11 @@
 - [Статусы платёжного аккаунта: ограничения `PAY_OR_BIND`](https://yandex.cloud/ru/docs/billing/concepts/billing-account-statuses)
 - [Лимиты Cloud Functions](https://yandex.cloud/ru/docs/functions/concepts/limits)
 - [Защитные пределы Serverless YDB](https://yandex.cloud/ru/docs/ydb/concepts/serverless-and-dedicated)
+
+## Повторная сверка 22 декабря 2026
+
+- [Бесплатные объёмы Yandex Cloud](https://yandex.cloud/ru/docs/billing/concepts/serverless-free-tier) применяются суммарно к платёжному аккаунту. Квота не останавливает тарификацию после исчерпания. [Статус PAY_OR_BIND](https://yandex.cloud/ru/docs/billing/concepts/billing-account-statuses) сам по себе не доказывает нулевой счёт после перехода в другой статус.
+- [SourceCraft Sites](https://sourcecraft.dev/portal/docs/ru/sourcecraft/tutorials/sites) предназначен для статических сайтов. Политика `worker-src 'none'` ограничивает service workers, поэтому существующий PWA нельзя целиком разместить там без изменения требований. Серверную часть он не заменяет.
+- [Cloud.ru Free Tier](https://cloud.ru/docs/evolution/overview/topics/free-tier) требует нулевого или положительного баланса и имеет ограниченный перечень сервисов. [Условия программы](https://cdn.cloud.ru/docs/legal/promotions/active/evolution-free-tier.pdf) следует сверить с условиями конкретного аккаунта до подключения. Подтверждения общего денежного стопа 0 ₽ не найдено.
+
+Облачные ресурсы не создавались. Локальный синтетический стенд остаётся доступен; публичное размещение требует отдельного согласования и подтверждения защиты от расходов.

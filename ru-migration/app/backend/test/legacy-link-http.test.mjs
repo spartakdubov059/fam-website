@@ -35,3 +35,10 @@ test('unconfigured link routes stay closed', async () => {
     assert.equal(response.status, 503);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('local HTTP origin is restricted to literal loopback names', () => {
+  const service = { issue() {}, link() {} };
+  assert.doesNotThrow(() => createLegacyLinkHttp({ origin: 'http://localhost:4230', issuer: service, linker: service }));
+  for (const origin of ['http://localhost.example:4230', 'http://example.test:4230', 'http://127.0.0.2:4230'])
+    assert.throws(() => createLegacyLinkHttp({ origin, issuer: service, linker: service }));
+});

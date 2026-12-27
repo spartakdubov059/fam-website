@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { createServer } from 'node:http';
 import { createOidcBearerAuthenticator } from '../auth/oidc-bearer.mjs';
 const issuer = 'https://id.example.test';
 const audience = 'fam-ru-test';
@@ -62,4 +63,29 @@ test('does not trust unknown keys or fetch from non-HTTPS remote JWKS', async ()
   const auth = createOidcBearerAuthenticator({ issuer, audience, jwksUri: `${issuer}/jwks`, fetchImpl: async () => Response.json({ keys: [] }), clock: () => 2_000_000_000_000 });
   assert.equal(await auth(request(token({ iss: issuer, aud: audience, sub: 'u', exp: 2_000_000_1000, iat: 2_000_000_000 }))), null);
   assert.throws(() => createOidcBearerAuthenticator({ issuer, audience, jwksUri: 'http://evil.example/jwks' }));
+  assert.throws(() => createOidcBearerAuthenticator({ issuer, audience, jwksUri: 'ftp://localhost/jwks' }));
+});
+
+test('JWKS requests cannot redirect to another key source', async()=>{
+  let options;
+  const auth=createOidcBearerAuthenticator({issuer,audience,jwksUri:issuer+'/jwks',
+    clock:()=>2_000_000_000_000,fetchImpl:async(_url,init)=>{options=init;throw Error('redirect rejected');}});
+  const claims={iss:issuer,aud:audience,sub:'synthetic',exp:2_000_000_1000,iat:2_000_000_000};
+  assert.equal(await auth(request(token(claims))),null);
+  assert.equal(options.redirect,'error');
+});
+
+test('a redirected JWKS cannot authenticate a token using the destination key',async t=>{
+  let destinationRequests=0;
+  const server=createServer((req,res)=>{
+    if(req.url==='/jwks'){res.writeHead(302,{location:'/other'});return res.end();}
+    destinationRequests++;res.setHeader('content-type','application/json');res.end(JSON.stringify({keys:[jwk]}));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const auth=createOidcBearerAuthenticator({issuer,audience,jwksUri:'http://127.0.0.1:'+server.address().port+'/jwks',
+    clock:()=>2_000_000_000_000});
+  const claims={iss:issuer,aud:audience,sub:'synthetic',exp:2_000_000_1000,iat:2_000_000_000};
+  assert.equal(await auth(request(token(claims))),null);
+  assert.equal(destinationRequests,0);
 });

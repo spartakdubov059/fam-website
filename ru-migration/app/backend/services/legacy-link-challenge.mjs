@@ -13,7 +13,7 @@ export function createLegacyLinkChallengeIssuer({ authenticateTarget, repository
           || typeof input.legacyUserId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.legacyUserId)) return unavailable();
       try {
         const identity = await authenticateTarget(request), milliseconds = now();
-        const confirmedAt = identity?.step_up_confirmed_at ?? identity?.authenticated_at;
+        const confirmedAt = identity?.step_up_confirmed_at;
         if (!identity || identity.issuer !== 'https://login.yandex.ru' || typeof identity.subject !== 'string'
             || !/^\d{1,40}$/.test(identity.subject) || !Number.isSafeInteger(milliseconds) || milliseconds < 0
             || !Number.isSafeInteger(confirmedAt) || confirmedAt < 0

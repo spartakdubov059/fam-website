@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeListingSubmission, prepareListingUploadImage } from '../../web/listing-submit.js';
+import { MAX_GATEWAY_IMAGE_BYTES } from '../../web/gateway-image.js';
+
+test('gateway image threshold reserves space for base64 and the request envelope', async () => {
+  assert.ok(Math.ceil(MAX_GATEWAY_IMAGE_BYTES / 3) * 4 + 16_384 < 2_500_000);
+  const small = { size: MAX_GATEWAY_IMAGE_BYTES };
+  assert.equal(await prepareListingUploadImage(small), small);
+  await assert.rejects(prepareListingUploadImage({ size: 2 * 1024 * 1024 },
+    { createImageBitmapImpl: null }), error => error.code === 'image_compression_unavailable');
+});
 
 function fixture(file = { type: 'image/png', size: 100, name: 'synthetic.png' }) {
   const shellChildren = [];
@@ -8,21 +17,58 @@ function fixture(file = { type: 'image/png', size: 100, name: 'synthetic.png' })
   const category = { value: 'Учёба', options: ['Вещи', 'Услуги', 'Творчество', 'Учёба', 'Мероприятия'].map(value => ({ value })), listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; } };
   const values = { title: 'Книга', description: 'Синтетическое описание', category: 'Учёба', price_text: '' };
   const form = { hidden: true, elements: { photo: { files: file ? [file] : [] }, category }, children: [],
+    setAttribute(name, value) { this[name] = value; },
     addEventListener: (name, fn) => { listeners[name] = fn; },
     append(child) { this.children.push(child); const collect = node => { if (node.name) this.elements[node.name] = node; for (const nested of node.children || []) collect(nested); }; collect(child); },
     querySelector: () => ({ disabled: false }), reset: () => { form.wasReset = true; }, parentElement: { append: child => shellChildren.push(child) } };
   const status = { textContent: '' };
   const login = { hidden: false };
   const logout = { hidden: true, addEventListener: (name, fn) => { logout.handler = fn; } };
-  const document = { getElementById: id => ({ ruListingForm: form, ruSubmitStatus: status, ruLogout: logout })[id],
+  const onboarding = { hidden: true, append: child => shellChildren.push(child) };
+  const document = { getElementById: id => ({ ruListingForm: form, ruSubmitStatus: status, ruLogout: logout, ruProfileOnboarding: onboarding })[id],
     querySelector: () => login,
     createElement: tag => ({ tagName: tag, children: [], listeners: {}, append(...nodes) { this.children.push(...nodes); },
       addEventListener(name, handler) { this.listeners[name] = handler; }, setAttribute(name, value) { this[name] = value; },
+      remove() { const index = shellChildren.indexOf(this); if (index >= 0) shellChildren.splice(index, 1); },
       querySelector(selector) { return selector.includes('button') ? { disabled: false } : this.children.find(child => child.role === 'status'); },
       reset() { this.wasReset = true; } }) };
   class FormDataMock { get(name) { return values[name] ?? form.elements[name]?.value ?? ''; } }
-  return { document, form, status, login, logout, listeners, shellChildren, values, FormDataCtor: FormDataMock };
+  return { document, form, status, login, logout, onboarding, listeners, shellChildren, values, FormDataCtor: FormDataMock };
 }
+
+test('invalid uploaded images get actionable feedback for listings and ideas', async () => {
+  const f = fixture();
+  await initializeListingSubmission({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+    if (url.endsWith('/media/pending')) return { ok: false, status: 400, json: async () => ({ error: 'invalid_image' }) };
+    throw Error('unexpected request');
+  } });
+  await f.listeners.submit({ preventDefault() {} });
+  assert.match(f.status.textContent, /Выберите другой файл/);
+  const section = f.shellChildren.find(item => item['aria-label'] === 'Предложить школьную идею');
+  const form = section.children[2];
+  form.elements = { idea: { value: 'Синтетическое предложение' }, idea_images: { files: [{ type: 'image/png', size: 100 }] } };
+  await form.listeners.submit({ preventDefault() {} });
+  assert.match(form.children.find(child => child.role === 'status').textContent, /Выберите другой файл/);
+});
+
+test('listing and idea explain contact-data rejection without echoing private text', async () => {
+  const f = fixture(null);
+  await initializeListingSubmission({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+    if (url === '/api/v1/listings' || url === '/api/v1/ideas')
+      return { ok: false, status: 400, json: async () => ({ ok: false, code: 'personal_contact_data' }) };
+    throw Error('unexpected request');
+  } });
+  await f.listeners.submit({ preventDefault() {} });
+  assert.match(f.status.textContent, /Уберите телефон, почту/);
+  const section = f.shellChildren.find(item => item['aria-label'] === 'Предложить школьную идею');
+  const form = section.children[2];
+  form.elements = { idea: { value: 'Синтетическое предложение' }, idea_images: { files: [] } };
+  await form.listeners.submit({ preventDefault() {} });
+  assert.match(form.children.find(child => child.role === 'status').textContent, /Уберите телефон, почту/);
+  assert.equal(form.wasReset, undefined);
+});
 
 test('large listing photos are resized locally to fit the Russian gateway request limit', async () => {
   const file = { type: 'image/jpeg', size: 3 * 1024 * 1024 };
@@ -30,7 +76,7 @@ test('large listing photos are resized locally to fit the Russian gateway reques
   let dimensions;
   const canvas = {
     getContext: () => ({ drawImage: (_bitmap, _x, _y, width, height) => { dimensions = [width, height]; } }),
-    toBlob: (resolve, type, quality) => resolve({ type, size: quality > 0.72 ? 2.4 * 1024 * 1024 : 1.8 * 1024 * 1024 }),
+    toBlob: (resolve, type, quality) => resolve({ type, size: quality > 0.72 ? 2.4 * 1024 * 1024 : 1.7 * 1024 * 1024 }),
   };
   const prepared = await prepareListingUploadImage(file, {
     document: { createElement: tag => { assert.equal(tag, 'canvas'); return canvas; } },
@@ -42,7 +88,7 @@ test('large listing photos are resized locally to fit the Russian gateway reques
   });
   assert.deepEqual(dimensions, [1600, 1200]);
   assert.equal(prepared.type, 'image/webp');
-  assert.equal(prepared.size, 1.8 * 1024 * 1024);
+  assert.equal(prepared.size, 1.7 * 1024 * 1024);
   assert.equal(closed, true);
 });
 
@@ -58,7 +104,8 @@ test('large listing photos fail locally when browser compression cannot fit the 
 
 test('listing form authenticates first, then uploads a private photo and submits its key to the Russian API', async () => {
   const f = fixture();
-  const calls = [];
+  const calls = [], events = [];
+  f.document.dispatchEvent = event => events.push(event.type);
   await initializeListingSubmission({ ...f, fetchImpl: async (url, init = {}) => {
     calls.push({ url, init });
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
@@ -66,7 +113,8 @@ test('listing form authenticates first, then uploads a private photo and submits
     if (url === '/api/v1/listings') return { ok: true, json: async () => ({ ok: true, status: 'pending' }) };
     throw new Error(`unexpected route ${url}`);
   } });
-  assert.equal(f.form.hidden, false);
+  assert.equal(f.form.hidden, true);
+  assert.equal(f.form['data-ru-listing-ready'], 'true');
   assert.equal(f.login.hidden, true);
   assert.equal(f.logout.hidden, false);
   let prevented = false;
@@ -78,6 +126,7 @@ test('listing form authenticates first, then uploads a private photo and submits
   assert.equal(JSON.parse(calls[2].init.body).image_key, 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp');
   assert.equal(JSON.parse(calls[2].init.body).price_text, 'Бесплатно');
   assert.equal(f.form.wasReset, true);
+  assert.deepEqual(events, ['ru:listing-workflows-ready', 'ru:listing-submitted']);
   assert.match(f.status.textContent, /отправлено/);
 });
 
@@ -167,7 +216,7 @@ test('listing form removes an unlinked upload after a failed listing write', asy
     calls.push({ url, init });
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
     if (url === '/api/v1/media/pending') return { ok: true, json: async () => ({ ok: true, image: { key: `pending/11111111-1111-4111-8111-111111111111/${id}.webp` } }) };
-    if (url === '/api/v1/listings') return { ok: false, json: async () => ({ ok: false }) };
+    if (url === '/api/v1/listings') return { ok: false, status: 400, json: async () => ({ ok: false }) };
     if (url === `/api/v1/media/pending/${id}`) return { ok: true, json: async () => ({ ok: true }) };
     throw new Error(`unexpected route ${url}`);
   } });
@@ -243,8 +292,12 @@ test('rapid duplicate idea submit events create only one proposal while the firs
 
 test('idea attachments use the bounded private upload route and are sent with the school proposal', async () => {
   const f = fixture(null); const calls = [];
+  const original = { type: 'image/png', size: 2 * 1024 * 1024 };
+  const prepared = { type: 'image/webp', size: 1000 };
   const key = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
-  await initializeListingSubmission({ ...f, fetchImpl: async (url, init = {}) => {
+  await initializeListingSubmission({ ...f, prepareUploadImage: async file => {
+    assert.equal(file, original); return prepared;
+  }, fetchImpl: async (url, init = {}) => {
     calls.push({ url, init });
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: '11111111-1111-4111-8111-111111111111', role: 'student' } }) };
     if (url === '/api/v1/role-requests') return { ok: true, json: async () => ({ ok: true, role: 'student', request: null }) };
@@ -254,11 +307,46 @@ test('idea attachments use the bounded private upload route and are sent with th
   } });
   const section = f.shellChildren.find(item => item['aria-label'] === 'Предложить школьную идею');
   const ideaForm = section.children[2];
-  ideaForm.elements = { idea: { value: 'Открыть школьную мастерскую' }, idea_images: { files: [{ type: 'image/webp', size: 128 }] } };
+  ideaForm.elements = { idea: { value: 'Открыть школьную мастерскую' }, idea_images: { files: [original] } };
   await ideaForm.listeners.submit({ preventDefault() {} });
   assert.deepEqual(calls.map(call => call.url), ['/api/v1/me', '/api/v1/role-requests', '/api/v1/ideas/media/pending', '/api/v1/ideas']);
-  assert.deepEqual(JSON.parse(calls.find(call => call.url === '/api/v1/ideas').init.body), { text: 'Открыть школьную мастерскую', image_keys: [key] });
+  assert.equal(calls[2].init.body, prepared);
+  assert.equal(calls[2].init.headers['content-type'], 'image/webp');
+  const { submission_id, ...payload } = JSON.parse(calls.find(call => call.url === '/api/v1/ideas').init.body);
+  assert.match(submission_id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.deepEqual(payload, { text: 'Открыть школьную мастерскую', image_keys: [key] });
   assert.match(ideaForm.children.find(child => child.role === 'status').textContent, /закрыты для просмотра до школьной проверки/);
+});
+
+test('lost idea response retries the same private photos without deleting them or clearing a new draft', async () => {
+  const f = fixture(null), calls = [];
+  const key = 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp';
+  await initializeListingSubmission({ ...f, fetchImpl: async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'student-a' } }) };
+    if (url === '/api/v1/ideas/media/pending') return { ok: true, json: async () => ({ ok: true, image: { key } }) };
+    if (url === '/api/v1/ideas') {
+      if (calls.filter(call => call.url === url).length === 1) throw Error('lost response');
+      return { ok: true, json: async () => ({ ok: true, status: 'pending', image_status: 'pending' }) };
+    }
+    throw Error('unexpected request');
+  } });
+  const section = f.shellChildren.find(item => item['aria-label'] === 'Предложить школьную идею');
+  const form = section.children[2];
+  form.elements = { idea: { value: 'Первая идея' }, idea_images: { files: [{ type: 'image/webp', size: 128 }] } };
+  await form.listeners.submit({ preventDefault() {} });
+  const retry = form.children.find(child => child.type === 'button');
+  assert.equal(retry.hidden, false);
+  form.elements.idea.value = 'Новая идея';
+  retry.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  const posts = calls.filter(call => call.url === '/api/v1/ideas');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].init.body, posts[1].init.body);
+  assert.equal(calls.filter(call => call.url === '/api/v1/ideas/media/pending').length, 1);
+  assert.equal(calls.some(call => call.init.method === 'DELETE'), false);
+  assert.equal(form.elements.idea.value, 'Новая идея');
+  assert.notEqual(form.wasReset, true);
 });
 
 test('school council can create a dated limited event while students cannot select event category', async () => {
@@ -372,6 +460,7 @@ test('authenticated unprovisioned Yandex users can request a staff profile witho
   } });
   assert.equal(f.login.hidden, true);
   assert.equal(f.logout.hidden, false);
+  assert.equal(f.onboarding.hidden, false);
   const form = f.shellChildren[0].children[2];
   const schoolSelect = form.children.find(item => item.textContent === 'Школа').children[0];
   assert.deepEqual(schoolSelect.children.map(option => option.value), ['lyceum_3', 'gymnasium_4']);
@@ -436,4 +525,191 @@ test('returning applicant sees private request status and can refresh it without
   assert.equal(reads, 2);
   assert.match(section.children[1].textContent, /всё ещё ожидает/);
   assert.equal(f.document.getElementById('ruProfileRequestForm'), undefined);
+});
+
+test('new applicants can retry unavailable status and school catalog without reloading',async()=>{
+  const f=fixture(null);
+  let statusReads=0,schoolReads=0;
+  await initializeListingSubmission({...f,fetchImpl:async url=>{
+    if(url==='/api/v1/me')return {ok:false,status:403,json:async()=>({ok:false,error:'profile_unavailable'})};
+    if(url==='/api/v1/profile-requests'){
+      if(++statusReads===1)throw Error('offline');
+      return {ok:true,json:async()=>({ok:true,request:null,email_verified:false,email_verification_available:true})};
+    }
+    if(url==='/api/v1/schools'){
+      if(++schoolReads===1)return {ok:false,status:503,json:async()=>({ok:false})};
+      return {ok:true,json:async()=>({ok:true,schools:[{id:'lyceum_3',name:'Лицей № 3'}]})};
+    }
+    throw Error('unexpected request');
+  }});
+  assert.equal(schoolReads,0);
+  assert.match(f.shellChildren[0].children[0].textContent,/статус заявки/);
+  await f.shellChildren[0].children[1].listeners.click();
+  assert.equal(f.shellChildren.length,1);
+  assert.match(f.shellChildren[0].children[0].textContent,/список школ/);
+  await f.shellChildren[0].children[1].listeners.click();
+  assert.equal(f.shellChildren.length,1);
+  assert.equal(f.shellChildren[0].children[2].id,'ruProfileRequestForm');
+  assert.equal(statusReads,3);assert.equal(schoolReads,2);
+  assert.match(f.status.textContent,/Заполните заявку/);
+});
+
+test('listing quota failure is explained without losing the draft', async () => {
+  const f = fixture(null);
+  await initializeListingSubmission({ ...f, fetchImpl: async url => url === '/api/v1/me'
+    ? { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) }
+    : { ok: false, status: 429, json: async () => ({ ok: false, code: 'rate_limited' }) } });
+  await f.listeners.submit({ preventDefault() {} });
+  assert.match(f.status.textContent, /лимит объявлений/);
+  assert.notEqual(f.form.wasReset, true);
+});
+
+test('listing quota failure still reports private photo cleanup', async () => {
+  const f = fixture();
+  await initializeListingSubmission({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+    if (url === '/api/v1/media/pending') return { ok: true, json: async () => ({ ok: true, image: {
+      key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' } }) };
+    if (url === '/api/v1/listings') return { ok: false, status: 429, json: async () => ({ ok: false, code: 'rate_limited' }) };
+    return { ok: true };
+  } });
+  await f.listeners.submit({ preventDefault() {} });
+  assert.match(f.status.textContent, /лимит объявлений.*Временное фото удалено/);
+});
+
+test('lost listing response retries the same ID and private image without uploading again', async () => {
+  const f = fixture();
+  const posts = [];
+  let uploads = 0, deletes = 0;
+  await initializeListingSubmission({ ...f, fetchImpl: async (url, init = {}) => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+    if (url === '/api/v1/media/pending') {
+      uploads++;
+      return { ok: true, json: async () => ({ ok: true, image: {
+        key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' } }) };
+    }
+    if (url.startsWith('/api/v1/media/pending/')) { deletes++; return { ok: true }; }
+    if (url === '/api/v1/listings') {
+      posts.push(JSON.parse(init.body));
+      if (posts.length === 1) throw Error('response lost after commit');
+      return { ok: true, json: async () => ({ ok: true, status: 'pending' }) };
+    }
+    throw Error('unexpected request');
+  } });
+  await f.listeners.submit({ preventDefault() {} });
+  assert.match(f.status.textContent, /Повторите предыдущую отправку/);
+  assert.notEqual(f.form.wasReset, true);
+  await f.listeners.submit({ preventDefault() {} });
+  assert.equal(uploads, 1);
+  assert.equal(deletes, 0);
+  assert.equal(posts.length, 2);
+  assert.match(posts[0].submission_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(posts[0], posts[1]);
+  assert.equal(f.form.wasReset, true);
+});
+
+test('a stalled listing upload retries the same image and upload id', async () => {
+  const f = fixture(), uploads = [], submissions = [];
+  let prepared = 0;
+  await initializeListingSubmission({ ...f, requestTimeoutMs: 10, prepareUploadImage: async file => { prepared++; return file; },
+    fetchImpl: async (url, init = {}) => {
+      if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+      if (url === '/api/v1/media/pending') {
+        uploads.push(init);
+        if (uploads.length === 1) return new Promise(() => {});
+        return { ok: true, json: async () => ({ ok: true, image: {
+          key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' } }) };
+      }
+      if (url === '/api/v1/listings') { submissions.push(init); return { ok: true, json: async () => ({ ok: true, status: 'pending' }) }; }
+      throw Error('unexpected request');
+    } });
+  await f.listeners.submit({ preventDefault() {} });
+  const retry = f.form.children.find(child => child.textContent === 'Повторить предыдущую отправку');
+  assert.equal(uploads[0].signal.aborted, true); assert.equal(retry.hidden, false);
+  retry.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(prepared, 1); assert.equal(submissions.length, 1);
+  assert.equal(uploads[0].headers['x-upload-id'], uploads[1].headers['x-upload-id']);
+  assert.equal(uploads[0].body, uploads[1].body); assert.equal(retry.hidden, true);
+});
+
+test('idea retries only the stalled attachment with its original upload id', async () => {
+  const f = fixture(null), uploads = [], posts = [];
+  await initializeListingSubmission({ ...f, requestTimeoutMs: 10, fetchImpl: async (url, init = {}) => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'student', role: 'student' } }) };
+    if (url === '/api/v1/role-requests') return { ok: true, json: async () => ({ ok: true, role: 'student' }) };
+    if (url === '/api/v1/ideas/media/pending') {
+      uploads.push(init);
+      if (uploads.length === 2) return new Promise(() => {});
+      const id = uploads.length === 1 ? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      return { ok: true, json: async () => ({ ok: true, image: { key: `pending/11111111-1111-4111-8111-111111111111/${id}.webp` } }) };
+    }
+    if (url === '/api/v1/ideas') { posts.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ ok: true, status: 'pending' }) }; }
+    throw Error('unexpected request');
+  } });
+  const section = f.shellChildren.find(item => item['aria-label'] === 'Предложить школьную идею');
+  const form = section.children[2];
+  form.elements = { idea: { value: 'Школьная идея' }, idea_images: { files: [{ type: 'image/png', size: 10 }, { type: 'image/png', size: 20 }] } };
+  await form.listeners.submit({ preventDefault() {} });
+  const retry = form.children.find(child => child.type === 'button');
+  assert.equal(retry.hidden, false); assert.equal(uploads[1].signal.aborted, true);
+  retry.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(uploads.length, 3); assert.equal(posts.length, 1); assert.equal(posts[0].image_keys.length, 2);
+  assert.notEqual(uploads[0].headers['x-upload-id'], uploads[1].headers['x-upload-id']);
+  assert.equal(uploads[1].headers['x-upload-id'], uploads[2].headers['x-upload-id']);
+});
+
+test('editing an unconfirmed draft cannot silently create a second listing', async () => {
+  const f = fixture(null);
+  let posts = 0;
+  await initializeListingSubmission({ ...f, fetchImpl: async url => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+    posts++;
+    throw Error('network unavailable');
+  } });
+  await f.listeners.submit({ preventDefault() {} });
+  f.values.title = 'Другой заголовок';
+  await f.listeners.submit({ preventDefault() {} });
+  assert.equal(posts, 1);
+  assert.match(f.status.textContent, /Новый черновик сохранится/);
+});
+
+
+test('retrying the original listing preserves edits and its private photo after an uncertain response', async () => {
+  const f = fixture();
+  const posts = [];
+  let uploads = 0, deletes = 0;
+  await initializeListingSubmission({ ...f, fetchImpl: async (url, init = {}) => {
+    if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true, profile: { id: 'synthetic-user' } }) };
+    if (url === '/api/v1/media/pending') {
+      uploads++;
+      return { ok: true, json: async () => ({ ok: true, image: {
+        key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' } }) };
+    }
+    if (url.startsWith('/api/v1/media/pending/')) { deletes++; return { ok: true }; }
+    if (url === '/api/v1/listings') {
+      posts.push(JSON.parse(init.body));
+      if (posts.length === 1) throw Error('lost response');
+      if (posts.length === 2) return { ok: false, status: 429, json: async () => ({ error: 'rate_limited' }) };
+      return { ok: true, json: async () => ({ ok: true, status: 'pending' }) };
+    }
+    throw Error('unexpected request');
+  } });
+  await f.listeners.submit({ preventDefault() {} });
+  f.values.title = 'Новый черновик';
+  await f.listeners.submit({ preventDefault() {} });
+  const retry = f.form.children.find(child => child.textContent === 'Повторить предыдущую отправку');
+  assert.equal(retry.hidden, false);
+  retry.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(retry.hidden, false);
+  assert.equal(deletes, 0);
+  retry.listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(retry.hidden, true);
+  assert.equal(f.form.wasReset, undefined);
+  assert.equal(f.values.title, 'Новый черновик');
+  assert.equal(uploads, 1);
+  assert.deepEqual(posts, [posts[0], posts[0], posts[0]]);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createStepUpCookie } from '../auth/step-up-cookie.mjs';
 import { createStepUpEmailVerification } from '../services/step-up-email-verification.mjs';
 
-const identity = { issuer: 'https://login.yandex.ru', subject: 'synthetic-user', email: 'test@example.test' };
+const identity = { issuer: 'https://login.yandex.ru', subject: 'synthetic-user', email: 'test@example.test', session_binding: 'a'.repeat(64) };
 const key = 'test-key-that-is-longer-than-thirty-two-bytes';
 
 test('step-up cookie is short-lived, HttpOnly and bound to identity', () => {
@@ -15,6 +15,9 @@ test('step-up cookie is short-lived, HttpOnly and bound to identity', () => {
   const req = { headers: { cookie: value } };
   assert.equal(cookie.read(req, identity), now / 1000);
   assert.equal(cookie.read(req, { ...identity, subject: 'other' }), null);
+  assert.equal(cookie.read(req, { ...identity, session_binding: 'b'.repeat(64) }), null);
+  assert.equal(cookie.read(req, { ...identity, session_binding: undefined }), null);
+  assert.throws(() => cookie.issue({ ...identity, session_binding: undefined }), /verified session/);
   now += 600_000;
   assert.equal(cookie.read(req, identity), null);
 });
@@ -42,4 +45,40 @@ test('email step-up fails closed when sender or repository is unavailable', asyn
   const service = createStepUpEmailVerification({ verificationKey: key });
   assert.equal(service.available, false);
   assert.equal((await service.start(identity, 'synthetic-access-token-long-enough')).code, 'step_up_unavailable');
+});
+
+test('malformed, future and expired verification results cannot authorize step-up', async () => {
+  const seconds = 1_900_000_000;
+  for (const result of [
+    { ok: true },
+    { ok: true, issued_seconds: seconds, confirmed_at: seconds + 1 },
+    { ok: true, issued_seconds: seconds - 30, confirmed_at: seconds - 1 },
+    { ok: true, issued_seconds: seconds + 1, confirmed_at: seconds },
+    { ok: true, issued_seconds: seconds - 600, confirmed_at: seconds },
+    { ok: true, issued_seconds: -1, confirmed_at: seconds },
+    { ok: 'true', issued_seconds: seconds, confirmed_at: seconds },
+    null,
+  ]) {
+    const repository = {
+      startStepUpEmailChallenge() {}, clearStepUpEmailChallenge() {},
+      verifyStepUpEmailChallenge: async () => result,
+    };
+    const service = createStepUpEmailVerification({ repository, verificationKey: key,
+      sendEmail: async () => {}, now: () => seconds * 1000 });
+    assert.deepEqual(await service.verify(identity, '123456'), { ok: false, code: 'database_unavailable' });
+  }
+});
+
+test('step-up preserves explicit verification failures and accepts the last valid second', async () => {
+  const seconds = 1_900_000_000;
+  let result = { ok: false, code: 'verification_code_locked' };
+  const repository = {
+    startStepUpEmailChallenge() {}, clearStepUpEmailChallenge() {},
+    verifyStepUpEmailChallenge: async () => result,
+  };
+  const service = createStepUpEmailVerification({ repository, verificationKey: key,
+    sendEmail: async () => {}, now: () => seconds * 1000 });
+  assert.deepEqual(await service.verify(identity, '123456'), result);
+  result = { ok: true, issued_seconds: seconds - 599, confirmed_at: seconds };
+  assert.deepEqual(await service.verify(identity, '123456'), result);
 });

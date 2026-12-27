@@ -49,3 +49,17 @@ test('daily digest retries invalid metrics using a fixed internal error code', a
   await assert.rejects(run(), /invalid_metrics/);
   assert.deepEqual(retries, [{ reportDate: '2026-11-18', claimToken: 'claim-token', errorCode: 'invalid_metrics' }]);
 });
+
+
+test('invalid timing evidence cannot be saved as a daily digest', async () => {
+  let saved = false;
+  const run = createOrchestratorDailyDigest({ now: () => new Date('2026-11-18T12:00:00Z'), repository: {
+    enqueueAgentDailyDigestTask: async () => ({ created: true }),
+    claimAgentDailyDigestTask: async () => ({ report_date: '2026-11-18', claim_token: 'claim-token' }),
+    getAgentDailyDigestMetrics: async () => ({ ...metrics, task_timing: { sampled: 1 } }),
+    completeAgentDailyDigestTask: async () => { saved = true; },
+    retryAgentDailyDigestTask: async () => true,
+  } });
+  await assert.rejects(run(), /invalid_metrics/);
+  assert.equal(saved, false);
+});

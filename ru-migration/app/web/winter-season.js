@@ -1,4 +1,5 @@
-import { mountWinterAtmosphere, winterActive } from './winter-atmosphere.js';
+import { mountWinterAtmosphere, winterActive, WINTER_TIME_CHOICES } from './winter-atmosphere.js';
+import './winter-world.js';
 
 export const WINTER_MODES = Object.freeze({
   fairytale: 'Новогодняя сказка',
@@ -29,14 +30,25 @@ export function campaignAsset(mode, index) {
     ? '/assets/winter/' + mode + '-banner-' + CAMPAIGN_KEYS[index] + '.webp' : null;
 }
 
+// Keep the ordinary artwork unloaded while a seasonal image is available.
+export function loadBaseArtwork(slide) {
+  const image = slide?.querySelector?.('img[data-base-src]');
+  if (image?.dataset.baseSrc && !image.getAttribute('src')) image.src = image.dataset.baseSrc;
+}
+
+export function loadAllBaseArtwork(document) {
+  document?.querySelectorAll?.('#bannerCarousel > .hero-img').forEach(loadBaseArtwork);
+}
+
 export function mountWinterSeason(document, window) {
-  if (!winterActive(new Date())) return () => {};
+  if (!winterActive(new Date())) { loadAllBaseArtwork(document); return () => {}; }
   const actions = document.querySelector('.header-actions');
-  const track = document.querySelector('#ruHeroTrack');
+  const track = document.querySelector('#bannerCarousel');
   const hero = document.querySelector('#boardSection');
-  if (!actions || !track || !hero) return () => {};
+  if (!actions || !track || !hero) { loadAllBaseArtwork(document); return () => {}; }
   let disposeAtmosphere = mountWinterAtmosphere({ document, window });
   let mode = 'fairytale';
+  let timeChoice = 'auto';
   const toggle = document.createElement('button');
   toggle.type = 'button'; toggle.className = 'winter-mode-toggle button button-secondary button-small';
   toggle.textContent = '❄'; toggle.setAttribute('aria-label', 'Выбрать зимний режим');
@@ -51,6 +63,20 @@ export function mountWinterSeason(document, window) {
     button.addEventListener('click', () => { setMode(key); close(); toggle.focus(); });
     panel.append(button);
   }
+  const timePicker = document.createElement('fieldset');
+  timePicker.className = 'winter-time-picker';
+  const legend = document.createElement('legend'); legend.textContent = 'Время зимнего мира'; timePicker.append(legend);
+  const timeButtons = new Map();
+  for (const [key, label] of Object.entries(WINTER_TIME_CHOICES)) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'button button-secondary';
+    button.textContent = label; button.setAttribute('aria-pressed', String(key === timeChoice));
+    button.addEventListener('click', () => {
+      timeChoice = key; disposeAtmosphere?.setTimeChoice?.(key);
+      for (const [choice, control] of timeButtons) control.setAttribute('aria-pressed', String(choice === key));
+    });
+    timeButtons.set(key, button); timePicker.append(button);
+  }
+  panel.append(timePicker);
   actions.prepend(toggle); actions.append(panel);
   const selector = document.createElement('section');
   selector.className = 'hero-slide winter-selector';
@@ -114,6 +140,8 @@ export function mountWinterSeason(document, window) {
     if (next === 'off') { disposeAtmosphere?.(); disposeAtmosphere = null; }
     else if (!document.querySelector('.ru-winter-atmosphere')) disposeAtmosphere = mountWinterAtmosphere({ document, window });
     document.body.dataset.winterMode = next;
+    if (next !== 'off') disposeAtmosphere?.setTimeChoice?.(timeChoice);
+    timePicker.hidden = next === 'off';
     document.body.classList.toggle('ru-winter-active', next !== 'off');
     const layer = document.querySelector('.ru-winter-atmosphere');
     if (layer) layer.hidden = next === 'off';
@@ -123,16 +151,19 @@ export function mountWinterSeason(document, window) {
     lead.textContent = 'До зимнего чуда';
     message.hidden = true; message.textContent = ''; wish.setAttribute('aria-expanded','false');
     wish.textContent = 'Открыть зимнее пожелание';
-    panel.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.winterChoice === next)));
+    panel.querySelectorAll('[data-winter-choice]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.winterChoice === next)));
     [...track.querySelectorAll(':scope > .hero-img')].forEach((slide, index) => {
       slide.querySelector('.winter-campaign')?.remove();
+      if (next === 'off') delete slide.dataset.campaignDesign;
+      else slide.dataset.campaignDesign = String(index % 4);
       slide.classList.toggle('winter-copy-right', next !== 'soviet' && index !== 1 && index !== 9 && !(next === 'evening' && index === 0));
       slide.classList.toggle('has-winter-campaign', next !== 'off' && Boolean(campaignAsset(next,index)));
-      if (next === 'off' || !campaignAsset(next,index)) return;
+      if (next === 'off' || !campaignAsset(next,index)) { loadBaseArtwork(slide); return; }
       const overlay = document.createElement('div'); overlay.className = 'winter-campaign';
-      const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+      const img = document.createElement('img'); img.alt = ''; img.loading = index === 0 ? 'eager' : 'lazy'; img.decoding = 'async';
+      if (index === 0) img.fetchPriority = 'high';
+      img.addEventListener('error', () => { overlay.remove(); slide.classList.remove('has-winter-campaign'); loadBaseArtwork(slide); }, {once:true});
       img.src = campaignAsset(next,index);
-      img.addEventListener('error', () => { overlay.remove(); slide.classList.remove('has-winter-campaign'); }, {once:true});
       const copy = document.createElement('div'); copy.className = 'winter-campaign-copy';
       const title = document.createElement('strong'); title.textContent = titles[next][index];
       const detail = document.createElement('span'); detail.textContent = next === 'evening' ? credits[index] : details[index];
@@ -148,7 +179,7 @@ export function mountWinterSeason(document, window) {
     document.removeEventListener('keydown', keydown);
     toggle.remove(); panel.remove(); countdown.remove(); syncSelector(false);
     track.querySelectorAll('.winter-campaign').forEach(el => { el.parentElement.classList.remove('has-winter-campaign'); el.remove(); });
-    delete document.body.dataset.winterMode;
+    delete document.body.dataset.winterMode; loadAllBaseArtwork(document);
   }
   return dispose;
 }

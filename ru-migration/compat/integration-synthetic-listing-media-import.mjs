@@ -7,6 +7,8 @@ import {query} from '@ydbjs/query';
 import {createS3PendingImageStore} from '../app/backend/media/s3-pending-store.mjs';
 import {exportPublicListings} from './listing-source-export.mjs';
 import {mapLegacyListings} from './listing-migration.mjs';
+import {importLinkedListingBatches} from './linked-row-batches.mjs';
+import {verifyStagingInstance,ydbPort} from './local-staging/staging-config.mjs';
 import {createListingYdbImporter} from './listing-ydb-import.mjs';
 
 // Synthetic end-to-end rehearsal against disposable YDB and a loopback S3 API.
@@ -43,7 +45,8 @@ const server=createServer(async(request,response)=>{
   }catch{response.writeHead(500,{'content-type':'application/xml'});response.end('<Error><Code>InternalError</Code></Error>');}
 });
 
-const driver=new Driver('grpc://127.0.0.1:2136/local');let sql,store,connected=false,cleanupKey=null,cleanupPendingKey=null,cleanupPlainId=null;
+if(ydbPort!==2136)await verifyStagingInstance();
+const driver=new Driver(`grpc://127.0.0.1:${ydbPort}/local`,{'ydb.sdk.enable_discovery':false});let sql,store,connected=false,cleanupKey=null,cleanupPendingKey=null,cleanupPlainId=null;
 try{
   await driver.ready();connected=true;const client=query(driver);
   sql=(strings,...values)=>{const statement=client(strings,...values);statement.on('error',()=>{});return statement;};
@@ -133,8 +136,10 @@ try{
   assert.deepEqual((await sql`SELECT user_id,status FROM fam_pending_media WHERE object_key=${pendingKey};`)[0],
     [{user_id:userId,status:'pending'}],'queued-review photo remains privately staged for retry');
   mapped=await migrate();assert.equal(mapped.ok,true,JSON.stringify(mapped));
-  assert.deepEqual(await listingImporter.importBatch(mapped),{
-    ok:true,code:'LISTING_BATCH_IMPORTED',inserted:2,unchanged:0,media_linked:2,live_import_authorized:false});
+  assert.deepEqual(await importLinkedListingBatches(listingImporter,mapped,1),{
+    ok:true,code:'LINKED_LISTING_BATCHES_IMPORTED',inserted:2,unchanged:0,live_import_authorized:false});
+  assert.deepEqual(await importLinkedListingBatches(listingImporter,mapped,1),{
+    ok:true,code:'LINKED_LISTING_BATCHES_IMPORTED',inserted:0,unchanged:2,live_import_authorized:false});
   await verify(mapped,listingId);await verify(mapped,pendingListingId);
   const plainId=cleanupPlainId=randomUUID();
   const plainSource={...sourceRow,id:plainId,title:'Синтетическое объявление без фотографии',image_url:null,photo_status:'none'};

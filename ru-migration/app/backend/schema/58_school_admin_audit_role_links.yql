@@ -1,0 +1,4 @@
+-- Historical role decisions retain their bounded role and request identifiers.
+-- Existing runtime audit events may have neither field.
+ALTER TABLE fam_school_admin_audit ADD COLUMN assigned_role Utf8?;
+ALTER TABLE fam_school_admin_audit ADD COLUMN request_id Utf8?;

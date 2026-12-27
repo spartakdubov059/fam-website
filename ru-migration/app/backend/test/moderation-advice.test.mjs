@@ -33,3 +33,18 @@ test('disabled or failing advisor leaves manual moderation available', async () 
   assert.deepEqual((await failing(request({ kind: 'listing', id }))).body, { ok: false, error: 'advice_unavailable' });
   assert.equal((await failing(request({ kind: 'listing', id, text: 'injected' }))).status, 400);
 });
+
+test('a stalled local model returns unavailable without changing moderation state', async () => {
+  let reads = 0, writes = 0;
+  const handler = createListingsApi({ authenticate: async () => ({}),
+    resolveActor: async () => ({ id: 'admin', school_id: 'school', role: 'school_admin' }),
+    repository: { getActiveAccountSuspension: async () => null,
+      getPendingModerationText: async () => { reads++; return 'Синтетический текст'; },
+      moderateListing: async () => { writes++; } },
+    moderationAdvisor: { advise: async () => new Promise(() => {}) }, moderationAdviceTimeoutMs: 20 });
+  assert.deepEqual(await handler(request({ kind: 'listing', id })), {
+    status: 503, body: { ok: false, error: 'advice_unavailable' },
+  });
+  assert.equal(reads, 1);
+  assert.equal(writes, 0);
+});

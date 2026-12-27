@@ -102,7 +102,7 @@ body {
 .ru-own-listing-status { margin: 0; font-size: 0.9rem; }
 .ru-contact-form { display: grid; gap: 0.5rem; margin-top: 1rem; }
 .ru-contact-form textarea { width: 100%; min-height: 5rem; padding: 0.65rem; border: 1px solid #454752; border-radius: 0.6rem; background: #111218; color: #f5f6f8; font: inherit; resize: vertical; }
-.ru-contact-submit, .ru-message-send { width: fit-content; min-height: 40px; padding: 0.6rem 0.9rem; border: 0; border-radius: 0.55rem; background: #e7e9ee; color: #101116; font: inherit; font-weight: 700; cursor: pointer; }
+.ru-contact-submit, .ru-contact-open, .ru-message-send { width: fit-content; min-height: 40px; padding: 0.6rem 0.9rem; border: 0; border-radius: 0.55rem; background: #e7e9ee; color: #101116; font: inherit; font-weight: 700; cursor: pointer; }
 .ru-contact-status, .ru-messages-status { margin: 0; color: #b8bbc7; font-size: 0.9rem; }
 .ru-messages { margin: 1.5rem 0; padding: 1rem; border: 1px solid #30323a; border-radius: 1rem; background: #191b22; }
 .ru-messages[hidden], .ru-message-form[hidden] { display: none; }
@@ -139,12 +139,13 @@ body {
 .ru-promo-study { background:linear-gradient(140deg,#292F38,#171B21 70%); }
 .hero-carousel-controls { position:absolute; inset:50% 10px auto; display:flex; justify-content:space-between; pointer-events:none; transform:translateY(-50%); }
 .hero-carousel-controls button { pointer-events:auto; width:38px; height:38px; border:1px solid rgba(255,255,255,.18); border-radius:50%; background:rgba(15,16,20,.58); color:#fff; font-size:25px; backdrop-filter:blur(12px); }
-#mainContent { max-width:1100px; margin:0 auto; padding:14px 16px calc(96px + env(safe-area-inset-bottom,0px)); flex:1; width:100%; position:relative; z-index:1; overflow:hidden; }
+#mainContent { max-width:1100px; margin:0 auto; padding:14px 16px calc(96px + env(safe-area-inset-bottom,0px)); flex:1 0 auto; width:100%; position:relative; z-index:1; overflow:hidden; }
 #mainContent:not([data-ru-active-view="profile"]) > #ruAccountWorkflow,
 #mainContent:not([data-ru-active-view="profile"]) > #ruAvatarWorkflow,
 #mainContent:not([data-ru-active-view="profile"]) > #ruIdeaHistory,
 #mainContent:not([data-ru-active-view="profile"]) > #ruOwnListings,
 #mainContent:not([data-ru-active-view="profile"]) > #ruProfileSettings { display:none !important; }
+#mainContent:not([data-ru-active-view="profile"]) > [data-ru-profile-form] { display:none !important; }
 #ruSubmitStatus:empty { display:none; }
 .ru-discovery { margin-top:14px; }
 .ru-discovery .search-pill input { min-width:0; }
@@ -193,3 +194,81 @@ body {
 .ru-pulse-form input, .ru-pulse-form textarea, .ru-pulse-form select { width: 100%; box-sizing: border-box; padding: 0.65rem; border: 1px solid #454752; border-radius: 0.6rem; background: #111218; color: #f5f6f8; font: inherit; }
 .ru-pulse-form textarea { min-height: 5rem; resize: vertical; }
 .ru-pulse-form input[hidden] { display: none; }
+
+/* Keep guest guidance legible over the seasonal artwork. */
+.ru-winter-active .ru-board-status,
+.ru-winter-active .ru-board-login {
+  grid-column: 1 / -1;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: .55rem .8rem;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: .75rem;
+  background: #101923;
+  color: #f5f6f8;
+}
+.ru-winter-active .ru-board-login { text-decoration: underline; }
+.ru-winter-active .foryou-row h2 { text-shadow: 0 2px 6px #101923, 0 0 16px #101923; }
+.ru-board-search, .ru-board-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.ru-board-search input { flex: 1 1 14rem; min-width: 0; width: auto; }
+.ru-board-category:disabled { opacity: 0.5; cursor: default; }
+
+/* Each tab has its own screen. The header and bottom navigation remain available. */
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"],[data-ru-active-view="profile"]) > #boardSection,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"],[data-ru-active-view="profile"]) > .ru-discovery,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="profile"]) > #ruAfishaFeed,
+#mainContent[data-ru-active-view="favorites"] #ruPulse,
+#mainContent:is([data-ru-active-view="messages"],[data-ru-active-view="favorites"]) > #ruModeration {
+  display:none !important;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #mainContent[data-ru-active-view="board"] > #boardSection,
+  #mainContent[data-ru-active-view="messages"] > #ruMessages,
+  #mainContent[data-ru-active-view="favorites"] > #ruAfishaFeed,
+  #mainContent[data-ru-active-view="profile"] > :is(#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
+    animation:pageInRight .35s var(--ios-ease, cubic-bezier(.22,1,.36,1)) both;
+  }
+  #mainContent[data-ru-direction="back"] > :is(#boardSection,#ruMessages,#ruAfishaFeed,#ruAccountWorkflow,#ruAvatarWorkflow,#ruIdeaHistory,#ruOwnListings,#ruProfileSettings) {
+    animation-name:pageInLeft;
+  }
+}
+
+/* Listing editor follows the original platform's centered modal. */
+.ru-listing-dialog {
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 32px));
+  max-width: none;
+  max-height: min(90dvh, 860px);
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--surface);
+  color: var(--text);
+  overflow-y: auto;
+}
+.ru-listing-dialog::backdrop { background: rgba(0,0,0,.7); backdrop-filter: blur(14px); }
+.ru-listing-dialog .ru-listing-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.ru-listing-dialog .ru-listing-form :is(input,textarea,select) {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--border);
+}
+.ru-listing-dialog-content h2 { margin: 0 0 1rem; font-size: 20px; font-weight: 900; }
+.ru-listing-close {
+  float: right;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: 24px;
+  cursor: pointer;
+}
+@media (max-width: 520px) {
+  .ru-listing-dialog { width: calc(100% - 24px); padding: 18px; border-radius: 24px; }
+}

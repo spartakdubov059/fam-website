@@ -10,8 +10,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.dirname(ROOT);
-const BACKEND = path.join(ROOT, 'app/backend');
-const WEB = path.join(ROOT, 'app/web');
 const MAX_DIRECT_UPLOAD_BYTES = 3.5 * 1024 * 1024;
 const MAX_STORAGE_UPLOAD_BYTES = 128 * 1024 * 1024;
 // Explicit additions for the current uncommitted migration work. Other untracked
@@ -29,14 +27,14 @@ const APPROVED_ADDITIONS = new Set([
 const EXCLUDED_DIRS = new Set(['node_modules', 'test', '.git']);
 const EXCLUDED_FILES = /^(?:\.env(?:\..*)?|.*\.(?:pem|key|log))$/i;
 
-async function assetHashes() {
+async function assetHashes(migrationRoot = ROOT) {
   const hashes = new Map();
   for (const [file, prefix, key] of [
     ['volna-banner-source-manifest.json','web/assets/','git_blobs'],
     ['volna-winter-source-manifest.json','web/assets/','files'],
     ['volna-winter-campaign-manifest.json','web/assets/winter/','files'],
   ]) {
-    const manifest = JSON.parse(await readFile(path.join(ROOT, 'compat', file), 'utf8'));
+    const manifest = JSON.parse(await readFile(path.join(migrationRoot, 'compat', file), 'utf8'));
     for (const [name, entry] of Object.entries(manifest[key])) {
       const digest = typeof entry === 'string' ? entry : entry.git_blob;
       if (!/^[a-z0-9][a-z0-9.-]*$/i.test(name) || !/^[a-f0-9]{40}$/.test(digest))
@@ -60,9 +58,9 @@ async function listApprovedAppFiles(hashes) {
   return [...new Set([...tracked.stdout.split('\0'), ...approved].filter(Boolean))];
 }
 
-async function copyTrackedTree(source, target, trackedPaths, hashes) {
+async function copyTrackedTree(source, target, trackedPaths, hashes, repoRoot = REPO_ROOT) {
   for (const repoPath of trackedPaths) {
-    const input = path.resolve(REPO_ROOT, repoPath);
+    const input = path.resolve(repoRoot, repoPath);
     const relative = path.relative(source, input);
     if (!relative || path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`)) continue;
     const segments = relative.split(path.sep);
@@ -88,7 +86,7 @@ async function exists(file) {
   try { await stat(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-async function packageFunction(outputPath, { delivery = 'direct' } = {}) {
+async function packageFunction(outputPath, { delivery = 'direct', revision } = {}) {
   if (!['direct', 'storage'].includes(delivery)) throw new TypeError('invalid delivery mode');
   if (!outputPath) throw new TypeError('pass a destination ZIP path; existing files are never overwritten');
   const output = path.resolve(outputPath);
@@ -97,22 +95,42 @@ async function packageFunction(outputPath, { delivery = 'direct' } = {}) {
   const stage = path.join(temp, 'package');
   try {
     await mkdir(path.join(stage, 'app'), { recursive: true });
-    const hashes = await assetHashes();
-    const trackedPaths = await listApprovedAppFiles(hashes);
-    await copyTrackedTree(BACKEND, path.join(stage, 'app/backend'), trackedPaths, hashes);
-    await copyTrackedTree(WEB, path.join(stage, 'app/web'), trackedPaths, hashes);
+    let sourceRoot = REPO_ROOT, commit = null;
+    let trackedPaths;
+    if (revision !== undefined) {
+      if (typeof revision !== 'string' || !revision) throw new TypeError('invalid revision');
+      const resolved = await execFileAsync('git', ['rev-parse', '--verify', '--end-of-options', revision + '^{commit}'], { cwd: REPO_ROOT });
+      commit = resolved.stdout.trim();
+      if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('invalid resolved revision');
+      const scopes = ['ru-migration/app/backend', 'ru-migration/app/web'];
+      const manifests = ['volna-banner-source-manifest.json', 'volna-winter-source-manifest.json',
+        'volna-winter-campaign-manifest.json'].map(name => 'ru-migration/compat/' + name);
+      const listing = await execFileAsync('git', ['ls-tree', '-r', '-z', '--name-only', commit, '--', ...scopes],
+        { cwd: REPO_ROOT, maxBuffer: 8 * 1024 * 1024 });
+      trackedPaths = listing.stdout.split('\0').filter(Boolean);
+      sourceRoot = path.join(temp, 'source');
+      await mkdir(sourceRoot);
+      const tar = path.join(temp, 'source.tar');
+      await execFileAsync('git', ['archive', '--format=tar', '--output=' + tar, commit, '--', ...scopes, ...manifests], { cwd: REPO_ROOT });
+      await execFileAsync('tar', ['-xf', tar, '-C', sourceRoot]);
+    }
+    const migrationRoot = path.join(sourceRoot, 'ru-migration');
+    const hashes = await assetHashes(migrationRoot);
+    trackedPaths ??= await listApprovedAppFiles(hashes);
+    await copyTrackedTree(path.join(migrationRoot, 'app/backend'), path.join(stage, 'app/backend'), trackedPaths, hashes, sourceRoot);
+    await copyTrackedTree(path.join(migrationRoot, 'app/web'), path.join(stage, 'app/web'), trackedPaths, hashes, sourceRoot);
 
-    const sourcePackage = JSON.parse(await readFile(path.join(BACKEND, 'package.json'), 'utf8'));
+    const sourcePackage = JSON.parse(await readFile(path.join(migrationRoot, 'app/backend/package.json'), 'utf8'));
     const packageJson = {
       name: 'fam-ru-yandex-function', private: true, type: 'module', engines: sourcePackage.engines,
       dependencies: sourcePackage.dependencies,
     };
     await writeFile(path.join(stage, 'package.json'), JSON.stringify(packageJson, null, 2) + '\n', { flag: 'wx' });
-    const lock = JSON.parse(await readFile(path.join(BACKEND, 'package-lock.json'), 'utf8'));
+    const lock = JSON.parse(await readFile(path.join(migrationRoot, 'app/backend/package-lock.json'), 'utf8'));
     lock.name = packageJson.name;
     lock.packages[''].name = packageJson.name;
     await writeFile(path.join(stage, 'package-lock.json'), JSON.stringify(lock, null, 2) + '\n', { flag: 'wx' });
-    await writeFile(path.join(stage, 'index.cjs'), "'use strict';\nexports.handler = async (event, context) => {\n  void context;\n  const mod = await import('./app/backend/yandex-function.mjs');\n  return mod.handler(event);\n};\n", { flag: 'wx' });
+    await writeFile(path.join(stage, 'index.cjs'), "'use strict';\nexports.handler = async (event, context) => {\n  const mod = await import('./app/backend/yandex-function.mjs');\n  return mod.handler(event, context);\n};\n", { flag: 'wx' });
     await writeFile(path.join(stage, 'timer.cjs'), "'use strict';\nexports.handler = async (event, context) => {\n  void context;\n  const mod = await import('./app/backend/yandex-function-timer.mjs');\n  return mod.handler(event);\n};\n", { flag: 'wx' });
 
     const archive = path.join(temp, 'function.zip');
@@ -128,14 +146,16 @@ async function packageFunction(outputPath, { delivery = 'direct' } = {}) {
     if (bytes > limit) throw new Error(`archive is ${bytes} bytes; ${delivery} upload ceiling is ${limit} bytes`);
     await mkdir(path.dirname(output), { recursive: true });
     await copyFile(archive, output, fsConstants.COPYFILE_EXCL);
-    return { output, bytes, files: names.length, delivery, entrypoints: ['index.handler', 'timer.handler'], runtime: 'nodejs22' };
+    return { output, bytes, files: names.length, delivery, entrypoints: ['index.handler', 'timer.handler'], runtime: 'nodejs22',
+      ...(commit ? { revision: commit } : {}) };
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  packageFunction(process.argv[2], { delivery: process.argv.includes('--storage') ? 'storage' : 'direct' }).then(result => {
+  const revision = process.argv.find(arg => arg.startsWith('--revision='))?.slice('--revision='.length);
+  packageFunction(process.argv[2], { delivery: process.argv.includes('--storage') ? 'storage' : 'direct', revision }).then(result => {
     console.log(`YCF_PACKAGE_READY ${JSON.stringify(result)}`);
     console.log('Dependencies are pinned by the included package-lock.json; cloud resources were not created.');
   }).catch(error => {

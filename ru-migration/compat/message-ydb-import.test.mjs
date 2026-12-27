@@ -50,7 +50,7 @@ function memorySql(){
     };
     try{return await callback(tx);}catch(error){messages=snapshot;throw new Error('transaction failed',{cause:error});}
   };
-  return {sql,state:()=>({messages,begins})};
+  return {sql,listings,state:()=>({messages,begins})};
 }
 
 test('rejects unauthorized, malformed, duplicate and empty message plans before opening YDB transaction',async()=>{
@@ -90,4 +90,22 @@ test('rolls back earlier rows in the batch when a later message conflicts',async
   assert.equal(result.code,'MESSAGE_TARGET_CONFLICT');
   assert.equal(db.state().messages.has(earlier.id),false);
   assert.equal(db.state().messages.get(id).body,'Synthetic reviewed message');
+});
+
+test('historical references require content-bound proof and an absent target listing',async()=>{
+  const {legacyMessageReviewDigest}=await import('./message-migration.mjs');
+  const source=row(); const proof={source_id:id,source_sha256:legacyMessageReviewDigest({
+    id,sender_id:sender,receiver_id:receiver,listing_id:listing,body:source.body,is_read:source.is_read,created_at:source.created_at}),
+    listing_id:listing,school_id:school,decision:'retain_historical_reference'};
+  const db=memorySql(), importer=createMessageYdbImporter(db.sql);
+  const withProof={...plan([source]),orphan_listing_references:[proof]};
+  assert.equal((await importer.importBatch(withProof)).code,'MESSAGE_TARGET_LISTING_SCOPE_MISMATCH',
+    'a present target listing cannot be treated as absent');
+  assert.equal((await importer.importBatch({...withProof,orphan_listing_references:[{...proof,source_sha256:'a'.repeat(64)}]})).code,
+    'INVALID_MESSAGE_ORPHAN_REFERENCES');
+  db.listings.delete(listing);
+  assert.equal((await importer.importBatch(withProof)).inserted,1);
+  assert.equal((await importer.importBatch(withProof)).unchanged,1);
+  assert.equal(db.state().messages.get(id).listing_id,listing,'historical ID is preserved without recreating a listing');
+
 });

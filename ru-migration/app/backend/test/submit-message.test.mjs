@@ -105,3 +105,19 @@ test('message rejects profiles without a school', async () => {
   const result = await submitMessage({ actor: { ...actor, school_id: '' }, input, repository: {} });
   assert.equal(result.code, 'school_required');
 });
+
+test('message retries validate and preserve submission identity across review states', async () => {
+  const submission_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const records = [];
+  const repository = { createPendingMessage: async record => {
+    records.push(record);
+    return { id: submission_id, status: 'approved' };
+  } };
+  assert.equal((await submitMessage({ actor, input: { ...input, submission_id: 'invalid' }, repository })).code, 'invalid_message');
+  const result = await submitMessage({ actor, input: { ...input, submission_id }, repository });
+  assert.deepEqual(result, { ok: true, status: 'approved', id: submission_id });
+  assert.equal(records[0].submission_id, submission_id);
+  repository.createPendingMessage = async () => ({ ok: false, code: 'submission_conflict' });
+  assert.deepEqual(await submitMessage({ actor, input: { ...input, submission_id }, repository }),
+    { ok: false, code: 'submission_conflict' });
+});

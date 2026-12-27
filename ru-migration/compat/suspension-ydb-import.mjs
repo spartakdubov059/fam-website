@@ -51,7 +51,7 @@ function expectedAuditEvents(suspensionRows,reviews){
 function prepare(mapped){
   if(!exact(mapped,['ok','code','rows','open','audit_events','audit_review','audit_excluded','snapshot_at','live_import_authorized'])||mapped.ok!==true
       ||mapped.code!=='SUSPENSION_MAPPING_READY'||mapped.live_import_authorized!==false||!Array.isArray(mapped.rows)
-      ||mapped.rows.length>500||!Array.isArray(mapped.open)||mapped.open.length>mapped.rows.length)
+      ||mapped.rows.length>10000||!Array.isArray(mapped.open)||mapped.open.length>mapped.rows.length)
     return fail('INVALID_SUSPENSION_IMPORT_PLAN');
   let snapshot;try{snapshot=toYdbTimestamp(mapped.snapshot_at);}catch{return fail('INVALID_SUSPENSION_IMPORT_PLAN');}
   const byId=new Map(),sourceIds=new Set(),active=new Map(),expectedOpen=new Map(),capturedRows=[];
@@ -109,7 +109,7 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
     reason = CAST(${event.reason} AS Utf8?) AS exact_reason,expires_at = CAST(${expires} AS Timestamp?) AS exact_expiry,
     created_at = Unwrap(CAST(${created} AS Timestamp)) AS exact_created
     FROM fam_account_suspension_audit WHERE event_id = ${event.event_id} LIMIT 2;`);
-  return Object.freeze({async importBatch(mapped){
+  async function importChunk(mapped){
     const plan=prepare(mapped);if(!plan.ok)return plan;
     if(plan.rows.length===0)return {ok:true,code:'SUSPENSION_BATCH_IMPORTED',inserted:0,unchanged:0,open_inserted:0,
       open_unchanged:0,audit_inserted:0,audit_unchanged:0,audit_reviewed:0,audit_excluded:0,audit_complete:true,
@@ -119,11 +119,15 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
       const targetIds=new Set();
       for(const row of plan.rows){
         targetIds.add(row.target_id);
-        const target=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${row.target_id} LIMIT 2;`);
+        const target=rows(await tx`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id = ${row.target_id} LIMIT 2;`);
         if(target.length!==1||target[0].school_id!==row.school_id)abort('SUSPENSION_TARGET_PROFILE_MISSING_OR_CONFLICT');
+        if(plan.openByTarget.get(row.target_id)?.suspension_id===row.suspension_id&&(target[0].active!==true||target[0].role!==row.target_role
+            ||!row.issued_by||row.issued_by===row.target_id))abort('SUSPENSION_ACTIVE_AUTHORITY_REVIEW_REQUIRED');
         for(const actor of [row.issued_by,row.lifted_by])if(actor!==null){
-          const linked=rows(await tx`SELECT school_id FROM fam_user_profiles WHERE user_id = ${actor} LIMIT 2;`);
+          const linked=rows(await tx`SELECT school_id,role,active FROM fam_user_profiles WHERE user_id = ${actor} LIMIT 2;`);
           if(linked.length!==1||linked[0].school_id!==row.school_id)abort('SUSPENSION_ACTOR_PROFILE_MISSING_OR_CONFLICT');
+          if(plan.openByTarget.get(row.target_id)?.suspension_id===row.suspension_id&&actor===row.issued_by
+              &&(linked[0].active!==true||linked[0].role!=='school_admin'))abort('SUSPENSION_ACTIVE_AUTHORITY_REVIEW_REQUIRED');
         }
         // Only a new active source row conflicts with another live restriction.
         // Historical lifted/expired rows must remain importable alongside it.
@@ -229,5 +233,39 @@ export function createSuspensionYdbImporter(sql,{onError=()=>{}}={}){
         audit_reviewed:plan.auditReview.length,audit_excluded:plan.auditExcluded.length,
         audit_complete:plan.auditExcluded.length===0,live_import_authorized:false};
     });}catch(error){try{onError(error);}catch{}return fail(importCode(error)??'SUSPENSION_IMPORT_ROLLED_BACK');}
+  }
+  return Object.freeze({async importBatch(mapped){
+    const plan=prepare(mapped);if(!plan.ok)return plan;
+    if(plan.rows.length<=500)return importChunk(mapped);
+    // Keep every target's full history and open restriction in one transaction.
+    // Validate all groups before the first write.
+    const groups=new Map();
+    for(const row of plan.rows){
+      const group=groups.get(row.target_id)??[];
+      group.push(row);groups.set(row.target_id,group);
+    }
+    if([...groups.values()].some(group=>group.length>500))return fail('SUSPENSION_TARGET_HISTORY_TOO_LARGE');
+    const batches=[];let batch=[];
+    for(const group of groups.values()){
+      if(batch.length+group.length>500){batches.push(batch);batch=[];}
+      batch.push(...group);
+    }
+    if(batch.length)batches.push(batch);
+    const totals={inserted:0,unchanged:0,open_inserted:0,open_unchanged:0,audit_inserted:0,audit_unchanged:0,
+      audit_reviewed:0,audit_excluded:0};
+    let completed=0;
+    for(const batch of batches){
+      const ids=new Set(batch.map(row=>row.suspension_id)),targets=new Set(batch.map(row=>row.target_id));
+      const part={...mapped,rows:batch,open:mapped.open.filter(row=>targets.has(row.target_id)),
+        audit_events:mapped.audit_events.filter(row=>ids.has(row.suspension_id)),
+        audit_review:mapped.audit_review.filter(row=>ids.has(row.source_id)),
+        audit_excluded:mapped.audit_excluded.filter(row=>ids.has(row.source_id))};
+      const result=await importChunk(part);
+      if(!result.ok)return {...result,completed_source_rows:completed,...totals};
+      for(const key of Object.keys(totals))totals[key]+=result[key];
+      completed+=batch.length;
+    }
+    return {ok:true,code:'SUSPENSION_BATCH_IMPORTED',...totals,
+      audit_complete:totals.audit_excluded===0,live_import_authorized:false};
   }});
 }

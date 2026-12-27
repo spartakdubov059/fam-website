@@ -1,16 +1,8 @@
+import { YANDEX_TIMER_JOBS as JOBS } from './yandex-timer-jobs.mjs';
 import { createRuntime } from './runtime.mjs';
 
 const TIMER_EVENT_TYPE = 'yandex.cloud.events.serverless.triggers.TimerMessage';
-const JOBS = Object.freeze({
-  account_deletion_recovery: ['recoverAccountDeletions', true],
-  coder_task_producer: ['enqueueSafeCoderTask', false],
-  orchestrator_daily_digest: ['processOrchestratorDailyDigest', false],
-  pending_media_cleanup: ['cleanupPendingMedia', true],
-  runtime_health: [null, true],
-  safe_agent_worker: ['runSafeAgentWorker', false],
-  school_agent_report: ['refreshSchoolAgentReports', false],
-  site_error_digest: ['processSiteErrorDigest', false],
-});
+
 
 function readConfig(env) {
   let triggerJobs;
@@ -98,6 +90,22 @@ export function createYandexTimerHandler({ env = process.env, runtimeFactory = c
         if (ready?.database !== true || ready?.objectStorageConfigured !== true) throw new Error('timer media configuration unavailable');
       }
       const result = await runtime[method](job === 'account_deletion_recovery' ? 10 : undefined);
+      if (job === 'pending_media_cleanup' && (!Number.isSafeInteger(result?.claimed)
+          || !Number.isSafeInteger(result?.deleted) || !Number.isSafeInteger(result?.failed)
+          || result.claimed < 0 || result.deleted !== result.claimed || result.failed !== 0)) {
+        throw new Error('incomplete media cleanup');
+      }
+      // Failed worker tasks must reach cloud monitoring as a failed invocation.
+      // Successful tasks are already durably finished and are not replayed.
+      if (job === 'safe_agent_worker' && (!Number.isSafeInteger(result?.failed) || result.failed !== 0
+          || !Number.isSafeInteger(result?.claimed) || !Number.isSafeInteger(result?.completed)
+          || !Number.isSafeInteger(result?.blocked) || result.completed < 0 || result.blocked < 0
+          || result.claimed !== result.completed + result.blocked)) throw new Error('incomplete agent work');
+      // A partial deletion failure must be visible to cloud monitoring.
+      // The durable lease allows a later invocation to retry safely.
+      if (job === 'account_deletion_recovery' && (!Number.isSafeInteger(result?.failed) || result.failed !== 0
+          || !Number.isSafeInteger(result?.claimed) || !Number.isSafeInteger(result?.completed)
+          || result.claimed < 0 || result.completed !== result.claimed)) throw new Error('incomplete recovery');
       return { ok: true, job, result: summarize(job, result) };
     } catch {
       throw new Error(`FAM_RU_TIMER_JOB_FAILED:${job}`);

@@ -1,3 +1,4 @@
+import { readStableLegacyImage } from './stable-legacy-image-read.mjs';
 import { createHash, createHmac } from 'node:crypto';
 
 // Copies only owner-scoped legacy idea images. All RU copies remain private and
@@ -23,10 +24,11 @@ function safeTargetKey(value,userId){
   return typeof value==='string'&&new RegExp(`^pending/${userId}/${UUID_PART}\\.webp$`,'i').test(value);
 }
 
-export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject,mediaStore}={}){
+export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject,mediaStore,maxTotalBytes=MAX_BATCH_BYTES}={}){
   if(!Array.isArray(sourceIdeas)||sourceIdeas.length>10000||!Array.isArray(profiles)
       ||typeof readSourceObject!=='function'||typeof mediaStore?.put!=='function'
-      ||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function')return fail('INVALID_IDEA_IMAGE_INPUT');
+      ||typeof mediaStore?.get!=='function'
+      ||!Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<1||maxTotalBytes>30000*MAX_SOURCE_IMAGE_BYTES)return fail('INVALID_IDEA_IMAGE_INPUT');
   const schoolByUser=new Map();
   for(const profile of profiles){
     if(!exact(profile,['user_id','school_id'])||!UUID.test(profile.user_id)
@@ -50,30 +52,24 @@ export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject
       sourceKeys.add(source.key);refs.push({idea,source,imageIndex});
     }
   }
-  if(refs.length>500)return fail('IDEA_IMAGE_BATCH_LIMIT');
   if(!refs.length)return Object.freeze({ok:true,code:'IDEA_IMAGE_MAPPING_READY',idea_images:Object.freeze([]),
     pending_media:Object.freeze([]),idea_review_states:Object.freeze([]),image_integrity:Object.freeze([]),live_import_authorized:false});
 
-  const uploaded=[];let totalBytes=0;let unknownCreatedObjects=0;
+  let totalBytes=0;
   try{
     const ideaImages=[],pendingMedia=[],imageIntegrity=[];
     const ideasWithImages=new Set(refs.map(({idea})=>idea.id));
     for(const {idea,source,imageIndex} of refs){
-      const object=await readSourceObject({bucket:source.bucket,key:source.key,userId:idea.user_id});
+      const object=await readStableLegacyImage(readSourceObject,{bucket:source.bucket,key:source.key,userId:idea.user_id});
       if(!exact(object,['bytes','contentType'])||!Buffer.isBuffer(object.bytes)||object.bytes.length<1
           ||object.bytes.length>MAX_SOURCE_IMAGE_BYTES||MIME_EXT.get(source.extension)!==object.contentType)
         throw new Error('invalid source idea image');
-      totalBytes+=object.bytes.length;if(totalBytes>MAX_BATCH_BYTES)throw new Error('idea image batch exceeds byte limit');
+      totalBytes+=object.bytes.length;if(totalBytes>maxTotalBytes)throw new Error('idea image batch exceeds byte limit');
       const sourceSha256=digest(object.bytes);
       const idempotencyKey=createHmac('sha256','fam-ru-idea-image-migration-v1')
         .update(`${idea.id}\0${imageIndex}\0${source.key}`).digest('hex').slice(0,32);
       const stored=await mediaStore.put({userId:idea.user_id,bytes:object.bytes,contentType:object.contentType,
         maxBytes:MAX_SOURCE_IMAGE_BYTES,idempotencyKey,sourceSha256});
-      // Record a newly-created, safely-owned key before validating other response fields.
-      if(stored?.created===true){
-        if(safeTargetKey(stored.key,idea.user_id))uploaded.push({key:stored.key,created:true});
-        else unknownCreatedObjects++;
-      }
       if(!stored||!safeTargetKey(stored.key,idea.user_id)||stored.contentType!=='image/webp'
           ||!Number.isSafeInteger(stored.bytes)||stored.bytes<1||stored.bytes>MAX_SOURCE_IMAGE_BYTES
           ||typeof stored.sha256!=='string'||!/^[a-f0-9]{64}$/.test(stored.sha256)||stored.sourceSha256!==sourceSha256)
@@ -98,8 +94,7 @@ export async function mapLegacyIdeaImages(sourceIdeas,{profiles,readSourceObject
       pending_media:Object.freeze(pendingMedia),idea_review_states:Object.freeze(ideaReviewStates),
       image_integrity:Object.freeze(imageIntegrity),live_import_authorized:false});
   }catch{
-    let orphaned=unknownCreatedObjects;
-    for(const item of uploaded.reverse())if(item.created)try{await mediaStore.delete(item.key);}catch{orphaned++;}
-    return Object.freeze({...fail(orphaned?'IDEA_IMAGE_CLEANUP_REQUIRED':'IDEA_IMAGE_TRANSFER_FAILED'),orphaned_object_count:orphaned});
+    // A concurrent retry may already reference these deterministic objects.
+    return Object.freeze({...fail('IDEA_IMAGE_TRANSFER_FAILED'),staged_media_may_remain:true});
   }
 }

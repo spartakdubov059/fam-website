@@ -44,9 +44,9 @@ async function readPages(query,{pageSize,maxRows}) {
 // supplies a PostgreSQL pool configured with read-only credentials.
 export function createPostgresIdeaSnapshotReader(pool) {
   if (typeof pool?.connect!=='function') throw new TypeError('read-only PostgreSQL pool required');
-  return Object.freeze({async readSnapshot({pageSize=100,maxRows=500}={}) {
+  return Object.freeze({async readSnapshot({pageSize=100,maxRows=10000}={}) {
     if (!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
-        ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>500) return fail('INVALID_IDEA_EXPORT_CONFIG');
+        ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000) return fail('INVALID_IDEA_EXPORT_CONFIG');
     let client, inTransaction=false;
     try {
       client=await pool.connect();
@@ -68,11 +68,11 @@ export function createPostgresIdeaSnapshotReader(pool) {
 
 // Produces content and fresh-review media plans from two identical bounded
 // snapshots. It never writes YDB or enables a live import.
-export async function exportLegacyIdeas({snapshotReader,profiles,pageSize=100,maxRows=500,
-  readSourceObject,mediaStore}={}) {
+export async function exportLegacyIdeas({snapshotReader,profiles,pageSize=100,maxRows=10000,
+  readSourceObject,mediaStore,maxMediaBytes}={}) {
   if (typeof snapshotReader?.readSnapshot!=='function'||!Array.isArray(profiles)
       ||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
-      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>500) return fail('INVALID_IDEA_EXPORT_CONFIG');
+      ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000) return fail('INVALID_IDEA_EXPORT_CONFIG');
   let first,second;
   try {
     first=await snapshotReader.readSnapshot({pageSize,maxRows});
@@ -87,13 +87,13 @@ export async function exportLegacyIdeas({snapshotReader,profiles,pageSize=100,ma
   if (!content.ok) return Object.freeze({...content,live_import_authorized:false});
   const hasImages=second.ideas.some(idea=>idea.image_paths.length>0);
   if (hasImages&&(typeof readSourceObject!=='function'||typeof mediaStore?.put!=='function'
-      ||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function'))
+      ||typeof mediaStore?.get!=='function'))
     return fail('IDEA_MEDIA_RECONCILIATION_REQUIRED');
   const sourceForImages=second.ideas.map(idea=>({id:idea.id,user_id:idea.user_id,school_id:idea.school_id,
     created_at:idea.created_at,image_paths:idea.image_paths,...(idea.image_paths.length
       ?{ai_status:idea.ai_status==='rejected'?'rejected':'pending'}:{})}));
   const media=hasImages
-    ? await mapLegacyIdeaImages(sourceForImages,{profiles,readSourceObject,mediaStore})
+    ? await mapLegacyIdeaImages(sourceForImages,{profiles,readSourceObject,mediaStore,maxTotalBytes:maxMediaBytes})
     : Object.freeze({ok:true,code:'IDEA_IMAGE_MAPPING_READY',idea_images:Object.freeze([]),
       pending_media:Object.freeze([]),idea_review_states:Object.freeze([]),image_integrity:Object.freeze([]),
       live_import_authorized:false});

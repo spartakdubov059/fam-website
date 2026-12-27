@@ -1,0 +1,8 @@
+{
+  "revision": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
+  "index_blob": "f253a683cb02b8d61f0c0ca459e91529846d936d",
+  "style_sha256": "853a7cdc2a8258fe490af2c6fc37254d209ef3eb1eb907afd3817dd0479cd271",
+  "normalization": "trim trailing whitespace on each line",
+  "pulse_css_sha256": "050ba31b023f461eb37074c070ff7a01c24342c6a66e526fdfbeba075dcc3d00",
+  "pulse_css_blob": "b04a67cf12414bd973ce6cfd12768f24252f9243"
+}

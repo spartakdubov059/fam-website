@@ -1,0 +1,12 @@
+**
+!app/
+!app/backend/
+!app/backend/**
+!app/web/
+!app/web/**
+**/node_modules
+**/test
+**/.env*
+**/*.pem
+**/*.key
+**/*.log

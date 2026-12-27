@@ -112,3 +112,18 @@ test('avatar bytes stay private and approved photos are readable only by their a
   current = false;
   assert.equal((await handler(request('GET', path))).status, 404);
 });
+
+test('avatar review pagination validates cursors and preserves the reviewer school', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', calls = [];
+  const handler = createListingsApi({
+    authenticate: async () => ({ subject: 'reviewer' }),
+    resolveActor: async () => ({ id: 'reviewer', school_id: 'school-a', role: 'council_member' }),
+    repository: { getActiveAccountSuspension: async () => null,
+      listPendingAvatarReviewsPage: async (...args) => { calls.push(args); return { requests: [], has_more: false, next_cursor: null }; } },
+  });
+  const get = suffix => handler({ method: 'GET', url: '/api/v1/avatars/moderation' + suffix });
+  assert.equal((await get('?before=123.' + id)).status, 200);
+  assert.deepEqual(calls, [['school-a', '123.' + id]]);
+  for (const suffix of ['?before=bad', '?before=123.' + id + '&before=123.' + id, '?other=x'])
+    assert.equal((await get(suffix)).status, 400);
+});

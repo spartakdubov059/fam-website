@@ -57,7 +57,7 @@ test("sensitive safety topics go to human review instead of automatic approval o
     assert.deepEqual(reviewIdeaText(text), { action: "pending", reason_code: code, local_flag: code });
   }
   assert.equal(findLocalPolicyFlag("Чтобы восстановить пароль, откройте настройки аккаунта."), null);
-  assert.equal(reviewIdeaText("Посадим траву возле школы.").action, "ok");
+  assert.equal(reviewIdeaText("Посадим траву возле школы.").action, "pending");
 });
 
 

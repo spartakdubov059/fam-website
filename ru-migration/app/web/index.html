@@ -2,7 +2,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Волна — Свои рядом</title>
 
-  <meta name="description" content="FAM RU — российская версия школьной площадки. Найди своих: объявления, учёба и события рядом.">
+  <meta name="description" content="Волна — школьная площадка. Найди своих: объявления, учёба и события рядом.">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta name="theme-color" content="#0F1014">
   <meta name="color-scheme" content="dark">
@@ -22,6 +22,12 @@
   <meta name="twitter:image" content="/assets/volna-banner-01.jpg">
   <meta name="twitter:image:alt" content="Зимний знак сообщества рядом с лицеем. Волна — свои рядом.">
   <link rel="icon" type="image/svg+xml" href="/assets/volna-mark.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/volna-pwa-192.png">
+  <script type="module" src="/pwa.js"></script>
+  <script type="module" src="/volna-install.js"></script>
+  <script type="module" src="/legacy-link-ui.js"></script>
+  <script type="module" src="/auth-feedback.js"></script>
 
   <script src="/price-format.js"></script>
   <script type="module" src="/public-board.js"></script>
@@ -41,11 +47,14 @@
   <script type="module" src="/pulse.js"></script>
   <script type="module" src="/winter-season.js"></script>
   
+  <link rel="stylesheet" href="/source-pulse.css">
   <link rel="stylesheet" href="/shell.css">
+  <link rel="stylesheet" href="/winter-world.css">
   <link rel="stylesheet" href="/public-board.css">
+  <link rel="stylesheet" href="/volna-install.css">
 </head>
 <body>
-  <noscript><main class="ru-shell"><h1>FAM RU</h1><p>Для работы приложения включите JavaScript.</p></main></noscript>
+  <noscript><main class="ru-shell"><h1>Волна</h1><p>Для работы приложения включите JavaScript.</p></main></noscript>
 <script src="/shell-bootstrap.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createListingsApi } from '../services/listings-api.mjs';
 import { createStepUpCookie } from '../auth/step-up-cookie.mjs';
 
-const identity = { issuer: 'https://login.yandex.ru', subject: 'synthetic-user', email: 'test@example.test' };
+const identity = { issuer: 'https://login.yandex.ru', subject: 'synthetic-user', email: 'test@example.test', session_binding: 'a'.repeat(64) };
 const key = 'test-key-that-is-longer-than-thirty-two-bytes';
 function request(body) {
   const data = Buffer.from(JSON.stringify(body));
@@ -35,4 +35,13 @@ test('step-up email endpoint fails closed for anonymous and unconfigured session
   assert.equal((await anonymous(request({ action: 'send' }))).status, 401);
   const unavailable = createListingsApi({ authenticate: async () => identity, resolveActor: async () => null, repository: {} });
   assert.equal((await unavailable(request({ action: 'send' }))).status, 503);
+});
+
+test('step-up endpoint returns bounded cooldown information without issuing a cookie', async () => {
+  const api = createListingsApi({ authenticate: async () => identity, resolveActor: async () => null,
+    repository: {}, stepUpEmailVerification: { start: async () => ({ ok: false, code: 'email_send_cooldown', retry_after_seconds: 42 }) } });
+  const result = await api(request({ action: 'send' }));
+  assert.equal(result.status, 429);
+  assert.deepEqual(result.body, { ok: false, error: 'email_send_cooldown', retry_after_seconds: 42 });
+  assert.equal(result.headers, undefined);
 });

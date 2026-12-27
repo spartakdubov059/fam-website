@@ -1,5 +1,6 @@
 import { evaluateLegalCutoverEvidence } from './fam-legal-cutover-evidence.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { statementDigest, verifyCutoverAttestation } from './cutover-attestation.mjs';
 
 const exactKeys = (value, keys) =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -75,6 +76,10 @@ export function evaluateFamCutoverReadiness(input, options = {}) {
       blockers.push(`wrong evidence kind for ${key}`);
     } else if (!compareDigest(receipt)) {
       blockers.push(`undigested ${key}`);
+    } else if (receipt.subject_sha256 !== input.owner_authorization?.subject_sha256) {
+      // Every technical receipt must describe the same release as the
+      // operator authorization and the legal evidence.
+      blockers.push(`release mismatch for ${key}`);
     }
   }
   const owner = input.owner_authorization;
@@ -88,9 +93,46 @@ export function evaluateFamCutoverReadiness(input, options = {}) {
       || evaluatedAt - Date.parse(owner.observed_at) > maxAgeMs) {
     blockers.push('owner cutover authorization is missing or stale');
   }
-  const legal = evaluateLegalCutoverEvidence(input.legal_evidence, owner?.subject_sha256, evaluatedAt);
+  const verification = options.verification;
+  const legal = evaluateLegalCutoverEvidence(input.legal_evidence, owner?.subject_sha256, evaluatedAt, verification);
   blockers.push(...legal.blockers);
-  // This offline rehearsal cannot authenticate technical receipts or an owner's authority.
-  blockers.push('trusted technical and owner authorization verification not implemented');
-  return fail(blockers);
+  if (!verification) {
+    blockers.push('trusted technical and owner verification configuration missing');
+    return fail(blockers);
+  }
+  const roles = {
+    source_inventory:'technical_reviewer', ru_schema_inventory:'technical_reviewer',
+    ci_evidence:'technical_reviewer', security_evidence:'security_reviewer',
+    mobile_evidence:'technical_reviewer', operational_evidence:'operations_reviewer',
+    legacy_identity_evidence:'identity_reviewer', yandex_identity_evidence:'identity_reviewer',
+    cloud_evidence:'infra_reviewer',
+  };
+  const principals = {};
+  for (const [key, role] of Object.entries(roles)) {
+    const receipt = input[key];
+    if (!validEvidenceReceipt(receipt, evaluatedAt, maxAgeMs)) continue;
+    const result = verifyCutoverAttestation({purpose:key, role, release_sha256:receipt.subject_sha256,
+      statement_sha256:statementDigest(receipt), observed_at:receipt.observed_at}, verification, evaluatedAt);
+    if (!result.ok) blockers.push('unverified signature for '+key);
+    else principals[key] = result.principal_id;
+  }
+  // An independent security review cannot be supplied by the principal
+  // responsible for the technical acceptance of the same release.
+  if (principals.security_evidence && ['source_inventory', 'ru_schema_inventory', 'ci_evidence', 'mobile_evidence']
+      .some(key => principals[key] === principals.security_evidence)) {
+    blockers.push('security review must be independent of technical review');
+  }
+  if (exactKeys(owner, ['authorization_id','subject_sha256','observed_at','producer','scope'])
+      && hex(owner.subject_sha256) && ISO(owner.observed_at)) {
+    const approval = verifyCutoverAttestation({purpose:'owner_authorization', role:'release_owner',
+      release_sha256:owner.subject_sha256, statement_sha256:statementDigest(owner),
+      observed_at:owner.observed_at}, verification, evaluatedAt);
+    if (!approval.ok) blockers.push('unverified owner authorization');
+    else if (approval.principal_id === principals.security_evidence)
+      blockers.push('security review must be independent of release owner');
+  }
+  if (blockers.length) return fail(blockers);
+  // Evidence verification never invokes deployment or authorizes data transfer.
+  return {ok:true, code:'CUTOVER_EVIDENCE_VERIFIED', ready_for_owner_review:true,
+    live_cutover_authorized:false, blockers:[]};
 }

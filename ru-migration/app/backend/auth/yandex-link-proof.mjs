@@ -11,12 +11,12 @@ export function createYandexLinkProofVerifier({authenticate,now=Date.now}={}){
     let identity,nowMs;
     try{[identity,nowMs]=await Promise.all([authenticate(request),now()]);}catch{return fail();}
     if(!identity||typeof identity!=='object'||Array.isArray(identity)||Object.keys(identity).some(key=>
-        !['issuer','subject','link_challenge','authenticated_at','session_issued_at','step_up_confirmed_at','email'].includes(key))
+        !['issuer','subject','link_challenge','authenticated_at','session_issued_at','step_up_confirmed_at','email','session_binding'].includes(key))
         ||identity.issuer!==ISSUER||typeof identity.subject!=='string'||!/^[0-9]{1,40}$/.test(identity.subject)
         ||identity.link_challenge!==challengeId||!Number.isSafeInteger(nowMs)||nowMs<0)return fail();
     // OAuth consent and a newly issued session do not establish fresh authentication.
     // Only the trusted authenticator may attach an independently verified step-up.
-    const nowSeconds=Math.floor(nowMs/1000),verifiedAt=identity.step_up_confirmed_at??identity.authenticated_at;
+    const nowSeconds=Math.floor(nowMs/1000),verifiedAt=identity.step_up_confirmed_at;
     if(!Number.isSafeInteger(verifiedAt)||verifiedAt<0||verifiedAt>nowSeconds||nowSeconds-verifiedAt>300)return fail();
     return Object.freeze({challengeId,issuer:ISSUER,subject:identity.subject,verifiedAt});
   };

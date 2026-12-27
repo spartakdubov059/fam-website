@@ -60,11 +60,17 @@ export function createStepUpEmailVerification({ repository, verificationKey, sen
       if (!values) return { ok: false, code: 'verified_email_required' };
       if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return { ok: false, code: 'invalid_verification_code' };
       const codeDigest = digest(key, 'step-up-code', identity.issuer, identity.subject, values.emailDigest, code);
+      const currentSeconds = Math.floor(now() / 1000);
+      if (!Number.isSafeInteger(currentSeconds) || currentSeconds < 0) return { ok: false, code: 'database_unavailable' };
       const result = await repository.verifyStepUpEmailChallenge({ issuer: identity.issuer, subject: identity.subject,
-        emailDigest: values.emailDigest, codeDigest, currentSeconds: Math.floor(now() / 1000) });
-      if (!result?.ok || !Number.isSafeInteger(result.issued_seconds) || !Number.isSafeInteger(result.confirmed_at)
-          || result.confirmed_at < result.issued_seconds || result.confirmed_at - result.issued_seconds > CODE_SECONDS) {
-        return result || { ok: false, code: 'database_unavailable' };
+        emailDigest: values.emailDigest, codeDigest, currentSeconds });
+      if (result?.ok === false) return result;
+      // Only the current, successfully consumed challenge may authorize a cookie.
+      // A malformed success must never pass through to the HTTP handler.
+      if (result?.ok !== true || !Number.isSafeInteger(result.issued_seconds) || result.issued_seconds < 0
+          || !Number.isSafeInteger(result.confirmed_at) || result.confirmed_at !== currentSeconds
+          || result.confirmed_at < result.issued_seconds || result.confirmed_at - result.issued_seconds >= CODE_SECONDS) {
+        return { ok: false, code: 'database_unavailable' };
       }
       return result;
     },

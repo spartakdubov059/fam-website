@@ -1,9 +1,9 @@
+import { isPrivateAccountMediaKey } from '../media/account-media-keys.mjs';
 import { hasFreshConfirmation } from '../auth/fresh-confirmation.mjs';
 
 const CONFIRMATION = 'УДАЛИТЬ МОЙ АККАУНТ';
 const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const USER_ID = new RegExp(`^${UUID_SOURCE}$`, 'i');
-const IMAGE_KEY = new RegExp(`^pending/${UUID_SOURCE}/${UUID_SOURCE}\\.webp$`, 'i');
 
 async function readJson(req) {
   const chunks = []; let bytes = 0;
@@ -72,6 +72,10 @@ export function createAccountDeletionApi({ authenticate = async () => null, reso
         return { status: 400, body: { ok: false, error: 'confirmation_required' } };
       }
     } else {
+      if (typeof parsed.value.expected_account_id !== 'string' || !USER_ID.test(parsed.value.expected_account_id))
+        return { status: 400, body: { ok: false, error: 'account_confirmation_required' } };
+      if (parsed.value.expected_account_id.toLowerCase() !== actor.id.toLowerCase())
+        return { status: 409, body: { ok: false, error: 'account_changed' } };
       if (!hasFreshConfirmation(identity, now())) {
         return { status: 403, body: { ok: false, error: 'fresh_authentication_required' } };
       }
@@ -114,11 +118,10 @@ export function createAccountDeletionApi({ authenticate = async () => null, reso
       const ownedKeys = await repository.listAccountMediaKeys(target.id);
       if (!Array.isArray(ownedKeys)) throw new Error('invalid_storage_inventory');
       const keys = await pendingImages.listAccountObjects(target.id, ownedKeys);
-      if (!Array.isArray(keys) || keys.some(key => typeof key !== 'string' || !IMAGE_KEY.test(key)
-          || key.split('/')[1].toLowerCase() !== target.id.toLowerCase())) throw new Error('invalid_storage_inventory');
+      if (!Array.isArray(keys) || keys.some(key => !isPrivateAccountMediaKey(key, target.id))) throw new Error('invalid_storage_inventory');
       for (const key of new Set(keys)) {
         destructiveStorageAttempted = true;
-        await pendingImages.delete(key);
+        await pendingImages.delete(key, target.id);
       }
       const deleted = await repository.finishAccountDeletion({
         issuer: target.issuer, subject: target.subject, userId: target.id, schoolId: target.school_id, claimToken: begun.claim_token,

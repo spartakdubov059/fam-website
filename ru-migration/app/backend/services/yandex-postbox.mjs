@@ -14,7 +14,7 @@ export function createYandexPostboxSender({ fromEmail, fetchImpl = globalThis.fe
       ? `Код подтверждения входа: ${code}\n\nОн действует 10 минут. Не сообщайте код другим людям. Если вы не запрашивали его, проигнорируйте письмо.`
       : `Код подтверждения: ${code}\n\nОн действует 10 минут. Если вы не запрашивали код, проигнорируйте письмо.`;
     const response = await fetchImpl(POSTBOX_SEND_URL, {
-      method: 'POST',
+      method: 'POST', redirect: 'error',
       headers: { 'content-type': 'application/json', 'x-yacloud-subjecttoken': accessToken },
       body: JSON.stringify({
         FromEmailAddress: fromEmail,

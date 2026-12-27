@@ -24,7 +24,7 @@ export function createPendingImageStore({ sharp, putObject, bucket, maxBytes = 5
     throw new TypeError('image processing limits must be positive safe integers');
   }
   return {
-    async put({ userId, bytes, contentType, maxBytes: requestedMaxBytes, idempotencyKey, sourceSha256 }) {
+    async put({ userId, bytes, contentType, maxBytes: requestedMaxBytes, idempotencyKey, sourceSha256, beforeWrite }) {
       const byteLimit = requestedMaxBytes == null ? maxBytes : Math.min(maxBytes, requestedMaxBytes);
       if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw new TypeError('invalid image size limit');
       const outputLimit = Math.min(byteLimit, maxOutputBytes);
@@ -64,6 +64,10 @@ export function createPendingImageStore({ sharp, putObject, bucket, maxBytes = 5
       }
       const objectId = idempotencyKey ? deterministicImageId(idempotencyKey) : randomUUID();
       const key = `pending/${userId}/${objectId}.webp`;
+      if (beforeWrite !== undefined && typeof beforeWrite !== 'function') throw new TypeError('invalid beforeWrite');
+      // Persist the cleanup record before sending any bytes to object storage.
+      // A lost storage response can then be recovered by the pending sweeper.
+      if (beforeWrite) await beforeWrite(key);
       const write = await putObject({ Bucket: bucket, Key: key, Body: webp, ContentType: 'image/webp',
         ServerSideEncryption: 'AES256', ...(idempotencyKey ? { IfNoneMatch: '*' } : {}) });
       return { key, contentType: 'image/webp', bytes: webp.length, sha256: digest(webp),

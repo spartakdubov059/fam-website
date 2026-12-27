@@ -13,7 +13,8 @@ const profiles=[{user_id:actor,school_id:school},{user_id:target,school_id:schoo
 test('school admin audit mapper keeps only allowlisted role facts and exact source identity/time',()=>{
   const mapped=mapLegacySchoolAdminAudit([sourceRow()],{profiles});
   assert.deepEqual(mapped,{ok:true,code:'SCHOOL_ADMIN_AUDIT_MAPPING_READY',live_import_authorized:false,rows:[{
-    event_id:event,school_id:school,actor_id:actor,target_id:target,action:'role_granted',previous_role:'student',created_at:'2026-11-20T10:00:00.123456Z'}]});
+    event_id:event,school_id:school,actor_id:actor,target_id:target,action:'role_granted',previous_role:'student',
+    assigned_role:'council_member',request_id:request,created_at:'2026-11-20T10:00:00.123456Z'}]});
 });
 
 test('school admin audit maps revoked prior roles and rejection without role grant',()=>{
@@ -24,6 +25,8 @@ test('school admin audit maps revoked prior roles and rejection without role gra
   assert.equal(mapped.ok,true);
   assert.equal(mapped.rows.find(row=>row.action==='role_revoked').previous_role,'school_admin');
   assert.equal(mapped.rows.find(row=>row.action==='application_rejected').previous_role,'student');
+  assert.equal(mapped.rows.find(row=>row.action==='role_revoked').request_id,null);
+  assert.equal(mapped.rows.find(row=>row.action==='application_rejected').request_id,request);
 });
 
 for(const [name,mutate,code] of [
@@ -47,12 +50,13 @@ test('school admin audit importer is transactional, exact-replay idempotent and 
       const current=state.get(values[0]);return current?[[{event_id:current.event_id}]]:[[]];
     }
     if(sql.includes('FROM fam_school_admin_audit')&&sql.includes('exact_school')){
-      const current=state.get(values[6]);if(!current)return [[]];
+      const current=state.get(values[10]);if(!current)return [[]];
       return [[{exact_school:current.school_id===values[0],exact_actor:current.actor_id===values[1],exact_target:current.target_id===values[2],
-        exact_action:current.action===values[3],exact_role:current.previous_role===values[4],exact_created:current.created_at===values[5]}]];
+        exact_action:current.action===values[3],exact_role:current.previous_role===values[4],exact_created:current.created_at===values[5],
+        exact_assigned:current.assigned_role===(values[6]?null:values[7]),exact_request:current.request_id===(values[8]?null:values[9])}]];
     }
     if(sql.includes('INSERT INTO fam_school_admin_audit')){
-      state.set(values[0],{event_id:values[0],school_id:values[1],actor_id:values[2],target_id:values[3],action:values[4],previous_role:values[5],created_at:values[6]});return [[{}]];
+      state.set(values[0],{event_id:values[0],school_id:values[1],actor_id:values[2],target_id:values[3],action:values[4],previous_role:values[5],created_at:values[6],assigned_role:values[7]?null:values[8],request_id:values[9]?null:values[10]});return [[{}]];
     }
     throw new Error(`unexpected query: ${sql}`);
   };
@@ -60,7 +64,7 @@ test('school admin audit importer is transactional, exact-replay idempotent and 
   const importer=createSchoolAdminAuditYdbImporter(query);
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SCHOOL_ADMIN_AUDIT_BATCH_IMPORTED',inserted:1,unchanged:0,live_import_authorized:false});
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SCHOOL_ADMIN_AUDIT_BATCH_IMPORTED',inserted:0,unchanged:1,live_import_authorized:false});
-  const conflict={...mapped,rows:[{...mapped.rows[0],action:'application_rejected'}]};
+  const conflict={...mapped,rows:[{...mapped.rows[0],request_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'}]};
   assert.equal((await importer.importBatch(conflict)).code,'SCHOOL_ADMIN_AUDIT_TARGET_CONFLICT');
   assert.equal(state.get(event).action,'role_granted');
 });

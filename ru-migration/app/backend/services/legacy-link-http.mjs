@@ -2,7 +2,7 @@
 export function createLegacyLinkHttp({ origin, issuer, linker } = {}) {
   let base;
   try { base = new URL(origin); } catch { throw new TypeError('trusted origin required'); }
-  if (base.origin !== origin || (base.protocol !== 'https:' && !(base.protocol === 'http:' && base.hostname === '127.0.0.1'))
+  if (base.origin !== origin || (base.protocol !== 'https:' && !(base.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(base.hostname)))
       || typeof issuer?.issue !== 'function' || typeof linker?.link !== 'function') {
     throw new TypeError('trusted origin and link services required');
   }

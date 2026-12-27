@@ -43,7 +43,10 @@ const plan = prepareCompleteSyntheticBatchPlan({
 }, { batchSize: 2 });
 assert.equal(plan.ok, true);
 assert.equal(plan.table_count, 42);
-const driver = new Driver('grpc://127.0.0.1:2136/local');
+// Optional port permits a separate disposable loopback database.
+const port = Number(process.env.FAM_RU_SYNTHETIC_YDB_PORT || 2136);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid synthetic YDB port');
+const driver = new Driver(`grpc://127.0.0.1:${port}/local`);
 let sql;
 let connected = false;
 let failOnce = true;
@@ -243,6 +246,17 @@ try {
     WHERE snapshot_id = ${plan.snapshot_id} AND table_name = 'fam_favorites';`;
   assert.equal((await writer.initializePlan({ plan, expectedPlanDigest: plan.plan_digest })).code,
     'STORED_PLAN_TABLES_MISMATCH', 'a partially missing table manifest must fail closed on resume');
+  // Simulate loss of both manifest layers while committed rows and receipts survive.
+  await sql.begin(async tx => {
+    await tx`DELETE FROM fam_migration_rehearsal_plan_tables WHERE snapshot_id = ${plan.snapshot_id};`;
+    await tx`DELETE FROM fam_migration_rehearsal_plans WHERE snapshot_id = ${plan.snapshot_id};`;
+  });
+  assert.equal((await writer.initializePlan({ plan, expectedPlanDigest: plan.plan_digest })).code,
+    'ORPHANED_STORED_CHECKPOINTS', 'a lost manifest cannot rebind a partially committed run');
+  assert.equal((await sql`SELECT snapshot_id FROM fam_migration_rehearsal_plans
+    WHERE snapshot_id = ${plan.snapshot_id};`)[0].length, 0);
+  assert.deepEqual((await sql`SELECT notification_key FROM fam_notification_reads
+    WHERE user_id = ${userId};`)[0].map(row => row.notification_key).sort(), notificationKeys(fixtureRows));
   console.log('YDB_SYNTHETIC_BATCH_IMPORT_PASS: target rows and checkpoints commit atomically, interruption resumes, exact replay verifies');
 } finally {
   try {

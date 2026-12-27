@@ -37,11 +37,11 @@ export async function mapLegacyProfileAvatarBatch(profiles,{sourceOrigin,readSou
   maxBytes=MAX_SOURCE_BYTES,maxTotalBytes=MAX_BATCH_BYTES}={}){
   const origin=validateOrigin(sourceOrigin);
   if(!Array.isArray(profiles)||profiles.length>MAX_PROFILES||!origin||typeof readSourceObject!=='function'
-      ||typeof mediaStore?.put!=='function'||typeof mediaStore?.get!=='function'||typeof mediaStore?.delete!=='function'
+      ||typeof mediaStore?.put!=='function'||typeof mediaStore?.get!=='function'
       ||typeof migrationAt!=='string'||!Number.isFinite(Date.parse(migrationAt))
       ||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_SOURCE_BYTES
       ||!Number.isSafeInteger(maxTotalBytes)||maxTotalBytes<1||maxTotalBytes>MAX_BATCH_BYTES)return fail('INVALID_PROFILE_AVATAR_INPUT');
-  const ids=new Set(),migratedProfiles=[],pendingAvatarMedia=[],uploaded=[];let totalBytes=0;
+  const ids=new Set(),migratedProfiles=[],pendingAvatarMedia=[];let totalBytes=0;
   try{
     for(const profile of profiles){
       if(!profile||typeof profile!=='object'||Array.isArray(profile)||typeof profile.id!=='string'||!UUID.test(profile.id)
@@ -67,7 +67,6 @@ export async function mapLegacyProfileAvatarBatch(profiles,{sourceOrigin,readSou
       if(!stored||stored.key!==imageKey||stored.contentType!=='image/webp'||!Number.isSafeInteger(stored.bytes)
           ||stored.bytes<1||stored.bytes>2*1024*1024||!HASH.test(stored.sha256||'')||stored.sourceSha256!==sourceSha256)
         throw Error('private avatar write receipt invalid');
-      if(stored.created===true)uploaded.push(imageKey);
       const readback=await mediaStore.get(imageKey);
       if(!Buffer.isBuffer(readback)||readback.length!==stored.bytes||sha256(readback)!==stored.sha256)
         throw Error('private avatar readback mismatch');
@@ -77,9 +76,9 @@ export async function mapLegacyProfileAvatarBatch(profiles,{sourceOrigin,readSou
       migratedProfiles.push(Object.freeze({...profile,avatar_url:''}));
     }
   }catch{
-    const cleanupFailures=[];
-    for(const key of uploaded.reverse())try{await mediaStore.delete(key);}catch{cleanupFailures.push(key);}
-    return fail(cleanupFailures.length?'PROFILE_AVATAR_CLEANUP_REQUIRED':'PROFILE_AVATAR_RECONCILIATION_FAILED');
+    // Deterministic objects may be shared by another attempt. Preserve them
+    // even when a write response was lost, and retry with the same keys.
+    return Object.freeze({...fail('PROFILE_AVATAR_RECONCILIATION_FAILED'),staged_media_may_remain:true});
   }
   migratedProfiles.sort((a,b)=>a.id.localeCompare(b.id));pendingAvatarMedia.sort((a,b)=>a.review_id.localeCompare(b.review_id));
   return Object.freeze({ok:true,code:'PROFILE_AVATAR_MEDIA_READY',profiles:Object.freeze(migratedProfiles),

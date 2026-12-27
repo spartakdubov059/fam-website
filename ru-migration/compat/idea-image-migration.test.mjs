@@ -50,12 +50,12 @@ test('preserves a rejected text moderation state while importing its image for a
   assert.deepEqual(result.idea_review_states,[{idea_id:ideaId,image_status:'pending',ai_status:'rejected'}]);
 });
 
-test('cleans a newly-created target object when the store response fails validation',async()=>{
+test('retains a target object when the store response fails validation',async()=>{
   const f=fixtures();const original=f.mediaStore.put;
   f.mediaStore.put=async input=>({...await original(input),sha256:'bad'});
   const result=await mapLegacyIdeaImages([idea()],{profiles,readSourceObject:f.readSourceObject,mediaStore:f.mediaStore});
-  assert.equal(result.code,'IDEA_IMAGE_TRANSFER_FAILED');assert.equal(result.orphaned_object_count,0);
-  assert.equal(f.objects.size,0);
+  assert.equal(result.code,'IDEA_IMAGE_TRANSFER_FAILED');assert.equal(result.staged_media_may_remain,true);
+  assert.equal(f.objects.size,1);
 });
 
 test('rejects wrong owners, unsafe keys, duplicated paths and over-limit attachment lists before reading objects',async()=>{
@@ -69,7 +69,7 @@ test('rejects wrong owners, unsafe keys, duplicated paths and over-limit attachm
   assert.equal(reads,0);
 });
 
-test('rejects content-type mismatch and restores copied objects after a later transfer error',async()=>{
+test('rejects content-type mismatch and retains copies after a later transfer error',async()=>{
   const f=fixtures();
   const invalid=await mapLegacyIdeaImages([idea()],{profiles,readSourceObject:async()=>({bytes:f.sourceBytes,contentType:'image/png'}),mediaStore:f.mediaStore});
   assert.equal(invalid.code,'IDEA_IMAGE_TRANSFER_FAILED');assert.equal(f.objects.size,0);
@@ -77,12 +77,12 @@ test('rejects content-type mismatch and restores copied objects after a later tr
   const broken=fixtures({failAt:2});
   const result=await mapLegacyIdeaImages([twoImages],{profiles,readSourceObject:async ({key})=>({bytes:broken.sourceBytes,
     contentType:key.endsWith('.png')?'image/png':'image/jpeg'}),mediaStore:broken.mediaStore});
-  assert.equal(result.code,'IDEA_IMAGE_TRANSFER_FAILED');assert.equal(result.orphaned_object_count,0);assert.equal(broken.objects.size,0);
+  assert.equal(result.code,'IDEA_IMAGE_TRANSFER_FAILED');assert.equal(result.staged_media_may_remain,true);assert.equal(broken.objects.size,1);
 });
 
-test('reports cleanup debt without hiding an orphaned target object',async()=>{
+test('preserves staged objects without attempting unleased cleanup',async()=>{
   const f=fixtures({failAt:2,failCleanup:true});
   const paths=[`${user}/idea_${imageId}.jpg`,`${user}/idea_dddddddd-dddd-4ddd-8ddd-dddddddddddd.jpg`];
   const result=await mapLegacyIdeaImages([idea(paths)],{profiles,readSourceObject:f.readSourceObject,mediaStore:f.mediaStore});
-  assert.equal(result.code,'IDEA_IMAGE_CLEANUP_REQUIRED');assert.equal(result.orphaned_object_count,1);
+  assert.equal(result.code,'IDEA_IMAGE_TRANSFER_FAILED');assert.equal(result.staged_media_may_remain,true);assert.equal(f.objects.size,1);
 });

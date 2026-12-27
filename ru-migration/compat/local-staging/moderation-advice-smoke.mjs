@@ -1,6 +1,7 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
 // Requires a fresh loopback staging server with FAM_RU_LOCAL_MODERATION_ADVISOR=1.
 import assert from 'node:assert/strict';
-const origin = 'http://127.0.0.1:4178';
 async function post(path, body, cookie, type = 'application/json') {
   return fetch(origin + path, { method: 'POST', redirect: 'manual', headers: { origin, 'content-type': type,
     ...(cookie ? { cookie } : {}) }, body: type === 'application/json' ? JSON.stringify(body) : body });

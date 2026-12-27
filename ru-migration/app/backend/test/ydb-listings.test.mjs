@@ -1,7 +1,38 @@
+import { profileIdentityRevision } from '../services/profile-identity-revision.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createYdbListingsRepository } from '../repositories/ydb-listings.mjs';
 import { getSiteErrorDigestSlot } from '../services/site-error-digest.mjs';
+
+test('unread badge query is bounded and scoped to the recipient and school', async () => {
+  let query, values;
+  const repository = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([[{ id: 'one' }, { id: 'two' }]]);
+  });
+  assert.equal(await repository.countUnreadIncomingMessages('user-a', 'school-a'), 2);
+  assert.deepEqual(values, ['school-a', 'user-a']);
+  assert.match(query, /receiver_id = \? AND \(is_read = false OR is_read IS NULL\) LIMIT 10/);
+  await assert.rejects(repository.countUnreadIncomingMessages('', 'school-a'), TypeError);
+  const incomplete = createYdbListingsRepository(() => Promise.resolve([null]));
+  await assert.rejects(incomplete.countUnreadIncomingMessages('user-a', 'school-a'), /incomplete/);
+});
+
+test('notification detail queries only active listings in the current school and hides storage keys', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  let query, values;
+  const repository = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([[{ id, title: 'Тест', image_key: 'private/key', photo_status: 'pending' }]]);
+  });
+  const listing = await repository.getActiveSchoolListing('school-a', id);
+  assert.deepEqual(values, ['school-a', id]);
+  assert.match(query, /school_id = \? AND id = \? AND status = 'active'/);
+  assert.equal(listing.photo_url, null);
+  assert.equal(Object.hasOwn(listing, 'image_key'), false);
+  await assert.rejects(repository.getActiveSchoolListing('', id), TypeError);
+  await assert.rejects(repository.getActiveSchoolListing('school-a', 'invalid'), TypeError);
+});
 
 test('site error digest slot uses latest due hourly minute-30 slot and rejects invalid dates', () => {
   assert.equal(getSiteErrorDigestSlot(new Date('2026-11-18T06:29:59.999Z')), '2026-11-18T05:30');
@@ -32,10 +63,10 @@ test('own listing summaries are scoped to owner and omit database ownership and 
       price_text: 'Бесплатно', status: 'pending', photo_status: 'pending', created_at: '2026-01-01',
       image_key: 'private/key', user_id: 'private-owner', school_id: 'private-school' }]]);
   });
-  const result = await repository.listOwnListingSummaries('owner-a');
-  assert.deepEqual(values, ['owner-a']);
-  assert.match(query, /WHERE user_id = \?/);
-  assert.match(query, /ORDER BY created_at DESC LIMIT 100/);
+  const result = await repository.listOwnListingSummaries('11111111-1111-4111-8111-111111111111', 'school-a');
+  assert.deepEqual(values, ['11111111-1111-4111-8111-111111111111', 'school-a', true, '0', '0', '']);
+  assert.match(query, /WHERE user_id = \? AND school_id = \?/);
+  assert.match(query, /ORDER BY created_at DESC, id DESC LIMIT 101/);
   assert.equal(result[0].status, 'pending');
   assert.equal(result[0].photo_status, 'pending');
   assert.equal(Object.hasOwn(result[0], 'image_key'), false);
@@ -64,10 +95,14 @@ test('school notification listing query excludes the active user and projects no
   assert.deepEqual(await repository.listRecentSchoolNotificationListings('school-a', ownerId), [
     { id: 'listing-a', title: 'Новость', is_event: true, created_at: '2026-11-22T10:00:00Z' },
   ]);
-  assert.deepEqual(values, ['school-a', ownerId]);
+  assert.deepEqual(values, ['school-a', ownerId, true, '0', '0', '']);
   assert.match(query, /school_id = \? AND user_id != \? AND status = 'active'/);
   assert.match(query, /Interval\('P14D'\)/);
-  assert.match(query, /LIMIT 8/);
+  assert.match(query, /ORDER BY created_at DESC, id DESC LIMIT 9/);
+  const cursor = '1797918336000000.22222222-2222-4222-8222-222222222222';
+  await repository.listRecentSchoolNotificationListings('school-a', ownerId, cursor);
+  assert.deepEqual(values, ['school-a', ownerId, false, '1797918336000000', '1797918336000000', '22222222-2222-4222-8222-222222222222']);
+  await assert.rejects(repository.listRecentSchoolNotificationListings('school-a', ownerId, 'bad'), TypeError);
   assert.doesNotMatch(query, /image_key|email/);
   await assert.rejects(repository.listRecentSchoolNotificationListings('', ownerId), TypeError);
   await assert.rejects(repository.listRecentSchoolNotificationListings('school-a', 'invalid'), TypeError);
@@ -84,7 +119,8 @@ test('school role review queue joins only the same-school profile projection', a
   assert.match(query, /INNER JOIN fam_user_profiles AS p ON p\.user_id = r\.user_id AND p\.school_id = r\.school_id/);
   assert.match(query, /r\.school_id = \?/);
   assert.match(query, /r\.status IN \('pending', 'reviewing'\)/);
-  assert.match(query, /LIMIT 50/);
+  assert.match(query, /ORDER BY r\.created_at ASC, r\.request_id ASC LIMIT 51/);
+  await assert.rejects(repository.listPendingSchoolRoleRequests('school-a', 'invalid'), TypeError);
 });
 
 test('school pulse merges same-school open-entry events ahead of notices without exposing listing ownership', async () => {
@@ -213,8 +249,13 @@ test('notification state queries and writes are scoped to one verified user', as
   assert.equal(states[0].notification_key, 'release:test');
   assert.ok(operations[0].values.includes('verified-user'));
   assert.match(operations[0].text, /ORDER BY notification_key LIMIT 10001/);
+  await repo.lookupNotificationReadStates('verified-user', ['release:test']);
+  assert.match(operations[1].text, /user_id = \? AND notification_key IN \?/);
+  assert.equal(operations[1].values[0], 'verified-user');
+  assert.deepEqual(await repo.lookupNotificationReadStates('verified-user', []), []);
+  await assert.rejects(repo.lookupNotificationReadStates('verified-user', Array(101).fill('key')), TypeError);
   await repo.saveNotificationReadStates('verified-user', ['release:test', 'dismissed:release:test']);
-  const writes = operations.slice(1);
+  const writes = operations.slice(2);
   assert.equal(writes.length, 2);
   assert.ok(writes.every(write => write.text.includes('UPSERT INTO fam_notification_reads') && write.values.includes('verified-user')));
   await assert.rejects(repo.saveNotificationReadStates('verified-user', Array(101).fill('key')), TypeError);
@@ -261,6 +302,7 @@ test('safety report groups are bounded, sanitized, school-scoped and acknowledge
     return [[]];
   }, { begin: async callback => callback(async (strings, ...values) => {
     const text = strings.join('?'); calls.push({ text, values });
+    if (text.includes('SELECT school_id, role, active, issuer, subject FROM fam_user_profiles')) return [[{ school_id: 'school-a', role: 'school_admin', active: true, issuer: 'issuer', subject: 'admin' }]];
     if (text.includes('SELECT incident_id')) return acknowledged ? [[]] : [[{ incident_id: 'incident-1' }, { incident_id: 'incident-2' }]];
     if (text.includes('UPDATE fam_safety_incidents')) { acknowledged = true; return [[]]; }
     return [[]];
@@ -282,7 +324,13 @@ test('safety report groups are bounded, sanitized, school-scoped and acknowledge
 
 test('safety signal writer sanitizes evidence excerpt before binding it to YDB', async () => {
   let query;
-  const repo = createYdbListingsRepository((strings, ...values) => { query = { text: strings.join('?'), values }; return Promise.resolve([[]]); });
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?');
+    if (text.includes('FROM fam_user_profiles')) return [[...new Set(values)].map(user_id => ({ user_id, school_id: 'school-a', active: true }))];
+    query = { text, values }; return [[]];
+  };
+  const sql = Object.assign(tx, { begin: callback => callback(tx) });
+  const repo = createYdbListingsRepository(sql);
   assert.equal(await repo.recordSafetySignal({ schoolId: 'school-a', fingerprint: 'a'.repeat(64), sourceKind: 'message',
     category: 'threat_or_intimidation', severity: 'high', actorId: '11111111-1111-4111-8111-111111111111',
     targetId: '22222222-2222-4222-8222-222222222222', sourceOrigin: 'messages',
@@ -299,10 +347,52 @@ test('safety signal writer sanitizes evidence excerpt before binding it to YDB',
   await repo.recordSafetySignal({ schoolId: 'school-a', fingerprint: 'b'.repeat(64), sourceKind: 'image',
     category: 'unsafe_image', severity: 'high', actorId: '11111111-1111-4111-8111-111111111111',
     sourceOrigin: 'images', evidenceExcerpt: 'image source must never retain accompanying text' });
-  assert.ok(query.values.includes(null), 'image incident evidence is always null');
+  assert.match(query.text, /IF\(\?\, CAST\(\? AS Utf8\?\), CAST\(NULL AS Utf8\?\)\)/);
+  assert.equal(query.values.includes(null), false, 'YDB parameters must not contain JavaScript null');
+  assert.equal(query.values.filter(value => value === false).length, 2, 'missing target and image evidence are SQL NULL');
   assert.equal(query.values.includes('image source must never retain accompanying text'), false);
   await assert.rejects(repo.recordSafetySignal({ schoolId: 'school-a', fingerprint: 'bad', sourceKind: 'message',
     category: 'threat_or_intimidation', severity: 'high', actorId: '11111111-1111-4111-8111-111111111111', sourceOrigin: 'messages' }), TypeError);
+});
+
+test('safety signals cannot name missing, inactive or other-school recipients', async () => {
+  const actorId = '11111111-1111-4111-8111-111111111111';
+  const targetId = '22222222-2222-4222-8222-222222222222';
+  for (const target of [null, { school_id: 'school-b', active: true }, { school_id: 'school-a', active: false }]) {
+    let writes = 0;
+    const tx = async strings => {
+      if (strings.join('?').includes('FROM fam_user_profiles')) return [[
+        { user_id: actorId, school_id: 'school-a', active: true },
+        ...(target ? [{ user_id: targetId, ...target }] : []),
+      ]];
+      writes++; return [[]];
+    };
+    const repo = createYdbListingsRepository(Object.assign(tx, { begin: callback => callback(tx) }));
+    assert.equal(await repo.recordSafetySignal({ schoolId: 'school-a', fingerprint: 'a'.repeat(64),
+      sourceKind: 'message', category: 'threat_or_intimidation', severity: 'high',
+      actorId, targetId, sourceOrigin: 'messages' }), false);
+    assert.equal(writes, 0);
+  }
+});
+
+test('safety incident quota prevents further writes even when content is rejected before submission', async () => {
+  const actorId = '11111111-1111-4111-8111-111111111111';
+  let incidentWrites = 0;
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?');
+    if (text.includes('FROM fam_user_profiles')) return [[{ user_id: actorId, school_id: 'school-a', active: true }]];
+    if (text.includes('FROM fam_submission_quotas')) {
+      assert.ok(values.includes('safety_signal'));
+      return [[{ submission_count: 20, window_start: new Date().toISOString() }]];
+    }
+    incidentWrites++;
+    return [[]];
+  };
+  const repo = createYdbListingsRepository(Object.assign(tx, { begin: callback => callback(tx) }));
+  await assert.rejects(repo.recordSafetySignal({ schoolId: 'school-a', fingerprint: 'a'.repeat(64),
+    sourceKind: 'idea', category: 'unclear_safety_signal', severity: 'medium',
+    actorId, sourceOrigin: 'ideas' }), error => error.code === 'rate_limited');
+  assert.equal(incidentWrites, 0);
 });
 
 test('school admin overview binds every projection to its school and returns no external identity fields', async () => {
@@ -311,7 +401,8 @@ test('school admin overview binds every projection to its school and returns no 
     const text = strings.join('?'); calls.push({ text, values });
     if (text.includes('FROM fam_user_profiles')) return [[{ id: 'synthetic-user', role: 'student', first_name: 'Тест' }]];
     if (text.includes('FROM fam_listings')) return [[{ id: 'listing-id', user_id: 'synthetic-user', status: 'pending', photo_status: 'pending' }]];
-    if (text.includes('FROM fam_school_admin_audit')) return [[{ actor_id: 'admin-a', target_id: 'student-a', action: 'role_revoked', created_at: '2026-01-01T00:00:00Z' }]];
+    if (text.includes('FROM fam_school_admin_audit')) return [[{ actor_id: 'admin-a', target_id: 'student-a', action: 'role_granted',
+      previous_role: 'student', assigned_role: 'council_member', request_id: '11111111-1111-4111-8111-111111111111', created_at: '2026-01-01T00:00:00Z' }]];
     if (text.includes('FROM fam_account_suspension_audit')) return [[]];
     if (text.includes('FROM fam_school_content_audit')) return [[]];
     if (text.includes('FROM fam_account_deletion_requests')) return [[]];
@@ -322,6 +413,8 @@ test('school admin overview binds every projection to its school and returns no 
   assert.equal(overview.users[0].id, 'synthetic-user');
   assert.equal(overview.listings[0].moderation_status, 'pending');
   assert.equal(overview.audit[0].actor, 'admin-a');
+  assert.equal(overview.audit[0].assigned_role, 'council_member');
+  assert.equal(overview.audit[0].request_id, '11111111-1111-4111-8111-111111111111');
   assert.equal(Object.hasOwn(overview.users[0], 'subject'), false);
   assert.equal(calls.length, 7);
   for (const call of calls) assert.ok(call.values.includes('school-a'));
@@ -391,7 +484,10 @@ test('school idea review listing scopes pending text to admins and approved idea
   await repo.listPendingSchoolIdeas('school-a', reviewerId, 'school_admin');
   const adminQueue = calls.find(call => call.text.includes('FROM fam_ideas'));
   assert.match(adminQueue.text, /ai_status != 'rejected'/, 'school admins retain access to AI-pending ideas for adult review');
-  assert.doesNotMatch(adminQueue.text, /ai_status = 'approved'/);
+  assert.ok(adminQueue.values.includes('school_admin'));
+  assert.ok(councilQueue.values.includes('council_member'));
+  assert.match(adminQueue.text, /\? = 'school_admin' OR ai_status = 'approved'/);
+  await assert.rejects(repo.listPendingSchoolIdeas('school-a', reviewerId, 'school_admin', 'bad'), TypeError);
   await assert.rejects(repo.listPendingSchoolIdeas('school-a', reviewerId, 'student'), TypeError);
 });
 
@@ -499,6 +595,11 @@ test('school idea workflow lists only approved same-school ideas and permits onl
   assert.match(calls[0].text, /school_id = \?/);
   assert.match(calls[0].text, /ai_status = 'approved'/);
   assert.doesNotMatch(calls[0].text, /SELECT[^;]*user_id,/, 'the workflow exposes only an ownership boolean, not the author id');
+  await createYdbListingsRepository(sql).listSchoolIdeaWorkflow('school-a', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null, 'done');
+  assert.match(calls[1].text, /admin_status = \?/);
+  assert.ok(calls[1].values.includes('done'));
+  await assert.rejects(() => createYdbListingsRepository(sql).listSchoolIdeaWorkflow('school-a',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null, 'unknown'), TypeError);
 
   const txCalls = [];
   let currentStatus = 'new';
@@ -576,7 +677,7 @@ test('idea deletion is owner-bound or same-school-admin-only and claims linked p
       actorCalls += 1;
       return [[{ school_id: school, role: failAsCouncil ? 'council_member' : role, active: true }]];
     }
-    if (text.includes('SELECT id, user_id, school_id FROM fam_ideas')) return school === 'school-a' ? [[{ id: ideaId, user_id: ownerId, school_id: 'school-a' }]] : [[]];
+    if (text.includes('SELECT id, user_id, school_id, admin_status, ai_status FROM fam_ideas')) return school === 'school-a' ? [[{ id: ideaId, user_id: ownerId, school_id: 'school-a', admin_status: 'done', ai_status: 'approved' }]] : [[]];
     if (text.includes('FROM fam_ideas')) return [[]];
     if (text.includes('FROM fam_idea_images')) return [[{ image_index: 0, object_key: imageKey }]];
     if (text.includes('FROM fam_pending_media')) return [[{ status: 'linked' }]];
@@ -599,6 +700,10 @@ test('idea deletion is owner-bound or same-school-admin-only and claims linked p
 
   calls.length = 0; role = 'school_admin';
 
+  assert.deepEqual(await repo.deleteSchoolIdea({ ideaId, actorId: adminId, schoolId: 'school-a', expectedStatus: 'in_progress' }),
+    { ok: false, code: 'idea_status_changed' });
+  assert.equal(calls.some(call => call.text.includes('DELETE FROM fam_ideas')), false);
+  calls.length = 0;
   const adminDelete = await repo.deleteSchoolIdea({ ideaId, actorId: adminId, schoolId: 'school-a' });
   assert.equal(adminDelete.ok, true);
   assert.ok(calls.some(call => call.text.includes("'idea_deleted'")), 'staff deletion is recorded in the school content audit');
@@ -746,12 +851,17 @@ test('account deletion clears private per-user state and redacts safety attribut
   const safety = calls.find(call => call.text.includes('UPDATE fam_safety_incidents'));
   assert.ok(safety); assert.ok(safety.values.includes(userId));
   assert.ok(safety.text.includes('evidence_excerpt = CAST(NULL AS Utf8?)'));
+  const release = calls.find(call => call.text.includes("SET status = 'pending', review_started_by"));
+  assert.ok(release?.values.includes(userId));
+  assert.match(release.text, /status = 'reviewing'/);
+  const clearReviewer = calls.find(call => call.text.includes('SET review_started_by = CAST(NULL'));
+  assert.ok(clearReviewer?.values.includes(userId));
 });
 test('profile identity update changes only first name, last name, and class for its issuer/subject key', async () => {
   const calls = [];
   const tx = async (strings, ...values) => {
     const text = strings.join('?'); calls.push({ text, values });
-    if (text.includes('SELECT user_id, active, person_type, staff_position')) return [[{ user_id: 'synthetic-user', active: true, person_type: 'student', staff_position: '', staff_verification_status: 'not_required' }]];
+    if (text.includes('SELECT user_id, active, first_name, last_name, class_name, person_type, staff_position')) return [[{ user_id: 'synthetic-user', active: true, person_type: 'student', staff_position: '', staff_verification_status: 'not_required' }]];
     if (text.includes('SELECT user_id AS id, school_id')) return [[{ id: 'synthetic-user', school_id: 'school-a', role: 'student', first_name: 'Аня', last_name: 'Иванова', class_name: '8А' }]];
     return [[]];
   };
@@ -759,6 +869,7 @@ test('profile identity update changes only first name, last name, and class for 
   const repo = createYdbListingsRepository(sql);
   const result = await repo.updateOwnProfileIdentity('https://issuer.test', 'student-sub', {
     first_name: 'Аня', last_name: 'Иванова', class_name: '8А', person_type: 'student', staff_position: '',
+    expected_revision: profileIdentityRevision({ user_id: 'synthetic-user', person_type: 'student', staff_position: '', staff_verification_status: 'not_required' }),
     role: 'school_admin', school_id: 'foreign-school',
   });
   assert.equal(result.first_name, 'Аня');
@@ -795,12 +906,14 @@ test('school role request submission is bound to the database student profile an
 
 test('school role approval requires same-school review ownership and promotes only the applicant profile', async () => {
   const calls = [];
+  let status = 'reviewing', requestedRole = 'council_member';
   const tx = async (strings, ...values) => {
     const text = strings.join('?'); calls.push({ text, values });
     if (text.includes('SELECT school_id, role, active FROM fam_user_profiles')) return [[{ school_id: 'school-a', role: 'school_admin', active: true }]];
-    if (text.includes('SELECT issuer, subject, user_id, school_id, requested_role, status, review_started_by')) return [[{ issuer: 'https://issuer.test', subject: 'student-sub', user_id: 'student-id', school_id: 'school-a', requested_role: 'council_member', status: 'reviewing', review_started_by: 'admin-id' }]];
+    if (text.includes('SELECT issuer, subject, user_id, school_id, requested_role, status, review_started_by')) return [[{ issuer: 'https://issuer.test', subject: 'student-sub', user_id: 'student-id', school_id: 'school-a', requested_role: requestedRole, status: 'reviewing', review_started_by: 'admin-id' }]];
     if (text.includes('SELECT user_id, school_id, role, active FROM fam_user_profiles')) return [[{ user_id: 'student-id', school_id: 'school-a', role: 'student', active: true }]];
-    if (text.includes('SELECT status FROM fam_school_role_requests')) return [[{ status: 'approved' }]];
+    if (text.includes('UPDATE fam_school_role_requests SET status')) status = values[0];
+    if (text.includes('SELECT status FROM fam_school_role_requests')) return [[{ status }]];
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
@@ -812,6 +925,17 @@ test('school role approval requires same-school review ownership and promotes on
   assert.ok(promote.values.includes('school-a'));
   assert.match(promote.text, /role = 'student' AND active = true/);
   assert.ok(calls.some(call => call.text.includes('INSERT INTO fam_school_role_request_audit')));
+  const audit = calls.find(call => call.text.includes('INSERT INTO fam_school_admin_audit'));
+  assert.ok(audit.values.includes('role_granted'));
+  assert.ok(audit.values.includes('request-id'));
+  assert.ok(audit.values.includes('council_member'));
+  calls.length = 0;
+  assert.equal(await repo.reviewSchoolRoleRequest('request-id', 'school-a', 'admin-id', 'reject'), true);
+  assert.equal(calls.some(call => call.text.includes('UPDATE fam_user_profiles SET role')), false);
+  assert.ok(calls.find(call => call.text.includes('INSERT INTO fam_school_admin_audit')).values.includes('application_rejected'));
+  calls.length = 0; requestedRole = 'owner';
+  assert.equal(await repo.reviewSchoolRoleRequest('request-id', 'school-a', 'admin-id', 'approve'), false);
+  assert.equal(calls.some(call => call.text.includes('UPDATE fam_user_profiles')), false);
   assert.equal(await repo.reviewSchoolRoleRequest('request-id', 'school-b', 'admin-id', 'approve'), false);
   await assert.rejects(repo.reviewSchoolRoleRequest('id', 'school-a', 'admin-id', 'school_admin'), TypeError);
 });
@@ -1028,13 +1152,13 @@ test('own listing deletion is owner-bound and removes dependents in one transact
       return [[{ user_id: '11111111-1111-4111-8111-111111111111', is_event: true,
         image_key: 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp' }]];
     }
-    if (text.includes('SELECT status FROM fam_pending_media')) return [[{ status: 'linked' }]];
+    if (text.includes('SELECT user_id FROM fam_pending_media')) return [[{ user_id: '11111111-1111-4111-8111-111111111111' }]];
     return [[]];
   };
   const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
   const repo = createYdbListingsRepository(sql);
   const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-  const result = await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', id);
+  const result = await repo.deleteOwnListing('11111111-1111-4111-8111-111111111111', id, 'school-a');
   assert.equal(result.id, id);
   assert.equal(result.media_cleanup.object_key, 'pending/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp');
   assert.ok(calls.some(call => call.text.includes('DELETE FROM fam_event_registrations')));
@@ -1043,8 +1167,29 @@ test('own listing deletion is owner-bound and removes dependents in one transact
   assert.ok(calls.some(call => call.text.includes("SET status = 'deleting'")));
   assert.ok(calls.some(call => call.text.includes('DELETE FROM fam_listings')));
   assert.ok(calls.find(call => call.text.includes('DELETE FROM fam_listings')).values.includes('11111111-1111-4111-8111-111111111111'));
-  assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id), null);
+  assert.equal(await repo.deleteOwnListing('22222222-2222-4222-8222-222222222222', id, 'school-a'), null);
   await assert.rejects(repo.deleteOwnListing('student-id', 'not-a-uuid'), TypeError);
+});
+
+test('own listing deletion refuses a foreign or unverified media reference before writing', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  for (const [imageKey, mediaOwner] of [
+    [`pending/${other}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`, other],
+    [`pending/${owner}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`, other],
+    ['arbitrary/private.webp', null],
+  ]) {
+    const calls = [];
+    const tx = async strings => {
+      const text = strings.join('?'); calls.push(text);
+      if (text.includes('SELECT user_id, is_event, image_key FROM fam_listings')) return [[{ user_id: owner, is_event: true, image_key: imageKey }]];
+      if (text.includes('SELECT user_id FROM fam_pending_media')) return [[{ user_id: mediaOwner }]];
+      return [[]];
+    };
+    const sql = Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) });
+    await assert.rejects(createYdbListingsRepository(sql).deleteOwnListing(owner, id, 'school-a'), /ownership_unverified/);
+    assert.ok(calls.every(query => !/^(?:UPDATE|DELETE|INSERT)/.test(query.trim())));
+  }
 });
 
 test('favorite repository binds user and listing ids and refuses to favorite a missing listing', async () => {
@@ -1055,12 +1200,14 @@ test('favorite repository binds user and listing ids and refuses to favorite a m
     if (query.text.includes('SELECT id FROM fam_listings')) return Promise.resolve([[]]);
     return Promise.resolve([[]]);
   };
+  sql.begin = callback => callback(sql);
   const repo = createYdbListingsRepository(sql);
-  assert.equal(await repo.setFavorite('synthetic-user', 'inactive-listing', true), false);
+  assert.equal(await repo.setFavorite('synthetic-user', 'inactive-listing', true, 'school-a'), false);
   assert.equal(calls.length, 1);
   assert.ok(calls[0].values.includes('inactive-listing'));
   assert.ok(calls[0].text.includes("status = 'active'"));
-  await repo.setFavorite('synthetic-user', 'listing-1', false);
+  assert.ok(calls[0].values.includes('school-a'));
+  await repo.setFavorite('synthetic-user', 'listing-1', false, 'school-a');
   assert.equal(calls[1].text.includes('synthetic-user'), false);
   assert.ok(calls[1].values.includes('synthetic-user'));
   assert.ok(calls[1].values.includes('listing-1'));
@@ -1102,7 +1249,7 @@ test('message repository verifies same-school active recipient before inserting 
       { user_id: 'sender-id', school_id: 'school-id', active: true },
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]]);
-    if (query.text.includes('FROM fam_listings')) return Promise.resolve([[{ user_id: 'recipient-id', school_id: 'school-id' }]]);
+    if (query.text.includes('FROM fam_listings')) return Promise.resolve([[{ user_id: 'recipient-id', school_id: 'school-id', status: 'active' }]]);
     return Promise.resolve([[]]);
   };
   sql.begin = callback => callback(sql);
@@ -1138,7 +1285,7 @@ test('message repository blocks cross-school participants and listings unrelated
       { user_id: 'sender-id', school_id: 'school-a', active: true },
       { user_id: 'recipient-id', school_id: 'school-b', active: true },
     ]]);
-    if (text.includes('SELECT user_id, school_id FROM fam_listings')) return Promise.resolve([[{ user_id: 'other-id', school_id: 'school-a' }]]);
+    if (text.includes('SELECT user_id, school_id, status FROM fam_listings')) return Promise.resolve([[{ user_id: 'other-id', school_id: 'school-a' }]]);
     if (text.includes('INSERT INTO fam_messages') || text.includes('INSERT INTO fam_pending_messages')) inserts.push({ text, values });
     return Promise.resolve([[]]);
   };
@@ -1156,7 +1303,7 @@ test('message repository blocks cross-school participants and listings unrelated
   const unrelatedListingSql = (strings, ...values) => {
     const text = strings.join('?');
     if (text.includes('SELECT user_id, school_id, active FROM fam_user_profiles')) return Promise.resolve([participants]);
-    if (text.includes('SELECT user_id, school_id FROM fam_listings')) return Promise.resolve([[{ user_id: 'other-id', school_id: 'school-a' }]]);
+    if (text.includes('SELECT user_id, school_id, status FROM fam_listings')) return Promise.resolve([[{ user_id: 'other-id', school_id: 'school-a' }]]);
     if (text.includes('INSERT INTO fam_messages')) inserts.push({ text, values });
     return Promise.resolve([[]]);
   };
@@ -1180,7 +1327,7 @@ test('direct messages enforce the source-compatible eight messages until a full 
       { user_id: 'sender-id', school_id: 'school-id', active: true },
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]]);
-    if (text.includes('FROM fam_listings')) return Promise.resolve([[{ user_id: 'recipient-id', school_id: 'school-id' }]]);
+    if (text.includes('FROM fam_listings')) return Promise.resolve([[{ user_id: 'recipient-id', school_id: 'school-id', status: 'active' }]]);
     if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) {
       return Promise.resolve(windowStart !== null && now - windowStart < 60_000
         ? [[{ window_start: new Date(windowStart), submission_count: count }]] : [[]]);
@@ -1222,7 +1369,7 @@ test('pending messages share the upstream eight-per-minute quota with delivered 
       { user_id: 'sender-id', school_id: 'school-id', active: true },
       { user_id: 'recipient-id', school_id: 'school-id', active: true },
     ]];
-    if (text.includes('FROM fam_listings')) return [[{ user_id: 'recipient-id', school_id: 'school-id' }]];
+    if (text.includes('FROM fam_listings')) return [[{ user_id: 'recipient-id', school_id: 'school-id', status: 'active' }]];
     if (text.includes('SELECT window_start, submission_count FROM fam_submission_quotas')) return count ? [[{ window_start: windowStart, submission_count: count }]] : [[]];
     if (text.includes('UPSERT INTO fam_submission_quotas')) { count = values.find(Number.isInteger) ?? 1; return [[]]; }
     return [[]];
@@ -1437,7 +1584,7 @@ test('event cancellation and organizer review surface YDB serialization conflict
     } });
     return createYdbListingsRepository(sql);
   };
-  assert.equal(await makeRepo('confirmed').cancelEventRegistration('event-id', 'student-id'), true);
+  assert.equal(await makeRepo('confirmed').cancelEventRegistration('event-id', 'student-id', 'school-a'), true);
   assert.equal(await makeRepo('pending').moderateEventRegistration(
     'event-id', 'student-id', 'organizer', 'school-a', 'rejected'), true);
   assert.deepEqual(options, []);
@@ -1477,14 +1624,16 @@ test('event occupancy query includes active status and authenticated school scop
   const sql = (strings, ...values) => {
     const text = strings.join('?');
     calls.push({ text, values });
-    return Promise.resolve(text.includes('INNER JOIN fam_listings')
+    return Promise.resolve(text.includes('LEFT JOIN fam_event_occupancy')
       ? [[{ taken: 2 }]] : [[]]);
   };
   const repo = createYdbListingsRepository(sql);
   assert.equal(await repo.getPublicEventOccupancy('active-event-id', 'school-a'), 2);
   assert.deepEqual(calls[0].values, ['active-event-id', 'school-a']);
-  assert.match(calls[0].text, /INNER JOIN fam_listings AS l ON l\.id = o\.event_id/);
+  assert.match(calls[0].text, /FROM fam_listings AS l\s+LEFT JOIN fam_event_occupancy AS o ON o\.event_id = l\.id/);
   assert.match(calls[0].text, /l\.school_id = \? AND l\.is_event = true AND l\.status = 'active'/);
+  const noRegistrations = () => Promise.resolve([[{ taken: null }]]);
+  assert.equal(await createYdbListingsRepository(noRegistrations).getPublicEventOccupancy('active-event-id', 'school-a'), 0);
   const hiddenSql = strings => Promise.resolve([[]]);
   assert.equal(await createYdbListingsRepository(hiddenSql).getPublicEventOccupancy('inactive-event-id', 'school-a'), null);
   await assert.rejects(repo.getPublicEventOccupancy('', 'school-a'), TypeError);
@@ -1536,10 +1685,235 @@ test('own idea history is bounded and scopes both ideas and image counts to the 
   const ownQuery = calls.find(call => call.text.includes('FROM fam_ideas'));
   assert.match(ownQuery.text, /user_id = \?/);
   assert.match(ownQuery.text, /school_id = \?/);
-  assert.match(ownQuery.text, /LIMIT 50/);
+  assert.match(ownQuery.text, /LIMIT 51/);
   assert.ok(ownQuery.values.includes('11111111-1111-4111-8111-111111111111'));
   const imageQuery = calls.find(call => call.text.includes('FROM fam_idea_images'));
   assert.match(imageQuery.text, /user_id = \?/);
   assert.match(imageQuery.text, /school_id = \?/);
   assert.ok(imageQuery.values.includes('school-a'));
+});
+
+test('own listing pages and deletion require a school and cannot cross school boundaries', async () => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const calls = [];
+  const tx = async (strings, ...values) => {
+    const query = strings.join('?'); calls.push({ query, values });
+    if (query.includes('SELECT user_id, is_event, image_key')) {
+      assert.match(query, /school_id = \?/);
+      return values[1] === 'school-a' ? [[{ user_id: owner, is_event: false, image_key: '' }]] : [[]];
+    }
+    return [[]];
+  };
+  const sql = Object.assign((strings, ...values) => {
+    calls.push({ query: strings.join('?'), values }); return Promise.resolve([[]]);
+  }, { begin: callback => callback(tx) });
+  const repo = createYdbListingsRepository(sql);
+  await assert.rejects(repo.listOwnListingSummariesPage(owner, ''), TypeError);
+  await assert.rejects(repo.listOwnActiveListingIds(owner, ''), TypeError);
+  await assert.rejects(repo.deleteOwnListing(owner, id, ''), TypeError);
+  await repo.listOwnListingSummariesPage(owner, 'school-b', '123456.' + id);
+  assert.ok(calls[0].query.includes('school_id = ?'));
+  assert.ok(calls[0].values.includes('school-b'));
+  assert.equal(await repo.deleteOwnListing(owner, id, 'school-b'), null);
+  assert.equal(calls.some(({ query }) => /^\s*(DELETE|UPDATE)/.test(query)), false);
+});
+
+test('own listing lookup bounds IDs and scopes the query to owner, school and active status', async () => {
+  const id = '11111111-1111-4111-8111-111111111111', calls = [];
+  const sql = (strings, ...values) => {
+    calls.push({ text: strings.join('?'), values });
+    return Promise.resolve([[{ id }]]);
+  };
+  const repo = createYdbListingsRepository(sql);
+  assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', [id, id]), [id]);
+  assert.match(calls[0].text, /user_id = \?/);
+  assert.match(calls[0].text, /school_id = \?/);
+  assert.match(calls[0].text, /status = 'active'/);
+  assert.match(calls[0].text, /id IN \?/);
+  assert.ok(calls[0].values.includes('owner') && calls[0].values.includes('school-a'));
+  await assert.rejects(repo.lookupOwnActiveListingIds('owner', '', [id]), TypeError);
+  await assert.rejects(repo.lookupOwnActiveListingIds('owner', 'school-a', Array(101).fill(id)), TypeError);
+  assert.deepEqual(await repo.lookupOwnActiveListingIds('owner', 'school-a', []), []);
+  assert.equal(calls.length, 1);
+});
+
+test('school administrators cannot verify their own staff position',async()=>{
+  let calls=0;
+  const sql=()=>{calls++;throw new Error('unexpected query');};
+  sql.begin=()=>{calls++;throw new Error('unexpected transaction');};
+  const repo=createYdbListingsRepository(sql);
+  assert.equal(await repo.reviewSchoolStaffVerification({
+    userId:'SAME-USER',reviewerId:'same-user',schoolId:'school',decision:'approved'
+  }),false);
+  assert.equal(calls,0);
+});
+
+test('avatar retry returns only the same owned pending review without consuming quota', async () => {
+  const calls = [];
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const imageKey = `pending/${userId}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?'); calls.push({ text, values });
+    if (text.includes('SELECT id, image_key, school_id FROM fam_avatar_reviews'))
+      return [[{ id: 'review-a', image_key: imageKey, school_id: 'school-a' }]];
+    throw Error('replay must not write or consume quota');
+  };
+  const repo = createYdbListingsRepository(Object.assign(() => {}, { begin: callback => callback(tx) }));
+  assert.deepEqual(await repo.createAvatarReview({ userId, schoolId: 'school-a', imageKey }), { id: 'review-a', status: 'pending' });
+  assert.equal(await repo.createAvatarReview({ userId, schoolId: 'school-b', imageKey }), null);
+  assert.equal(await repo.createAvatarReview({ userId, schoolId: 'school-a', imageKey: imageKey + 'other' }), null);
+  assert.ok(calls.every(call => call.values[0] === userId));
+});
+
+test('profile revisions distinguish accounts with identical identity fields', () => {
+  const identity = { first_name: 'Аня', last_name: 'Иванова', class_name: '8А' };
+  assert.equal(profileIdentityRevision({ ...identity, id: 'one' }),
+    profileIdentityRevision({ ...identity, user_id: 'one' }));
+  assert.notEqual(profileIdentityRevision({ ...identity, id: 'one' }),
+    profileIdentityRevision({ ...identity, id: 'two' }));
+});
+
+test('stale profile revisions never write over a newer identity', async () => {
+  const calls = [];
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?'); calls.push({ text, values });
+    return [[{ user_id: 'synthetic-user', active: true, first_name: 'Новая', last_name: 'Фамилия',
+      class_name: '8А', person_type: 'student', staff_position: '', staff_verification_status: 'not_required' }]];
+  };
+  const repo = createYdbListingsRepository(Object.assign(() => Promise.resolve([[]]), { begin: callback => callback(tx) }));
+  const result = await repo.updateOwnProfileIdentity('issuer', 'subject', {
+    first_name: 'Старая', last_name: 'Фамилия', class_name: '8А', person_type: 'student',
+    staff_position: '', expected_revision: 'a'.repeat(64),
+  });
+  assert.deepEqual(result, { conflict: true });
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(calls[0].text, /UPDATE/);
+});
+
+test('own listing existence lookup includes owner and school for every status', async () => {
+  let query;
+  const sql = (strings, ...values) => { query = { text: strings.join('?'), values }; return Promise.resolve([[{ id: 'listing' }]]); };
+  const repo = createYdbListingsRepository(sql);
+  const id = '11111111-1111-4111-8111-111111111111';
+  assert.equal(await repo.ownListingExists('owner', id, 'school'), true);
+  assert.deepEqual(query.values, [id, 'owner', 'school']);
+  assert.doesNotMatch(query.text, /status\s*=/);
+  await assert.rejects(repo.ownListingExists('owner', '../bad', 'school'), TypeError);
+});
+
+test('withdrawn or deleted listings permit only an already delivered conversation', async () => {
+  for (const [listing, prior, allowed] of [
+    [{ user_id: 'recipient', school_id: 'school', status: 'active' }, false, true],
+    [{ user_id: 'recipient', school_id: 'school', status: 'pending' }, false, false],
+    [{ user_id: 'recipient', school_id: 'school', status: 'archived' }, true, true],
+    [null, true, true], [null, false, false],
+    [{ user_id: 'other', school_id: 'school', status: 'archived' }, true, false],
+    [{ user_id: 'recipient', school_id: 'other-school', status: 'active' }, true, false],
+  ]) {
+    const calls = [];
+    const sql = (strings, ...values) => {
+      const text = strings.join('?'); calls.push({ text, values });
+      if (text.includes('FROM fam_user_profiles')) return Promise.resolve([[
+        { user_id: 'sender', school_id: 'school', active: true },
+        { user_id: 'recipient', school_id: 'school', active: true },
+      ]]);
+      if (text.includes('FROM fam_listings')) return Promise.resolve([[...(listing ? [listing] : [])]]);
+      if (text.includes('SELECT id FROM fam_messages WHERE school_id')) return Promise.resolve([prior ? [{ id: 'prior' }] : []]);
+      return Promise.resolve([[]]);
+    };
+    sql.begin = callback => callback(sql);
+    const result = await createYdbListingsRepository(sql).createMessage({
+      sender_id: 'sender', receiver_id: 'recipient', school_id: 'school', listing_id: 'listing', body: 'Тест',
+    });
+    assert.equal(Boolean(result.id), allowed);
+    assert.equal(calls.some(call => call.text.includes('INSERT INTO fam_messages')), allowed);
+    const history = calls.find(call => call.text.includes('SELECT id FROM fam_messages WHERE school_id'));
+    if (history) for (const value of ['school', 'listing', 'sender', 'recipient']) assert.ok(history.values.includes(value));
+  }
+});
+
+test('favorite insertion is transactional and repeated saves preserve the original timestamp', async () => {
+  const calls = [];
+  let exists = false, inTransaction = false;
+  const tx = async (strings, ...values) => {
+    const text = strings.join('?'); calls.push({ text, values, inTransaction });
+    if (text.includes('SELECT id FROM fam_listings')) return [[{ id: 'listing' }]];
+    if (text.includes('SELECT listing_id FROM fam_favorites')) return [exists ? [{ listing_id: 'listing' }] : []];
+    if (text.includes('INSERT INTO fam_favorites')) { exists = true; return [[]]; }
+    throw Error('unexpected query');
+  };
+  const sql = Object.assign(() => { throw Error('outside transaction'); }, {
+    begin: async callback => { inTransaction = true; try { return await callback(tx); } finally { inTransaction = false; } },
+  });
+  const repo = createYdbListingsRepository(sql);
+  assert.equal(await repo.setFavorite('owner', 'listing', true, 'school'), true);
+  assert.equal(await repo.setFavorite('owner', 'listing', true, 'school'), true);
+  assert.equal(calls.filter(call => call.text.includes('INSERT INTO')).length, 1);
+  assert.ok(calls.every(call => call.inTransaction));
+});
+
+test('event review pages preserve composite cursor and school scope', async () => {
+  const event = '11111111-1111-4111-8111-111111111111', user = '22222222-2222-4222-8222-222222222222';
+  let query;
+  const repo = createYdbListingsRepository((strings, ...values) => {
+    query = { text: strings.join('?'), values };
+    return Promise.resolve([Array.from({ length: 101 }, () => ({ event_id: event, user_id: user, cursor_micros: '123' }))]);
+  });
+  const page = await repo.listPendingEventReviewsPage('school', '123.' + event + '.' + user);
+  assert.equal(page.applications.length, 100);
+  assert.equal(page.next_cursor, '123.' + event + '.' + user);
+  assert.equal(page.has_more, true);
+  assert.equal(Object.hasOwn(page.applications[0], 'cursor_micros'), false);
+  assert.ok(query.values.includes('school') && query.values.includes(event) && query.values.includes(user));
+  assert.match(query.text, /r\.status = 'pending'/);
+  await assert.rejects(repo.listPendingEventReviewsPage('school', 'bad'), TypeError);
+});
+
+test('avatar review pages retain tie-breaking and omit private object keys', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let query;
+  const repo = createYdbListingsRepository((strings, ...values) => {
+    query = { text: strings.join('?'), values };
+    return Promise.resolve([Array.from({ length: 101 }, () => ({ id, user_id: 'owner', cursor_micros: '123' }))]);
+  });
+  const result = await repo.listPendingAvatarReviewsPage('school', '123.' + id);
+  assert.equal(result.requests.length, 100);
+  assert.equal(result.next_cursor, '123.' + id);
+  assert.equal(result.requests[0].photo_url, '/api/v1/avatars/' + id + '/photo');
+  assert.equal(Object.hasOwn(result.requests[0], 'image_key'), false);
+  assert.ok(query.values.includes('school') && query.values.includes(id));
+  await assert.rejects(repo.listPendingAvatarReviewsPage('school', 'bad'), TypeError);
+});
+
+test('pending listing pages use a scoped cursor and never expose private image keys', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let query;
+  const repo = createYdbListingsRepository((strings, ...values) => {
+    query = { text: strings.join('?'), values };
+    return Promise.resolve([Array.from({ length: 101 }, () => ({ id, title: 'Тест', image_key: 'private/key', cursor_micros: '123' }))]);
+  });
+  const page = await repo.listPendingListingsPage('school', '123.' + id);
+  assert.equal(page.listings.length, 100);
+  assert.equal(page.next_cursor, '123.' + id);
+  assert.equal(page.listings[0].photo_url, '/api/v1/listings/' + id + '/photo');
+  assert.equal(Object.hasOwn(page.listings[0], 'image_key'), false);
+  assert.ok(query.values.includes('school') && query.values.includes(id));
+  await assert.rejects(repo.listPendingListingsPage('school', 'bad'), TypeError);
+});
+
+
+test('Boss digest counts employee tasks rather than digest jobs', async () => {
+  const queries = [];
+  const repo = createYdbListingsRepository((strings, ...values) => {
+    queries.push(strings.join('?'));
+    return Promise.resolve(queries.at(-1).includes('AS created_micros') ? [[]] : [[{ count: 2 }]]);
+  });
+  const metrics = await repo.getAgentDailyDigestMetrics();
+  assert.equal(metrics.completed_tasks_24h, 2);
+  assert.equal(queries.filter(query => query.includes('FROM fam_agent_tasks')).length, 5);
+  assert.ok(queries.some(query => /FROM fam_agent_tasks WHERE status = 'completed' AND finished_at/.test(query)));
+  assert.ok(queries.every(query => !query.includes('fam_agent_daily_digest_tasks')));
+  const unavailable = createYdbListingsRepository(() => Promise.resolve([[]]));
+  await assert.rejects(unavailable.getAgentDailyDigestMetrics(), /invalid agent digest count/);
 });

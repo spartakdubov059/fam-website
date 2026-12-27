@@ -56,22 +56,19 @@ function prepare(mapped) {
 
 // Transactional append-only import. Existing target rows are accepted only as
 // exact retries; the importer never authorizes or reads live legacy data.
-export function createSchoolAgentReportYdbImporter(sql) {
+export function createSchoolAgentReportYdbImporter(sql, {batchSize = 250} = {}) {
   if (typeof sql !== 'function' || typeof sql.begin !== 'function') throw new TypeError('transactional query client required');
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 500) throw new RangeError('invalid school report batch size');
   const rows = result => {
     if (!Array.isArray(result) || !Array.isArray(result[0])) throw new Error('invalid query result');
     return result[0];
   };
   const abort = code => { const error = new Error(code); error.importCode = code; throw error; };
-  return Object.freeze({ async importBatch(mapped) {
-    const plan = prepare(mapped);
-    if (!plan.ok) return plan;
-    if (!plan.reports.length) return { ok: true, code: 'SCHOOL_AGENT_REPORT_BATCH_IMPORTED', inserted: 0,
-      unchanged: 0, excluded: mapped.excluded, live_import_authorized: false };
+  const importChunk = async reports => {
     try {
       return await sql.begin(async tx => {
         let inserted = 0, unchanged = 0;
-        for (const report of plan.reports) {
+        for (const report of reports) {
           const school = rows(await tx`SELECT id FROM fam_schools WHERE id = ${report.school_id} LIMIT 2;`);
           if (school.length !== 1) abort(school.length ? 'SCHOOL_AGENT_REPORT_SCHOOL_DUPLICATE' : 'SCHOOL_AGENT_REPORT_SCHOOL_MISSING');
           const reviewer = rows(await tx`SELECT user_id FROM fam_user_profiles
@@ -103,8 +100,20 @@ export function createSchoolAgentReportYdbImporter(sql) {
           inserted++;
         }
         return { ok: true, code: 'SCHOOL_AGENT_REPORT_BATCH_IMPORTED', inserted, unchanged,
-          excluded: mapped.excluded, live_import_authorized: false };
+          live_import_authorized: false };
       });
     } catch (error) { return fail(importCodeOf(error) ?? 'SCHOOL_AGENT_REPORT_IMPORT_ROLLED_BACK'); }
-  } });
+  };
+  return Object.freeze({async importBatch(mapped) {
+    const plan = prepare(mapped);
+    if (!plan.ok) return plan;
+    let inserted = 0, unchanged = 0;
+    for (let offset = 0; offset < plan.reports.length; offset += batchSize) {
+      const result = await importChunk(plan.reports.slice(offset, offset + batchSize));
+      if (!result.ok) return offset ? {...result, inserted, unchanged, completed_reports: offset} : result;
+      inserted += result.inserted; unchanged += result.unchanged;
+    }
+    return {ok:true, code:'SCHOOL_AGENT_REPORT_BATCH_IMPORTED', inserted, unchanged,
+      excluded:mapped.excluded, live_import_authorized:false};
+  }});
 }

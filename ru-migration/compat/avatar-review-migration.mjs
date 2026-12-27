@@ -10,7 +10,7 @@ const ACTIVE_QUEUE_STATES=new Set(['queued','retry','processing','manual_review'
 const ALL_QUEUE_STATES=new Set([...ACTIVE_QUEUE_STATES,'approved','rejected','failed','superseded']);
 const EXCLUDE_REASONS=new Set(['stale_not_current','terminal_queue_state','privacy_exclusion']);
 const MIME_TYPES=new Set(['image/jpeg','image/png','image/webp']);
-const MAX_SOURCE_BYTES=5*1024*1024,MAX_TOTAL_BYTES=128*1024*1024,MAX_ROWS=500;
+const MAX_SOURCE_BYTES=5*1024*1024,MAX_TOTAL_BYTES=128*1024*1024,MAX_ROWS=10000;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH=/^[a-f0-9]{64}$/;
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
@@ -104,16 +104,17 @@ function prepareReviewManifest(queueRows,profiles,reviewManifest){
 // requests must still be the profile's current pending request. Old leases,
 // retry counters, reasons and automatic decisions are discarded.
 export async function mapLegacyAvatarQueueWithMedia(queueRows,{profiles,reviewManifest,readSourceObject,mediaStore}={}){
-  if(!Array.isArray(queueRows)||queueRows.length===0||queueRows.length>MAX_ROWS||!Array.isArray(profiles)
-      ||typeof readSourceObject!=='function'||typeof mediaStore?.put!=='function'||typeof mediaStore?.get!=='function'
-      ||typeof mediaStore?.delete!=='function')return fail('INVALID_AVATAR_QUEUE_INPUT');
+  if(!Array.isArray(queueRows)||queueRows.length===0||queueRows.length>MAX_ROWS||!Array.isArray(profiles))
+    return fail('INVALID_AVATAR_QUEUE_INPUT');
   if(queueRows.some(row=>!validateQueueRow(row))||new Set(queueRows.map(row=>row.id)).size!==queueRows.length)
     return fail('INVALID_AVATAR_QUEUE_ROW');
   const manifest=prepareReviewManifest(queueRows,profiles,reviewManifest);
   if(!manifest)return fail('AVATAR_REVIEW_MANIFEST_REQUIRED');
   const retained=queueRows.filter(row=>manifest.reviewById.get(row.id).decision==='retain');
-  if(retained.length===0)return fail('EMPTY_AVATAR_REVIEW_IMPORT');
-  const uploaded=[];let totalBytes=0;
+  if(retained.length&&(typeof readSourceObject!=='function'||typeof mediaStore?.put!=='function'
+      ||typeof mediaStore?.get!=='function'))
+    return fail('INVALID_AVATAR_QUEUE_INPUT');
+  let totalBytes=0;
   try{
     for(const source of retained){
       const sourceRef=parseAvatarQueuePath(source);
@@ -129,7 +130,6 @@ export async function mapLegacyAvatarQueueWithMedia(queueRows,{profiles,reviewMa
       if(!stored||stored.key!==targetKey||stored.contentType!=='image/webp'||!Number.isSafeInteger(stored.bytes)
           ||stored.bytes<1||stored.bytes>2*1024*1024||!HASH.test(stored.sha256)||stored.sourceSha256!==sourceSha256)
         throw Error('invalid stored avatar object');
-      uploaded.push({key:stored.key,created:stored.created===true});
       if(stored.readbackVerified!==true){
         const readback=await mediaStore.get(stored.key);
         if(!Buffer.isBuffer(readback)||readback.length!==stored.bytes||sha256(readback)!==stored.sha256)
@@ -155,9 +155,8 @@ export async function mapLegacyAvatarQueueWithMedia(queueRows,{profiles,reviewMa
       integrity:Object.freeze(manifest.integrityRows),source_receipts:Object.freeze(manifest.receipts),
       review_manifest:Object.freeze(decisions),excluded:Object.freeze(manifest.excluded)});
   }catch{
-    const leftovers=[];
-    for(const item of uploaded.reverse())if(item.created)try{await mediaStore.delete(item.key);}catch{leftovers.push(item);}
-    return Object.freeze({...fail(leftovers.length?'AVATAR_MEDIA_CLEANUP_REQUIRED':'AVATAR_MEDIA_TRANSFER_FAILED'),
-      orphaned_object_count:leftovers.length});
+    // Another attempt may already be using the same deterministic keys.
+    // Retain objects for idempotent retry until an exclusive cleanup is authorized.
+    return Object.freeze({...fail('AVATAR_MEDIA_TRANSFER_FAILED'),staged_media_may_remain:true});
   }
 }

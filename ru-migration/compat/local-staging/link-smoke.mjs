@@ -1,6 +1,7 @@
+import { origin, verifyStagingInstance } from './staging-config.mjs';
+await verifyStagingInstance();
 // Only against the disposable loopback staging server.
 import assert from 'node:assert/strict';
-const origin = 'http://127.0.0.1:4178';
 let cookie = '';
 async function request(path, body, type = 'application/json') {
   const response = await fetch(origin + path, { method: body === undefined ? 'GET' : 'POST', redirect: 'manual',

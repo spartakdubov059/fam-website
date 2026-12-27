@@ -27,7 +27,7 @@ export function mapLegacySchoolAdminAudit(sourceRows,{profiles}={}){
       ||!UUID.test(row.actor_id)||!UUID.test(row.target_id)||!validTime(row.created_at))return {...fail('INVALID_SCHOOL_ADMIN_AUDIT_ROW'),row_index:index};
     if(ids.has(row.id))return {...fail('DUPLICATE_SCHOOL_ADMIN_AUDIT_ID'),row_index:index};
     if(profileSchool.get(row.actor_id)!==row.school_id||profileSchool.get(row.target_id)!==row.school_id)return {...fail('SCHOOL_ADMIN_AUDIT_PROFILE_LINK_REQUIRED'),row_index:index};
-    let previousRole;
+    let previousRole,assignedRole=null,requestId=null;
     if(row.action==='role_revoked'){
       if(!exact(row.details,['previous_role'])||!['council_member','school_admin'].includes(row.details.previous_role))return {...fail('INVALID_SCHOOL_ADMIN_AUDIT_DETAILS'),row_index:index};
       previousRole=row.details.previous_role;
@@ -37,10 +37,12 @@ export function mapLegacySchoolAdminAudit(sourceRows,{profiles}={}){
         ||(row.action==='role_granted'&&!['council_member','school_admin'].includes(row.details.assigned_role))
         ||(row.action==='application_rejected'&&row.details.assigned_role!==null))return {...fail('INVALID_SCHOOL_ADMIN_AUDIT_DETAILS'),row_index:index};
       previousRole='student';
+      assignedRole=row.details.assigned_role;
+      requestId=row.details.request_id;
     }else return {...fail('UNSUPPORTED_SCHOOL_ADMIN_AUDIT_ACTION'),row_index:index};
     ids.add(row.id);
     mapped.push(Object.freeze({event_id:row.id,school_id:row.school_id,actor_id:row.actor_id,target_id:row.target_id,
-      action:row.action,previous_role:previousRole,created_at:row.created_at}));
+      action:row.action,previous_role:previousRole,assigned_role:assignedRole,request_id:requestId,created_at:row.created_at}));
   }
   mapped.sort((a,b)=>a.event_id.localeCompare(b.event_id));
   return Object.freeze({ok:true,code:'SCHOOL_ADMIN_AUDIT_MAPPING_READY',rows:Object.freeze(mapped),live_import_authorized:false});

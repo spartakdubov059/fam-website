@@ -36,9 +36,12 @@ try{
   const importer=createSchoolAdminAuditYdbImporter(sql);
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SCHOOL_ADMIN_AUDIT_BATCH_IMPORTED',inserted:2,unchanged:0,live_import_authorized:false});
   assert.deepEqual(await importer.importBatch(mapped),{ok:true,code:'SCHOOL_ADMIN_AUDIT_BATCH_IMPORTED',inserted:0,unchanged:2,live_import_authorized:false});
-  const stored=(await sql`SELECT event_id,school_id,actor_id,target_id,action,previous_role,
+  const stored=(await sql`SELECT event_id,school_id,actor_id,target_id,action,previous_role,assigned_role,request_id,
     created_at=CAST('2026-11-20T10:00:00.123456Z' AS Timestamp) AS exact_time FROM fam_school_admin_audit WHERE event_id=${roleEvent};`)[0];
-  assert.deepEqual(stored,[{event_id:roleEvent,school_id:school,actor_id:actor,target_id:target,action:'role_granted',previous_role:'student',exact_time:true}]);
+  assert.deepEqual(stored,[{event_id:roleEvent,school_id:school,actor_id:actor,target_id:target,action:'role_granted',previous_role:'student',
+    assigned_role:'council_member',request_id:'ffffffff-ffff-4fff-8fff-ffffffffffff',exact_time:true}]);
+  assert.deepEqual((await sql`SELECT assigned_role,request_id FROM fam_school_admin_audit WHERE event_id=${rejectEvent};`)[0],
+    [{assigned_role:null,request_id:'99999999-9999-4999-8999-999999999999'}]);
   const rollbackPlan={...mapped,rows:[{...mapped.rows[0],event_id:rollbackEvent}, {...mapped.rows[1],action:'role_granted'}]};
   assert.equal((await importer.importBatch(rollbackPlan)).code,'SCHOOL_ADMIN_AUDIT_TARGET_CONFLICT');
   assert.equal((await sql`SELECT event_id FROM fam_school_admin_audit WHERE event_id=${rollbackEvent};`)[0].length,0,'earlier write must roll back');

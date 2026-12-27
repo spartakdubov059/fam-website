@@ -23,7 +23,7 @@ function validTimestamp(value){
   return Number.isFinite(Date.parse(value))&&Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===match[1];
 }
 
-export function mapLegacyMessages(sourceRows,{profiles,listings,reviewManifest}={}){
+export function mapLegacyMessages(sourceRows,{profiles,listings,reviewManifest,orphanListingReviews=[]}={}){
   if(!Array.isArray(sourceRows)||sourceRows.length>10000||!Array.isArray(profiles)||!Array.isArray(listings)
       ||!Array.isArray(reviewManifest)||reviewManifest.length>10000)return fail('INVALID_MESSAGE_INPUT');
   const reviewed=new Map();
@@ -45,6 +45,15 @@ export function mapLegacyMessages(sourceRows,{profiles,listings,reviewManifest}=
         ||typeof listing.owner_id!=='string'||!UUID.test(listing.owner_id)||typeof listing.school_id!=='string'
         ||!listing.school_id.trim()||listingById.has(listing.listing_id))return fail('INVALID_MESSAGE_LISTINGS');
     listingById.set(listing.listing_id,listing);
+  }
+  if(!Array.isArray(orphanListingReviews)||orphanListingReviews.length>10000)return fail('INVALID_ORPHAN_LISTING_REVIEW');
+  const orphanReviews=new Map(),usedOrphans=[];
+  for(const entry of orphanListingReviews){
+    if(!exact(entry,['source_id','source_sha256','listing_id','school_id','decision'])
+        ||!UUID.test(entry.source_id)||!UUID.test(entry.listing_id)||typeof entry.school_id!=='string'||!entry.school_id.trim()
+        ||!/^[a-f0-9]{64}$/.test(entry.source_sha256)||entry.decision!=='retain_historical_reference'
+        ||orphanReviews.has(entry.source_id))return fail('INVALID_ORPHAN_LISTING_REVIEW');
+    orphanReviews.set(entry.source_id,entry);
   }
   const ids=new Set(),rows=[];
   for(let index=0;index<sourceRows.length;index++){
@@ -68,13 +77,20 @@ export function mapLegacyMessages(sourceRows,{profiles,listings,reviewManifest}=
       return {...fail('MESSAGE_PARTICIPANT_SCOPE_MISMATCH'),row_index:index};
     if(source.listing_id!==null){
       const listing=listingById.get(source.listing_id);
-      if(!listing||listing.school_id!==schoolId||![source.sender_id,source.receiver_id].includes(listing.owner_id))
-        return {...fail('MESSAGE_LISTING_SCOPE_MISMATCH'),row_index:index};
+      if(!listing){
+        const review=orphanReviews.get(source.id);
+        if(!review||review.source_sha256!==reviewedDigest||review.listing_id!==source.listing_id||review.school_id!==schoolId)
+          return {...fail('MESSAGE_LISTING_SCOPE_MISMATCH'),row_index:index};
+        usedOrphans.push(Object.freeze({...review}));
+      }else if(listing.school_id!==schoolId||![source.sender_id,source.receiver_id].includes(listing.owner_id)
+          ||orphanReviews.has(source.id))return {...fail('MESSAGE_LISTING_SCOPE_MISMATCH'),row_index:index};
     }
     ids.add(source.id);
     rows.push(Object.freeze({...source,school_id:schoolId,listing_id:source.listing_id??''}));
   }
   if(reviewed.size!==sourceRows.length)return fail('INVALID_MESSAGE_REVIEW_MANIFEST');
+  if(usedOrphans.length!==orphanReviews.size)return fail('UNUSED_ORPHAN_LISTING_REVIEW');
   rows.sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
-  return Object.freeze({ok:true,code:'MESSAGE_MAPPING_READY',rows:Object.freeze(rows),live_import_authorized:false});
+  return Object.freeze({ok:true,code:'MESSAGE_MAPPING_READY',rows:Object.freeze(rows),
+    ...(usedOrphans.length?{orphan_listing_references:Object.freeze(usedOrphans)}:{}),live_import_authorized:false});
 }
