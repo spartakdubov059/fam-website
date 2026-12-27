@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {prepareSqlPairs,suggestSqlPairs} from '../../scripts/experiments/sql-paired-search.mjs';
 import {preparePaired,rankFiles} from '../../scripts/experiments/paired-search.mjs';
 test('SQL symbols produce explicitly heuristic suggestions',()=>{
@@ -28,4 +30,21 @@ test('SQL and HTML sources are opt-in for the paired search',()=>{
  ]);
  assert.deepEqual(rankFiles(preparePaired(files),'widget'),[]);
  assert.equal(rankFiles(preparePaired(files,{extended:true}),'widget').length,2);
+});
+test('CLI only enables SQL search on explicit request and rejects invalid revisions',()=>{
+ const cwd=fileURLToPath(new URL('../../',import.meta.url));
+ const cli=(...args)=>spawnSync(process.execPath,['scripts/experiments/paired-search-cli.mjs',...args],
+   {cwd,encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
+ for(const [args,mode] of [[['HEAD','claim lease'],'paired'],[['--sql','HEAD','claim lease'],'sql_experiment']]) {
+   const run=cli(...args);
+   assert.equal(run.status,0,run.stderr);
+   const result=JSON.parse(run.stdout);
+   assert.equal(result.mode,mode);
+   assert.equal(result.advisory,true);
+   assert.match(result.revision,/^[a-f0-9]{40}$/);
+   assert.ok(result.pairs.length<=2);
+ }
+ const invalid=cli('--sql','--not-a-revision','claim lease');
+ assert.notEqual(invalid.status,0);
+ assert.equal(invalid.stdout,'');
 });
