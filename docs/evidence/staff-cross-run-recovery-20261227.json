@@ -1,0 +1,18 @@
+{
+  "scope": "local disposable PostgreSQL 17.11, SQL and selected integrations only",
+  "reference_pr": 276,
+  "reference_head": "cb5d742f80487713920043d6238a2de1edf41671",
+  "implementation": "20261217130000_fam_qwen_attempt_fencing.sql",
+  "checks": {
+    "native_replay_steps": 35,
+    "cross_run_expiry_and_stale_worker_rejection": true,
+    "maximum_attempts": 2,
+    "concurrent_workers": 12,
+    "distinct_synthetic_claims": 12,
+    "targeted_security_tests_passed": 5
+  },
+  "production_verified": false,
+  "cloud_ci_verified": false,
+  "model_executed": false,
+  "note": "The candidate already implements cross-run recovery in its fencing migration. No duplicate migration was imported."
+}

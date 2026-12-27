@@ -41,7 +41,9 @@ export function changePolicy(files) {
 
 export function githubReader(fetchImpl = globalThis.fetch, token = process.env.GITHUB_TOKEN) {
   return async path => {
-    if (!/^\/(?:[A-Za-z0-9_./-]+)(?:\?[A-Za-z0-9_=&-]+)?$/.test(path) && path !== '' || path.includes('..')) throw new Error('invalid_path');
+    const compare = /^\/compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}$/.test(path);
+    if (!compare && ((!/^\/(?:[A-Za-z0-9_./-]+)(?:\?[A-Za-z0-9_=&-]+)?$/.test(path) && path !== '') || path.includes('..')))
+      throw new Error('invalid_path');
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'fam-sdlc-observer', 'X-GitHub-Api-Version': '2022-11-28' };
     if (token) headers.Authorization = 'Bearer ' + token;
     const response = await fetchImpl(ROOT + path, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) });
@@ -75,7 +77,7 @@ export async function observePullRequest(number, scope = 'candidate', read = git
     const { data: repo } = await read('');
     const { data: pr } = await read('/pulls/' + number);
     if (repo?.full_name?.toLowerCase() !== REPO.toLowerCase() || pr?.number !== number ||
-      pr?.base?.repo?.full_name?.toLowerCase() !== REPO.toLowerCase() ||
+      pr?.base?.repo?.full_name?.toLowerCase() !== REPO.toLowerCase() || pr?.base?.ref !== 'main' ||
       pr?.head?.repo?.full_name?.toLowerCase() !== REPO.toLowerCase() || repo?.default_branch !== 'main' ||
       !SHA.test(pr?.head?.sha || '') || !SHA.test(pr?.base?.sha || '') || !validUser(pr?.user) || !validUser(repo?.owner)) {
       missing.push('repository_or_identity'); return finish();
@@ -99,6 +101,14 @@ export async function observePullRequest(number, scope = 'candidate', read = git
     const authors = new Set([pr.user.id, ...commits.flatMap(c => [c.author?.id, c.committer?.id]).filter(validId)]);
     const runs = await pages(read, '/commits/' + sha + '/check-runs?filter=latest', 'check_runs');
     result.evidence.checks = {};
+    // These are observed GitHub Actions checks, not proof of required CI or QA.
+    const actionChecks = runs.filter(r => r.app?.slug === 'github-actions' && r.head_sha === sha && validId(r.id));
+    result.evidence.observed_checks = {
+      total: actionChecks.length,
+      success: actionChecks.filter(r => r.status === 'completed' && r.conclusion === 'success').length,
+      failure: actionChecks.filter(r => r.status === 'completed' && ['failure','timed_out','cancelled','action_required'].includes(r.conclusion)).length,
+      other: actionChecks.filter(r => r.status !== 'completed' || !['success','failure','timed_out','cancelled','action_required'].includes(r.conclusion)).length,
+    };
     const workflows = await pages(read, '/actions/runs?head_sha=' + sha, 'workflow_runs');
     for (const [name, path] of Object.entries(policy?.checks || {})) {
       const matching = runs.filter(r => r.name === name && r.app?.slug === 'github-actions' && r.head_sha === sha && validId(r.id));
@@ -169,6 +179,14 @@ export async function observePullRequest(number, scope = 'candidate', read = git
       if (!pr.merged || !SHA.test(pr.merge_commit_sha || '')) missing.push('merged_revision');
       else {
         const mergeSha = pr.merge_commit_sha;
+        // A merged PR may target another branch, or main may have been
+        // force-updated. Require the exact merge commit to be on current main.
+        const { data: ancestry } = await read('/compare/' + mergeSha + '...' + policySha);
+        const onMain = ancestry?.base_commit?.sha === mergeSha && ancestry?.merge_base_commit?.sha === mergeSha &&
+          ancestry?.behind_by === 0 && ((ancestry.status === 'identical' && mergeSha === policySha && ancestry.ahead_by === 0) ||
+          (ancestry.status === 'ahead' && mergeSha !== policySha && Number.isSafeInteger(ancestry.ahead_by) && ancestry.ahead_by > 0));
+        if (onMain) result.evidence.merge_revision = mergeSha;
+        else missing.push('main_ancestry');
         const deployments = await pages(read, '/deployments?sha=' + mergeSha);
         const production = deployments.filter(d => d.sha === mergeSha && d.environment === 'production' && validId(d.id));
         let deployed = false;
@@ -180,6 +198,7 @@ export async function observePullRequest(number, scope = 'candidate', read = git
             .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0];
           deployed = newest?.state === 'success';
         }
+        result.evidence.production_deployed = deployed && onMain;
         if (!deployed) missing.push('production_deployment');
         const post = await pages(read, '/commits/' + mergeSha + '/check-runs?filter=latest', 'check_runs');
         const checks = post.filter(r => r.name === 'postrelease-verification' && r.app?.slug === 'github-actions' && r.head_sha === mergeSha);
@@ -200,11 +219,27 @@ export async function observePullRequest(number, scope = 'candidate', read = git
         }
       }
     }
+    // Review and issue-comment changes do not necessarily change the head SHA.
+    // Re-read the evidence before confirming a snapshot.
+    if (!missing.length) {
+      const reviewSignature = rows => JSON.stringify(rows.filter(r => validId(r.id) && validUser(r.user))
+        .map(r => [r.id, r.user.id, r.state, r.commit_id, r.submitted_at]).sort((a, b) => a[0] - b[0]));
+      const commandSignature = rows => JSON.stringify(rows.filter(c => validId(c.id) && validUser(c.user) &&
+        c.user.id === repo.owner.id && ['/approve ' + sha, '/revoke ' + sha].includes(c.body?.trim()))
+        .map(c => [c.id, c.user.id, c.body.trim(), c.updated_at]).sort((a, b) => a[0] - b[0]));
+      const finalReviews = await pages(read, '/pulls/' + number + '/reviews');
+      const finalComments = await pages(read, '/issues/' + number + '/comments');
+      if (reviewSignature(reviews) !== reviewSignature(finalReviews) ||
+          commandSignature(comments) !== commandSignature(finalComments)) missing.push('snapshot_changed');
+    }
     const { data: finalPr } = await read('/pulls/' + number);
     const { data: finalMain } = await read('/git/ref/heads/main');
     if (finalPr?.head?.sha !== sha || finalPr?.updated_at !== pr.updated_at ||
       finalPr?.merged !== pr.merged || finalPr?.merge_commit_sha !== pr.merge_commit_sha ||
-      finalMain?.object?.sha !== policySha) missing.push('snapshot_changed');
+      finalPr?.base?.ref !== 'main' || finalPr?.base?.sha !== pr.base.sha ||
+      finalPr?.base?.repo?.full_name?.toLowerCase() !== REPO.toLowerCase() ||
+      finalPr?.head?.repo?.full_name?.toLowerCase() !== REPO.toLowerCase() ||
+      finalPr?.user?.id !== pr.user.id || finalMain?.object?.sha !== policySha) missing.push('snapshot_changed');
     if (!missing.length) result.decision = scope === 'released' ? 'release_confirmed' : 'candidate_confirmed';
   } catch (error) {
     missing.push('github_data_unavailable');

@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 const sql = readFileSync(
-  new URL("../../supabase/migrations/20261124200000_make_fam_avatars_private.sql", import.meta.url), "utf8"
+  new URL("../../supabase/migrations/20261124193434_make_fam_avatars_private.sql", import.meta.url), "utf8"
 );
 const begin = html.indexOf("  let ownAvatarSignedUrl = null;");
 const end = html.indexOf("  function updateAuthUI()", begin);

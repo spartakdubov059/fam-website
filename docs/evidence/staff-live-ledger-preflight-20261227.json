@@ -1,0 +1,33 @@
+{
+  "checked_at_utc": "2026-12-27",
+  "candidate_sha": "d9feeed2581d9e86e1111bb7cbb8ae764e508ce5",
+  "scope": "read_only_live_migration_inventory_vs_local_commit",
+  "ledger_sha256": "84485cee285a7ecd74d1428573135e228ab34e725e789c06d3d6180e33f40644",
+  "bundle_sha256": "dd85186b1b0d85b513311448b77fa4c52f1acac9a5d7ee1d9956d04ebd4a6148",
+  "applied_count": 92,
+  "missing": [],
+  "mismatched": [],
+  "historical_pending": [
+    "20261118212000"
+  ],
+  "new_migrations_verified": 43,
+  "migration_bundle_verified": true,
+  "blockers": [
+    "historical_migration_20261118212000",
+    "check_missing_or_unverified:FAM owner staff integration",
+    "check_missing_or_unverified:FAM agent governance",
+    "check_missing_or_unverified:FAM Qwen evidence replay",
+    "check_missing_or_unverified:FAM Qwen attempt fencing SQL",
+    "check_missing_or_unverified:FAM Development Advisor contract",
+    "check_missing_or_unverified:FAM Moderator aggregate SQL contract",
+    "check_missing_or_unverified:Moderation regression tests",
+    "check_missing_or_unverified:FAM legal publication source probe",
+    "check_missing_or_unverified:Staff and runtime compatibility",
+    "check_missing_or_unverified:Staff scenario rehearsal",
+    "check_missing_or_unverified:FAM Qwen coding regression",
+    "check_missing_or_unverified:Llama runtime guard",
+    "full_restore_evidence_missing",
+    "qa_secret_configuration_unverified"
+  ],
+  "deployment_authorized": false
+}

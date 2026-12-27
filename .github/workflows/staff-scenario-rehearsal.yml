@@ -1,0 +1,23 @@
+name: Staff scenario rehearsal
+on:
+  pull_request:
+    paths:
+      - 'scripts/experiments/staff-scenario-rehearsal.mjs'
+      - 'tests/security/fam-staff-scenario-rehearsal.test.mjs'
+      - 'docs/STAFF_SCENARIO_REHEARSAL.md'
+      - '.github/workflows/staff-scenario-rehearsal.yml'
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - run: node --test tests/security/fam-staff-scenario-rehearsal.test.mjs
+      - run: node scripts/experiments/staff-scenario-rehearsal.mjs "$RUNNER_TEMP/staff-rehearsal.json"

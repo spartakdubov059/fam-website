@@ -1,0 +1,62 @@
+name: FAM Moderator aggregate SQL contract
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/*fam_moderator_safe_aggregate.sql"
+      - "tests/fixtures/fam-moderator-aggregate/**"
+      - "tests/security/fam-moderator-report.test.mjs"
+      - "tests/edge/fam-moderator-report-rehearsal.ts"
+      - "scripts/fam-governance-bridge.mjs"
+      - "scripts/fam-agent-governance.mjs"
+      - "supabase/functions/fam-agent-coder-bridge/**"
+      - ".github/workflows/fam-moderator-aggregate-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  moderator-sql-contract:
+    name: Проверить агрегат модерации на одноразовой PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
+        with:
+          deno-version: v2.5.6
+      - name: Подготовить синтетические сигналы без данных учеников
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/fixtures/fam-moderator-aggregate/setup.sql
+      - name: Применить миграцию
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/20261217120000_fam_moderator_safe_aggregate.sql
+      - name: Проверить передачу сводки в штаб
+        env:
+          FAM_DISPOSABLE_DB_TEST: "1"
+          PGHOST: localhost
+          PGDATABASE: postgres
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: deno test --no-lock --allow-run=psql --allow-env=GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,FAM_AGENT_QA_TOKEN tests/edge/fam-moderator-report-rehearsal.ts
+      - name: Проверить порог скрытия и права
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/fixtures/fam-moderator-aggregate/assertions.sql

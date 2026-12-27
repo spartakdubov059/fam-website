@@ -50,7 +50,9 @@ test("approved tasks use only fixed, server-side aggregate RPCs", () => {
 test("worker caps batch size and uses bounded task leases", () => {
   assert.match(worker, /Math\.min\(5, Math\.max\(1, body\.limit\)\)/);
   assert.match(worker, /p_lease_seconds: 120/);
-  assert.match(worker, /p_limit: limit/);
+  assert.match(worker, /p_limit: 1/);
+  assert.match(worker, /processQueueBatch\(limit/);
+  assert.match(worker, /signal: AbortSignal\.timeout\(10_000\)/);
 });
 
 test("worker accepts POST only and rejects browser-origin requests", () => {

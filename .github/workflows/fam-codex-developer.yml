@@ -15,14 +15,23 @@ on:
       - "scripts/run-local-coder.mjs"
       - "scripts/local-model-http.mjs"
       - "scripts/fam-agent-bridge.mjs"
+      - "scripts/fam-qwen-worker-identity.mjs"
       - "supabase/functions/fam-agent-coder-bridge/**"
       - "scripts/validate-local-agent-patch.mjs"
       - "scripts/fam-agent-report.mjs"
       - "scripts/render-fam-agent-report.mjs"
       - "tests/security/fam-local-agent.test.mjs"
   workflow_dispatch:
+    inputs:
+      confirm_experimental_qwen:
+        description: "Подтверждаю один ручной эксперимент Qwen"
+        type: boolean
+        required: true
+        default: false
   schedule:
-    - cron: "15 3 * * *"
+    # Check the protected queue hourly. Claim/preflight skips model setup when
+    # no eligible task exists; SQL still enforces leases and attempt limits.
+    - cron: "15 * * * *"
 
 permissions:
   contents: read
@@ -34,7 +43,11 @@ concurrency:
 jobs:
   generate:
     name: Локальная модель готовит исправление
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push' || github.actor == 'spartakdubov059' || github.actor == 'github-actions[bot]')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.FAM_QWEN_AUTONOMY_APPROVED == 'true' ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'spartakdubov059' &&
+        inputs.confirm_experimental_qwen == true))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -42,6 +55,8 @@ jobs:
     outputs:
       has_patch: ${{ steps.agent.outputs.has_patch }}
       fam_task_id: ${{ steps.coder-queue.outputs.task_id }}
+      fam_task_key: ${{ steps.coder-queue.outputs.task_key }}
+      lease_attempt: ${{ steps.coder-queue.outputs.lease_attempt }}
     steps:
       - name: Получить исходники FAM без GitHub credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -55,6 +70,10 @@ jobs:
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
         run: node scripts/fam-agent-bridge.mjs claim
+
+      - name: Очередь Qwen / no_task
+        if: steps.coder-queue.outcome == 'success' && steps.coder-queue.outputs.claimed == 'false'
+        run: echo "Защищённый мост подтвердил отсутствие задания."
 
       - name: Проверить настройки затрат до сборки модели
         id: preflight
@@ -70,6 +89,10 @@ jobs:
             echo "Разрешённой задачи нет; загрузка модели и сборка пропущены."
             exit 0
           fi
+          if [[ "${{ steps.coder-queue.outputs.claimed }}" != "true" ]]; then
+            echo "::error::Захват задания не подтверждён; подготовка модели запрещена."
+            exit 1
+          fi
           echo "schedule_enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Установить Node.js
@@ -77,6 +100,20 @@ jobs:
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # actions/setup-node v6.3.0
         with:
           node-version: "22"
+      - name: Получить обезличенную историю технических этапов
+        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.coder-queue.outputs.claimed == 'true'
+        continue-on-error: true
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+        run: node scripts/fam-agent-bridge.mjs memory
+      - name: Подготовить предварительную консультацию Юриста
+        id: legal
+        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.coder-queue.outputs.claimed == 'true'
+        run: node scripts/fam-legal-task-preflight.mjs
+      - name: Юрист / ${{ steps.legal.outputs.status }}
+        if: steps.legal.outcome == 'success'
+        run: echo "Предварительная консультация подготовлена. Правовые источники не проверены."
       - name: Восстановить бесплатные веса модели из кэша
         if: steps.preflight.outputs.schedule_enabled == 'true'
         id: model-cache
@@ -90,8 +127,22 @@ jobs:
         id: llama-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # actions/cache v4
         with:
-          path: ${{ runner.temp }}/llama.cpp/build/bin/llama-server
-          key: fam-llama-cpu-${{ runner.os }}-${{ runner.arch }}-2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v1
+          path: ${{ runner.temp }}/llama.cpp/build/bin/
+          key: fam-llama-cpu-${{ runner.os }}-${{ runner.arch }}-2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c-v2
+
+      - name: Проверить полноту кэша llama.cpp
+        if: steps.preflight.outputs.schedule_enabled == 'true'
+        id: llama-runtime-cache
+        run: |
+          set -euo pipefail
+          SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+          SERVER_IMPL="$RUNNER_TEMP/llama.cpp/build/bin/libllama-server-impl.so"
+          if [[ -x "$SERVER" && -s "$SERVER_IMPL" ]] && dependencies="$(ldd "$SERVER" "$SERVER_IMPL" 2>&1)" && ! grep -q 'not found' <<< "$dependencies"; then
+            echo "usable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "usable=false" >> "$GITHUB_OUTPUT"
+            echo 'Кэш llama.cpp отсутствует или неполон; необходима чистая сборка.'
+          fi
 
       - name: Скачать бесплатную модель с лицензией Apache 2.0
         if: steps.preflight.outputs.schedule_enabled == 'true'
@@ -124,11 +175,14 @@ jobs:
           fi
 
       - name: Собрать llama.cpp без GPU и стороннего API
-        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.llama-cache.outputs.cache-hit != 'true'
+        if: steps.preflight.outputs.schedule_enabled == 'true' && steps.llama-runtime-cache.outputs.usable != 'true'
         env:
           LLAMA_CPP_COMMIT: 2a4daf0e08d6a9b6993ee0d4a9a3cfc35a6f405c
         run: |
           set -euo pipefail
+          if [[ -e "$RUNNER_TEMP/llama.cpp" ]]; then
+            mv -- "$RUNNER_TEMP/llama.cpp" "$RUNNER_TEMP/llama.cpp-incomplete-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          fi
           git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
           git -C "$RUNNER_TEMP/llama.cpp" fetch --depth 1 origin "$LLAMA_CPP_COMMIT"
           git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_CPP_COMMIT"
@@ -167,9 +221,15 @@ jobs:
           set -euo pipefail
           MODEL="$RUNNER_TEMP/fam-model/Qwen3.8-27B-64L-IQ2_XS.gguf"
           SERVER="$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+          SERVER_IMPL="$RUNNER_TEMP/llama.cpp/build/bin/libllama-server-impl.so"
           INFERENCE_HOME="/tmp/fam-inference-home"
           INFERENCE_SERVER="$INFERENCE_HOME/llama-server"
           INFERENCE_MODEL="$INFERENCE_HOME/model.gguf"
+          INFERENCE_SERVER_IMPL="$INFERENCE_HOME/libllama-server-impl.so"
+          if [[ ! -s "$SERVER_IMPL" ]]; then
+            echo "::error::Pinned llama.cpp cache/build is missing libllama-server-impl.so."
+            exit 1
+          fi
           if ! getent group fam-inference >/dev/null 2>&1; then
             sudo groupadd --system fam-inference
           fi
@@ -178,13 +238,27 @@ jobs:
           fi
           sudo install -d -o fam-inference -g fam-inference -m 700 "$INFERENCE_HOME"
           sudo install -o fam-inference -g fam-inference -m 500 "$SERVER" "$INFERENCE_SERVER"
-          while IFS= read -r library; do
-            case "$library" in
-              "$RUNNER_TEMP/llama.cpp/"*)
-                sudo install -o fam-inference -g fam-inference -m 400 "$library" "$INFERENCE_HOME/$(basename "$library")"
-                ;;
-            esac
-          done < <(ldd "$SERVER" | awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}')
+          sudo install -o fam-inference -g fam-inference -m 400 "$SERVER_IMPL" "$INFERENCE_SERVER_IMPL"
+          for executable in "$SERVER" "$SERVER_IMPL"; do
+            while IFS= read -r library; do
+              case "$library" in
+                "$RUNNER_TEMP/llama.cpp/"*)
+                  sudo install -o fam-inference -g fam-inference -m 400 "$library" "$INFERENCE_HOME/$(basename "$library")"
+                  ;;
+              esac
+            done < <(ldd "$executable" | awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}')
+          done
+          for executable in "$INFERENCE_SERVER" "$INFERENCE_SERVER_IMPL"; do
+            unresolved="$(sudo -u fam-inference env -i PATH="/usr/bin:/bin" LD_LIBRARY_PATH="$INFERENCE_HOME" ldd "$executable" | awk '/not found/ {print $1}')"
+            if [[ -n "$unresolved" ]]; then
+              echo "::error::Inference runtime is missing shared libraries for $(basename "$executable"): $unresolved"
+              exit 1
+            fi
+          done
+          # Cheap loader smoke check in the same isolated runtime before inference.
+          sudo -u fam-inference env -i \
+            PATH="/usr/bin:/bin" HOME="$INFERENCE_HOME" TMPDIR="$INFERENCE_HOME" LD_LIBRARY_PATH="$INFERENCE_HOME" \
+            "$INFERENCE_SERVER" --version
           sudo chmod 644 "$MODEL"
           sudo ln "$MODEL" "$INFERENCE_MODEL"
           umask 077
@@ -243,6 +317,8 @@ jobs:
             GITHUB_OUTPUT="$GITHUB_OUTPUT" \
             FAM_MODEL_ID="Qwen3.8-27B-IQ2_XS" \
             FAM_TASK="${FAM_TASK:-}" \
+            FAM_TASK_KEY="${FAM_TASK_KEY:?Missing validated task key}" \
+            FAM_VERIFIED_MEMORY="${FAM_VERIFIED_MEMORY:-}" \
             node scripts/run-local-coder.mjs
           if [[ -n "$HEARTBEAT_PID" ]] && ! kill -0 "$HEARTBEAT_PID" 2>/dev/null; then
             echo "::error::Heartbeat process stopped before model work finished."
@@ -252,6 +328,15 @@ jobs:
           if [[ "$(node -e "const s=require(process.argv[1]); process.stdout.write(String(s.patch_available))" "$RUNNER_TEMP/fam-agent/summary.json")" == "true" ]]; then
             git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
           fi
+
+      - name: Определить безопасный код результата Qwen
+        id: outcome
+        if: always() && steps.agent.outcome == 'success'
+        run: node scripts/fam-coder-outcome.mjs "$RUNNER_TEMP/fam-agent/summary.json" "$GITHUB_OUTPUT"
+
+      - name: Результат Qwen / ${{ steps.outcome.outputs.code }}
+        if: always() && steps.outcome.outcome == 'success'
+        run: echo "Fixed outcome recorded for the control tower."
 
       - name: Зафиксировать сбой генерации без публикации
         if: always() && steps.preflight.outputs.schedule_enabled == 'true' && steps.coder-queue.outputs.claimed == 'true' && steps.agent.outcome == 'failure'
@@ -292,6 +377,10 @@ jobs:
       contents: read
     outputs:
       requires_approval: ${{ steps.safety.outputs.requires_approval }}
+      candidate_tree: ${{ steps.legal_review.outputs.candidate_tree }}
+      # Scope, CSP and legal rejections require review. Only test/syntax
+      # failures may trigger the single bounded model retry.
+      qa_failure_code: ${{ (steps.safety.outcome == 'failure' || steps.csp.outcome == 'failure' || steps.legal_review.outcome == 'failure') && 'review_required' || steps.proposed.outcome == 'failure' && 'proposed_tests' || steps.regression.outcome == 'failure' && 'regression_tests' || (steps.syntax.outcome == 'failure' || steps.inline_syntax.outcome == 'failure') && 'syntax' || 'unclassified' }}
     steps:
       - name: Получить чистую основную ветку
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -320,7 +409,7 @@ jobs:
           node scripts/validate-local-agent-patch.mjs \
             "$RUNNER_TEMP/fam-agent/fam-agent.patch" \
             "$RUNNER_TEMP/fam-agent/summary.json" > "$RUNNER_TEMP/fam-agent/safety.json"
-          git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          git apply --index "$RUNNER_TEMP/fam-agent/fam-agent.patch"
           mapfile -d '' changed_files < <(git diff --name-only -z HEAD)
           if (( ${#changed_files[@]} == 0 )); then
             echo "::error::Patch не содержит изменений."
@@ -350,6 +439,7 @@ jobs:
             if (( ${#changed_files[@]} == 1 )) && [[ "${changed_files[0]}" == "index.html" ]]; then
               node scripts/validate-local-agent-time-ago.mjs
               node --test tests/agent-benchmark/time-ago.test.mjs
+              echo "time_ago_validated=true" >> "$GITHUB_OUTPUT"
             else
               echo "::error::Изменение HTML/JavaScript не содержит регрессионного теста."
               exit 1
@@ -362,28 +452,26 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Обновить только существующий CSP-хеш изменённого скрипта
+        id: csp
+        run: node scripts/fam-refresh-inline-csp.mjs
+
+      - name: Юрист / предварительная проверка фактического кандидата
+        id: legal_review
+        env:
+          FAM_TASK_KEY: ${{ needs.generate.outputs.fam_task_key }}
+        run: |
+          # CSP refresh may change both the HTML and the Netlify header.
+          # Bind the complete derived tree to the same QA evidence as PR preparation.
+          git add -u -- index.html netlify.toml
+          node scripts/fam-legal-patch-review.mjs
+
       - name: Выполнить полный набор регрессионных тестов
-        run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
-
-      - name: Отметить независимую QA как пройденную
-        if: success() && needs.generate.outputs.has_patch == 'true'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_passed
-        run: node scripts/fam-agent-bridge.mjs advance
-
-      - name: Отметить независимую QA как проваленную
-        if: failure() && needs.generate.outputs.has_patch == 'true' && needs.generate.result == 'success'
-        env:
-          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
-          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
-          FAM_RESULT_STAGE: qa_failed
-        run: node scripts/fam-agent-bridge.mjs advance
+        id: regression
+        run: node scripts/fam-run-isolated-tests.mjs tests/moderation/*.test.mjs tests/security/*.test.mjs
 
       - name: Проверить синтаксис скриптов локального агента
+        id: syntax
         run: |
           set -euo pipefail
           node --check scripts/run-local-coder.mjs
@@ -392,6 +480,7 @@ jobs:
           node --check scripts/validate-local-agent-time-ago.mjs
 
       - name: Проверить синтаксис встроенного JavaScript
+        id: inline_syntax
         run: |
           set -euo pipefail
           node <<'NODE'
@@ -405,17 +494,59 @@ jobs:
           NODE
           node --check /tmp/fam-inline-scripts.js
 
-  prepare_review:
-    name: Подготовить PR и проверить исправление без публикации
+      # Run model-proposed tests last, without the Actions environment or
+      # bridge credentials. No privileged job consumes this working tree.
+      - name: Выполнить предложенные регрессионные тесты
+        id: proposed
+        env:
+          FAM_TIME_AGO_VALIDATED: ${{ steps.safety.outputs.time_ago_validated }}
+        run: env -i PATH="$PATH" HOME="$HOME" FAM_TIME_AGO_VALIDATED="${FAM_TIME_AGO_VALIDATED:-false}" node scripts/fam-verify-proposed-tests.mjs --isolated
+
+  # Never expose bridge credentials on a runner that executed model-proposed
+  # code. This job only checks out the trusted workflow revision.
+  record_qa:
+    name: Записать результат независимой проверки
     needs: [generate, verify]
-    if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success'
+    if: always() && needs.generate.result == 'success' && needs.generate.outputs.has_patch == 'true' && (needs.verify.result == 'success' || needs.verify.result == 'failure')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Записать только подтверждённый результат QA
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+          FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
+          FAM_RESULT_STAGE: ${{ needs.verify.result == 'success' && 'qa_passed' || 'qa_failed' }}
+        run: node scripts/fam-agent-bridge.mjs advance
+      - name: Запланировать одну попытку после подтверждённого провала QA
+        if: needs.verify.result == 'failure' && contains(fromJSON('["proposed_tests","regression_tests","syntax"]'), needs.verify.outputs.qa_failure_code)
+        env:
+          FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
+          FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
+          FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
+          FAM_QA_FAILURE_CODE: ${{ needs.verify.outputs.qa_failure_code }}
+        run: node scripts/fam-agent-bridge.mjs retry-qa
+
+  prepare_review:
+    name: Подготовить PR без публикации
+    needs: [generate, verify, record_qa]
+    if: needs.generate.outputs.has_patch == 'true' && needs.verify.result == 'success' && needs.record_qa.result == 'success'
+    outputs:
+      pr_url: ${{ steps.pr.outputs.pr_url }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
-      checks: read
-      actions: write
     steps:
       - name: Получить чистую основную ветку
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
@@ -434,6 +565,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUIRES_APPROVAL: ${{ needs.verify.outputs.requires_approval }}
+          QA_CANDIDATE_TREE: ${{ needs.verify.outputs.candidate_tree }}
         run: |
           set -euo pipefail
           node scripts/render-fam-agent-report.mjs \
@@ -448,15 +580,45 @@ jobs:
           fi
           git apply --check "$RUNNER_TEMP/fam-agent/fam-agent.patch"
           git apply "$RUNNER_TEMP/fam-agent/fam-agent.patch"
+          # Reproduce the same trusted hash derivation used by independent QA.
+          node scripts/fam-refresh-inline-csp.mjs
           git diff --check HEAD
-          BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
-          git switch -c "$BRANCH"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git -c core.hooksPath=/dev/null commit -m "Propose verified low-risk FAM update"
+          ACTUAL_TREE="$(git write-tree)"
+          if [[ ! "$QA_CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ || "$ACTUAL_TREE" != "$QA_CANDIDATE_TREE" ]]; then
+            echo "::error::Дерево кандидата отличается от проверенного независимым QA."
+            exit 1
+          fi
+          BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git -c core.hooksPath=/dev/null push --set-upstream origin "$BRANCH"
+          # A rerun may have pushed the branch before PR creation failed.
+          # Reuse it only if its single parent and complete tree match QA.
+          gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=all \
+            -f "head=${GITHUB_REPOSITORY_OWNER}:$BRANCH" -f base=main -f per_page=100 > "$RUNNER_TEMP/fam-pr-lookup.json"
+          REMOTE_REF="$(git ls-remote --heads origin "refs/heads/$BRANCH")"
+          if [[ -n "$REMOTE_REF" ]]; then
+            git fetch --no-tags origin "refs/heads/$BRANCH"
+            HEAD_SHA="$(git rev-parse FETCH_HEAD)"
+            BRANCH_TREE="$(git rev-parse 'FETCH_HEAD^{tree}')"
+            FAM_PR_HEAD="$HEAD_SHA" FAM_PR_PARENTS="$(git show -s --format=%P FETCH_HEAD)" \
+              FAM_PR_TREE="$BRANCH_TREE" FAM_QA_TREE="$QA_CANDIDATE_TREE" FAM_PR_BASE="$ACTUAL_BASE_SHA" \
+              node scripts/fam-pr-recovery.mjs verify-branch
+          else
+            # A deleted branch with a historical PR must not be recreated.
+            [[ "$(jq 'length' "$RUNNER_TEMP/fam-pr-lookup.json")" == "0" ]] || {
+              echo "::error::Existing PR has no matching branch."
+              exit 1
+            }
+            git switch -c "$BRANCH"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -c core.hooksPath=/dev/null commit -m "Propose verified low-risk FAM update"
+            git -c core.hooksPath=/dev/null push --set-upstream origin "$BRANCH"
+            HEAD_SHA="$(git rev-parse HEAD)"
+          fi
+          # Never create a second PR after an ambiguous response. Closed,
+          # ready, changed or conflicting PRs require owner intervention.
+          PR_URL="$(FAM_PR_BRANCH="$BRANCH" FAM_PR_HEAD="$HEAD_SHA" node scripts/fam-pr-recovery.mjs "$RUNNER_TEMP/fam-pr-lookup.json")"
           {
             cat "$RUNNER_TEMP/fam-agent/verified-report.md"
             echo
@@ -468,33 +630,87 @@ jobs:
             echo "- Production этим workflow не изменяется."
             echo "- Любое объединение PR и публикация требуют отдельного явного разрешения владельца."
           } > "$RUNNER_TEMP/fam-agent-pr-body.md"
-          if [[ "$REQUIRES_APPROVAL" == "true" ]]; then
+          if [[ -z "$PR_URL" ]]; then
             PR_URL="$(gh pr create --draft --base main --head "$BRANCH" --title "Предложение локального ИИ: исправление FAM" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
-            echo "requires_approval=true" >> "$GITHUB_OUTPUT"
-          else
-            PR_URL="$(gh pr create --base main --head "$BRANCH" --title "Исправление FAM после тестов — ожидает разрешения" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
-            echo "requires_approval=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "requires_approval=true" >> "$GITHUB_OUTPUT"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Дождаться независимых проверок PR и оставить его на утверждение владельца
+      - name: Сохранить отчёт о PR
+        if: always()
+        run: |
+          echo "Результат локального ИИ-разработчика FAM:"
+          echo "PR: ${{ steps.pr.outputs.pr_url }}"
+          echo "Автоматическое объединение и публикация запрещены; PR ожидает отдельного разрешения владельца."
+
+  # PR preparation can check out model-proposed files. Record its result from a
+  # fresh trusted runner and never download or execute the proposed patch here.
+  record_pr:
+    name: Записать проверенную ссылку PR
+    needs: [generate, prepare_review]
+    if: needs.prepare_review.result == 'success' && needs.generate.outputs.fam_task_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Сверить точную ревизию PR и записать ссылку
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ steps.pr.outputs.pr_url }}
+          FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
+          PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
+          EXPECTED_HEAD: ${{ needs.prepare_review.outputs.head_sha }}
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
-          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_WORKER_TOKEN }}
+          FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
         run: |
           set -euo pipefail
-          # Step-local shell variables do not survive into this step.
+          [[ "$PR_URL" =~ ^https://github\.com/[^/]+/[^/]+/pull/[1-9][0-9]{0,7}$ ]]
+          [[ "$PR_URL" == "https://github.com/${GITHUB_REPOSITORY}/pull/"* ]]
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          PR_DATA="$(gh pr view "$PR_URL" --json number,url,headRefOid,headRefName,baseRefName,isDraft)"
+          [[ "$(jq -r '.headRefOid' <<< "$PR_DATA")" == "$EXPECTED_HEAD" ]]
+          [[ "$(jq -r '.headRefName' <<< "$PR_DATA")" == "codex/fam-run-${GITHUB_RUN_ID}" ]]
+          [[ "$(jq -r '.baseRefName' <<< "$PR_DATA")" == "main" ]]
+          [[ "$(jq -r '.isDraft' <<< "$PR_DATA")" == "true" ]]
+          export FAM_RESULT_STAGE="pr_created"
+          export FAM_PR_NUMBER="$(jq -r '.number' <<< "$PR_DATA")"
+          export FAM_PR_URL="$PR_URL"
+          export FAM_PR_COMMIT_SHA="$EXPECTED_HEAD"
+          node scripts/fam-agent-bridge.mjs advance
+
+  # Record PR creation independently of the later branch checks. A failed or
+  # timed-out check must not orphan the already-created PR from its task.
+  review_checks:
+    name: Проверить ветку созданного PR
+    needs: prepare_review
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Дождаться независимых проверок PR и оставить его на утверждение владельца
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
+          EXPECTED_HEAD: ${{ needs.prepare_review.outputs.head_sha }}
+        run: |
+          set -euo pipefail
           BRANCH="codex/fam-run-${GITHUB_RUN_ID}"
-          BRANCH_SHA="$(git rev-parse HEAD)"
+          BRANCH_SHA="$EXPECTED_HEAD"
+          [[ "$BRANCH_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh workflow run .github/workflows/moderation-regression.yml --ref "$BRANCH"
           TEST_RUN_ID=""
           for attempt in $(seq 1 60); do
-            if (( attempt % 12 == 0 )) && [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-              node scripts/fam-agent-bridge.mjs heartbeat
-            fi
             TEST_RUN_ID="$(gh run list --workflow .github/workflows/moderation-regression.yml --branch "$BRANCH" --limit 20 --json databaseId,headSha,event --jq ".[] | select(.headSha == \"$BRANCH_SHA\" and .event == \"workflow_dispatch\") | .databaseId" | head -n 1)"
             [[ -n "$TEST_RUN_ID" ]] && break
             sleep 5
@@ -510,17 +726,13 @@ jobs:
             exit 1
           fi
           gh pr comment "$PR_URL" --body "Независимые регрессионные проверки прошли успешно. Production не изменён. PR оставлен открытым: для публикации требуется отдельное явное разрешение владельца и ручное объединение PR."
-          if [[ -n "${FAM_CODER_TASK_ID:-}" ]]; then
-            export FAM_RESULT_STAGE="qa_passed"
-            node scripts/fam-agent-bridge.mjs advance
-            export FAM_RESULT_STAGE="pr_created"
-            export FAM_PR_NUMBER="$(gh pr view "$PR_URL" --json number --jq .number)"
-            node scripts/fam-agent-bridge.mjs advance
-          fi
         if: success()
-      - name: Сохранить отчёт о PR
-        if: always()
+      - name: Сообщить о неподтверждённой проверке PR
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
         run: |
-          echo "Результат локального ИИ-разработчика FAM:"
-          echo "PR: ${{ steps.pr.outputs.pr_url }}"
-          echo "Автоматическое объединение и публикация запрещены; PR ожидает отдельного разрешения владельца."
+          set -euo pipefail
+          gh pr comment "$PR_URL" --body "Проверка ветки не подтверждена. Исправление остаётся черновиком и требует решения владельца. Подробности доступны в запуске Actions: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."

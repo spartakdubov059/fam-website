@@ -1,0 +1,570 @@
+{
+  "method": "eight frozen cases; two candidates; five alternating queries after warmup",
+  "summary": {
+    "baseline": {
+      "files": 6,
+      "tests": 5,
+      "first": 1,
+      "extras": 11,
+      "build_p50_ms": 8.67,
+      "query_p50_ms": 3.47,
+      "query_p95_ms": 5.4
+    },
+    "paired": {
+      "files": 6,
+      "tests": 6,
+      "first": 4,
+      "extras": 10,
+      "build_p50_ms": 20.05,
+      "query_p50_ms": 3.54,
+      "query_p95_ms": 5.34,
+      "exact": 4
+    }
+  },
+  "rows": [
+    {
+      "id": "pair-1",
+      "revision": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
+      "expected": {
+        "file": "scripts/fam-sdlc-evidence.mjs",
+        "test": "tests/agent-integration/fam-sdlc-evidence.test.mjs"
+      },
+      "read_ms": 76.76,
+      "build_ms": {
+        "lexical": 15.71,
+        "paired": 34.35
+      },
+      "times": {
+        "baseline": [
+          4.95,
+          5.01,
+          5.4,
+          5.73,
+          4.98
+        ],
+        "paired": [
+          5.28,
+          6.19,
+          5.34,
+          5.09,
+          5.16
+        ]
+      },
+      "baseline": {
+        "files": [
+          "scripts/fam-sdlc-evidence.mjs",
+          ".github/workflows/fam-pages-production.yml"
+        ],
+        "tests": [
+          "tests/security/local-model-evidence.test.mjs",
+          "tests/agent-integration/fam-sdlc-evidence.test.mjs"
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          "scripts/fam-sdlc-evidence.mjs",
+          ".github/workflows/fam-pages-production.yml"
+        ],
+        "pairs": [
+          {
+            "file": "scripts/fam-sdlc-evidence.mjs",
+            "test": "tests/agent-integration/fam-sdlc-evidence.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.183626557089803
+          },
+          {
+            "file": "scripts/fam-sdlc-evidence.mjs",
+            "test": "tests/security/local-model-evidence.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          }
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": true,
+        "exact": true
+      }
+    },
+    {
+      "id": "pair-2",
+      "revision": "199c2528adf83b3ebcc2028af35bcf27e9589e7d",
+      "expected": {
+        "file": "scripts/build-fam-pages-release.mjs",
+        "test": "tests/security/fam-pages-release.test.mjs"
+      },
+      "read_ms": 43.92,
+      "build_ms": {
+        "lexical": 16.06,
+        "paired": 32.36
+      },
+      "times": {
+        "baseline": [
+          5.09,
+          4.9,
+          4.71,
+          5.33,
+          4.78
+        ],
+        "paired": [
+          6.13,
+          4.79,
+          4.71,
+          4.62,
+          4.97
+        ]
+      },
+      "baseline": {
+        "files": [
+          ".github/workflows/fam-netlify-production.yml",
+          ".github/workflows/mobile-viewport-audit.yml"
+        ],
+        "tests": [
+          "tests/security/fam-netlify-release.test.mjs",
+          "tests/security/fam-pages-release.test.mjs"
+        ],
+        "file_hit": false,
+        "test_hit": true,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          ".github/workflows/fam-netlify-production.yml",
+          ".github/workflows/mobile-viewport-audit.yml"
+        ],
+        "pairs": [
+          {
+            "file": ".github/workflows/fam-netlify-production.yml",
+            "test": "tests/security/fam-netlify-release.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": ".github/workflows/fam-netlify-production.yml",
+            "test": "tests/security/fam-pages-release.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.2960906779641648
+          }
+        ],
+        "file_hit": false,
+        "test_hit": true,
+        "first": false,
+        "exact": false
+      }
+    },
+    {
+      "id": "pair-3",
+      "revision": "91684df090e49a3465a62963cab42deab5354c59",
+      "expected": {
+        "file": "supabase/functions/fam-listing-image-worker/index.ts",
+        "test": "tests/security/first-global-update.test.mjs"
+      },
+      "read_ms": 46.19,
+      "build_ms": {
+        "lexical": 10.33,
+        "paired": 20.05
+      },
+      "times": {
+        "baseline": [
+          2.77,
+          2.8,
+          2.96,
+          2.82,
+          2.84
+        ],
+        "paired": [
+          2.95,
+          2.88,
+          2.87,
+          2.93,
+          3.78
+        ]
+      },
+      "baseline": {
+        "files": [
+          "supabase/functions/fam-listing-image-worker/index.ts",
+          "supabase/functions/council-management/index.ts"
+        ],
+        "tests": [
+          "tests/security/trusted-photo-review.test.mjs",
+          "tests/security/trusted-school-media-queue.test.mjs"
+        ],
+        "file_hit": true,
+        "test_hit": false,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          "supabase/functions/fam-listing-image-worker/index.ts",
+          "supabase/functions/council-management/index.ts"
+        ],
+        "pairs": [
+          {
+            "file": "supabase/functions/fam-listing-image-worker/index.ts",
+            "test": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.2235992132977085
+          },
+          {
+            "file": "supabase/functions/fam-listing-image-worker/index.ts",
+            "test": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          }
+        ],
+        "file_hit": true,
+        "test_hit": false,
+        "first": false,
+        "exact": false
+      }
+    },
+    {
+      "id": "pair-4",
+      "revision": "8e758592ddd7c24bfb60523c2040431a0a4c882d",
+      "expected": {
+        "file": "supabase/functions/school-admin-access/access-controls.js",
+        "test": "tests/security/school-admin-access.test.mjs"
+      },
+      "read_ms": 40.16,
+      "build_ms": {
+        "lexical": 8.11,
+        "paired": 19.67
+      },
+      "times": {
+        "baseline": [
+          2.59,
+          2.73,
+          2.72,
+          3.47,
+          2.55
+        ],
+        "paired": [
+          2.62,
+          2.77,
+          2.66,
+          2.76,
+          2.62
+        ]
+      },
+      "baseline": {
+        "files": [
+          "supabase/functions/school-admin-access/access-controls.js",
+          "scripts/validate-local-agent-patch.mjs"
+        ],
+        "tests": [
+          "tests/security/site-error-monitor.test.mjs",
+          "tests/security/school-admin-access.test.mjs"
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          "supabase/functions/school-admin-access/access-controls.js",
+          "scripts/validate-local-agent-patch.mjs"
+        ],
+        "pairs": [
+          {
+            "file": "supabase/functions/school-admin-access/access-controls.js",
+            "test": "tests/security/school-admin-access.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.393473734987606
+          },
+          {
+            "file": "supabase/functions/school-admin-access/access-controls.js",
+            "test": "tests/security/site-error-monitor.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          }
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": true,
+        "exact": true
+      }
+    },
+    {
+      "id": "pair-5",
+      "revision": "2572b15428468cf3d18479ae1d73636bf4abd0a1",
+      "expected": {
+        "file": "supabase/functions/submit-content/index.ts",
+        "test": "tests/security/trusted-photo-review.test.mjs"
+      },
+      "read_ms": 37.35,
+      "build_ms": {
+        "lexical": 6.79,
+        "paired": 16.69
+      },
+      "times": {
+        "baseline": [
+          2.26,
+          2.33,
+          2.42,
+          2.29,
+          2.26
+        ],
+        "paired": [
+          2.32,
+          2.27,
+          2.63,
+          2.53,
+          3
+        ]
+      },
+      "baseline": {
+        "files": [
+          "supabase/functions/submit-content/index.ts",
+          "supabase/functions/fam-listing-image-worker/index.ts"
+        ],
+        "tests": [
+          "tests/security/trusted-photo-review.test.mjs",
+          "tests/security/trusted-school-media-queue.test.mjs"
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": true
+      },
+      "paired": {
+        "files": [
+          "supabase/functions/submit-content/index.ts",
+          "supabase/functions/fam-listing-image-worker/index.ts"
+        ],
+        "pairs": [
+          {
+            "file": "supabase/functions/submit-content/index.ts",
+            "test": "tests/security/trusted-photo-review.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": "supabase/functions/fam-listing-image-worker/index.ts",
+            "test": "tests/security/trusted-school-media-queue.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.1722771728149772
+          }
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": true,
+        "exact": true
+      }
+    },
+    {
+      "id": "pair-6",
+      "revision": "6ae3b2fb4fd175d6d52bfeeab2eb6611fce6fd51",
+      "expected": {
+        "file": "scripts/run-local-coder.mjs",
+        "test": "tests/security/fam-local-agent.test.mjs"
+      },
+      "read_ms": 38.32,
+      "build_ms": {
+        "lexical": 8.67,
+        "paired": 22.09
+      },
+      "times": {
+        "baseline": [
+          3.61,
+          6.07,
+          3.58,
+          3.57,
+          3.5
+        ],
+        "paired": [
+          3.78,
+          3.67,
+          3.62,
+          3.5,
+          3.54
+        ]
+      },
+      "baseline": {
+        "files": [
+          "scripts/run-local-coder.mjs",
+          ".github/workflows/fam-codex-developer.yml"
+        ],
+        "tests": [
+          "tests/security/local-model-evidence.test.mjs",
+          "tests/security/fam-agent-worker.test.mjs"
+        ],
+        "file_hit": true,
+        "test_hit": false,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          "scripts/run-local-coder.mjs",
+          ".github/workflows/fam-codex-developer.yml"
+        ],
+        "pairs": [
+          {
+            "file": ".github/workflows/fam-codex-developer.yml",
+            "test": "tests/security/fam-local-agent-approval-gate.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.272726971803369
+          },
+          {
+            "file": "scripts/run-local-coder.mjs",
+            "test": "tests/security/fam-codex-developer-workflow.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.14407514984177
+          }
+        ],
+        "file_hit": true,
+        "test_hit": false,
+        "first": false,
+        "exact": false
+      }
+    },
+    {
+      "id": "pair-7",
+      "revision": "772e588c3086a6f7a1528502bcf85a1d6e3f79e0",
+      "expected": {
+        "file": "scripts/fam-agent-governance.mjs",
+        "test": "tests/security/fam-agent-governance.test.mjs"
+      },
+      "read_ms": 40.28,
+      "build_ms": {
+        "lexical": 7.66,
+        "paired": 18.8
+      },
+      "times": {
+        "baseline": [
+          3.16,
+          3,
+          2.66,
+          2.52,
+          2.5
+        ],
+        "paired": [
+          3.01,
+          3.91,
+          2.58,
+          2.63,
+          2.55
+        ]
+      },
+      "baseline": {
+        "files": [
+          "scripts/fam-agent-governance.mjs",
+          "supabase/functions/fam-agent-worker/index.ts"
+        ],
+        "tests": [
+          "tests/security/site-a11y-seo.test.mjs",
+          "tests/security/fam-agent-worker.test.mjs"
+        ],
+        "file_hit": true,
+        "test_hit": false,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          "scripts/fam-agent-governance.mjs",
+          "supabase/functions/fam-agent-worker/index.ts"
+        ],
+        "pairs": [
+          {
+            "file": "scripts/fam-agent-governance.mjs",
+            "test": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.36094070689491
+          },
+          {
+            "file": "supabase/functions/fam-agent-worker/index.ts",
+            "test": "tests/security/fam-agent-worker.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.00789333980572
+          }
+        ],
+        "file_hit": true,
+        "test_hit": true,
+        "first": true,
+        "exact": true
+      }
+    },
+    {
+      "id": "pair-8",
+      "revision": "44af43186866e08174d85881aedd8e6a50203b45",
+      "expected": {
+        "file": "scripts/build-fam-netlify-release.mjs",
+        "test": "tests/security/fam-netlify-release.test.mjs"
+      },
+      "read_ms": 44.54,
+      "build_ms": {
+        "lexical": 11.11,
+        "paired": 30.4
+      },
+      "times": {
+        "baseline": [
+          4.24,
+          4.05,
+          3.97,
+          4.02,
+          4.17
+        ],
+        "paired": [
+          4.45,
+          4.1,
+          4.21,
+          4.29,
+          4.33
+        ]
+      },
+      "baseline": {
+        "files": [
+          ".github/workflows/fam-netlify-production.yml",
+          "scripts/fam-release-bundle.mjs"
+        ],
+        "tests": [
+          "tests/security/fam-netlify-release.test.mjs",
+          "tests/security/idea-photo-stable-path.test.mjs"
+        ],
+        "file_hit": false,
+        "test_hit": true,
+        "first": false
+      },
+      "paired": {
+        "files": [
+          ".github/workflows/fam-netlify-production.yml",
+          "scripts/fam-release-bundle.mjs"
+        ],
+        "pairs": [
+          {
+            "file": ".github/workflows/fam-netlify-production.yml",
+            "test": "tests/security/fam-netlify-release.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": "scripts/fam-release-bundle.mjs",
+            "test": "tests/security/fam-netlify-release.test.mjs",
+            "kind": "indirect_static",
+            "via": "scripts/build-fam-netlify-release.mjs",
+            "score": 2.1346037504654003
+          }
+        ],
+        "file_hit": false,
+        "test_hit": true,
+        "first": false,
+        "exact": false
+      }
+    }
+  ]
+}

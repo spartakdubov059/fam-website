@@ -1,0 +1,11 @@
+{
+  "scope": "local_deterministic_worker",
+  "base": "a1a487ba4ce14ff3a22548ab33dc03e08b1ffecd",
+  "candidate": "65cbacfd2f3cb4a613210b12a4b0100c3caa422d",
+  "source_sha256": "d94492b86757d5ff7fd436f6cf921556d8c7f9af7fa9f846180705157db5dcd1",
+  "test_sha256": "ff4c2adfab6e59cd3cba9acad79764c8788d35e04099f8867dc50c67fe8b61e6",
+  "qa_exit": 0,
+  "qa_passed": true,
+  "owner_approved": false,
+  "published": false
+}

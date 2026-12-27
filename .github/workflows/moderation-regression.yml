@@ -8,6 +8,11 @@ on:
       - 'supabase/**'
       - 'tests/**'
       - 'index.html'
+      - 'css/**'
+      - 'js/**'
+      - 'assets/**'
+      - 'docs/**'
+      - 'scripts/**'
       - 'volna-banner-*.jpg'
       - '.github/workflows/**'
   pull_request:
@@ -28,6 +33,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

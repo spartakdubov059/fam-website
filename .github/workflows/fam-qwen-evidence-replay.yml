@@ -1,0 +1,43 @@
+name: FAM Qwen evidence replay
+on:
+  pull_request:
+    paths:
+      - "tests/fixtures/fam-qwen-photo-status-proof.patch.b64"
+      - "tests/fixtures/fam-qwen-296-candidate.patch.b64"
+      - "tests/integration/fam-qwen-296-current-replay.sh"
+      - "tests/integration/listing-photo-status-contract.test.mjs"
+      - "index.html"
+      - "netlify.toml"
+      - "tests/integration/fam-qwen-evidence-replay.sh"
+      - ".github/workflows/fam-qwen-evidence-replay.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Replay pinned historical candidate without inference
+        run: bash tests/integration/fam-qwen-evidence-replay.sh
+
+  current-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Replay exact draft against current integration revision
+        run: bash tests/integration/fam-qwen-296-current-replay.sh

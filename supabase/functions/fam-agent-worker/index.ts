@@ -1,4 +1,8 @@
+import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { analyzeCronRunHealth } from "./cron-health.mjs";
+import { requireAggregateCount, requireReportDate, requireSiteErrorEvents } from "./aggregate-validation.mjs";
+import { processOwnerTriage } from "./owner-triage.mjs";
+import { workerOutcome, processQueueBatch } from "./worker-outcome.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -56,9 +60,10 @@ function adminHeaders(): Record<string, string> {
 
 async function rpc(name: string, body: Record<string, unknown>): Promise<any> {
   const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
-    method: "POST",
+    method: "POST", redirect: "error",
     headers: adminHeaders(),
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   });
   const raw = await response.text();
   let data: any = null;
@@ -85,26 +90,39 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: "unauthorized" }, 401);
   }
 
+  const bounded = await readBoundedRequest(req, 2048);
+  if (!bounded.ok) return json({ ok: false, error: bounded.code }, bounded.code === "request_too_large" ? 413 : 400);
   let limit = 3;
   try {
-    const body = await req.json();
+    const body = bounded.text ? JSON.parse(bounded.text) : null;
     if (body && Number.isInteger(body.limit)) limit = Math.min(5, Math.max(1, body.limit));
   } catch {
-    // An empty body is valid; the worker uses the safe default batch size.
+    return json({ ok: false, error: "invalid_json" }, 400);
   }
 
   try {
-    const tasks = await rpc("claim_fam_agent_tasks", {
-      p_worker_id: WORKER_ID,
-      p_limit: limit,
-      p_lease_seconds: 120,
-    });
-
-    if (!Array.isArray(tasks)) return json({ ok: false, error: "invalid_queue_response" }, 502);
-
-    let completed = 0;
-    let blocked = 0;
-    for (const task of tasks) {
+    // Fence each invocation independently. A late response from an expired
+    // invocation must not finish a task reclaimed by a newer invocation.
+    const executionId = WORKER_ID + "-" + crypto.randomUUID();
+    let triageUnavailable = false;
+    let supportUnavailable = false;
+    let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
+    try {
+      ownerTriage = await processOwnerTriage(rpc, WORKER_ID);
+    } catch {
+      triageUnavailable = true;
+      console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
+    }
+    try {
+      const count = await rpc("process_fam_owner_support_handoffs", { p_limit: 3 });
+      if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error("invalid_support_result");
+    } catch {
+      supportUnavailable = true;
+      console.error("fam_owner_support_failed", JSON.stringify({ code: "support_unavailable" }));
+    }
+    const batch = await processQueueBatch(limit, () => rpc("claim_fam_agent_tasks", {
+      p_worker_id: executionId, p_limit: 1, p_lease_seconds: 120,
+    }), async (task: any) => {
       const queueHealthTask = task?.agent_key === "quality" &&
         task?.task_type === "queue_health_check" &&
         task?.approval_required === false;
@@ -122,10 +140,7 @@ Deno.serve(async (req: Request) => {
       let status: "completed" | "blocked" = "blocked";
       let summary = "Задача остановлена: её тип не входит в разрешённый список безопасного исполнителя.";
 
-      const count = (value: unknown): number => {
-        const parsedValue = Number(value);
-        return Number.isSafeInteger(parsedValue) && parsedValue >= 0 ? parsedValue : 0;
-      };
+      const count = requireAggregateCount;
 
       if (queueHealthTask) {
         // This RPC returns aggregate queue counts only; it never reads task payloads or student content.
@@ -152,13 +167,13 @@ Deno.serve(async (req: Request) => {
         // operational-only digest. Safety and account-related metrics are intentionally excluded.
         const digest = await rpc("get_fam_agent_task_daily_digest", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!digest || typeof digest !== "object" || Array.isArray(digest)) {
           throw new Error("daily_report_digest_unavailable");
         }
 
-        const reportDate = typeof digest.report_date === "string" ? digest.report_date : "дата не указана";
+        const reportDate = requireReportDate(digest.report_date);
         status = "completed";
         summary = "Ежедневная операционная сводка FAM за " + reportDate + ". " +
           "Активных объявлений: " + count(digest.active_listings) + "; новых за сутки: " +
@@ -173,7 +188,7 @@ Deno.serve(async (req: Request) => {
         // It verifies that this exact task is leased to the current worker.
         const health = await rpc("get_fam_agent_task_system_health", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!health || typeof health !== "object" || Array.isArray(health)) {
           throw new Error("system_health_result_unavailable");
@@ -198,10 +213,22 @@ Deno.serve(async (req: Request) => {
         // The database RPC checks configuration; this second check verifies the latest real
         // pg_cron executions so an enabled but failing/stale schedule is never reported healthy.
         const overallOk = health.overall_ok === true && cronHealth.ok;
-
+        const reasons = [
+          ...(health.extensions_ok !== true ? ["extensions"] : []),
+          ...(health.schedules_ok !== true ? ["schedule"] : []),
+          ...(!cronHealth.ok ? ["cron_execution"] : []),
+          ...(health.rpc_permissions_ok !== true ? ["rpc_permissions"] : []),
+        ];
+        // Unknown failure modes must not be stored as a healthy observation.
+        if (!overallOk && reasons.length === 0) throw new Error("technical_health_reason_unavailable");
         const queued = count(queue.queued);
         const expiredLeases = count(queue.expired_leases);
         const failedLast24h = count(queue.failed_last_24h);
+        const recorded = await rpc("record_fam_technical_health_observation", {
+          p_task_id: task.id, p_worker_id: executionId, p_healthy: overallOk, p_reasons: reasons,
+        });
+        if (recorded !== true) throw new Error("technical_health_observation_not_saved");
+
         const cronIssues = cronHealth.issues.slice(0, 4).map((issue) =>
           issue.job + ": " + issue.reason
         );
@@ -223,7 +250,7 @@ Deno.serve(async (req: Request) => {
         // Read only fixed, aggregated event counters; no text, identifiers, URLs, or stack traces are stored.
         const digest = await rpc("get_fam_agent_task_site_error_digest", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!digest || typeof digest !== "object" || Array.isArray(digest)) {
           throw new Error("site_error_digest_unavailable");
@@ -231,11 +258,8 @@ Deno.serve(async (req: Request) => {
 
         const total24h = count(digest.total_events_24h);
         const lastHour = count(digest.events_last_hour);
-        const events = Array.isArray(digest.events) ? digest.events.slice(0, 6) : [];
-        const details = events.map((item: any) =>
-          String(item?.event_code ?? "unknown") + "/" +
-          String(item?.page_area ?? "unknown") + ": " +
-          count(item?.occurrences)
+        const details = requireSiteErrorEvents(digest.events).slice(0, 6).map((item: any) =>
+          item.event_code + "/" + item.page_area + ": " + item.occurrences
         ).join("; ");
 
         status = "completed";
@@ -246,18 +270,21 @@ Deno.serve(async (req: Request) => {
       }
       const saved = await rpc("finish_fam_agent_task", {
         p_task_id: task.id,
-        p_worker_id: WORKER_ID,
+        p_worker_id: executionId,
         p_status: status,
         p_summary: summary,
       });
 
-      if (saved === true) {
-        if (status === "completed") completed++;
-        else blocked++;
-      }
-    }
+      return saved === true ? status : "unsaved";
+    });
 
-    return json({ ok: true, claimed: tasks.length, completed, blocked });
+    const outcome = workerOutcome({ ...batch, ownerTriage, triageUnavailable, supportUnavailable });
+    if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
+    // Record only a fixed outcome. If the database cannot be reached, the
+    // missing heartbeat becomes stale in the control tower.
+    const recorded = await rpc("record_fam_worker_execution", { p_outcome: outcome.status === 200 ? "ok" : "partial" });
+    if (recorded !== true) return json({ ok: false, error: "worker_health_not_recorded" }, 503);
+    return json(outcome.body, outcome.status);
   } catch {
     return json({ ok: false, error: "worker_execution_failed" }, 500);
   }

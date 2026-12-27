@@ -10,6 +10,7 @@ import {
   enqueueInspectorTask,
   mapInspectorWarning,
   validateInspectorEnqueueResponse,
+  collectQueueEvidence,
 } from "../../scripts/fam-governance-bridge.mjs";
 import { makeReport, REPORT_MARKER } from "../../scripts/fam-agent-governance.mjs";
 
@@ -22,6 +23,22 @@ const values = Object.freeze({
   oldest_queued_minutes: 200,
 });
 
+test("queue failures still reach Inspector when statistics are unavailable", async () => {
+  const result = await collectQueueEvidence({}, {
+    health: async () => values,
+    metrics: async () => { throw Error("unavailable"); },
+  });
+  assert.equal(result.queueLink, "connected");
+  assert.equal(result.rows, null);
+  assert.ok(result.warnings.some(w => mapInspectorWarning(w)?.signal_code === "worker_expired_lease"));
+  assert.ok(result.warnings.some(w => w.code === "supabase_metrics_unavailable"));
+  const partial = await collectQueueEvidence({}, {
+    health: async () => { throw Error("unavailable"); }, metrics: async () => [],
+  });
+  assert.equal(partial.queueLink, "unavailable");
+  assert.deepEqual(partial.rows, []);
+});
+
 const edge = readFileSync(
   new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url),
   "utf8"
@@ -32,7 +49,7 @@ const workflow = readFileSync(
 );
 const governanceScript = readFileSync(new URL("../../scripts/fam-agent-governance.mjs", import.meta.url), "utf8");
 const inspectorMigration = readFileSync(new URL(
-  "../../supabase/migrations/20261123194000_fam_inspector_bounded_coder_enqueue.sql",
+  "../../supabase/migrations/20261123195217_fam_inspector_bounded_coder_enqueue.sql",
   import.meta.url,
 ), "utf8");
 
@@ -146,8 +163,9 @@ test("server queue uses dedup, seven-day cooldown, two attempts and no raw logs"
   assert.match(workflow, /synthetic_signal/);
   assert.match(workflow, /actions: write/);
   assert.match(governanceScript, /GITHUB_EVENT_NAME === "workflow_dispatch"/);
-  assert.match(governanceScript, /enqueueInspectorTask\(/);
-  assert.match(governanceScript, /if \(result\.task_created\)[\s\S]*?actions\/workflows\/fam-codex-developer\.yml\/dispatches/);
+  assert.match(governanceScript, /enqueue = enqueueInspectorTask/);
+  assert.match(governanceScript, /await reserve\([\s\S]*?await dispatch\(\)/);
+  assert.match(governanceScript, /actions\/workflows\/fam-codex-developer\.yml\/dispatches/);
   assert.doesNotMatch(governanceScript, /if \(result\.task_created\)[\s\S]*?gh pr merge/);
 });
 
@@ -172,7 +190,8 @@ test("report marks disconnected bridge as unknown, never as healthy", () => {
 });
 
 test("edge function requires server token and exposes only fixed aggregate RPC on health", () => {
-  assert.match(edge, /if \(!await sameSecret\(/);
+  assert.match(edge, /workerAuthenticated = await sameSecret\(/);
+  assert.match(edge, /qaAuthenticated = await sameSecret\(/);
   assert.match(edge, /origin_not_allowed/);
   assert.match(edge, /body\.action === "health" && Object\.keys\(body\)\.length === 1/);
   assert.match(edge, /rpc\("get_fam_agent_queue_health", \{\}\)/);
@@ -186,4 +205,25 @@ test("edge function requires server token and exposes only fixed aggregate RPC o
   assert.match(edge, /rpc\("enqueue_fam_agent_inspector_task"/);
   assert.doesNotMatch(edge, /INSPECTOR_SIGNALS\.has\(body\.signal_code\)[\s\S]*?body\.description/);
   assert.doesNotMatch(workflow, /gh pr merge/);
+});
+
+test("dispatch reservation accepts only a boolean and never retries ambiguous responses", async () => {
+  const { reserveInspectorDispatch } = await import("../../scripts/fam-governance-bridge.mjs");
+  const config = { url: "https://example.invalid/bridge", token: "test-governance-token" };
+  let calls = 0;
+  const fetchImpl = async (_url, options) => {
+    calls += 1;
+    assert.deepEqual(JSON.parse(options.body), { action: "reserve_inspector_dispatch" });
+    return { ok: true, json: async () => ({ ok: true, reserved: false }) };
+  };
+  assert.equal(await reserveInspectorDispatch({ ...config, fetchImpl }), false);
+  assert.equal(calls, 1);
+  await assert.rejects(() => reserveInspectorDispatch({
+    ...config, fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, reserved: "true" }) }),
+  }), /Invalid INSPECTOR dispatch reservation/);
+  calls = 0;
+  await assert.rejects(() => reserveInspectorDispatch({
+    ...config, fetchImpl: async () => { calls += 1; throw new Error("timeout"); },
+  }), /timeout/);
+  assert.equal(calls, 1);
 });

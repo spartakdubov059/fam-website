@@ -1,0 +1,7 @@
+{
+  "tree": "4cf5018e42f4ca3d1e286a1f47168ae81380aa97",
+  "scope": "synthetic_qa_failure_recovery",
+  "failure_fence": true,
+  "bounded_retry": true,
+  "success": true
+}

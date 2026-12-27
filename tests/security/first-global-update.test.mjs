@@ -8,8 +8,8 @@ const html=readFileSync(resolve(root,"index.html"),"utf8");
 const submit=readFileSync(resolve(root,"supabase/functions/submit-content/index.ts"),"utf8");
 const moderator=readFileSync(resolve(root,"supabase/functions/moderate/index.ts"),"utf8");
 const worker=readFileSync(resolve(root,"supabase/functions/fam-listing-image-worker/index.ts"),"utf8");
-const queueMigration=readFileSync(resolve(root,"supabase/migrations/20261117120000_remove_orphan_idea_image_worker_cron.sql"),"utf8");
-const migration=readFileSync(resolve(root,"supabase/migrations/20261113090000_idea_image_attachments.sql"),"utf8");
+const queueMigration=readFileSync(resolve(root,"supabase/migrations/20261116222047_remove_orphan_idea_image_worker_cron.sql"),"utf8");
+const migration=readFileSync(resolve(root,"supabase/migrations/20261113205818_20261113090000_idea_image_attachments.sql"),"utf8");
 const pulse=readFileSync(resolve(root,"school-pulse.js"),"utf8");
 
 test("idea photos are limited, staged privately, checked before server-side publishing, and school-scoped",()=>{

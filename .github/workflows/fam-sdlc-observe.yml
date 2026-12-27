@@ -46,7 +46,7 @@ jobs:
             cmp "candidate/$file" "trusted/$file" || { echo "Manual review required for $file"; exit 1; }
           done
           echo '95a8ba7d026fb7ab0e6e0265bcdfed4b866afc09f299fb4d4f95a52fe18b18aa  candidate/tests/agent-integration/fam-sdlc-scope.test.mjs' | sha256sum --check
-          echo 'cd5b1d9ecab3be35471156609faa3182e33dad4c4aca0daf58b197787de845e0  candidate/tests/agent-integration/fam-sdlc-github.test.mjs' | sha256sum --check
+          echo '42f2b9e2cb597a553bf0931acd09926f471aeff741a82457fc8e849c9ec532ea  candidate/tests/agent-integration/fam-sdlc-github.test.mjs' | sha256sum --check
           echo 'f35cea6c4b5916d0abcb50f77fffffad5c74247de90b4b039dc4a0e9b1e06ef5  candidate/tests/agent-integration/fam-sdlc-evidence.test.mjs' | sha256sum --check
           cp candidate/tests/agent-integration/fam-sdlc-evidence.test.mjs trusted/tests/agent-integration/fam-sdlc-evidence.test.mjs
           cp candidate/tests/agent-integration/fam-sdlc-github.test.mjs trusted/tests/agent-integration/fam-sdlc-github.test.mjs
