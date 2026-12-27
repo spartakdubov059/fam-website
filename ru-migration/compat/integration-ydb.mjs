@@ -187,7 +187,7 @@ try {
   cleanupSyntheticSchool = () => sql`DELETE FROM fam_schools WHERE id = 'lyceum_3';`;
   const stepClock = Math.floor(Date.now() / 1000) - 10;
   const stepVerifyClock = stepClock + 1;
-  const stepIdentity = { issuer: 'https://issuer.synthetic', subject: 'step-up-subject', email: 'step-up@example.test' };
+  const stepIdentity = { issuer: 'https://issuer.synthetic', subject: 'step-up-subject', email: 'step-up@example.test', session_binding: 'a'.repeat(64) };
   const stepEmail = createStepUpEmailVerification({ repository: repo,
     verificationKey: 'synthetic-step-up-verification-secret-long-enough', now: () => stepVerifyClock * 1000,
     createCode: () => '654321', sendEmail: async email => { assert.equal(email.to, stepIdentity.email); assert.equal(email.purpose, 'step_up'); } });
@@ -199,6 +199,8 @@ try {
   const issuedStepCookie = verifiedStepCookie.issue(stepIdentity);
   assert.equal(issuedStepCookie.confirmedAt, stepClock + 1);
   assert.equal(verifiedStepCookie.read({ headers: { cookie: issuedStepCookie.setCookie.split(';')[0] } }, stepIdentity), stepClock + 1);
+  assert.equal(verifiedStepCookie.read({ headers: { cookie: issuedStepCookie.setCookie.split(';')[0] } },
+    { ...stepIdentity, session_binding: 'b'.repeat(64) }), null, 'another session cannot reuse the cookie');
   assert.equal((await stepEmail.verify(stepIdentity, '654321')).ok, false, 'the code cannot be reused');
   let limitedStepClock = stepClock + 2;
   const limitedStepIdentity = { issuer: 'https://issuer.synthetic', subject: 'step-up-rate-limit-subject', email: 'limited-step-up@example.test' };
