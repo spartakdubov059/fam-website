@@ -4,10 +4,20 @@ begin;
 create or replace function private.fam_canonical_owner_code_request(p_text text)
 returns text language sql immutable security invoker set search_path = ''
 as $function$
-  with cleaned as (
+  -- Match the JavaScript whitespace set explicitly. PostgreSQL POSIX
+  -- character classes depend on locale and can exclude nonbreaking spaces.
+  with spaced as (
+    select pg_catalog.translate(p_text,
+        pg_catalog.chr(9) || pg_catalog.chr(10) || pg_catalog.chr(11) || pg_catalog.chr(12) || pg_catalog.chr(13) ||
+        pg_catalog.chr(32) || pg_catalog.chr(160) || pg_catalog.chr(5760) || pg_catalog.chr(8192) || pg_catalog.chr(8193) ||
+        pg_catalog.chr(8194) || pg_catalog.chr(8195) || pg_catalog.chr(8196) || pg_catalog.chr(8197) || pg_catalog.chr(8198) ||
+        pg_catalog.chr(8199) || pg_catalog.chr(8200) || pg_catalog.chr(8201) || pg_catalog.chr(8202) || pg_catalog.chr(8232) ||
+        pg_catalog.chr(8233) || pg_catalog.chr(8239) || pg_catalog.chr(8287) || pg_catalog.chr(12288) || pg_catalog.chr(65279),
+        pg_catalog.repeat(' ', 25)) as value
+  ), cleaned as (
     select pg_catalog.regexp_replace(pg_catalog.regexp_replace(
-      pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.btrim(p_text)), '[[:space:]]+', ' ', 'g'),
-      '[.!?]$', ''), ',? пожалуйста$', '') as value
+      pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.btrim(value)), ' +', ' ', 'g'),
+      '[.!?]$', ''), ',? пожалуйста$', '') as value from spaced
   ), unwrapped as (
     select pg_catalog.regexp_replace(pg_catalog.regexp_replace(value,
       '^пожалуйста,? ', ''), '^(ты можешь|можешь|можете|прошу|нужно|надо|попробуй) ', '') as value from cleaned

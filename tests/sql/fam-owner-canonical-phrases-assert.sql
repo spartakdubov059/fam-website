@@ -2,6 +2,13 @@
 begin;
 do $test$
 begin
+  if private.fam_canonical_owner_code_request('Создай' || pg_catalog.chr(160) || 'зимний вариант оформления главной страницы')
+       is distinct from 'Создай зимний вариант оформления главной страницы'
+     or private.fam_canonical_owner_code_request(pg_catalog.chr(65279) || 'Добавь кнопку обратной связи на страницу проекта')
+       is distinct from 'Добавь кнопку обратной связи на страницу проекта'
+     or private.fam_canonical_owner_code_request('Создай' || pg_catalog.chr(160) || 'зимний вариант оформления главной страницы; extra') is not null then
+    raise exception 'Unicode whitespace canonical owner phrase fence failed';
+  end if;
   if private.fam_canonical_owner_code_request('Добавить кнопку обратной связи на страницу проекта.') is distinct from
      'Добавь кнопку обратной связи на страницу проекта'
      or private.fam_canonical_owner_code_request('Исправить отображение блока объявлений на сайте!') is distinct from
