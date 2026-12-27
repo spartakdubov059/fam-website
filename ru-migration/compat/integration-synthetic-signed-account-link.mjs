@@ -121,7 +121,15 @@ try {
   const successful = attempts.filter(response => response.status === 200);
   assert.equal(successful.length, 1, 'only one concurrent challenge may hold the target lock');
   challengeId = (await successful[0].json()).challengeId;
-  const linkedCookie = `${await session(challengeId)}; ${stepUpCookie}`;
+  const linkedSession = await session(challengeId);
+  const oldConfirmation = `${linkedSession}; ${stepUpCookie}`;
+  assert.equal(stepUp.read({ headers: { cookie: oldConfirmation } },
+    await auth.authenticate({ method: 'GET', headers: { cookie: linkedSession } })), null,
+    'confirmation from the previous session must not be accepted');
+  // Simulate fresh step-up for the new target session after the OAuth redirect.
+  const linkedConfirmation = stepUp.issue(await auth.authenticate({ method: 'GET',
+    headers: { cookie: linkedSession } })).setCookie.split(';', 1)[0];
+  const linkedCookie = `${linkedSession}; ${linkedConfirmation}`;
   const challenge = await repository.readProofChallenge(challengeId);
   assert.ok(challenge, 'issued challenge must be readable');
   // The disposable VM clock can lead the host by a few seconds. Wait for
