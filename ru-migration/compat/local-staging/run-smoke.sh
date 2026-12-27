@@ -24,6 +24,8 @@ for ((i=1;i<=180;i++)); do
       node ru-migration/compat/local-staging/link-smoke.mjs
     elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == demo ]]; then
       node ru-migration/compat/local-staging/seed-demo-smoke.mjs
+      node --test ru-migration/compat/remote-preview/gateway.test.mjs
+      node ru-migration/compat/remote-preview/integration-local.mjs
     elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == browser ]]; then
       node ru-migration/compat/local-staging/browser-smoke.mjs
     else
