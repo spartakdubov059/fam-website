@@ -72,9 +72,14 @@ test('consented flow binds the two sessions after redirect without storing crede
   assert.equal(cancelled.main.find(x=>x.tag==='button'&&x.textContent==='Начать связывание').type,'submit');
   assert.ok(!calls.some(c=>c.url==='/api/v1/account-link/confirm'));
   await submit(first);
+  const afterRedirect=calls.length;
   const second=page();await initializeLegacyLinkUi({...options,document:second.document});await submit(second);
   assert.equal(storage.size,0);
-  const confirm=calls.find(c=>c.url==='/api/v1/account-link/confirm');
+  const confirmIndex=calls.findIndex(c=>c.url==='/api/v1/account-link/confirm');
+  const stepUps=calls.slice(afterRedirect).filter(c=>c.url==='/api/v1/me/step-up/email');
+  assert.deepEqual(stepUps.map(c=>JSON.parse(c.init.body).action),['send','verify']);
+  assert.ok(calls.slice(afterRedirect,confirmIndex).filter(c=>c.url==='/api/v1/me/step-up/email').length===2);
+  const confirm=calls[confirmIndex];
   assert.deepEqual(JSON.parse(confirm.init.body),{challengeId,legacyProof:'synthetic-source-token-long'});
   assert.ok(calls.filter(c=>c.url.startsWith('/')).every(c=>!c.init.body?.includes('synthetic-password')));
 });

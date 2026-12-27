@@ -79,6 +79,9 @@ export async function initializeLegacyLinkUi({document=globalThis.document,fetch
     submit.disabled=true;const secret=password.value;password.value='';let session;
     try{
       if(pending&&!validLinkPending(pending)){storage.removeItem(pendingKey);pending=null;throw Error('expired');}
+      // The OAuth redirect creates a new session. Its confirmation must be
+      // issued for that session before the final link can be accepted.
+      if(pending)await confirmTargetByEmail({fetchImpl,readCode:async()=>promptImpl('Введите новый код подтверждения Яндекс ID')});
       session=await signInLegacy(config,email.value,secret,fetchImpl);
       if(pending){
         await finishLegacyAccountLink({challengeId:pending.challengeId,obtainLegacyProof:async()=>session.token,fetchImpl});
