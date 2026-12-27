@@ -42,7 +42,7 @@ try{
     assigned_role:'council_member',request_id:'ffffffff-ffff-4fff-8fff-ffffffffffff',exact_time:true}]);
   assert.deepEqual((await sql`SELECT assigned_role,request_id FROM fam_school_admin_audit WHERE event_id=${rejectEvent};`)[0],
     [{assigned_role:null,request_id:'99999999-9999-4999-8999-999999999999'}]);
-  const rollbackPlan={...mapped,rows:[{...mapped.rows[0],event_id:rollbackEvent}, {...mapped.rows[1],action:'role_granted'}]};
+  const rollbackPlan={...mapped,rows:[{...mapped.rows[0],event_id:rollbackEvent}, {...mapped.rows[1],created_at:'2026-11-22T11:00:00.000001Z'}]};
   assert.equal((await importer.importBatch(rollbackPlan)).code,'SCHOOL_ADMIN_AUDIT_TARGET_CONFLICT');
   assert.equal((await sql`SELECT event_id FROM fam_school_admin_audit WHERE event_id=${rollbackEvent};`)[0].length,0,'earlier write must roll back');
   console.log('YDB_SYNTHETIC_SCHOOL_ADMIN_AUDIT_PASS: minimized actions, original IDs and timestamps, replay idempotency, conflict rollback; no role mutation');
