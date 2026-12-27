@@ -168,3 +168,31 @@ Postbox — 2 тыс. писем. API Gateway — 100 тыс. запросов.
   нужны подтверждение условий конкретного аккаунта, допустимости обработки
   данных и независимая проверка технической схемы. Синтетическая локальная
   репетиция не подтверждает российское размещение.
+
+## Сверка 27.12.2026
+
+[Статус PAY_OR_BIND](https://yandex.cloud/ru/docs/billing/concepts/billing-account-statuses)
+допускает только бесплатные ресурсы и создание облаков. По
+[условиям free tier](https://yandex.cloud/ru/docs/billing/concepts/serverless-free-tier)
+квоты общие для платёжного аккаунта, превышение оплачивается.
+[Sourcecraft Sites](https://sourcecraft.dev/portal/docs/ru/sourcecraft/concepts/sites)
+бесплатен для статических файлов и не исполняет серверный код.
+[Ограничения Sites](https://sourcecraft.dev/portal/docs/ru/sourcecraft/qa/sourcecraft-sites)
+запрещают service workers. Поэтому он не заменяет работающие API, YDB и PWA.
+[Cloud.ru Container Apps](https://cloud.ru/docs/container-apps-evolution/ug/topics/pricing__container-services)
+и [Object Storage](https://cloud.ru/docs/s3e/ug/topics/pricing) предусматривают
+тарификацию после бесплатного объёма. Подтверждённого общего ограничения счёта
+до 0 ₽ для полного приложения нет. Ресурсы не создавались.
+
+### Проверка разработки
+
+[CI ревизии f86a6e1](https://github.com/spartakdubov059/fam-website/actions/runs/52175680728)
+успешен по трём заданиям: каталог синтетической миграции, интеграция с локальной
+YDB и интерактивный стенд с мобильным браузером. Исправлено повторное
+подтверждение новой сессии после OAuth с учётом задержки отправки письма.
+Это не проверка настоящего Яндекс ID или облачного хранилища.
+
+Локальный интерактивный запуск описан в
+[README стенда](compat/local-staging/README.md). Публично проксировать локальный
+стенд нельзя. Для размещения нужны подтверждённые условия нулевых расходов,
+изолированная безопасная авторизация и отдельное разрешение на публикацию.
