@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import sharp from 'sharp';
+import { verifySyntheticS3Signature } from './synthetic-s3-signature.mjs';
 import { createS3PendingImageStore } from '../app/backend/media/s3-pending-store.mjs';
 import { importLegacyEventImageBatch } from './legacy-event-image-import.mjs';
 import { stageLegacyEventMedia } from './legacy-event-media-staging.mjs';
@@ -10,6 +11,7 @@ import { legacyEventRowDigest, mapLegacyEvents, toLegacyEventListingImportPlan }
 const userId = '11111111-1111-4111-8111-111111111111';
 const objects = new Map();
 const requests = [];
+const credentials = { accessKeyId: 'synthetic-access-key', secretAccessKey: 'synthetic-secret-key', region: 'ru-central1' };
 const xml = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 
@@ -18,18 +20,27 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const [, bucket, ...keyParts] = url.pathname.split('/');
     const key = keyParts.map(decodeURIComponent).join('/');
-    requests.push({ method: request.method, bucket, key, authorization: request.headers.authorization,
-      contentType: request.headers['content-type'], encryption: request.headers['x-amz-server-side-encryption'],
-      ifNoneMatch: request.headers['if-none-match'] });
-    if (bucket !== 'fam-synthetic-private' || !request.headers.authorization?.startsWith('AWS4-HMAC-SHA256 ')) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 16 * 1024 * 1024) { response.writeHead(413); response.end(); return; }
+      chunks.push(chunk);
+    }
+    const body = Buffer.concat(chunks);
+    if (bucket !== 'fam-synthetic-private' || !verifySyntheticS3Signature(request, body, credentials)) {
       response.writeHead(403, { 'content-type': 'application/xml' });
       response.end('<Error><Code>AccessDenied</Code></Error>');
       return;
     }
+    requests.push({ method: request.method, bucket, key, authorization: request.headers.authorization,
+      contentType: request.headers['content-type'], encryption: request.headers['x-amz-server-side-encryption'],
+      ifNoneMatch: request.headers['if-none-match'] });
     if (request.method === 'PUT') {
-      const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const body = Buffer.concat(chunks);
+      // Verify that the signature binds both the payload and the object path.
+      assert.equal(verifySyntheticS3Signature(request, Buffer.concat([body, Buffer.from('tamper')]), credentials), false);
+      assert.equal(verifySyntheticS3Signature({ method: request.method, url: request.url + '-tampered',
+        headers: request.headers }, body, credentials), false);
       if (!key || request.headers['x-amz-server-side-encryption'] !== 'AES256') {
         response.writeHead(400, { 'content-type': 'application/xml' });
         response.end('<Error><Code>InvalidRequest</Code></Error>');
@@ -93,6 +104,12 @@ const store = createS3PendingImageStore({
 });
 
 try {
+  // A plausible-looking authorization header must not grant access.
+  const forged = await fetch(`http://127.0.0.1:${address.port}/fam-synthetic-private`, {
+    headers: { authorization: 'AWS4-HMAC-SHA256 Credential=synthetic-access-key/20261227/ru-central1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=' + '0'.repeat(64),
+      'x-amz-date': '20261227T000000Z', 'x-amz-content-sha256': createHash('sha256').update('').digest('hex') },
+  });
+  assert.equal(forged.status, 403, 'forged signatures must be rejected');
   const jpeg = await sharp({ create: { width: 48, height: 32, channels: 3, background: '#336699' } }).jpeg().toBuffer();
   const uploaded = await store.put({ userId, bytes: jpeg, contentType: 'image/jpeg' });
   assert.match(uploaded.key, new RegExp(`^pending/${userId}/[0-9a-f-]{36}\\.webp$`, 'i'));
