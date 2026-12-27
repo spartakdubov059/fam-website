@@ -147,7 +147,11 @@ async function run(){
   const review=(await sql`SELECT id,user_id,school_id,image_key,status,created_at FROM fam_avatar_reviews
     WHERE id = ${reconciled.pending_avatar_media[0].review_id};`)[0][0];
   assert.equal(review.status,'pending');assert.equal(review.user_id,owner);assert.equal(review.image_key,targetKey);
-  assert.equal(await repo.createAvatarReview({userId:owner,schoolId:school,imageKey:targetKey}),null);
+  assert.deepEqual(await repo.createAvatarReview({userId:owner,schoolId:school,imageKey:targetKey}),
+    {id:review.id,status:'pending'},'an identical retry returns the existing review');
+  assert.equal(await repo.createAvatarReview({userId:owner,schoolId:other,imageKey:targetKey}),null,
+    'a different school cannot reuse the review');
+  assert.equal((await repo.listPendingAvatarReviews(school)).filter(row=>row.id===review.id).length,1);
   assert.equal((await resolveActor({issuer:linkedIssuer,subject:ownerSubject})).avatar_url,'');
   assert.equal(await repo.isCurrentAvatar(review.id),false);
   assert.equal((await repo.listPendingAvatarReviews(other)).some(row=>row.id===review.id),false);
