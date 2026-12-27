@@ -1,10 +1,12 @@
 import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { validateTechnicalHealth } from "../_shared/fam-technical-health.mjs";
+import { authorizeBridgeAction } from "../_shared/fam-bridge-authorization.mjs";
 import { ownerTemplateForCanonical } from "../fam-owner-task-intake/owner-code-templates.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
 const QA_TOKEN = Deno.env.get("FAM_AGENT_QA_TOKEN") ?? "";
+const GOVERNANCE_TOKEN = Deno.env.get("FAM_AGENT_GOVERNANCE_TOKEN") ?? "";
 
 function readDefaultKey(variable: string): string {
   const raw = Deno.env.get(variable) ?? "";
@@ -103,10 +105,14 @@ Deno.serve(async (req: Request) => {
   const providedToken = req.headers.get("x-fam-agent-token") ?? "";
   const workerAuthenticated = await sameSecret(providedToken, WORKER_TOKEN);
   const qaAuthenticated = await sameSecret(providedToken, QA_TOKEN);
+  const governanceAuthenticated = await sameSecret(providedToken, GOVERNANCE_TOKEN);
   // A shared value would give the worker QA authority. Fail closed on that
   // configuration while preserving worker operations until QA is configured.
   const distinctQaToken = Boolean(QA_TOKEN) && !await sameSecret(QA_TOKEN, WORKER_TOKEN);
-  if (!workerAuthenticated && !(qaAuthenticated && distinctQaToken)) {
+  const distinctGovernanceToken = Boolean(GOVERNANCE_TOKEN) &&
+    !await sameSecret(GOVERNANCE_TOKEN, WORKER_TOKEN) && !await sameSecret(GOVERNANCE_TOKEN, QA_TOKEN);
+  if (!workerAuthenticated && !(qaAuthenticated && distinctQaToken) &&
+      !(governanceAuthenticated && distinctGovernanceToken)) {
     return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
 
@@ -131,9 +137,8 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
   }
 
-  const evidenceStage = body.action === "retry_qa" ||
-    (body.action === "advance" && ["qa_passed", "qa_failed", "pr_created"].includes(body.stage));
-  if ((evidenceStage && !(qaAuthenticated && distinctQaToken)) || (!evidenceStage && !workerAuthenticated)) {
+  if (!authorizeBridgeAction(body, { workerAuthenticated, qaAuthenticated, distinctQaToken,
+    governanceAuthenticated, distinctGovernanceToken })) {
     return json({ ok: false, error_code: "role_not_authorized", stage: "authorization", diagnostic_id: diagnosticId }, 403, diagnosticId);
   }
 

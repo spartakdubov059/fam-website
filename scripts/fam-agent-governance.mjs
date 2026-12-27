@@ -1040,10 +1040,11 @@ export async function main() {
     } else legalPublicationReport = "Архив наблюдений недоступен. Полнота мониторинга не подтверждена.";
   }
   let ownerEvidence = "защищённый мост недоступен";
-  if (bridgeUrl && bridgeToken) {
+  const governanceToken = process.env.FAM_AGENT_GOVERNANCE_TOKEN || "";
+  if (bridgeUrl && governanceToken) {
     try {
       const result = await syncOwnerPrEvidence({
-        bridge: body => bridgeRequest({ url: bridgeUrl, token: bridgeToken, body }),
+        bridge: body => bridgeRequest({ url: bridgeUrl, token: governanceToken, body }),
         github: path => api(path, token),
         owner: process.env.GITHUB_REPOSITORY.split("/")[0],
         repository: process.env.GITHUB_REPOSITORY,
