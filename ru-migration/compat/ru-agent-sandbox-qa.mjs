@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { reviewRuPresentationPatch, RU_AGENT_REVIEW_PATHS } from './ru-agent-patch-review.mjs';
 import { RU_SANDBOX_TESTS as TESTS, failedRuSandboxSuites } from './ru-agent-sandbox-diagnostics.mjs';
 
-const SUPPORT = [...RU_AGENT_REVIEW_PATHS, 'ru-migration/app/web/shell.css', 'ru-migration/app/web/public-board.js', ...TESTS];
+const SUPPORT = [...RU_AGENT_REVIEW_PATHS, 'ru-migration/app/web/shell.css', 'ru-migration/app/web/public-board.js', 'ru-migration/app/web/board-request-deadline.js', ...TESTS];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const fail = code => ({ ok: false, code, release_authorized: false });
 
