@@ -1,7 +1,20 @@
 -- Synthetic owner requests only. No raw phrase is copied to the coder task.
 begin;
 do $test$
+declare
+  whitespace_code integer;
 begin
+  -- JavaScript \s includes nonbreaking spaces and the byte order mark.
+  foreach whitespace_code in array array[9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,
+    8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279] loop
+    if private.fam_canonical_owner_code_request('Создай' || pg_catalog.chr(whitespace_code) ||
+         'зимний вариант оформления главной страницы') is distinct from
+         'Создай зимний вариант оформления главной страницы'
+       or private.fam_canonical_owner_code_request('Создай' || pg_catalog.chr(whitespace_code) ||
+         'зимний вариант оформления главной страницы; extra') is not null then
+      raise exception 'Canonical whitespace contract failed for code %', whitespace_code;
+    end if;
+  end loop;
   if private.fam_canonical_owner_code_request('Создай' || pg_catalog.chr(160) || 'зимний вариант оформления главной страницы')
        is distinct from 'Создай зимний вариант оформления главной страницы'
      or private.fam_canonical_owner_code_request(pg_catalog.chr(65279) || 'Добавь кнопку обратной связи на страницу проекта')
