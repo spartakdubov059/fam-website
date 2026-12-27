@@ -83,3 +83,14 @@ test('consented flow binds the two sessions after redirect without storing crede
   assert.deepEqual(JSON.parse(confirm.init.body),{challengeId,legacyProof:'synthetic-source-token-long'});
   assert.ok(calls.filter(c=>c.url.startsWith('/')).every(c=>!c.init.body?.includes('synthetic-password')));
 });
+
+test('fresh confirmation respects the email cooldown before retrying',async()=>{
+  const actions=[];let waited=0,notice=0;
+  await confirmTargetByEmail({readCode:async()=> '123456',wait:async ms=>{waited=ms;},onWait:seconds=>{notice=seconds;},
+    fetchImpl:async(_url,init)=>{
+      const action=JSON.parse(init.body).action;actions.push(action);
+      if(actions.length===1)return Response.json({error:'email_send_cooldown',retry_after_seconds:42},{status:429});
+      return Response.json({ok:true});
+    }});
+  assert.deepEqual(actions,['send','send','verify']);assert.equal(waited,43000);assert.equal(notice,42);
+});

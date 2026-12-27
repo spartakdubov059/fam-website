@@ -27,12 +27,26 @@ export async function finishLegacyAccountLink({ challengeId, obtainLegacyProof, 
   await post(fetchImpl, '/api/v1/account-link/confirm', { challengeId, legacyProof });
 }
 
-export async function confirmTargetByEmail({ fetchImpl = globalThis.fetch, readCode } = {}) {
+export async function confirmTargetByEmail({ fetchImpl = globalThis.fetch, readCode,
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onWait = () => {} } = {}) {
   if (typeof readCode !== 'function') throw new Error('link_unavailable');
   const path = '/api/v1/me/step-up/email';
-  const sent = await fetchImpl(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ action: 'send' }) });
-  let result; try { result = await sent.json(); } catch { result = null; }
+  const send = async () => {
+    const response = await fetchImpl(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ action: 'send' }) });
+    let body; try { body = await response.json(); } catch { body = null; }
+    return { response, body };
+  };
+  let { response: sent, body: result } = await send();
+  // A fresh OAuth session needs its own confirmation. Respect the server's
+  // resend cooldown and retry once within the bounded challenge lifetime.
+  if (!sent.ok && result?.error === 'email_send_cooldown'
+      && Number.isSafeInteger(result.retry_after_seconds)
+      && result.retry_after_seconds > 0 && result.retry_after_seconds <= 60) {
+    onWait(result.retry_after_seconds);
+    await wait((result.retry_after_seconds + 1) * 1000);
+    ({ response: sent, body: result } = await send());
+  }
   // A code sent in another tab can be used without sending another email.
   if ((!sent.ok || result?.ok !== true) && result?.error !== 'verification_code_already_sent') throw new Error('link_unavailable');
   const code = await readCode();
