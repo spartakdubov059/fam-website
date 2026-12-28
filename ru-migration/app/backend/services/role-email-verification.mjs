@@ -34,7 +34,7 @@ export function createRoleEmailVerification({ repository, verificationKey, sendE
     const values = identityDigests(identity);
     if (!values) return { ok: false, code: 'verified_email_required' };
     if (typeof userId !== 'string' || !userId || userId.length > 128) return { ok: false, code: 'email_verification_unavailable' };
-    if (typeof accessToken !== 'string' || accessToken.length < 20 || accessToken.length > 4096) {
+    if (sendEmail.requiresAccessToken !== false && (typeof accessToken !== 'string' || accessToken.length < 20 || accessToken.length > 4096)) {
       return { ok: false, code: 'email_delivery_unavailable' };
     }
     const code = createCode();

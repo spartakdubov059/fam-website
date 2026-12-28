@@ -9,6 +9,7 @@ services:
     environment:
       FAM_RU_HOST: 0.0.0.0
       PORT: "8080"
+      FAM_RU_SMTP_PASSWORD_FILE: /run/fam-ru-secrets/smtp-password
       FAM_RU_YDB_PASSWORD_FILE: /run/fam-ru-secrets/ydb-password
     volumes:
       - type: bind

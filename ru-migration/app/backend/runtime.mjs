@@ -1,3 +1,4 @@
+import { createSmtpVerificationSender } from './services/smtp-verification-mail.mjs';
 import { parseTrustedReviewIds } from './services/ru-pr-review-evidence.mjs';
 import { Driver } from '@ydbjs/core';
 import { query, identifier, fragment, join } from '@ydbjs/query';
@@ -163,6 +164,10 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   postboxFetch = globalThis.fetch, stageAuthenticate = null } = {}) {
   if (stageAuthenticate !== null && (typeof stageAuthenticate !== 'function' || env.FAM_RU_STAGE_ONLY !== '1'
       || env.FAM_RU_STAGE_SYNTHETIC_LOGIN !== '1' || allowBackgroundJobsOnly)) throw new Error('STAGE_AUTH_NOT_ALLOWED');
+  const mailTransport = env.FAM_RU_MAIL_TRANSPORT || 'postbox';
+  if (!['postbox','smtp'].includes(mailTransport)) throw new TypeError('invalid_mail_transport');
+  if (mailTransport === 'smtp' && (env.FAM_RU_POSTBOX_IAM_TOKEN_FILE || env.FAM_RU_POSTBOX_YANDEX_METADATA === '1'))
+    throw new TypeError('conflicting_mail_transport_configuration');
   const postboxMetadata = env.FAM_RU_POSTBOX_YANDEX_METADATA || '0';
   if (!['0', '1'].includes(postboxMetadata)) throw new TypeError('invalid_postbox_metadata_configuration');
   const withPostboxContext = createPostboxContextAdapter({ tokenFile: env.FAM_RU_POSTBOX_IAM_TOKEN_FILE,
@@ -181,6 +186,10 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   if (!['0','1'].includes(mediaMetadata)) throw new TypeError('invalid_s3_metadata_configuration');
   const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
     && (mediaMetadata === '1' || (env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY)));
+  const sendRoleVerificationEmail = mailTransport === 'smtp'
+    ? createSmtpVerificationSender({ host: env.FAM_RU_SMTP_HOST, port: env.FAM_RU_SMTP_PORT,
+      user: env.FAM_RU_SMTP_USER, passwordFile: env.FAM_RU_SMTP_PASSWORD_FILE, from: env.FAM_RU_SMTP_FROM })
+    : createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL, fetchImpl: postboxFetch });
   const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
   const probeMediaReadiness = createMediaReadinessProbe(pendingImages);
   const credentialsProvider = createYdbCredentials(env);
@@ -204,7 +213,6 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const probeSchemaReadiness = createSchemaReadinessProbe(schemaHealthCheck);
   const resolveActor = createDatabaseActorResolver(sql);
   const repository = createYdbListingsRepository(sql);
-  const sendRoleVerificationEmail = createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL, fetchImpl: postboxFetch });
   const stepUpCookie = yandexAuth ? createStepUpCookie({ secret: env.FAM_RU_SESSION_SECRET,
     secure: new URL(env.FAM_RU_YANDEX_REDIRECT_URI).protocol === 'https:' }) : null;
   let legacyLink = null;
@@ -243,7 +251,8 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     const schemaReady = databaseReady ? await probeSchemaReadiness() : false;
     return getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
       databaseReady, schemaReady, mediaConfigured, mediaReady,
-      emailConfigured: Boolean(sendRoleVerificationEmail && await withPostboxContext.hasCredential(functionContext)) });
+      emailConfigured: Boolean(sendRoleVerificationEmail && (mailTransport === 'smtp'
+        ? await sendRoleVerificationEmail.hasCredential() : await withPostboxContext.hasCredential(functionContext))) });
   };
   const systemHealthTask = allowBackgroundJobsOnly
     ? createBackgroundSystemHealthTask({ databaseCheck: probeYdbReadiness, schemaCheck: schemaHealthCheck, queueHealthCheck })

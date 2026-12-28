@@ -35,7 +35,7 @@ export function createStepUpEmailVerification({ repository, verificationKey, sen
       if (!configured) return { ok: false, code: 'step_up_unavailable' };
       const values = valuesFor(identity);
       if (!values) return { ok: false, code: 'verified_email_required' };
-      if (typeof accessToken !== 'string' || accessToken.length < 20 || accessToken.length > 4096) {
+      if (sendEmail.requiresAccessToken !== false && (typeof accessToken !== 'string' || accessToken.length < 20 || accessToken.length > 4096)) {
         return { ok: false, code: 'email_delivery_unavailable' };
       }
       const code = createCode();

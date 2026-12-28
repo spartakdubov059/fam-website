@@ -25,7 +25,8 @@ export function inspectSchoolServer(envFile, secretsDir) {
   const required = ['FAM_RU_DATABASE_URL','FAM_RU_YDB_STATIC_USER','FAM_RU_YANDEX_CLIENT_ID',
     'FAM_RU_YANDEX_REDIRECT_URI','FAM_RU_SESSION_SECRET','FAM_RU_SAFETY_HMAC_KEY',
     'FAM_RU_S3_ENDPOINT','FAM_RU_S3_BUCKET','FAM_RU_S3_REGION','FAM_RU_S3_ACCESS_KEY_ID',
-    'FAM_RU_S3_SECRET_ACCESS_KEY','FAM_RU_POSTBOX_FROM_EMAIL','FAM_RU_POSTBOX_IAM_TOKEN_FILE'];
+    'FAM_RU_S3_SECRET_ACCESS_KEY','FAM_RU_MAIL_TRANSPORT','FAM_RU_SMTP_HOST',
+    'FAM_RU_SMTP_PORT','FAM_RU_SMTP_USER','FAM_RU_SMTP_FROM'];
   for (const key of Object.keys(env)) if (!required.includes(key)) issues.push('unexpected_environment_key');
   if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(env.FAM_RU_YDB_STATIC_USER || '')) issues.push('invalid_ydb_user');
   for (const key of required) if (!env[key] || /REPLACE_WITH|[\r\n]/.test(env[key])) issues.push('missing_or_placeholder:' + key);
@@ -43,8 +44,10 @@ export function inspectSchoolServer(envFile, secretsDir) {
   for (const key of ['FAM_RU_YDB_IAM_TOKEN_FILE','FAM_RU_YDB_METADATA_URL','FAM_RU_S3_YANDEX_METADATA',
     'FAM_RU_POSTBOX_YANDEX_METADATA','FAM_RU_LEGACY_LINK_ENABLED','FAM_RU_STAGE_ONLY'])
     if (env[key] && env[key] !== '0') issues.push('not_allowed_in_portable_preview:' + key);
-  if (env.FAM_RU_POSTBOX_IAM_TOKEN_FILE !== '/run/fam-ru-secrets/postbox-token') issues.push('invalid_postbox_token_path');
-  for (const name of ['ydb-password','postbox-token']) {
+  if (env.FAM_RU_MAIL_TRANSPORT !== 'smtp' || env.FAM_RU_SMTP_PORT !== '465'
+      || !/^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$/.test(env.FAM_RU_SMTP_HOST || '')
+      || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(env.FAM_RU_SMTP_FROM || '')) issues.push('invalid_smtp_configuration');
+  for (const name of ['ydb-password','smtp-password']) {
     try {
       if (!isAbsolute(secretsDir)) throw Error();
       const value = privateFile(join(secretsDir, name), 16384).trim();

@@ -10,7 +10,7 @@ test('future school host preflight is offline and rejects unsafe configuration',
   try {
     const secrets = join(dir, 'secrets'), envFile = join(dir, 'server.env');
     await mkdir(secrets, { mode: 0o700 });
-    for (const name of ['ydb-password','postbox-token'])
+    for (const name of ['ydb-password','smtp-password'])
       await writeFile(join(secrets, name), 'synthetic-secret', { mode: 0o600 });
     const env = {
       FAM_RU_DATABASE_URL:'grpcs://ydb.example.test:2135/local', FAM_RU_YDB_STATIC_USER:'volna_app',
@@ -18,7 +18,8 @@ test('future school host preflight is offline and rejects unsafe configuration',
       FAM_RU_SESSION_SECRET:'a'.repeat(32), FAM_RU_SAFETY_HMAC_KEY:'b'.repeat(32),
       FAM_RU_S3_ENDPOINT:'https://storage.example.test', FAM_RU_S3_BUCKET:'synthetic',
       FAM_RU_S3_REGION:'ru-central1', FAM_RU_S3_ACCESS_KEY_ID:'synthetic-key', FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-secret',
-      FAM_RU_POSTBOX_FROM_EMAIL:'test@example.test', FAM_RU_POSTBOX_IAM_TOKEN_FILE:'/run/fam-ru-secrets/postbox-token'
+      FAM_RU_MAIL_TRANSPORT:'smtp', FAM_RU_SMTP_HOST:'mail.example.test', FAM_RU_SMTP_PORT:'465',
+      FAM_RU_SMTP_USER:'synthetic-user', FAM_RU_SMTP_FROM:'test@example.test'
     };
     const write = async value => writeFile(envFile, Object.entries(value).map(([k,v])=>k+'='+v).join('\n'), { mode:0o600 });
     await write(env);
@@ -28,6 +29,8 @@ test('future school host preflight is offline and rejects unsafe configuration',
     assert.ok(issues.includes('invalid_url:FAM_RU_DATABASE_URL'));
     assert.ok(issues.includes('unexpected_environment_key'));
     assert.ok(!JSON.stringify(issues).includes('synthetic-secret'));
+    await write({ ...env, FAM_RU_SMTP_PORT:'25' });
+    assert.ok(inspectSchoolServer(envFile, secrets).includes('invalid_smtp_configuration'));
     await write(env);
     await chmod(join(secrets, 'ydb-password'), 0o644);
     assert.ok(inspectSchoolServer(envFile, secrets).includes('private_secret_required:ydb-password'));
