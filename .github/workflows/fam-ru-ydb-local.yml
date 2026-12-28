@@ -404,10 +404,30 @@ jobs:
         run: |
           npm ci --prefix ru-migration/compat --no-audit --no-fund
           ln -s ../../compat/node_modules ru-migration/app/backend/node_modules
-      - name: Exercise local synthetic platform over HTTP
+      - name: Exercise synthetic platform with YDB and private S3 over HTTP
         env:
           CONTAINER_ENGINE: docker
-        run: bash ru-migration/compat/local-staging/run-smoke.sh
+          FAM_RU_SYNTHETIC_S3_ENDPOINT: http://127.0.0.1:19000
+        run: |
+          set -eu
+          node --input-type=module -e 'import {createServer} from "node:net"; for (const port of [19000,19001]) await new Promise((ok,fail)=>{const s=createServer();s.once("error",fail);s.listen(port,"127.0.0.1",()=>s.close(ok))})'
+          dir="$(mktemp -d "$RUNNER_TEMP/staging-s3.XXXXXXXX")"
+          curl -fsSL --retry 3 -o "$dir/minio" "https://github.com/minio/minio/releases/download/RELEASE.2025-04-22T22-12-26Z/minio.linux-amd64.RELEASE.2025-04-22T22-12-26Z"
+          echo "53e2a2cb16c5366ea6fbbc479c19ddb4c6a0948273e752f740fb1fbf27bb817c  $dir/minio" | sha256sum --check
+          chmod u+x "$dir/minio"
+          export MINIO_ROOT_USER=synthetic-test-user MINIO_ROOT_PASSWORD=synthetic-test-password
+          export MINIO_KMS_SECRET_KEY='my-minio-key:OSMM+vkKUTCvQs9YL/CVMIMt43HFhkUpqJxTmGl6rYw=' MINIO_BROWSER=off HOME="$dir"
+          "$dir/minio" server "$dir/data" --address 127.0.0.1:19000 --console-address 127.0.0.1:19001 >"$dir/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            kill -0 "$pid"
+            if curl -fsS "$FAM_RU_SYNTHETIC_S3_ENDPOINT/minio/health/ready" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "$FAM_RU_SYNTHETIC_S3_ENDPOINT/minio/health/ready" >/dev/null
+          node ru-migration/compat/local-staging/create-synthetic-bucket.mjs
+          bash ru-migration/compat/local-staging/run-smoke.sh
       - name: Exercise deployed runtime wiring with local OIDC and S3
         env:
           CONTAINER_ENGINE: docker

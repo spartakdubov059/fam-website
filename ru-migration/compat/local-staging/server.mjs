@@ -90,9 +90,13 @@ const sessions = new Map();
 // Additional identities exist only for this disposable loopback process.
 const demoIdentities = new Map();
 const mailbox = new Map();
+// Optional real S3 rehearsal is confined to the fixed loopback MinIO endpoint.
+const syntheticS3 = process.env.FAM_RU_SYNTHETIC_S3_ENDPOINT;
+if (syntheticS3 && syntheticS3 !== 'http://127.0.0.1:19000') throw new Error('Only the disposable loopback S3 endpoint is allowed');
 const objects = new Map();
-const media = createS3PendingImageStore({ FAM_RU_S3_ENDPOINT: 'http://127.0.0.1:9000', FAM_RU_S3_BUCKET: 'synthetic',
-  FAM_RU_S3_ACCESS_KEY_ID: 'synthetic', FAM_RU_S3_SECRET_ACCESS_KEY: 'synthetic' }, {
+const mediaConfig = { FAM_RU_S3_ENDPOINT: 'http://127.0.0.1:19000', FAM_RU_S3_BUCKET: 'synthetic-local',
+  FAM_RU_S3_ACCESS_KEY_ID: 'synthetic-test-user', FAM_RU_S3_SECRET_ACCESS_KEY: 'synthetic-test-password', FAM_RU_S3_REGION: 'us-east-1' };
+const memoryMedia = {
   send: async input => {
     if (input.IfNoneMatch === '*' && objects.has(input.Key)) throw Object.assign(new Error('exists'), { name: 'PreconditionFailed' });
     if (objects.size >= 100 && !objects.has(input.Key)) throw new Error('local media capacity reached');
@@ -102,7 +106,9 @@ const media = createS3PendingImageStore({ FAM_RU_S3_ENDPOINT: 'http://127.0.0.1:
     return { ContentType: object.type, ContentLength: object.bytes.length, Body: Readable.from([object.bytes]) }; },
   remove: async input => { objects.delete(input.Key); },
   list: async input => ({ IsTruncated: false, Contents: [...objects.keys()].filter(key => key.startsWith(input.Prefix)).map(Key => ({ Key })) }),
-});
+};
+const media = createS3PendingImageStore(mediaConfig, syntheticS3 ? undefined : memoryMedia);
+if (syntheticS3 && !await media.checkAvailability()) throw new Error('Disposable synthetic S3 bucket unavailable');
 function authenticate(req) {
   const token = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const session = sessions.get(token);
@@ -164,7 +170,7 @@ const localDatabaseReady = createLocalDatabaseReadiness(async signal => {
 const previewListingsApi = req => listingsApi(req, { token: { access_token: 'synthetic-local-mail-only' } });
 const handler = createRequestHandler({ listingsApi: previewListingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({
   mode: 'local-synthetic', ready: false,
-  services: { database: await localDatabaseReady(), auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
+  services: { database: await localDatabaseReady(), auth: 'synthetic-only', objectStorage: syntheticS3 ? 'loopback-s3' : 'memory-only' } }) });
 const server = createServer(async (req, res) => {
   try {
     if (req.headers.host !== `${host}:${port}`) { res.writeHead(403); return res.end(); }
