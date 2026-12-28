@@ -254,6 +254,49 @@ try {
       quote(sha) + ",'merged',null,repeat('b',40)))"));
     assert.equal(cannotMerge, true);
   }
+  // Exercise ambiguous writes through the actual worker and database. A lost
+  // response after commit must not create another plan. A failure before
+  // commit must be recovered by the next lease, never an immediate retry.
+  for (const committed of [false, true]) {
+    const id = await query(submit + result("select to_json(request_id) from public.submit_fam_owner_request(" +
+      quote(randomUUID()) + "::uuid,'FAM_CURRENT'," + quote("Покажи состояние штаба") + ")"));
+    assert.equal(typeof id, "string");
+    await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
+    let finishCalls = 0, oldLease, oldPlan;
+    const interrupted = await processOwnerTriage(async (name, args) => {
+      if (name !== "finish_fam_owner_request_triage") return rpc(name, args);
+      assert.equal(args.p_request_id, id);
+      finishCalls++;
+      oldLease = args.p_lease_token;
+      oldPlan = args.p_plan;
+      if (committed) assert.equal(await rpc(name, args), true);
+      throw new Error("synthetic_connection_interrupted");
+    });
+    assert.equal(interrupted.unsaved, 1);
+    assert.equal(finishCalls, 1);
+    const state = () => query("reset role; " + result(
+      "select jsonb_build_object('status',status,'attempts',attempt_count) from private.fam_owner_request_triage where request_id=" +
+      quote(id) + "::uuid"));
+    assert.deepEqual(await state(), { status: committed ? "plan_ready" : "claimed", attempts: 1 });
+    if (!committed) {
+      await query("reset role; update private.fam_owner_request_triage set lease_expires_at=clock_timestamp()-interval '1 second' " +
+        "where request_id=" + quote(id) + "::uuid;");
+    }
+    const recovered = await processOwnerTriage(rpc);
+    assert.deepEqual(recovered, { claimed: committed ? 0 : 1, plans: committed ? 0 : 1,
+      dispatched: 0, clarification: 0, unsaved: 0 });
+    assert.deepEqual(await state(), { status: "plan_ready", attempts: committed ? 1 : 2 });
+    const stale = await query("reset role; " + result("select to_json(public.finish_fam_owner_request_triage(" +
+      [quote(id)+"::uuid",quote("fam-agent-worker-v1"),quote(oldLease)+"::uuid",
+        quote("plan_ready"),json(oldPlan)].join(",") + "))"));
+    assert.equal(stale, false);
+    const plans = await query("reset role; " + result(
+      "select to_json(count(*)) from private.fam_owner_request_triage_events where request_id=" +
+      quote(id) + "::uuid and event_type='plan_ready'"));
+    assert.equal(plans, 1);
+    const idle = await processOwnerTriage(rpc);
+    assert.deepEqual(idle, { claimed:0, plans:0, dispatched:0, clarification:0, unsaved:0 });
+  }
   await query("rollback;");
   console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
 } finally {
