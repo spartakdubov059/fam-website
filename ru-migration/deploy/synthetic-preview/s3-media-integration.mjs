@@ -7,6 +7,7 @@ import { importLegacyEventImageBatch } from '../../compat/legacy-event-image-imp
 import { inspectLegacyEventImage } from '../../compat/legacy-event-image-migration.mjs';
 import { createSyntheticEventImageAccess, sealSyntheticEventImageBackup,
   restoreSyntheticEventImageBackup } from '../../compat/synthetic-event-image-backup.mjs';
+import { rehearseS3HttpMedia } from './s3-http-rehearsal.mjs';
 const require = createRequire(new URL('../../app/backend/package.json', import.meta.url));
 const { S3Client, CreateBucketCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
 const sharp = require('sharp');
@@ -52,6 +53,7 @@ try {
   assert.deepEqual(await store.get(first.key), bytes);
   assert.equal(await store.delete(first.key, owner), true);
   assert.deepEqual(await store.listUserObjects(owner), []);
+  await rehearseS3HttpMedia(store, png);
   // Exercise the migration and encrypted backup on real, separate S3 buckets.
   await client.send(new CreateBucketCommand({ Bucket: restoreBucket }));
   const owners = new Set([owner]);
