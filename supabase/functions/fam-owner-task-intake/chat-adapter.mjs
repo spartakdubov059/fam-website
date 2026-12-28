@@ -2,6 +2,7 @@ import { ownerLegalGuidance } from "../_shared/fam-legal-risk-options.mjs";
 import { getDevelopmentBrief } from "../_shared/fam-development-advisor.mjs";
 import { projectOwnerDailyDigest } from "./daily-digest.mjs";
 import { buildTeamAdvice } from "../_shared/fam-team-advisor.mjs";
+import { checkedTeamAdvice } from "../_shared/fam-team-advisor-qa.mjs";
 // Transport-neutral adapter. It is not a public MCP endpoint or an auth provider.
 // The server MUST inject an owner-session-bound RPC client, never a service-role client.
 // No token, user identity, arbitrary SQL, or free-text request is accepted as a tool argument.
@@ -57,7 +58,7 @@ function operationsProjection(value, plan, status) {
   const staff = hasStaff ? staffProjection(value.staff) : null;
   if (hasStaff && !staff) return null;
   return Object.freeze({observed_at:value.observed_at,...Object.fromEntries(counts.map(k=>[k,value[k]])),
-    ...(staff?{staff,team_advisory:buildTeamAdvice(staff)}:{})});
+    ...(staff?{staff,team_advisory:checkedTeamAdvice(staff,buildTeamAdvice(staff),"weekly")}:{})});
 }
 function securityProjection(value, plan, status) {
   const checks=["protected_rpc_permissions","private_tables_rls_enabled","private_tables_no_client_grants"];

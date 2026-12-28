@@ -25,3 +25,36 @@ test("advice distinguishes repeat failures from small samples and grants no auth
   rows[2].queue_failed_7d=0;
   assert.equal(buildTeamAdvice(rows).state,"checked_no_signal");
 });
+
+test("independent review rejects altered or unsupported team recommendations", async () => {
+  const { verifyTeamAdvice, checkedTeamAdvice } = await import("../../supabase/functions/_shared/fam-team-advisor-qa.mjs");
+  const { buildDailyTeamAdvice } = await import("../../supabase/functions/_shared/fam-team-advisor.mjs");
+  const weekly=staff(); weekly[0].queue_failed_7d=3;
+  const daily=weekly.map(r=>({role:r.role,completed_24h:r.queue_completed_7d,failed_or_blocked_24h:r.queue_failed_7d}));
+  for (const [rows, advice, window] of [[weekly,buildTeamAdvice(weekly),"weekly"],[daily,buildDailyTeamAdvice(daily),"daily"]]) {
+    assert.equal(verifyTeamAdvice(rows,advice,window).state,"confirmed");
+    for (const altered of [
+      {...advice,release_authorized:true},
+      {...advice,proposals:[]},
+      {...advice,proposals:[{...advice.proposals[0],role:"legal"}]},
+      {...advice,proposals:[{...advice.proposals[0],recommendation:"unverified"}]},
+    ]) {
+      assert.throws(()=>verifyTeamAdvice(rows,altered,window));
+      assert.throws(()=>checkedTeamAdvice(rows,altered,window), /team_advice_qa_failed/);
+    }
+  }
+  assert.equal(verifyTeamAdvice(null,buildTeamAdvice(null),"weekly").state,"no_data");
+});
+
+test("weekly and daily review agree on threshold boundaries and tied roles", async () => {
+  const { verifyTeamAdvice } = await import("../../supabase/functions/_shared/fam-team-advisor-qa.mjs");
+  const { buildDailyTeamAdvice } = await import("../../supabase/functions/_shared/fam-team-advisor.mjs");
+  let seed=217;
+  const next=()=>{ seed=(seed*1664525+1013904223)>>>0; return (seed >>> 16) % 16; };
+  for (let i=0; i<128; i++) {
+    const weekly=staff().map(row=>({...row,queue_completed_7d:next(),queue_failed_7d:next()}));
+    const daily=weekly.map(row=>({role:row.role,completed_24h:row.queue_completed_7d,failed_or_blocked_24h:row.queue_failed_7d}));
+    assert.equal(verifyTeamAdvice(weekly,buildTeamAdvice(weekly),"weekly").release_authorized,false);
+    assert.equal(verifyTeamAdvice(daily,buildDailyTeamAdvice(daily),"daily").release_authorized,false);
+  }
+});

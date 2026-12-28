@@ -1,4 +1,5 @@
 import { buildDailyTeamAdvice } from "../_shared/fam-team-advisor.mjs";
+import { checkedTeamAdvice } from "../_shared/fam-team-advisor-qa.mjs";
 const roles = new Set(["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]);
 const counts = ["active","completed_24h","failed_or_blocked_24h","plans_24h"];
 const exact = (value,keys) => value && typeof value==="object" && !Array.isArray(value) &&
@@ -19,5 +20,5 @@ export function projectOwnerDailyDigest(value, now=Date.now()) {
         counts.some(key=>!Number.isSafeInteger(row[key]) || row[key]<0 || row[key]>999999999))) return null;
   return Object.freeze({scope:value.scope,report_date:value.report_date,generated_at:value.generated_at,
     roles:Object.freeze(value.roles.map(row=>Object.freeze({role:row.role,...Object.fromEntries(counts.map(key=>[key,row[key]]))}))),
-    team_advisory:buildDailyTeamAdvice(value.roles),release_authorized:false});
+    team_advisory:checkedTeamAdvice(value.roles,buildDailyTeamAdvice(value.roles),"daily"),release_authorized:false});
 }
