@@ -4,7 +4,7 @@ services:
     profiles: [school-server]
     image: ${FAM_RU_SCHOOL_IMAGE:-volna-ru:school-server}
     pull_policy: never
-    env_file:
+    env_file: &school_env_file
       - ${FAM_RU_SERVER_ENV_FILE:?Set the path to the private server environment file}
     environment:
       FAM_RU_HOST: 0.0.0.0
@@ -12,7 +12,7 @@ services:
       FAM_RU_MEDIA_ROOT: /var/lib/volna-private-media
       FAM_RU_SMTP_PASSWORD_FILE: /run/fam-ru-secrets/smtp-password
       FAM_RU_YDB_PASSWORD_FILE: /run/fam-ru-secrets/ydb-password
-    volumes:
+    volumes: &school_volumes
       - type: bind
         source: ${FAM_RU_SERVER_SECRETS_DIR:?Set the private secrets directory}
         target: /run/fam-ru-secrets
@@ -34,3 +34,23 @@ services:
       interval: 60s
       timeout: 5s
       retries: 3
+
+  school-job:
+    profiles: [school-jobs]
+    image: ${FAM_RU_SCHOOL_IMAGE:-volna-ru:school-server}
+    pull_policy: never
+    env_file: *school_env_file
+    environment:
+      FAM_RU_SCHOOL_JOBS_ENABLED: "1"
+      FAM_RU_MEDIA_ROOT: /var/lib/volna-private-media
+      FAM_RU_SMTP_PASSWORD_FILE: /run/fam-ru-secrets/smtp-password
+      FAM_RU_YDB_PASSWORD_FILE: /run/fam-ru-secrets/ydb-password
+    volumes: *school_volumes
+    command: ["node", "run-school-job.mjs", "runtime_health"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: "no"
