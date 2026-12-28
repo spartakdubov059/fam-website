@@ -1,11 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createSyntheticPreview } from './server.mjs';
 import { createPreviewRepository } from './repository.mjs';
 const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
+
+test('school event review pages retain tied timestamps and school scope', async () => {
+  const repo = createPreviewRepository(), school = 'synthetic-school';
+  const admin = repo.profiles.get('admin');
+  const event = await repo.createListing({ user_id: admin.id, school_id: school, title: 'Тестовое событие',
+    is_event: true, event_type: 'request', status: 'active' });
+  assert.ok(event.id);
+  for (let i = 0; i < 101; i++) {
+    const id = randomUUID();
+    repo.profiles.set('fixture-' + i, { id, school_id: school, role: 'student', active: true });
+    assert.equal((await repo.registerForEvent(event.id, id, school)).status, 'pending');
+  }
+  const first = await repo.listPendingEventReviewsPage(school);
+  assert.equal(first.applications.length, 100); assert.ok(first.next_cursor);
+  const next = await repo.listPendingEventReviewsPage(school, first.next_cursor);
+  assert.equal(next.applications.length, 1); assert.equal(next.next_cursor, null);
+  assert.equal(new Set([...first.applications, ...next.applications].map(r => r.user_id)).size, 101);
+  assert.deepEqual((await repo.listPendingEventReviewsPage('other-school')).applications, []);
+});
 
 test('poll history paginates across daily quotas without exposing other schools', async t => {
   const start = Date.UTC(2026, 11, 1);
@@ -126,6 +145,12 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     assert.equal(results.data.results[0].message_id, rejected.data.id);
     assert.equal('body' in results.data.results[0], false);
     assert.deepEqual((await call('/api/v1/messages/review-results', { cookie: student })).data.results, []);
+    assert.equal((await call('/api/v1/school/admin/overview', { cookie: student })).status, 403);
+    const overview = await call('/api/v1/school/admin/overview', { cookie: admin });
+    assert.equal(overview.status, 200);
+    assert.ok(overview.data.users.some(p => p.role === 'school_admin'));
+    assert.ok(overview.data.listings.some(p => p.id === id));
+    assert.ok(overview.data.audit.some(a => a.action === 'message_rejected'));
     const page = await call('/api/v1/messages?page=0', { cookie: student });
     assert.equal(page.status, 200); assert.equal(page.data.messages.length, 1);
     assert.equal((await call('/api/v1/messages?page=0', { cookie: admin })).data.messages.length, 0);

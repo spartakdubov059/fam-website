@@ -1,12 +1,13 @@
 // Disposable synthetic preview only. Never used by the production runtime.
 import { randomUUID } from 'node:crypto';
 import { parseMessageCursor, formatMessageCursor } from '../../app/backend/services/message-page-cursor.mjs';
+import { parseEventReviewCursor, formatEventReviewCursor } from '../../app/backend/services/event-review-cursor.mjs';
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
 import { isPrivateAccountMediaKey } from '../../app/backend/media/account-media-keys.mjs';
 import { profileIdentityRevision } from '../../app/backend/services/profile-identity-revision.mjs';
 
 export function createPreviewRepository() {
-  const schoolReports = new Map(), schoolAgentIdeas = new Map(), messageReviews = new Map();
+  const schoolReports = new Map(), schoolAgentIdeas = new Map(), messageReviews = new Map(), schoolAudit = [];
   const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map(), profileRequests = new Map(), avatarReviews = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
@@ -17,6 +18,11 @@ export function createPreviewRepository() {
     person_type: 'student', staff_position: '', staff_verification_status: 'not_required' }]));
   const deletionClaims = new Map(), staffVerificationAudit = [];
   const byId = id => [...profiles.values()].find(p => p.id === id);
+  const audit = (school, actor, target, action) => {
+    schoolAudit.push({ school_id: school, actor: actor.slice(0, 8), target: target.slice(0, 8),
+      action, created_at: new Date().toISOString() });
+    if (schoolAudit.length > 200) schoolAudit.shift();
+  };
   const reviewer = (id, school) => ['school_admin','council_member'].includes(byId(id)?.role) && byId(id)?.school_id === school;
   const project = row => ({ id: row.id, title: row.title, description: row.description, category: row.category,
     price_text: row.price_text, is_event: row.is_event, event_date: row.event_date, event_time: row.event_time,
@@ -262,7 +268,27 @@ export function createPreviewRepository() {
       if (!actor?.active || actor.role !== 'school_admin' || actor.school_id !== schoolId)
         return { ok: false, code: 'forbidden' };
       if (!row || row.school_id !== schoolId) return { ok: false, code: 'listing_unavailable' };
-      return { ok: true, ...removeListing(row) };
+      const removed = removeListing(row);
+      audit(schoolId, actorId, listingId, 'listing_removed');
+      return { ok: true, ...removed };
+    },
+    async getSchoolAdminOverview(school) {
+      if (!school) throw Error('invalid school scope');
+      const users = [...profiles.values()].filter(p => p.active && p.school_id === school)
+        .sort((a,b) => a.role.localeCompare(b.role) || a.first_name.localeCompare(b.first_name)).slice(0,100)
+        .map(({ id, role, first_name, last_name, class_name }) => ({ id, role, first_name, last_name, class_name, created_at: null }));
+      const rows = [...listings.values()].filter(r => r.school_id === school)
+        .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0,100)
+        .map(({ id, title, description, price_text, category, user_id, status, is_event, event_date, created_at, photo_status }) => ({
+          id, title, description, price_text, category, user_id, status, is_event, event_date, created_at, photo_status,
+          moderation_status: status === 'rejected' || photo_status === 'rejected' ? 'rejected' : status === 'pending' ? 'pending' : 'approved',
+          city: null }));
+      const suspensions = typeof repo.listActiveAccountSuspensions === 'function'
+        ? (await repo.listActiveAccountSuspensions(school)).map(({ suspension_id, target_id, target_role, duration_hours, reason, expires_at, created_at }) =>
+          ({ id: suspension_id, target_id, target_role, duration_hours, reason, expires_at, created_at })) : [];
+      return { users, listings: rows, audit: schoolAudit.filter(r => r.school_id === school).slice(-20).reverse()
+        .map(({ actor, target, action, created_at }) => ({ actor, target, action, created_at })),
+        deletion_requests: [], suspensions };
     },
     async getSchoolIdeaDeletionContext({ ideaId, schoolId }) {
       const row = ideas.get(ideaId);
@@ -301,6 +327,20 @@ export function createPreviewRepository() {
       return { listings: rows.slice(page * 100, page * 100 + 100).map(project), has_more: rows.length > (page + 1) * 100, next_cursor: null };
     },
     async listPendingListings(school) { return [...listings.values()].filter(r => r.school_id === school && r.status === 'pending').map(project); },
+    async listPendingListingsPage(school, before = null) {
+      if (!school) throw Error('invalid school scope');
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (before !== null && !cursor) throw Error('invalid listing cursor');
+      const micros = row => BigInt(Date.parse(row.created_at)) * 1000n;
+      const rows = [...listings.values()].filter(r => r.school_id === school && r.status === 'pending'
+        && (!cursor || micros(r) > BigInt(cursor.micros)
+          || (micros(r) === BigInt(cursor.micros) && r.id > cursor.id)))
+        .sort((a,b) => Number(micros(a) - micros(b)) || a.id.localeCompare(b.id));
+      const selected = rows.slice(0,100), last = selected.at(-1), hasMore = rows.length > 100;
+      return { listings: selected.map(r => ({ ...project(r), photo_status: r.photo_status || 'none',
+        photo_url: r.image_key ? '/api/v1/listings/' + r.id + '/photo' : null })),
+        has_more: hasMore, next_cursor: hasMore ? formatMessageCursor(String(micros(last)), last.id) : null };
+    },
     async getListingPhoto(id) { return listings.get(id) || null; },
     async moderateListingPhoto(id, school, reviewerId, decision) {
       const r = listings.get(id);
@@ -391,6 +431,7 @@ export function createPreviewRepository() {
       if (decision === 'approve') messages.set(messageId, { ...r, is_read: false });
       else messageReviews.set(randomUUID(), { message_id: messageId, sender_id: r.sender_id,
         school_id: schoolId, created_at: new Date().toISOString() });
+      audit(schoolId, reviewerId, r.sender_id, decision === 'approve' ? 'message_approved' : 'message_rejected');
       pendingMessages.delete(messageId); return true;
     },
     async listOwnMessageReviewResults(user, school, before = null) {
@@ -482,6 +523,24 @@ export function createPreviewRepository() {
           user_id: r.user_id, status: r.status, created_at: r.created_at, first_name: byId(r.user_id)?.first_name,
           last_name: byId(r.user_id)?.last_name, class_name: byId(r.user_id)?.class_name,
           person_type: 'student', staff_position: null }));
+    },
+    async listPendingEventReviewsPage(school, before = null) {
+      const cursor = before === null ? null : parseEventReviewCursor(before);
+      if (!school || (before !== null && !cursor)) throw Error('invalid event review cursor');
+      const micros = row => BigInt(Date.parse(row.created_at)) * 1000n;
+      const rows = [...registrations.values()].filter(r => r.school_id === school && r.status === 'pending'
+        && listings.get(r.event_id)?.school_id === school && listings.get(r.event_id)?.status === 'active'
+        && (!cursor || micros(r) > BigInt(cursor.micros)
+          || (micros(r) === BigInt(cursor.micros) && (r.event_id > cursor.eventId
+            || (r.event_id === cursor.eventId && r.user_id > cursor.userId)))))
+        .sort((a,b) => Number(micros(a) - micros(b)) || a.event_id.localeCompare(b.event_id) || a.user_id.localeCompare(b.user_id));
+      const selected = rows.slice(0,100), last = selected.at(-1), hasMore = rows.length > 100;
+      return { applications: selected.map(r => {
+        const p = byId(r.user_id);
+        return { event_id: r.event_id, event_title: listings.get(r.event_id)?.title, user_id: r.user_id,
+          status: r.status, created_at: r.created_at, first_name: p?.first_name, last_name: p?.last_name,
+          class_name: p?.class_name, person_type: p?.person_type || 'student', staff_position: p?.staff_position || null };
+      }), has_more: hasMore, next_cursor: hasMore ? formatEventReviewCursor(String(micros(last)), last.event_id, last.user_id) : null };
     },
     async listSchoolPulse(school, user) {
       const feed = [...announcements.values()].filter(r => r.school_id === school).reverse().slice(0, 6);
