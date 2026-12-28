@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from '../server.mjs';
+import { createServer, resolveListenConfiguration } from '../server.mjs';
+
+test('container listens on the platform port unless explicitly overridden', () => {
+  assert.deepEqual(resolveListenConfiguration({}), { host: '127.0.0.1', port: 4178 });
+  assert.deepEqual(resolveListenConfiguration({ PORT: '9090', FAM_RU_HOST: '0.0.0.0' }), { host: '0.0.0.0', port: 9090 });
+  assert.equal(resolveListenConfiguration({ PORT: '9090', FAM_RU_PORT: '4178' }).port, 4178);
+  for (const port of ['0', '65536', '8080junk', '-1', '3.5']) assert.throws(() => resolveListenConfiguration({ PORT: port }));
+});
 
 async function withServer(handler, run) {
   const server = createServer(handler);

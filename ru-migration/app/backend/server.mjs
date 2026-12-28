@@ -6,8 +6,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(here, '../web');
-const host = process.env.FAM_RU_HOST || '127.0.0.1';
-const port = Number.parseInt(process.env.FAM_RU_PORT || '4178', 10);
+export function resolveListenConfiguration(env = process.env) {
+  const rawPort = env.FAM_RU_PORT || env.PORT || '4178';
+  if (typeof rawPort !== 'string' || !/^\d{1,5}$/.test(rawPort) || Number(rawPort) < 1 || Number(rawPort) > 65535)
+    throw new TypeError('invalid_listen_port');
+  return { host: env.FAM_RU_HOST || '127.0.0.1', port: Number(rawPort) };
+}
 const maxBodyBytes = 256 * 1024;
 export const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
@@ -253,6 +257,7 @@ export function createServer(options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { host, port } = resolveListenConfiguration();
   const runtime = await (await import('./runtime.mjs')).createRuntime();
   createServer({ listingsApi: runtime?.listingsApi, authApi: runtime?.authApi, mediaApi: runtime?.mediaApi,
     coderTaskBridge: runtime?.coderTaskBridge, legacyLinkApi: runtime?.legacyLinkApi, legacyLinkConfig: runtime?.legacyLinkConfig,
