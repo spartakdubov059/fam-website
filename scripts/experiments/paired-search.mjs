@@ -50,13 +50,15 @@ function relation(index,test,file) {
     return {kind:'possible_reference',weight:.05};
   return {kind:'unmatched',weight:0};
 }
-export function suggestPairs(index,query,{distinctTests=false}={}) {
+export function suggestPairs(index,query,{distinctTests=false,evidenceOnly=false}={}) {
   const files=rankFiles(index,query).slice(0,2);
   const tests=legacyRank(index.links,query);
   const maxFile=files[0]?.score||1, maxTest=tests[0]?.score||1;
   const pairs=[];
   for(const f of files) for(const t of tests) {
     const link=relation(index.links,t.path,f.path);
+    // An unlinked lexical match is a hint, never a confirmed file/test pair.
+    if (evidenceOnly && !['direct_static','indirect_static'].includes(link.kind)) continue;
     // A zero-score test without a static link is not evidence for this file.
     if (t.score <= 0 && !['direct_static','indirect_static'].includes(link.kind)) continue;
     pairs.push({file:f.path,test:t.path,kind:link.kind,via:link.via||null,

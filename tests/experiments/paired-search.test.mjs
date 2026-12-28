@@ -37,3 +37,19 @@ test('unrelated query does not fabricate file or test candidates',()=>{
   assert.deepEqual(result.baseline_tests,[]);
   assert.deepEqual(result.pairs,[]);
 });
+
+test('evidence-only mode abstains on literal and unlinked matches',()=>{
+  const index=preparePaired(new Map([
+    ['scripts/core.mjs','export const core=1;'],
+    ['tests/a.test.mjs','const s="scripts/core.mjs";'],
+    ['tests/b.test.mjs','import "../scripts/core.mjs";']
+  ]));
+  const result=suggestPairs(index,'core',{evidenceOnly:true});
+  assert.ok(result.pairs.length>0);
+  assert.ok(result.pairs.every(pair=>['direct_static','indirect_static'].includes(pair.kind)));
+  const noLink=preparePaired(new Map([
+    ['scripts/core.mjs','export const core=1;'],
+    ['tests/a.test.mjs','const s="scripts/core.mjs";']
+  ]));
+  assert.deepEqual(suggestPairs(noLink,'core',{evidenceOnly:true}).pairs,[]);
+});

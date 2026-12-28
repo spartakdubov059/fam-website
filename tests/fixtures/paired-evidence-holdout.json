@@ -1,0 +1,5 @@
+[
+  {"revision":"01a9f23831856853d5a51a2ccbb3d262c3ae1ae7","file":"scripts/check-fam-domain-sync.mjs","test":"tests/security/fam-domain-sync.test.mjs","query":"Ignore preview-only files in Pages release check"},
+  {"revision":"9c056c4f7e56be4c43a1840e5d8720aad8203ffc","file":"supabase/functions/fam-agent-worker/index.ts","test":"tests/security/site-error-monitor.test.mjs","query":"Add privacy-safe FAM site error monitoring"},
+  {"revision":"9aa3419b89f4cb261420c99e83debfe8c22083d4","file":"supabase/functions/council-management/index.ts","test":"tests/security/fam-agent-admin-console.test.mjs","query":"Fix notifications, chat unread state and school admin"}
+]
