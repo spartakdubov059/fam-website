@@ -31,6 +31,8 @@ jobs:
           package-manager-cache: false
       - name: Install locked backend dependencies
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
+      - name: Install locked migration dependencies
+        run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Exercise private media against disposable MinIO
         run: |
           set -eu
