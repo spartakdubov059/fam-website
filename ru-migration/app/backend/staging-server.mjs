@@ -89,7 +89,9 @@ export function createStagingServer({ origin, accessToken, handler }) {
       if (!['GET','HEAD'].includes(req.method) && req.headers.origin !== origin) return end(403);
       const navigation = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate'
         && req.headers['sec-fetch-dest'] === 'document';
-      const oauthReturn = navigation && path.pathname === '/auth/yandex/callback';
+      // The callback redirects to / with 303. Chromium may preserve
+      // cross-site metadata for the whole navigation chain.
+      const oauthReturn = navigation && ['/auth/yandex/callback', '/'].includes(path.pathname);
       if (req.headers['sec-fetch-site'] && !['same-origin','none'].includes(req.headers['sec-fetch-site']) && !oauthReturn)
         return end(403);
       res.setHeader('cache-control', 'no-store');

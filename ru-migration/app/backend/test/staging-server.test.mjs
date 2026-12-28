@@ -56,6 +56,11 @@ test('gate rejects wrong host, missing credentials and cross-origin writes', asy
     assert.equal(await call({ authorization: auth, 'sec-fetch-site': 'cross-site' }), 403);
     assert.equal(await call({ authorization: auth, 'sec-fetch-site': 'cross-site',
       'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, 'GET', '/auth/yandex/callback'), 200);
+    // Browsers can retain cross-site metadata across the OAuth 303 to home.
+    assert.equal(await call({ authorization: auth, 'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, 'GET', '/'), 200);
+    assert.equal(await call({ authorization: auth, 'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }, 'GET', '/'), 403);
     assert.equal(await call({ authorization: auth }, 'GET', '/%2e%2e/private'), 400);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
