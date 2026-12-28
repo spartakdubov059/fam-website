@@ -18,8 +18,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Build isolated preview image
-        run: docker build -f ru-migration/deploy/synthetic-preview/Dockerfile -t volna-synthetic-preview ru-migration
+      - name: Prepare and validate the actual upload archive
+        run: |
+          python3 ru-migration/deploy/synthetic-preview/package.py HEAD "$RUNNER_TEMP/preview.zip"
+          python3 - <<'PYZIP'
+          import pathlib, os, zipfile
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root / "preview.zip") as archive:
+              names = archive.namelist()
+              assert archive.testzip() is None
+              assert {"Dockerfile", "app/backend/package-lock.json", "deploy/synthetic-preview/server.mjs"} <= set(names)
+              assert len(names) == len(set(names))
+              for name in names:
+                  parts = pathlib.PurePosixPath(name).parts
+                  assert parts and not name.startswith("/") and ".." not in parts
+                  assert not any(part in {"node_modules", ".git"} or part.startswith(".env") for part in parts)
+                  assert not name.endswith((".pem", ".key", ".log"))
+              archive.extractall(root / "preview-context")
+          PYZIP
+      - name: Build isolated preview image from upload archive
+        run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image
         run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs
   mobile-browser:
