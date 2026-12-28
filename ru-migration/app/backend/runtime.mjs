@@ -32,6 +32,7 @@ import { createYandexPostboxSender } from './services/yandex-postbox.mjs';
 import { createStepUpCookie } from './auth/step-up-cookie.mjs';
 import { initializeOptionalLocalModeration } from './services/optional-local-moderation.mjs';
 import { createLegacyLinkRuntime } from './services/legacy-link-runtime.mjs';
+import { createAccountRecoveryRequests } from './services/account-recovery-requests.mjs';
 
 export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, schemaReady = false, mediaConfigured, mediaReady = false }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
@@ -192,6 +193,14 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   let legacyLink = null;
   try { if (!allowBackgroundJobsOnly) legacyLink = createLegacyLinkRuntime({ env, sql, authenticate, stepUpCookie }); }
   catch (error) { await driver.close(); throw error; }
+  let accountRecoveryApi = null;
+  if (!allowBackgroundJobsOnly && env.FAM_RU_ACCOUNT_RECOVERY_ENABLED === '1') {
+    try {
+      if (!legacyLink) throw new Error('legacy linking must be configured for recovery intake');
+      accountRecoveryApi = createAccountRecoveryRequests({ sql, authenticate, stepUpCookie,
+        origin: new URL(env.FAM_RU_YANDEX_REDIRECT_URI).origin, key: env.FAM_RU_SESSION_SECRET });
+    } catch (error) { await legacyLink?.close(); await driver.close(); throw error; }
+  }
   // Explicit opt-in; the model and its package must be provisioned locally.
   const { advisor: moderationAdvisor, status: moderationAdvisorStatus } = await initializeOptionalLocalModeration({
     enabled: env.FAM_RU_LOCAL_MODERATION_ADVISOR === '1' && !allowBackgroundJobsOnly,
@@ -271,7 +280,8 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     listingsApi,
     mediaApi,
     legacyLinkApi: legacyLink?.handle || null,
-    legacyLinkConfig: legacyLink?.publicConfig || null,
+    accountRecoveryApi,
+    legacyLinkConfig: legacyLink?.publicConfig ? { ...legacyLink.publicConfig, recoveryAvailable: Boolean(accountRecoveryApi) } : null,
     getReadiness,
     getBackgroundReadiness: async () => ({ database: await probeYdbReadiness(), objectStorageConfigured: mediaConfigured }),
     getRuBackgroundQueueHealth: async () => {

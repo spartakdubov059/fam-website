@@ -216,6 +216,10 @@ export const MIGRATION_DISPOSITIONS=Object.freeze(['retain_reviewed','derive','r
 export const RU_TABLE_MIGRATION_POLICY=Object.freeze(Object.fromEntries(rows.map(([table,disposition,required_review])=>[table,Object.freeze({disposition,required_review})])));
 // RU-owned operational schema; this table has no legacy source and starts empty.
 export const RU_SYSTEM_TABLE_POLICY=Object.freeze({
+ fam_account_recovery_requests:Object.freeze({
+  disposition:'restart_controlled',
+  required_review:'RU-only manual recovery requests. Start empty; a ticket never proves ownership or links an account.',
+ }),
  fam_auth_sessions:Object.freeze({
   disposition:'reauthorize',
   required_review:'RU-owned short-lived sessions must be issued after fresh authentication; never import old session identifiers, cookies or revocation state.',

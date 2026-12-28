@@ -32,7 +32,7 @@ function fixture(){
     fam_account_deletion_requests:[],fam_account_deletion_open:[],
     fam_schools:[],fam_school_bootstrap_seals:[],fam_agent_ideas:[],fam_agent_school_daily_reports:[],
     fam_agent_daily_reports:[],fam_legacy_agent_event_archive:[],fam_legacy_migration_profiles:[],fam_submission_quotas:[],
-    fam_avatar_reviews:[],fam_pending_media:[]};
+    fam_avatar_reviews:[],fam_pending_media:[],fam_account_recovery_requests:[]};
   const sql=async parts=>[tables[/FROM (\w+)/.exec(parts.join(''))[1]]];
   return {plans,tables,sql};
 }
@@ -106,4 +106,10 @@ test('validated listings without media can be recovered but incomplete media pla
   assert.equal((await checkSyntheticContentInventory(sql,plans)).ok,true);
   plans[0].code='LISTING_MEDIA_MAPPING_READY';
   assert.equal((await checkSyntheticContentInventory(sql,plans)).code,'INVALID_SYNTHETIC_CONTENT_SCOPE');
+});
+
+test('manual recovery tickets are never adopted into a synthetic migration',async()=>{
+  const {plans,tables,sql}=fixture();
+  tables.fam_account_recovery_requests.push({requester_key:'foreign'});
+  assert.equal((await checkSyntheticContentInventory(sql,plans)).code,'SYNTHETIC_CONTENT_INVENTORY_CONFLICT');
 });

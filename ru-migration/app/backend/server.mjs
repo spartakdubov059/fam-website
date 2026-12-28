@@ -60,9 +60,14 @@ function sendMediaResult(res, result) {
   return sendJson(res, result.status, result.body);
 }
 
-export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, legacyLinkConfig = null, getReadiness = defaultReadiness } = {}) {
+export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, legacyLinkConfig = null, accountRecoveryApi = null, getReadiness = defaultReadiness } = {}) {
   return async (req, res, functionContext = null) => {
   const url = new URL(req.url || '/', 'http://localhost');
+  if (url.pathname === '/api/v1/account-recovery/request') {
+    if (!accountRecoveryApi) return sendJson(res, 503, { ok: false, error: 'recovery_unavailable' });
+    try { const result = await accountRecoveryApi(req); return sendJson(res, result.status, result.body); }
+    catch { return sendJson(res, 503, { ok: false, error: 'recovery_unavailable' }); }
+  }
   if (req.method === 'GET' && url.pathname === '/api/v1/account-link/config') {
     return legacyLinkConfig ? sendJson(res, 200, { ok: true, ...legacyLinkConfig })
       : sendJson(res, 404, { ok: false, error: 'link_unavailable' });
@@ -251,6 +256,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const runtime = await (await import('./runtime.mjs')).createRuntime();
   createServer({ listingsApi: runtime?.listingsApi, authApi: runtime?.authApi, mediaApi: runtime?.mediaApi,
     coderTaskBridge: runtime?.coderTaskBridge, legacyLinkApi: runtime?.legacyLinkApi, legacyLinkConfig: runtime?.legacyLinkConfig,
+    accountRecoveryApi: runtime?.accountRecoveryApi,
     getReadiness: runtime?.getReadiness }).listen(port, host, () => {
     console.log(`FAM RU isolated copy listening on http://${host}:${port}`);
   });

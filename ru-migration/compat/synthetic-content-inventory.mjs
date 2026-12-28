@@ -112,6 +112,7 @@ export async function checkSyntheticContentInventory(sql,plans,{complete=false}=
     [quotaKeys,['user_id','action','window_us'],10000],
     [avatarIds,['id'],20000],
     [mediaKeys,['object_key'],60000],
+    [[],['requester_key'],10000],
   ];
   const expected=[];
   for(const [items,fields,max] of scopes){
@@ -160,6 +161,7 @@ export async function checkSyntheticContentInventory(sql,plans,{complete=false}=
         FROM fam_submission_quotas LIMIT 10001;`)[0],
       (await sql`SELECT id FROM fam_avatar_reviews LIMIT 20001;`)[0],
       (await sql`SELECT object_key FROM fam_pending_media LIMIT 60001;`)[0],
+      (await sql`SELECT requester_key FROM fam_account_recovery_requests LIMIT 10001;`)[0],
     ];
     for(let i=0;i<actual.length;i++){
       if(!Array.isArray(actual[i])||actual[i].length>expected[i].size)

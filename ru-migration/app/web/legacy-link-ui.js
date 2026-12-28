@@ -61,6 +61,23 @@ export async function initializeLegacyLinkUi({document=globalThis.document,fetch
   const submit=element('button','Начать связывание');submit.type='submit';submit.className='ru-button';form.append(submit);
   const status=element('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   section.append(form,status);main.prepend(section);
+  if(config.recoveryAvailable===true){
+    const recovery=element('button','Нет доступа к старому аккаунту');
+    recovery.type='button';recovery.className='ru-button';section.append(recovery);
+    recovery.addEventListener('click',async()=>{
+      if(recovery.disabled)return;
+      recovery.disabled=true;
+      try{
+        await confirmTargetByEmail({fetchImpl,readCode:async()=>promptImpl('Введите код подтверждения Яндекс ID')});
+        const response=await fetchImpl('/api/v1/account-recovery/request',{method:'POST',
+          credentials:'same-origin',cache:'no-store'});
+        const result=await response.json();
+        if(!response.ok||!result.ok||typeof result.ticket!=='string')throw Error('recovery_unavailable');
+        status.textContent='Номер обращения: '+result.ticket+'. Передайте его уполномоченному сотруднику школы по согласованному каналу. Доступ к старому аккаунту пока не предоставлен.';
+      }catch{status.textContent='Обращение не создано. Войдите через Яндекс ID и повторите подтверждение.';}
+      finally{recovery.disabled=false;}
+    });
+  }
   let pending=null;
   try{const raw=storage.getItem(pendingKey);if(raw){const parsed=JSON.parse(raw);if(validLinkPending(parsed))pending=parsed;else storage.removeItem(pendingKey);}}catch{}
   if(pending){

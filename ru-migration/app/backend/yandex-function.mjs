@@ -172,6 +172,7 @@ async function getProductionHandler() {
         coderTaskBridge: runtime?.coderTaskBridge,
         legacyLinkApi: runtime?.legacyLinkApi,
         legacyLinkConfig: runtime?.legacyLinkConfig,
+        accountRecoveryApi: runtime?.accountRecoveryApi,
         getReadiness: runtime?.getReadiness,
       }) });
     })().catch(error => { productionHandler = null; throw error; });

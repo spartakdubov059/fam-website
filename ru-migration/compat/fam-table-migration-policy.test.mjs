@@ -51,7 +51,7 @@ test('mapper-backed YDB importer target inventory is explicit and matches code w
 
 test('every actual YQL CREATE TABLE has a unique reviewed disposition; no missing or invented table',()=>{
  const tables=readdirSync(root).filter(f=>f.endsWith('.yql')).flatMap(f=>[...readFileSync(new URL(f,root),'utf8').replace(/^\s*--.*$/gm,'').matchAll(/\bCREATE\s+TABLE\s+(fam_[a-z0-9_]+)\s*\(/gi)].map(m=>m[1]));
- assert.equal(tables.length,45);
+ assert.equal(tables.length,46);
  const migrationTables=tables.filter(table=>RU_MIGRATION_TABLES.includes(table));
  const systemTables=tables.filter(table=>!RU_MIGRATION_TABLES.includes(table));
  assert.deepEqual([...migrationTables].sort(),[...RU_MIGRATION_TABLES].sort());

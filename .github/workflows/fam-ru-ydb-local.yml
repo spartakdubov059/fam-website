@@ -226,6 +226,7 @@ jobs:
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/56_school_bootstrap_seals.yql)"
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/57_auth_sessions.yql)"
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/58_school_admin_audit_role_links.yql)"
+          docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s "$(cat ru-migration/app/backend/schema/59_account_recovery_requests.yql)"
       - name: Confirm nullable source columns in disposable YDB schema
         run: |
           docker exec fam-ru-test-ydb /ydb -e grpc://localhost:2136 -d /local --no-discovery scheme describe /local/fam_school_announcements
@@ -255,6 +256,8 @@ jobs:
         run: node ru-migration/compat/integration-synthetic-school-agent-report-import.mjs
       - name: Exercise one-time school admin bootstrap on synthetic data
         run: node ru-migration/compat/integration-initial-school-admin-bootstrap.mjs
+      - name: Exercise isolated account recovery intake
+        run: node ru-migration/compat/integration-account-recovery-requests.mjs
       - name: Exercise the private S3 adapter over local HTTP with synthetic data
         run: node ru-migration/compat/integration-s3-adapter.mjs
       - name: Verify server-side session revocation in YDB

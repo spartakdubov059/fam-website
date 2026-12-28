@@ -1,0 +1,11 @@
+-- RU-only requests. A ticket never grants access or proves legacy ownership.
+CREATE TABLE fam_account_recovery_requests (
+  requester_key Utf8 NOT NULL,
+  ticket_id Utf8 NOT NULL,
+  status Utf8 NOT NULL,
+  created_at Timestamp NOT NULL,
+  expires_at Timestamp NOT NULL,
+  PRIMARY KEY (requester_key),
+  INDEX fam_account_recovery_ticket_idx GLOBAL SYNC ON (ticket_id)
+    COVER (status, created_at, expires_at)
+) WITH (TTL = Interval("PT0S") ON expires_at);
