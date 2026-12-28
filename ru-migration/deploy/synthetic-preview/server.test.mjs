@@ -1,4 +1,5 @@
 import test from 'node:test';
+import './yandex-preview-bridge.test.mjs';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';

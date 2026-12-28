@@ -107,9 +107,10 @@ function cookie(name, value, { path, maxAge, secure }) {
   return `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
-export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessionStore, fetchImpl = globalThis.fetch, now = Date.now }) {
+export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessionStore, fetchImpl = globalThis.fetch, now = Date.now, includeEmail = true }) {
   if (typeof clientId !== 'string' || !clientId.trim() || typeof redirectUri !== 'string'
       || typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32 || typeof fetchImpl !== 'function'
+      || typeof includeEmail !== 'boolean'
       || !['register', 'isActive', 'revoke'].every(method => typeof sessionStore?.[method] === 'function')) {
     throw new TypeError('complete Yandex ID auth configuration is required');
   }
@@ -163,7 +164,7 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessi
       const authorize = new URL(AUTHORIZATION_ENDPOINT);
       authorize.search = new URLSearchParams({
         response_type: 'code', client_id: clientId, redirect_uri: callback.toString(),
-        scope: 'login:info login:email', state, code_challenge: challenge, code_challenge_method: 'S256',
+        scope: includeEmail ? 'login:info login:email' : 'login:info', state, code_challenge: challenge, code_challenge_method: 'S256',
         ...(consentRefresh ? { force_confirm: 'yes' } : {}),
       }).toString();
       return { status: 302, headers: {
@@ -202,7 +203,7 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessi
         const sid = randomBytes(32).toString('hex');
         if (await sessionStore.register({ sid, issuer: YANDEX_ISSUER, subject: profile.id,
           expiresAt: issued + SESSION_SECONDS }) !== true) throw new Error('session_registration_failed');
-        const email = encryptEmail(profile.default_email || profile.email, secret);
+        const email = includeEmail ? encryptEmail(profile.default_email || profile.email, secret) : null;
         const session = encodeSigned({ kind: 'session', sid, iss: YANDEX_ISSUER, sub: profile.id,
           ...(stateToken.linkChallenge?{linkChallenge:stateToken.linkChallenge}:{}),
           ...(email ? { email } : {}), iat: issued, exp: issued + SESSION_SECONDS }, secret);

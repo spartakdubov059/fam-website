@@ -17,8 +17,9 @@ import { addPreviewRoles } from './role-demo.mjs';
 import { createStepUpCookie } from '../../app/backend/auth/step-up-cookie.mjs';
 import { isPrivateAccountMediaKey } from '../../app/backend/media/account-media-keys.mjs';
 import { createPreviewRequestBudget } from './request-budget.mjs';
+import { createPreviewYandexBridge } from './yandex-preview-bridge.mjs';
 
-export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
+export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true, yandexConfig } = {}) {
   const publicUrl = new URL(origin);
   const local = ['127.0.0.1','localhost'].includes(publicUrl.hostname) && publicUrl.protocol === 'http:';
   if (publicUrl.origin !== origin || (!local && (publicUrl.protocol !== 'https:' || !trustedTlsProxy))
@@ -26,10 +27,13 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   const digest = s => createHash('sha256').update(s).digest();
   const expected = digest('demo:' + accessToken);
   const repository = createPreviewRepository(), sessions = new Map(), objects = new Map(), newIdentities = new Set();
+  const bridge = yandexConfig ? createPreviewYandexBridge({ ...yandexConfig, origin }) : null;
+  const externalAccounts = new Map(), externalIds = new Set(), verifiedAccount = Symbol('verified-preview-yandex-account');
   const sessionId = req => /(?:^|;\s*)volna_preview=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const authenticate = req => {
     const s = sessions.get(sessionId(req));
     const profile = s && repository.profiles.get(s.account);
+    if (s?.sourceKey && req[verifiedAccount] !== s.sourceKey) return null;
     return s && s.expires > Date.now() && (profile?.active || (!profile && newIdentities.has(s.account)))
       ? { issuer: 'https://synthetic.invalid', subject: s.account } : null;
   };
@@ -141,8 +145,12 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
     const end = status => { res.writeHead(status, { 'cache-control': 'no-store' }); res.end(); };
     try {
       await seeded;
+      const requestPath = new URL(req.url, origin).pathname;
+      const topNavigation = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate'
+        && req.headers['sec-fetch-dest'] === 'document';
+      const oauthReturn = bridge && topNavigation && ['/auth/yandex/callback','/'].includes(requestPath);
       if (req.headers.host !== publicUrl.host || (req.headers['sec-fetch-site']
-        && !['same-origin','none'].includes(req.headers['sec-fetch-site']))) return end(403);
+        && !['same-origin','none'].includes(req.headers['sec-fetch-site']) && !oauthReturn)) return end(403);
       const auth = /^Basic ([A-Za-z0-9+/]+={0,2})$/.exec(req.headers.authorization || '');
       const decoded = auth ? Buffer.from(auth[1], 'base64') : Buffer.alloc(0);
       if (!auth || decoded.toString('base64') !== auth[1] || !timingSafeEqual(digest(decoded), expected)) {
@@ -154,6 +162,29 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       const url = new URL(req.url, origin);
       if (url.origin !== origin || /\\|%(?:2f|5c|25|2e)/i.test(req.url.split('?')[0])) return end(400);
       res.setHeader('cache-control', 'no-store');
+      const current = sessions.get(sessionId(req));
+      if (bridge && current?.sourceKey) req[verifiedAccount] = await bridge.verify(req);
+      if (bridge && url.pathname === '/auth/yandex/real-start' && req.method === 'GET') {
+        const result = await bridge.start(req); res.writeHead(result.status, result.headers); return res.end();
+      }
+      if (bridge && url.pathname === '/auth/yandex/callback' && req.method === 'GET') {
+        const { response, key } = await bridge.callback(req);
+        if (!key) { res.writeHead(response.status, response.headers); return res.end(); }
+        let account = externalAccounts.get(key);
+        for (const [k,v] of sessions) if (v.expires <= Date.now()) sessions.delete(k);
+        if ((!account && (newIdentities.size >= 20 || externalAccounts.size >= 20)) || sessions.size >= 100
+            || (account && !newIdentities.has(account))) return end(503);
+        if (!account) {
+          account = 'new-' + randomBytes(16).toString('hex');
+          externalAccounts.set(key, account); externalIds.add(account); newIdentities.add(account);
+        }
+        sessions.delete(sessionId(req));
+        const token = randomBytes(32).toString('hex');
+        sessions.set(token, { account, sourceKey:key, expires:Date.now() + 3600000 });
+        const cookies = [...response.headers['set-cookie'], cookie(token)];
+        res.writeHead(response.status, { ...response.headers, 'set-cookie':cookies }); return res.end();
+      }
+      if (current?.sourceKey && url.pathname.startsWith('/preview/link')) return end(403);
       if (await recovery(req, res)) return;
       if (url.pathname === '/preview/staff') return await staff(req, res);
       if (!local) res.setHeader('strict-transport-security', 'max-age=31536000');
@@ -165,16 +196,17 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
           'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
         // These identifiers are generated by this process, never supplied by users.
-        const returning = [...newIdentities].map((id, index) => {
+        const returning = [...newIdentities].filter(id => !externalIds.has(id)).map((id, index) => {
           const profile = repository.profiles.get(id);
           const state = profile ? (profile.active ? 'профиль одобрен' : 'доступ ограничен') : 'без профиля или на проверке';
           return '<button name="account" value="' + id + '">Тестовый аккаунт ' + (index + 1) + ' · ' + state + '</button> ';
         }).join('');
-        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button> ' + returning + '</form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/step-up-mail">Код подтверждения действий</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p><p><a href="/preview/recovery">Восстановление тестового аккаунта</a></p></html>');
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><h1>Синтетический вход</h1>' + (bridge ? '<p><a href="/auth/yandex/real-start">Войти через Яндекс ID в отдельный тестовый профиль</a>. Только для согласованной проверки взрослым.</p>' : '') + '<p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button> ' + returning + '</form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/step-up-mail">Код подтверждения действий</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p><p><a href="/preview/recovery">Восстановление тестового аккаунта</a></p></html>');
       }
       if (url.pathname === '/preview/login' && req.method === 'POST') {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }
         let account = new URLSearchParams(body).get('account');
+        if (externalIds.has(account)) return end(403);
         if (account === 'new') {
           if (newIdentities.size >= 20) return end(503);
           account = 'new-' + randomBytes(16).toString('hex'); newIdentities.add(account);
@@ -198,7 +230,13 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         return res.end(row && row.expires > Date.now() ? 'Тестовый код: ' + row.code : 'Нет тестовых писем');
       }
       if (url.pathname === '/auth/yandex/logout' && req.method === 'POST') {
-        sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie': cookie(''), 'content-type': 'application/json' });
+        if (bridge) {
+          const result = await bridge.logout(req);
+          if (result.status !== 204) { res.writeHead(result.status, result.headers); return res.end(JSON.stringify(result.body)); }
+          sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie':[cookie(''), result.headers['set-cookie']], 'content-type':'application/json' });
+        } else {
+          sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie':cookie(''), 'content-type':'application/json' });
+        }
         return res.end('{"ok":true}');
       }
       if (await syntheticLink.handle(req, res)) return;
@@ -227,6 +265,10 @@ if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).
     throw Error('public bind requires explicit TLS proxy configuration');
   const port = Number(env.PORT || 4178);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('invalid port');
+  if (env.FAM_RU_PREVIEW_REAL_YANDEX && env.FAM_RU_PREVIEW_REAL_YANDEX !== '1') throw Error('invalid Yandex opt-in');
+  const yandexConfig = env.FAM_RU_PREVIEW_REAL_YANDEX === '1' ? {
+    clientId:env.FAM_RU_YANDEX_CLIENT_ID, sessionSecret:env.FAM_RU_PREVIEW_YANDEX_SESSION_SECRET,
+  } : undefined;
   createSyntheticPreview({ origin: env.FAM_RU_PREVIEW_ORIGIN, accessToken: env.FAM_RU_PREVIEW_ACCESS_TOKEN,
-    trustedTlsProxy: env.FAM_RU_PREVIEW_TRUST_TLS_PROXY === '1' }).listen(port, host);
+    trustedTlsProxy: env.FAM_RU_PREVIEW_TRUST_TLS_PROXY === '1', yandexConfig }).listen(port, host);
 }
