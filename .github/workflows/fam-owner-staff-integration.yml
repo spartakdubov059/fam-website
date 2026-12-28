@@ -47,6 +47,7 @@ jobs:
   synthetic-owner-replay:
     needs: qwen-evidence
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17
