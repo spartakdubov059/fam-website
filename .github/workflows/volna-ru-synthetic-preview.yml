@@ -22,3 +22,23 @@ jobs:
         run: docker build -f ru-migration/deploy/synthetic-preview/Dockerfile -t volna-synthetic-preview ru-migration
       - name: Test real HTTP flows in the built image
         run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs
+  mobile-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install locked backend dependencies
+        run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
+      - name: Exercise mobile preview in Chromium
+        env:
+          FAM_RU_CHROMIUM_NO_SANDBOX: "1"
+        run: |
+          export FAM_RU_CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          test -x "$FAM_RU_CHROMIUM"
+          node ru-migration/deploy/synthetic-preview/browser-smoke.mjs

@@ -1,0 +1,79 @@
+// Mobile browser smoke for the isolated preview. Requires an installed Chromium.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createSyntheticPreview } from './server.mjs';
+
+const executable = process.env.FAM_RU_CHROMIUM;
+if (!executable) throw Error('Set FAM_RU_CHROMIUM');
+const probe = createServer();
+await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+const port = probe.address().port;
+await new Promise(resolve => probe.close(resolve));
+const origin = 'http://127.0.0.1:' + port, token = randomBytes(32).toString('base64url');
+const server = createSyntheticPreview({ origin, accessToken: token });
+await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+const profile = await mkdtemp(join(tmpdir(), 'volna-preview-browser-'));
+const args = ['--headless', '--disable-gpu', '--remote-debugging-port=0', '--user-data-dir=' + profile];
+if (process.env.FAM_RU_CHROMIUM_NO_SANDBOX === '1') args.push('--no-sandbox');
+const chrome = spawn(executable, [...args, 'about:blank'], { stdio: 'ignore' });
+let socket;
+try {
+  let page;
+  for (let i = 0; i < 200 && chrome.exitCode === null; i++) {
+    try {
+      const debugPort = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
+      const pages = await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json();
+      page = pages.find(p => p.type === 'page' && p.webSocketDebuggerUrl);
+      if (page) break;
+    } catch {}
+    await delay(100);
+  }
+  assert.ok(page, 'Chromium debugging endpoint unavailable');
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let id = 0; const pending = new Map(), errors = [];
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const key = ++id, timer = setTimeout(() => { pending.delete(key); reject(Error(method + ' timeout')); }, 15000);
+    pending.set(key, { resolve, reject, timer }); socket.send(JSON.stringify({ id: key, method, params }));
+  });
+  socket.onmessage = event => {
+    const msg = JSON.parse(event.data), task = pending.get(msg.id);
+    if (task) { pending.delete(msg.id); clearTimeout(task.timer); msg.error ? task.reject(Error(msg.error.message)) : task.resolve(msg.result); }
+    if (msg.method === 'Fetch.requestPaused') void send('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(e => errors.push(e.message));
+    if (msg.method === 'Fetch.authRequired') void send('Fetch.continueWithAuth', { requestId: msg.params.requestId,
+      authChallengeResponse: { response: 'ProvideCredentials', username: 'demo', password: token } }).catch(e => errors.push(e.message));
+  };
+  const evaluate = async expression => {
+    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw Error(r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const until = async expression => {
+    for (let i = 0; i < 200; i++) { try { if (await evaluate(expression)) return; } catch {} await delay(100); }
+    throw Error('Browser condition failed: ' + expression + ' ' + errors.join(','));
+  };
+  await send('Page.enable'); await send('Runtime.enable');
+  await send('Fetch.enable', { handleAuthRequests: true });
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send('Page.navigate', { url: origin + '/auth/yandex/start' });
+  await until("!!document.querySelector('button[value=student]')");
+  await evaluate("document.querySelector('button[value=student]').click()");
+  await until("location.pathname === '/' && document.readyState === 'complete' && !!document.querySelector('#ruListingForm')");
+  await until("fetch('/api/v1/listings').then(r=>r.json()).then(x=>x.listings.length===3)");
+  await until("fetch('/api/v1/pulse').then(r=>r.json()).then(x=>x.polls.length===1)");
+  await until("!!document.querySelector('#bannerCarousel') && !!document.querySelector('#ruOpenMessages')");
+  assert.equal(await evaluate('window.innerWidth'), 390);
+  assert.deepEqual(errors, []);
+  console.log('Mobile synthetic login, interface and API smoke passed');
+} finally {
+  socket?.close(); chrome.kill('SIGTERM');
+  await new Promise(resolve => { if (chrome.exitCode !== null || chrome.signalCode !== null) resolve(); else chrome.once('exit', resolve); });
+  server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  await rm(profile, { recursive: true, force: true });
+}
