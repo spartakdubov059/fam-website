@@ -1,5 +1,5 @@
 // Bounded public index reader. Never returns partial days or grants legal approval.
-import { boundedHtml, fetchPublicationIndex, parsePublicationIndex, publicationIndexUrl } from "./fam-legal-publication-monitor.mjs";
+import { readPublicationIndex, parsePublicationIndex, publicationIndexUrl } from "./fam-legal-publication-monitor.mjs";
 
 const PAGE_SIZE = 200;
 const MAX_DOCUMENTS = 2000;
@@ -34,8 +34,7 @@ export async function readLegalPages({ date, fetchImpl = fetch, clock = Date.now
     url.searchParams.set("index", String(page));
     let html;
     try {
-      const response = await fetchPublicationIndex(date, fetchImpl, { url: url.toString(), deadline, clock });
-      html = await boundedHtml(response);
+      ({ html } = await readPublicationIndex(date, fetchImpl, { url: url.toString(), deadline, clock }));
     } catch { return fail("source_unavailable"); }
     pages++;
     if (clock() > deadline) return fail("time_budget");

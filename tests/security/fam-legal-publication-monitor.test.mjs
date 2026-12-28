@@ -292,3 +292,16 @@ test("paginated official index retries transport failures without losing the pag
   assert.equal(denied.state, "unavailable");
   assert.equal(attempts, 1);
 });
+
+test("a broken response stream retries the official alternate before recording", async () => {
+  const calls = [];
+  const result = await observeLegalPublications({ now, fetchImpl: async url => {
+    calls.push(new URL(url).origin);
+    if (calls.length === 1) return new Response(new ReadableStream({
+      start(controller) { controller.error(new Error("synthetic stream failure")); },
+    }), { headers: { "content-type": "text/html" } });
+    return new Response(html, { headers: { "content-type": "text/html" } });
+  }, record: async () => ({ observed_count: 1, new_count: null }) });
+  assert.equal(result.state, "observed");
+  assert.deepEqual(calls, ["https://publication.pravo.gov.ru", "https://www.publication.pravo.gov.ru"]);
+});

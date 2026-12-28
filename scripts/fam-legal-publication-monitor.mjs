@@ -128,7 +128,7 @@ export async function boundedHtml(response) {
   } finally { reader.releaseLock(); }
 }
 
-export async function fetchPublicationIndex(date, fetchImpl, {
+export async function readPublicationIndex(date, fetchImpl, {
   url: requestedUrl = publicationIndexUrl(date), deadline = Infinity, clock = Date.now,
 } = {}) {
   const primary = new URL(requestedUrl);
@@ -148,7 +148,10 @@ export async function fetchPublicationIndex(date, fetchImpl, {
         await response.body?.cancel();
         continue;
       }
-      return response;
+      // Reading the body can fail after headers arrive. Treat that transport
+      // failure like a failed connection, within the same request budget.
+      const html = response?.ok ? await boundedHtml(response) : null;
+      return { response, html };
     } catch (error) {
       if (index + 1 === PUBLICATION_ORIGINS.length) throw error;
     }
@@ -166,13 +169,12 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
   let stage = "source_request";
   try {
     // No credentials, project identifiers, or user content go to the source.
-    const response = await fetchPublicationIndex(date, fetchImpl);
+    const { response, html } = await readPublicationIndex(date, fetchImpl);
     if (!response?.ok) {
       report("source_http_error");
       return { state: "unavailable", date };
     }
     stage = "source_format";
-    const html = await boundedHtml(response);
     let ids = html === null ? [] : parsePublicationIndex(html, date);
     let coverage = "complete_day";
     const { parsePageRange, readLegalPages } = await import("./fam-legal-publication-pages.mjs");
