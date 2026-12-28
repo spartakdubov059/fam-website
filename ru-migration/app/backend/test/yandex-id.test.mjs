@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createTestYandexAuth as createYandexIdAuth } from './helpers/yandex-test-auth.mjs';
 import { createStepUpCookie } from '../auth/step-up-cookie.mjs';
 
@@ -231,4 +232,40 @@ test('session store failures deny authentication and do not claim successful log
   const retry = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
   const rejected = await auth.handle(callbackRequest(new URL(retry.headers.location).searchParams.get('state'), cookiePair(retry.headers['set-cookie'])));
   assert.equal(rejected.headers.location, '/?auth_error=authorization_failed');
+});
+
+
+test('OAuth state hides the PKCE verifier and rejects modified or expired cookies before exchange', async () => {
+  let now = 1_800_000_000_000, exchanges = 0, verifier;
+  const auth = createYandexIdAuth({ clientId: 'client', redirectUri: 'https://fam.example/auth/yandex/callback',
+    sessionSecret: 'test-session-secret-with-32-bytes-minimum', now: () => now,
+    fetchImpl: async (url, options) => {
+      if (String(url) === 'https://oauth.yandex.ru/token') {
+        exchanges++; verifier = options.body.get('code_verifier');
+        return { ok: true, json: async () => ({ token_type: 'bearer', access_token: 'synthetic-token' }) };
+      }
+      return { ok: true, json: async () => ({ id: '123456789', client_id: 'client' }) };
+    } });
+  const start = await auth.handle({ method: 'GET', url: '/auth/yandex/start', headers: {} });
+  const authorization = new URL(start.headers.location);
+  const state = authorization.searchParams.get('state'), pair = cookiePair(start.headers['set-cookie']);
+  const [name, value] = pair.split('=');
+  const parts = value.split('.');
+  assert.equal(parts[0], 'v1');
+  for (const part of parts.slice(1)) assert.doesNotMatch(Buffer.from(part, 'base64url').toString('utf8'), /oauth_state|verifier/);
+  const altered = [...parts];
+  altered[2] = (altered[2][0] === 'A' ? 'B' : 'A') + altered[2].slice(1);
+  const rejected = await auth.handle(callbackRequest(state, name + '=' + altered.join('.')));
+  assert.equal(rejected.headers.location, '/?auth_error=authorization_failed');
+  assert.equal(exchanges, 0);
+  now += 600_000;
+  const expired = await auth.handle(callbackRequest(state, pair));
+  assert.equal(expired.headers.location, '/?auth_error=authorization_failed');
+  assert.equal(exchanges, 0);
+  now -= 600_000;
+  const success = await auth.handle(callbackRequest(state, pair));
+  assert.equal(success.headers.location, '/');
+  assert.equal(exchanges, 1);
+  assert.equal(createHash('sha256').update(verifier).digest('base64url'), authorization.searchParams.get('code_challenge'));
+  assert.ok(!value.includes(verifier), 'the verifier must not be stored in plaintext');
 });

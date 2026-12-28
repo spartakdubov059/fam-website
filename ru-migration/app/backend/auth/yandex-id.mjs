@@ -31,6 +31,35 @@ function decodeSigned(value, secret, nowSeconds) {
   } catch { return null; }
 }
 
+// The PKCE verifier must remain confidential even if the state cookie is
+// inspected. Authenticate and encrypt the entire short-lived OAuth state.
+function stateKey(secret) {
+  return createHash('sha256').update('fam-ru-yandex-oauth-state-v1\0').update(secret).digest();
+}
+
+function sealState(payload, secret) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', stateKey(secret), iv);
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  return ['v1', ...[iv, ciphertext, cipher.getAuthTag()].map(part => part.toString('base64url'))].join('.');
+}
+
+function openState(value, secret, nowSeconds) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  const [version, ivPart, bodyPart, tagPart, extra] = value.split('.');
+  if (version !== 'v1' || !ivPart || !bodyPart || !tagPart || extra !== undefined) return null;
+  try {
+    const iv = Buffer.from(ivPart, 'base64url'), body = Buffer.from(bodyPart, 'base64url'), tag = Buffer.from(tagPart, 'base64url');
+    if (iv.length !== 12 || tag.length !== 16 || body.length > 1024) return null;
+    const decipher = createDecipheriv('aes-256-gcm', stateKey(secret), iv);
+    decipher.setAuthTag(tag);
+    const payload = JSON.parse(Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8'));
+    if (payload?.kind !== 'oauth_state' || !Number.isSafeInteger(payload.exp) || payload.exp <= nowSeconds
+        || !/^[A-Za-z0-9_-]{43}$/.test(payload.state || '') || !/^[A-Za-z0-9_-]{43}$/.test(payload.verifier || '')) return null;
+    return payload;
+  } catch { return null; }
+}
+
 function validEmail(value) {
   return typeof value === 'string' && value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
 }
@@ -129,7 +158,7 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessi
       // force_confirm requests OAuth consent; it does not prove fresh user authentication.
       // This consent-only step never writes an authentication timestamp to the session.
       const consentRefresh = url.searchParams.get('reauth') === '1'||linkChallenge!==null;
-      const stateToken = encodeSigned({ kind: 'oauth_state', state, verifier, exp: nowValue + STATE_SECONDS,
+      const stateToken = sealState({ kind: 'oauth_state', state, verifier, exp: nowValue + STATE_SECONDS,
         ...(linkChallenge?{linkChallenge}: {}) }, secret);
       const authorize = new URL(AUTHORIZATION_ENDPOINT);
       authorize.search = new URLSearchParams({
@@ -145,7 +174,7 @@ export function createYandexIdAuth({ clientId, redirectUri, sessionSecret, sessi
       }, body: null };
     }
     if (req.method === 'GET' && url.pathname === callback.pathname) {
-      const stateToken = decodeSigned(getCookie(req, stateCookieName), secret, nowSeconds());
+      const stateToken = openState(getCookie(req, stateCookieName), secret, nowSeconds());
       const returnedState = url.searchParams.get('state');
       const code = url.searchParams.get('code');
       const clearState = cookie(stateCookieName, '', { path: stateCookiePath, maxAge: 0, secure });
