@@ -29,3 +29,40 @@ test('container Postbox context reads only a private rotating token for mail rou
     assert.equal(await createPostboxContextAdapter({tokenFile:link})(async (_,ctx)=>ctx)(mail),null);
   } finally { await rm(dir,{recursive:true,force:true}); }
 });
+
+test('opt-in Yandex workload identity is cached, refreshed and limited to mail routes', async () => {
+  let time = 0, calls = 0;
+  const metadataFetch = async (url, options) => {
+    calls++;
+    assert.equal(url, 'http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token');
+    assert.equal(options.headers['Metadata-Flavor'], 'Google');
+    assert.equal(options.redirect, 'error');
+    return { ok: true, json: async () => ({ access_token: 'synthetic-workload-token-' + calls, expires_in: 120 }) };
+  };
+  assert.throws(() => createPostboxContextAdapter({ tokenFile: '/private/token', useYandexMetadata: true }));
+  const wrap = createPostboxContextAdapter({ useYandexMetadata: true, metadataFetch, now: () => time });
+  const handler = wrap(async (_, ctx) => ctx?.token?.access_token ?? null);
+  const mail = { method: 'POST', url: '/api/v1/profile-requests/email-verification' };
+  assert.equal(await handler({ method: 'GET', url: mail.url }), null);
+  assert.equal(calls, 0);
+  const results = await Promise.all([wrap.hasCredential(), handler(mail), handler(mail)]);
+  assert.deepEqual(results, [true, 'synthetic-workload-token-1', 'synthetic-workload-token-1']);
+  assert.equal(calls, 1);
+  time = 60001;
+  assert.equal(await handler(mail), 'synthetic-workload-token-2');
+  assert.equal(await handler(mail, { token: { access_token: 'platform-token' } }), 'platform-token');
+  assert.equal(calls, 2);
+});
+
+test('unavailable or malformed metadata never supplies a mail credential', async () => {
+  for (const metadataFetch of [
+    async () => { throw Error('unavailable'); },
+    async () => ({ ok: false }),
+    async () => ({ ok: true, json: async () => ({ access_token: 'short', expires_in: 3600 }) }),
+    async () => ({ ok: true, json: async () => ({ access_token: 'synthetic-workload-token', expires_in: 10 }) }),
+  ]) {
+    const wrap = createPostboxContextAdapter({ useYandexMetadata: true, metadataFetch });
+    assert.equal(await wrap.hasCredential(), false);
+    assert.equal(await wrap(async (_, ctx) => ctx)( { method: 'POST', url: '/api/v1/me/step-up/email' }), null);
+  }
+});

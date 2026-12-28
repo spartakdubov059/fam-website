@@ -161,7 +161,10 @@ export function createMediaReadinessProbe(store, { cacheMs = 300_000, now = Date
 
 export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch,
   postboxFetch = globalThis.fetch } = {}) {
-  const withPostboxContext = createPostboxContextAdapter({ tokenFile: env.FAM_RU_POSTBOX_IAM_TOKEN_FILE });
+  const postboxMetadata = env.FAM_RU_POSTBOX_YANDEX_METADATA || '0';
+  if (!['0', '1'].includes(postboxMetadata)) throw new TypeError('invalid_postbox_metadata_configuration');
+  const withPostboxContext = createPostboxContextAdapter({ tokenFile: env.FAM_RU_POSTBOX_IAM_TOKEN_FILE,
+    useYandexMetadata: postboxMetadata === '1' });
   const databaseUrl = env.FAM_RU_DATABASE_URL;
   const issuer = env.FAM_RU_AUTH_ISSUER;
   const audience = env.FAM_RU_AUTH_AUDIENCE;
