@@ -223,8 +223,9 @@ Deno.serve(async (req: Request) => {
     if (body.action === "staff_handoff_evidence" && Object.keys(body).length === 1) {
       const rows = await rpc("get_fam_staff_handoff_evidence", {});
       const required = ["orchestrator", "safety", "legal", "growth"];
-      const roles = new Set([...required, "technical", "quality"]);
-      if (!Array.isArray(rows) || ![required.length, roles.size].includes(rows.length) ||
+      const roles = new Set([...required, "technical", "quality", "development_qa"]);
+      if (!Array.isArray(rows) || ![required.length, required.length + 2, roles.size].includes(rows.length) ||
+          (rows.length === required.length + 2 && !["technical", "quality"].every(role => rows.some(r => r?.role_key === role))) ||
           new Set(rows.map(r => r?.role_key)).size !== rows.length ||
           !required.every(role => rows.some(r => r?.role_key === role)) ||
           rows.some(r => !r || Object.keys(r).length !== 2 || !roles.has(r.role_key) ||

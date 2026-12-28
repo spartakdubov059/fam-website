@@ -22,9 +22,11 @@ test("bridge failures remain unavailable", async () => {
 test("staff handoffs suppress small samples and reject extra data", async () => {
   const rows = ["orchestrator", "safety", "legal", "growth"].map(role_key => ({ role_key, observed: null }));
   rows[2].observed = true;
-  assert.deepEqual(validateStaffHandoffs(rows), { technical:null,quality:null,orchestrator: null, safety: null, legal: true, growth: null });
+  assert.deepEqual(validateStaffHandoffs(rows), { technical:null,quality:null,development_qa:null,orchestrator: null, safety: null, legal: true, growth: null });
   const extended=[...rows,{role_key:"technical",observed:true},{role_key:"quality",observed:true}];
   assert.equal(validateStaffHandoffs(extended).quality,true);
+  assert.equal(validateStaffHandoffs([...extended,{role_key:"development_qa",observed:true}]).development_qa,true);
+  assert.throws(()=>validateStaffHandoffs([...rows,{role_key:"technical",observed:true},{role_key:"development_qa",observed:true}]));
   assert.throws(()=>validateStaffHandoffs([...rows,{role_key:"technical",observed:true}]));
   for (const bad of [rows.slice(1), [...rows.slice(0, 3), rows[0]],
     rows.map((r, i) => i ? r : { ...r, observed: false }),
@@ -49,4 +51,7 @@ test("Boss distinguishes preliminary legal handoffs from legal approval", async 
   const qa=summarizeStaffCoverage({staffHandoffs:{quality:true}}).find(row=>row.key==="qa");
   assert.equal(qa.status,"partial");
   assert.match(qa.detail,/независимая QA кода/);
+  const advisory=summarizeStaffCoverage({staffHandoffs:{development_qa:true}}).find(row=>row.key==="qa");
+  assert.equal(advisory.status,"no_data");
+  assert.match(advisory.detail,/QA кода учитывается отдельно/);
 });

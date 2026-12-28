@@ -182,5 +182,9 @@
   {
     "file": "20261218024000_fam_development_advisory_qa_evidence.sql",
     "sha256": "8955347f7f290bcb7b7606385eae30aa7abe883718f1681d00e942c43e5aef8a"
+  },
+  {
+    "file": "20261218025000_fam_staff_development_qa_evidence.sql",
+    "sha256": "cca0ec500ab2efe3b7dad08af0c00298c8701b6c65b420b97552b3eee7a18f6d"
   }
 ]
