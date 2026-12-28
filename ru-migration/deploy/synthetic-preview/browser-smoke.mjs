@@ -84,6 +84,12 @@ try {
   await until("!document.querySelector('#source-form').hidden");
   await evaluate("document.querySelector('#password').value = 'synthetic-only'; document.querySelector('#source-form').requestSubmit()");
   await until("!document.querySelector('#open').disabled");
+  await send('Page.navigate', { url: origin + '/preview/recovery' });
+  await until("!!document.querySelector('#confirm') && document.readyState === 'complete'");
+  await evaluate("document.querySelector('#confirm').click()");
+  await until("!document.querySelector('#request').disabled");
+  await evaluate("document.querySelector('#request').click()");
+  await until("document.querySelector('#status').textContent.startsWith('Номер обращения: ')");
   assert.deepEqual(errors, []);
   console.log('Mobile synthetic login, interface and API smoke passed');
 } finally {

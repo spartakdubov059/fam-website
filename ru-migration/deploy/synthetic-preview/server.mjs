@@ -11,6 +11,7 @@ import { createPendingImageStore } from '../../app/backend/media/pending-images.
 import { createPreviewRepository } from './repository.mjs';
 import { createSyntheticLink } from './synthetic-link.mjs';
 import { createPreviewStaff } from './staff.mjs';
+import { createPreviewRecovery } from './recovery-demo.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
   const publicUrl = new URL(origin);
@@ -31,6 +32,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   } });
   const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
   const staff = createPreviewStaff({ authenticate, resolveActor, repository });
+  const recovery = createPreviewRecovery({ origin, sessionId, authenticate });
   sharp.concurrency(1);
   sharp.cache(false);
   let storedBytes = 0;
@@ -121,6 +123,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       const url = new URL(req.url, origin);
       if (url.origin !== origin || /\\|%(?:2f|5c|25|2e)/i.test(req.url.split('?')[0])) return end(400);
       res.setHeader('cache-control', 'no-store');
+      if (await recovery(req, res)) return;
       if (url.pathname === '/preview/staff') return await staff(req, res);
       if (!local) res.setHeader('strict-transport-security', 'max-age=31536000');
       if (url.pathname === '/sw.js') return end(404);
@@ -130,7 +133,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
           'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p></html>');
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p><p><a href="/preview/recovery">Восстановление тестового аккаунта</a></p></html>');
       }
       if (url.pathname === '/preview/login' && req.method === 'POST') {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }
@@ -156,6 +159,15 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         return res.end('{"ok":true}');
       }
       if (await syntheticLink.handle(req, res)) return;
+      if (url.pathname === '/preview/recovery' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'" });
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><h1>Восстановление тестового аккаунта</h1><p>Только синтетические данные. Сначала войдите через <a href="/auth/yandex/start">тестовый вход</a>.</p><button id="confirm">Подтвердить тестовый вход</button> <button id="request" disabled>Создать обращение</button><p id="status" role="status"></p><script src="/preview/recovery.js"></script></html>');
+      }
+      if (url.pathname === '/preview/recovery.js' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+        return res.end(await (await import('node:fs/promises')).readFile(new URL('./recovery-ui.js', import.meta.url)));
+      }
       if (url.pathname.startsWith('/preview/') || url.pathname.startsWith('/local/')) return end(404);
       await handler(req, res);
     } catch { if (!res.headersSent) end(503); else res.destroy(); }

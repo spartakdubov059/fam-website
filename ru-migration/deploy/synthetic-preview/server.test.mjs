@@ -340,3 +340,39 @@ test('synthetic legacy linking requires fresh independent proofs and preserves t
     assert.equal(me.profile.id, legacyUserId);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('recovery intake requires a fresh synthetic session and never links an account', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method = 'GET', cookie = '') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method, headers: {
+      host: new URL(origin).host, authorization, origin, ...(cookie ? { cookie } : {}),
+    } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        let data; try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch {}
+        resolve({ status: res.statusCode, cookies: res.headers['set-cookie'], data });
+      });
+    });
+    req.on('error', reject); req.end(path === '/preview/login' ? 'account=student' : undefined);
+  });
+  const cookie = response => response.cookies[0].split(';')[0];
+  try {
+    assert.equal((await call('/preview/recovery')).status, 200);
+    const login = await call('/preview/login', 'POST');
+    const session = cookie(login);
+    assert.equal((await call('/api/v1/account-recovery/request', 'POST', session)).status, 401);
+    const confirmed = await call('/preview/recovery/confirm', 'POST', session);
+    assert.equal(confirmed.status, 200);
+    const both = session + '; ' + cookie(confirmed);
+    const first = await call('/api/v1/account-recovery/request', 'POST', both);
+    assert.equal(first.status, 200); assert.equal(first.data.status, 'pending');
+    assert.match(first.data.ticket, /^[0-9a-f-]{36}$/);
+    const repeated = await call('/api/v1/account-recovery/request', 'POST', both);
+    assert.equal(repeated.data.ticket, first.data.ticket);
+    const otherLogin = await call('/preview/login', 'POST');
+    assert.equal((await call('/api/v1/account-recovery/request', 'POST', cookie(otherLogin) + '; ' + cookie(confirmed))).status, 401);
+    assert.equal((await call('/api/v1/me', 'GET', both)).data.profile.role, 'student');
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
