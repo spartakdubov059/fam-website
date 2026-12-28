@@ -104,8 +104,10 @@ try{
   let archiveWrite;
   const archiveResult=await migrateLegacyEventImageInventory({inventoryReader:archiveInventory,targetProfileIds:new Set([owner]),
     readSourceObject:async ref=>{assert.equal(ref.key,archivedKey);return {bytes:image,contentType:'image/png'};},
-    putArchivedEventImage:async entry=>{archiveWrite=entry;return {target_key:entry.target_key,owner_id:entry.owner_id,
-      sha256:entry.sha256,created:true};}});
+    putArchivedEventImage:async entry=>{
+      const created=await rehearsalObjects.set('event-source',entry.target_key,entry.bytes,true);
+      archiveWrite=entry;return {target_key:entry.target_key,owner_id:entry.owner_id,sha256:entry.sha256,created};
+    }});
   assert.equal(archiveResult.ok,true,JSON.stringify(archiveResult));
   assert.deepEqual(archiveWrite.bytes,image);
   const imageWriter=createPendingImageStore({sharp,bucket:'synthetic-private',async putObject({Key,Body}){
@@ -644,13 +646,14 @@ try{
       const bundleKey=randomBytes(32);
       const bundle=await sealSyntheticCatalogBundle({sql,runId,plans:linked.plans,mediaStore,key:bundleKey});
       assert.equal(bundle.ok,true,bundle.code);
-      const eventParts=new Map();
-      const partStore={async putPartIfAbsent(sha,bytes){if(!eventParts.has(sha))eventParts.set(sha,Buffer.from(bytes));},
-        async readPart(sha){return eventParts.get(sha)??null;}};
+      const partStore={async putPartIfAbsent(sha,bytes){
+        const created=await rehearsalObjects.set('parts',sha,Buffer.from(bytes),true);
+        if(!created)assert.deepEqual(await rehearsalObjects.get('parts',sha),Buffer.from(bytes));
+      },async readPart(sha){return rehearsalObjects.get('parts',sha);}};
       const agentEventArchive=linked.plans[18];
       const full=await sealSyntheticFullMigrationBackup({catalogOptions:{sql,runId,plans:linked.plans,mediaStore,
         mediaParts:partStore,recordParts:partStore},
-        eventInventory:archiveResult,readArchivedObject:async key=>key===archiveWrite.target_key?archiveWrite.bytes:null,key:bundleKey,
+        eventInventory:archiveResult,readArchivedObject:async key=>rehearsalObjects.get('event-source',key),key:bundleKey,
         eventParts:partStore});
       assert.equal(full.ok,true,full.code);
       const fullDecoded=await decodeSyntheticFullMigrationBackup({...full,key:bundleKey,readRecordPart:partStore.readPart});
@@ -876,12 +879,12 @@ try{
         const fullRestoreOptions={...full,key:bundleKey,catalogRestore:{...bundleOptions,readObject:chunkedRead,
           putIfAbsent:chunkedPut,readMediaPart:partStore.readPart,
           readRecordPart:partStore.readPart},
-          readPart:async sha=>eventParts.get(sha)??null,
-          readArchivedObject:async key=>archivedRestore.get(key)??null,
+          readPart:partStore.readPart,
+          readArchivedObject:async key=>rehearsalObjects.get('event-target',key),
           putArchivedEventImage:async image=>{
-            if(archivedRestore.has(image.target_key))throw Error('conflicting write');
-            archivedRestore.set(image.target_key,Buffer.from(image.bytes));
-            return {target_key:image.target_key,owner_id:image.owner_id,sha256:image.sha256,created:true};
+            const created=await rehearsalObjects.set('event-target',image.target_key,Buffer.from(image.bytes),true);
+            if(created)archivedRestore.set(image.target_key,true);
+            return {target_key:image.target_key,owner_id:image.owner_id,sha256:image.sha256,created};
           }};
         assert.equal((await restoreSyntheticFullMigrationBackup({...fullRestoreOptions,readPart:async()=>null})).ok,false);
         assert.equal((await restoreSyntheticFullMigrationBackup({...fullRestoreOptions,
@@ -913,7 +916,7 @@ try{
         assert.equal(fullRestore.images.objects_verified,1);
         assert.equal(fullRestore.agentEvents.verified,true);
         assert.equal(fullRestore.agentEvents.records,agentEventArchive.rows.length);
-        assert.deepEqual(archivedRestore.get(archiveWrite.target_key),image);
+        assert.deepEqual(await rehearsalObjects.get('event-target',archiveWrite.target_key),image);
         assert.equal(bundleRestore.objects_created,0);
         assert.equal(bundleRestore.objects_verified,decodedMedia.objects.length);
         assert.equal(compareSyntheticLinkedIdentities(bundleRestore.identity_evidence,restoredIdentities.identities).ok,true);

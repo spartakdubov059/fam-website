@@ -8,7 +8,7 @@ export function createSyntheticRehearsalObjectStore() {
     credentials: { accessKeyId: 'synthetic-test-user', secretAccessKey: 'synthetic-test-password' } }) : null;
   const memory = new Map();
   function keyFor(scope, key) {
-    if (!['source','bundle','chunked'].includes(scope) || typeof key !== 'string' || !key || key.length > 1024
+    if (!['source','bundle','chunked','event-source','event-target','parts'].includes(scope) || typeof key !== 'string' || !key || key.length > 1024
       || /[\u0000-\u001f]/u.test(key)) throw Error('Invalid synthetic object key');
     return scope + '/' + key;
   }
