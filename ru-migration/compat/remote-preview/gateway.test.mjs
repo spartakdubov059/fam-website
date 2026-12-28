@@ -69,3 +69,47 @@ test('gateway authenticates, checks origin and confines requests and redirects t
     assert.equal((await call(port, '/', { method: 'POST', headers: { authorization, origin, 'content-length': '7000000' } })).status, 413);
   } finally { await close(gateway); await close(backend); }
 });
+
+test('TLS preview authenticates a real HTTPS connection and secures cookies', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const { request: httpsRequest } = await import('node:https');
+  const dir = mkdtempSync(join(tmpdir(), 'volna-preview-tls-'));
+  let backend, gateway;
+  try {
+    const config = join(dir, 'openssl.cnf'), key = join(dir, 'key.pem'), cert = join(dir, 'cert.pem');
+    writeFileSync(config, '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,digitalSignature,keyEncipherment,keyCertSign\n');
+    execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-config',config,'-keyout',key,'-out',cert], { stdio: 'ignore' });
+    backend = createServer((req, res) => {
+      res.writeHead(200, { 'set-cookie': 'fam_local=synthetic; HttpOnly; SameSite=Strict; Path=/' });
+      res.end('synthetic');
+    });
+    const backendPort = await listen(backend);
+    const ca = readFileSync(cert);
+    gateway = createPreviewGateway({ publicOrigin: 'https://127.0.0.1:4264', backendPort,
+      accessToken: token, tls: { key: readFileSync(key), cert: ca } });
+    const port = await listen(gateway);
+    const fetchTLS = headers => new Promise((resolve, reject) => {
+      const req = httpsRequest({ hostname: '127.0.0.1', port, path: '/', ca, servername: 'localhost',
+        headers: { host: '127.0.0.1:4264', ...headers } }, res => {
+        const authorized = res.socket.authorized;
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, authorized }));
+      });
+      req.on('error', reject); req.end();
+    });
+    assert.equal((await fetchTLS({})).status, 401);
+    assert.equal((await fetchTLS({ authorization, host: 'attacker.invalid' })).status, 403);
+    const response = await fetchTLS({ authorization });
+    assert.equal(response.authorized, true);
+    assert.equal(response.status, 200);
+    assert.match(response.headers['set-cookie'][0], /; Secure$/);
+    assert.match(response.headers['strict-transport-security'], /max-age=/);
+  } finally {
+    if (gateway) await close(gateway);
+    if (backend) await close(backend);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -98,7 +98,7 @@ export function createPreviewGateway({ publicOrigin, backendPort, accessToken, t
       upstream.end(Buffer.concat(chunks));
     } catch { if (!res.headersSent) respond(res, 400); else res.destroy(); }
   };
-  const server = tls ? httpsServer(tls, handler) : httpServer(handler);
+  const server = tls ? httpsServer({ ...tls, minVersion: 'TLSv1.2' }, handler) : httpServer(handler);
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   server.keepAliveTimeout = 5000;
