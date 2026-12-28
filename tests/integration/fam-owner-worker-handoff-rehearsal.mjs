@@ -74,6 +74,25 @@ try {
   await query("begin; set local standard_conforming_strings=on; " +
     "insert into private.fam_owner_authorizations(user_id,enabled) values " +
     "('11111111-1111-4111-8111-111111111111',true) on conflict(user_id) do update set enabled=true;");
+  // Exercise the same projection the owner reads, before and after the
+  // worker handles requests. All writes remain in this rolled-back transaction.
+  const refreshOwnerDigest = async () => {
+    await query("reset role; insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics) " +
+      "values ((clock_timestamp() at time zone 'UTC')::date,clock_timestamp(),'Synthetic digest only','{}'::jsonb) " +
+      "on conflict(report_date) do update set generated_at=excluded.generated_at;");
+    return query("reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+      "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; " +
+      result("select public.get_fam_owner_daily_digest()"));
+  };
+  // Do not refresh the report yet: the Advisor must see the original
+  // historical aggregates while it processes the requests.
+  const baseline = await query("reset role; " + result(
+    "select coalesce(jsonb_object_agg(role_key,n),'{}'::jsonb) from (" +
+    "select plan->>'lead_role' role_key,count(*) n from private.fam_owner_request_triage " +
+    "where request_scope='FAM_CURRENT' and status in ('plan_ready','task_queued') " +
+    "and finished_at >= now()-interval '24 hours' and finished_at <= now() group by 1) counts " +
+    "where role_key is not null"));
+  const initialPlans = new Map(Object.entries(baseline));
   for (const [phrase, role, field] of [
     ["Покажи состояние штаба", "orchestrator", "operations_snapshot"],
     ["Проверь, почему сайт не работает", "safety", "technical_snapshot"],
@@ -166,6 +185,19 @@ try {
     quote(first) + "::uuid"));
   assert.deepEqual(clarification, {status:"needs_clarification",next_step:"ask_owner_to_clarify_or_split_request"});
   assert.equal(await countTasks(), tasksBefore);
+  const finalDigest = await refreshOwnerDigest();
+  assert.equal(finalDigest?.scope, "FAM_CURRENT");
+  assert.equal(finalDigest.release_authorized, false);
+  const expectedPlans = new Map([["orchestrator",1],["safety",2],["legal",1],["growth",1]]);
+  for (const row of finalDigest.roles) {
+    assert.equal(row.plans_24h, (initialPlans.get(row.role) || 0) + (expectedPlans.get(row.role) || 0), "digest_plan_count:" + row.role);
+  }
+  assert.ok(!JSON.stringify(finalDigest).includes("Synthetic digest only"));
+  // A completed task in the separate RU scope must not change this report.
+  await query("reset role; insert into private.fam_agent_tasks(agent_key,task_type,title,description,status,finished_at,payload) " +
+    "values ('technical','synthetic','Synthetic RU','Synthetic RU only','completed',now(),'{\"scope\":\"FAM_RU\"}'::jsonb);");
+  const afterRu = await refreshOwnerDigest();
+  assert.deepEqual(afterRu.roles, finalDigest.roles);
   await query("rollback;");
   console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
 } finally {
