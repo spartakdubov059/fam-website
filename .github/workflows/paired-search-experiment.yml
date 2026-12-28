@@ -15,6 +15,8 @@ on:
       - 'tests/security/paired-distinct-tests.test.mjs'
       - 'tests/fixtures/paired-distinct-holdout.json'
       - 'tests/fixtures/paired-search-cases.json'
+      - 'tests/fixtures/paired-search-new-holdout.json'
+      - 'docs/evidence/paired-search-new-holdout-20261228.json'
       - 'docs/PAIRED_SEARCH_EXPERIMENT.md'
       - 'docs/evidence/paired-distinct-holdout-20261228.json'
       - '.github/workflows/paired-search-experiment.yml'
@@ -43,3 +45,10 @@ jobs:
       - run: node scripts/experiments/paired-distinct-eval.mjs --verify docs/evidence/paired-distinct-holdout-20261228.json
       - name: Verify known-file ranking holdout
         run: node scripts/experiments/known-file-search-eval.mjs --verify docs/evidence/known-file-search-holdout-20261228.json
+      - name: Ensure new historical snapshots are available
+        run: |
+          node -e 'for (const c of require("./tests/fixtures/paired-search-new-holdout.json")) { if (!/^[a-f0-9]{40}$/.test(c.revision)) process.exit(1); console.log(c.revision) }' | while read -r sha; do
+            git cat-file -e "$sha^" 2>/dev/null || git fetch --quiet --depth=2 origin "$sha" || exit 1
+          done
+      - name: Verify new frozen paired-search holdout
+        run: node scripts/experiments/paired-search-holdout.mjs --verify docs/evidence/paired-search-new-holdout-20261228.json
