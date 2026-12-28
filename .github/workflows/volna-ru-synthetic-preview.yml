@@ -9,6 +9,8 @@ on:
       - "ru-migration/deploy/yandex-id-local-probe*"
       - "ru-migration/deploy/cloud-release-preflight*"
       - "ru-migration/deploy/67hosting-preview-plan.json"
+      - "ru-migration/deploy/verify-67hosting-preview-evidence*"
+      - "ru-migration/compat/cutover-attestation.mjs"
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/.dockerignore"
@@ -31,6 +33,8 @@ jobs:
         run: node --test ru-migration/deploy/yandex-id-local-probe.test.mjs
       - name: Verify cloud release restrictions
         run: node --test ru-migration/deploy/cloud-release-preflight.test.mjs
+      - name: Verify signed synthetic hosting evidence
+        run: node --test ru-migration/deploy/verify-67hosting-preview-evidence.test.mjs
   preview-container:
     runs-on: ubuntu-latest
     timeout-minutes: 15
