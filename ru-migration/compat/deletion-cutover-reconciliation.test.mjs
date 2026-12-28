@@ -10,4 +10,6 @@ test('unresolved deletion cannot reactivate a user or reuse a previous lease', (
   assert.equal(reconcileDeletionCutover({jobs:[{...job,status:'failed'}],profiles,decisions}).ok,false);
   assert.equal(reconcileDeletionCutover({jobs:[job],profiles,decisions:[]}).ok,false);
   assert.equal(reconcileDeletionCutover({jobs:[job],profiles,decisions}).live_cutover_authorized,false);
+  assert.equal(reconcileDeletionCutover({jobs:[job,{...job,id:job.id.toUpperCase()}],profiles,decisions}).ok,false);
+  assert.equal(reconcileDeletionCutover({jobs:[job],profiles:[{...profiles[0],user_id:job.user_id.toUpperCase()}],decisions}).ok,false);
 });

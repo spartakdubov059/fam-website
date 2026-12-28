@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const canonicalId = value => typeof value === 'string' && value === value.toLowerCase() && uuid.test(value);
 const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = code => ({ ok:false, code, live_cutover_authorized:false });
 
@@ -11,12 +12,12 @@ export function reconcileDeletionCutover({ jobs, profiles, decisions } = {}) {
     return fail('DELETION_INVENTORY_REQUIRED');
   const users = new Map(), reviews = new Map(), seen = new Set(), targets = new Set();
   for (const p of profiles) {
-    if (!uuid.test(p?.user_id || '') || typeof p.active !== 'boolean' || users.has(p.user_id))
+    if (!canonicalId(p?.user_id) || typeof p.active !== 'boolean' || users.has(p.user_id))
       return fail('INVALID_DELETION_PROFILE');
     users.set(p.user_id,p);
   }
   for (const d of decisions) {
-    if (!uuid.test(d?.job_id || '') || reviews.has(d.job_id)
+    if (!canonicalId(d?.job_id) || reviews.has(d.job_id)
         || !/^[a-f0-9]{64}$/.test(d.source_sha256 || '')
         || !['completed_verified','resume_with_new_lease'].includes(d.action))
       return fail('INVALID_DELETION_REVIEW');
@@ -24,7 +25,7 @@ export function reconcileDeletionCutover({ jobs, profiles, decisions } = {}) {
   }
   const plan = [];
   for (const job of jobs) {
-    if (!job || !uuid.test(job.id || '') || !uuid.test(job.user_id || '')
+    if (!job || !canonicalId(job.id) || !canonicalId(job.user_id)
         || !['pending','processing','completed','failed'].includes(job.status)
         || seen.has(job.id) || targets.has(job.user_id))
       return fail('INVALID_DELETION_JOB');
