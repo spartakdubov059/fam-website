@@ -271,3 +271,57 @@ test('new synthetic account verifies its mailbox and requires independent school
     assert.equal((await call('/api/v1/me', 'GET', other)).status, 403);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('synthetic legacy linking requires fresh independent proofs and preserves the source ID', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, body, cookie = '') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST',
+      headers: { host: new URL(origin).host, authorization, origin, cookie,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }) } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        let data; try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch {}
+        resolve({ status: res.statusCode, data, cookie: res.headers['set-cookie']?.[0]?.split(';')[0] });
+      });
+    }); req.on('error', reject); req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const legacyUserId = 'edededed-eded-4ded-8ded-edededed4444';
+  try {
+    assert.equal((await call('/preview/link')).status, 200);
+    assert.equal((await call('/api/v1/account-link/challenge', { legacyUserId })).status, 403);
+    const login = await call('/preview/link/login', {}), cookie = login.cookie;
+    assert.ok(cookie);
+    assert.equal((await call('/api/v1/account-link/challenge', { legacyUserId }, cookie)).status, 403);
+    const { code } = (await call('/preview/link/mail', {}, cookie)).data;
+    assert.equal((await call('/preview/link/step-up', { code }, cookie)).status, 200);
+    const challenge = await call('/api/v1/account-link/challenge', { legacyUserId }, cookie);
+    assert.equal(challenge.status, 200);
+    const { challengeId } = challenge.data;
+    assert.equal((await call('/preview/link/source-proof', { challengeId, password: 'synthetic-only' }, cookie)).status, 403);
+    assert.equal((await call('/preview/link/authorize', { challengeId, consent: false }, cookie)).status, 403);
+    assert.equal((await call('/preview/link/authorize', { challengeId, consent: true }, cookie)).status, 200);
+    assert.equal((await call('/preview/link/source-proof', { challengeId, password: 'wrong' }, cookie)).status, 403);
+    const { proof } = (await call('/preview/link/source-proof', { challengeId, password: 'synthetic-only' }, cookie)).data;
+    assert.equal((await call('/api/v1/account-link/confirm', { challengeId, legacyProof: proof }, cookie)).status, 200);
+    assert.equal((await call('/api/v1/account-link/confirm', { challengeId, legacyProof: proof }, cookie)).status, 403);
+    assert.equal((await call('/api/v1/account-link/challenge', { legacyUserId }, cookie)).status, 403);
+    const linked = await call('/preview/login', { account: 'legacy-linked' });
+    // The preview login accepts form data, as used by the browser.
+    assert.equal(linked.status, 400);
+    const profile = await new Promise((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port, path: '/preview/login', method: 'POST',
+        headers: { host: new URL(origin).host, authorization, origin, 'content-type': 'application/x-www-form-urlencoded' } }, res => {
+        res.resume(); res.on('end', () => resolve(res.headers['set-cookie'][0].split(';')[0]));
+      }); req.on('error', reject); req.end('account=legacy-linked');
+    });
+    const me = await new Promise((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port, path: '/api/v1/me',
+        headers: { host: new URL(origin).host, authorization, cookie: profile } }, res => {
+        let body = ''; res.on('data', x => body += x); res.on('end', () => resolve(JSON.parse(body)));
+      }); req.on('error', reject); req.end();
+    });
+    assert.equal(me.profile.id, legacyUserId);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});

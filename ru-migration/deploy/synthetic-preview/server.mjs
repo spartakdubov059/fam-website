@@ -9,6 +9,7 @@ import { createMediaApi } from '../../app/backend/services/media-api.mjs';
 import { createSuspensionWriteGuard } from '../../app/backend/auth/suspension-write-guard.mjs';
 import { createPendingImageStore } from '../../app/backend/media/pending-images.mjs';
 import { createPreviewRepository } from './repository.mjs';
+import { createSyntheticLink } from './synthetic-link.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
   const publicUrl = new URL(origin);
@@ -23,6 +24,10 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
     const s = sessions.get(sessionId(req));
     return s && s.expires > Date.now() ? { issuer: 'https://synthetic.invalid', subject: s.account } : null;
   };
+  const syntheticLink = createSyntheticLink({ origin, onLinked: id => {
+    repository.profiles.set('legacy-linked', { id, school_id: 'synthetic-school', role: 'student', active: true,
+      first_name: 'Тестовый', last_name: 'Архив', class_name: '8А' });
+  } });
   const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
   sharp.concurrency(1);
   sharp.cache(false);
@@ -122,7 +127,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
           'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p></html>');
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p></html>');
       }
       if (url.pathname === '/preview/login' && req.method === 'POST') {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }
@@ -130,7 +135,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         if (account === 'new') {
           if (newIdentities.size >= 20) return end(503);
           account = 'new-' + randomBytes(16).toString('hex'); newIdentities.add(account);
-        } else if (!['student','second','admin','council'].includes(account)) return end(400);
+        } else if (!['student','second','admin','council'].includes(account) && !(account === 'legacy-linked' && repository.profiles.has(account))) return end(400);
         for (const [k,v] of sessions) if (v.expires <= Date.now()) sessions.delete(k);
         if (sessions.size >= 100) return end(503);
         sessions.delete(sessionId(req));
@@ -147,6 +152,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie': cookie(''), 'content-type': 'application/json' });
         return res.end('{"ok":true}');
       }
+      if (await syntheticLink.handle(req, res)) return;
       if (url.pathname.startsWith('/preview/') || url.pathname.startsWith('/local/')) return end(404);
       await handler(req, res);
     } catch { if (!res.headersSent) end(503); else res.destroy(); }

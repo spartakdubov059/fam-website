@@ -69,6 +69,21 @@ try {
   await until("fetch('/api/v1/pulse').then(r=>r.json()).then(x=>x.polls.length===1)");
   await until("!!document.querySelector('#bannerCarousel') && !!document.querySelector('#ruOpenMessages')");
   assert.equal(await evaluate('window.innerWidth'), 390);
+  await send('Page.navigate', { url: origin + '/preview/link' });
+  await until("!!document.querySelector('#login')");
+  await evaluate("document.querySelector('#login').click()");
+  await until("!document.querySelector('#step').disabled");
+  await evaluate("document.querySelector('#step').click()");
+  await until("!document.querySelector('#code-form').hidden");
+  await evaluate("document.querySelector('#mail').click()");
+  await until("document.querySelector('#status').textContent.startsWith('Тестовый код: ')");
+  await evaluate(`document.querySelector('#code').value = document.querySelector('#status').textContent.split(': ')[1];
+    document.querySelector('#code-form').requestSubmit()`);
+  await until("!document.querySelector('#consent-form').hidden");
+  await evaluate("document.querySelector('#consent').checked = true; document.querySelector('#consent-form').requestSubmit()");
+  await until("!document.querySelector('#source-form').hidden");
+  await evaluate("document.querySelector('#password').value = 'synthetic-only'; document.querySelector('#source-form').requestSubmit()");
+  await until("!document.querySelector('#open').disabled");
   assert.deepEqual(errors, []);
   console.log('Mobile synthetic login, interface and API smoke passed');
 } finally {
