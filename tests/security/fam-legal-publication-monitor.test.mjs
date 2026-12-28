@@ -175,3 +175,44 @@ test("a saturated first page cannot be archived as a complete daily observation"
     if (count === 50) assert.deepEqual(diagnostics, ["source_index_may_be_incomplete"]);
   }
 });
+
+test("experimental pagination confirms all pages without writing a partial day", async () => {
+  const { readLegalPages } = await import("../../scripts/experiments/legal-publication-pagination.mjs");
+  const calls = [];
+  const response = (page, total = 492, duplicate = false) => {
+    const start = (page - 1) * 200 + 1, end = Math.min(page * 200, total);
+    const links = Array.from({length: end-start+1}, (_, i) =>
+      '<a href="/document/000120261217' + String(duplicate && i === 0 ? 1 : start+i).padStart(4,"0") + '">doc</a>').join("");
+    return new Response('<p>Показаны на странице: с ' + start + ' по ' + end + ' из ' + total + '</p>' + links,
+      {headers:{"content-type":"text/html"}});
+  };
+  const fetchPage = async (url, options) => {
+    const u = new URL(url), page = Number(u.searchParams.get("index"));
+    assert.equal(u.origin, "https://publication.pravo.gov.ru");
+    assert.equal(u.searchParams.get("pageSize"), "200");
+    assert.equal(options.redirect, "manual");
+    calls.push(page);
+    return response(page);
+  };
+  const complete = await readLegalPages({date:"2026-12-17",fetchImpl:fetchPage});
+  assert.equal(complete.state,"complete");
+  assert.equal(complete.ids.length,492);
+  assert.deepEqual(calls,[1,2,3]);
+  const duplicate = await readLegalPages({date:"2026-12-17",fetchImpl:async url => {
+    const page = Number(new URL(url).searchParams.get("index"));
+    return response(page,492,page===2);
+  }});
+  assert.equal(duplicate.state,"unavailable");
+  assert.equal(duplicate.reason,"duplicate_document");
+  assert.equal(duplicate.ids,undefined);
+  const changed = await readLegalPages({date:"2026-12-17",fetchImpl:async url => {
+    const page = Number(new URL(url).searchParams.get("index"));
+    return response(page,page===1 ? 492 : 491);
+  }});
+  assert.equal(changed.reason,"inconsistent_range");
+  const offline = await readLegalPages({date:"2026-12-17",fetchImpl:async () => { throw Error("offline"); }});
+  assert.equal(offline.reason,"source_unavailable");
+  const unconfirmed = await readLegalPages({date:"2026-12-17",fetchImpl:async () =>
+    new Response(html,{headers:{"content-type":"text/html"}})});
+  assert.equal(unconfirmed.reason,"unconfirmed_range");
+});

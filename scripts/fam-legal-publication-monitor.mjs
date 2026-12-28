@@ -87,7 +87,8 @@ export function publicationIndexUrl(date) {
   return ORIGIN + "/documents?date=" + date.split("-").reverse().join(".") + "&periodType=day&pageSize=50&index=1";
 }
 
-export function parsePublicationIndex(html, date) {
+export function parsePublicationIndex(html, date, maxIds = MAX_IDS) {
+  if (!Number.isSafeInteger(maxIds) || maxIds < 1 || maxIds > 200) return [];
   if (typeof html !== "string" || html.length > MAX_BYTES) return [];
   if (date !== undefined) publicationIndexUrl(date);
   const expectedDay = date?.replaceAll("-", "");
@@ -100,12 +101,12 @@ export function parsePublicationIndex(html, date) {
     // The publication number contains YYYYMMDD after its four-digit prefix.
     // Index navigation can link to other dates. Never archive those as today.
     if (id && (!expectedDay || id.slice(4, 12) === expectedDay)) ids.add(id);
-    if (ids.size > MAX_IDS) return [];
+    if (ids.size > maxIds) return [];
   }
   return [...ids].sort();
 }
 
-async function boundedHtml(response) {
+export async function boundedHtml(response) {
   if (!response?.ok || !response.body?.getReader ||
       !/^text\/html(?:;|$)/i.test(response.headers.get("content-type") || "")) return null;
   const reader = response.body.getReader();
