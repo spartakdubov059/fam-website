@@ -49,6 +49,9 @@ const fixture=createServer(async(req,res)=>{
     if(req.method==='GET'&&objects.has(key)){
       const bytes=objects.get(key);res.writeHead(200,{'content-type':'image/webp','content-length':bytes.length});res.end(bytes);return;
     }
+    if(req.method==='DELETE'){
+      objects.delete(key);res.writeHead(204);res.end();return;
+    }
     res.writeHead(404);res.end();
   }catch{res.writeHead(500);res.end();}
 });
@@ -248,6 +251,19 @@ try{
     const stale=await yRequest('/api/v1/me',{session:secondCookie,method:'PATCH',body:edit});
     assert.equal(stale.status,409,JSON.stringify(stale.json));
     assert.equal((await yRequest('/api/v1/me',{session:secondCookie})).json.profile.last_name,'Обновлённый');
+    const staffEdit=await yRequest('/api/v1/me',{session:secondCookie,method:'PATCH',body:{
+      expected_revision:updated.json.profile.profile_revision,first_name:'Тест',last_name:'Обновлённый',
+      class_name:'',person_type:'school_staff',staff_position:'Библиотекарь',role:'school_admin'}});
+    assert.equal(staffEdit.status,200,JSON.stringify(staffEdit.json));
+    assert.equal(staffEdit.json.profile.role,'student');
+    assert.equal(staffEdit.json.profile.staff_verification_status,'pending');
+    assert.equal((await yRequest('/api/v1/staff-verifications',{session:secondCookie})).status,403);
+    const staffQueue=await yRequest('/api/v1/staff-verifications',{session:adminCookie});
+    assert.ok(staffQueue.json.requests.some(row=>row.user_id===secondUser));
+    const staffReview=await yRequest('/api/v1/staff-verifications/'+secondUser,{
+      session:adminCookie,method:'PATCH',body:{decision:'approved'}});
+    assert.equal(staffReview.status,200,JSON.stringify(staffReview.json));
+    assert.equal((await yRequest('/api/v1/me',{session:secondCookie})).json.profile.staff_verification_status,'approved');
     const yUpload=await yRequest('/api/v1/media/pending',{method:'POST',body:image,type:'image/png'});
     assert.equal(yUpload.status,201,JSON.stringify(yUpload.json));
     const yListing=await yRequest('/api/v1/listings',{method:'POST',body:{title:'Тестовый обмен',
@@ -337,6 +353,17 @@ try{
     assert.ok(!(await yRequest('/api/v1/messages',{session:adminCookie})).json.messages.some(item=>item.id===message.json.id));
     const sentNotices=await yRequest('/api/v1/notifications/messages');
     assert.ok(!sentNotices.json.messages.some(item=>item.id===message.json.id));
+    // Verify deletion through the deployed YDB and signed S3 adapters, after
+    // all scenarios that need the listing have completed.
+    const ownListing='/api/v1/listings/'+yListing.json.id;
+    assert.equal((await yRequest(ownListing,{session:secondCookie,method:'DELETE'})).status,404);
+    const removed=await yRequest(ownListing,{method:'DELETE'});
+    assert.equal(removed.status,200,JSON.stringify(removed.json));
+    assert.equal(removed.json.image_cleanup,'complete');
+    assert.ok(!(await yRequest('/api/v1/favorites',{session:secondCookie})).json.favorite_ids.includes(yListing.json.id));
+    assert.equal((await yRequest(yPhoto)).status,404);
+    assert.equal([...objects.keys()].some(key=>key.endsWith('/'+yUpload.json.image.key)),false,
+      'the signed S3 delete must remove the listing image');
     const secondLogout=await fetch(yOrigin+'/auth/yandex/logout',{method:'POST',headers:{cookie:secondCookie,origin:yOrigin}});
     assert.equal(secondLogout.status,204);
     const adminLogout=await fetch(yOrigin+'/auth/yandex/logout',{method:'POST',headers:{cookie:adminCookie,origin:yOrigin}});
