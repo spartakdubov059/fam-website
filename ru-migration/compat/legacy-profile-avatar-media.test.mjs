@@ -145,6 +145,24 @@ test('profile export remains fail-closed when avatar bytes have changed or priva
   assert.equal(failed.code,'PROFILE_AVATAR_RECONCILIATION_FAILED');assert.equal(mismatch.calls.deletes.length,0);
 });
 
+test('avatar export rejects a reader that mutates its previously returned buffer',async()=>{
+  const data=makeStore(),bytes=Buffer.from(sourceBytes);let reads=0;
+  const result=await mapLegacyProfileAvatarBatch([profile()],{sourceOrigin:origin,
+    readSourceObject:async()=>{if(++reads===2)bytes.fill(120);return {bytes,contentType:'image/jpeg'};},
+    mediaStore:data.mediaStore,migrationAt:'2026-12-04T10:00:00Z'});
+  assert.equal(result.code,'PROFILE_AVATAR_RECONCILIATION_FAILED');
+  assert.equal(reads,2);assert.equal(data.calls.puts.length,0);
+});
+
+test('avatar source size is bounded before a second read or write',async()=>{
+  const data=makeStore();let reads=0;
+  const result=await mapLegacyProfileAvatarBatch([profile()],{sourceOrigin:origin,maxBytes:2,
+    readSourceObject:async()=>{reads++;return {bytes:Buffer.from(sourceBytes),contentType:'image/jpeg'};},
+    mediaStore:data.mediaStore,migrationAt:'2026-12-04T10:00:00Z'});
+  assert.equal(result.code,'PROFILE_AVATAR_RECONCILIATION_FAILED');
+  assert.equal(reads,1);assert.equal(data.calls.puts.length,0);
+});
+
 test('avatar batch failure preserves objects for a concurrent retry',async()=>{
   const second=profile({id:'22345678-1234-4234-8234-123456789abc',avatar_url:
     `https://source.example/storage/v1/object/public/avatars/22345678-1234-4234-8234-123456789abc/avatar_2.jpg`});

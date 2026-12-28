@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {readStableLegacyImage} from './stable-legacy-image-read.mjs';
 
 const MAX_SOURCE_BYTES=2*1024*1024,MAX_BATCH_BYTES=64*1024*1024,MAX_PROFILES=500;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -7,8 +8,6 @@ const TYPES=Object.freeze({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',we
 const fail=code=>Object.freeze({ok:false,code,live_import_authorized:false});
 const sha256=value=>createHash('sha256').update(value).digest('hex');
 const uuidFromHash=value=>`${value.slice(0,8)}-${value.slice(8,12)}-4${value.slice(13,16)}-8${value.slice(17,20)}-${value.slice(20,32)}`;
-const exact=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)
-  &&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 
 function parseSourceReference(profile,sourceOrigin){
   if(typeof profile?.id!=='string'||!UUID.test(profile.id)||typeof profile.avatar_url!=='string'||!profile.avatar_url)return null;
@@ -50,13 +49,8 @@ export async function mapLegacyProfileAvatarBatch(profiles,{sourceOrigin,readSou
       ids.add(profile.id);
       if(profile.avatar_url===null||profile.avatar_url===''){migratedProfiles.push(Object.freeze({...profile}));continue;}
       const source=parseSourceReference(profile,origin);if(!source)throw Error('invalid avatar source reference');
-      const first=await readSourceObject({bucket:'avatars',key:source.key,userId:source.ownerId});
-      const second=await readSourceObject({bucket:'avatars',key:source.key,userId:source.ownerId});
-      if(!exact(first,['bytes','contentType'])||!exact(second,['bytes','contentType'])
-          ||!Buffer.isBuffer(first.bytes)||!Buffer.isBuffer(second.bytes)
-          ||first.bytes.length<1||first.bytes.length>maxBytes||second.bytes.length!==first.bytes.length
-          ||first.contentType!==source.contentType||second.contentType!==source.contentType
-          ||sha256(first.bytes)!==sha256(second.bytes))throw Error('avatar source changed or invalid');
+      const first=await readStableLegacyImage(readSourceObject,{bucket:'avatars',key:source.key,userId:source.ownerId},{maxBytes});
+      if(first.contentType!==source.contentType)throw Error('avatar source changed or invalid');
       totalBytes+=first.bytes.length;if(totalBytes>maxTotalBytes)throw Error('avatar batch exceeds byte limit');
       const sourceSha256=sha256(first.bytes),sourceKeySha256=sha256(Buffer.from(source.key,'utf8'));
       const idempotencyKey=sha256(Buffer.from(`fam-ru-profile-avatar-media-v1:${source.ownerId}:${sourceKeySha256}:${sourceSha256}`)).slice(0,32);
