@@ -67,6 +67,15 @@ jobs:
         run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image
         run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs deploy/synthetic-preview/runtime.test.mjs deploy/synthetic-preview/check-hosted.test.mjs deploy/synthetic-preview/request-budget.test.mjs deploy/synthetic-preview/account-deletion.test.mjs
+      - name: Start the upload image with a simulated HTTPS proxy
+        run: |
+          set -eu
+          token="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
+          container="$(docker run --rm -d --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e PORT=8080 -e FAM_RU_PREVIEW_BIND=0.0.0.0 -e FAM_RU_PREVIEW_TRUST_TLS_PROXY=1 \
+            -e FAM_RU_PREVIEW_ORIGIN=https://preview.invalid -e FAM_RU_PREVIEW_ACCESS_TOKEN="$token" volna-synthetic-preview)"
+          trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT
+          docker exec "$container" node deploy/synthetic-preview/container-smoke.mjs
   mobile-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
