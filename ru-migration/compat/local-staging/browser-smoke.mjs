@@ -337,7 +337,7 @@ try {
         fetchImpl:async () => {
           requests++;
           return {ok:true,json:async()=>({ok:true,expires_in_seconds:60,
-            url:'https://storage.yandexcloud.net/synthetic/photo?signature=test'})};
+            url:'/api/v1/me/archived-event-images/'+'a'.repeat(20)+'-'+'b'.repeat(64)+'.jpg?content=1'})};
         }
       });
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -350,7 +350,7 @@ try {
   })()`);
   assert.deepEqual(archiveVisibility, {before:0, requests:1, assigned:1});
   if (process.env.FAM_RU_BROWSER_ARCHIVE_ONLY === '1') {
-    console.log('LOCAL_BROWSER_ARCHIVE_PASS: viewport loading and signed URL validation');
+    console.log('LOCAL_BROWSER_ARCHIVE_PASS: viewport loading and authenticated URL validation');
   } else {
 
 
