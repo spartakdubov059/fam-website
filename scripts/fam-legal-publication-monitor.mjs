@@ -128,14 +128,21 @@ export async function boundedHtml(response) {
   } finally { reader.releaseLock(); }
 }
 
-async function fetchPublicationIndex(date, fetchImpl) {
-  const primary = publicationIndexUrl(date);
+export async function fetchPublicationIndex(date, fetchImpl, {
+  url: requestedUrl = publicationIndexUrl(date), deadline = Infinity, clock = Date.now,
+} = {}) {
+  const primary = new URL(requestedUrl);
+  if (!PUBLICATION_ORIGINS.includes(primary.origin) || primary.username || primary.password ||
+      primary.pathname !== "/documents") throw new Error("invalid_publication_source");
+  publicationIndexUrl(date);
   for (let index = 0; index < PUBLICATION_ORIGINS.length; index++) {
+    const remaining = deadline - clock();
+    if (remaining <= 0) throw new Error("publication_time_budget");
     const url = new URL(primary);
     url.host = new URL(PUBLICATION_ORIGINS[index]).host;
     try {
       const response = await fetchImpl(url.toString(), {
-        redirect: "manual", signal: AbortSignal.timeout(8000), headers: { Accept: "text/html" },
+        redirect: "manual", signal: AbortSignal.timeout(Math.max(1, Math.min(8000, Math.ceil(remaining)))), headers: { Accept: "text/html" },
       });
       if (response?.status >= 500 && response.status <= 599 && index + 1 < PUBLICATION_ORIGINS.length) {
         await response.body?.cancel();

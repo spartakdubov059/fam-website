@@ -267,3 +267,28 @@ test("a short page without a confirmed range cannot mark a day complete", async 
   assert.equal(result.state, "unavailable");
   assert.equal(recorded, false);
 });
+
+test("paginated official index retries transport failures without losing the page or accepting denials", async () => {
+  const { readLegalPages } = await import("../../scripts/fam-legal-publication-pages.mjs");
+  const calls = [];
+  const result = await readLegalPages({ date: "2026-12-17", fetchImpl: async (url, options) => {
+    const u = new URL(url);
+    calls.push([u.origin, u.searchParams.get("index"), options.redirect]);
+    if (u.origin === "https://publication.pravo.gov.ru") throw new Error("synthetic transport failure");
+    return new Response('с 1 по 1 из 1 <a href="/document/' + id + '">doc</a>',
+      { headers: { "content-type": "text/html" } });
+  } });
+  assert.equal(result.state, "complete");
+  assert.deepEqual(result.ids, [id]);
+  assert.deepEqual(calls, [
+    ["https://publication.pravo.gov.ru", "1", "manual"],
+    ["https://www.publication.pravo.gov.ru", "1", "manual"],
+  ]);
+  let attempts = 0;
+  const denied = await readLegalPages({ date: "2026-12-17", fetchImpl: async () => {
+    attempts++;
+    return new Response(null, { status: 403 });
+  } });
+  assert.equal(denied.state, "unavailable");
+  assert.equal(attempts, 1);
+});
