@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { auditPrivateMedia } from '../media/media-integrity-audit.mjs';
+
+const user = '123e4567-e89b-42d3-a456-426614174000';
+const key = 'pending/' + user + '/123e4567-e89b-42d3-a456-426614174001.webp';
+const fakeSql = lists => ({ begin:async fn => {
+  let index = 0;
+  return fn(async () => [lists[index++]]);
+} });
+
+test('offline media audit verifies references and bytes and fails closed on gaps', async () => {
+  const bytes = await sharp({ create:{ width:8, height:8, channels:3, background:'red' } }).webp().toBuffer();
+  const lists = [[{ object_key:key, user_id:user, status:'linked' }], [{ image_key:key, user_id:user }], [], []];
+  const store = { get:async () => bytes };
+  const run = (data, s = store) => auditPrivateMedia({ sql:fakeSql(data), store:s, writersStopped:true });
+  assert.equal((await auditPrivateMedia({ sql:fakeSql(lists), store })).ok, false);
+  const result = await run(lists);
+  assert.equal(result.ok, true);
+  assert.equal(result.objects, 1);
+  assert.match(result.content_sha256, /^[a-f0-9]{64}$/);
+  assert.equal((await run([lists[0], [], [], []])).code, 'MEDIA_AUDIT_ORPHAN_LINK');
+  assert.equal((await run([[], lists[1], [], []])).code, 'MEDIA_AUDIT_BROKEN_REFERENCE');
+  assert.equal((await run([lists[0], lists[1], lists[1], []])).code, 'MEDIA_AUDIT_DUPLICATE_REFERENCE');
+  assert.equal((await run(lists, { get:async () => Buffer.from('broken') })).code, 'MEDIA_AUDIT_OBJECT_UNAVAILABLE_OR_INVALID');
+  assert.equal((await run([lists[0], lists[1], [], Array(60001)])).code, 'MEDIA_AUDIT_INCOMPLETE_INVENTORY');
+  assert.equal((await run([[{ object_key:key, status:'linked' }], [], [], []])).code, 'MEDIA_AUDIT_INVALID_UPLOAD');
+});

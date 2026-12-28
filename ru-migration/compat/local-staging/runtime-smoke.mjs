@@ -21,6 +21,8 @@ import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
 import {verifyStagingMarker,verifyStageSyntheticProfiles} from '../../app/backend/staging-server.mjs';
 import {seedSyntheticStage} from '../../app/backend/synthetic-stage-seed.mjs';
+import {auditPrivateMedia} from '../../app/backend/media/media-integrity-audit.mjs';
+import {createS3PendingImageStore} from '../../app/backend/media/s3-pending-store.mjs';
 import {createPendingImageStore} from '../../app/backend/media/pending-images.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
 
@@ -250,6 +252,14 @@ try{
   const listing=await request('/api/v1/listings',{subject:'student',method:'POST',body:{
     title:'Тестовый учебник',description:'Синтетическое объявление для стенда',category:'Учёба',image_key:upload.json.image.key}});
   assert.equal(listing.status,201,JSON.stringify(listing.json));
+  // The disposable fixture has no concurrent writers during this audit.
+  const auditStore=createS3PendingImageStore(runtimeEnv);
+  try {
+    const audit=await auditPrivateMedia({sql,store:auditStore,writersStopped:true});
+    assert.equal(audit.ok,true,JSON.stringify(audit));
+    assert.ok(audit.referenced_objects>=1);
+  } finally { auditStore.close(); }
+
   const photoPath='/api/v1/listings/'+listing.json.id+'/photo';
   assert.equal((await request(photoPath)).status,401);
   assert.equal((await request(photoPath,{subject:'student'})).status,403);
