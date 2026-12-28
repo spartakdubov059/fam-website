@@ -734,6 +734,25 @@ export function formatDailyReportTiming({ now = Date.now(), scheduled = false, l
     "\nСводка данных продукта: " + freshness + (source ? " (" + source + ")" : "") + ".\n";
 }
 
+function executiveStaffSummary(coverage, pulls) {
+  const statuses = new Map(Array.isArray(coverage) ? coverage
+    .filter(item => item && STAFF_ROLES.some(([key]) => key === item.key))
+    .map(item => [item.key, item.status]) : []);
+  const unconfirmed = STAFF_ROLES.filter(([key]) =>
+    !["report_generated", "evidence_found", "checked_no_signal"].includes(statuses.get(key)));
+  const pending = Array.isArray(pulls)
+    ? pulls.filter(item => item?.owner_review === "pending").length : null;
+  return [
+    "## Кратко для владельца",
+    unconfirmed.length
+      ? "Частичные или отсутствующие подтверждения ролей: " + unconfirmed.map(([, role]) => role).join(", ") + "."
+      : "Для ролей доступны сведения в пределах проверенных источников; это не подтверждает завершение поручений.",
+    pending === null ? "Ожидающие решения по PR не проверены."
+      : "PR с ожидаемым решением владельца в проверенной выборке: " + pending + ".",
+    "Подробности и ограничения источников приведены ниже.",
+  ];
+}
+
 export function makeReport({ disputes = [], warnings = [], proposals = [], integrationPlan = null, pullGovernance = null, queueHealth = null, queueLink = "not_configured", agentMetrics = [], qwenMetrics = null, developmentAdvisor = null, moderationSummary = null, moderationLink = "not_configured", staffCoverage = summarizeStaffCoverage(), count = 0, limited = false, unreviewedPulls = null, now = Date.now() } = {}) {
   const lines = [
     REPORT_MARKER,
@@ -741,6 +760,8 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     "",
     "Отчёт на " + new Date(now).toISOString().slice(0, 16).replace("T", " ") + " UTC.",
     "Проверено открытых PR: " + count + (limited ? " (достигнут лимит выборки; отчёт неполный)" : "") + ".",
+    "",
+    ...executiveStaffSummary(staffCoverage, pullGovernance),
     "",
     "## ARBITER — конфликты изменений",
   ];
@@ -812,7 +833,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     partial: "проверено частично",
     no_data: "нет данных",
   };
-  for (const item of staffCoverage) {
+  for (const item of Array.isArray(staffCoverage) ? staffCoverage : []) {
     lines.push("- " + clean(item.role, 80) + ": " + (staffStatuses[item.status] || "статус неизвестен") + "; " + clean(item.detail, 180) + ".");
   }
   if (qwenMetrics) {

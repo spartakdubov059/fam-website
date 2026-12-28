@@ -254,6 +254,19 @@ test("incomplete sources do not let Advisor or Inspector claim no findings", () 
   assert.equal(coverage.find((item) => item.key === "integrator").status, "partial");
 });
 
+test("executive summary distinguishes missing evidence and pending owner decisions", () => {
+  const missing = makeReport({ staffCoverage: null });
+  assert.match(missing, /Частичные или отсутствующие подтверждения ролей: Босс, Проверяющий/);
+  assert.match(missing, /Ожидающие решения по PR не проверены/);
+  const coverage = summarizeStaffCoverage();
+  const report = makeReport({
+    staffCoverage: coverage,
+    pullGovernance: [{ number: 1, owner_review: "pending" }, { number: 2, owner_review: "approved" }],
+  });
+  assert.match(report, /PR с ожидаемым решением владельца в проверенной выборке: 1/);
+  assert.ok(report.indexOf("## Кратко для владельца") < report.indexOf("## ARBITER"));
+});
+
 test("daily report reuses its issue after paginating past 100 open repository items", async () => {
   const previousRepository = process.env.GITHUB_REPOSITORY;
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";
