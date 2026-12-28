@@ -119,3 +119,22 @@ test('school pulse enforces staff roles and one vote per synthetic account', asy
     assert.equal((await call('/api/v1/pulse', 'GET', student)).data.polls[0].my_vote, 0);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('public preview requires an explicit trusted HTTPS proxy and secure cookies', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'https://preview.example';
+  assert.throws(() => createSyntheticPreview({ origin, accessToken: token }));
+  assert.throws(() => createSyntheticPreview({ origin: 'http://preview.example', accessToken: token, trustedTlsProxy: true }));
+  const server = createSyntheticPreview({ origin, accessToken: token, trustedTlsProxy: true, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port: server.address().port, path: '/preview/login', method: 'POST',
+        headers: { host: 'preview.example', origin, authorization: 'Basic ' + Buffer.from('demo:' + token).toString('base64'),
+          'content-type': 'application/x-www-form-urlencoded' } }, res => { res.resume(); res.on('end', () => resolve(res)); });
+      req.on('error', reject); req.end('account=student');
+    });
+    assert.equal(result.statusCode, 303);
+    assert.match(result.headers['set-cookie'][0], /; Secure;/);
+    assert.match(result.headers['strict-transport-security'], /max-age=/);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
