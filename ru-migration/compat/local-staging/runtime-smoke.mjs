@@ -8,12 +8,13 @@ import path from 'node:path';
 import {spawn, spawnSync, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
-import {S3Client, HeadObjectCommand, GetObjectCommand} from '@aws-sdk/client-s3';
+import {S3Client, HeadObjectCommand, GetObjectCommand, PutObjectCommand} from '@aws-sdk/client-s3';
 import {Driver} from '@ydbjs/core';
 import {query,identifier,fragment,join} from '@ydbjs/query';
 import sharp from 'sharp';
 import {createRuntime,createSchemaReadinessProbe} from '../../app/backend/runtime.mjs';
 import {createYdbSchemaHealthCheck} from '../../app/backend/services/ydb-schema-health.mjs';
+import {exerciseStageBrowser} from './stage-browser-smoke.mjs';
 import {createStageSyntheticAuth} from '../../app/backend/auth/stage-synthetic-auth.mjs';
 import {createDatabaseActorResolver} from '../../app/backend/auth/database-actor.mjs';
 import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
@@ -81,18 +82,18 @@ try{
   await sql`INSERT INTO fam_schools (id,name,city) VALUES (${'synthetic-stage-'+stageMarker},'Синтетический стенд','Казань');`;
   await verifyStagingMarker(sql,stageMarker);
   const stageSchool='synthetic-stage-'+stageMarker;
-  const objects=new Map();
+  const seedObjects=new Map();
   const images=createPendingImageStore({sharp,bucket:'synthetic-local',putObject:async input=>{
-    const old=objects.get(input.Key);
+    const old=seedObjects.get(input.Key);
     if(old) assert.deepEqual(old,input.Body);
-    else objects.set(input.Key,Buffer.from(input.Body));
+    else seedObjects.set(input.Key,Buffer.from(input.Body));
     return {created:!old};
   }});
   await assert.rejects(seedSyntheticStage({sql,images,sharp,marker:stageMarker}),/NOT_SEALED/);
   await sql`INSERT INTO fam_school_bootstrap_seals (school_id,sealed_at) VALUES (${stageSchool},CurrentUtcTimestamp());`;
   const seeded=await seedSyntheticStage({sql,images,sharp,marker:stageMarker});
   assert.equal(seeded.photoListings,3);
-  assert.equal(objects.size,3);
+  assert.equal(seedObjects.size,3);
   await verifyStageSyntheticProfiles(sql,stageMarker);
   assert.deepEqual(await seedSyntheticStage({sql,images,sharp,marker:stageMarker}),seeded);
   const listings=await sql`SELECT id, status, photo_status FROM fam_listings WHERE school_id = ${stageSchool};`;
@@ -125,6 +126,18 @@ try{
     FAM_RU_S3_REGION:realS3?'us-east-1':'ru-central1',
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
   };
+  if(process.env.FAM_RU_CHROMIUM){
+    // Put the generated fixture images into the same private S3 used by the app.
+    const mediaClient=new S3Client({endpoint:runtimeEnv.FAM_RU_S3_ENDPOINT,region:runtimeEnv.FAM_RU_S3_REGION,
+      forcePathStyle:true,credentials:{accessKeyId:runtimeEnv.FAM_RU_S3_ACCESS_KEY_ID,
+        secretAccessKey:runtimeEnv.FAM_RU_S3_SECRET_ACCESS_KEY}});
+    try {
+      for(const [key,bytes] of seedObjects) await mediaClient.send(new PutObjectCommand({
+        Bucket:runtimeEnv.FAM_RU_S3_BUCKET,Key:key,Body:bytes,ContentType:'image/webp',ServerSideEncryption:'AES256'}));
+    } finally {mediaClient.destroy();}
+    await exerciseStageBrowser({runtimeEnv,marker:stageMarker});
+    bucketChecks=0;
+  }
   // The actual runtime must resolve signed staging roles through the seeded YDB.
   const stageAuth=createStageSyntheticAuth({marker:stageMarker,secret:'s'.repeat(43)});
   await assert.rejects(createRuntime(runtimeEnv,{stageAuthenticate:stageAuth.authenticate}),/STAGE_AUTH_NOT_ALLOWED/);
@@ -215,6 +228,7 @@ try{
   const profileResponse=await request('/api/v1/me',{subject:'student'});
   assert.equal(profileResponse.status,200,JSON.stringify(profileResponse.json));
   const image=await sharp({create:{width:8,height:8,channels:3,background:'#88aaff'}}).png().toBuffer();
+  const initialObjectCount=objects.size;
   const upload=await request('/api/v1/media/pending',{subject:'student',method:'POST',body:image,type:'image/png'});
   assert.equal(upload.status,201,JSON.stringify(upload.json));
   assert.ok(upload.json.image?.key);
@@ -226,7 +240,7 @@ try{
     const bytes=Buffer.from(await stored.Body.transformToByteArray());
     assert.equal(bytes.toString('ascii',8,12),'WEBP');
     assert.equal((await fetch(realS3+'/synthetic-local/'+input.Key)).status,403);
-  }else assert.equal(objects.size,1,'S3 adapter must write through HTTP');
+  }else assert.equal(objects.size,initialObjectCount+1,'S3 adapter must write through HTTP');
   const listing=await request('/api/v1/listings',{subject:'student',method:'POST',body:{
     title:'Тестовый учебник',description:'Синтетическое объявление для стенда',category:'Учёба',image_key:upload.json.image.key}});
   assert.equal(listing.status,201,JSON.stringify(listing.json));

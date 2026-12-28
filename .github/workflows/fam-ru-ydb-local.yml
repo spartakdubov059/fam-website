@@ -432,6 +432,8 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
           FAM_RU_STAGING_SMOKE_MODE: runtime
+          FAM_RU_CHROMIUM: /usr/bin/google-chrome
+          FAM_RU_CHROMIUM_NO_SANDBOX: "1"
         run: bash ru-migration/compat/local-staging/run-smoke.sh
       - name: Verify repeatable interactive demo data
         env:
