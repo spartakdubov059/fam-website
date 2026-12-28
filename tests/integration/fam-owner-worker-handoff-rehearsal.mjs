@@ -95,7 +95,7 @@ try {
     "where role_key is not null"));
   const initialPlans = new Map(Object.entries(baseline));
   for (const [phrase, role, field] of [
-    ["Покажи состояние штаба", "orchestrator", "operations_snapshot"],
+    ["Оцени эффективность сотрудников штаба", "orchestrator", "operations_snapshot"],
     ["Проверь, почему сайт не работает", "safety", "technical_snapshot"],
     ["Проверь юридический регламент", "legal", "legal_advisory"],
     ["Оцени интерфейс платформы", "growth", "development_advisory"],
@@ -128,6 +128,15 @@ try {
       assert.deepEqual(plan.operations_snapshot.staff.map(row => row.role).sort(),
         ["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"].sort());
       assert.ok(plan.operations_snapshot.staff.every(row => Number.isSafeInteger(row.plans_7d)));
+      const ownerReport = await createOwnerChatAdapter({ ownerRpc: async (name, args) => {
+        assert.equal(name, "get_fam_owner_request_triage");
+        assert.equal(args.p_request_id, id);
+        return query("reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+          "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; " +
+          result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_owner_request_triage(" + quote(id) + "::uuid) t"));
+      } })("get_boss_report", {request_id:id});
+      assert.equal(ownerReport.operations_snapshot.team_advisory.release_authorized, false);
+      assert.ok(Array.isArray(ownerReport.operations_snapshot.team_advisory.proposals));
     }
     if (field === "security_snapshot") {
       assert.equal(typeof plan.security_snapshot.protected_rpc_permissions, "boolean");

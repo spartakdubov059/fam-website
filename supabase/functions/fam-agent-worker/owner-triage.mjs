@@ -80,6 +80,16 @@ const ROUTES = Object.freeze([
     reason_code: "product_improvement",
   },
   {
+    // Team assessment reads the same scoped aggregate snapshot as the Boss.
+    // No model, permissions change or new task is authorized by this route.
+    match: /^(?:пожалуйста,?\s*)?(?:оцени|оценить|проанализируй|проанализировать)\s+(?:эффективность|работу)\s+(?:команды|сотрудников|агентов)(?:\s+штаба)?[.!?]?$/i,
+    lead_role: "orchestrator",
+    support_roles: ["safety", "quality"],
+    next_step: "inspect_aggregate_operations",
+    risk: "low",
+    reason_code: "operations_scope",
+  },
+  {
     match: /^(?:пожалуйста,?\s*)?(?:покажи|показать|проверь|проверить|расскажи|рассказать)\s+(?:текущее\s+|текущую\s+)?(?:состояние\s+(?:штаба|команды|сотрудников\s+штаба)|состояние\s+агентов|сводку\s+по\s+сотрудникам|сводку\s+по\s+штабу)[.!?]?$/i,
     lead_role: "orchestrator",
     support_roles: ["safety", "quality"],

@@ -141,3 +141,17 @@ test("owner worker never queues Qwen without separate approval", async () => {
   assert.equal(result.clarification, 1);
   assert.deepEqual(calls, ["claim_fam_owner_request_triage", "finish_fam_owner_request_triage"]);
 });
+
+test("team assessment requests use the scoped operations route without model dispatch", async () => {
+  for (const request_text of ["Оцени эффективность сотрудников штаба", "Проанализируй работу команды."]) {
+    const route = triageOwnerRequest({scope:"FAM_CURRENT",request_text});
+    assert.equal(route.status,"plan_ready");
+    assert.equal(route.plan.lead_role,"orchestrator");
+    assert.equal(route.plan.next_step,"inspect_aggregate_operations");
+    assert.equal(route.plan.executor_task_key,null);
+    assert.deepEqual(route.plan.support_roles,["safety","quality"]);
+    assert.notEqual(triageOwnerRequest({scope:"FAM_RU",request_text}).status,"plan_ready");
+  }
+  assert.equal(triageOwnerRequest({scope:"FAM_CURRENT",
+    request_text:"Оцени работу команды и измени права"}).status,"needs_clarification");
+});
