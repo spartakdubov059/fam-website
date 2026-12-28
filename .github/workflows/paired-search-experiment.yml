@@ -3,11 +3,14 @@ on:
   pull_request:
     paths:
       - 'scripts/experiments/paired-search*.mjs'
+      - 'scripts/experiments/paired-distinct*.mjs'
       - 'scripts/experiments/sql-paired-search*.mjs'
       - 'scripts/experiments/test-link-search*.mjs'
       - 'tests/experiments/test-link-search.test.mjs'
       - 'tests/experiments/paired-search.test.mjs'
       - 'tests/experiments/sql-paired-search.test.mjs'
+      - 'tests/security/paired-distinct-tests.test.mjs'
+      - 'tests/fixtures/paired-distinct-holdout.json'
       - 'tests/fixtures/paired-search-cases.json'
       - 'docs/PAIRED_SEARCH_EXPERIMENT.md'
       - '.github/workflows/paired-search-experiment.yml'
@@ -31,4 +34,6 @@ jobs:
             git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$sha" || exit 1
           done
       - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs tests/experiments/sql-paired-search.test.mjs
+      - run: node --test tests/security/paired-distinct-tests.test.mjs
       - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
+      - run: node scripts/experiments/paired-distinct-eval.mjs "$RUNNER_TEMP/paired-distinct.json"

@@ -50,7 +50,7 @@ function relation(index,test,file) {
     return {kind:'possible_reference',weight:.05};
   return {kind:'unmatched',weight:0};
 }
-export function suggestPairs(index,query) {
+export function suggestPairs(index,query,{distinctTests=false}={}) {
   const files=rankFiles(index,query).slice(0,2);
   const tests=legacyRank(index.links,query);
   const maxFile=files[0]?.score||1, maxTest=tests[0]?.score||1;
@@ -63,6 +63,14 @@ export function suggestPairs(index,query) {
       score:f.score/maxFile+t.score/maxTest+link.weight});
   }
   pairs.sort((a,b)=>b.score-a.score||a.file.localeCompare(b.file)||a.test.localeCompare(b.test));
+  // An optional view reserves each slot for a different test. Never fill a
+  // missing slot with a duplicate or invent a relationship.
+  const selected=[];
+  for(const pair of pairs) {
+    if(distinctTests && selected.some(item=>item.test===pair.test)) continue;
+    selected.push(pair);
+    if(selected.length===2) break;
+  }
   return {file_candidates:files.map(x=>x.path),baseline_tests:tests.filter(x=>x.score>0).slice(0,2).map(x=>x.path),
-    pairs:pairs.slice(0,2),advisory:true};
+    pairs:selected,advisory:true};
 }

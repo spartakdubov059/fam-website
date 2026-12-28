@@ -1,0 +1,26 @@
+[
+  {
+    "revision": "3eb5a48cd9d594c3767dc3bdd5c1e4d311a2ee92",
+    "file": "scripts/fam-agent-governance.mjs",
+    "test": "tests/security/fam-agent-governance.test.mjs",
+    "query": "restore scheduled Boss report lookup with bounded pagination"
+  },
+  {
+    "revision": "fe4b1f88450637423b37fd88d6b0b0ebdb1ee5d4",
+    "file": "scripts/check-fam-russia-reachability.mjs",
+    "test": "tests/security/fam-russia-reachability.test.mjs",
+    "query": "monitor GitHub Pages readiness from Russian nodes"
+  },
+  {
+    "revision": "f75148791b9d4f536e6442ca6050aa192dbac5b1",
+    "file": "scripts/fam-agent-bridge.mjs",
+    "test": "tests/security/fam-agent-bridge.test.mjs",
+    "query": "add safe diagnostics for Qwen bridge finish failures"
+  },
+  {
+    "revision": "e574e905da574356eb847ec4a92b3ea64894adfa",
+    "file": "scripts/validate-local-agent-patch.mjs",
+    "test": "tests/security/fam-local-agent.test.mjs",
+    "query": "route verified agent failures through bounded Qwen tasks"
+  }
+]
