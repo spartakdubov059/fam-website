@@ -145,8 +145,35 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
     await evaluate("document.querySelector('button[value=second]').click()");
     await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='student')");
     assert.equal(await evaluate(`fetch('/api/v1/listings/${created.id}/photo').then(r=>r.status)`),200);
+    // Exercise the real messaging form and manual review under separate roles.
+    await evaluate("document.querySelector('#ruOpenMessages').click()");
+    await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+    await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
+    await until("!!document.querySelector('#ruMessageForm') && !document.querySelector('#ruMessageForm').hidden");
+    await evaluate(`(() => {
+      const form=document.querySelector('#ruMessageForm');
+      form.elements.body.value='Стендовый ответ для проверки';
+      form.requestSubmit();
+    })()`);
+    await until("document.querySelector('#ruMessagesStatus')?.textContent.includes('на проверку')");
+    await send('Page.navigate',{url:origin+'/staging'});
+    await until("!!document.querySelector('button[value=admin]')");
+    await evaluate("document.querySelector('button[value=admin]').click()");
+    await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='school_admin')");
+    const messageCard="[...document.querySelectorAll('#ruModerationQueue article')].find(c=>c.textContent.includes('Стендовый ответ для проверки'))";
+    await until(`!!(${messageCard})?.querySelector('button')`);
+    await evaluate(`[...(${messageCard}).querySelectorAll('button')].find(b=>b.textContent==='Одобрить и доставить').click()`);
+    await until(`!(${messageCard})`);
+    await send('Page.navigate',{url:origin+'/staging'});
+    await until("!!document.querySelector('button[value=student]')");
+    await evaluate("document.querySelector('button[value=student]').click()");
+    await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='student')");
+    await evaluate("document.querySelector('#ruOpenMessages').click()");
+    await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+    await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
+    await until("[...document.querySelectorAll('.ru-message-bubble')].some(b=>b.textContent==='Стендовый ответ для проверки')");
     assert.deepEqual(errors,[]);
-    console.log('STAGING_BROWSER_PASS: gated roles, actual YDB, private S3 photo, mobile submission and moderation');
+    console.log('STAGING_BROWSER_PASS: gated roles, actual YDB, private S3 photo, mobile submission, messaging and moderation');
   }finally{
     socket?.close();chrome?.kill('SIGTERM');
     if(chrome)await new Promise(resolve=>{if(chrome.exitCode!==null||chrome.signalCode!==null)resolve();else chrome.once('exit',resolve);});
