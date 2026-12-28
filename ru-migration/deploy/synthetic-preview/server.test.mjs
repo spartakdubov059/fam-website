@@ -7,6 +7,25 @@ import { createSyntheticPreview } from './server.mjs';
 import { createPreviewRepository } from './repository.mjs';
 const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
 
+test('board search and cursor match the school feed across pages', async () => {
+  const repo = createPreviewRepository(), school = 'synthetic-school', ids = [];
+  for (let i = 0; i < 101; i++) {
+    const r = await repo.createListing({ user_id: randomUUID(), school_id: school, title: 'Книга ' + i,
+      description: 'Учебный пример', category: 'Учёба', price_text: 'Бесплатно', is_event: false, status: 'active' });
+    assert.ok(r.id); ids.push(r.id);
+  }
+  const event = await repo.createListing({ user_id: randomUUID(), school_id: school, title: 'Встреча',
+    description: 'Школьное событие', category: 'Афиша', price_text: 'Вход свободный', is_event: true, status: 'active' });
+  const first = await repo.listActiveListingsPage(school, { search: 'бесплатно' });
+  assert.equal(first.listings.length, 100); assert.ok(first.next_cursor);
+  const next = await repo.listActiveListingsPage(school, { search: 'бесплатно', before: first.next_cursor });
+  assert.equal(next.listings.length, 1); assert.equal(next.next_cursor, null);
+  assert.deepEqual(new Set([...first.listings, ...next.listings].map(r => r.id)), new Set(ids));
+  assert.deepEqual((await repo.listActiveListingsPage(school, { category: 'Афиша' })).listings.map(r => r.id), [event.id]);
+  assert.equal((await repo.listActiveListingsPage(school, { search: 'учёба' })).listings.length, 100);
+  assert.equal((await repo.listActiveListingsPage('other-school')).listings.length, 0);
+});
+
 test('school event review pages retain tied timestamps and school scope', async () => {
   const repo = createPreviewRepository(), school = 'synthetic-school';
   const admin = repo.profiles.get('admin');
@@ -200,7 +219,7 @@ test('seeded preview exposes fictional photos and disables service workers', asy
     assert.equal(login.status, 303);
     const cookie = login.headers['set-cookie'][0].split(';')[0];
     const feed = await call('/api/v1/listings', 'GET', { cookie });
-    assert.equal(JSON.parse(feed.body).listings.length, 4);
+    assert.equal(JSON.parse(feed.body).listings.length, 3);
     assert.equal(JSON.parse(feed.body).listings.filter(row => row.photo_url).length, 3);
     assert.equal((await call('/sw.js')).status, 404);
     assert.match((await call('/pwa.js')).body, /disabled/);
@@ -325,7 +344,7 @@ test('event registration, review, occupancy and cancellation use the real API', 
     'application/x-www-form-urlencoded')).headers['set-cookie'][0].split(';')[0];
   try {
     const student = await login('student'), admin = await login('admin'), council = await login('council');
-    const feed = await call('/api/v1/listings', 'GET', student), event = feed.data.listings.find(x => x.is_event);
+    const feed = await call('/api/v1/listings?category=' + encodeURIComponent('Афиша'), 'GET', student), event = feed.data.listings.find(x => x.is_event);
     assert.ok(event); const base = '/api/v1/listings/' + event.id;
     assert.equal((await call(base + '/registrations', 'POST', council)).status, 403);
     const reg = await call(base + '/registrations', 'POST', student);

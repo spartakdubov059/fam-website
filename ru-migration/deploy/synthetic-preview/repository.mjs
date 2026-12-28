@@ -309,7 +309,7 @@ export function createPreviewRepository() {
       const id = input.submission_id || randomUUID(), old = listings.get(id);
       if (old) return old.user_id === input.user_id && Object.keys(input).every(k => old[k] === input[k])
         ? { id } : { code: 'submission_conflict' };
-      if (listings.size >= 100 || !take(input.user_id, 'listing', 5, 3600000)) return { code: 'rate_limited' };
+      if (listings.size >= 300 || !take(input.user_id, 'listing', 5, 3600000)) return { code: 'rate_limited' };
       if (input.image_key) {
         const upload = uploads.get(input.image_key);
         if (!upload || upload.user !== input.user_id || upload.status !== 'pending') throw Error('invalid image');
@@ -319,12 +319,17 @@ export function createPreviewRepository() {
     },
     async listActiveListings(school) { return [...listings.values()].filter(r => r.school_id === school && r.status === 'active').reverse().map(project); },
     async listActiveListingsPage(school, { page = 0, search = '', category = 'Все', favoriteUserId = null, before = null } = {}) {
-      if (before) throw Error('cursor unsupported');
+      if (!school || !Number.isSafeInteger(page) || page < 0 || page > 10000
+          || typeof search !== 'string' || search.length > 120 || !['Все','Вещи','Услуги','Творчество','Учёба','Афиша'].includes(category)
+          || (before !== null && (!parseMessageCursor(before) || page !== 0))) throw Error('invalid listing page');
+      const term = search.trim().toLocaleLowerCase('ru');
       const rows = [...listings.values()].filter(r => r.school_id === school && r.status === 'active'
-        && (category === 'Все' || (category === 'Афиша' ? r.is_event : r.category === category))
-        && (!search || (r.title + ' ' + r.description).toLowerCase().includes(search.toLowerCase()))
-        && (!favoriteUserId || favorites.has(key(favoriteUserId, r.id)))).reverse();
-      return { listings: rows.slice(page * 100, page * 100 + 100).map(project), has_more: rows.length > (page + 1) * 100, next_cursor: null };
+        && (category === 'Все' ? (!r.is_event || Boolean(favoriteUserId)) : category === 'Афиша' ? r.is_event : !r.is_event && r.category === category)
+        && (!term || [r.title, r.description, r.category, r.price_text].some(value =>
+          typeof value === 'string' && value.toLocaleLowerCase('ru').includes(term)))
+        && (!favoriteUserId || favorites.has(key(favoriteUserId, r.id))));
+      const result = pageRows(rows, before, 100, page);
+      return { listings: result.rows.map(project), has_more: result.has_more, next_cursor: result.next_cursor };
     },
     async listPendingListings(school) { return [...listings.values()].filter(r => r.school_id === school && r.status === 'pending').map(project); },
     async listPendingListingsPage(school, before = null) {

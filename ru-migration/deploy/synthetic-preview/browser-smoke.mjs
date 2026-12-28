@@ -65,7 +65,8 @@ try {
   await until("!!document.querySelector('button[value=student]')");
   await evaluate("document.querySelector('button[value=student]').click()");
   await until("location.pathname === '/' && document.readyState === 'complete' && !!document.querySelector('#ruListingForm')");
-  await until("fetch('/api/v1/listings').then(r=>r.json()).then(x=>x.listings.length===4)");
+  await until("fetch('/api/v1/listings').then(r=>r.json()).then(x=>x.listings.length===3)");
+  await until("fetch('/api/v1/listings?category=Афиша').then(r=>r.json()).then(x=>x.listings.length===1)");
   await until("fetch('/api/v1/pulse').then(r=>r.json()).then(x=>x.polls.length===1)");
   await until("!!document.querySelector('#bannerCarousel') && !!document.querySelector('#ruOpenMessages')");
   assert.equal(await evaluate('window.innerWidth'), 390);
