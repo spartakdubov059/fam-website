@@ -52,6 +52,18 @@ test('legacy source config and CSP are exposed only for an explicitly configured
   });
 });
 
+test('legacy identity configuration rejects noncanonical or untrusted origins at startup', () => {
+  for (const issuer of ['http://synthetic.supabase.co/auth/v1',
+    'https://synthetic.supabase.co.evil.example/auth/v1',
+    'https://synthetic.supabase.co:8443/auth/v1',
+    'https://user@synthetic.supabase.co/auth/v1',
+    'https://synthetic.supabase.co/auth/v1?redirect=other',
+    'https://synthetic.supabase.co/auth/v1#fragment',
+    'https://synthetic.supabase.co/other', 'invalid', undefined]) {
+    assert.throws(() => createServer({ legacyLinkConfig: { issuer } }), /invalid_legacy_identity_origin/);
+  }
+});
+
 test('isolated server serves the local FAM RU shell and its price formatter without remote SDKs', async () => {
   await withServer({}, async origin => {
     const page = await fetch(origin);

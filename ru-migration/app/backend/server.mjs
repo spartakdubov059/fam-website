@@ -64,7 +64,21 @@ function sendMediaResult(res, result) {
   return sendJson(res, result.status, result.body);
 }
 
+// Only the explicitly configured legacy identity origin may receive browser
+// requests. Reject malformed configuration before serving any response.
+function legacyIdentityOrigin(config) {
+  if (config === null) return null;
+  let url;
+  try { url = new URL(config?.issuer); } catch { throw new TypeError('invalid_legacy_identity_origin'); }
+  if (url.protocol !== 'https:' || !/^[a-z0-9-]+\.supabase\.co$/.test(url.hostname)
+      || url.port || url.username || url.password || url.pathname !== '/auth/v1'
+      || url.search || url.hash || url.href !== config.issuer)
+    throw new TypeError('invalid_legacy_identity_origin');
+  return url.origin;
+}
+
 export function createRequestHandler({ listingsApi = null, authApi = null, mediaApi = null, coderTaskBridge = null, legacyLinkApi = null, legacyLinkConfig = null, accountRecoveryApi = null, getReadiness = defaultReadiness } = {}) {
+  const legacyOrigin = legacyIdentityOrigin(legacyLinkConfig);
   return async (req, res, functionContext = null) => {
   const url = new URL(req.url || '/', 'http://localhost');
   if (url.pathname === '/api/v1/account-recovery/request') {
@@ -241,8 +255,8 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
       'cache-control': extension === '.html' ? 'no-store' : revalidate ? 'no-cache' : 'public, max-age=3600',
       ...(etag ? { etag } : {}),
       ...SECURITY_HEADERS,
-      'content-security-policy': legacyLinkConfig
-        ? CONTENT_SECURITY_POLICY.replace("connect-src 'self'", `connect-src 'self' ${new URL(legacyLinkConfig.issuer).origin}`)
+      'content-security-policy': legacyOrigin
+        ? CONTENT_SECURITY_POLICY.replace("connect-src 'self'", `connect-src 'self' ${legacyOrigin}`)
         : CONTENT_SECURITY_POLICY,
     });
     return res.end(req.method === 'HEAD' ? undefined : body);
