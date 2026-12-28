@@ -35,7 +35,7 @@ begin
   ), plan_counts as (
     select plan->>'lead_role' as role_key, count(*) as plans
     from private.fam_owner_request_triage
-    where request_scope='FAM_CURRENT' and status in ('plan_ready','needs_clarification')
+    where request_scope='FAM_CURRENT' and status in ('plan_ready','task_queued','needs_clarification')
       and finished_at >= new.generated_at - interval '24 hours' and finished_at <= new.generated_at
     group by plan->>'lead_role'
   ), counts as (
