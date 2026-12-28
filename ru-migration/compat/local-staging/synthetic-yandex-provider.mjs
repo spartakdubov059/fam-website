@@ -8,6 +8,7 @@ export function createSyntheticYandexProvider({ origin, now = Date.now }) {
     student: { subject: '900000001', label: 'Ученик' },
     admin: { subject: '900000002', label: 'Администратор' },
     newcomer: { subject: '900000003', label: 'Новый пользователь' },
+    link: { subject: '987654321', label: 'Перенос тестового аккаунта' },
   });
   const codes = new Map(), tokens = new Map();
   const random = () => randomBytes(32).toString('base64url');

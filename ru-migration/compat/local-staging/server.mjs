@@ -123,7 +123,7 @@ const oauth = createYandexIdAuth({ clientId: oauthProvider.clientId, redirectUri
   sessionSecret: randomBytes(48).toString('hex'), sessionStore: createYdbSessionStore(sql),
   fetchImpl: oauthProvider.fetchImpl, now: syntheticNow });
 if (!sharedSourceRunId) for (const [name, account] of Object.entries(oauthProvider.accounts)) {
-  if (name === 'newcomer') continue;
+  if (name === 'newcomer' || name === 'link') continue;
   await sql`INSERT INTO fam_user_profiles (issuer, subject, user_id, school_id, role, active, first_name, last_name, class_name, city)
     VALUES ('https://login.yandex.ru', ${account.subject}, ${randomUUID()}, ${school}, ${name === 'admin' ? 'school_admin' : 'student'}, true, 'Тест', ${account.label}, '8А', 'Казань');`;
 }
@@ -208,7 +208,7 @@ const server = createServer(async (req, res) => {
       const identity = await authenticateConfirmed(req);
       const token = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
       const session = sessions.get(token);
-      if (!identity || identity.issuer !== 'https://login.yandex.ru' || !identity.step_up_confirmed_at || session?.subject !== 'link') {
+      if (!identity || identity.issuer !== 'https://login.yandex.ru' || identity.subject !== linkSubject || !identity.step_up_confirmed_at) {
         res.writeHead(403); return res.end();
       }
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 1024) { res.writeHead(413); return res.end(); } }
@@ -218,13 +218,15 @@ const server = createServer(async (req, res) => {
         AND issuer = 'https://login.yandex.ru' AND subject = ${linkSubject} AND consumed = false AND expires_at > CurrentUtcTimestamp();`)[0];
       if (rows.length !== 1 || rows[0].user_id !== legacyId) { res.writeHead(403); return res.end(); }
       if (url.pathname === '/local-link/authorize') {
+        if (!session || session.subject !== 'link') { res.writeHead(403); return res.end(); }
         session.challenge = input.challengeId;
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end('{"ok":true}');
       }
       // This credential and signer exist only in the loopback synthetic demo.
       const supplied = Buffer.from(typeof input.password === 'string' ? input.password : '');
       const expected = Buffer.from('synthetic-only');
-      if (session.challenge !== input.challengeId || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      if ((session?.challenge !== input.challengeId && identity.link_challenge !== input.challengeId)
+          || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
         res.writeHead(403); return res.end();
       }
       // The local VM clock may lead the host. Never backdate the source login.
@@ -280,6 +282,20 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/auth/yandex/callback' && req.method === 'GET') return sendOAuth(await oauth.handle(req));
     if (url.pathname === '/auth/yandex/logout' && req.method === 'POST' && !/\bfam_local=/.test(req.headers.cookie || ''))
       return sendOAuth(await oauth.handle(req));
+    if (url.pathname === '/auth/yandex/start' && req.method === 'GET' && url.searchParams.has('link_challenge')) {
+      const result = await oauth.handle(req);
+      if (result.status === 302) {
+        const authorization = new URL(result.headers.location);
+        result.headers.location = '/local-oauth/authorize?' + authorization.searchParams;
+        const localToken = /(?:^|;\s*)fam_local=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+        if (localToken) {
+          sessions.delete(localToken);
+          result.headers['set-cookie'] = [result.headers['set-cookie'],
+            'fam_local=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'];
+        }
+      }
+      return sendOAuth(result);
+    }
     if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
         'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
