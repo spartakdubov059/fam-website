@@ -36,6 +36,13 @@
       <li>Исправь отображение блока объявлений на сайте</li>
     </ul>
     <p id="sessionState" role="status">Проверяем вход…</p>
+    <section aria-labelledby="dailyTitle">
+      <h2 id="dailyTitle">Ежедневный доклад Босса</h2>
+      <p>Последняя сохранённая сводка штаба. Дата формирования показана в московском времени.</p>
+      <button id="refreshDaily" type="button" disabled>Открыть доклад</button>
+      <div id="dailyStatus" class="status" role="status" aria-live="polite"></div>
+      <ul id="dailyRoles"></ul>
+    </section>
     <form id="ownerTaskForm">
       <p><strong>Проект:</strong> Действующий FAM</p>
       <label for="requestText">Что нужно сделать?</label>
@@ -71,6 +78,39 @@
       const refreshHistory = document.getElementById("refreshHistory");
       const historyStatus = document.getElementById("historyStatus");
       const historyList = document.getElementById("historyList");
+      const refreshDaily = document.getElementById("refreshDaily");
+      const dailyStatus = document.getElementById("dailyStatus");
+      const dailyRoles = document.getElementById("dailyRoles");
+      const dailyLabels = {orchestrator:"Босс",safety:"Проверяющий",legal:"Юрист",technical:"Разработчик",
+        quality:"Испытатель",integrator:"Связной",recruiter:"Советник",moderation:"Надзиратель",growth:"Советник по развитию"};
+      refreshDaily.addEventListener("click", async () => {
+        refreshDaily.disabled = true;
+        dailyRoles.replaceChildren();
+        dailyStatus.textContent = "Проверяем доклад…";
+        try {
+          const {data, error} = await client.rpc("get_fam_owner_daily_digest");
+          const fields = ["active","completed_24h","failed_or_blocked_24h","plans_24h"];
+          const at = Date.parse(data?.generated_at);
+          if (error || data?.scope !== "FAM_CURRENT" || data.release_authorized !== false ||
+              !Number.isFinite(at) || at > Date.now()+300000 || Date.now()-at > 48*3600000 ||
+              typeof data.report_date !== "string" || new Date(at).toISOString().slice(0,10) !== data.report_date ||
+              !Array.isArray(data.roles) || data.roles.length !== 9 ||
+              new Set(data.roles.map(row=>row?.role)).size !== 9 ||
+              data.roles.some(row=>!row || !Object.hasOwn(dailyLabels,row.role) ||
+                fields.some(key=>!Number.isSafeInteger(row[key]) || row[key]<0 || row[key]>999999999))) throw Error("unverified");
+          dailyStatus.textContent = "Сформирован " + new Intl.DateTimeFormat("ru-RU", {
+            timeZone:"Europe/Moscow", dateStyle:"short", timeStyle:"short"
+          }).format(at) + " МСК. Активные задачи на момент формирования, остальные показатели за 24 часа.";
+          for (const row of data.roles) {
+            const item = document.createElement("li");
+            item.textContent = dailyLabels[row.role] + " — активно " + row.active + ", завершено " +
+              row.completed_24h + ", ошибок или блокировок " + row.failed_or_blocked_24h + ", планов " + row.plans_24h + ".";
+            dailyRoles.append(item);
+          }
+        } catch {
+          dailyStatus.textContent = "Доклад недоступен или доступ не подтверждён.";
+        } finally { refreshDaily.disabled = false; }
+      });
       const triageLabels = {
         triage_pending: "Ожидает разбора Боссом",
         queued: "Ожидает Босса",
@@ -109,6 +149,7 @@
         button.disabled = false;
         refreshTriage.disabled = false;
         refreshHistory.disabled = false;
+        refreshDaily.disabled = false;
         loadHistory();
       }).catch(() => {
         state.textContent = "Не удалось проверить вход. Запрос не отправлен.";

@@ -248,6 +248,9 @@ test("owner history shows only bounded structured statuses and opens the selecte
     auth: { async getSession() { return { data: { session: { access_token: "synthetic.session.token-123456" } }, error: null }; } },
     async rpc(name, args) {
       calls.push({ name, args });
+      if (name === "get_fam_owner_daily_digest") return {data:{scope:"FAM_CURRENT",release_authorized:false,
+        report_date:new Date().toISOString().slice(0,10),generated_at:new Date().toISOString(),roles:["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]
+          .map(role=>({role,active:1,completed_24h:2,failed_or_blocked_24h:0,plans_24h:1}))},error:null};
       if (name === "list_fam_owner_chat_requests") return { data: [{ request_id: requestId, scope: "FAM_CURRENT", triage_status: "task_queued", task_id: triage.task_id, task_status: "awaiting_approval" }], error: null };
       if (name === "get_fam_owner_request_triage") return { data: [triage], error: null };
       throw new Error("unexpected RPC");
@@ -273,6 +276,9 @@ test("owner history shows only bounded structured statuses and opens the selecte
   assert.ok(document.getElementById("triageStatus").textContent.includes("ожидает решения владельца"));
   assert.deepEqual(calls.map((call) => call.name), ["list_fam_owner_chat_requests", "get_fam_owner_request_triage"]);
   assert.equal(calls[1].args.p_request_id, requestId);
+  await document.getElementById("refreshDaily").dispatch("click");
+  assert.match(document.getElementById("dailyStatus").textContent, /МСК/);
+  assert.equal(document.getElementById("dailyRoles").children.length, 9);
   const requestField = document.getElementById("requestText");
   requestField.value = "Проверить синтетический маршрут поручения штаба";
   document.getElementById("privacyConfirmed").checked = true;

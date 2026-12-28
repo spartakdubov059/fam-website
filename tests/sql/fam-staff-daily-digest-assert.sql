@@ -17,6 +17,9 @@ values
   ('quality','synthetic','Synthetic task','Synthetic task only','failed',null,now()),
   ('safety','synthetic','Synthetic task','Synthetic task only','queued',null,now()),
   ('technical','synthetic','Synthetic task','Synthetic task only','completed',now()-interval '25 hours',now()-interval '25 hours');
+insert into private.fam_agent_tasks(agent_key,task_type,title,description,status,finished_at,payload)
+values ('technical','synthetic','Synthetic RU task','Synthetic scope test only','completed',now(),'{"scope":"FAM_RU"}'),
+       ('safety','synthetic','Synthetic RU task','Synthetic scope test only','queued',null,'{"request_scope":"FAM_RU"}');
 insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
 values ((now() at time zone 'UTC')::date,now(),'Synthetic summary','{"existing":true}')
 on conflict (report_date) do update set generated_at=excluded.generated_at,

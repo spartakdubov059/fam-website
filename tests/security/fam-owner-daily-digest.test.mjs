@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {projectOwnerDailyDigest} from "../../supabase/functions/fam-owner-task-intake/daily-digest.mjs";
+import {createOwnerChatAdapter} from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
+
+const now=Date.now();
+const roles=["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"];
+const digest={scope:"FAM_CURRENT",report_date:new Date(now).toISOString().slice(0,10),
+  generated_at:new Date(now).toISOString(),release_authorized:false,
+  roles:roles.map(role=>({role,active:1,completed_24h:2,failed_or_blocked_24h:0,plans_24h:1}))};
+test("owner digest rejects stale, incomplete and unbounded data",()=>{
+  assert.ok(projectOwnerDailyDigest(digest,now));
+  for(const bad of [{...digest,scope:"FAM_RU"},{...digest,release_authorized:true},
+    {...digest,generated_at:new Date(now-49*3600000).toISOString()},
+    {...digest,generated_at:new Date(now+3600000).toISOString()},
+    {...digest,roles:digest.roles.slice(1)},{...digest,raw:"private"},
+    {...digest,roles:digest.roles.map(()=>digest.roles[0])},
+    {...digest,roles:digest.roles.map(r=>({...r,active:-1}))},
+    {...digest,roles:digest.roles.map(r=>({...r,description:"private"}))}]) {
+    assert.equal(projectOwnerDailyDigest(bad,now),null);
+  }
+});
+test("owner report uses only the authenticated RPC and fails closed",async()=>{
+  const calls=[];
+  const adapter=createOwnerChatAdapter({ownerRpc:async(name,args)=>{calls.push([name,args]);return digest;}});
+  assert.equal((await adapter("get_daily_report",{})).ok,true);
+  assert.deepEqual(calls,[["get_fam_owner_daily_digest",{}]]);
+  assert.equal((await adapter("get_daily_report",{scope:"FAM_RU"})).ok,false);
+  assert.equal(calls.length,1);
+  const unavailable=createOwnerChatAdapter({ownerRpc:async()=>null});
+  assert.equal((await unavailable("get_daily_report",{})).ok,false);
+});

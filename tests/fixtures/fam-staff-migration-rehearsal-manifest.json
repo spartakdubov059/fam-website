@@ -173,6 +173,10 @@
   },
   {
     "file": "20261218022000_fam_staff_daily_digest.sql",
-    "sha256": "1ead3bfc53ece5eee873f771a016f7d5e2c146525e7058eca8cf24b73ff259b8"
+    "sha256": "57c492dc5cc1b2822a584ffa132feaae955b17d9946010d7448638efaf349cd5"
+  },
+  {
+    "file": "20261218023000_fam_owner_daily_digest.sql",
+    "sha256": "e11af4336dc6b87596213685f2c09c8fc176fd03c9202d1b6765b0b42a368e2a"
   }
 ]

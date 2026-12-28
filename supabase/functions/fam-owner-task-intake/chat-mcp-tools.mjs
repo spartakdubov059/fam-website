@@ -21,7 +21,8 @@ const tools=[
   spec("history","До 20 последних поручений и версии управления. Не возвращает исходный текст.",{limit:{type:"integer",minimum:1,maximum:20}},READ),
   spec("pause_task","Приостановить только поручение до захвата Боссом; не останавливает запущенную работу.",controls,WRITE),
   spec("resume_task","Возобновить приостановленное поручение с текущей версией.",controls,WRITE),
-  spec("change_priority","Изменить приоритет только ожидающего поручения. Сначала получить текущую версию из истории.",{...controls,priority:priorities},WRITE)
+  spec("change_priority","Изменить приоритет только ожидающего поручения. Сначала получить текущую версию из истории.",{...controls,priority:priorities},WRITE),
+  spec("get_daily_report","Последний подтверждённый обезличенный доклад Босса по действующему штабу.",{},READ)
 ];
 const byName=new Map(tools.map(t=>[t.name,t]));
 const clone=x=>JSON.parse(JSON.stringify(x));

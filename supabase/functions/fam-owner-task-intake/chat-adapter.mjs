@@ -1,5 +1,6 @@
 import { ownerLegalGuidance } from "../_shared/fam-legal-risk-options.mjs";
 import { getDevelopmentBrief } from "../_shared/fam-development-advisor.mjs";
+import { projectOwnerDailyDigest } from "./daily-digest.mjs";
 // Transport-neutral adapter. It is not a public MCP endpoint or an auth provider.
 // The server MUST inject an owner-session-bound RPC client, never a service-role client.
 // No token, user identity, arbitrary SQL, or free-text request is accepted as a tool argument.
@@ -140,6 +141,11 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
   return async function call(operation, args) {
     // All operations share the existing owner queue; never make local fallback writes.
     try {
+      if(operation==="get_daily_report") {
+        if(!exact(args,[])) return deny("invalid_report_request");
+        const digest=projectOwnerDailyDigest(await ownerRpc("get_fam_owner_daily_digest",{}));
+        return digest ? Object.freeze({ok:true,digest}) : deny("daily_report_unverified");
+      }
       if(operation === "submit_task") {
         if(!exact(args,["command","scope","idempotency_key"]) || !Object.hasOwn(commands,args.command) ||
           args.scope!=="FAM_CURRENT" || !v4(args.idempotency_key)) return deny("invalid_command");

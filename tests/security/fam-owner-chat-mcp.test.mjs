@@ -8,7 +8,7 @@ const session={audience,expiresAt:2000,principalType:"owner",scopes:["fam:owner:
 const make=(resolveOwnerSession)=>createOwnerChatMcpDispatcher({resolveOwnerSession,audience,clock});
 const invoke=(call,name="history",args={limit:10},authorization=token)=>call({name,arguments:args,authorization});
 test("MCP schemas enumerate only implemented tools and cannot be mutated",()=>{
- const a=listOwnerChatMcpTools();assert.equal(a.length,7);
+ const a=listOwnerChatMcpTools();assert.equal(a.length,8);
  assert.equal(a.find(x=>x.name==="submit_task").annotations.readOnlyHint,false);
  assert.ok(a[0].inputSchema.properties.command.enum.includes("add_feedback_button"));
  assert.ok(a[0].inputSchema.properties.command.enum.includes("fix_announcements_display"));
