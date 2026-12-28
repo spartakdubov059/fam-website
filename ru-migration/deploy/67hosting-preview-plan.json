@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "provider": "67hosting",
+  "environment": "staging",
+  "budget_rub": 0,
+  "real_data": false,
+  "public_access": false,
+  "resources": ["app-free"]
+}

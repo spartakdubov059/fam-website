@@ -14,6 +14,8 @@ const providerServices = Object.freeze({
   'sourcecraft-sites': Object.freeze({ 'static-hosting': 'repository_visibility_and_hosting' }),
   onreza: Object.freeze({ functions: 'runtime_and_requests', 'managed-postgresql': 'database_compute_and_storage',
     'kv-storage': 'key_value_storage', 'preview-deploys': 'builds_and_storage' }),
+  '67hosting': Object.freeze({ 'app-free': 'shared_runtime_hours_and_egress',
+    'postgres-free': 'database_storage_and_connections', 'always-on': 'paid_runtime' }),
   local: Object.freeze({}),
 });
 const fields = ['schema_version','provider','environment','budget_rub','real_data','public_access','resources'];
@@ -51,6 +53,13 @@ export function assessCloudReleasePlan(plan) {
     blockers.push('account_hobby_terms_and_zero_cost_unverified', 'private_object_storage_unverified',
       'hobby_personal_data_agreement_unavailable', 'inactivity_and_backup_policy_requires_review',
       'ydb_runtime_requires_separate_postgresql_adapter');
+  }
+  if (plan.provider === '67hosting') {
+    blockers.push('free_runtime_shared_account_limit_requires_confirmation',
+      'russian_region_and_tls_proxy_unverified', 'account_terms_and_other_subscriptions_unverified',
+      'separate_publication_approval_required');
+    if (plan.resources.includes('always-on')) blockers.push('paid_runtime_forbidden');
+    if (plan.resources.includes('postgres-free')) blockers.push('database_not_needed_for_ephemeral_preview');
   }
   for (const service of plan.resources) blockers.push(`${service}:${providerServices[plan.provider][service]}`);
   return result('CLOUD_DEPLOYMENT_BLOCKED', blockers, true);

@@ -7,6 +7,8 @@ on:
       - "ru-migration/deploy/cloud-ru/**"
       - "ru-migration/deploy/audit-private-bucket*"
       - "ru-migration/deploy/yandex-id-local-probe*"
+      - "ru-migration/deploy/cloud-release-preflight*"
+      - "ru-migration/deploy/67hosting-preview-plan.json"
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/.dockerignore"
@@ -14,7 +16,7 @@ on:
 permissions:
   contents: read
 jobs:
-  oauth-probe:
+  local-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,6 +29,8 @@ jobs:
           package-manager-cache: false
       - name: Test disposable OAuth probe with synthetic provider responses
         run: node --test ru-migration/deploy/yandex-id-local-probe.test.mjs
+      - name: Verify cloud release restrictions
+        run: node --test ru-migration/deploy/cloud-release-preflight.test.mjs
   preview-container:
     runs-on: ubuntu-latest
     timeout-minutes: 15

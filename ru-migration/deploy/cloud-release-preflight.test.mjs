@@ -45,3 +45,14 @@ test('alternative providers cannot authorize deployment from free-tier claims', 
   assert.ok(onreza.blockers.includes('ydb_runtime_requires_separate_postgresql_adapter'));
   assert.equal(assessCloudReleasePlan({ ...plan, provider: 'onreza' }).code, 'INVALID_RELEASE_PLAN');
 });
+
+test('67hosting preview never authorizes paid runtime or publication', async () => {
+  const candidate = JSON.parse(await readFile(new URL('./67hosting-preview-plan.json', import.meta.url), 'utf8'));
+  const result = assessCloudReleasePlan(candidate);
+  assert.equal(result.code, 'CLOUD_DEPLOYMENT_BLOCKED');
+  assert.equal(result.resources_created, false);
+  assert.ok(result.blockers.includes('separate_publication_approval_required'));
+  assert.ok(result.blockers.includes('free_runtime_shared_account_limit_requires_confirmation'));
+  assert.ok(assessCloudReleasePlan({ ...candidate, resources: ['always-on'] }).blockers.includes('paid_runtime_forbidden'));
+  assert.equal(assessCloudReleasePlan({ ...candidate, public_access: true }).code, 'RELEASE_PLAN_REJECTED');
+});
