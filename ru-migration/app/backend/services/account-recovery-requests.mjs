@@ -26,7 +26,7 @@ export function createAccountRecoveryRequests({ sql, authenticate, stepUpCookie,
         if (req.method === 'GET') return null;
         const ticket = randomUUID();
         await tx`UPSERT INTO fam_account_recovery_requests (requester_key,ticket_id,status,created_at,expires_at)
-          VALUES (${requester},${ticket},'pending',CurrentUtcTimestamp(),CurrentUtcTimestamp()+Interval('P30D'));`;
+          VALUES (${requester},${ticket},'pending',CurrentUtcTimestamp(),Unwrap(CurrentUtcTimestamp()+Interval('P30D')));`;
         return { ticket_id: ticket, status: 'pending' };
       });
       if (result && (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(result.ticket_id)

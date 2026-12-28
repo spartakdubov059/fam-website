@@ -16,7 +16,12 @@ try {
   await driver.ready();
   const client = query(driver);
   const sql = (parts, ...values) => { const statement = client(parts, ...values); statement.on('error', () => {}); return statement; };
-  sql.begin = client.begin.bind(client);
+  // This fixture contains synthetic values only. Keep the application error
+  // response generic while exposing database diagnostics to this CI test.
+  sql.begin = callback => client.begin(async tx => {
+    try { return await callback(tx); }
+    catch (error) { console.error('SYNTHETIC_RECOVERY_YDB_ERROR', error.message); throw error; }
+  });
   const origin = 'https://synthetic.example.invalid';
   const handler = createAccountRecoveryRequests({ sql, origin, key,
     authenticate: async () => ({ issuer, subject: String(subject) }),
