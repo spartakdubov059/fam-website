@@ -16,6 +16,31 @@ function firstCard(section) {
   return grid?.children[0];
 }
 
+test('event owners can load applicant pages and clear them when the session changes', async () => {
+  const section = new Element('section');
+  const document = { getElementById: id => id === 'ruOwnListings' ? section : null, createElement: tag => new Element(tag) };
+  const event = '11111111-1111-4111-8111-111111111111', owner = '22222222-2222-4222-8222-222222222222';
+  const person = '33333333-3333-4333-8333-333333333333';
+  const urls = [];
+  await initializeOwnListings({ document, fetchImpl: async url => {
+    urls.push(url);
+    const data = url.startsWith('/api/v1/me/listings')
+      ? { ok: true, owner_id: owner, listings: [{ id: event, title: 'Встреча', status: 'active', is_event: true }] }
+      : { ok: true, viewer_id: url.includes('before=') ? 'changed' : owner,
+        applicants: [{ user_id: person, first_name: 'Тест', status: 'pending' }], has_more: true, next_cursor: person };
+    return { ok: true, status: 200, json: async () => data };
+  } });
+  const card = firstCard(section), show = card.children.find(x => x.textContent === 'Участники мероприятия');
+  const people = card.children.find(x => x.className === 'ru-event-applicants');
+  const next = card.children.find(x => x.textContent === 'Ещё участники');
+  await show.listeners.click();
+  assert.equal(next.hidden, false);
+  assert.ok(people.children.some(x => x.textContent.includes('Тест')));
+  await next.listeners.click();
+  assert.match(urls.at(-1), /before=33333333/);
+  assert.equal(people.children.length, 0); assert.equal(show.hidden, true);
+});
+
 test('new submissions and returning to the profile refresh own listings', async () => {
   const section = new Element('section'), events = {};
   let view = 'board', reads = 0;

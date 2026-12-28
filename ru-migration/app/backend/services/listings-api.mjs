@@ -1078,6 +1078,11 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       }
     }
     if (req.method === 'GET' && eventRegistrationMatch) {
+      const params = new URL(req.url || '/', 'http://localhost').searchParams;
+      const before = params.get('before');
+      if ([...params.keys()].some(key => key !== 'before') || params.getAll('before').length > 1
+          || (before !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(before)))
+        return { status: 400, body: { ok: false, error: 'invalid_applicant_cursor' } };
       let identity; try { identity = await authenticate(req); } catch { identity = null; }
       if (!identity) return { status: 401, body: { ok: false, error: 'unauthorized' } };
       let actor; try { actor = await resolveActor(identity); } catch { actor = null; }
@@ -1086,10 +1091,14 @@ export function createListingsApi({ authenticate, resolveActor, repository, revi
       }
       const suspensionBlock = await schoolRoleSuspensionGate(actor);
       if (suspensionBlock) return suspensionBlock;
-      if (typeof repository.listEventApplicants !== 'function') {
+      if (typeof repository.listEventApplicantsPage !== 'function' && (before !== null || typeof repository.listEventApplicants !== 'function')) {
         return { status: 503, body: { ok: false, error: 'applicant_read_unavailable' } };
       }
       try {
+        if (typeof repository.listEventApplicantsPage === 'function') {
+          const page = await repository.listEventApplicantsPage(eventRegistrationMatch[1], actor.school_id, actor.id, before);
+          return { status: 200, body: { ok: true, ...page, viewer_id: actor.id } };
+        }
         const applicants = await repository.listEventApplicants(eventRegistrationMatch[1], actor.school_id, actor.id);
         return { status: 200, body: { ok: true, applicants } };
       } catch { return { status: 503, body: { ok: false, error: 'database_unavailable' } }; }

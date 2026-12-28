@@ -518,6 +518,23 @@ export function createPreviewRepository() {
           event_title: event?.title, event_date: event?.event_date, event_time: event?.event_time, event_type: event?.event_type };
       }), has_more: rows.length > 100, next_cursor: rows.length > 100 ? rows[99].event_id : null };
     },
+    async listEventApplicantsPage(id, school, viewer, before = null) {
+      if (!id || !school || !viewer || (before !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(before)))
+        throw Error('invalid event applicant page');
+      const event = listings.get(id);
+      if (!event || event.school_id !== school || !event.is_event || event.status !== 'active'
+        || (event.user_id !== viewer && !reviewer(viewer, school)))
+        return { applicants: [], has_more: false, next_cursor: null };
+      const rows = [...registrations.values()].filter(r => r.event_id === id && r.school_id === school
+        && byId(r.user_id)?.school_id === school && (before === null || r.user_id > before))
+        .sort((a,b) => a.user_id.localeCompare(b.user_id));
+      const applicants = rows.slice(0,100).map(r => {
+        const p = byId(r.user_id);
+        return { user_id: r.user_id, status: r.status, created_at: r.created_at, first_name: p?.first_name,
+          last_name: p?.last_name, class_name: p?.class_name, person_type: p?.person_type, staff_position: p?.staff_position };
+      });
+      return { applicants, has_more: rows.length > 100, next_cursor: rows.length > 100 ? rows[99].user_id : null };
+    },
     async listEventApplicants(id, school, viewer) {
       const event = listings.get(id);
       if (!event || event.school_id !== school || !event.is_event || event.status !== 'active'

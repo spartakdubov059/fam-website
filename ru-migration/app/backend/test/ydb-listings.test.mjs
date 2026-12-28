@@ -1502,6 +1502,22 @@ test('event applicant query binds event and school and exposes only profile disp
   await assert.rejects(repo.listEventApplicants('event-1', '', 'owner-id'), TypeError);
 });
 
+test('event applicant pages are bounded and retain the same authorization scope', async () => {
+  const event = '11111111-1111-4111-8111-111111111111';
+  const ids = Array.from({ length: 101 }, (_, i) => '22222222-2222-4222-8222-' + String(i).padStart(12, '0'));
+  let query, values;
+  const repo = createYdbListingsRepository((strings, ...bound) => {
+    query = strings.join('?'); values = bound;
+    return Promise.resolve([ids.map(user_id => ({ user_id, status: 'pending' }))]);
+  });
+  const page = await repo.listEventApplicantsPage(event, 'school-a', 'viewer', ids[0]);
+  assert.equal(page.applicants.length, 100); assert.equal(page.next_cursor, ids[99]); assert.equal(page.has_more, true);
+  assert.match(query, /viewer\.active = true AND viewer\.role IN/);
+  assert.match(query, /r\.user_id > \?/); assert.match(query, /ORDER BY r\.user_id ASC LIMIT 101/);
+  assert.deepEqual(values, [event, 'school-a', 'viewer', 'viewer', 'school-a', false, ids[0]]);
+  await assert.rejects(repo.listEventApplicantsPage(event, 'school-a', 'viewer', 'bad'), TypeError);
+});
+
 test('pending event review queue binds the school and exposes only minimal applicant fields', async () => {
   let query;
   const repo = createYdbListingsRepository((strings, ...values) => {

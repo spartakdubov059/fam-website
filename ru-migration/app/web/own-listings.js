@@ -148,6 +148,61 @@ export async function initializeOwnListings({ document = globalThis.document, fe
           }
         });
         actions.append(remove, deleteStatus, check); card.append(actions);
+        if (listing.is_event === true && listing.status === 'active' && typeof ownerId === 'string') {
+          const show = element(document, 'button', 'ru-own-listing-delete', 'Участники мероприятия');
+          const people = element(document, 'div', 'ru-event-applicants');
+          const notice = element(document, 'p', 'ru-note', '');
+          const next = element(document, 'button', 'ru-own-listing-more', 'Ещё участники');
+          show.type = next.type = 'button'; people.hidden = next.hidden = true;
+          notice.setAttribute('role', 'status');
+          let cursor = null, loading = false, started = false, count = 0;
+          const seen = new Set();
+          async function loadApplicants() {
+            if (loading || !current()) return;
+            loading = true; show.disabled = next.disabled = true;
+            notice.textContent = 'Загружаем участников…';
+            try {
+              const response = await fetchImpl('/api/v1/listings/' + listing.id + '/registrations'
+                + (cursor ? '?before=' + encodeURIComponent(cursor) : ''), {
+                credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' },
+              });
+              const page = await readJson(response);
+              if (!current()) return;
+              if (response.status === 401 || response.status === 403 || (page?.ok && page.viewer_id !== ownerId)) {
+                people.replaceChildren(); next.hidden = true; show.hidden = true;
+                notice.textContent = 'Сеанс изменился. Обновите страницу.'; return;
+              }
+              if (!response.ok || !page?.ok || !Array.isArray(page.applicants) || page.applicants.length > 100
+                  || page.applicants.some(person => !person || !UUID.test(person.user_id || '') || seen.has(person.user_id))
+                  || new Set(page.applicants.map(person => person.user_id)).size !== page.applicants.length
+                  || (page.has_more && (!UUID.test(page.next_cursor || '') || page.next_cursor === cursor
+                    || page.applicants.at(-1)?.user_id !== page.next_cursor)))
+                throw new Error('applicants unavailable');
+              for (const person of page.applicants) {
+                seen.add(person.user_id); count++;
+                const name = [person.first_name, person.last_name, person.class_name]
+                  .filter(value => typeof value === 'string').map(value => value.slice(0, 100)).join(' ');
+                const state = { pending: 'На проверке', confirmed: 'Участие подтверждено',
+                  rejected: 'Отклонено', cancelled: 'Отменено' }[person.status] || 'Статус неизвестен';
+                people.append(element(document, 'p', '', (name || 'Участник') + ' · ' + state));
+              }
+              cursor = page.next_cursor; started = true; next.hidden = people.hidden || !page.has_more;
+              notice.textContent = count ? '' : 'Заявок пока нет.';
+            } catch {
+              if (current()) notice.textContent = 'Не удалось загрузить участников. Попробуйте ещё раз.';
+            } finally { loading = false; show.disabled = next.disabled = false; }
+          }
+          show.addEventListener('click', async () => {
+            if (!current()) return;
+            people.hidden = !people.hidden;
+            show.textContent = people.hidden ? 'Участники мероприятия' : 'Скрыть участников';
+            next.hidden = people.hidden || !cursor;
+            if (!people.hidden && !started) await loadApplicants();
+          });
+          next.addEventListener('click', loadApplicants);
+          people.append(notice);
+          card.append(show, people, next);
+        }
       }
       cards.append(card);
     }

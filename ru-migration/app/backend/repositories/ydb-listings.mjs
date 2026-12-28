@@ -2465,6 +2465,32 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
         next_cursor: rows.length > 100 ? rows[99].event_id : null };
     },
 
+    async listEventApplicantsPage(eventId, schoolId, viewerId, before = null) {
+      if (!UUID.test(eventId || '') || !schoolId || !viewerId || (before !== null && !UUID.test(before || '')))
+        throw new TypeError('invalid event applicant page');
+      const statement = sql`SELECT r.user_id AS user_id, r.status AS status,
+          r.created_at AS created_at, p.first_name AS first_name,
+          p.last_name AS last_name, p.class_name AS class_name,
+          p.person_type AS person_type, p.staff_position AS staff_position
+        FROM fam_event_registrations AS r
+        INNER JOIN fam_user_profiles AS p ON p.user_id = r.user_id AND p.school_id = r.school_id
+        INNER JOIN fam_listings AS l ON l.id = r.event_id AND l.school_id = r.school_id
+        WHERE r.event_id = ${eventId} AND r.school_id = ${schoolId}
+          AND (l.user_id = ${viewerId} OR EXISTS (
+            SELECT 1 FROM fam_user_profiles AS viewer
+            WHERE viewer.user_id = ${viewerId} AND viewer.school_id = ${schoolId}
+              AND viewer.active = true AND viewer.role IN ('school_admin', 'council_member')
+          ))
+          AND l.is_event = true AND l.status = 'active'
+          AND (${before === null} OR r.user_id > ${before ?? ''})
+        ORDER BY r.user_id ASC LIMIT 101;`;
+      if (typeof statement?.on === 'function') statement.on('error', () => {});
+      const rows = (await statement)?.[0];
+      if (!Array.isArray(rows) || rows.length > 101) throw new Error('incomplete event applicants');
+      return { applicants: rows.slice(0, 100), has_more: rows.length > 100,
+        next_cursor: rows.length > 100 ? rows[99].user_id : null };
+    },
+
     async listEventApplicants(eventId, schoolId, viewerId) {
       if (!eventId || !schoolId || !viewerId) throw new TypeError('invalid event applicant scope');
       const statement = sql`SELECT r.user_id AS user_id, r.status AS status,

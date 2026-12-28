@@ -39,6 +39,25 @@ try {
   const sql = (strings, ...values) => { const statement = client(strings, ...values); statement.on('error', () => {}); return statement; };
   sql.begin = client.begin.bind(client);
   const repo = createYdbListingsRepository(sql);
+  // Exercise the real applicant-page query, including the authorization join.
+  const applicantSchool = 'synthetic-applicants-' + randomUUID(), applicantEvent = randomUUID(), applicantOwner = randomUUID();
+  const applicantIds = [randomUUID(), randomUUID()].sort();
+  await sql`INSERT INTO fam_listings (id,user_id,school_id,title,description,category,price_text,is_event,event_date,
+    event_time,event_type,max_seats,image_key,photo_status,status,created_at)
+    VALUES (${applicantEvent},${applicantOwner},${applicantSchool},'Тест','Тест','Афиша','Бесплатно',true,'2026-12-30',
+      '12:00','request',0,'','none','active',CurrentUtcTimestamp());`;
+  for (const id of applicantIds) {
+    await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active,first_name)
+      VALUES ('https://applicant.invalid',${id},${id},${applicantSchool},'student',true,'Тест');`;
+    await sql`INSERT INTO fam_event_registrations (event_id,user_id,school_id,status,created_at)
+      VALUES (${applicantEvent},${id},${applicantSchool},'pending',CurrentUtcTimestamp());`;
+  }
+  const applicantPage = await repo.listEventApplicantsPage(applicantEvent, applicantSchool, applicantOwner);
+  assert.deepEqual(applicantPage.applicants.map(r => r.user_id), applicantIds);
+  assert.deepEqual((await repo.listEventApplicantsPage(applicantEvent, applicantSchool, applicantOwner, applicantIds[0]))
+    .applicants.map(r => r.user_id), [applicantIds[1]]);
+  assert.deepEqual((await repo.listEventApplicantsPage(applicantEvent, applicantSchool, randomUUID())).applicants, []);
+  assert.deepEqual((await repo.listEventApplicantsPage(applicantEvent, 'other-school', applicantOwner)).applicants, []);
   // A committed object write can lose its response. The durable pending row
   // must already exist, and the normal expiry worker must be able to clean it.
   const uploadOwner = randomUUID();
