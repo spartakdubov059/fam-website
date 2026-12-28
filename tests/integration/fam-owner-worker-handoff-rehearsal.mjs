@@ -200,7 +200,22 @@ try {
     assert.equal(receipt.ok, true);
     await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
     assert.deepEqual(await processOwnerTriage(rpc), {claimed:1,plans:1,dispatched:0,clarification:0,unsaved:0});
+    // The worker processes at most three support handoffs per invocation.
+    // Drain only the bounded disposable backlog, then inspect the owner's view.
+    let supportReady = false;
+    for (let batch = 0; batch < 5 && !supportReady; batch++) {
+      const processed = await query("reset role; select set_config('request.jwt.claim.role','service_role',true); " +
+        "set local role service_role; " + result("select to_json(public.process_fam_owner_support_handoffs(3))"));
+      assert.ok(Number.isSafeInteger(processed) && processed >= 0 && processed <= 3);
+      supportReady = await query("reset role; " + result(
+        "select to_json(plan ? 'support_review') from private.fam_owner_request_triage where request_id=" +
+        quote(receipt.request_id) + "::uuid"));
+    }
+    assert.equal(supportReady, true, "support_handoff_not_completed");
     const report = await chat("get_boss_report", {request_id:receipt.request_id});
+    assert.equal(report.support_review?.contract_valid, true);
+    assert.deepEqual(report.support_review.roles.map(item => item.role), ["safety","quality"]);
+    assert.equal(report.support_review.release_authorized, false);
     assert.equal(report.lead_role, role);
     assert.equal(report.next_step, step);
     assert.equal(report.release_authorized, false);
