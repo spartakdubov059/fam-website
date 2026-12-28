@@ -4,7 +4,7 @@ import { parseMessageCursor, formatMessageCursor } from '../../app/backend/servi
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
 
 export function createPreviewRepository() {
-  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map();
+  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
     ['second', { id: '22222222-2222-4222-8222-222222222222', role: 'student', first_name: 'Второй', last_name: 'Ученик' }],
@@ -171,6 +171,62 @@ export function createPreviewRepository() {
     },
     async listMessages(user, school) { return [...messages.values()].filter(r => r.school_id === school && [r.sender_id,r.receiver_id].includes(user)).reverse(); },
     async markMessageRead(user, school, id) { const r = messages.get(id); if (!r || r.receiver_id !== user || r.school_id !== school) return false; r.is_read = true; return true; },
+    async getPublicEventOccupancy(id, school) {
+      const event = listings.get(id);
+      if (!event || event.school_id !== school || !event.is_event || event.status !== 'active') return null;
+      return [...registrations.values()].filter(r => r.event_id === id && ['pending','confirmed'].includes(r.status)).length;
+    },
+    async registerForEvent(id, user, school) {
+      const event = listings.get(id), actor = byId(user), k = key(user, id), prior = registrations.get(k);
+      const fail = code => { throw Object.assign(Error(code), { code }); };
+      if (!event || !event.is_event || event.status !== 'active' || event.school_id !== school || actor?.school_id !== school
+        || !['open','request','limited'].includes(event.event_type)) return fail('event_unavailable');
+      if (event.user_id === user) return fail('organizer_registration');
+      if (prior && ['pending','confirmed'].includes(prior.status)) return fail('already_registered');
+      const taken = [...registrations.values()].filter(r => r.event_id === id && ['pending','confirmed'].includes(r.status)).length;
+      if (event.event_type === 'limited' && taken >= event.max_seats) return fail('no_seats_available');
+      if (registrations.size >= 200 && !prior) return fail('event_unavailable');
+      const status = event.event_type === 'request' ? 'pending' : 'confirmed';
+      const row = { event_id: id, user_id: user, school_id: school, status, created_at: new Date().toISOString() };
+      registrations.set(k, row); return { event_id: id, user_id: user, status };
+    },
+    async cancelEventRegistration(id, user, school) {
+      const r = registrations.get(key(user, id));
+      if (!r || r.school_id !== school || !['pending','confirmed'].includes(r.status)) return false;
+      r.status = 'cancelled'; return true;
+    },
+    async listEventRegistrations(user, school, before = null) {
+      const rows = [...registrations.values()].filter(r => r.user_id === user && r.school_id === school
+        && (!before || r.event_id < before)).sort((a,b) => b.event_id.localeCompare(a.event_id));
+      return { registrations: rows.slice(0,100).map(r => { const event = listings.get(r.event_id);
+        return { event_id: r.event_id, user_id: user, status: r.status, created_at: r.created_at,
+          event_title: event?.title, event_date: event?.event_date, event_time: event?.event_time, event_type: event?.event_type };
+      }), has_more: rows.length > 100, next_cursor: rows.length > 100 ? rows[99].event_id : null };
+    },
+    async listEventApplicants(id, school, viewer) {
+      const event = listings.get(id);
+      if (!event || event.school_id !== school || !event.is_event || event.status !== 'active'
+        || (event.user_id !== viewer && !reviewer(viewer, school))) return [];
+      return [...registrations.values()].filter(r => r.event_id === id && r.school_id === school).slice(0,100).map(r => {
+        const p = byId(r.user_id);
+        return { user_id: r.user_id, status: r.status, created_at: r.created_at, first_name: p?.first_name,
+          last_name: p?.last_name, class_name: p?.class_name, person_type: 'student', staff_position: null };
+      });
+    },
+    async moderateEventRegistration(id, user, viewer, school, decision) {
+      const event = listings.get(id), r = registrations.get(key(user, id)), actor = byId(viewer);
+      if (!event?.is_event || event.school_id !== school || actor?.school_id !== school
+        || (event.user_id !== viewer && !reviewer(viewer, school)) || !r || r.school_id !== school
+        || r.status !== 'pending' || !['confirmed','rejected'].includes(decision)) return false;
+      r.status = decision; return true;
+    },
+    async listPendingEventReviews(school) {
+      return [...registrations.values()].filter(r => r.school_id === school && r.status === 'pending')
+        .slice(0,200).map(r => ({ event_id: r.event_id, event_title: listings.get(r.event_id)?.title,
+          user_id: r.user_id, status: r.status, created_at: r.created_at, first_name: byId(r.user_id)?.first_name,
+          last_name: byId(r.user_id)?.last_name, class_name: byId(r.user_id)?.class_name,
+          person_type: 'student', staff_position: null }));
+    },
     async listSchoolPulse(school, user) {
       const feed = [...announcements.values()].filter(r => r.school_id === school).reverse().slice(0, 6);
       const events = [...listings.values()].filter(r => r.school_id === school && r.status === 'active' && r.is_event && !r.max_seats)

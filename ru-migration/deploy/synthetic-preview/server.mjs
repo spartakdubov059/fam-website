@@ -52,6 +52,12 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (!row.id || !await repository.moderateListingPhoto(row.id, student.school_id, admin.id, 'approved')
           || !await repository.moderateListing(row.id, student.school_id, admin.id, 'active')) throw Error('seed failed');
     }
+    const council = repository.profiles.get('council');
+    const event = await repository.createListing({ user_id: council.id, school_id: council.school_id,
+      title: 'Выставка школьных работ', description: 'Встреча в библиотеке.', category: 'Мероприятия',
+      price_text: 'Бесплатно', is_event: true, event_date: new Date(Date.now() + 86400000 * 7).toISOString().slice(0,10),
+      event_time: '15:00', event_type: 'request', max_seats: 0, image_key: null, photo_status: 'none', status: 'pending' });
+    if (!event.id || !await repository.moderateListing(event.id, council.school_id, admin.id, 'active')) throw Error('event seed failed');
     const news = await repository.publishSchoolAnnouncement({ schoolId: admin.school_id, authorId: admin.id,
       title: 'Неделя чтения', body: 'В библиотеке открылась выставка книг.', kind: 'news', eventStartsAt: null });
     const poll = await repository.publishSchoolPoll({ schoolId: admin.school_id, authorId: admin.id,

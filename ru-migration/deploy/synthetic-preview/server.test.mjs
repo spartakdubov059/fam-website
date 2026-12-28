@@ -83,8 +83,8 @@ test('seeded preview exposes fictional photos and disables service workers', asy
     assert.equal(login.status, 303);
     const cookie = login.headers['set-cookie'][0].split(';')[0];
     const feed = await call('/api/v1/listings', 'GET', { cookie });
-    assert.equal(JSON.parse(feed.body).listings.length, 3);
-    assert.ok(JSON.parse(feed.body).listings.every(row => row.photo_url));
+    assert.equal(JSON.parse(feed.body).listings.length, 4);
+    assert.equal(JSON.parse(feed.body).listings.filter(row => row.photo_url).length, 3);
     assert.equal((await call('/sw.js')).status, 404);
     assert.match((await call('/pwa.js')).body, /disabled/);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
@@ -109,7 +109,7 @@ test('school pulse enforces staff roles and one vote per synthetic account', asy
   try {
     const student = await login('student'), admin = await login('admin');
     const pulse = await call('/api/v1/pulse', 'GET', student);
-    assert.equal(pulse.status, 200); assert.equal(pulse.data.announcements.length, 1);
+    assert.equal(pulse.status, 200); assert.ok(pulse.data.announcements.some(x => x.title === 'Неделя чтения'));
     const id = pulse.data.polls[0].id;
     const news = { title: 'Новая выставка', body: 'Открылась выставка рисунков.', kind: 'news' };
     assert.equal((await call('/api/v1/pulse/announcements', 'POST', student, news)).status, 403);
@@ -181,5 +181,41 @@ test('idea review, private attachments, workflow and notification reads stay sco
     assert.equal((await call('/api/v1/notification-reads', 'POST', student, { expected_account_id: profile.data.profile.id, notification_keys: [key] })).status, 200);
     assert.deepEqual((await call('/api/v1/notification-reads', 'GET', student)).data.notification_keys, [key]);
     assert.deepEqual((await call('/api/v1/notification-reads', 'GET', second)).data.notification_keys, []);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('event registration, review, occupancy and cancellation use the real API', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method = 'GET', cookie, body, type = 'application/json') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method, headers: { host: new URL(origin).host,
+      authorization, origin, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { 'content-type': type } : {}) } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        let data; try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch {}
+        resolve({ status: res.statusCode, headers: res.headers, data });
+      });
+    }); req.on('error', reject); req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const login = async account => (await call('/preview/login', 'POST', null, 'account=' + account,
+    'application/x-www-form-urlencoded')).headers['set-cookie'][0].split(';')[0];
+  try {
+    const student = await login('student'), admin = await login('admin'), council = await login('council');
+    const feed = await call('/api/v1/listings', 'GET', student), event = feed.data.listings.find(x => x.is_event);
+    assert.ok(event); const base = '/api/v1/listings/' + event.id;
+    assert.equal((await call(base + '/registrations', 'POST', council)).status, 403);
+    const reg = await call(base + '/registrations', 'POST', student);
+    assert.equal(reg.status, 201); assert.equal(reg.data.registration.status, 'pending');
+    assert.equal((await call(base + '/registrations', 'POST', student)).status, 409);
+    assert.equal((await call(base + '/occupancy', 'GET', student)).data.taken, 1);
+    assert.equal((await call(base + '/registrations', 'GET', student)).data.applicants.length, 0);
+    const mine = await call('/api/v1/event-registrations', 'GET', student);
+    assert.equal(mine.data.registrations.length, 1);
+    const user = (await call('/api/v1/me', 'GET', student)).data.profile.id;
+    assert.equal((await call(base + '/registrations/' + user, 'PATCH', student, { decision: 'approve' })).status, 404);
+    assert.equal((await call(base + '/registrations/' + user, 'PATCH', admin, { decision: 'approve' })).status, 200);
+    assert.equal((await call(base + '/registrations/me', 'DELETE', student)).status, 200);
+    assert.equal((await call(base + '/occupancy', 'GET', student)).data.taken, 0);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
