@@ -163,9 +163,11 @@ def main():
             if result.returncode:
                 raise RuntimeError("rehearsal_failed:" + label)
             completed.append(label)
+        from fam_synthetic_restore_rehearsal import rehearse
+        restore = rehearse(pg, socket, temp, base)
         print(json.dumps({"passed": True, "steps": len(completed),
                           "scope": "SQL and local integrations" if full else "SQL and selected integrations only",
-                          "local_cluster": str(temp)}, ensure_ascii=False))
+                          "local_cluster": str(temp), "synthetic_restore": restore}, ensure_ascii=False))
     finally:
         if started:
             stopped = run([pg / "pg_ctl", "-D", data, "-m", "fast", "-w", "stop"])
