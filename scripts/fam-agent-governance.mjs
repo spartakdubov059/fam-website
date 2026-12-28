@@ -341,7 +341,7 @@ export function summarizeAgentQueue(rows = []) {
       agent: row.agent_key, total: 0, completed: 0, failed: 0,
       blocked: 0, cancelled: 0, active: 0, awaiting_approval: 0,
     };
-    const count = Number(row.count);
+    const count = row.count;
     if (!Number.isSafeInteger(count) || count < 0 || count > 10_000_000) continue;
     item.total += count;
     if (row.status === "completed") item.completed += count;

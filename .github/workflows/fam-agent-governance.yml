@@ -35,6 +35,7 @@ on:
       - ".github/workflows/fam-codex-developer.yml"
       - "scripts/fam-inspector-workflow-failure.mjs"
       - "scripts/fam-governance-bridge.mjs"
+      - "supabase/functions/_shared/fam-staff-metric-validation.mjs"
       - "supabase/migrations/*fam_inspector_dispatch_recovery.sql"
       - "tests/sql/fam-inspector-dispatch-*.sql"
       - "supabase/migrations/*fam_inspector_bounded_coder_enqueue.sql"

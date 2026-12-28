@@ -14,6 +14,7 @@ const RPC = {
   process_fam_owner_support_handoffs: [["p_limit","integer"]],
   get_fam_staff_handoff_evidence: [true],
   get_fam_staff_deadline_aggregates: [true],
+  get_fam_current_staff_task_metrics: [true],
   finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
   finish_fam_owner_development_advisory: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_plan","jsonb"],["p_evidence","jsonb"]],
   record_fam_worker_execution: [["p_outcome","text"]],
@@ -102,6 +103,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
   }
   let failNextTaskFinish = false;
   let deadlineOverride: unknown[] | null = null;
+  let metricsOverride: unknown[] | null = null;
   const db = new LocalTransaction();
   try {
     await db.query(`begin;
@@ -134,6 +136,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         return Response.json(rows);
       }
       if (headers.get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
+      if (match[1] === "get_fam_current_staff_task_metrics" && metricsOverride !== null) return Response.json(metricsOverride);
       if (match[1] === "get_fam_staff_deadline_aggregates" && deadlineOverride !== null) return Response.json(deadlineOverride);
       if (match[1] === "claim_fam_agent_tasks") workerClaims.push(body.p_worker_id);
       if (match[1] === "finish_fam_agent_task" && failNextTaskFinish) {
@@ -309,6 +312,15 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (invalidDeadline.status !== 502 || (await invalidDeadline.json()).error_code !== "invalid_staff_deadlines")
       throw new Error("invalid_deadline_accepted");
     deadlineOverride = null;
+    const metricsReport = await invoke(1, { action: "metrics" });
+    if (metricsReport.ok !== true || !Array.isArray(metricsReport.metrics)) throw new Error("metrics_report_failed");
+    metricsOverride = [{ agent_key: "technical", status: "completed", count: null }];
+    const invalidMetrics = await handlers[1](new Request("http://synthetic.invalid", { method: "POST",
+      headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" },
+      body: JSON.stringify({ action: "metrics" }) }));
+    if (invalidMetrics.status !== 502 || (await invalidMetrics.json()).error !== "invalid_task_metrics")
+      throw new Error("invalid_metrics_accepted");
+    metricsOverride = null;
     const handoffReport = await invoke(1, { action: "staff_handoff_evidence" });
     const handoffRoles = handoffReport.rows?.map((row: {role_key: string}) => row.role_key).sort();
     if (handoffReport.ok !== true || JSON.stringify(handoffRoles) !==

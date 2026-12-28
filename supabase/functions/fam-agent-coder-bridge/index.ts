@@ -1,3 +1,4 @@
+import { validateStaffMetricRows } from "../_shared/fam-staff-metric-validation.mjs";
 import { validateDeadlineRows } from "../_shared/fam-staff-deadline-validation.mjs";
 import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { validateTechnicalHealth } from "../_shared/fam-technical-health.mjs";
@@ -393,15 +394,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === "metrics" && Object.keys(body).length === 1) {
-      const metrics = await rpc("get_fam_current_staff_task_metrics", {});
-      const allowedAgents = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth", "legal", "integrator", "recruiter"]);
-      const allowedStatuses = new Set(["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"]);
-      if (!Array.isArray(metrics) || metrics.length > 70 || metrics.some((row) =>
-        !row || !allowedAgents.has(row.agent_key) || !allowedStatuses.has(row.status) ||
-        !Number.isSafeInteger(Number(row.count)) || Number(row.count) < 0 || Number(row.count) > 10_000_000
-      )) return json({ ok: false, error: "invalid_task_metrics" }, 502);
-      const safe = metrics.map((row) => ({ agent_key: row.agent_key, status: row.status, count: Number(row.count) }));
-      return json({ ok: true, metrics: safe, diagnostic_id: diagnosticId }, 200, diagnosticId);
+      const metrics = validateStaffMetricRows(await rpc("get_fam_current_staff_task_metrics", {}));
+      if (metrics === null) return json({ ok: false, error: "invalid_task_metrics" }, 502);
+      return json({ ok: true, metrics, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     const workerId = typeof body.worker_id === "string" && WORKER_ID_RE.test(body.worker_id)

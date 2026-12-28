@@ -1,3 +1,4 @@
+import { validateStaffMetricRows } from "../supabase/functions/_shared/fam-staff-metric-validation.mjs";
 // Read-only bridge client for the FAM GitHub governance control tower.
 // The server returns fixed aggregate counts only, never task payloads or user data.
 const FIELDS = Object.freeze([
@@ -122,20 +123,10 @@ export function inspectQueueHealth(queue) {
   return warnings;
 }
 
-const METRIC_AGENTS = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth", "legal", "integrator", "recruiter"]);
-const METRIC_STATES = new Set(["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"]);
-
 export function validateAgentMetricsResponse(body) {
-  if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.metrics) || body.metrics.length > 70) {
-    throw new Error("Invalid aggregate agent metrics response");
-  }
-  return Object.freeze(body.metrics.map((row) => {
-    if (!row || Object.keys(row).length !== 3 || !METRIC_AGENTS.has(row.agent_key) || !METRIC_STATES.has(row.status) ||
-        !Number.isSafeInteger(row.count) || row.count < 0 || row.count > 10_000_000) {
-      throw new Error("Invalid aggregate agent metrics row");
-    }
-    return Object.freeze({ agent_key: row.agent_key, status: row.status, count: row.count });
-  }));
+  const rows = body?.ok === true ? validateStaffMetricRows(body.metrics) : null;
+  if (rows === null) throw new Error("Invalid aggregate agent metrics response");
+  return Object.freeze(rows.map(row => Object.freeze(row)));
 }
 
 export async function fetchAgentMetrics({ url, token, fetchImpl = fetch }) {

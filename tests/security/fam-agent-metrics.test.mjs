@@ -27,13 +27,23 @@ test("metrics endpoint accepts only fixed aggregate agent and task states", () =
     [{ agent_key: "technical", status: "completed", count: 1, payload: "private" }],
     [{ agent_key: "unknown", status: "completed", count: 1 }],
     [{ agent_key: "technical", status: "completed", count: "1" }],
+    ...[null, false, "", -1, 0.5].map(count => [{ agent_key: "technical", status: "completed", count }]),
+    [{ agent_key: "technical", status: "completed", count: 1 }, { agent_key: "technical", status: "completed", count: 1 }],
   ]) assert.throws(() => validateAgentMetricsResponse({ ok: true, metrics }));
   assert.match(bridge, /body\.action === "metrics" && Object\.keys\(body\)\.length === 1/);
   assert.match(bridge, /rpc\("get_fam_current_staff_task_metrics", \{\}\)/);
-  assert.match(bridge, /allowedStatuses\s*=\s*new Set\(\[[^\]]*"awaiting_approval"/);
+  assert.match(bridge, /validateStaffMetricRows\(await rpc/);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /set search_path = ''/i);
   assert.match(migration, /revoke all on function public\.get_fam_agent_task_metrics[^;]+from public,anon,authenticated/i);
+});
+
+test("all distinct role and status groups fit without allowing duplicates", () => {
+  const roles = ["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth", "legal", "integrator"];
+  const statuses = ["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"];
+  const metrics = roles.flatMap(agent_key => statuses.map(status => ({ agent_key, status, count: 1 })));
+  assert.equal(validateAgentMetricsResponse({ ok: true, metrics }).length, 72);
+  assert.throws(() => validateAgentMetricsResponse({ ok: true, metrics: [metrics[0], metrics[0]] }));
 });
 
 test("metrics distinguish no-task, analysis, generation, independent QA and PR", () => {
