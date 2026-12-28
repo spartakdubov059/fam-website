@@ -20,6 +20,11 @@ async function rehearseWithAccountCoverage({sql,runId,mediaStore,plans,beforeImp
   const fail=code=>({ok:false,code,live_cutover_authorized:false});
   if((beforeImport!==undefined&&typeof beforeImport!=='function')
     ||(linkSyntheticIdentities!==undefined&&typeof linkSyntheticIdentities!=='function'))return fail('INVALID_CATALOG_ACCOUNT_GATE');
+  // Preserve the linked-plan validation result for malformed archives before
+  // inspecting the profile scope. Full domain validation still runs below.
+  if(!Array.isArray(plans)||plans.length!==SYNTHETIC_CATALOG_STEP_COUNT
+    ||plans.some(plan=>plan?.ok!==true||plan.live_import_authorized!==false))
+    return fail('INVALID_SYNTHETIC_LINKED_PLAN');
   // Check source status before any target writes, including school staging.
   const sourceCoverage=checkSyntheticCatalogAccountCoverage(plans?.[19],[]);
   if(!sourceCoverage.ok)return fail(sourceCoverage.code);
