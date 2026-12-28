@@ -18,6 +18,35 @@ on:
 permissions:
   contents: read
 jobs:
+  s3-media-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install locked backend dependencies
+        run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
+      - name: Exercise private media against disposable MinIO
+        run: |
+          set -eu
+          container="$(docker run --rm -d --tmpfs /data:rw,size=64m -p 127.0.0.1::9000 \
+            -e MINIO_ROOT_USER=synthetic-test-user -e MINIO_ROOT_PASSWORD=synthetic-test-password \
+            -e MINIO_KMS_SECRET_KEY=my-minio-key:OSMM+vkKUTCvQs9YL/CVMIMt43HFhkUpqJxTmGl6rYw= \
+            -e MINIO_BROWSER=off quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z server /data)"
+          trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT
+          endpoint="http://$(docker port "$container" 9000/tcp)"
+          for attempt in $(seq 1 60); do
+            if curl -fsS "$endpoint/minio/health/ready" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "$endpoint/minio/health/ready" >/dev/null
+          FAM_RU_SYNTHETIC_S3_CI=1 FAM_RU_TEST_S3_ENDPOINT="$endpoint" \
+            node ru-migration/deploy/synthetic-preview/s3-media-integration.mjs
   local-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
