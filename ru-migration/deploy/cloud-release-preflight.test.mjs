@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assessCloudReleasePlan } from './cloud-release-preflight.mjs';
 import './yandex-version-binding.test.mjs';
+import './yandex-container-revision.test.mjs';
 const plan = JSON.parse(await readFile(new URL('./cloud-release-plan.json', import.meta.url), 'utf8'));
 test('zero budget cloud plan remains blocked even when all planned resources are free-tier candidates', () => {
   const result = assessCloudReleasePlan(plan);
