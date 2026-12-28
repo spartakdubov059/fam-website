@@ -219,3 +219,40 @@ test('event registration, review, occupancy and cancellation use the real API', 
     assert.equal((await call(base + '/occupancy', 'GET', student)).data.taken, 0);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('new synthetic account verifies its mailbox and requires independent school approval', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method = 'GET', cookie, body, type = 'application/json') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method, headers: { host: new URL(origin).host,
+      authorization, origin, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { 'content-type': type } : {}) } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        const text = Buffer.concat(chunks).toString(); let data; try { data = JSON.parse(text); } catch { data = text; }
+        resolve({ status: res.statusCode, headers: res.headers, data });
+      });
+    }); req.on('error', reject); req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const login = async account => (await call('/preview/login', 'POST', null, 'account=' + account,
+    'application/x-www-form-urlencoded')).headers['set-cookie'][0].split(';')[0];
+  try {
+    const newcomer = await login('new'), other = await login('new'), admin = await login('admin');
+    const form = { school_id: 'synthetic-school', first_name: 'Тестовый', last_name: 'Участник', class_name: '8А' };
+    assert.equal((await call('/api/v1/profile-requests', 'POST', newcomer, form)).status, 403);
+    assert.equal((await call('/api/v1/profile-requests/email-verification', 'POST', newcomer, { action: 'send' })).status, 202);
+    assert.equal((await call('/preview/mail', 'GET', other)).status, 404);
+    const mail = await call('/preview/mail', 'GET', newcomer), code = /\d{6}/.exec(mail.data)?.[0];
+    assert.ok(code);
+    assert.equal((await call('/api/v1/profile-requests/email-verification', 'POST', newcomer, { action: 'verify', code })).status, 200);
+    const request = await call('/api/v1/profile-requests', 'POST', newcomer, form);
+    assert.equal(request.status, 202, JSON.stringify(request.data));
+    assert.equal((await call('/api/v1/me', 'GET', newcomer)).status, 403);
+    const id = request.data.request_id;
+    assert.equal((await call('/api/v1/profile-requests/' + id, 'PATCH', newcomer, { decision: 'approve' })).status, 403);
+    assert.equal((await call('/api/v1/profile-requests/' + id, 'PATCH', admin, { decision: 'approve' })).status, 200);
+    const profile = await call('/api/v1/me', 'GET', newcomer);
+    assert.equal(profile.status, 200); assert.equal(profile.data.profile.role, 'student');
+    assert.equal((await call('/api/v1/me', 'GET', other)).status, 403);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});

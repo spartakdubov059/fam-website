@@ -4,7 +4,7 @@ import { parseMessageCursor, formatMessageCursor } from '../../app/backend/servi
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
 
 export function createPreviewRepository() {
-  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map();
+  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map(), profileRequests = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
     ['second', { id: '22222222-2222-4222-8222-222222222222', role: 'student', first_name: 'Второй', last_name: 'Ученик' }],
@@ -38,6 +38,39 @@ export function createPreviewRepository() {
   }
   const repo = {
     profiles,
+    async getSchoolById(id) { return id === 'synthetic-school' ? { id, name: 'Тестовая школа' } : null; },
+    async createSchoolProfileRequest(record) {
+      if (record.school_id !== 'synthetic-school' || record.issuer !== 'https://synthetic.invalid'
+        || !/^new-[a-f0-9]{32}$/.test(record.subject) || profiles.has(record.subject)) return { ok: false, code: 'profile_exists' };
+      const prior = [...profileRequests.values()].find(r => r.subject === record.subject && r.status === 'pending');
+      if (prior) return { ok: true, status: 'pending', request_id: prior.request_id };
+      if (profileRequests.size >= 50) throw Error('request capacity reached');
+      const request_id = randomUUID();
+      profileRequests.set(request_id, { ...record, request_id, status: 'pending', created_at: new Date().toISOString() });
+      return { ok: true, status: 'pending', request_id };
+    },
+    async getSchoolProfileRequest(issuer, subject) {
+      const row = [...profileRequests.values()].find(r => r.issuer === issuer && r.subject === subject);
+      return row ? { request_id: row.request_id, school_id: row.school_id, status: row.status, created_at: row.created_at } : null;
+    },
+    async listPendingSchoolProfileRequests(school, after = null) {
+      return [...profileRequests.values()].filter(r => r.school_id === school && r.status === 'pending')
+        .map(r => ({ request_id: r.request_id, first_name: r.first_name, last_name: r.last_name,
+          class_name: r.class_name, person_type: r.person_type, staff_position: r.staff_position,
+          created_at: r.created_at, cursor_micros: String(BigInt(Date.parse(r.created_at)) * 1000n) }))
+        .filter(r => !after || BigInt(r.cursor_micros) < BigInt(parseMessageCursor(after)?.micros ?? '0')
+          || (r.cursor_micros === parseMessageCursor(after)?.micros && r.request_id < parseMessageCursor(after)?.id)).slice(0,51);
+    },
+    async reviewSchoolProfileRequest(id, school, reviewerId, decision) {
+      const r = profileRequests.get(id), actor = byId(reviewerId);
+      if (actor?.role !== 'school_admin' || actor.school_id !== school || !r || r.school_id !== school
+        || r.status !== 'pending' || profiles.has(r.subject) || !['approve','reject'].includes(decision)) return false;
+      if (decision === 'approve') profiles.set(r.subject, { id: randomUUID(), school_id: school, role: 'student', active: true,
+        first_name: r.first_name, last_name: r.last_name, class_name: r.class_name, person_type: r.person_type,
+        staff_position: r.staff_position, staff_verification_status: r.person_type === 'school_staff' ? 'pending' : 'not_required' });
+      r.status = decision === 'approve' ? 'approved' : 'rejected';
+      r.first_name = ''; r.last_name = ''; r.class_name = ''; r.staff_position = ''; return true;
+    },
     async getActiveAccountSuspension() { return null; },
     async recordSafetySignal() { return false; }, // unsupported signals must fail closed
     async reserveImageUpload(user) { return take(user, 'image', 5, 3600000); },

@@ -1,6 +1,6 @@
 // Isolated, ephemeral preview. Does not read cloud credentials or connect to production.
 import { createServer } from 'node:http';
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
 import { createRequestHandler } from '../../app/backend/server.mjs';
@@ -17,11 +17,11 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       || !/^[A-Za-z0-9_-]{43,128}$/.test(accessToken || '')) throw Error('invalid preview configuration');
   const digest = s => createHash('sha256').update(s).digest();
   const expected = digest('demo:' + accessToken);
-  const repository = createPreviewRepository(), sessions = new Map(), objects = new Map();
+  const repository = createPreviewRepository(), sessions = new Map(), objects = new Map(), newIdentities = new Set(), mailbox = new Map(), verified = new Set();
   const sessionId = req => /(?:^|;\s*)volna_preview=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const authenticate = req => {
     const s = sessions.get(sessionId(req));
-    return s && s.expires > Date.now() ? { subject: s.account } : null;
+    return s && s.expires > Date.now() ? { issuer: 'https://synthetic.invalid', subject: s.account } : null;
   };
   const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
   sharp.concurrency(1);
@@ -67,7 +67,29 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   // Avoid an unhandled rejection before the first request; requests still fail closed.
   seeded.catch(() => {});
   const guard = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
-  const listingsApi = guard(createListingsApi({ authenticate, resolveActor, repository, pendingImages,
+  // Local-only verification mailbox. No email is sent and no real identity is accepted.
+  const emailVerification = {
+    available: true,
+    async isVerified(identity) { return verified.has(identity?.subject); },
+    async startForIdentity(identity) {
+      const subject = identity?.subject;
+      if (!newIdentities.has(subject)) return { ok: false, code: 'verified_email_required' };
+      if (verified.has(subject)) return { ok: true, already_verified: true };
+      const previous = mailbox.get(subject), now = Date.now();
+      if (previous && now - previous.sentAt < 60000) return { ok: false, code: 'email_send_cooldown', retry_after_seconds: 60 };
+      mailbox.set(subject, { code: String(randomInt(100000,1000000)), sentAt: now, attempts: 0 });
+      return { ok: true, sent: true };
+    },
+    async verifyForIdentity(identity, code) {
+      const subject = identity?.subject, row = mailbox.get(subject);
+      if (!row || Date.now() - row.sentAt > 600000 || row.attempts >= 5) return { ok: false, code: 'verification_code_expired' };
+      row.attempts++;
+      if (typeof code !== 'string' || !/^\d{6}$/.test(code)
+        || !timingSafeEqual(Buffer.from(code), Buffer.from(row.code))) return { ok: false, code: 'invalid_verification_code' };
+      verified.add(subject); mailbox.delete(subject); return { ok: true, verified: true };
+    }
+  };
+  const listingsApi = guard(createListingsApi({ authenticate, resolveActor, repository, pendingImages, emailVerification,
     safetyKey: randomBytes(32).toString('hex') }));
   const mediaApi = guard(createMediaApi({ authenticate, resolveActor, repository, pendingImages }));
   const handler = createRequestHandler({ listingsApi, mediaApi, getReadiness: () => ({
@@ -100,18 +122,26 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
           'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button></form></html>');
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p></html>');
       }
       if (url.pathname === '/preview/login' && req.method === 'POST') {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }
-        const account = new URLSearchParams(body).get('account');
-        if (!repository.profiles.has(account)) return end(400);
+        let account = new URLSearchParams(body).get('account');
+        if (account === 'new') {
+          if (newIdentities.size >= 20) return end(503);
+          account = 'new-' + randomBytes(16).toString('hex'); newIdentities.add(account);
+        } else if (!['student','second','admin','council'].includes(account)) return end(400);
         for (const [k,v] of sessions) if (v.expires <= Date.now()) sessions.delete(k);
         if (sessions.size >= 100) return end(503);
         sessions.delete(sessionId(req));
         const token = randomBytes(32).toString('hex');
         sessions.set(token, { account, expires: Date.now() + 3600000 });
         res.writeHead(303, { location: '/', 'set-cookie': cookie(token) }); return res.end();
+      }
+      if (url.pathname === '/preview/mail' && req.method === 'GET') {
+        const identity = authenticate(req), row = mailbox.get(identity?.subject);
+        res.writeHead(row && Date.now() - row.sentAt < 600000 ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end(row && Date.now() - row.sentAt < 600000 ? 'Тестовый код: ' + row.code : 'Нет тестовых писем');
       }
       if (url.pathname === '/auth/yandex/logout' && req.method === 'POST') {
         sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie': cookie(''), 'content-type': 'application/json' });
