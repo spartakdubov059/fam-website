@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: "22"
       - name: Проверить приём поручений через адаптер штаба
-        run: node --test tests/security/fam-team-advisor.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-daily-digest.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-execution-wait.test.mjs
+        run: node --test tests/security/fam-scheduled-staff-digest.test.mjs tests/security/fam-team-advisor.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-daily-digest.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-execution-wait.test.mjs
       - id: replay
         name: Независимо проверить сохранённый кандидат Qwen
         run: |
@@ -155,6 +155,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218025000_fam_staff_development_qa_evidence.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-development-advisory-qa-roundtrip.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-bounded-recovery-assert.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-scheduled-staff-digest-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-handoff-evidence-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-support-handoffs-assert.sql
           # Actual Edge handlers and SQL, one rolled-back synthetic transaction.
