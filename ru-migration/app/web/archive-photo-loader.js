@@ -1,13 +1,9 @@
-// Signed archive URLs expire quickly. Request them when a photo becomes visible.
+// Archive photos are served through the authenticated same-origin API.
 export function archivePhotoUrl(data, expectedId) {
   if (!data?.ok || data.expires_in_seconds !== 60 || typeof data.url !== 'string') return null;
   if (typeof expectedId === 'string' && /^[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif)$/i.test(expectedId)
       && data.url === '/api/v1/me/archived-event-images/' + expectedId + '?content=1') return data.url;
-  try {
-    const url = new URL(data.url);
-    return url.protocol === 'https:' && url.hostname === 'storage.yandexcloud.net'
-      && !url.port && !url.username && !url.password && !url.hash ? url.href : null;
-  } catch { return null; }
+  return null;
 }
 
 export function mountArchivePhotos({ items, gallery, document, fetchImpl, Observer = globalThis.IntersectionObserver,

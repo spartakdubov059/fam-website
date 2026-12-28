@@ -20,7 +20,7 @@ export const SECURITY_HEADERS = Object.freeze({
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   'strict-transport-security': 'max-age=31536000',
 });
-const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://storage.yandexcloud.net; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+const CONTENT_SECURITY_POLICY = "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 const mime = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'], ['.json', 'application/json; charset=utf-8'],

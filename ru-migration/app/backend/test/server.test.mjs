@@ -66,7 +66,7 @@ test('isolated server serves the local FAM RU shell and its price formatter with
     assert.doesNotMatch(page.headers.get('content-security-policy'), /script-src[^;]*unsafe-inline/);
     assert.match(page.headers.get('content-security-policy'), /style-src 'self'(?:;|$)/);
     assert.doesNotMatch(page.headers.get('content-security-policy'), /style-src[^;]*unsafe-inline/);
-    assert.match(page.headers.get('content-security-policy'), /img-src[^;]*https:\/\/storage\.yandexcloud\.net/);
+    assert.match(page.headers.get('content-security-policy'), /img-src 'self' data: blob:;/);
     assert.match(html, /<script src="\/shell-bootstrap\.js"><\/script>/);
     assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
     const manifestResponse = await fetch(new URL('/manifest.webmanifest', origin));

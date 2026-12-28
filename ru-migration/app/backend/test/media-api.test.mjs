@@ -48,48 +48,36 @@ test('upload retries use a user- and endpoint-scoped key and never fall back to 
   assert.deepEqual(registrations, [[owner, key], [owner, key], [owner, key]]);
 });
 
-test('archived event image listing and short-lived links are bound to the authenticated owner', async () => {
+test('archived images use authenticated binary delivery bound to the owner', async () => {
   const ownerId = '11111111-1111-4111-8111-111111111111';
-  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
+  const id = 'a'.repeat(20) + '-' + 'b'.repeat(64) + '.png';
+  const path = '/api/v1/me/archived-event-images/' + id;
+  const bytes = Buffer.from('synthetic');
   const calls = [];
   const api = createMediaApi({ authenticate: async () => ({ subject: 'verified-owner' }),
     resolveActor: async () => ({ id: ownerId, role: 'student', school_id: 'school-a' }),
     pendingImages: {
       listArchivedEventImageIds: async userId => { calls.push(['list', userId]); return [id]; },
-      createArchivedEventImageUrl: async (userId, imageId) => {
-        calls.push(['sign', userId, imageId]);
-        return `https://storage.yandexcloud.net/private/legacy-event-images/${userId}/${imageId}?X-Amz-Expires=60`;
-      },
+      getArchivedEventImage: async (...args) => { calls.push(['read', ...args]); return bytes; },
     },
   });
-  const listing = await api(request({ method: 'GET', path: '/api/v1/me/archived-event-images' }));
-  assert.deepEqual(listing, { status: 200, body: { ok: true, images: [{ id, url: `/api/v1/me/archived-event-images/${id}` }] } });
-  const image = await api(request({ method: 'GET', path: `/api/v1/me/archived-event-images/${id}` }));
-  assert.equal(image.status, 200);
-  assert.equal(image.body.expires_in_seconds, 60);
-  assert.equal(calls[0][1], ownerId);
-  assert.deepEqual(calls[1], ['sign', ownerId, id]);
+  assert.deepEqual((await api(request({ method: 'GET', path: '/api/v1/me/archived-event-images' }))).body.images, [{ id, url:path }]);
+  assert.equal((await api(request({ method: 'GET', path }))).body.url, path + '?content=1');
+  const image = await api(request({ method: 'GET', path: path + '?content=1' }));
+  assert.deepEqual(image.body, bytes);
+  assert.equal(image.headers['cache-control'], 'private, no-store');
+  assert.deepEqual(calls, [['list', ownerId], ['read', ownerId, id]]);
 });
 
-test('archived event images reject guests, missing profiles, and malformed object ids', async () => {
-  const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.png`;
-  const base = { pendingImages: { listArchivedEventImageIds: async () => [], createArchivedEventImageUrl: async () => 'https://storage.yandexcloud.net/signed' } };
-  const guest = createMediaApi({ ...base, authenticate: async () => null, resolveActor: async () => null });
-  assert.equal((await guest(request({ method: 'GET', path: '/api/v1/me/archived-event-images' }))).status, 401);
-  const noProfile = createMediaApi({ ...base, authenticate: async () => ({ subject: 'x' }), resolveActor: async () => null });
-  assert.equal((await noProfile(request({ method: 'GET', path: '/api/v1/me/archived-event-images' }))).status, 403);
-  let signs = 0;
-  const valid = createMediaApi({ ...base, authenticate: async () => ({ subject: 'x' }),
-    resolveActor: async () => ({ id: '11111111-1111-4111-8111-111111111111', role: 'student' }),
-    pendingImages: { ...base.pendingImages, createArchivedEventImageUrl: async () => { signs++; return 'https://storage.yandexcloud.net/signed'; } },
-  });
-  assert.equal((await valid(request({ method: 'GET', path: '/api/v1/me/archived-event-images/../private.png' }))).status, 404);
-  assert.equal(signs, 0);
-  const hostileSigner = createMediaApi({ authenticate: async () => ({ subject: 'x' }),
-    resolveActor: async () => ({ id: '11111111-1111-4111-8111-111111111111', role: 'student' }),
-    pendingImages: { createArchivedEventImageUrl: async () => 'https://storage.example.invalid/private-image' },
-  });
-  assert.equal((await hostileSigner(request({ method: 'GET', path: `/api/v1/me/archived-event-images/${id}` }))).status, 503);
+test('archive delivery fails closed without an authenticated reader', async () => {
+  const id = 'a'.repeat(20) + '-' + 'b'.repeat(64) + '.png';
+  const path = '/api/v1/me/archived-event-images/' + id;
+  const pendingImages = { createArchivedEventImageUrl: async () => 'https://storage.yandexcloud.net/signed' };
+  const guest = createMediaApi({ pendingImages, authenticate: async () => null, resolveActor: async () => null });
+  assert.equal((await guest(request({ method: 'GET', path }))).status, 401);
+  const api = createMediaApi({ pendingImages, authenticate: async () => ({}),
+    resolveActor: async () => ({ id:'11111111-1111-4111-8111-111111111111' }) });
+  assert.equal((await api(request({ method: 'GET', path }))).status, 503);
 });
 
 test('pending media upload requires an authenticated database profile and binds storage ownership to it', async () => {

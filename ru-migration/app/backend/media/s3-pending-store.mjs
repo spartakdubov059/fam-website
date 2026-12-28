@@ -210,7 +210,6 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
   };
   return Object.freeze({
     ...store,
-    archiveViaAuthenticatedProxy: metadataMode === '1',
     putVerifiedPrivateImage,
     // A read-only authenticated bucket check. It does not prove write access
     // or that the bucket policy is private.

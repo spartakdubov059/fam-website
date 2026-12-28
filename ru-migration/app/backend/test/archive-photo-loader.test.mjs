@@ -4,10 +4,13 @@ import { archivePhotoUrl, mountArchivePhotos } from '../../web/archive-photo-loa
 
 const id = 'a'.repeat(20) + '-' + 'b'.repeat(64) + '.png';
 const signed = { ok: true, expires_in_seconds: 60, url: 'https://storage.yandexcloud.net/private/photo?signature=test' };
+const local = { ok: true, expires_in_seconds: 60, url: '/api/v1/me/archived-event-images/' + id + '?content=1' };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('only accepts short-lived HTTPS links to the expected storage host', () => {
-  assert.equal(archivePhotoUrl(signed), signed.url);
+test('only accepts the exact authenticated same-origin image path', () => {
+  assert.equal(archivePhotoUrl(local, id), local.url);
+  assert.equal(archivePhotoUrl(local, 'other'), null);
+  assert.equal(archivePhotoUrl(signed, id), null);
   for (const url of ['http://storage.yandexcloud.net/a', 'https://storage.yandexcloud.net.evil.example/a',
     'https://user@storage.yandexcloud.net/a', 'https://storage.yandexcloud.net:8443/a',
     'https://storage.yandexcloud.net/a#fragment', 'not a URL']) {
@@ -30,12 +33,12 @@ test('requests a fresh link only when visible, retries expiry once and cancels o
     fetchImpl: async (path, options) => {
       assert.equal(path, '/api/v1/me/archived-event-images/' + id);
       signal = options.signal; calls++;
-      return { ok: true, json: async () => signed };
+      return { ok: true, json: async () => local };
     }, onError: () => errors++ });
   assert.equal(calls, 0);
   observer.callback([{ target: image, isIntersecting: true }]);
   await tick();
-  assert.equal(calls, 1); assert.equal(image.src, signed.url);
+  assert.equal(calls, 1); assert.equal(image.src, local.url);
   image.error(); await tick();
   assert.equal(calls, 2);
   image.error(); await tick();

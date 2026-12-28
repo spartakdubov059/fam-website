@@ -36,7 +36,7 @@ export function createMediaApi({ authenticate, resolveActor, pendingImages, repo
             url: `/api/v1/me/archived-event-images/${id}` })) } };
         } catch { return { status: 503, body: { ok: false, error: 'media_unavailable' } }; }
       }
-      if (pendingImages?.archiveViaAuthenticatedProxy === true) {
+      if (typeof pendingImages?.getArchivedEventImage === 'function') {
         const params = new URL(req.url, 'http://localhost').searchParams;
         if ([...params.keys()].some(key => key !== 'content') || params.getAll('content').length > 1
             || (params.has('content') && params.get('content') !== '1'))
@@ -52,14 +52,7 @@ export function createMediaApi({ authenticate, resolveActor, pendingImages, repo
             'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } };
         } catch { return { status: 404, body: { ok: false, error: 'archived_image_unavailable' } }; }
       }
-      if (typeof pendingImages?.createArchivedEventImageUrl !== 'function') return { status: 503, body: { ok: false, error: 'media_unavailable' } };
-      try {
-        const url = await pendingImages.createArchivedEventImageUrl(actor.id, archiveImageMatch[1]);
-        const signed = new URL(url);
-        if (signed.protocol !== 'https:' || signed.hostname !== 'storage.yandexcloud.net'
-            || signed.username || signed.password || signed.hash) return { status: 503, body: { ok: false, error: 'media_unavailable' } };
-        return { status: 200, body: { ok: true, url: signed.href, expires_in_seconds: 60 } };
-      } catch { return { status: 404, body: { ok: false, error: 'archived_image_unavailable' } }; }
+      return { status: 503, body: { ok: false, error: 'media_unavailable' } };
     }
     const ideaPhotoMatch = pathname.match(/^\/api\/v1\/ideas\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/images\/([0-2])$/i);
     if (req.method === 'GET' && ideaPhotoMatch) {
