@@ -3,10 +3,16 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createRequestHandler, SECURITY_HEADERS } from './server.mjs';
+import { createStageSyntheticAuth, STAGE_ISSUER, STAGE_LABELS } from './auth/stage-synthetic-auth.mjs';
 
 export function stagingConfiguration(env) {
   const fail = () => { throw new Error('INVALID_STAGING_CONFIGURATION'); };
   if (env.FAM_RU_STAGE_ONLY !== '1') fail();
+  const syntheticLogin = env.FAM_RU_STAGE_SYNTHETIC_LOGIN || '0';
+  if (!['0','1'].includes(syntheticLogin)) fail();
+  if (syntheticLogin === '1' && (!/^[A-Za-z0-9_-]{43,128}$/.test(env.FAM_RU_STAGE_SYNTHETIC_SECRET || '')
+      || [env.FAM_RU_STAGE_ACCESS_TOKEN, env.FAM_RU_STAGE_SESSION_SECRET, env.FAM_RU_STAGE_SAFETY_KEY]
+        .includes(env.FAM_RU_STAGE_SYNTHETIC_SECRET))) fail();
   let origin, database;
   try {
     origin = new URL(env.FAM_RU_STAGE_ORIGIN);
@@ -30,7 +36,10 @@ export function stagingConfiguration(env) {
   // worker tokens, external moderation, OIDC or alternate storage endpoints.
   return {
     origin: origin.origin, accessToken: env.FAM_RU_STAGE_ACCESS_TOKEN, marker: env.FAM_RU_STAGE_MARKER,
+    syntheticAuth: syntheticLogin === '1'
+      ? createStageSyntheticAuth({ marker: env.FAM_RU_STAGE_MARKER, secret: env.FAM_RU_STAGE_SYNTHETIC_SECRET }) : null,
     runtimeEnv: {
+      ...(syntheticLogin === '1' ? { FAM_RU_STAGE_ONLY: '1', FAM_RU_STAGE_SYNTHETIC_LOGIN: '1' } : {}),
       FAM_RU_DATABASE_URL: database.href,
       FAM_RU_YANDEX_CLIENT_ID: env.FAM_RU_STAGE_YANDEX_CLIENT_ID,
       FAM_RU_YANDEX_REDIRECT_URI: origin.origin + '/auth/yandex/callback',
@@ -56,7 +65,9 @@ export async function verifyStagingDatabase(config) {
   });
   try {
     await driver.ready(AbortSignal.timeout(12000));
-    await verifyStagingMarker(query(driver), config.marker);
+    const sql = query(driver);
+    await verifyStagingMarker(sql, config.marker);
+    if (config.syntheticAuth) await verifyStageSyntheticProfiles(sql, config.marker);
   } finally { await driver.close(); }
 }
 
@@ -65,6 +76,60 @@ export async function verifyStagingMarker(sql, marker) {
   const rows = await sql`SELECT id, name FROM fam_schools WHERE id = ${'synthetic-stage-' + marker};`;
   if (rows[0]?.length !== 1 || rows[0][0].name !== 'Синтетический стенд')
     throw new Error('STAGING_DATABASE_MARKER_MISMATCH');
+}
+
+export async function verifyStageSyntheticProfiles(sql, marker) {
+  if (!/^[a-f0-9]{32}$/.test(marker || '')) throw new Error('INVALID_STAGING_MARKER');
+  for (const label of STAGE_LABELS) {
+    const rows = await sql`SELECT school_id, role, active FROM fam_user_profiles
+      WHERE issuer = ${STAGE_ISSUER} AND subject = ${marker + ':' + label} LIMIT 2;`;
+    const expectedRole = label === 'admin' ? 'school_admin' : label === 'council' ? 'council_member' : 'student';
+    const row = rows[0]?.[0];
+    if (rows[0]?.length !== 1 || row.school_id !== 'synthetic-stage-' + marker
+        || row.role !== expectedRole || row.active !== true) throw new Error('STAGING_SYNTHETIC_PROFILE_MISMATCH');
+  }
+}
+
+// Called behind the same HTTPS access gate as the application.
+export function createStageLoginHandler({ syntheticAuth, authApi, application }) {
+  if (!syntheticAuth) return application;
+  const labels = { student:'Ученик', second:'Второй ученик', admin:'Администратор', council:'Совет' };
+  const page = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+    + '<title>Тестовые роли</title><h1>Синтетический стенд</h1><p>Выберите вымышленную роль на 15 минут.</p>'
+    + STAGE_LABELS.map(label => '<form method="post" action="/staging/session"><button name="role" value="'
+      + label + '">' + labels[label] + '</button></form>').join('')
+    + '<p><a href="/auth/yandex/start">Войти через Яндекс ID</a></p><p><a href="/">На доску</a></p></html>';
+  return async (req, res) => {
+    const path = new URL(req.url, 'https://stage.invalid').pathname;
+    const finish = (status, headers = {}, body = '') => { res.writeHead(status, { 'cache-control':'no-store', ...headers }); res.end(body); };
+    if (req.method === 'GET' && path === '/staging') return finish(200, {
+      'content-type':'text/html; charset=utf-8',
+      'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      ...SECURITY_HEADERS,
+      'referrer-policy':'same-origin',
+    }, page);
+    if (req.method === 'POST' && path === '/staging/session') {
+      if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] || '')) return finish(415);
+      let body = '', size = 0;
+      for await (const chunk of req) {
+        size += chunk.length; if (size > 1024) return finish(413);
+        body += chunk.toString('utf8');
+      }
+      const fields = new URLSearchParams(body);
+      if ([...fields.keys()].join(',') !== 'role' || !STAGE_LABELS.includes(fields.get('role'))) return finish(400);
+      // Revoke any existing real session before switching to a synthetic one.
+      const logout = await authApi({ method:'POST', url:'/auth/yandex/logout', headers:req.headers });
+      if (logout.status !== 204) return finish(503);
+      return finish(303, { location:'/', 'set-cookie':[logout.headers['set-cookie'], syntheticAuth.issue(fields.get('role'))] });
+    }
+    if (syntheticAuth.authenticate(req)) {
+      if (req.method === 'POST' && path === '/auth/yandex/logout')
+        return finish(204, { 'set-cookie':syntheticAuth.clear() });
+      if (req.method === 'GET' && path === '/auth/yandex/start')
+        return finish(303, { location:req.url, 'set-cookie':syntheticAuth.clear() });
+    }
+    return application(req, res);
+  };
 }
 
 export function createStagingServer({ origin, accessToken, handler }) {
@@ -107,11 +172,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const port = Number(process.env.PORT || 8080);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error();
     await verifyStagingDatabase(config);
-    runtime = await (await import('./runtime.mjs')).createRuntime(config.runtimeEnv);
+    runtime = await (await import('./runtime.mjs')).createRuntime(config.runtimeEnv, {
+      stageAuthenticate: config.syntheticAuth?.authenticate || null,
+    });
     if (!runtime || (await runtime.getReadiness()).ready !== true) throw new Error();
-    const server = createStagingServer({ ...config, handler: createRequestHandler({
+    const application = createRequestHandler({
       listingsApi: runtime.listingsApi, authApi: runtime.authApi, mediaApi: runtime.mediaApi,
       getReadiness: runtime.getReadiness,
+    });
+    const server = createStagingServer({ ...config, handler: createStageLoginHandler({
+      syntheticAuth: config.syntheticAuth, authApi: runtime.authApi, application,
     }) });
     await new Promise((resolve, reject) => {
       server.once('error', reject);

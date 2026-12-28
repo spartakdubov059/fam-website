@@ -8,7 +8,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createStagingServer } from '../../app/backend/staging-server.mjs';
+import { createStageLoginHandler, createStagingServer } from '../../app/backend/staging-server.mjs';
+import { createStageSyntheticAuth } from '../../app/backend/auth/stage-synthetic-auth.mjs';
 import { createYandexIdAuth } from '../../app/backend/auth/yandex-id.mjs';
 import { createRequestHandler } from '../../app/backend/server.mjs';
 
@@ -60,16 +61,18 @@ try {
       return { ok: true, json: async () => ({ id: '123456789', client_id: 'synthetic-client' }) };
     },
   });
+  const marker = 'a'.repeat(32);
+  const syntheticAuth = createStageSyntheticAuth({ marker, secret: randomBytes(32).toString('base64url') });
   const app = createRequestHandler({ authApi: auth.handle });
-  stage = createStagingServer({ origin, accessToken: token, handler: async (req, res) => {
+  stage = createStagingServer({ origin, accessToken: token, handler: createStageLoginHandler({ syntheticAuth, authApi: auth.handle, application: async (req, res) => {
     if (req.headers['sec-fetch-mode'] === 'navigate') navigations.push([req.url.split('?')[0], req.headers['sec-fetch-site']]);
     if (req.url === '/test-session') {
-      const identity = await auth.authenticate(req);
+      const identity = syntheticAuth.authenticate(req) || await auth.authenticate(req);
       res.writeHead(identity ? 200 : 401, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ subject: identity?.subject }));
     }
     return app(req, res);
-  } });
+  } }) });
   await listen(stage); backendPort = stage.address().port;
   const profile = join(dir, 'profile');
   const args = ['--headless','--disable-gpu','--disable-background-networking','--ignore-certificate-errors',
@@ -139,8 +142,29 @@ try {
   assert.ok(navigations.some(([path,site]) => path === '/' && site === 'cross-site'),
     'The OAuth 303 must return to the home page with cross-site metadata');
   assert.deepEqual(providerCalls,['https://oauth.yandex.ru/token','https://login.yandex.ru/info?format=json']);
+  async function waitFor(expression, expected) {
+    for (let i=0; i<200; i++) {
+      try {
+        const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+        if (r.result.value === expected) return;
+      } catch {}
+      await delay(100);
+    }
+    assert.fail('Browser did not reach expected synthetic state');
+  }
+  await send('Page.navigate',{url:origin+'/staging'});
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('button[value=admin]')",true);
+  await send('Runtime.evaluate',{expression:"document.querySelector('button[value=admin]').click()"});
+  await waitFor("location.pathname === '/' && document.readyState === 'complete' ? fetch('/test-session').then(r=>r.json()).then(x=>x.subject) : null",marker+':admin');
+  assert.equal(sessions.size,0,'Switching roles must revoke the real session');
+  await send('Page.navigate',{url:origin+'/staging'});
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('button[value=second]')",true);
+  await send('Runtime.evaluate',{expression:"document.querySelector('button[value=second]').click()"});
+  await waitFor("location.pathname === '/' && document.readyState === 'complete' ? fetch('/test-session').then(r=>r.json()).then(x=>x.subject) : null",marker+':second');
+  await waitFor("fetch('/auth/yandex/logout',{method:'POST'}).then(r=>r.status)",204);
+  await waitFor("fetch('/test-session').then(r=>r.status)",401);
   assert.deepEqual(errors,[]);
-  console.log('Mobile staging OAuth browser round trip passed with synthetic provider');
+  console.log('Mobile staging OAuth and synthetic role switching passed with local provider');
 } finally {
   socket?.close(); chrome?.kill('SIGTERM');
   if(chrome) await new Promise(resolve=>{if(chrome.exitCode!==null||chrome.signalCode!==null)resolve();else chrome.once('exit',resolve);});

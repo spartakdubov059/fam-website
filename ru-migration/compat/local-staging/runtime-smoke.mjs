@@ -14,10 +14,11 @@ import {query,identifier,fragment,join} from '@ydbjs/query';
 import sharp from 'sharp';
 import {createRuntime,createSchemaReadinessProbe} from '../../app/backend/runtime.mjs';
 import {createYdbSchemaHealthCheck} from '../../app/backend/services/ydb-schema-health.mjs';
+import {createStageSyntheticAuth} from '../../app/backend/auth/stage-synthetic-auth.mjs';
 import {createDatabaseActorResolver} from '../../app/backend/auth/database-actor.mjs';
 import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
-import {verifyStagingMarker} from '../../app/backend/staging-server.mjs';
+import {verifyStagingMarker,verifyStageSyntheticProfiles} from '../../app/backend/staging-server.mjs';
 import {seedSyntheticStage} from '../../app/backend/synthetic-stage-seed.mjs';
 import {createPendingImageStore} from '../../app/backend/media/pending-images.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
@@ -92,6 +93,7 @@ try{
   const seeded=await seedSyntheticStage({sql,images,sharp,marker:stageMarker});
   assert.equal(seeded.photoListings,3);
   assert.equal(objects.size,3);
+  await verifyStageSyntheticProfiles(sql,stageMarker);
   assert.deepEqual(await seedSyntheticStage({sql,images,sharp,marker:stageMarker}),seeded);
   const listings=await sql`SELECT id, status, photo_status FROM fam_listings WHERE school_id = ${stageSchool};`;
   assert.equal(listings[0].length,4);
@@ -123,6 +125,25 @@ try{
     FAM_RU_S3_REGION:realS3?'us-east-1':'ru-central1',
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
   };
+  // The actual runtime must resolve signed staging roles through the seeded YDB.
+  const stageAuth=createStageSyntheticAuth({marker:stageMarker,secret:'s'.repeat(43)});
+  await assert.rejects(createRuntime(runtimeEnv,{stageAuthenticate:stageAuth.authenticate}),/STAGE_AUTH_NOT_ALLOWED/);
+  const stageRuntime=await createRuntime({...runtimeEnv,FAM_RU_STAGE_ONLY:'1',FAM_RU_STAGE_SYNTHETIC_LOGIN:'1'},
+    {stageAuthenticate:stageAuth.authenticate});
+  const stageApp=createAppServer(stageRuntime);
+  try {
+    const stageOrigin=await listen(stageApp);
+    for(const [label,role] of [['student','student'],['admin','school_admin'],['council','council_member']]){
+      const cookie=stageAuth.issue(label).split(';')[0];
+      const response=await fetch(stageOrigin+'/api/v1/me',{headers:{cookie}});
+      assert.equal(response.status,200,'Synthetic staging identity must resolve: '+label);
+      const result=await response.json();
+      assert.equal(result.profile.role,role);
+      assert.equal(result.profile.school_id,stageSchool);
+    }
+    const invalid=await fetch(stageOrigin+'/api/v1/me',{headers:{cookie:stageAuth.issue('admin').split(';')[0]+'x'}});
+    assert.equal(invalid.status,401);
+  } finally {await close(stageApp);await stageRuntime.close();}
   let origin;
   const runtimeImage=process.env.FAM_RU_TEST_IMAGE || (process.env.GITHUB_ACTIONS==='true'?'famru-ci-runtime:validation':'');
   if(runtimeImage){

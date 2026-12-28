@@ -160,7 +160,9 @@ export function createMediaReadinessProbe(store, { cacheMs = 300_000, now = Date
 }
 
 export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch,
-  postboxFetch = globalThis.fetch } = {}) {
+  postboxFetch = globalThis.fetch, stageAuthenticate = null } = {}) {
+  if (stageAuthenticate !== null && (typeof stageAuthenticate !== 'function' || env.FAM_RU_STAGE_ONLY !== '1'
+      || env.FAM_RU_STAGE_SYNTHETIC_LOGIN !== '1' || allowBackgroundJobsOnly)) throw new Error('STAGE_AUTH_NOT_ALLOWED');
   const postboxMetadata = env.FAM_RU_POSTBOX_YANDEX_METADATA || '0';
   if (!['0', '1'].includes(postboxMetadata)) throw new TypeError('invalid_postbox_metadata_configuration');
   const withPostboxContext = createPostboxContextAdapter({ tokenFile: env.FAM_RU_POSTBOX_IAM_TOKEN_FILE,
@@ -191,9 +193,12 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     redirectUri: env.FAM_RU_YANDEX_REDIRECT_URI,
     sessionSecret: env.FAM_RU_SESSION_SECRET, fetchImpl: authFetch, sessionStore: createYdbSessionStore(sql),
   }) : null;
-  const authenticate = yandexAuth?.authenticate || (oidcConfigured
+  const primaryAuthenticate = yandexAuth?.authenticate || (oidcConfigured
     ? createOidcBearerAuthenticator({ issuer, audience, jwksUri, fetchImpl: authFetch })
     : async () => null);
+  const authenticate = stageAuthenticate
+    ? async req => stageAuthenticate(req) || await primaryAuthenticate(req)
+    : primaryAuthenticate;
   const probeYdbReadiness = createYdbReadinessProbe(sql);
   const schemaHealthCheck = createYdbSchemaHealthCheck(sql, { identifier, fragment, join });
   const probeSchemaReadiness = createSchemaReadinessProbe(schemaHealthCheck);

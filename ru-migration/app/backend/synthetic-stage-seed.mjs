@@ -2,8 +2,9 @@
 import { createHash } from 'node:crypto';
 import { verifyStagingMarker } from './staging-server.mjs';
 import { createYdbListingsRepository } from './repositories/ydb-listings.mjs';
+import { STAGE_ISSUER } from './auth/stage-synthetic-auth.mjs';
 
-const issuer = 'https://synthetic.invalid/volna-stage';
+const issuer = STAGE_ISSUER;
 const digest = value => createHash('sha256').update(value).digest('hex');
 function fixtureId(marker, label) {
   const h = digest(marker + ':' + label).slice(0, 32).split('');
