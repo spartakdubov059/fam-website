@@ -1571,3 +1571,24 @@ body[data-winter-mode="evening"] [data-campaign-design="2"] .winter-campaign-cop
 
 /* Reserve slide dimensions without showing missing-image text before artwork loads. */
 #bannerCarousel > .hero-img > img[data-base-src]:not([src]) { visibility: hidden; }
+
+/* The winter selector uses the same illustrated crystal as the source site. */
+.winter-mode-toggle {
+  display: grid; place-items: center; width: 40px; height: 40px;
+  min-width: 40px; min-height: 40px; flex: 0 0 40px; padding: 8px; border-radius: 50%;
+}
+.winter-mode-toggle svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.ru-winter-active .winter-mode-toggle {
+  background: radial-gradient(ellipse 52% 94% at 24% 0%, #ffffff38, transparent),
+    linear-gradient(155deg,#ffffff0d,transparent 58%,#ffffff12), #152b4b;
+  border: 1px solid #fff4; color: white;
+  box-shadow: inset 0 1px 1px #ffffff57, inset 0 -1px 2px #c7dfff26, 0 5px 14px #06102626;
+}
+.ru-winter-active .winter-mode-toggle::before {
+  content: ""; width: 25px; height: 25px;
+  background: center / contain no-repeat url("./assets/volna-winter-control-ice.png");
+}
+.ru-winter-active .winter-mode-toggle svg { display: none; }

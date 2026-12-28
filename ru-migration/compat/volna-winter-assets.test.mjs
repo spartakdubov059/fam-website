@@ -14,3 +14,12 @@ test('winter artwork matches the pinned original Git blobs', () => {
     assert.equal(createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'), entry.git_blob);
   }
 });
+
+test('winter mode control uses the exact pinned source illustration', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./volna-winter-control-source-manifest.json', import.meta.url)));
+  assert.match(manifest.revision, /^[0-9a-f]{40}$/);
+  const entry = manifest.files['volna-winter-control-ice.png'];
+  const bytes = readFileSync(new URL('../app/web/assets/volna-winter-control-ice.png', import.meta.url));
+  assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'), entry.git_blob);
+});

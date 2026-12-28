@@ -20,6 +20,7 @@ export function interfaceSourceEntries(){
     entries.push({source:name,git_blob,target:'assets/'+name,mode:'copy'});
   for(const [manifest,prefix] of [
     ['volna-winter-source-manifest.json','assets/'],
+    ['volna-winter-control-source-manifest.json','assets/'],
     ['volna-winter-campaign-manifest.json','assets/winter/'],
     ['volna-pwa-source-manifest.json','assets/'],
   ]){

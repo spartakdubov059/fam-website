@@ -51,7 +51,10 @@ export function mountWinterSeason(document, window) {
   let timeChoice = 'auto';
   const toggle = document.createElement('button');
   toggle.type = 'button'; toggle.className = 'winter-mode-toggle button button-secondary button-small';
-  toggle.textContent = '❄'; toggle.setAttribute('aria-label', 'Выбрать зимний режим');
+  // The inactive state uses the original crystal outline. The seasonal
+  // surface supplies the matching artwork through CSS.
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8M12 2.5l-2 2m2-2 2 2m-2 17 2-2m-2 2-2-2-2-2"/></svg>';
+  toggle.setAttribute('aria-label', 'Выбрать зимний режим');
   toggle.setAttribute('aria-expanded', 'false');
   const panel = document.createElement('div');
   panel.className = 'winter-mode-panel'; panel.hidden = true;

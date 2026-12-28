@@ -120,6 +120,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 52f7b3feae5ecaf0db6fb2800dd567a39bb0d635
+          path: reference-source
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
@@ -128,6 +133,13 @@ jobs:
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
       - name: Verify read-only bucket audit logic
         run: node --test ru-migration/deploy/audit-private-bucket.test.mjs
+      - name: Compare winter control with pinned source in Chromium
+        env:
+          FAM_RU_CHROMIUM: /usr/bin/google-chrome
+          FAM_RU_CHROMIUM_NO_SANDBOX: "1"
+          FAM_RU_REFERENCE_REVISION: 52f7b3feae5ecaf0db6fb2800dd567a39bb0d635
+          FAM_RU_REFERENCE_ROOT: ${{ github.workspace }}/reference-source
+        run: node ru-migration/deploy/synthetic-preview/visual-browser-audit.mjs
       - name: Exercise mobile preview in Chromium
         env:
           FAM_RU_CHROMIUM_NO_SANDBOX: "1"
