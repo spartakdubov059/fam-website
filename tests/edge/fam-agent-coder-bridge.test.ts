@@ -149,7 +149,19 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     Deno.env.set("FAM_AGENT_QA_TOKEN", "synthetic-qa-token");
     Deno.env.set("FAM_AGENT_GOVERNANCE_TOKEN", "synthetic-qa-token");
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?shared-qa-governance-test");
-    if ((await invoke(observations, "synthetic-qa-token")).status !== 403) throw new Error("shared_qa_token_accepted_for_governance");
+    const beforeShared = calls.length;
+    if ((await invoke(observations, "synthetic-qa-token")).status !== 401 ||
+        (await invoke(qa, "synthetic-qa-token")).status !== 401 || calls.length !== beforeShared) {
+      throw new Error("shared_qa_token_accepted");
+    }
+    Deno.env.delete("FAM_AGENT_QA_TOKEN");
+    Deno.env.set("FAM_AGENT_GOVERNANCE_TOKEN", "synthetic-governance-token");
+    await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?missing-qa-test");
+    const beforeMissing = calls.length;
+    if ((await invoke(qa)).status !== 403 ||
+        (await invoke(qa, "synthetic-qa-token")).status !== 401 || calls.length !== beforeMissing) {
+      throw new Error("missing_qa_authority_not_blocked");
+    }
   } finally {
     globalThis.fetch = originalFetch;
     Object.defineProperty(Deno, "serve", serveDescriptor);

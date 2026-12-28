@@ -110,7 +110,8 @@ Deno.serve(async (req: Request) => {
   const governanceAuthenticated = await sameSecret(providedToken, GOVERNANCE_TOKEN);
   // A shared value would give the worker QA authority. Fail closed on that
   // configuration while preserving worker operations until QA is configured.
-  const distinctQaToken = Boolean(QA_TOKEN) && !await sameSecret(QA_TOKEN, WORKER_TOKEN);
+  const distinctQaToken = Boolean(QA_TOKEN) && !await sameSecret(QA_TOKEN, WORKER_TOKEN) &&
+    !await sameSecret(QA_TOKEN, GOVERNANCE_TOKEN);
   const distinctGovernanceToken = Boolean(GOVERNANCE_TOKEN) &&
     !await sameSecret(GOVERNANCE_TOKEN, WORKER_TOKEN) && !await sameSecret(GOVERNANCE_TOKEN, QA_TOKEN);
   if (!workerAuthenticated && !(qaAuthenticated && distinctQaToken) &&
