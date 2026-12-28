@@ -17,7 +17,10 @@ function exact(value, keys) {
 
 export function prepareContainerRevision(config) {
   const fail = () => { throw new TypeError('INVALID_CONTAINER_REVISION_CONFIG'); };
-  if (!exact(config,fields) || !id(config.containerId) || !id(config.serviceAccountId)
+  const metadataStorage = config?.storageMode === 'yandex-metadata';
+  const expectedFields = metadataStorage ? [...fields,'storageMode'] : fields;
+  const requiredSecrets = metadataStorage ? secretNames.slice(0,2) : secretNames;
+  if (!exact(config,expectedFields) || !id(config.containerId) || !id(config.serviceAccountId)
       || typeof config.imageUrl !== 'string'
       || !/^cr\.yandex\/[a-z0-9]{20,50}\/[a-z0-9][a-z0-9._/-]*$/.test(config.imageUrl)
       || !digest(config.imageDigest)
@@ -27,8 +30,8 @@ export function prepareContainerRevision(config) {
       || typeof config.yandexClientId !== 'string' || !/^[a-f0-9]{32}$/.test(config.yandexClientId)
       || typeof config.bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket)
       || typeof config.sender !== 'string' || !/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(config.sender)
-      || !exact(config.secrets,secretNames)) fail();
-  const secrets = secretNames.map(environmentVariable => {
+      || !exact(config.secrets,requiredSecrets)) fail();
+  const secrets = requiredSecrets.map(environmentVariable => {
     const ref = config.secrets[environmentVariable];
     if (!exact(ref,['id','versionId','key']) || !id(ref.id) || !id(ref.versionId)
         || typeof ref.key !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(ref.key)) fail();
@@ -42,6 +45,7 @@ export function prepareContainerRevision(config) {
     FAM_RU_S3_ENDPOINT:'https://storage.yandexcloud.net', FAM_RU_S3_REGION:'ru-central1',
     FAM_RU_S3_BUCKET:config.bucket, FAM_RU_POSTBOX_FROM_EMAIL:config.sender,
     FAM_RU_POSTBOX_YANDEX_METADATA:'1',
+    ...(metadataStorage ? { FAM_RU_S3_YANDEX_METADATA:'1' } : {}),
   }};
   return { containerId:config.containerId, serviceAccountId:config.serviceAccountId, imageSpec,
     resources:{ memory:'536870912', cores:'1', coreFraction:'100' }, executionTimeout:'30s',

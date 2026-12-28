@@ -1,3 +1,4 @@
+import { createYandexMetadataTokenProvider } from './yandex-metadata-token.mjs';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -12,29 +13,7 @@ export function createPostboxContextAdapter({ tokenFile, useYandexMetadata = fal
       || (useYandexMetadata && typeof metadataFetch !== 'function') || typeof now !== 'function')
     throw new TypeError('invalid_postbox_credential_configuration');
   const validToken = value => typeof value === 'string' && /^[\x21-\x7e]{20,4096}$/.test(value);
-  let cached = null, inFlight = null, retryAfter = 0;
-  async function metadataToken() {
-    if (cached && now() < cached.until) return cached.token;
-    if (now() < retryAfter) return null;
-    if (inFlight) return inFlight;
-    inFlight = (async () => {
-      try {
-        const response = await metadataFetch('http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token', {
-          headers: { 'Metadata-Flavor': 'Google' }, redirect: 'error', signal: AbortSignal.timeout(2000),
-        });
-        if (!response.ok) return null;
-        const body = await response.json();
-        if (!validToken(body?.access_token) || !Number.isSafeInteger(body.expires_in) || body.expires_in <= 60) return null;
-        cached = { token: body.access_token, until: now() + Math.min(body.expires_in - 60, 300) * 1000 };
-        return cached.token;
-      } catch { return null; }
-    })();
-    try {
-      const token = await inFlight;
-      if (!token) retryAfter = now() + 5000;
-      return token;
-    } finally { inFlight = null; }
-  }
+  const metadataToken = useYandexMetadata ? createYandexMetadataTokenProvider({ metadataFetch, now }) : async () => null;
   async function readToken() {
     let file;
     try {

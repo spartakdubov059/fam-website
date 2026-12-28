@@ -4,6 +4,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, List
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
 import { createPendingImageStore } from './pending-images.mjs';
+import { createYandexBearerS3Client } from './yandex-bearer-s3.mjs';
 
 const MAX_IMAGE_OBJECT_BYTES = 2 * 1024 * 1024;
 const MAX_ARCHIVED_EVENT_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -28,17 +29,23 @@ async function readBoundedBody(body, maxBytes) {
   return Buffer.concat(chunks, totalBytes);
 }
 
-export function createS3PendingImageStore(env = process.env, { send, get, remove, list, head, signUrl, checkBucket } = {}) {
+export function createS3PendingImageStore(env = process.env, { send, get, remove, list, head, signUrl, checkBucket, metadataFetch, requestHandler } = {}) {
   const endpoint = env.FAM_RU_S3_ENDPOINT;
   const bucket = env.FAM_RU_S3_BUCKET;
   const accessKeyId = env.FAM_RU_S3_ACCESS_KEY_ID;
   const secretAccessKey = env.FAM_RU_S3_SECRET_ACCESS_KEY;
   const region = env.FAM_RU_S3_REGION || 'ru-central1';
-  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) throw new Error('Private image storage is not configured');
+  const metadataMode = env.FAM_RU_S3_YANDEX_METADATA || '0';
+  if (!['0','1'].includes(metadataMode) || (metadataMode === '1' && (accessKeyId || secretAccessKey)))
+    throw new Error('Invalid private image storage credentials');
+  if (!endpoint || !bucket || (metadataMode !== '1' && (!accessKeyId || !secretAccessKey)))
+    throw new Error('Private image storage is not configured');
   const parsed = new URL(endpoint);
   if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error('Invalid S3 endpoint');
   if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) throw new Error('S3 endpoint must use HTTPS');
-  const client = new S3Client({ endpoint: parsed.origin, region, forcePathStyle: true, credentials: { accessKeyId, secretAccessKey } });
+  const client = metadataMode === '1'
+    ? createYandexBearerS3Client({ endpoint, region, metadataFetch, requestHandler })
+    : new S3Client({ endpoint: parsed.origin, region, forcePathStyle: true, credentials: { accessKeyId, secretAccessKey } });
   const getObject = get || ((input) => client.send(new GetObjectCommand(input)));
   const deleteObject = remove || ((input) => client.send(new DeleteObjectCommand(input)));
   const listObjects = list || ((input) => client.send(new ListObjectsV2Command(input)));
@@ -134,6 +141,7 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     throw new Error('archived event image inventory exceeds safe pagination limit');
   };
   const createArchivedEventImageUrl = async (ownerId, id) => {
+    if (metadataMode === '1') throw new Error('presigned_urls_unavailable');
     if (typeof ownerId !== 'string' || !UUID.test(ownerId) || typeof id !== 'string' || !ARCHIVE_ID.test(id)) {
       throw new TypeError('invalid archived event image reference');
     }
@@ -202,6 +210,7 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
   };
   return Object.freeze({
     ...store,
+    archiveViaAuthenticatedProxy: metadataMode === '1',
     putVerifiedPrivateImage,
     // A read-only authenticated bucket check. It does not prove write access
     // or that the bucket policy is private.

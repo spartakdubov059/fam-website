@@ -175,8 +175,10 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const safetyKey = env.FAM_RU_SAFETY_HMAC_KEY || (yandexConfigured ? env.FAM_RU_SESSION_SECRET : null);
   const oidcConfigured = authConfig.valid && authConfig.oidcConfigured;
   if (!databaseUrl || (!yandexConfigured && !oidcConfigured && allowBackgroundJobsOnly !== true)) return null;
+  const mediaMetadata = env.FAM_RU_S3_YANDEX_METADATA || '0';
+  if (!['0','1'].includes(mediaMetadata)) throw new TypeError('invalid_s3_metadata_configuration');
   const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
-    && env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY);
+    && (mediaMetadata === '1' || (env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY)));
   const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
   const probeMediaReadiness = createMediaReadinessProbe(pendingImages);
   const credentialsProvider = createYdbCredentials(env);

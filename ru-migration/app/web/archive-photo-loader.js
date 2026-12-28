@@ -1,6 +1,8 @@
 // Signed archive URLs expire quickly. Request them when a photo becomes visible.
-export function archivePhotoUrl(data) {
+export function archivePhotoUrl(data, expectedId) {
   if (!data?.ok || data.expires_in_seconds !== 60 || typeof data.url !== 'string') return null;
+  if (typeof expectedId === 'string' && /^[a-f0-9]{20}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|avif)$/i.test(expectedId)
+      && data.url === '/api/v1/me/archived-event-images/' + expectedId + '?content=1') return data.url;
   try {
     const url = new URL(data.url);
     return url.protocol === 'https:' && url.hostname === 'storage.yandexcloud.net'
@@ -40,7 +42,7 @@ export function mountArchivePhotos({ items, gallery, document, fetchImpl, Observ
         method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         headers: { accept: 'application/json' },
       });
-      const url = response.ok ? archivePhotoUrl(await response.json()) : null;
+      const url = response.ok ? archivePhotoUrl(await response.json(), state.id) : null;
       if (disposed) return;
       if (!url) throw Error('archive_photo_unavailable');
       image.src = url;

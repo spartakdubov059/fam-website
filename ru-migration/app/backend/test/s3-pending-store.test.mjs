@@ -1,4 +1,5 @@
 import test from 'node:test';
+import './yandex-bearer-storage.test.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';

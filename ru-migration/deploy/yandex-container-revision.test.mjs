@@ -55,3 +55,14 @@ test('rejects substituted revisions, credentials, permissions and runtime overri
   }
   assert.equal(verifyContainerRevision(c, 'h'.repeat(20), observed(c)).ok, false);
 });
+
+test('container revision can use workload identity for private storage without S3 secrets', () => {
+  const c = config();
+  c.storageMode = 'yandex-metadata';
+  delete c.secrets.FAM_RU_S3_ACCESS_KEY_ID;
+  delete c.secrets.FAM_RU_S3_SECRET_ACCESS_KEY;
+  const request = prepareContainerRevision(c);
+  assert.equal(request.imageSpec.environment.FAM_RU_S3_YANDEX_METADATA, '1');
+  assert.equal(request.secrets.length, 2);
+  assert.throws(() => prepareContainerRevision({ ...c, storageMode:'unknown' }));
+});
