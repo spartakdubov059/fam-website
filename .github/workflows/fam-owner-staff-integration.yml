@@ -16,6 +16,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+
+# Superseded PR runs cannot validate the new head. Other events have unique
+# groups so a PR cannot cancel a main or manually requested run.
+concurrency:
+  group: staff-integration-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   qwen-evidence:
     runs-on: ubuntu-latest
