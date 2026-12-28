@@ -1,0 +1,31 @@
+# Optional future school host. Nothing starts until an operator selects the profile.
+services:
+  volna:
+    profiles: [school-server]
+    image: ${FAM_RU_SCHOOL_IMAGE:-volna-ru:school-server}
+    pull_policy: never
+    env_file:
+      - ${FAM_RU_SERVER_ENV_FILE:?Set the path to the private server environment file}
+    environment:
+      FAM_RU_HOST: 0.0.0.0
+      PORT: "8080"
+      FAM_RU_YDB_PASSWORD_FILE: /run/fam-ru-secrets/ydb-password
+    volumes:
+      - type: bind
+        source: ${FAM_RU_SERVER_SECRETS_DIR:?Set the private secrets directory}
+        target: /run/fam-ru-secrets
+        read_only: true
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      retries: 3

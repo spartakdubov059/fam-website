@@ -56,3 +56,22 @@ test('rotated file credentials supply the SDK gRPC middleware on each request', 
     assert.deepEqual(tickets, ['synthetic-token-one', 'synthetic-token-two']);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('self-hosted YDB requires TLS and a private regular password file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'volna-ydb-static-'));
+  try {
+    const file = join(dir, 'password'), link = join(dir, 'link');
+    await writeFile(file, 'synthetic-password\n', { mode: 0o600 });
+    const env = { FAM_RU_DATABASE_URL: 'grpcs://ydb.example.test:2135/local',
+      FAM_RU_YDB_STATIC_USER: 'volna_app', FAM_RU_YDB_PASSWORD_FILE: file };
+    assert.equal(typeof createYdbCredentials(env).getToken, 'function');
+    for (const change of [{ FAM_RU_DATABASE_URL: 'grpc://ydb.example.test:2135/local' },
+      { FAM_RU_YDB_STATIC_USER: '' }, { FAM_RU_YDB_IAM_TOKEN_FILE: file },
+      { FAM_RU_YDB_METADATA_URL: 'http://example.test' }, { FAM_RU_YDB_PASSWORD_FILE: 'relative' }])
+      assert.throws(() => createYdbCredentials({ ...env, ...change }), /invalid_ydb_credentials_configuration/);
+    await symlink(file, link);
+    assert.throws(() => createYdbCredentials({ ...env, FAM_RU_YDB_PASSWORD_FILE: link }), /ydb_password_unavailable/);
+    await chmod(file, 0o644);
+    assert.throws(() => createYdbCredentials(env), /ydb_password_unavailable/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
