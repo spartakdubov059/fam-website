@@ -4,6 +4,8 @@ on:
     paths:
       - "scripts/fam-legal-publication-monitor.mjs"
       - "scripts/fam-legal-publication-pages.mjs"
+      - "scripts/fam-legal-reference-probe.mjs"
+      - "tests/security/fam-legal-reference-probe.test.mjs"
       - ".github/workflows/fam-legal-publication-probe.yml"
 permissions:
   contents: read
@@ -18,6 +20,8 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
           node-version: "22"
+      - name: Проверить диагностику справочного каталога
+        run: node --test tests/security/fam-legal-reference-probe.test.mjs
       - name: Проверить доступность первой страницы официального индекса
         run: |
           node --input-type=module <<'JS'
@@ -45,6 +49,9 @@ jobs:
           });
           console.log(JSON.stringify({ diagnostic }));
           if (result.state !== "observed") {
+            // Reference availability cannot replace evidence of publication.
+            const { probeLegalReference } = await import("./scripts/fam-legal-reference-probe.mjs");
+            console.log(JSON.stringify(await probeLegalReference()));
             await Promise.all([
               "https://www.pravo.gov.ru/", "https://pravo.gov.ru/",
               "https://rkn.gov.ru/", "https://edu.gov.ru/", "https://duma.gov.ru/",

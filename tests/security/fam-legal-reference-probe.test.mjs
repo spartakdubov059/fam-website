@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { probeLegalReference } from "../../scripts/fam-legal-reference-probe.mjs";
+
+test("reference catalogue is diagnostic, never publication evidence", async () => {
+  const result = await probeLegalReference({fetchImpl: async (url, options) => {
+    assert.equal(new URL(url).origin, "https://pravo.gov.ru");
+    assert.equal(options.redirect, "manual");
+    assert.ok(options.signal);
+    return new Response("Законодательство России", {headers: {"content-type": "text/html; charset=utf-8"}});
+  }});
+  assert.deepEqual(result, {source: "official_reference_catalogue", status: "catalogue_detected", publication_verified: false});
+});
+
+test("denial, timeout and unrecognized content remain unverified", async () => {
+  for (const [fetchImpl, status] of [
+    [async () => new Response(null, {status: 403}), "http_403"],
+    [async () => { throw new DOMException("synthetic", "TimeoutError"); }, "network_timeout"],
+    [async () => new Response("<html>other</html>", {headers: {"content-type": "text/html"}}), "unrecognized_content"],
+    [async () => new Response("x".repeat(65536) + "Законодательство России", {headers: {"content-type": "text/html"}}), "unrecognized_content"],
+  ]) {
+    const result = await probeLegalReference({fetchImpl});
+    assert.equal(result.status, status);
+    assert.equal(result.publication_verified, false);
+  }
+});
