@@ -178,6 +178,23 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
       await evaluate("document.querySelector('button[value="+label+"]').click()");
       await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='"+role+"')");
     };
+    await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
+    const eventCard="[...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c=>c.textContent.includes('Книжный клуб'))";
+    await until(`!!(${eventCard})?.querySelector('.ru-event-register')`);
+    await evaluate(`(${eventCard}).querySelector('.ru-event-register').click()`);
+    await until(`(${eventCard})?.querySelector('.ru-event-register')?.textContent==='Вы записаны'`);
+    await evaluate(`(${eventCard}).querySelector('.ru-event-cancel').click()`);
+    await until(`(${eventCard})?.querySelector('.ru-event-action-status')?.textContent==='Запись отменена.'`);
+    await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
+    const listingCard="[...document.querySelectorAll('#publicListings .ru-listing-card:not([hidden])')].find(c=>c.textContent.includes('Сборник задач'))";
+    await until(`!!(${listingCard})?.querySelector('.ru-favorite-toggle')`);
+    await evaluate(`(${listingCard}).querySelector('.ru-favorite-toggle').click()`);
+    await until(`(${listingCard})?.querySelector('.ru-favorite-toggle')?.getAttribute('aria-pressed')==='true'`);
+    await evaluate("document.querySelector('#ruTabbar [data-ru-view=favorites]').click()");
+    await until(`!!(${listingCard})?.querySelector('.ru-favorite-toggle[aria-pressed=true]')`);
+    await evaluate("document.querySelector('#ruOpenNotifications').click()");
+    await until("!document.querySelector('#ruNotifications').hidden && !!document.querySelector('#ruNotificationStatus')?.textContent");
+    await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
     const poll="[...document.querySelectorAll('#ruPulse .ru-pulse-poll')].find(c=>c.textContent.includes('Какую выставку устроим?'))";
     await until(`!!(${poll})?.querySelector('.ru-pulse-vote')`);
     await evaluate(`[...(${poll}).querySelectorAll('.ru-pulse-vote')].find(b=>b.textContent==='Книги').click()`);
@@ -215,7 +232,7 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
     await selectRole('student','student');
     await until("document.querySelector('#ruIdeaHistory .ru-idea-history-status')?.textContent==='Выполнено'");
     assert.deepEqual(errors,[]);
-    console.log('STAGING_BROWSER_PASS: gated roles, actual YDB, private S3 photo, mobile submission, messaging, ideas, polls and moderation');
+    console.log('STAGING_BROWSER_PASS: gated roles, actual YDB, private S3 photo, mobile submission, messaging, events, favorites, notifications, ideas, polls and moderation');
   }finally{
     socket?.close();chrome?.kill('SIGTERM');
     if(chrome)await new Promise(resolve=>{if(chrome.exitCode!==null||chrome.signalCode!==null)resolve();else chrome.once('exit',resolve);});
