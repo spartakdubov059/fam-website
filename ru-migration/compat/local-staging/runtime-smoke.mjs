@@ -21,6 +21,7 @@ import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
 import {verifyStagingMarker,verifyStageSyntheticProfiles} from '../../app/backend/staging-server.mjs';
 import {seedSyntheticStage} from '../../app/backend/synthetic-stage-seed.mjs';
+import {runSchoolJob} from '../../app/backend/run-school-job.mjs';
 import {auditPrivateMedia} from '../../app/backend/media/media-integrity-audit.mjs';
 import {createS3PendingImageStore} from '../../app/backend/media/s3-pending-store.mjs';
 import {createPendingImageStore} from '../../app/backend/media/pending-images.mjs';
@@ -128,6 +129,10 @@ try{
     FAM_RU_S3_REGION:realS3?'us-east-1':'ru-central1',
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
   };
+  // Read-only school job against the disposable YDB and synthetic configuration.
+  assert.deepEqual(await runSchoolJob('runtime_health', {
+    env:{ ...runtimeEnv, FAM_RU_SCHOOL_JOBS_ENABLED:'1' }
+  }), { ok:true, job:'runtime_health' });
   // GitHub-hosted Ubuntu runners include Chrome. Keep the reviewed workflow
   // unchanged and require the browser check in CI rather than silently skipping.
   if(process.env.GITHUB_ACTIONS==='true'){
