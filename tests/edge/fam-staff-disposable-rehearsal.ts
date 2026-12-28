@@ -300,7 +300,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     const handoffReport = await invoke(1, { action: "staff_handoff_evidence" });
     const handoffRoles = handoffReport.rows?.map((row: {role_key: string}) => row.role_key).sort();
     if (handoffReport.ok !== true || JSON.stringify(handoffRoles) !==
-        JSON.stringify(["orchestrator","safety","legal","growth","technical","quality"].sort()) ||
+        JSON.stringify(["orchestrator","safety","legal","growth","technical","quality","development_qa"].sort()) ||
         handoffReport.rows.some((row: {observed: unknown}) => row.observed !== null)) {
       throw new Error("support_bridge_report_failed");
     }
