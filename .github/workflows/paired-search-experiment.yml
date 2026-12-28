@@ -13,6 +13,7 @@ on:
       - 'tests/fixtures/paired-distinct-holdout.json'
       - 'tests/fixtures/paired-search-cases.json'
       - 'docs/PAIRED_SEARCH_EXPERIMENT.md'
+      - 'docs/evidence/paired-distinct-holdout-20261228.json'
       - '.github/workflows/paired-search-experiment.yml'
 permissions:
   contents: read
@@ -36,4 +37,4 @@ jobs:
       - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs tests/experiments/sql-paired-search.test.mjs
       - run: node --test tests/security/paired-distinct-tests.test.mjs
       - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
-      - run: node scripts/experiments/paired-distinct-eval.mjs "$RUNNER_TEMP/paired-distinct.json"
+      - run: node scripts/experiments/paired-distinct-eval.mjs --verify docs/evidence/paired-distinct-holdout-20261228.json

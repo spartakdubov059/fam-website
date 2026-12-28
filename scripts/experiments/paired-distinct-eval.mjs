@@ -28,4 +28,24 @@ for(const name of ['paired','distinct']) {
     extra_tests:rows.reduce((n,r)=>n+r[name].extra_tests,0),query_p50_ms:times[Math.ceil(times.length*.5)-1]};
 }
 const json=JSON.stringify({method:'four frozen historical co-changes; five queries per method; advisory only',summary,rows},null,2)+'\n';
-if(process.argv[2]) writeFileSync(process.argv[2],json); else process.stdout.write(json);
+// Timings vary between runners. Verify the frozen inputs and deterministic
+// suggestions separately from measured durations and machine-dependent scores.
+function comparable(result) {
+  const project=mode=>({test_hit:mode.test_hit,exact:mode.exact,first:mode.first,
+    extra_tests:mode.extra_tests,pairs:mode.pairs.map(({file,test,kind,via})=>({file,test,kind,via}))});
+  const counts=mode=>({test_hits:mode.test_hits,exact:mode.exact,first:mode.first,extra_tests:mode.extra_tests});
+  return {
+    summary:{paired:counts(result.summary.paired),distinct:counts(result.summary.distinct)},
+    rows:result.rows.map(({revision,file,test,query,paired,distinct})=>({
+      revision,file,test,query,paired:project(paired),distinct:project(distinct),
+    })),
+  };
+}
+if(process.argv[2]==='--verify') {
+  const saved=JSON.parse(readFileSync(process.argv[3],'utf8'));
+  if(JSON.stringify(comparable(saved))!==JSON.stringify(comparable({rows,summary}))) {
+    console.error('Сохранённые подсказки отличаются от повторного прогона.');
+    process.exitCode=1;
+  } else console.log('Сохранённые подсказки совпадают; время не сравнивается.');
+} else if(process.argv[2]) writeFileSync(process.argv[2],json);
+else process.stdout.write(json);
