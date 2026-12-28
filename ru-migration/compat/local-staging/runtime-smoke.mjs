@@ -5,7 +5,7 @@ import {generateKeyPairSync,randomUUID,sign,createHash} from 'node:crypto';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {spawn, execFile} from 'node:child_process';
+import {spawn, spawnSync, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Driver} from '@ydbjs/core';
@@ -90,11 +90,17 @@ try{
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
   };
   let origin;
-  if(process.env.FAM_RU_TEST_IMAGE){
+  const runtimeImage=process.env.FAM_RU_TEST_IMAGE || (process.env.GITHUB_ACTIONS==='true'?'famru-ci-runtime:validation':'');
+  if(runtimeImage){
     // Linux CI only. Host networking connects the packaged server to the
     // disposable loopback YDB and OIDC/S3 fixture, without publishing a port.
     assert.equal(process.platform,'linux');
-    assert.match(process.env.FAM_RU_TEST_IMAGE,/^famru-ci-runtime:[a-z0-9-]+$/);
+    assert.match(runtimeImage,/^famru-ci-runtime:[a-z0-9-]+$/);
+    if(!process.env.FAM_RU_TEST_IMAGE){
+      const build=spawnSync('docker',['build','--platform','linux/amd64','-t',runtimeImage,
+        '-f','ru-migration/deploy/cloud-ru/Containerfile','ru-migration'],{stdio:'inherit'});
+      assert.equal(build.status,0,'Packaged runtime image build failed');
+    }
     const reservation=createServer();
     origin=await listen(reservation);
     await close(reservation);
@@ -105,7 +111,7 @@ try{
       '--security-opt=no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),
       '--mount','type=bind,src='+tokenFile+',dst=/run/famru-test-token,readonly'];
     for(const [key,value] of Object.entries(vars))args.push('-e',key+'='+value);
-    args.push(process.env.FAM_RU_TEST_IMAGE);
+    args.push(runtimeImage);
     const child=spawn('docker',args,{stdio:['ignore','pipe','pipe']});
     container={name,child};
     let output='';

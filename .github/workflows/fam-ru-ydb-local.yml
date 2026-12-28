@@ -432,10 +432,7 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
           FAM_RU_STAGING_SMOKE_MODE: runtime
-        run: |
-          docker build --platform linux/amd64 -t famru-ci-runtime:validation -f ru-migration/deploy/cloud-ru/Containerfile ru-migration
-          export FAM_RU_TEST_IMAGE=famru-ci-runtime:validation
-          bash ru-migration/compat/local-staging/run-smoke.sh
+        run: bash ru-migration/compat/local-staging/run-smoke.sh
       - name: Verify repeatable interactive demo data
         env:
           CONTAINER_ENGINE: docker
