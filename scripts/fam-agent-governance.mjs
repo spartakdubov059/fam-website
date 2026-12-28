@@ -742,13 +742,18 @@ function executiveStaffSummary(coverage, pulls) {
     !["report_generated", "evidence_found", "checked_no_signal"].includes(statuses.get(key)));
   const pending = Array.isArray(pulls)
     ? pulls.filter(item => item?.owner_review === "pending").length : null;
+  const drafts = Array.isArray(pulls)
+    ? pulls.filter(item => item?.owner_review === "draft").length : null;
+  const unknown = Array.isArray(pulls)
+    ? pulls.filter(item => !["pending", "draft", "approved", "changes_requested", "rejected"].includes(item?.owner_review)).length : null;
   return [
     "## Кратко для владельца",
     unconfirmed.length
       ? "Частичные или отсутствующие подтверждения ролей: " + unconfirmed.map(([, role]) => role).join(", ") + "."
       : "Для ролей доступны сведения в пределах проверенных источников; это не подтверждает завершение поручений.",
     pending === null ? "Ожидающие решения по PR не проверены."
-      : "PR с ожидаемым решением владельца в проверенной выборке: " + pending + ".",
+      : "PR в проверенной выборке — ожидают решения: " + pending +
+        "; черновики: " + drafts + "; решение неизвестно: " + unknown + ".",
     "Подробности и ограничения источников приведены ниже.",
   ];
 }
@@ -788,9 +793,9 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
   } else if (!pullGovernance.length) {
     lines.push(limited ? "В проверенной выборке открытых PR нет; полный список не подтверждён." : "Открытых PR нет.");
   } else {
-    const totals = { failed: 0, running: 0, passed: 0, unknown: 0, ownerApproved: 0, ownerPending: 0, ownerChanges: 0, ownerRejected: 0, ownerUnknown: 0 };
-    for (const item of pullGovernance) { totals[item.ci_status] = (totals[item.ci_status] || 0) + 1; if (item.owner_review === "approved") totals.ownerApproved += 1; else if (item.owner_review === "pending") totals.ownerPending += 1; else if (item.owner_review === "changes_requested") totals.ownerChanges += 1; else if (item.owner_review === "rejected") totals.ownerRejected += 1; else if (item.owner_review === "unknown") totals.ownerUnknown += 1; }
-    lines.push("Проверено PR в выборке: " + pullGovernance.length + (limited ? " (проверены не все открытые PR)" : "") + "; проверки: успешно " + totals.passed + ", ошибка " + totals.failed + ", выполняются " + totals.running + ", неизвестно " + totals.unknown + "; решение владельца: одобрено на текущей ревизии " + totals.ownerApproved + ", ожидают решения " + totals.ownerPending + ", запрошены изменения " + totals.ownerChanges + ", отклонены " + totals.ownerRejected + ", не удалось проверить " + totals.ownerUnknown + ".");
+    const totals = { failed: 0, running: 0, passed: 0, unknown: 0, ownerApproved: 0, ownerPending: 0, ownerDraft: 0, ownerChanges: 0, ownerRejected: 0, ownerUnknown: 0 };
+    for (const item of pullGovernance) { totals[item.ci_status] = (totals[item.ci_status] || 0) + 1; if (item.owner_review === "approved") totals.ownerApproved += 1; else if (item.owner_review === "pending") totals.ownerPending += 1; else if (item.owner_review === "draft") totals.ownerDraft += 1; else if (item.owner_review === "changes_requested") totals.ownerChanges += 1; else if (item.owner_review === "rejected") totals.ownerRejected += 1; else if (item.owner_review === "unknown") totals.ownerUnknown += 1; }
+    lines.push("Проверено PR в выборке: " + pullGovernance.length + (limited ? " (проверены не все открытые PR)" : "") + "; проверки: успешно " + totals.passed + ", ошибка " + totals.failed + ", выполняются " + totals.running + ", неизвестно " + totals.unknown + "; решение владельца: одобрено на текущей ревизии " + totals.ownerApproved + ", ожидают решения " + totals.ownerPending + ", черновики " + totals.ownerDraft + ", запрошены изменения " + totals.ownerChanges + ", отклонены " + totals.ownerRejected + ", не удалось проверить " + totals.ownerUnknown + ".");
     const attention = pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "rejected", "unknown"].includes(item.owner_review)).slice(0, 12);
     for (const item of attention) lines.push("- PR #" + item.number + ": проверки " + clean(item.ci_status) + (item.failed_checks ? " (ошибок: " + item.failed_checks + ")" : "") + "; решение владельца: " + clean(item.owner_review) + ".");
     if (pullGovernance.filter((item) => ["failed", "running", "unknown"].includes(item.ci_status) || ["pending", "changes_requested", "rejected", "unknown"].includes(item.owner_review)).length > 12) lines.push("- Остальные PR требуют просмотра; показаны первые 12.");

@@ -261,9 +261,12 @@ test("executive summary distinguishes missing evidence and pending owner decisio
   const coverage = summarizeStaffCoverage();
   const report = makeReport({
     staffCoverage: coverage,
-    pullGovernance: [{ number: 1, owner_review: "pending" }, { number: 2, owner_review: "approved" }],
+    pullGovernance: [
+      { number: 1, owner_review: "pending" }, { number: 2, owner_review: "approved" },
+      { number: 3, owner_review: "draft" }, { number: 4, owner_review: "unknown" },
+    ],
   });
-  assert.match(report, /PR с ожидаемым решением владельца в проверенной выборке: 1/);
+  assert.match(report, /PR в проверенной выборке — ожидают решения: 1; черновики: 1; решение неизвестно: 1/);
   assert.ok(report.indexOf("## Кратко для владельца") < report.indexOf("## ARBITER"));
 });
 
