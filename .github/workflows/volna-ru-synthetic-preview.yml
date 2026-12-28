@@ -60,6 +60,9 @@ jobs:
                   assert not name.endswith((".pem", ".key", ".log"))
               archive.extractall(root / "preview-context")
           PYZIP
+          cd "$RUNNER_TEMP/preview-context"
+          node deploy/synthetic-preview/verify-package.mjs
+          node --test deploy/synthetic-preview/verify-package.test.mjs
       - name: Build isolated preview image from upload archive
         run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image

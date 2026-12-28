@@ -11,6 +11,9 @@ fi
 command -v node >/dev/null && node -e 'process.exit(process.versions.node.startsWith("22.") ? 0 : 1)' || {
   echo "Нужен Node.js 22."; exit 1;
 }
+if [[ -f preview-manifest.json ]]; then
+  node deploy/synthetic-preview/verify-package.mjs
+fi
 if [[ ! -d app/backend/node_modules/sharp ]]; then
   command -v npm >/dev/null || { echo "Не найден npm."; exit 1; }
   npm ci --prefix app/backend --no-audit --no-fund

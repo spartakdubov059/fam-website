@@ -1,5 +1,7 @@
 """Create a clean upload ZIP from a Git revision. Never uploads anything."""
 import io
+import hashlib
+import json
 import pathlib
 import subprocess
 import sys
@@ -14,6 +16,7 @@ sha = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options
 paths = ["ru-migration/app/backend", "ru-migration/app/web", "ru-migration/deploy/synthetic-preview"]
 archive = subprocess.check_output(["git", "archive", sha, *paths], cwd=root)
 with tarfile.open(fileobj=io.BytesIO(archive)) as source, open(output, "xb") as target, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as result:
+    files = {}
     for item in source:
         if not item.isfile():
             continue
@@ -28,5 +31,12 @@ with tarfile.open(fileobj=io.BytesIO(archive)) as source, open(output, "xb") as 
         info = zipfile.ZipInfo(name)
         info.compress_type = zipfile.ZIP_DEFLATED
         info.external_attr = (0o100755 if name == "start-local.command" else 0o100644) << 16
-        result.writestr(info, source.extractfile(item).read())
+        data = source.extractfile(item).read()
+        if name in files:
+            raise SystemExit("Duplicate package path")
+        files[name] = hashlib.sha256(data).hexdigest()
+        result.writestr(info, data)
+    manifest = json.dumps({"version": 1, "revision": sha, "files": files},
+                          ensure_ascii=True, sort_keys=True, indent=2) + "\n"
+    result.writestr(zipfile.ZipInfo("preview-manifest.json"), manifest.encode())
 print("Prepared", output, "from", sha)
