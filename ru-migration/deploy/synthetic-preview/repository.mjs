@@ -4,7 +4,7 @@ import { parseMessageCursor, formatMessageCursor } from '../../app/backend/servi
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
 
 export function createPreviewRepository() {
-  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map();
+  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
     ['second', { id: '22222222-2222-4222-8222-222222222222', role: 'student', first_name: 'Второй', last_name: 'Ученик' }],
@@ -213,7 +213,72 @@ export function createPreviewRepository() {
       if (ideas.has(id)) return { code: 'submission_conflict' };
       if ((input.image_keys || []).some(k => uploads.get(k)?.user !== input.user_id || uploads.get(k)?.status !== 'pending')) throw Error('invalid image');
       for (const k of input.image_keys || []) uploads.get(k).status = 'linked';
-      ideas.set(id, { ...input, id }); return { id };
+      ideas.set(id, { ...input, id, created_at: new Date().toISOString() }); return { id };
+    },
+    async listOwnIdeasPage(user, school, before = null) {
+      const result = pageRows([...ideas.values()].filter(r => r.user_id === user && r.school_id === school), before, 50);
+      return { ideas: result.rows.map(r => ({ id: r.id, text: r.text, image_status: r.image_status,
+        ai_status: r.ai_status, admin_status: r.admin_status, created_at: r.created_at, image_count: r.image_keys.length })),
+        has_more: result.has_more, next_cursor: result.next_cursor };
+    },
+    async listPendingSchoolIdeas(school, reviewerId, role, before = null) {
+      if (!reviewer(reviewerId, school) || byId(reviewerId)?.role !== role) throw Error('forbidden');
+      return pageRows([...ideas.values()].filter(r => r.school_id === school && r.user_id !== reviewerId
+        && r.admin_status === 'new' && r.ai_status !== 'rejected' && (role === 'school_admin' || r.ai_status === 'approved')),
+        before, 51).rows.map(r => ({ id: r.id, text: r.text, image_status: r.image_status, ai_status: r.ai_status,
+          image_keys: r.image_keys, created_at: r.created_at, cursor_micros: String(BigInt(Date.parse(r.created_at)) * 1000n) }));
+    },
+    async getSchoolIdeaImage(id, index) {
+      const r = ideas.get(id), image = r?.image_keys[index];
+      return r && image && ['pending','approved'].includes(r.image_status)
+        ? { user_id: r.user_id, school_id: r.school_id, image_key: image, image_status: r.image_status, ai_status: r.ai_status } : null;
+    },
+    async reviewSchoolIdeaText({ ideaId, schoolId, reviewerId, decision }) {
+      const r = ideas.get(ideaId), actor = byId(reviewerId);
+      if (actor?.role !== 'school_admin' || actor.school_id !== schoolId || !r || r.school_id !== schoolId
+        || r.user_id === reviewerId || r.ai_status !== 'pending' || !['approve','reject'].includes(decision)) return false;
+      r.ai_status = decision === 'approve' ? 'approved' : 'rejected';
+      if (decision === 'reject') {
+        for (const k of r.image_keys) { const upload = uploads.get(k); if (upload?.user === r.user_id) upload.status = 'pending'; }
+        r.image_keys = []; r.image_status = 'rejected';
+      }
+      return true;
+    },
+    async reviewSchoolIdeaImages({ ideaId, schoolId, reviewerId, decision }) {
+      const r = ideas.get(ideaId), actor = byId(reviewerId);
+      if (!reviewer(reviewerId, schoolId) || !r || r.school_id !== schoolId || r.user_id === reviewerId
+        || r.image_status !== 'pending' || !r.image_keys.length || !['approve','reject'].includes(decision)
+        || (actor.role === 'council_member' && r.ai_status !== 'approved')) return false;
+      r.image_status = decision === 'approve' ? 'approved' : 'rejected';
+      if (decision === 'reject') {
+        for (const k of r.image_keys) { const upload = uploads.get(k); if (upload?.user === r.user_id) upload.status = 'pending'; }
+        r.image_keys = [];
+      }
+      return true;
+    },
+    async listSchoolIdeaWorkflow(school, reviewerId, before = null, status = null) {
+      if (!reviewer(reviewerId, school)) throw Error('forbidden');
+      return pageRows([...ideas.values()].filter(r => r.school_id === school && r.ai_status === 'approved'
+        && (status === null || r.admin_status === status)), before, 51).rows.map(r => ({
+          id: r.id, text: r.text, admin_status: r.admin_status, created_at: r.created_at, is_own: r.user_id === reviewerId,
+          cursor_micros: String(BigInt(Date.parse(r.created_at)) * 1000n) }));
+    },
+    async updateSchoolIdeaWorkflow({ ideaId, schoolId, reviewerId, status }) {
+      const r = ideas.get(ideaId);
+      if (!reviewer(reviewerId, schoolId) || !r || r.school_id !== schoolId || r.ai_status !== 'approved') return false;
+      const allowed = r.admin_status === 'new' ? ['in_progress','rejected'] : r.admin_status === 'in_progress' ? ['done','rejected'] : [];
+      if (!allowed.includes(status)) return false;
+      r.admin_status = status; return true;
+    },
+    async listNotificationReadStates(user) { return [...(readStates.get(user) || [])].map(notification_key => ({ notification_key })); },
+    async lookupNotificationReadStates(user, keys) { return keys.filter(k => readStates.get(user)?.has(k)).map(notification_key => ({ notification_key })); },
+    async saveNotificationReadStates(user, keys) {
+      const saved = readStates.get(user) || new Set();
+      if (saved.size + keys.filter(k => !saved.has(k)).length > 10000) throw Error('notification capacity reached');
+      keys.forEach(k => saved.add(k)); readStates.set(user, saved); return true;
+    },
+    async getActiveSchoolListing(school, id) {
+      const r = listings.get(id); return r && r.school_id === school && r.status === 'active' ? project(r) : null;
     },
     async listOwnIdeas(user, school) { return [...ideas.values()].filter(r => r.user_id === user && r.school_id === school); },
   };

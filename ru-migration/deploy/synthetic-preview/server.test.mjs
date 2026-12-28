@@ -138,3 +138,48 @@ test('public preview requires an explicit trusted HTTPS proxy and secure cookies
     assert.match(result.headers['strict-transport-security'], /max-age=/);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('idea review, private attachments, workflow and notification reads stay scoped', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method = 'GET', cookie, body, type = 'application/json') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method, headers: { host: new URL(origin).host,
+      authorization, origin, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { 'content-type': type } : {}) } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        const bytes = Buffer.concat(chunks); let data; try { data = JSON.parse(bytes.toString()); } catch {}
+        resolve({ status: res.statusCode, headers: res.headers, data });
+      });
+    }); req.on('error', reject); req.end(body === undefined ? undefined : Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const login = async account => (await call('/preview/login', 'POST', null, 'account=' + account,
+    'application/x-www-form-urlencoded')).headers['set-cookie'][0].split(';')[0];
+  try {
+    const student = await login('student'), second = await login('second'), admin = await login('admin'), council = await login('council');
+    const profile = await call('/api/v1/me', 'GET', student);
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#4682b4' } }).png().toBuffer();
+    const upload = await call('/api/v1/ideas/media/pending', 'POST', student, png, 'image/png');
+    assert.equal(upload.status, 201);
+    const created = await call('/api/v1/ideas', 'POST', student, { text: 'Устроить выставку книг', image_keys: [upload.data.image.key] });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const id = created.data.id, base = '/api/v1/school/ideas/' + id;
+    assert.equal((await call('/api/v1/me/ideas', 'GET', student)).data.ideas[0].image_count, 1);
+    assert.equal((await call('/api/v1/me/ideas', 'GET', second)).data.ideas.length, 0);
+    assert.equal((await call('/api/v1/school/ideas', 'GET', council)).data.ideas.length, 0);
+    assert.equal((await call('/api/v1/school/ideas', 'GET', admin)).data.ideas.length, 1);
+    assert.equal((await call('/api/v1/ideas/' + id + '/images/0', 'GET', second)).status, 404);
+    assert.equal((await call('/api/v1/ideas/' + id + '/images/0', 'GET', admin)).status, 200);
+    assert.equal((await call(base + '/moderation', 'PATCH', council, { decision: 'approve' })).status, 403);
+    assert.equal((await call(base + '/moderation', 'PATCH', admin, { decision: 'approve' })).status, 200);
+    assert.equal((await call(base + '/images', 'PATCH', council, { decision: 'approve' })).status, 200);
+    const workflow = '/api/v1/school/ideas/workflow/' + id + '/status';
+    assert.equal((await call(workflow, 'PATCH', council, { status: 'done' })).status, 404);
+    assert.equal((await call(workflow, 'PATCH', council, { status: 'in_progress' })).status, 200);
+    assert.equal((await call(workflow, 'PATCH', council, { status: 'done' })).status, 200);
+    const key = 'synthetic-notification';
+    assert.equal((await call('/api/v1/notification-reads', 'POST', student, { expected_account_id: profile.data.profile.id, notification_keys: [key] })).status, 200);
+    assert.deepEqual((await call('/api/v1/notification-reads', 'GET', student)).data.notification_keys, [key]);
+    assert.deepEqual((await call('/api/v1/notification-reads', 'GET', second)).data.notification_keys, []);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
