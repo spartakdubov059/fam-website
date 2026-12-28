@@ -10,6 +10,7 @@ import { createSuspensionWriteGuard } from '../../app/backend/auth/suspension-wr
 import { createPendingImageStore } from '../../app/backend/media/pending-images.mjs';
 import { createPreviewRepository } from './repository.mjs';
 import { createSyntheticLink } from './synthetic-link.mjs';
+import { createPreviewStaff } from './staff.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
   const publicUrl = new URL(origin);
@@ -29,6 +30,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       first_name: 'Тестовый', last_name: 'Архив', class_name: '8А' });
   } });
   const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
+  const staff = createPreviewStaff({ authenticate, resolveActor, repository });
   sharp.concurrency(1);
   sharp.cache(false);
   let storedBytes = 0;
@@ -119,6 +121,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       const url = new URL(req.url, origin);
       if (url.origin !== origin || /\\|%(?:2f|5c|25|2e)/i.test(req.url.split('?')[0])) return end(400);
       res.setHeader('cache-control', 'no-store');
+      if (url.pathname === '/preview/staff') return await staff(req, res);
       if (!local) res.setHeader('strict-transport-security', 'max-age=31536000');
       if (url.pathname === '/sw.js') return end(404);
       if (url.pathname === '/pwa.js') {
@@ -127,7 +130,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
           'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p></html>');
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p></html>');
       }
       if (url.pathname === '/preview/login' && req.method === 'POST') {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }

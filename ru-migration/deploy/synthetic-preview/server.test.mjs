@@ -32,6 +32,21 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     assert.equal((await call('/preview/login', { method: 'POST', requestOrigin: 'https://other.invalid' })).status, 403);
     assert.equal((await call('/')).status, 200);
     const student = await login('student'), admin = await login('admin'), second = await login('second');
+    assert.equal((await call('/preview/staff', { cookie: student })).status, 403);
+    const refresh = () => call('/preview/staff', { method: 'POST', cookie: admin, type: 'application/x-www-form-urlencoded', body: 'action=refresh' });
+    const firstReport = await refresh();
+    assert.equal(firstReport.status, 200);
+    const reportHtml = firstReport.data.toString();
+    assert.match(reportHtml, /Сводка|сводка/);
+    const ideaId = /name="id" value="([a-f0-9]{64})"/.exec(reportHtml)?.[1];
+    // An empty board produces a proposal before any listings are created.
+    assert.ok(ideaId);
+    const review = () => call('/preview/staff', { method: 'POST', cookie: admin, type: 'application/x-www-form-urlencoded', body: 'action=review&id=' + ideaId + '&decision=approved' });
+    assert.equal((await review()).status, 200);
+    assert.equal((await review()).status, 409);
+    assert.equal((await refresh()).status, 200);
+    assert.doesNotMatch((await call('/preview/staff', { cookie: admin })).data.toString(), new RegExp(ideaId));
+
     const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#4682b4' } }).png().toBuffer();
     const avatar = await call('/api/v1/avatars/media/pending', { method: 'POST', cookie: student, type: 'image/png', body: png });
     assert.equal(avatar.status, 201, JSON.stringify(avatar.data));

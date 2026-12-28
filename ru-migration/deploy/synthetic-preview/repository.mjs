@@ -4,6 +4,7 @@ import { parseMessageCursor, formatMessageCursor } from '../../app/backend/servi
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
 
 export function createPreviewRepository() {
+  const schoolReports = new Map(), schoolAgentIdeas = new Map();
   const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map(), profileRequests = new Map(), avatarReviews = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
@@ -409,5 +410,42 @@ export function createPreviewRepository() {
     },
     async listOwnIdeas(user, school) { return [...ideas.values()].filter(r => r.user_id === user && r.school_id === school); },
   };
+  Object.assign(repo, {
+    async getSchoolAgentMetrics(school) {
+      if (school !== 'synthetic-school') throw Error('unknown synthetic school');
+      const rows = [...listings.values()].filter(r => r.school_id === school);
+      return {
+        listings: { active: rows.filter(r => r.status === 'active').length,
+          new_24h: rows.filter(r => Date.now() - Date.parse(r.created_at) < 86400000).length },
+        safety: { unreviewed: 0, high_unreviewed: 0 },
+        account_requests: { deletion_pending: 0, active_suspensions: 0 },
+        ideas: { awaiting_council: [...ideas.values()].filter(r => r.school_id === school && r.admin_status === 'new').length },
+      };
+    },
+    async countPendingSchoolAgentIdeas(school) {
+      return [...schoolAgentIdeas.values()].filter(r => r.school_id === school && r.status === 'pending').length;
+    },
+    async saveSchoolAgentReport(report) {
+      schoolReports.set(report.schoolId, { report_date: report.date, summary: report.summary, metrics: report.metrics });
+    },
+    async createSchoolAgentIdea({ id, schoolId, date, rule, count }) {
+      if (schoolAgentIdeas.has(id)) return false;
+      schoolAgentIdeas.set(id, { id, school_id: schoolId, report_date: date, title: rule.title,
+        summary: rule.summary(count), proposed_by: rule.proposedBy, status: 'pending' });
+      return true;
+    },
+    async getSchoolAgentDashboard(school) {
+      return { report: schoolReports.get(school) || null,
+        ideas: [...schoolAgentIdeas.values()].filter(r => r.school_id === school && r.status === 'pending').slice(0, 20) };
+    },
+    async reviewSchoolAgentIdea({ id, schoolId, reviewerId, decision }) {
+      const actor = byId(reviewerId), row = schoolAgentIdeas.get(id);
+      if (!actor?.active || actor.role !== 'school_admin' || actor.school_id !== schoolId
+          || !row || row.school_id !== schoolId || row.status !== 'pending'
+          || !['approved', 'rejected'].includes(decision)) return false;
+      row.status = decision;
+      return true;
+    },
+  });
   return repo;
 }
