@@ -1,0 +1,40 @@
+{
+  "revision": "16e5edd2a07510e466082f9419f2cfd3fbb61a84",
+  "scope": "two known files, ten alternating pairs; exact output equality",
+  "files": [
+    "scripts/fam-staff-deadlines.mjs",
+    "scripts/fam-owner-pr-sync.mjs"
+  ],
+  "snapshot_ms": 47.2,
+  "index_ms": 40.78,
+  "previous_search_calls": 3,
+  "current_search_calls": 2,
+  "previous_p50_ms": 27.2335,
+  "current_p50_ms": 17.5165,
+  "times": {
+    "previous": [
+      38.427,
+      30.83,
+      30.376,
+      27.738,
+      26.729,
+      29.196,
+      26.64,
+      26.446,
+      26.083,
+      25.971
+    ],
+    "current": [
+      22.397,
+      20.434,
+      19.098,
+      18.99,
+      17.26,
+      17.377,
+      17.348,
+      17.132,
+      17.656,
+      17.076
+    ]
+  }
+}
