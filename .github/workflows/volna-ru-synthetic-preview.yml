@@ -6,6 +6,7 @@ on:
       - "ru-migration/deploy/synthetic-preview/**"
       - "ru-migration/deploy/cloud-ru/**"
       - "ru-migration/deploy/audit-private-bucket*"
+      - "ru-migration/deploy/yandex-id-local-probe*"
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/.dockerignore"
@@ -13,6 +14,19 @@ on:
 permissions:
   contents: read
 jobs:
+  oauth-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Test disposable OAuth probe with synthetic provider responses
+        run: node --test ru-migration/deploy/yandex-id-local-probe.test.mjs
   preview-container:
     runs-on: ubuntu-latest
     timeout-minutes: 15
