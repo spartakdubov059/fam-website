@@ -5,6 +5,7 @@ on:
     paths:
       - "ru-migration/deploy/synthetic-preview/**"
       - "ru-migration/deploy/cloud-ru/**"
+      - "ru-migration/deploy/audit-private-bucket*"
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/.dockerignore"
@@ -54,6 +55,8 @@ jobs:
           package-manager-cache: false
       - name: Install locked backend dependencies
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
+      - name: Verify read-only bucket audit logic
+        run: node --test ru-migration/deploy/audit-private-bucket.test.mjs
       - name: Exercise mobile preview in Chromium
         env:
           FAM_RU_CHROMIUM_NO_SANDBOX: "1"
