@@ -18,6 +18,8 @@ import {createDatabaseActorResolver} from '../../app/backend/auth/database-actor
 import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
 import {verifyStagingMarker} from '../../app/backend/staging-server.mjs';
+import {seedSyntheticStage} from '../../app/backend/synthetic-stage-seed.mjs';
+import {createPendingImageStore} from '../../app/backend/media/pending-images.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
 
 await verifyStagingInstance();
@@ -77,6 +79,24 @@ try{
   await assert.rejects(verifyStagingMarker(sql,stageMarker),/MISMATCH/);
   await sql`INSERT INTO fam_schools (id,name,city) VALUES (${'synthetic-stage-'+stageMarker},'Синтетический стенд','Казань');`;
   await verifyStagingMarker(sql,stageMarker);
+  const stageSchool='synthetic-stage-'+stageMarker;
+  const objects=new Map();
+  const images=createPendingImageStore({sharp,bucket:'synthetic-local',putObject:async input=>{
+    const old=objects.get(input.Key);
+    if(old) assert.deepEqual(old,input.Body);
+    else objects.set(input.Key,Buffer.from(input.Body));
+    return {created:!old};
+  }});
+  await assert.rejects(seedSyntheticStage({sql,images,sharp,marker:stageMarker}),/NOT_SEALED/);
+  await sql`INSERT INTO fam_school_bootstrap_seals (school_id,sealed_at) VALUES (${stageSchool},CurrentUtcTimestamp());`;
+  const seeded=await seedSyntheticStage({sql,images,sharp,marker:stageMarker});
+  assert.equal(seeded.photoListings,3);
+  assert.equal(objects.size,3);
+  assert.deepEqual(await seedSyntheticStage({sql,images,sharp,marker:stageMarker}),seeded);
+  const listings=await sql`SELECT id, status, photo_status FROM fam_listings WHERE school_id = ${stageSchool};`;
+  assert.equal(listings[0].length,4);
+  assert.ok(listings[0].every(row=>row.status==='active'));
+
 
   const school='runtime-synthetic-'+randomUUID(),student=randomUUID(),admin=randomUUID();
   await sql`INSERT INTO fam_schools (id,name,city) VALUES (${school},'Тестовая школа','Казань');`;
