@@ -163,6 +163,7 @@ try {
     }
     if (role === "growth") {
       assert.equal(plan[field].state, "confirmed");
+      assert.equal(plan[field].qa_status, "passed");
       assert.deepEqual(plan[field].proposal_keys, ["review_listing_discovery", "review_idea_feedback_loop"]);
     }
   }

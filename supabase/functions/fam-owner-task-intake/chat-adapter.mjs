@@ -83,14 +83,19 @@ function technicalProjection(value, plan, status) {
 function developmentProjection(value, plan, status) {
   const states=new Set(["confirmed","checked_no_signal","partial_data","no_data","unavailable"]);
   const keys=new Set(["review_listing_discovery","review_idea_feedback_loop"]);
+  const fields=["version","role","release_authority","state","latest_report_date","proposal_keys"];
+  const qaStatus=value && Object.hasOwn(value,"qa_status") ? value.qa_status : "not_evaluated";
   if(status!=="plan_ready" || plan.lead_role!=="growth" || plan.next_step!=="prepare_safe_preview_options" ||
-    !exact(value,["version","role","release_authority","state","latest_report_date","proposal_keys"]) ||
+    !(exact(value,fields) || exact(value,[...fields,"qa_status"])) ||
+    !["passed","failed","not_evaluated"].includes(qaStatus) ||
+    (qaStatus==="failed" && value.state!=="unavailable") ||
+    (qaStatus==="passed" && !["confirmed","checked_no_signal","partial_data"].includes(value.state)) ||
     value.version!==1 || value.role!=="growth" || value.release_authority!==false || !states.has(value.state) ||
     (value.latest_report_date!==null && (typeof value.latest_report_date!=="string" || !/^\d{4}-\d\d-\d\d$/.test(value.latest_report_date))) ||
     !Array.isArray(value.proposal_keys) || value.proposal_keys.length>2 || new Set(value.proposal_keys).size!==value.proposal_keys.length ||
     value.proposal_keys.some(k=>!keys.has(k)) || (value.state==="confirmed")!==(value.proposal_keys.length>0) ||
     (value.state==="confirmed" && value.latest_report_date===null)) return null;
-  return Object.freeze({state:value.state,latest_report_date:value.latest_report_date,proposal_keys:Object.freeze([...value.proposal_keys]),
+  return Object.freeze({state:value.state,qa_status:qaStatus,latest_report_date:value.latest_report_date,proposal_keys:Object.freeze([...value.proposal_keys]),
     briefs:Object.freeze(value.proposal_keys.map(key=>Object.freeze({key,...getDevelopmentBrief(key)}))),release_authorized:false});
 }
 const deny = code => Object.freeze({ok:false,code});

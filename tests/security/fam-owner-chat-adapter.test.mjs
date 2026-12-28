@@ -99,8 +99,15 @@ test("development advice exposes fixed hypotheses without release authority",asy
  assert.ok(projected.briefs[0].design_brief.acceptance_checks.length);
  assert.ok(projected.briefs[0].design_brief.risks.length);
  assert.equal(projected.release_authorized,false);
+ assert.equal(projected.qa_status,"not_evaluated");
+ assert.equal((await call({...advice,qa_status:"passed"})("get_task",{request_id:id})).development_advisory.qa_status,"passed");
+ const failed=(await call({...advice,state:"unavailable",latest_report_date:null,proposal_keys:[],qa_status:"failed"})(
+   "get_task",{request_id:id})).development_advisory;
+ assert.equal(failed.qa_status,"failed");
+ assert.deepEqual(failed.briefs,[]);
  for(const bad of [{...advice,release_authority:true},{...advice,proposal_keys:["unknown"]},
-   {...advice,state:"no_data"},{...advice,raw:"private"}]) {
+   {...advice,state:"no_data"},{...advice,raw:"private"},{...advice,qa_status:"failed"},
+   {...advice,qa_status:"invented"}]) {
    assert.equal((await call(bad)("get_task",{request_id:id})).development_advisory,null);
  }
 });

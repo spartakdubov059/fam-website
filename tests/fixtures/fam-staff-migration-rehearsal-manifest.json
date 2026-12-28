@@ -178,5 +178,9 @@
   {
     "file": "20261218023000_fam_owner_daily_digest.sql",
     "sha256": "e11af4336dc6b87596213685f2c09c8fc176fd03c9202d1b6765b0b42a368e2a"
+  },
+  {
+    "file": "20261218024000_fam_development_advisory_qa_evidence.sql",
+    "sha256": "8955347f7f290bcb7b7606385eae30aa7abe883718f1681d00e942c43e5aef8a"
   }
 ]

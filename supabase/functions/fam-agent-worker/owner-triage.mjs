@@ -204,11 +204,16 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
         try {
           const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
           const advice = buildDevelopmentAdvisor(snapshots);
-          verifyDevelopmentAdvisory(snapshots, advice);
-          evidence = { state: advice.state, latest_report_date: advice.latest_report_date,
-            proposal_keys: advice.proposals.map(proposal => proposal.key) };
+          try {
+            verifyDevelopmentAdvisory(snapshots, advice);
+            evidence = { state: advice.state, latest_report_date: advice.latest_report_date,
+              proposal_keys: advice.proposals.map(proposal => proposal.key),
+              qa_status: advice.state === "no_data" ? "not_evaluated" : "passed" };
+          } catch {
+            evidence = { state: "unavailable", latest_report_date: null, proposal_keys: [], qa_status: "failed" };
+          }
         } catch {
-          evidence = { state: "unavailable", latest_report_date: null, proposal_keys: [] };
+          evidence = { state: "unavailable", latest_report_date: null, proposal_keys: [], qa_status: "not_evaluated" };
         }
         saved = await rpc("finish_fam_owner_development_advisory", {
           p_request_id: finish.p_request_id, p_worker_id: finish.p_worker_id,

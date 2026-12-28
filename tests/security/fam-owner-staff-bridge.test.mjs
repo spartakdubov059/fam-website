@@ -56,7 +56,7 @@ test("product handoff uses only aggregate snapshots and records unavailable sour
       scope: "FAM_CURRENT", request_text: "Предложи варианты улучшения интерфейса" }];
     if (name === "get_fam_development_advisor_snapshots") { assert.deepEqual(body, { p_days: 7 }); throw Error("unavailable"); }
     assert.equal(name, "finish_fam_owner_development_advisory");
-    assert.deepEqual(body.p_evidence, { state: "unavailable", latest_report_date: null, proposal_keys: [] });
+    assert.deepEqual(body.p_evidence, { state: "unavailable", latest_report_date: null, proposal_keys: [], qa_status: "not_evaluated" });
     assert.doesNotMatch(JSON.stringify(body), /Предложи варианты/);
     return true;
   });
