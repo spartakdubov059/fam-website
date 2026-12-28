@@ -204,6 +204,16 @@ export function summarizeQwenRuns(runs = []) {
         const steps = verifyJob.steps.filter(step => step.name === name);
         return steps.length === 1 && steps[0].conclusion === "success";
       });
+    const successfulStep = (jobName, stepName) => {
+      const jobs = (run.jobs || []).filter(item => item.name === jobName);
+      if (jobs.length !== 1 || !Array.isArray(jobs[0].steps)) return false;
+      const steps = jobs[0].steps.filter(step => step.name === stepName);
+      return steps.length === 1 && steps[0].conclusion === "success";
+    };
+    const prCreated = outcome === "patch_prepared" && qaVerified &&
+      successfulStep("Подготовить PR без публикации", "Создать PR; публикация всегда требует решения владельца");
+    const prRecorded = prCreated && successfulStep("Записать проверенную ссылку PR",
+      "Сверить точную ревизию PR и записать ссылку");
     rows.push({
       status: job.conclusion || job.status || run.conclusion || run.status || "unknown",
       duration_ms: duration,
@@ -216,10 +226,8 @@ export function summarizeQwenRuns(runs = []) {
       qa_job_failed: verifyJob?.conclusion === "failure",
       // Count the successful creation step, even if a later reporting step
       // fails. A successful job alone is not evidence that a PR was created.
-      pr_created: outcome === "patch_prepared" && qaVerified &&
-        (run.jobs || []).some((item) => item.name === "Подготовить PR без публикации" &&
-        (item.steps || []).some((step) => step.name === "Создать PR; публикация всегда требует решения владельца" &&
-          step.conclusion === "success")),
+      pr_created: prCreated,
+      pr_recorded: prRecorded,
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
         return sum + Math.ceil(milliseconds / 60_000);
@@ -247,6 +255,7 @@ export function summarizeQwenRuns(runs = []) {
     qa_passed: count((row) => row.qa_passed),
     qa_job_failed: count((row) => row.qa_job_failed),
     pr_created: count((row) => row.pr_created),
+    pr_recorded: count((row) => row.pr_recorded),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
   });
@@ -870,7 +879,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
       ", код не подтверждён " + (qwenMetrics.model_unknown || 0) +
       ", модель не запущена при неизвестной причине " + (qwenMetrics.model_not_run || 0) +
       ", отменено запусков " + (qwenMetrics.cancelled || 0) + ".");
-    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", ссылка проверена и записана " + (qwenMetrics.pr_recorded || 0) + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));

@@ -513,6 +513,31 @@ test("PR metrics require the actual successful creation step, even if later repo
   assert.equal(metrics.qa_passed, 5);
 });
 
+test("PR creation and recording are separate verified stages", async () => {
+  const workflow = await import("node:fs/promises").then(fs => fs.readFile(new URL("../../.github/workflows/fam-codex-developer.yml", import.meta.url), "utf8"));
+  const recordJob = "Записать проверенную ссылку PR";
+  const recordStep = "Сверить точную ревизию PR и записать ссылку";
+  assert.ok(workflow.includes("name: " + recordJob) && workflow.includes("name: " + recordStep));
+  const jobs = [
+    { name: "Локальная модель готовит исправление", steps: [
+      { name: "Запустить локальную модель и подготовить patch", conclusion: "success" },
+      { name: "Результат Qwen / patch_prepared", conclusion: "success" }] },
+    { name: "Независимая проверка без модели и секретов", conclusion: "success",
+      steps: ["Проверить базовую ревизию и разрешённые файлы", "Выполнить полный набор регрессионных тестов",
+        "Проверить синтаксис скриптов локального агента", "Проверить синтаксис встроенного JavaScript",
+        "Выполнить предложенные регрессионные тесты"].map(name => ({ name, conclusion: "success" })) },
+    { name: "Подготовить PR без публикации", steps: [
+      { name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" }] },
+  ];
+  const record = { name: recordJob, steps: [{ name: recordStep, conclusion: "success" }] };
+  assert.equal(summarizeQwenRuns([{ jobs }]).pr_created, 1);
+  assert.equal(summarizeQwenRuns([{ jobs }]).pr_recorded, 0);
+  assert.equal(summarizeQwenRuns([{ jobs: [...jobs, record] }]).pr_recorded, 1);
+  assert.equal(summarizeQwenRuns([{ jobs: [...jobs, record, record] }]).pr_recorded, 0);
+  assert.equal(summarizeQwenRuns([{ jobs: [...jobs, { ...record, steps: [
+    { name: recordStep, conclusion: "failure" }] }] }]).pr_recorded, 0);
+});
+
 test("coder outcome exports only consistent fixed codes", async () => {
   const { classifyCoderOutcome } = await import("../../scripts/fam-coder-outcome.mjs");
   const { buildAgentReport } = await import("../../scripts/fam-agent-report.mjs");
