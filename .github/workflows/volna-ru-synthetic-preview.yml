@@ -4,6 +4,7 @@ on:
     branches: ["codex/volna-ru-validation-20261227"]
     paths:
       - "ru-migration/deploy/synthetic-preview/**"
+      - "ru-migration/deploy/cloud-ru/**"
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/.dockerignore"
@@ -60,3 +61,15 @@ jobs:
           export FAM_RU_CHROMIUM="$(command -v google-chrome || command -v chromium)"
           test -x "$FAM_RU_CHROMIUM"
           node ru-migration/deploy/synthetic-preview/browser-smoke.mjs
+
+  cloud-runtime-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and verify the isolated cloud runtime image
+        env:
+          CONTAINER_ENGINE: docker
+        run: bash ru-migration/deploy/cloud-ru/smoke.sh HEAD
