@@ -1,4 +1,4 @@
-import {confirmTargetByEmail,finishLegacyAccountLink} from './legacy-account-link.js';
+import {accountRecoveryTicket,confirmTargetByEmail,finishLegacyAccountLink} from './legacy-account-link.js';
 
 const pendingKey='volna-account-link-pending';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -64,19 +64,21 @@ export async function initializeLegacyLinkUi({document=globalThis.document,fetch
   if(config.recoveryAvailable===true){
     const recovery=element('button','Нет доступа к старому аккаунту');
     recovery.type='button';recovery.className='ru-button';section.append(recovery);
-    recovery.addEventListener('click',async()=>{
-      if(recovery.disabled)return;
-      recovery.disabled=true;
+    const check=element('button','Проверить обращение');
+    check.type='button';check.className='ru-button';section.append(check);
+    const recoveryAction=async create=>{
+      if(recovery.disabled||check.disabled)return;
+      recovery.disabled=true;check.disabled=true;
       try{
-        await confirmTargetByEmail({fetchImpl,readCode:async()=>promptImpl('Введите код подтверждения Яндекс ID')});
-        const response=await fetchImpl('/api/v1/account-recovery/request',{method:'POST',
-          credentials:'same-origin',cache:'no-store'});
-        const result=await response.json();
-        if(!response.ok||!result.ok||typeof result.ticket!=='string')throw Error('recovery_unavailable');
-        status.textContent='Номер обращения: '+result.ticket+'. Передайте его уполномоченному сотруднику школы по согласованному каналу. Доступ к старому аккаунту пока не предоставлен.';
-      }catch{status.textContent='Обращение не создано. Войдите через Яндекс ID и повторите подтверждение.';}
-      finally{recovery.disabled=false;}
-    });
+        const result=await accountRecoveryTicket({create,fetchImpl,readCode:async()=>promptImpl('Введите код подтверждения Яндекс ID')});
+        status.textContent=result.ticket
+          ? 'Номер обращения: '+result.ticket+'. Передайте его уполномоченному сотруднику школы по согласованному каналу. Доступ к старому аккаунту пока не предоставлен.'
+          : 'Действующего обращения нет. Его можно создать отдельно.';
+      }catch{status.textContent='Не удалось подтвердить состояние обращения. Проверьте вход и повторите попытку.';}
+      finally{recovery.disabled=false;check.disabled=false;}
+    };
+    recovery.addEventListener('click',()=>recoveryAction(true));
+    check.addEventListener('click',()=>recoveryAction(false));
   }
   let pending=null;
   try{const raw=storage.getItem(pendingKey);if(raw){const parsed=JSON.parse(raw);if(validLinkPending(parsed))pending=parsed;else storage.removeItem(pendingKey);}}catch{}

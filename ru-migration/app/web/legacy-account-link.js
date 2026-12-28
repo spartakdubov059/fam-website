@@ -53,3 +53,21 @@ export async function confirmTargetByEmail({ fetchImpl = globalThis.fetch, readC
   if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw new Error('confirmation_cancelled');
   await post(fetchImpl, path, { action: 'verify', code: code.trim() });
 }
+
+// Reading a ticket must never create a new request. Both operations require
+// fresh confirmation of the current target session.
+export async function accountRecoveryTicket({ create = false, fetchImpl = globalThis.fetch, readCode } = {}) {
+  if (typeof create !== 'boolean') throw new Error('recovery_unavailable');
+  await confirmTargetByEmail({ fetchImpl, readCode });
+  const response = await fetchImpl('/api/v1/account-recovery/request', {
+    method: create ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+  });
+  let result; try { result = await response.json(); } catch { result = null; }
+  const ticketId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  if (!response.ok || result?.ok !== true
+      || !(result.ticket === null && result.status === null && !create
+        || typeof result.ticket === 'string' && ticketId.test(result.ticket) && result.status === 'pending')) {
+    throw new Error('recovery_unavailable');
+  }
+  return { ticket: result.ticket, status: result.status };
+}

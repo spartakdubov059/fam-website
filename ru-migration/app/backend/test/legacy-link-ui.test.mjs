@@ -1,9 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {signInLegacy,signOutLegacy,validLinkPending,initializeLegacyLinkUi} from '../../web/legacy-link-ui.js';
-import {confirmTargetByEmail} from '../../web/legacy-account-link.js';
+import {accountRecoveryTicket,confirmTargetByEmail} from '../../web/legacy-account-link.js';
 
 const config={issuer:'https://synthetic.supabase.co/auth/v1',publicKey:'sb_publishable_synthetic'};
+test('checking a recovery ticket never creates one and requires fresh confirmation',async()=>{
+  const calls=[],ticket='11111111-1111-4111-8111-111111111111';
+  let result={ok:true,ticket:null,status:null};
+  const fetchImpl=async(url,init)=>{
+    calls.push({url,method:init.method,body:init.body});
+    return Response.json(url.includes('/step-up/')?{ok:true}:result);
+  };
+  const options={fetchImpl,readCode:async()=> '123456'};
+  assert.deepEqual(await accountRecoveryTicket(options),{ticket:null,status:null});
+  assert.deepEqual(calls.map(c=>c.method),['POST','POST','GET']);
+  result={ok:true,ticket,status:'pending'};
+  assert.deepEqual(await accountRecoveryTicket({...options,create:true}),{ticket,status:'pending'});
+  assert.equal(calls.at(-1).method,'POST');
+  result={ok:true,ticket,status:'approved'};
+  await assert.rejects(accountRecoveryTicket(options),/recovery_unavailable/);
+  result={ok:true,ticket:null,status:null};
+  await assert.rejects(accountRecoveryTicket({...options,create:true}),/recovery_unavailable/);
+});
 test('linking can verify an existing email code without sending another',async()=>{
   const actions=[];
   await confirmTargetByEmail({readCode:async()=> '123456',fetchImpl:async(_url,init)=>{
