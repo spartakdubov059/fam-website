@@ -272,3 +272,23 @@ body {
 @media (max-width: 520px) {
   .ru-listing-dialog { width: calc(100% - 24px); padding: 18px; border-radius: 24px; }
 }
+
+/* Match the source board geometry at mobile and desktop widths. */
+.cat-tile { border-radius:24px; }
+.tabbar { border-radius:38px; }
+/* Header spacing follows the source shell. The standalone sign-in link has
+   its own spacing, which should not enlarge the navigation bar. */
+.header .ru-auth-link { margin:0; padding:6px 10px; border-radius:8px; }
+@media (max-width:900px) {
+  #mainContent { padding-left:12px; padding-right:12px; }
+  .header-inner { padding:9px 12px; }
+  .header-actions .ru-auth-link { padding:8px 11px; }
+}
+/* Keep keyboard and pointer navigation available without covering the art. */
+.hero-carousel-controls { opacity:0; }
+.ru-hero:hover .hero-carousel-controls,
+.ru-hero:focus-within .hero-carousel-controls { opacity:1; }
+#ruAuthStatus:empty { display:none; }
+#boardSection { margin-top:8px; }
+@media (max-width:767px) { #boardSection { margin-top:26px; } }
+.ru-discovery .search-pill { min-height:52px; }

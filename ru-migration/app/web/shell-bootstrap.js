@@ -33,8 +33,8 @@ window.onunhandledrejection = function() {
         <a href="#board" class="logo" data-ru-view="board" aria-label="Волна — на доску"><span class="logo-mark" aria-hidden="true"><span class="volna-symbol"></span></span><span class="logo-text"><span class="logo-title">Волна</span><span class="logo-slogan">Свои рядом</span></span></a>
         <div class="header-actions">
           <button id="ruOpenNotifications" class="icon-round" type="button" aria-label="Уведомления" aria-expanded="false" aria-controls="ruNotifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span id="ruNotificationBadge" class="mini-badge" hidden></span></button>
-          <a class="button button-primary button-small ru-auth-link" href="/auth/yandex/start">Войти через Яндекс ID</a>
-          <button id="ruOpenMessages" class="icon-round" type="button" aria-label="Мои сообщения" aria-expanded="false" aria-controls="ruMessages">💬</button>
+          <a class="button button-primary button-small ru-auth-link" href="/auth/yandex/start" aria-label="Войти через Яндекс ID">Войти</a>
+          <button id="ruOpenMessages" class="icon-round" type="button" hidden aria-label="Мои сообщения" aria-expanded="false" aria-controls="ruMessages">💬</button>
           <button id="ruLogout" class="button button-secondary button-small" type="button" hidden>Выйти</button>
         </div>
       </div></header>
@@ -46,7 +46,7 @@ window.onunhandledrejection = function() {
       <main id="mainContent">
         <p id="ruAuthStatus" class="ru-note" role="status" aria-live="polite"></p>
         <div id="ruProfileOnboarding" hidden></div>
-        <section id="ruInstallSettings" class="ru-account-workflow"><button id="ruInstallProfile" type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall">Установить Волну</button></section>
+        <section id="ruInstallSettings" class="ru-account-workflow"><button id="ruHeroRotation" class="button button-secondary button-small" type="button" aria-label="Остановить автопрокрутку" aria-pressed="true">Пауза</button> <button id="ruInstallProfile" type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall">Установить Волну</button></section>
         <section id="ruAccountWorkflow" class="ru-account-workflow" hidden aria-label="Управление аккаунтом"></section>
         <section id="ruAvatarWorkflow" class="ru-avatar-workflow" hidden aria-label="Фото профиля"></section>
         <section id="ruIdeaHistory" class="ru-idea-history" hidden aria-label="Мои идеи"></section>
@@ -105,7 +105,6 @@ window.onunhandledrejection = function() {
           </section>
         </section>
         <section id="boardSection" class="hero-wrap ru-hero" role="region" aria-roledescription="карусель" aria-label="Баннеры Волны">
-          <button id="ruHeroRotation" class="button button-secondary button-small hero-rotation-control" type="button" aria-label="Остановить автопрокрутку" aria-pressed="true">Пауза</button>
           <div id="bannerCarousel" class="hero" role="group" aria-roledescription="слайды" tabindex="0">
             <div class="hero-slide hero-img"><img data-base-src="/assets/volna-banner-01.jpg" width="1200" height="675" alt="Зимний знак сообщества рядом с лицеем. Волна — свои рядом." fetchpriority="high"></div>
             <div class="hero-slide hero-img"><img data-base-src="/assets/volna-banner-02.jpg" width="1200" height="675" alt="Радиостудия лицея: микрофоны и пульт. Голос Лицея." loading="lazy"></div>
@@ -132,7 +131,7 @@ window.onunhandledrejection = function() {
         </section>
         <button type="button" class="volna-install" hidden aria-haspopup="dialog" aria-controls="volnaInstall">Установить Волну</button>
         <section class="ru-discovery" aria-label="Поиск объявлений">
-          <label class="search-pill"><span aria-hidden="true">⌕</span><input id="ruSearchInput" type="search" maxlength="120" placeholder="Поиск по названию или описанию…" aria-label="Поиск по объявлениям"></label>
+          <label class="search-pill"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg><input id="ruSearchInput" type="search" maxlength="120" placeholder="Поиск по названию или описанию…" aria-label="Поиск по объявлениям"></label>
           <div class="cat-tiles">
             <button class="cat-tile t-things" type="button" data-ru-category="Вещи"><span class="tile-emoji">🛍️</span>Вещи</button>
             <button class="cat-tile t-services" type="button" data-ru-category="Услуги"><span class="tile-emoji">⚡</span>Услуги</button>
