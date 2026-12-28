@@ -131,7 +131,7 @@ test('an approved school staff position is visibly confirmed', async () => {
   assert.equal(form.children[5].hidden, false);
 });
 
-test('owner can load their archived event photos using fresh short-lived Yandex links', async () => {
+test('owner can load archived event photos through the authenticated API', async () => {
   const f = fixture();
   const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.jpg`;
   const calls = [];
@@ -140,7 +140,7 @@ test('owner can load their archived event photos using fresh short-lived Yandex 
     if (url === '/api/v1/me') return { ok: true, json: async () => ({ ok: true,
       profile: { id: 'student-user', first_name: 'Аня', person_type: 'student' } }) };
     if (url === '/api/v1/me/archived-event-images') return { ok: true, json: async () => ({ ok: true, images: [{ id, url: `/api/v1/me/archived-event-images/${id}` }] }) };
-    return { ok: true, json: async () => ({ ok: true, url: `https://storage.yandexcloud.net/private/photo?X-Amz-Expires=60`, expires_in_seconds: 60 }) };
+    return { ok: true, json: async () => ({ ok: true, url: `/api/v1/me/archived-event-images/${id}?content=1`, expires_in_seconds: 60 }) };
   } });
   const section = f.shell.children[0];
   const gallery = section.children.find(item => item.className === 'ru-archive');
@@ -154,10 +154,10 @@ test('owner can load their archived event photos using fresh short-lived Yandex 
   assert.equal(images.children.length, 1);
   assert.equal(images.children[0].referrerPolicy, 'no-referrer');
   assert.match(gallery.children.find(item => item.attributes['aria-live']).textContent, /Фотографий в архиве: 1/);
-  assert.match(images.children[0].src, /^https:\/\/storage\.yandexcloud\.net\//);
+  assert.equal(images.children[0].src, `/api/v1/me/archived-event-images/${id}?content=1`);
 });
 
-test('archive gallery rejects a signed URL outside Yandex Object Storage', async () => {
+test('archive gallery rejects an external URL', async () => {
   const f = fixture();
   const id = `${'a'.repeat(20)}-${'b'.repeat(64)}.jpg`;
   await initializeProfileSettings({ ...f, fetchImpl: async url => {

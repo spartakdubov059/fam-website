@@ -180,6 +180,7 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
       await evaluate("document.querySelector('button[value="+label+"]').click()");
       await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='"+role+"')");
     };
+    await until("!!document.querySelector('#ruBoardCategoryAfisha')");
     await evaluate("document.querySelector('#ruBoardCategoryAfisha').click()");
     const eventCard="[...document.querySelectorAll('#ruPulse [data-ru-board-event]')].find(c=>c.textContent.includes('Книжный клуб'))";
     await until(`!!(${eventCard})?.querySelector('.ru-event-register')`);
