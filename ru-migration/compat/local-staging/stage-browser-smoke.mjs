@@ -93,6 +93,10 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
       for(let i=0;i<250;i++){try{if(await evaluate(expression))return;}catch{}await delay(100);}
       throw Error('Browser condition timed out: '+expression);
     };
+    const openMessages=async()=>{
+      await until("(() => {const button=document.querySelector('#ruOpenMessages'); if(!button)return false; if(button.getAttribute('aria-expanded')!=='true')button.click(); return button.getAttribute('aria-expanded')==='true';})()");
+      await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+    };
     await send('Page.enable');await send('Runtime.enable');await send('Fetch.enable',{handleAuthRequests:true});
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
     await send('Page.navigate',{url:origin+'/staging'});
@@ -146,8 +150,7 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
     await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='student')");
     assert.equal(await evaluate(`fetch('/api/v1/listings/${created.id}/photo').then(r=>r.status)`),200);
     // Exercise the real messaging form and manual review under separate roles.
-    await evaluate("document.querySelector('#ruOpenMessages').click()");
-    await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+    await openMessages();
     await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
     await until("!!document.querySelector('#ruMessageForm') && !document.querySelector('#ruMessageForm').hidden");
     await evaluate(`(() => {
@@ -168,8 +171,7 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
     await until("!!document.querySelector('button[value=student]')");
     await evaluate("document.querySelector('button[value=student]').click()");
     await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='student')");
-    await evaluate("document.querySelector('#ruOpenMessages').click()");
-    await until("!!document.querySelector('#ruMessageList .ru-message-dialog')");
+    await openMessages();
     await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
     await until("[...document.querySelectorAll('.ru-message-bubble')].some(b=>b.textContent==='Стендовый ответ для проверки')");
     const selectRole=async (label,role)=>{
