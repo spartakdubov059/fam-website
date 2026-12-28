@@ -1,6 +1,7 @@
 import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 import { canonicalOwnerCodeRequest } from "../fam-owner-task-intake/owner-code-templates.mjs";
 import { buildDevelopmentAdvisor } from "../_shared/fam-development-advisor.mjs";
+import { verifyDevelopmentAdvisory } from "../_shared/fam-development-advisory-qa.mjs";
 
 const SYNTHETIC_ID = "00000000-0000-4000-8000-000000000001";
 // Finite phrases only. The database independently maps these to canonical
@@ -203,6 +204,7 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
         try {
           const snapshots = await rpc("get_fam_development_advisor_snapshots", { p_days: 7 });
           const advice = buildDevelopmentAdvisor(snapshots);
+          verifyDevelopmentAdvisory(snapshots, advice);
           evidence = { state: advice.state, latest_report_date: advice.latest_report_date,
             proposal_keys: advice.proposals.map(proposal => proposal.key) };
         } catch {
