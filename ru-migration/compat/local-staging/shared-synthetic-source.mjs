@@ -9,7 +9,10 @@ const SOURCE_SCHEMA = '124c06a1d0c2a0406971c00edb5ebbdacf84e29568e4d67518395f58c
 
 export async function syntheticSchemaDigest(root = fileURLToPath(new URL('../../../', import.meta.url))) {
   const directory = 'ru-migration/app/backend/schema';
-  const names = (await readdir(join(root, directory))).filter(name => name.endsWith('.yql')).sort();
+  // The pinned source build predates this RU-only intake table. Its schema
+  // must retain the original digest; target schema health checks table 59.
+  const names = (await readdir(join(root, directory)))
+    .filter(name => name.endsWith('.yql') && name !== '59_account_recovery_requests.yql').sort();
   const files = names.map(name => directory + '/' + name).concat([
     'legacy-account-link-schema', 'synthetic-migration-checkpoint-schema', 'legacy-agent-event-archive',
   ].map(name => 'ru-migration/compat/' + name + '.yql'));
