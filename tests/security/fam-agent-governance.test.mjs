@@ -930,3 +930,23 @@ test("Integrator never confirms approval or CI from missing identity, revision o
   });
   assert.equal(unconfigured[0].owner_review, "unknown");
 });
+
+test("rename conflicts include the old path without changing canonical PR files", async () => {
+  const { collectRequiredEvidence } = await import("../../scripts/fam-agent-governance.mjs");
+  const collect = previous => collectRequiredEvidence(async path => {
+    if (path.startsWith("/pulls?")) return [{number: 1}, {number: 2}];
+    if (path.startsWith("/pulls/1/files")) return [{
+      filename: "scripts/new.mjs", status: "renamed", previous_filename: previous,
+    }];
+    if (path.startsWith("/pulls/2/files")) return [{filename: "scripts/old.mjs", status: "modified"}];
+    return {workflow_runs: []};
+  }, "synthetic");
+  const evidence = await collect("scripts/old.mjs");
+  assert.deepEqual(evidence.pulls[0].files, ["scripts/new.mjs"]);
+  assert.deepEqual(findDisputes(evidence.pulls), [{
+    prs: [1, 2], files: ["scripts/old.mjs"], highRisk: true,
+  }]);
+  const incomplete = await collect(undefined);
+  assert.equal(incomplete.pulls[0].files, null);
+  assert.equal(incomplete.limited, true);
+});

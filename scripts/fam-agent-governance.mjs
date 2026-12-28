@@ -526,8 +526,11 @@ export function findDisputes(pulls = []) {
     for (let j = i + 1; j < pulls.length; j++) {
       const a = pulls[i], b = pulls[j];
       if (!Array.isArray(a.files) || !Array.isArray(b.files)) continue;
-      const bFiles = new Set(b.files);
-      const overlap = a.files.filter((path) =>
+      // A rename also changes the old path. Keep aliases separate from the
+      // canonical file list used by other governance checks.
+      const aFiles = Array.isArray(a.conflict_files) ? a.conflict_files : a.files;
+      const bFiles = new Set(Array.isArray(b.conflict_files) ? b.conflict_files : b.files);
+      const overlap = aFiles.filter((path) =>
         bFiles.has(path) && !path.startsWith("docs/") && path !== "CHANGELOG.md"
       );
       if (!overlap.length) continue;
@@ -972,7 +975,7 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
 // or moving snapshot must remain unknown, including at the API ceiling.
 const MAX_EXTRA_PULL_FILE_REQUESTS = 100;
 async function collectPullFiles(pr, request, token, deadline, takeExtra) {
-  const files = [], seen = new Set();
+  const files = [], seen = new Set(), previousPaths = new Set();
   for (let page = 1; page <= 30; page++) {
     if (Date.now() >= deadline || (page > 1 && !takeExtra())) return null;
     const suffix = page === 1 ? "" : "&page=" + page;
@@ -980,6 +983,11 @@ async function collectPullFiles(pr, request, token, deadline, takeExtra) {
     if (!Array.isArray(batch) || batch.length > 100) return null;
     for (const file of batch) {
       if (typeof file?.filename !== "string" || !file.filename || seen.has(file.filename)) return null;
+      if (file.status === "renamed") {
+        if (typeof file.previous_filename !== "string" || !file.previous_filename ||
+            file.previous_filename === file.filename) return null;
+        previousPaths.add(file.previous_filename);
+      }
       seen.add(file.filename);
       files.push(file.filename);
     }
@@ -990,7 +998,7 @@ async function collectPullFiles(pr, request, token, deadline, takeExtra) {
         const current = await request("/pulls/" + pr.number, token);
         if (current?.head?.sha !== sha) return null;
       }
-      return files;
+      return { files, conflictFiles: [...new Set([...files, ...previousPaths])] };
     }
   }
   return null;
@@ -1022,7 +1030,11 @@ export async function collectRequiredEvidence(request, token) {
       while (next < prs.length && Date.now() < deadline) {
         const index = next++;
         try {
-          pulls[index].files = await collectPullFiles(prs[index], request, token, deadline, takeExtra);
+          const evidence = await collectPullFiles(prs[index], request, token, deadline, takeExtra);
+          if (evidence) {
+            pulls[index].files = evidence.files;
+            pulls[index].conflict_files = evidence.conflictFiles;
+          }
         } catch { /* Missing file lists remain explicitly unknown. */ }
       }
     }));
