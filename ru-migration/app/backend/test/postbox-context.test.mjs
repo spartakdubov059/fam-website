@@ -11,6 +11,9 @@ test('container Postbox context reads only a private rotating token for mail rou
     assert.throws(()=>createPostboxContextAdapter({tokenFile:'relative'}));
     await writeFile(file,'synthetic-token-first',{mode:0o600});
     const wrap=createPostboxContextAdapter({tokenFile:file});
+    assert.equal(await wrap.hasCredential(),true);
+    assert.equal(await createPostboxContextAdapter().hasCredential(),false);
+    assert.equal(await createPostboxContextAdapter().hasCredential({token:{access_token:'synthetic-context-token'}}),true);
     const handler=wrap(async (req,context)=>context?.token?.access_token ?? null);
     const mail={method:'POST',url:'/api/v1/me/step-up/email'};
     assert.equal(await handler(mail),'synthetic-token-first');
@@ -20,6 +23,7 @@ test('container Postbox context reads only a private rotating token for mail rou
     assert.equal(await handler({method:'GET',url:mail.url}),null);
     assert.equal(await handler({method:'POST',url:'/api/v1/listings'}),null);
     await chmod(file,0o644);
+    assert.equal(await wrap.hasCredential(),false);
     assert.equal(await handler(mail),null);
     const link=join(dir,'link'); await symlink(file,link);
     assert.equal(await createPostboxContextAdapter({tokenFile:link})(async (_,ctx)=>ctx)(mail),null);

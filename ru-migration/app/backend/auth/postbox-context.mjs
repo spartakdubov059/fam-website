@@ -18,7 +18,7 @@ export function createPostboxContextAdapter({ tokenFile } = {}) {
     } catch { return null; }
     finally { await file?.close().catch(() => {}); }
   }
-  return handler => async (req, context = null) => {
+  const withContext = handler => async (req, context = null) => {
     const path = new URL(req.url || '/', 'http://localhost').pathname;
     const needsMail = req.method === 'POST' && [
       '/api/v1/me/step-up/email', '/api/v1/role-requests/email-verification',
@@ -29,4 +29,12 @@ export function createPostboxContextAdapter({ tokenFile } = {}) {
     // Existing verification can still finish if the delivery credential is unavailable.
     return handler(req, token ? { ...context, token: { access_token: token } } : context);
   };
+  // Configuration readiness only. A present credential does not prove that
+  // the service account has permission or that mail will be delivered.
+  withContext.hasCredential = async (context = null) => {
+    const token = context?.token?.access_token;
+    return (typeof token === 'string' && token.length >= 20 && token.length <= 4096)
+      || Boolean(tokenFile && await readToken());
+  };
+  return withContext;
 }

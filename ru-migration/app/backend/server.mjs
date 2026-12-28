@@ -94,7 +94,7 @@ export function createRequestHandler({ listingsApi = null, authApi = null, media
   }
   if (req.method === 'GET' && (url.pathname === '/api/health' || url.pathname === '/api/v1/status')) {
     let state;
-    try { state = await getReadiness(); } catch { state = defaultReadiness(); }
+    try { state = await getReadiness(functionContext); } catch { state = defaultReadiness(); }
     if (!state || typeof state.ready !== 'boolean') state = defaultReadiness();
     return sendJson(res, state.ready ? 200 : 503, state);
   }

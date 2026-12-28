@@ -191,6 +191,9 @@ try{
       return {ok:true};
     }});
     handler=createRequestHandler(yRuntime);
+    const yHealth=await fetch(yOrigin+'/api/health');
+    assert.equal(yHealth.status,200);
+    assert.equal((await yHealth.json()).services.emailVerification,true);
     bucketAvailable=false;
     const degraded=await fetch(yOrigin+'/api/health');
     assert.equal(degraded.status,503);

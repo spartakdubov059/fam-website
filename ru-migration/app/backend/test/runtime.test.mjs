@@ -74,7 +74,7 @@ test('runtime readiness fails closed when object storage is missing', () => {
   const readiness = getRuntimeReadiness({ yandexConfigured: true, oidcConfigured: false,
     databaseReady: true, schemaReady: true, mediaConfigured: false });
   assert.equal(readiness.ready, false);
-  assert.deepEqual(readiness.services, { auth: true, database: true, schema: true, objectStorage: false });
+  assert.deepEqual(readiness.services, { auth: true, database: true, schema: true, objectStorage: false, emailVerification: false });
   assert.equal(readiness.message, 'Russian object storage is not configured.');
 });
 
@@ -95,8 +95,20 @@ test('runtime readiness is false when YDB is unavailable', () => {
   const readiness = getRuntimeReadiness({ yandexConfigured: true, oidcConfigured: false,
     databaseReady: false, schemaReady: false, mediaConfigured: true, mediaReady: true });
   assert.equal(readiness.ready, false);
-  assert.deepEqual(readiness.services, { auth: true, database: false, schema: false, objectStorage: true });
+  assert.deepEqual(readiness.services, { auth: true, database: false, schema: false, objectStorage: true, emailVerification: false });
   assert.equal(readiness.message, 'Russian backend database is not ready.');
+});
+
+test('Yandex web onboarding cannot be ready without configured email delivery', () => {
+  const config = { yandexConfigured: true, databaseReady: true, schemaReady: true,
+    mediaConfigured: true, mediaReady: true };
+  const missing = getRuntimeReadiness(config);
+  assert.equal(missing.ready, false);
+  assert.equal(missing.services.emailVerification, false);
+  assert.match(missing.message, /Email verification delivery/);
+  const configured = getRuntimeReadiness({ ...config, emailConfigured: true });
+  assert.equal(configured.ready, true);
+  assert.equal(configured.services.emailVerification, true);
 });
 
 test('a reachable database without a verified schema is not ready', () => {

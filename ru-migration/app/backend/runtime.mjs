@@ -35,14 +35,16 @@ import { initializeOptionalLocalModeration } from './services/optional-local-mod
 import { createLegacyLinkRuntime } from './services/legacy-link-runtime.mjs';
 import { createAccountRecoveryRequests } from './services/account-recovery-requests.mjs';
 
-export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, schemaReady = false, mediaConfigured, mediaReady = false }) {
+export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, databaseReady, schemaReady = false, mediaConfigured, mediaReady = false, emailConfigured = false }) {
   const authConfigured = Boolean(yandexConfigured || oidcConfigured);
   const databaseAvailable = databaseReady === true;
   const objectStorageAvailable = mediaConfigured === true && mediaReady === true;
+  const emailAvailable = !yandexConfigured || emailConfigured === true;
   return {
     mode: 'isolated-copy',
-    ready: authConfigured && databaseAvailable && schemaReady === true && objectStorageAvailable,
-    services: { auth: authConfigured, database: databaseAvailable, schema: schemaReady === true, objectStorage: objectStorageAvailable },
+    ready: authConfigured && databaseAvailable && schemaReady === true && objectStorageAvailable && emailAvailable,
+    services: { auth: authConfigured, database: databaseAvailable, schema: schemaReady === true, objectStorage: objectStorageAvailable,
+      ...(yandexConfigured ? { emailVerification: emailAvailable } : {}) },
     message: !authConfigured
       ? 'Yandex ID web authentication or OIDC bearer authentication is not configured.'
       : !databaseAvailable
@@ -51,6 +53,8 @@ export function getRuntimeReadiness({ yandexConfigured, oidcConfigured, database
           ? 'Russian database schema is incomplete or unavailable.'
           : !objectStorageAvailable
           ? (mediaConfigured ? 'Russian object storage is unavailable.' : 'Russian object storage is not configured.')
+          : !emailAvailable
+            ? 'Email verification delivery is not configured for Yandex ID onboarding.'
           : yandexConfigured
             ? 'Russian backend, database, and object storage are configured.'
             : 'Russian backend, database, and object storage are configured with OIDC bearer authentication.',
@@ -222,13 +226,14 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     return { ...health, queues: { ...health.queues, safe_agent_tasks: safeAgentTasks },
       content_read: health.content_read === false && safeAgentTasks.content_read === false };
   };
-  const getReadiness = async () => {
+  const getReadiness = async (functionContext = null) => {
     const [databaseReady, mediaReady] = await Promise.all([
       probeYdbReadiness(), mediaConfigured ? probeMediaReadiness() : false,
     ]);
     const schemaReady = databaseReady ? await probeSchemaReadiness() : false;
     return getRuntimeReadiness({ yandexConfigured: Boolean(yandexAuth), oidcConfigured,
-      databaseReady, schemaReady, mediaConfigured, mediaReady });
+      databaseReady, schemaReady, mediaConfigured, mediaReady,
+      emailConfigured: Boolean(sendRoleVerificationEmail && await withPostboxContext.hasCredential(functionContext)) });
   };
   const systemHealthTask = allowBackgroundJobsOnly
     ? createBackgroundSystemHealthTask({ databaseCheck: probeYdbReadiness, schemaCheck: schemaHealthCheck, queueHealthCheck })
