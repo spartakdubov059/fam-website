@@ -225,6 +225,11 @@ test("operations projection preserves the actual nine-role SQL snapshot and reje
    plan:{lead_role:"orchestrator",next_step:"inspect_aggregate_operations",operations_snapshot:value}}]});
  const result=(await call(snapshot)("get_task",{request_id:id})).operations_snapshot;
  assert.equal(result.queued,2); assert.deepEqual(result.staff,staff);
+ assert.equal(result.team_advisory.state,"checked_no_signal");
+ const signals=staff.map((row,i)=>i===0?{...row,queue_failed_7d:3}:row);
+ const advised=(await call({...snapshot,staff:signals})("get_task",{request_id:id})).operations_snapshot.team_advisory;
+ assert.equal(advised.release_authorized,false);
+ assert.equal(advised.proposals[0].role,signals[0].role);
  for(const bad of [staff.slice(1),[...staff.slice(1),staff[1]],staff.map((r,i)=>i? r:{...r,raw:"private"}),
    staff.map((r,i)=>i? r:{...r,queue_active:-1})]) {
    assert.equal((await call({...snapshot,staff:bad})("get_task",{request_id:id})).operations_snapshot,null);
