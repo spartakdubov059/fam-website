@@ -11,6 +11,12 @@ export function addPreviewRoles(repo) {
   const lookup = (issuer, subject) => issuer === 'https://synthetic.invalid' ? profile(subject) : null;
   const find = id => [...requests.values()].find(r => r.request_id === id);
   Object.assign(repo, {
+    purgePreviewRoleData(issuer, subject, userId) {
+      const k = key(issuer, subject);
+      requests.delete(k); emails.delete(k);
+      for (let i = audit.length - 1; i >= 0; i--)
+        if (Object.values(audit[i]).includes(userId)) audit.splice(i, 1);
+    },
     async isRoleEmailVerified({issuer,subject,emailDigest}) {
       const row=emails.get(key(issuer,subject)); return row?.emailDigest===emailDigest && row.verified===true;
     },

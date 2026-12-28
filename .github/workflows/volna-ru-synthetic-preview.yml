@@ -63,7 +63,7 @@ jobs:
       - name: Build isolated preview image from upload archive
         run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image
-        run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs deploy/synthetic-preview/runtime.test.mjs deploy/synthetic-preview/check-hosted.test.mjs deploy/synthetic-preview/request-budget.test.mjs
+        run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs deploy/synthetic-preview/runtime.test.mjs deploy/synthetic-preview/check-hosted.test.mjs deploy/synthetic-preview/request-budget.test.mjs deploy/synthetic-preview/account-deletion.test.mjs
   mobile-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

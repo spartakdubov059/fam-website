@@ -15,6 +15,7 @@ import { createPreviewRecovery } from './recovery-demo.mjs';
 import { addPreviewSuspensions } from './suspension-demo.mjs';
 import { addPreviewRoles } from './role-demo.mjs';
 import { createStepUpCookie } from '../../app/backend/auth/step-up-cookie.mjs';
+import { isPrivateAccountMediaKey } from '../../app/backend/media/account-media-keys.mjs';
 import { createPreviewRequestBudget } from './request-budget.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
@@ -28,7 +29,20 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   const sessionId = req => /(?:^|;\s*)volna_preview=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const authenticate = req => {
     const s = sessions.get(sessionId(req));
-    return s && s.expires > Date.now() ? { issuer: 'https://synthetic.invalid', subject: s.account } : null;
+    const profile = s && repository.profiles.get(s.account);
+    return s && s.expires > Date.now() && (profile?.active || (!profile && newIdentities.has(s.account)))
+      ? { issuer: 'https://synthetic.invalid', subject: s.account } : null;
+  };
+  const finishDeletion = repository.finishAccountDeletion;
+  repository.finishAccountDeletion = async input => {
+    const result = await finishDeletion(input);
+    if (result.ok) {
+      newIdentities.delete(input.subject);
+      for (const [id, session] of sessions) if (session.account === input.subject) sessions.delete(id);
+      stepUpMail.delete(input.subject + '@example.invalid');
+      roleMail.delete(input.subject + '@example.invalid');
+    }
+    return result;
   };
   const syntheticLink = createSyntheticLink({ origin, onLinked: id => {
     repository.profiles.set('legacy-linked', { id, school_id: 'synthetic-school', role: 'student', active: true,
@@ -50,6 +64,14 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   } });
   const pendingImages = { ...images, async get(key) {
     const bytes = objects.get(key); if (!bytes) throw Error('not found'); return bytes;
+  }, async listAccountObjects(userId, ownedKeys) {
+    if (!Array.isArray(ownedKeys) || ownedKeys.some(key => !isPrivateAccountMediaKey(key, userId)))
+      throw Error('invalid synthetic media inventory');
+    return [...new Set([...ownedKeys, ...[...objects.keys()].filter(key => isPrivateAccountMediaKey(key, userId))])];
+  }, async delete(key, userId) {
+    if (!isPrivateAccountMediaKey(key, userId)) throw Error('invalid synthetic media owner');
+    const bytes = objects.get(key);
+    if (bytes) { storedBytes -= bytes.length; objects.delete(key); }
   } };
   // Populate only fixed fictional examples, through the same private image pipeline.
   const seeded = seed ? (async () => {
@@ -149,7 +171,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         if (account === 'new') {
           if (newIdentities.size >= 20) return end(503);
           account = 'new-' + randomBytes(16).toString('hex'); newIdentities.add(account);
-        } else if (!['student','second','admin','council'].includes(account) && !(account === 'legacy-linked' && repository.profiles.has(account))) return end(400);
+        } else if (!repository.profiles.get(account)?.active) return end(400);
         for (const [k,v] of sessions) if (v.expires <= Date.now()) sessions.delete(k);
         if (sessions.size >= 100) return end(503);
         sessions.delete(sessionId(req));

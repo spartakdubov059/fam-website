@@ -12,6 +12,7 @@ export function createPreviewRepository() {
     ['admin', { id: '33333333-3333-4333-8333-333333333333', role: 'school_admin', first_name: 'Тест', last_name: 'Администратор' }],
     ['council', { id: '44444444-4444-4444-8444-444444444444', role: 'council_member', first_name: 'Тест', last_name: 'Совет' }],
   ].map(([key, p]) => [key, { ...p, school_id: 'synthetic-school', class_name: '8А', active: true }]));
+  const deletionClaims = new Map();
   const byId = id => [...profiles.values()].find(p => p.id === id);
   const reviewer = (id, school) => ['school_admin','council_member'].includes(byId(id)?.role) && byId(id)?.school_id === school;
   const project = row => ({ id: row.id, title: row.title, description: row.description, category: row.category,
@@ -39,6 +40,57 @@ export function createPreviewRepository() {
   }
   const repo = {
     profiles,
+    // Disposable preview only. Production uses the transactional YDB repository.
+    async listAccountMediaKeys(userId) {
+      return [...uploads].filter(([, row]) => row.user === userId).map(([objectKey]) => objectKey);
+    },
+    async beginAccountDeletion({ issuer, subject, userId }) {
+      const p = profiles.get(subject);
+      if (issuer !== 'https://synthetic.invalid' || !p?.active || p.id !== userId)
+        return { ok: false, code: 'profile_unavailable' };
+      if (p.role === 'school_admin' && ![...profiles.values()].some(other =>
+        other.id !== userId && other.active && other.school_id === p.school_id && other.role === 'school_admin'))
+        return { ok: false, code: 'last_school_admin' };
+      const claim_token = randomUUID();
+      p.active = false;
+      deletionClaims.set(userId, { issuer, subject, claim_token, school_id: p.school_id });
+      return { ok: true, claim_token };
+    },
+    async restoreAccountAfterDeletionFailure({ issuer, subject, userId, claimToken }) {
+      const claim = deletionClaims.get(userId), p = profiles.get(subject);
+      if (!claim || claim.issuer !== issuer || claim.subject !== subject || claim.claim_token !== claimToken
+          || p?.id !== userId || p.active) return false;
+      p.active = true; deletionClaims.delete(userId); return true;
+    },
+    async finishAccountDeletion({ issuer, subject, userId, schoolId, claimToken }) {
+      const claim = deletionClaims.get(userId), p = profiles.get(subject);
+      if (!claim || claim.issuer !== issuer || claim.subject !== subject || claim.claim_token !== claimToken
+          || claim.school_id !== schoolId || p?.id !== userId || p.active) return { ok: false };
+      const ownedListings = new Set([...listings].filter(([, r]) => r.user_id === userId).map(([id]) => id));
+      for (const id of ownedListings) listings.delete(id);
+      for (const item of favorites) {
+        const [owner, listing] = item.split(':');
+        if (owner === userId || ownedListings.has(listing)) favorites.delete(item);
+      }
+      for (const collection of [messages, pendingMessages]) for (const [id, r] of collection)
+        if (r.sender_id === userId || r.receiver_id === userId || ownedListings.has(r.listing_id)) collection.delete(id);
+      for (const [id, r] of registrations)
+        if (r.user_id === userId || ownedListings.has(r.event_id)) registrations.delete(id);
+      for (const [id, r] of ideas) if (r.user_id === userId) ideas.delete(id);
+      for (const [id, r] of avatarReviews) if (r.user_id === userId) avatarReviews.delete(id);
+      for (const [id, r] of profileRequests) if (r.subject === subject) profileRequests.delete(id);
+      for (const [id, r] of announcements) if (r.author_id === userId) announcements.delete(id);
+      for (const [id, r] of polls) {
+        if (r.author_id === userId) polls.delete(id); else r.votes.delete(userId);
+      }
+      for (const [id, r] of uploads) if (r.user === userId) uploads.delete(id);
+      for (const k of quota.keys()) if (k.startsWith(userId + ':')) quota.delete(k);
+      readStates.delete(userId);
+      repo.purgePreviewRoleData?.(issuer, subject, userId);
+      repo.purgePreviewSuspensionData?.(issuer, subject, userId);
+      profiles.delete(subject); deletionClaims.delete(userId);
+      return { ok: true, deleted: true };
+    },
     async getSchoolById(id) { return id === 'synthetic-school' ? { id, name: 'Тестовая школа' } : null; },
     async createSchoolProfileRequest(record) {
       if (record.school_id !== 'synthetic-school' || record.issuer !== 'https://synthetic.invalid'
@@ -318,13 +370,13 @@ export function createPreviewRepository() {
       if (!reviewer(authorId, schoolId)) return { ok: false, code: 'trusted_school_role_required' };
       if ([...announcements.values()].filter(r => r.school_id === schoolId).length >= 4) return { ok: false, code: 'daily_announcement_limit' };
       const id = randomUUID();
-      announcements.set(id, { id, school_id: schoolId, title, body, kind, event_starts_at: eventStartsAt, published_at: new Date().toISOString() });
+      announcements.set(id, { id, school_id: schoolId, author_id: authorId, title, body, kind, event_starts_at: eventStartsAt, published_at: new Date().toISOString() });
       return { ok: true, id };
     },
     async publishSchoolPoll({ schoolId, authorId, question, options, closesAt }) {
       if (!reviewer(authorId, schoolId)) return { ok: false, code: 'trusted_school_role_required' };
       if ([...polls.values()].filter(r => r.school_id === schoolId).length >= 2) return { ok: false, code: 'daily_poll_limit' };
-      const id = randomUUID(); polls.set(id, { id, school_id: schoolId, question, options, closes_at: closesAt, votes: new Map() });
+      const id = randomUUID(); polls.set(id, { id, school_id: schoolId, author_id: authorId, question, options, closes_at: closesAt, votes: new Map() });
       return { ok: true, id };
     },
     async voteSchoolPoll({ pollId, schoolId, userId, choiceIndex }) {

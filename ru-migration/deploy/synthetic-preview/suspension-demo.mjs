@@ -11,6 +11,9 @@ export function addPreviewSuspensions(repo) {
     return row?.school_id === school && row.status === 'active' && Date.parse(row.expires_at) > Date.now() ? row : null;
   };
   Object.assign(repo, {
+    purgePreviewSuspensionData(issuer, subject, userId) {
+      suspensions.delete(userId); challenges.delete(issuer + ':' + subject);
+    },
     async getActiveAccountSuspension(school, id) {
       const row = active(school, id);
       return row ? { reason: row.reason, duration_hours: row.duration_hours, expires_at: row.expires_at } : null;
