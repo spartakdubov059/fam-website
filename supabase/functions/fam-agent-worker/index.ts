@@ -145,7 +145,7 @@ Deno.serve(async (req: Request) => {
 
       if (queueHealthTask) {
         // This RPC returns aggregate queue counts only; it never reads task payloads or student content.
-        const health = await rpc("get_fam_agent_queue_health", {});
+        const health = await rpc("get_fam_current_staff_queue_health", {});
         if (!health || typeof health !== "object" || Array.isArray(health)) {
           throw new Error("invalid_queue_health_response");
         }
@@ -203,7 +203,12 @@ Deno.serve(async (req: Request) => {
         const permissions = health.rpc_permissions && typeof health.rpc_permissions === "object"
           ? health.rpc_permissions
           : {};
-        const queue = health.queue && typeof health.queue === "object" ? health.queue : {};
+        // The legacy system-health RPC includes global queue counts. Reports for
+        // this project must use the same scope as the staff digest.
+        const queue = await rpc("get_fam_current_staff_queue_health", {});
+        if (!queue || typeof queue !== "object" || Array.isArray(queue)) {
+          throw new Error("invalid_queue_health_response");
+        }
         const extensionChecks = [extensions.pg_cron, extensions.pg_net];
         const installedExtensions = extensionChecks.filter((item: any) => item?.installed === true).length;
         const activeSchedules = jobs.filter((item: any) =>

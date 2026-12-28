@@ -41,7 +41,7 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
         if (body.p_limit !== 3) throw new Error("unsafe_support_limit");
         return mode === "support_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json(0);
       }
-      if (name === "get_fam_agent_queue_health") return Response.json(mode === "malformed"
+      if (name === "get_fam_current_staff_queue_health") return Response.json(mode === "malformed"
         ? { queued: 0 } : { queued: 0, claimed: 0, in_progress: 0, failed_last_24h: 0,
           expired_leases: 0, oldest_queued_minutes: 0 });
       if (name === "get_fam_agent_task_daily_digest" && mode === "daily") return Response.json({

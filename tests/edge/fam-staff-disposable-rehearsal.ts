@@ -6,6 +6,7 @@ import { createOwnerChatAdapter } from "../../supabase/functions/fam-owner-task-
 const RPC = {
   confirm_fam_qwen_pr_record: [["p_task_id","uuid"],["p_worker_id","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   get_fam_agent_queue_health: [],
+  get_fam_current_staff_queue_health: [],
   get_fam_development_advisor_snapshots: [["p_days","integer"], true],
   finish_fam_agent_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_status","text"],["p_summary","text"]],
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],

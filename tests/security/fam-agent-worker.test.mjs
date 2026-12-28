@@ -37,7 +37,9 @@ test("worker processes only the four explicitly allowlisted no-approval task typ
 });
 
 test("approved tasks use only fixed, server-side aggregate RPCs", () => {
-  assert.match(worker, /rpc\(["']get_fam_agent_queue_health["']/);
+  assert.match(worker, /rpc\(["']get_fam_current_staff_queue_health["']/);
+  assert.doesNotMatch(worker, /rpc\(["']get_fam_agent_queue_health["']/);
+  assert.doesNotMatch(worker, /health\.queue\b/);
   assert.match(worker, /rpc\(["']get_fam_agent_task_daily_digest["']/);
   assert.match(worker, /rpc\(["']get_fam_agent_task_system_health["']/);
   assert.match(worker, /rpc\(["']get_fam_agent_task_site_error_digest["']/);
