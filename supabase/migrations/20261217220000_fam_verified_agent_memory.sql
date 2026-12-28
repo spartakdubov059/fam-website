@@ -9,6 +9,7 @@ as $function$
   from private.fam_agent_tasks t
   join private.fam_agent_task_events e on e.task_id = t.id
   where t.agent_key = 'technical' and t.task_type = 'coder_patch_request'
+    and private.is_fam_current_staff_task(t.id,t.payload)
     and t.payload->>'task_key' in ('audit_frontend_runtime','audit_client_resilience',
       'audit_accessibility','audit_agent_infrastructure','owner_code_request')
     and e.created_at >= pg_catalog.now() - interval '30 days'
