@@ -89,7 +89,11 @@ try {
       const local = [origin, referenceOrigin].includes(url.origin);
       void send(local ? 'Fetch.continueRequest' : 'Fetch.failRequest',
         { requestId: msg.params.requestId, ...(local ? {} : { errorReason: 'BlockedByClient' }) })
-        .catch(e => errors.push(e.message));
+        .catch(e => {
+          // Navigation can cancel a paused request before Chromium receives
+          // the continuation. An invalid ID means it is already gone.
+          if (e.message !== 'Invalid InterceptionId.') errors.push(e.message);
+        });
     }
     if (msg.method === 'Fetch.authRequired') void send('Fetch.continueWithAuth', { requestId: msg.params.requestId,
       authChallengeResponse: { response: 'ProvideCredentials', username: 'demo', password: token } }).catch(e => errors.push(e.message));
