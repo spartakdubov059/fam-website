@@ -137,7 +137,7 @@
   },
   {
     "file": "20261218013000_fam_owner_staff_snapshot.sql",
-    "sha256": "9ea545b6e3faf66af9d62bac9ee4dbcbf96f2aaafc5efd2325a79c3da05ab79e"
+    "sha256": "cb65532a94f89b679749ca97280dc326a720f1e1d54809d4b844b7592431d2a8"
   },
   {
     "file": "20261218014000_fam_technical_health_handoff.sql",
@@ -173,7 +173,7 @@
   },
   {
     "file": "20261218022000_fam_staff_daily_digest.sql",
-    "sha256": "bf029643e3f3bb37f1d59e12abfcd42e567cb94d01c1efdb7a0cf77e45227bdd"
+    "sha256": "e67862b47295abd2b43edcbb9f11458e69b5ace5ee881398faeb5e28ebea2eb0"
   },
   {
     "file": "20261218023000_fam_owner_daily_digest.sql",

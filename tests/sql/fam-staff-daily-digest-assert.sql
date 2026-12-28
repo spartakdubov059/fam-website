@@ -5,15 +5,17 @@ values
  ('00000000-0000-4000-8000-000000000091','22222222-2222-4222-8222-222222222222','00000000-0000-4000-8000-000000000091','FAM_CURRENT','Synthetic request one'),
  ('00000000-0000-4000-8000-000000000092','22222222-2222-4222-8222-222222222222','00000000-0000-4000-8000-000000000092','FAM_CURRENT','Synthetic request two');
 -- Request insertion creates the triage row automatically.
-update private.fam_owner_request_triage set status='plan_ready',plan='{"lead_role":"technical"}',
+update private.fam_owner_request_triage set status='plan_ready',plan='{"lead_role":"technical","next_step":"queue_fixed_qwen_audit"}',
   finished_at=now()-interval '25 hours',updated_at=now()
 where request_id='00000000-0000-4000-8000-000000000091';
-update private.fam_owner_request_triage set status='plan_ready',plan='{"lead_role":"technical"}',
+update private.fam_owner_request_triage set status='plan_ready',plan='{"lead_role":"technical","next_step":"queue_fixed_qwen_audit"}',
   finished_at=now()-interval '1 hour',updated_at=now()-interval '25 hours'
 where request_id='00000000-0000-4000-8000-000000000092';
 insert into private.fam_agent_tasks(agent_key,task_type,title,description,status,finished_at,updated_at)
 values
-  ('technical','synthetic','Synthetic task','Synthetic task only','completed',now()-interval '1 hour',now()),
+  ('technical','coder_patch_request','Synthetic task','Synthetic task only','completed',now()-interval '1 hour',now()),
+  ('technical','system_health_check','Synthetic health','Synthetic health only','completed',now()-interval '1 hour',now()),
+  ('technical','site_error_digest','Synthetic health','Synthetic health only','queued',null,now()),
   ('quality','synthetic','Synthetic task','Synthetic task only','failed',null,now()),
   ('safety','synthetic','Synthetic task','Synthetic task only','queued',null,now()),
   ('technical','synthetic','Synthetic task','Synthetic task only','completed',now()-interval '25 hours',now()-interval '25 hours');
@@ -42,7 +44,7 @@ begin
   if jsonb_array_length(r.metrics #> '{staff_digest,roles}') <> 9
      or r.metrics->>'existing' <> 'true'
      or not (r.metrics #> '{staff_digest,roles}' @>
-       '[{"role":"technical","completed_24h":1,"plans_24h":1},{"role":"quality","failed_or_blocked_24h":1},{"role":"safety","active":1}]'::jsonb)
+       '[{"role":"technical","active":0,"completed_24h":1,"plans_24h":1},{"role":"quality","failed_or_blocked_24h":1},{"role":"safety","active":1}]'::jsonb)
      or (length(r.summary)-length(replace(r.summary,'Штаб за сутки: ',''))) <> length('Штаб за сутки: ')
      or r.metrics::text like '%Synthetic task%'
      or has_function_privilege('authenticated','private.enrich_fam_staff_daily_digest()','execute')

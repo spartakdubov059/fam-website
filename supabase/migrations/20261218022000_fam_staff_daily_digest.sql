@@ -31,6 +31,8 @@ begin
         and updated_at <= new.generated_at) as failed
     from private.fam_agent_tasks t
     where t.agent_key in (select role_key from roles)
+      -- Technical health checks are not Developer work.
+      and (t.agent_key <> 'technical' or t.task_type = 'coder_patch_request')
       and private.is_fam_current_staff_task(t.id,t.payload)
     group by agent_key
   ), plan_counts as (
@@ -38,6 +40,7 @@ begin
     from private.fam_owner_request_triage
     where request_scope='FAM_CURRENT' and status in ('plan_ready','task_queued')
       and finished_at >= new.generated_at - interval '24 hours' and finished_at <= new.generated_at
+      and (plan->>'lead_role' <> 'technical' or plan->>'next_step' in ('queue_fixed_qwen_audit','queue_owner_ui_change'))
     group by plan->>'lead_role'
   ), counts as (
     select r.role_key, coalesce(q.active,0) as active, coalesce(q.completed,0) as completed,

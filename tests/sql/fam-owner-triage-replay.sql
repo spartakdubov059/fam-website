@@ -119,6 +119,12 @@ select public.finish_fam_owner_request_triage(
 \endif
 
 -- A staff-status request reports real aggregate queue and plan counts only.
+-- Ordinary health checks must not inflate the Developer's queue.
+reset role;
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,approval_required)
+values ('a2000000-0000-4000-8000-000000000093','technical','system_health_check',
+  'Synthetic health','Synthetic only','queued','system',false);
+
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;
@@ -137,7 +143,12 @@ select public.finish_fam_owner_request_triage(
 select t.request_id=:'staff_request_id'::uuid
   and pg_catalog.jsonb_array_length(t.plan->'operations_snapshot'->'staff')=9
   and exists (select 1 from pg_catalog.jsonb_array_elements(t.plan->'operations_snapshot'->'staff') s
-    where s->>'role'='technical' and (s->>'queue_active')::integer >= 1)
+    where s->>'role'='technical' and (s->>'queue_active')::integer >= 1
+      and (s->>'queue_active')::integer = (
+        select count(*) from private.fam_agent_tasks t
+        where t.agent_key='technical' and t.task_type='coder_patch_request'
+          and t.status in ('queued','claimed','in_progress')
+          and private.is_fam_current_staff_task(t.id,t.payload)))
   and exists (select 1 from pg_catalog.jsonb_array_elements(t.plan->'operations_snapshot'->'staff') s
     where s->>'role'='orchestrator' and (s->>'plans_7d')::integer >= 1)
   as staff_snapshot_ok

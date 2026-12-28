@@ -1,7 +1,7 @@
 // Only fixed role labels and bounded numeric counters can enter the worker report.
 const roles = Object.freeze([
   ["orchestrator","Босс"], ["safety","Проверяющий"], ["legal","Юрист"],
-  ["technical","Техническая очередь (включая проверки без Qwen)"], ["quality","Испытатель"], ["integrator","Связной"],
+  ["technical","Разработчик (очередь задач кода)"], ["quality","Испытатель"], ["integrator","Связной"],
   ["recruiter","Советник"], ["moderation","Надзиратель"], ["growth","Советник по развитию"],
 ]);
 const fields = ["role","active","completed_24h","failed_or_blocked_24h","plans_24h"];

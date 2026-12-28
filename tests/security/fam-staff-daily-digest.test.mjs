@@ -7,7 +7,7 @@ test('staff digest formats only complete bounded aggregate records',()=>{
   const summary=formatStaffDailyDigest(rows());
   assert.match(summary,/Босс 1\/2\/0\/3/);
   assert.match(summary,/Советник по развитию/);
-  assert.match(summary,/Техническая очередь \(включая проверки без Qwen\)/);
+  assert.match(summary,/Разработчик \(очередь задач кода\)/);
   assert.match(summary,/не подтверждает исправление/);
   assert.equal(formatStaffDailyDigest(null),null);
   assert.equal(formatStaffDailyDigest(rows().slice(1)),null);
