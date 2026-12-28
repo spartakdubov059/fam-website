@@ -1,0 +1,45 @@
+{
+  "checked_at_utc": "2026-12-28T10:29:07+00:00",
+  "scope": "git merge-tree only; no branches merged or code executed",
+  "refs": {
+    "main": "52f7b3feae5ecaf0db6fb2800dd567a39bb0d635",
+    "pr276": "cb5d742f80487713920043d6238a2de1edf41671",
+    "pr325": "84321a0dcdbc8ef861c160072054d343c9b9ddea"
+  },
+  "checks": [
+    {
+      "pair": [
+        "main",
+        "pr276"
+      ],
+      "result": "text_conflict",
+      "conflict_files": [
+        "scripts/fam-agent-governance.mjs",
+        "tests/security/fam-agent-governance.test.mjs"
+      ]
+    },
+    {
+      "pair": [
+        "main",
+        "pr325"
+      ],
+      "result": "clean",
+      "conflict_files": []
+    },
+    {
+      "pair": [
+        "pr276",
+        "pr325"
+      ],
+      "result": "text_conflict",
+      "conflict_files": [
+        "scripts/fam-agent-governance.mjs",
+        "tests/security/fam-agent-governance.test.mjs"
+      ]
+    }
+  ],
+  "limitations": [
+    "Clean textual merge does not establish runtime compatibility.",
+    "PR 276 and 325 remain unmerged; review conflicting governance code before integration."
+  ]
+}
