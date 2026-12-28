@@ -636,7 +636,9 @@ jobs:
             PR_CREATED=true
           fi
           [[ "$PR_URL" =~ ^https://github\.com/[^/]+/[^/]+/pull/([1-9][0-9]{0,7})$ ]] || exit 1
-          echo "number=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          PR_NUMBER="${BASH_REMATCH[1]}"
+          [[ "$PR_URL" == "https://github.com/${GITHUB_REPOSITORY}/pull/${PR_NUMBER}" ]] || exit 1
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
           echo "created=$PR_CREATED" >> "$GITHUB_OUTPUT"
           echo "requires_approval=true" >> "$GITHUB_OUTPUT"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
