@@ -19,7 +19,11 @@ pid=$!
 for ((i=1;i<=180;i++)); do
   if node --input-type=module -e 'import {verifyStagingInstance} from "./ru-migration/compat/local-staging/staging-config.mjs"; await verifyStagingInstance()' >/dev/null 2>&1; then
     if [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == runtime ]]; then
-      node ru-migration/compat/local-staging/runtime-smoke.mjs
+      if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+        bash ru-migration/compat/run-synthetic-with-minio.sh node ru-migration/compat/local-staging/runtime-smoke.mjs
+      else
+        node ru-migration/compat/local-staging/runtime-smoke.mjs
+      fi
     elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == link ]]; then
       node ru-migration/compat/local-staging/link-smoke.mjs
     elif [[ "${FAM_RU_STAGING_SMOKE_MODE:-http}" == demo ]]; then

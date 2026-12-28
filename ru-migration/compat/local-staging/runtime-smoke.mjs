@@ -8,6 +8,7 @@ import path from 'node:path';
 import {spawn, spawnSync, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
+import {S3Client, HeadObjectCommand, GetObjectCommand} from '@aws-sdk/client-s3';
 import {Driver} from '@ydbjs/core';
 import {query,identifier,fragment,join} from '@ydbjs/query';
 import sharp from 'sharp';
@@ -59,6 +60,10 @@ const fixture=createServer(async(req,res)=>{
   }catch{res.writeHead(500);res.end();}
 });
 const issuer=await listen(fixture);
+const realS3=process.env.FAM_RU_SYNTHETIC_S3_ENDPOINT;
+if(realS3 && realS3!=='http://127.0.0.1:19000')throw Error('Only disposable loopback S3 is allowed');
+const s3=realS3?new S3Client({endpoint:realS3,region:'us-east-1',forcePathStyle:true,
+  credentials:{accessKeyId:'synthetic-test-user',secretAccessKey:'synthetic-test-password'}}):null;
 const dir=await mkdtemp(path.join(tmpdir(),'famru-runtime-smoke-'));
 const endpoint='grpc://127.0.0.1:'+ydbPort+'/local';
 const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
@@ -85,8 +90,10 @@ try{
   const runtimeEnv={
     FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,FAM_RU_YDB_LOCAL_NO_DISCOVERY:'1',
     FAM_RU_AUTH_ISSUER:issuer,FAM_RU_AUTH_AUDIENCE:'synthetic-app',FAM_RU_AUTH_JWKS_URL:issuer+'/keys',
-    FAM_RU_S3_ENDPOINT:issuer,FAM_RU_S3_BUCKET:'synthetic-private',
-    FAM_RU_S3_ACCESS_KEY_ID:'synthetic',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-only',
+    FAM_RU_S3_ENDPOINT:realS3||issuer,FAM_RU_S3_BUCKET:realS3?'synthetic-local':'synthetic-private',
+    FAM_RU_S3_ACCESS_KEY_ID:realS3?'synthetic-test-user':'synthetic',
+    FAM_RU_S3_SECRET_ACCESS_KEY:realS3?'synthetic-test-password':'synthetic-only',
+    FAM_RU_S3_REGION:realS3?'us-east-1':'ru-central1',
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
   };
   let origin;
@@ -150,9 +157,9 @@ try{
   assert.equal(healthy.json.services.schema,true);
   const missingSchema=createYdbSchemaHealthCheck(sql,{identifier,fragment,join,tables:['fam_synthetic_missing_schema_probe']});
   assert.equal(await createSchemaReadinessProbe(missingSchema)(),false);
-  assert.equal(bucketChecks,1,'readiness must check the actual bucket');
+  assert.equal(bucketChecks,realS3?0:1,'readiness must check the configured bucket');
   assert.equal((await request('/api/health')).status,200);
-  assert.equal(bucketChecks,1,'readiness must cache the bucket check');
+  assert.equal(bucketChecks,realS3?0:1,'readiness must cache the bucket check');
   assert.equal((await request('/api/v1/me')).status,401);
   assert.equal((await request('/api/v1/me',{token:jwt('student',generateKeyPairSync('rsa',{modulusLength:2048}).privateKey)})).status,401);
   const seededActor=await createDatabaseActorResolver(sql)({issuer,subject:'student'});
@@ -162,8 +169,16 @@ try{
   const image=await sharp({create:{width:8,height:8,channels:3,background:'#88aaff'}}).png().toBuffer();
   const upload=await request('/api/v1/media/pending',{subject:'student',method:'POST',body:image,type:'image/png'});
   assert.equal(upload.status,201,JSON.stringify(upload.json));
-  assert.equal(objects.size,1,'real S3 adapter must write through HTTP');
   assert.ok(upload.json.image?.key);
+  if(s3){
+    const input={Bucket:'synthetic-local',Key:upload.json.image.key};
+    const metadata=await s3.send(new HeadObjectCommand(input));
+    assert.equal(metadata.ServerSideEncryption,'AES256');
+    const stored=await s3.send(new GetObjectCommand(input));
+    const bytes=Buffer.from(await stored.Body.transformToByteArray());
+    assert.equal(bytes.toString('ascii',8,12),'WEBP');
+    assert.equal((await fetch(realS3+'/synthetic-local/'+input.Key)).status,403);
+  }else assert.equal(objects.size,1,'S3 adapter must write through HTTP');
   const listing=await request('/api/v1/listings',{subject:'student',method:'POST',body:{
     title:'Тестовый учебник',description:'Синтетическое объявление для стенда',category:'Учёба',image_key:upload.json.image.key}});
   assert.equal(listing.status,201,JSON.stringify(listing.json));
@@ -469,6 +484,7 @@ try{
   }
   if(app?.listening)await close(app);
   await runtime?.close();
+  s3?.destroy();
   await driver.close();
   await close(fixture);
   await rm(dir,{recursive:true,force:true});
