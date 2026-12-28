@@ -1,0 +1,124 @@
+// Isolated, ephemeral preview. Does not read cloud credentials or connect to production.
+import { createServer } from 'node:http';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
+import { createRequestHandler } from '../../app/backend/server.mjs';
+import { createListingsApi } from '../../app/backend/services/listings-api.mjs';
+import { createMediaApi } from '../../app/backend/services/media-api.mjs';
+import { createSuspensionWriteGuard } from '../../app/backend/auth/suspension-write-guard.mjs';
+import { createPendingImageStore } from '../../app/backend/media/pending-images.mjs';
+import { createPreviewRepository } from './repository.mjs';
+
+export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
+  const publicUrl = new URL(origin);
+  const local = ['127.0.0.1','localhost'].includes(publicUrl.hostname) && publicUrl.protocol === 'http:';
+  if (publicUrl.origin !== origin || (!local && (publicUrl.protocol !== 'https:' || !trustedTlsProxy))
+      || !/^[A-Za-z0-9_-]{43,128}$/.test(accessToken || '')) throw Error('invalid preview configuration');
+  const digest = s => createHash('sha256').update(s).digest();
+  const expected = digest('demo:' + accessToken);
+  const repository = createPreviewRepository(), sessions = new Map(), objects = new Map();
+  const sessionId = req => /(?:^|;\s*)volna_preview=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+  const authenticate = req => {
+    const s = sessions.get(sessionId(req));
+    return s && s.expires > Date.now() ? { subject: s.account } : null;
+  };
+  const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
+  sharp.concurrency(1);
+  sharp.cache(false);
+  let storedBytes = 0;
+  const images = createPendingImageStore({ sharp, maxBytes: 2 * 1024 * 1024, maxPixels: 2_000_000, bucket: 'ephemeral', putObject: async ({ Key, Body }) => {
+    if (objects.size >= 16 || storedBytes + Body.length > 12 * 1024 * 1024) throw Error('image capacity reached');
+    storedBytes += Body.length; objects.set(Key, Buffer.from(Body)); return { created: true };
+  } });
+  const pendingImages = { ...images, async get(key) {
+    const bytes = objects.get(key); if (!bytes) throw Error('not found'); return bytes;
+  } };
+  // Populate only fixed fictional examples, through the same private image pipeline.
+  const seeded = seed ? (async () => {
+    const student = repository.profiles.get('student'), admin = repository.profiles.get('admin');
+    for (const [title, category, color] of [
+      ['Сборник задач', 'Учёба', '#4765a6'], ['Цветные карандаши', 'Творчество', '#a65383'],
+      ['Настольная лампа', 'Вещи', '#258276'],
+    ]) {
+      const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="' + color + '"/><rect x="215" y="65" width="210" height="270" rx="18" fill="#f3d9a1"/><path d="M250 145h140m-140 32h110" stroke="#875d38" stroke-width="10" stroke-linecap="round"/></svg>');
+      const bytes = await sharp(svg).png().toBuffer();
+      const image = await images.put({ userId: student.id, bytes, contentType: 'image/png',
+        beforeWrite: key => repository.registerPendingImage(student.id, key) });
+      const row = await repository.createListing({ user_id: student.id, school_id: student.school_id,
+        title, category, description: 'Вымышленный пример для проверки стенда.', price_text: 'Бесплатно',
+        is_event: false, event_date: null, event_time: null, event_type: null, max_seats: 0,
+        image_key: image.key, photo_status: 'pending', status: 'pending' });
+      if (!row.id || !await repository.moderateListingPhoto(row.id, student.school_id, admin.id, 'approved')
+          || !await repository.moderateListing(row.id, student.school_id, admin.id, 'active')) throw Error('seed failed');
+    }
+  })() : Promise.resolve();
+  // Avoid an unhandled rejection before the first request; requests still fail closed.
+  seeded.catch(() => {});
+  const guard = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
+  const listingsApi = guard(createListingsApi({ authenticate, resolveActor, repository, pendingImages,
+    safetyKey: randomBytes(32).toString('hex') }));
+  const mediaApi = guard(createMediaApi({ authenticate, resolveActor, repository, pendingImages }));
+  const handler = createRequestHandler({ listingsApi, mediaApi, getReadiness: () => ({
+    mode: 'synthetic-ephemeral-preview', ready: true, production_ready: false,
+  }) });
+  const cookie = token => 'volna_preview=' + token + '; HttpOnly; SameSite=Strict; Path=/'
+    + (local ? '' : '; Secure') + (token ? '; Max-Age=3600' : '; Max-Age=0');
+  return createServer(async (req, res) => {
+    const end = status => { res.writeHead(status, { 'cache-control': 'no-store' }); res.end(); };
+    try {
+      await seeded;
+      if (req.headers.host !== publicUrl.host || (req.headers['sec-fetch-site']
+        && !['same-origin','none'].includes(req.headers['sec-fetch-site']))) return end(403);
+      const auth = /^Basic ([A-Za-z0-9+/]+={0,2})$/.exec(req.headers.authorization || '');
+      const decoded = auth ? Buffer.from(auth[1], 'base64') : Buffer.alloc(0);
+      if (!auth || decoded.toString('base64') !== auth[1] || !timingSafeEqual(digest(decoded), expected)) {
+        res.writeHead(401, { 'www-authenticate': 'Basic realm="Synthetic preview"', 'cache-control': 'no-store' });
+        return res.end();
+      }
+      if (!['GET','HEAD'].includes(req.method) && req.headers.origin !== origin) return end(403);
+      if (Number(req.headers['content-length'] || 0) > 5 * 1024 * 1024) return end(413);
+      const url = new URL(req.url, origin);
+      if (url.origin !== origin || /\\|%(?:2f|5c|25|2e)/i.test(req.url.split('?')[0])) return end(400);
+      res.setHeader('cache-control', 'no-store');
+      if (!local) res.setHeader('strict-transport-security', 'max-age=31536000');
+      if (url.pathname === '/sw.js') return end(404);
+      if (url.pathname === '/pwa.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return res.end('/* Preview: service workers disabled. */');
+      }
+      if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button></form></html>');
+      }
+      if (url.pathname === '/preview/login' && req.method === 'POST') {
+        let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }
+        const account = new URLSearchParams(body).get('account');
+        if (!repository.profiles.has(account)) return end(400);
+        for (const [k,v] of sessions) if (v.expires <= Date.now()) sessions.delete(k);
+        if (sessions.size >= 100) return end(503);
+        sessions.delete(sessionId(req));
+        const token = randomBytes(32).toString('hex');
+        sessions.set(token, { account, expires: Date.now() + 3600000 });
+        res.writeHead(303, { location: '/', 'set-cookie': cookie(token) }); return res.end();
+      }
+      if (url.pathname === '/auth/yandex/logout' && req.method === 'POST') {
+        sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie': cookie(''), 'content-type': 'application/json' });
+        return res.end('{"ok":true}');
+      }
+      if (url.pathname.startsWith('/preview/') || url.pathname.startsWith('/local/')) return end(404);
+      await handler(req, res);
+    } catch { if (!res.headersSent) end(503); else res.destroy(); }
+  });
+}
+
+if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+  const env = process.env;
+  const host = env.FAM_RU_PREVIEW_BIND || '127.0.0.1';
+  if (!['127.0.0.1','0.0.0.0'].includes(host) || (host === '0.0.0.0' && env.FAM_RU_PREVIEW_TRUST_TLS_PROXY !== '1'))
+    throw Error('public bind requires explicit TLS proxy configuration');
+  const port = Number(env.PORT || 4178);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('invalid port');
+  createSyntheticPreview({ origin: env.FAM_RU_PREVIEW_ORIGIN, accessToken: env.FAM_RU_PREVIEW_ACCESS_TOKEN,
+    trustedTlsProxy: env.FAM_RU_PREVIEW_TRUST_TLS_PROXY === '1' }).listen(port, host);
+}

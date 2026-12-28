@@ -10,3 +10,6 @@
 **/*.pem
 **/*.key
 **/*.log
+!deploy/
+!deploy/synthetic-preview/
+!deploy/synthetic-preview/**

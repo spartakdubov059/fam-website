@@ -1,0 +1,24 @@
+name: Volna RU synthetic preview
+on:
+  push:
+    branches: ["codex/volna-ru-validation-20261227"]
+    paths:
+      - "ru-migration/deploy/synthetic-preview/**"
+      - "ru-migration/app/backend/**"
+      - "ru-migration/app/web/**"
+      - "ru-migration/.dockerignore"
+      - ".github/workflows/volna-ru-synthetic-preview.yml"
+permissions:
+  contents: read
+jobs:
+  preview-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build isolated preview image
+        run: docker build -f ru-migration/deploy/synthetic-preview/Dockerfile -t volna-synthetic-preview ru-migration
+      - name: Test real HTTP flows in the built image
+        run: docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs

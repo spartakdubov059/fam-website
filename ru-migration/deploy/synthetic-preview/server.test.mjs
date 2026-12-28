@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { createSyntheticPreview } from './server.mjs';
+const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
+test('synthetic preview runs the real listing, photo, moderation and favorite APIs', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const server = createSyntheticPreview({ origin, accessToken: token, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const call = (path, { method = 'GET', cookie, body, type, auth = true, requestOrigin = origin } = {}) => new Promise((resolve, reject) => {
+    const headers = { host: new URL(origin).host, ...(auth ? { authorization } : {}),
+      ...(cookie ? { cookie } : {}), ...(method !== 'GET' ? { origin: requestOrigin } : {}),
+      ...(type ? { 'content-type': type } : body !== undefined ? { 'content-type': 'application/json' } : {}) };
+    const req = request({ hostname: '127.0.0.1', port, path: new URL(path, origin).pathname + new URL(path, origin).search, method, headers }, res => {
+      const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => {
+        const bytes = Buffer.concat(chunks); let data; try { data = JSON.parse(bytes); } catch { data = bytes; }
+        resolve({ status: res.statusCode, headers: res.headers, data });
+      });
+    });
+    req.on('error', reject); req.end(body === undefined ? undefined : Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const login = async account => {
+    const r = await call('/preview/login', { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'account=' + account });
+    assert.equal(r.status, 303); return r.headers['set-cookie'][0].split(';')[0];
+  };
+  try {
+    assert.equal((await call('/', { auth: false })).status, 401);
+    assert.equal((await call('/preview/login', { method: 'POST', requestOrigin: 'https://other.invalid' })).status, 403);
+    assert.equal((await call('/')).status, 200);
+    const student = await login('student'), admin = await login('admin'), second = await login('second');
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#4682b4' } }).png().toBuffer();
+    const upload = await call('/api/v1/media/pending', { method: 'POST', cookie: student, type: 'image/png', body: png });
+    assert.equal(upload.status, 201, JSON.stringify(upload.data));
+    const created = await call('/api/v1/listings', { method: 'POST', cookie: student,
+      body: { title: 'Сборник', description: 'Задачи по математике', category: 'Учёба', image_key: upload.data.image.key } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const id = created.data.id, path = '/api/v1/listings/' + id;
+    assert.equal((await call('/api/v1/listings', { cookie: second })).data.listings.length, 0);
+    assert.equal((await call(path + '/moderation', { method: 'PATCH', cookie: student, body: { decision: 'approve' } })).status, 403);
+    assert.equal((await call(path + '/moderation', { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 404);
+    assert.equal((await call(path + '/photo', { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 200);
+    assert.equal((await call(path + '/moderation', { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 200);
+    assert.equal((await call('/api/v1/listings?category=Учёба', { cookie: second })).data.listings[0].id, id);
+    assert.equal((await call(path + '/favorite', { method: 'PUT', cookie: second })).status, 200);
+    assert.deepEqual((await call('/api/v1/favorites', { cookie: second })).data.favorite_ids, [id]);
+    const photo = await call(path + '/photo', { cookie: second });
+    assert.equal(photo.status, 200); assert.equal(photo.headers['content-type'], 'image/webp');
+    const message = await call(path + '/contact', { method: 'POST', cookie: second, body: { body: 'Здравствуйте!' } });
+    assert.equal(message.status, 201, JSON.stringify(message.data)); assert.equal(message.data.status, 'pending');
+    assert.equal((await call('/api/v1/messages', { cookie: student })).data.messages.length, 0);
+    const queue = await call('/api/v1/messages/moderation', { cookie: admin });
+    assert.equal(queue.status, 200); assert.equal(queue.data.messages.length, 1);
+    assert.equal((await call('/api/v1/messages/moderation/' + message.data.id, { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 200);
+    assert.equal((await call('/api/v1/messages', { cookie: student })).data.messages.length, 1);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('seeded preview exposes fictional photos and disables service workers', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method = 'GET', extra = {}) => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method,
+      headers: { host: new URL(origin).host, authorization, ...extra } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => resolve({
+        status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString()
+      }));
+    }); req.on('error', reject); req.end(method === 'POST' ? 'account=student' : undefined);
+  });
+  try {
+    const login = await call('/preview/login', 'POST', { origin, 'content-type': 'application/x-www-form-urlencoded' });
+    assert.equal(login.status, 303);
+    const cookie = login.headers['set-cookie'][0].split(';')[0];
+    const feed = await call('/api/v1/listings', 'GET', { cookie });
+    assert.equal(JSON.parse(feed.body).listings.length, 3);
+    assert.ok(JSON.parse(feed.body).listings.every(row => row.photo_url));
+    assert.equal((await call('/sw.js')).status, 404);
+    assert.match((await call('/pwa.js')).body, /disabled/);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
