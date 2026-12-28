@@ -13,6 +13,7 @@ const RPC = {
   claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   process_fam_owner_support_handoffs: [["p_limit","integer"]],
   get_fam_staff_handoff_evidence: [true],
+  get_fam_staff_deadline_aggregates: [true],
   finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
   finish_fam_owner_development_advisory: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_plan","jsonb"],["p_evidence","jsonb"]],
   record_fam_worker_execution: [["p_outcome","text"]],
@@ -100,6 +101,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     workerInvocations.add(id);
   }
   let failNextTaskFinish = false;
+  let deadlineOverride: unknown[] | null = null;
   const db = new LocalTransaction();
   try {
     await db.query(`begin;
@@ -132,6 +134,7 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         return Response.json(rows);
       }
       if (headers.get("apikey") !== "synthetic-only-key") throw new Error("unexpected_network");
+      if (match[1] === "get_fam_staff_deadline_aggregates" && deadlineOverride !== null) return Response.json(deadlineOverride);
       if (match[1] === "claim_fam_agent_tasks") workerClaims.push(body.p_worker_id);
       if (match[1] === "finish_fam_agent_task" && failNextTaskFinish) {
         failNextTaskFinish = false;
@@ -297,6 +300,15 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         legalOwner.support_review.roles[1]?.state !== "plan_contract_checked") {
       throw new Error("support_owner_projection_failed");
     }
+    const deadlineReport = await invoke(1, { action: "staff_deadlines" });
+    if (deadlineReport.ok !== true || !Array.isArray(deadlineReport.rows)) throw new Error("deadline_report_failed");
+    deadlineOverride = [{ agent_key: "technical", overdue_queued: null, expired_leases: 0 }];
+    const invalidDeadline = await handlers[1](new Request("http://synthetic.invalid", { method: "POST",
+      headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" },
+      body: JSON.stringify({ action: "staff_deadlines" }) }));
+    if (invalidDeadline.status !== 502 || (await invalidDeadline.json()).error_code !== "invalid_staff_deadlines")
+      throw new Error("invalid_deadline_accepted");
+    deadlineOverride = null;
     const handoffReport = await invoke(1, { action: "staff_handoff_evidence" });
     const handoffRoles = handoffReport.rows?.map((row: {role_key: string}) => row.role_key).sort();
     if (handoffReport.ok !== true || JSON.stringify(handoffRoles) !==

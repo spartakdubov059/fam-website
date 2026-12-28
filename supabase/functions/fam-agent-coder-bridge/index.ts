@@ -1,3 +1,4 @@
+import { validateDeadlineRows } from "../_shared/fam-staff-deadline-validation.mjs";
 import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { validateTechnicalHealth } from "../_shared/fam-technical-health.mjs";
 import { authorizeBridgeAction } from "../_shared/fam-bridge-authorization.mjs";
@@ -237,16 +238,11 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === "staff_deadlines" && Object.keys(body).length === 1) {
-      const rows = await rpc("get_fam_staff_deadline_aggregates", {});
-      const agents = new Set(["orchestrator","technical","database","moderation","safety","quality","growth"]);
-      if (!Array.isArray(rows) || rows.length > agents.size || new Set(rows.map(r => r?.agent_key)).size !== rows.length ||
-          rows.some(r => !r || !agents.has(r.agent_key) ||
-            !Number.isSafeInteger(Number(r.overdue_queued)) || Number(r.overdue_queued) < 0 || Number(r.overdue_queued) > 10_000_000 ||
-            !Number.isSafeInteger(Number(r.expired_leases)) || Number(r.expired_leases) < 0 || Number(r.expired_leases) > 10_000_000)) {
+      const rows = validateDeadlineRows(await rpc("get_fam_staff_deadline_aggregates", {}));
+      if (rows === null) {
         return json({ ok: false, error_code: "invalid_staff_deadlines", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
       }
-      return json({ ok: true, rows: rows.map(r => ({ agent_key: r.agent_key,
-        overdue_queued: Number(r.overdue_queued), expired_leases: Number(r.expired_leases) })), diagnostic_id: diagnosticId }, 200, diagnosticId);
+      return json({ ok: true, rows, diagnostic_id: diagnosticId }, 200, diagnosticId);
     }
 
     if (body.action === "legal_publication_dates" && Object.keys(body).length === 3 &&
