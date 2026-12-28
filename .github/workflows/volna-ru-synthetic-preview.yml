@@ -154,6 +154,7 @@ jobs:
           export FAM_RU_CHROMIUM="$(command -v google-chrome || command -v chromium)"
           test -x "$FAM_RU_CHROMIUM"
           node ru-migration/deploy/synthetic-preview/browser-smoke.mjs
+          node ru-migration/deploy/synthetic-preview/staging-oauth-browser-smoke.mjs
 
   cloud-runtime-container:
     runs-on: ubuntu-latest
