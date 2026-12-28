@@ -1,5 +1,8 @@
 import { RISK_OPTIONS } from "../supabase/functions/_shared/fam-legal-risk-options.mjs";
 const SHA = /^[0-9a-f]{40}$/i;
+// Large integration PRs may exceed 200 paths. Bound the full list and reject
+// oversized evidence instead of truncating away risk signals.
+export const MAX_LEGAL_CHANGED_FILES = 500;
 const BRANCH_COMPONENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const SCOPES = new Set(["FAM_CURRENT", "FAM_RU", "SHARED"]);
 const TASK_RISK_TOPICS = Object.freeze({
@@ -104,7 +107,7 @@ export function buildLegalConsultation({ scope, branch, revision, changedFiles =
   if (typeof revision !== "string" || !SHA.test(revision)) {
     throw new Error("Legal consultation requires an exact 40-character revision.");
   }
-  if (!Array.isArray(changedFiles) || changedFiles.length > 200 ||
+  if (!Array.isArray(changedFiles) || changedFiles.length > MAX_LEGAL_CHANGED_FILES ||
       changedFiles.some((path) => typeof path !== "string" || path.length > 240 || path.startsWith("/") || path.includes(".."))) {
     throw new Error("Invalid changed-file evidence.");
   }

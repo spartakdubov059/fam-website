@@ -39,3 +39,12 @@ test("candidate review retains the original task risks even for a neutral path",
     assert.throws(() => reviewLegalPatch({ ...evidence, taskKey, paths: ["css/layout.css"] }));
   }
 });
+
+test("large candidate review scans the entire bounded path list", () => {
+  const paths = Array.from({length: 330}, (_, i) => "docs/note-" + i + ".md");
+  paths[329] = "supabase/migrations/example.sql";
+  const result = reviewLegalPatch({ ...evidence, paths });
+  assert.ok(result.risk_categories.includes("database_change"));
+  assert.equal(result.release_authority, false);
+  assert.throws(() => reviewLegalPatch({ ...evidence, paths: Array(501).fill("index.html") }));
+});

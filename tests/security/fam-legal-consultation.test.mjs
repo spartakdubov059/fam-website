@@ -81,7 +81,17 @@ test("the bridge gets advisory risk topics from the allowlisted task scope", () 
 test("missing scope, invalid revision and oversized evidence fail closed", () => {
   assert.throws(() => consult({ revision: REVISION }), /explicit product scope/);
   assert.throws(() => consult({ scope: "FAM_CURRENT", revision: "main" }), /exact 40-character revision/);
-  assert.throws(() => consult({ scope: "FAM_CURRENT", revision: REVISION, changedFiles: Array(201).fill("index.html") }), /Invalid changed-file evidence/);
+  assert.throws(() => consult({ scope: "FAM_CURRENT", revision: REVISION, changedFiles: Array(501).fill("index.html") }), /Invalid changed-file evidence/);
+});
+
+test("large integration reviews retain risks at the end of the full file list", () => {
+  const paths = Array.from({ length: 330 }, (_, i) => "docs/note-" + i + ".md");
+  paths[329] = "supabase/migrations/example.sql";
+  const result = consult({ scope: "FAM_CURRENT", revision: REVISION, changedFiles: paths });
+  assert.equal(result.evidence.changed_file_count, 330);
+  assert.ok(result.risk_categories.includes("database_change"));
+  assert.equal(result.human_review_required, true);
+  assert.equal(result.release_authority, false);
 });
 
 test("branch and exact revision must be supplied as a safe pair of scope metadata", () => {

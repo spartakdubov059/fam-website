@@ -2,14 +2,14 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildLegalConsultation } from "./fam-legal-consultation.mjs";
+import { buildLegalConsultation, MAX_LEGAL_CHANGED_FILES } from "./fam-legal-consultation.mjs";
 import { isLegalTaskKey } from "./fam-legal-task-preflight.mjs";
 
 // Screen the actual staged candidate, not the model's description of it.
 // Paths stay local. The public marker cannot authorize a release.
 export function reviewLegalPatch({ revision, tree, paths, taskKey }) {
   if (!isLegalTaskKey(taskKey) || !/^[0-9a-f]{40}$/.test(tree || "") || !Array.isArray(paths) ||
-      paths.length < 1 || paths.length > 200 ||
+      paths.length < 1 || paths.length > MAX_LEGAL_CHANGED_FILES ||
       paths.some(path => typeof path !== "string" || !path || path.startsWith("/") ||
         path.includes("..") || /[\x00-\x1f\x7f]/.test(path))) {
     throw new Error("invalid_legal_patch_evidence");
