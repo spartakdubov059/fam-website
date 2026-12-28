@@ -16,8 +16,7 @@ test('future school host preflight is offline and rejects unsafe configuration',
       FAM_RU_DATABASE_URL:'grpcs://ydb.example.test:2135/local', FAM_RU_YDB_STATIC_USER:'volna_app',
       FAM_RU_YANDEX_CLIENT_ID:'synthetic-client', FAM_RU_YANDEX_REDIRECT_URI:'https://school.example.test/auth/yandex/callback',
       FAM_RU_SESSION_SECRET:'a'.repeat(32), FAM_RU_SAFETY_HMAC_KEY:'b'.repeat(32),
-      FAM_RU_S3_ENDPOINT:'https://storage.example.test', FAM_RU_S3_BUCKET:'synthetic',
-      FAM_RU_S3_REGION:'ru-central1', FAM_RU_S3_ACCESS_KEY_ID:'synthetic-key', FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-secret',
+      FAM_RU_MEDIA_STORAGE:'filesystem',
       FAM_RU_MAIL_TRANSPORT:'smtp', FAM_RU_SMTP_HOST:'mail.example.test', FAM_RU_SMTP_PORT:'465',
       FAM_RU_SMTP_USER:'synthetic-user', FAM_RU_SMTP_FROM:'test@example.test'
     };

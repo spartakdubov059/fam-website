@@ -9,6 +9,7 @@ services:
     environment:
       FAM_RU_HOST: 0.0.0.0
       PORT: "8080"
+      FAM_RU_MEDIA_ROOT: /var/lib/volna-private-media
       FAM_RU_SMTP_PASSWORD_FILE: /run/fam-ru-secrets/smtp-password
       FAM_RU_YDB_PASSWORD_FILE: /run/fam-ru-secrets/ydb-password
     volumes:
@@ -16,6 +17,9 @@ services:
         source: ${FAM_RU_SERVER_SECRETS_DIR:?Set the private secrets directory}
         target: /run/fam-ru-secrets
         read_only: true
+      - type: bind
+        source: ${FAM_RU_SERVER_MEDIA_DIR:?Set the private persistent media directory}
+        target: /var/lib/volna-private-media
     ports:
       - "127.0.0.1:8080:8080"
     read_only: true

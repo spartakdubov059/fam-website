@@ -1,3 +1,4 @@
+import { createFilesystemPrivateStore } from './media/filesystem-private-store.mjs';
 import { createSmtpVerificationSender } from './services/smtp-verification-mail.mjs';
 import { parseTrustedReviewIds } from './services/ru-pr-review-evidence.mjs';
 import { Driver } from '@ydbjs/core';
@@ -182,15 +183,20 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const safetyKey = env.FAM_RU_SAFETY_HMAC_KEY || (yandexConfigured ? env.FAM_RU_SESSION_SECRET : null);
   const oidcConfigured = authConfig.valid && authConfig.oidcConfigured;
   if (!databaseUrl || (!yandexConfigured && !oidcConfigured && allowBackgroundJobsOnly !== true)) return null;
+  const mediaTransport = env.FAM_RU_MEDIA_STORAGE || 's3';
+  if (!['s3','filesystem'].includes(mediaTransport)) throw new TypeError('invalid_media_storage');
+  if (mediaTransport === 'filesystem' && Object.keys(env).some(key => key.startsWith('FAM_RU_S3_') && env[key] && env[key] !== '0'))
+    throw new TypeError('conflicting_media_storage_configuration');
   const mediaMetadata = env.FAM_RU_S3_YANDEX_METADATA || '0';
   if (!['0','1'].includes(mediaMetadata)) throw new TypeError('invalid_s3_metadata_configuration');
-  const mediaConfigured = Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
+  const mediaConfigured = mediaTransport === 'filesystem' ? Boolean(env.FAM_RU_MEDIA_ROOT) : Boolean(env.FAM_RU_S3_ENDPOINT && env.FAM_RU_S3_BUCKET
     && (mediaMetadata === '1' || (env.FAM_RU_S3_ACCESS_KEY_ID && env.FAM_RU_S3_SECRET_ACCESS_KEY)));
   const sendRoleVerificationEmail = mailTransport === 'smtp'
     ? createSmtpVerificationSender({ host: env.FAM_RU_SMTP_HOST, port: env.FAM_RU_SMTP_PORT,
       user: env.FAM_RU_SMTP_USER, passwordFile: env.FAM_RU_SMTP_PASSWORD_FILE, from: env.FAM_RU_SMTP_FROM })
     : createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL, fetchImpl: postboxFetch });
-  const pendingImages = mediaConfigured ? createS3PendingImageStore(env) : null;
+  const pendingImages = mediaConfigured ? (mediaTransport === 'filesystem'
+    ? createFilesystemPrivateStore(env.FAM_RU_MEDIA_ROOT) : createS3PendingImageStore(env)) : null;
   const probeMediaReadiness = createMediaReadinessProbe(pendingImages);
   const credentialsProvider = createYdbCredentials(env);
   const driver = new Driver(databaseUrl, { credentialsProvider, ...getYdbDiscoveryOptions(env) });
