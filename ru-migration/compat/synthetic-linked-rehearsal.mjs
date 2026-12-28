@@ -109,12 +109,12 @@ const steps=[
   {name:'school_catalog',factory:createSchoolCatalogYdbImporter,rows:'rows'},
   {name:'agent_event_archive',factory:sql=>createYdbAgentEventArchiveWriter(sql,{requireCompleteTarget:true}),rows:'rows'},
   {name:'legacy_profiles',rows:'stage_snapshots',factory(sql,plan,plans){
-    const schoolIds=plans[17].rows.map(row=>row.id);
+    const schoolIds=linkedPlan(plans,'school_catalog').rows.map(row=>row.id);
     const repository=createLegacyProfileStageRepository(sql,{schoolIds});
     return {importBatch:exported=>stageLegacyProfileExport({exported,repository,schoolIds})};
   }},
   {name:'profile_avatars',rows:'rows',factory(sql,plan,plans,{mediaStore}){
-    const profile=plans[19];
+    const profile=linkedPlan(plans,'legacy_profiles');
     const prepared=prepareProfileAvatarYdbImportPlan(profile);
     if(plan.code!=='PROFILE_AVATAR_LINKED_PLAN'||plan.profile_manifest_sha256!==profile.stage_manifest_sha256
       ||!prepared.ok||plan.media_manifest_sha256!==profile.avatar_media_manifest_sha256||hash(plan.rows)!==plan.media_manifest_sha256)
@@ -152,10 +152,10 @@ const steps=[
     }};
   }},
   {name:'idea_review_queue',rows:'rows',factory(sql,plan,plans){
-    return createLinkedIdeaQueueVerifier(sql,plans[6]);
+    return createLinkedIdeaQueueVerifier(sql,linkedPlan(plans,'ideas'));
   }},
   {name:'legacy_events',rows:'rows',factory(sql,plan,plans,{mediaStore}){
-    return createLinkedLegacyEventImporter(sql,plans[0].listings,mediaStore);
+    return createLinkedLegacyEventImporter(sql,linkedPlan(plans,'listings').listings,mediaStore);
   }},
   {name:'reviewed_dispositions',rows:'rows',factory(sql,plan,plans,{runId}){
     return createLinkedDispositionVerifier(sql,{runId});
@@ -189,6 +189,13 @@ const isValidatedEmpty=(i,result,plan)=>Boolean(emptyCodes[i]&&result?.code===em
     :i===8?plan.requests.length+plan.history.length===0:plan[steps[i].rows].length===0));
 export const SYNTHETIC_CATALOG_STEP_COUNT = steps.length;
 export const SYNTHETIC_CATALOG_STEP_NAMES = Object.freeze(steps.map(step => step.name));
+// Domain rehearsals may use a valid prefix of the catalog.
+function linkedPlan(plans, name) {
+  const index = SYNTHETIC_CATALOG_STEP_NAMES.indexOf(name);
+  if (!Array.isArray(plans) || index < 0 || index >= plans.length || !plans[index])
+    throw new Error('LINKED_CATALOG_DEPENDENCY_MISSING');
+  return plans[index];
+}
 // Archive consumers must use the same named catalog as the importer. A new
 // step must never silently select a different plan in a backup.
 export function syntheticCatalogPlan(plans, name) {
