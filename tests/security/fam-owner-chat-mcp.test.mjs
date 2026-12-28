@@ -12,6 +12,8 @@ test("MCP schemas enumerate only implemented tools and cannot be mutated",()=>{
  assert.equal(a.find(x=>x.name==="submit_task").annotations.readOnlyHint,false);
  assert.ok(a[0].inputSchema.properties.command.enum.includes("add_feedback_button"));
  assert.ok(a[0].inputSchema.properties.command.enum.includes("fix_announcements_display"));
+ for(const command of ["assess_team","review_legal_scope","inspect_staff_status"])
+   assert.ok(a[0].inputSchema.properties.command.enum.includes(command));
  assert.equal(a.find(x=>x.name==="history").annotations.readOnlyHint,true);
  assert.ok(a.every(x=>x.inputSchema.additionalProperties===false));
  a[0].inputSchema.properties.command.enum.push("deploy");

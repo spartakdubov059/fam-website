@@ -176,6 +176,36 @@ try {
       assert.deepEqual(plan[field].proposal_keys, ["review_listing_discovery", "review_idea_feedback_loop"]);
     }
   }
+  // Exercise the fixed chat commands against the actual disposable RPCs.
+  // Separate synthetic owner keeps the real hourly intake limit in force.
+  await query("reset role; insert into auth.users(id) values ('22222222-2222-4222-8222-222222222222'); " +
+    "insert into private.fam_owner_authorizations(user_id,enabled) values ('22222222-2222-4222-8222-222222222222',true);");
+  for (const [command, role, step] of [
+    ["assess_team", "orchestrator", "inspect_aggregate_operations"],
+    ["review_legal_scope", "legal", "legal_advisory"],
+    ["inspect_staff_status", "orchestrator", "inspect_aggregate_operations"],
+  ]) {
+    const chat = createOwnerChatAdapter({ ownerRpc: async (name, args) => {
+      const session = "reset role; select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true); " +
+        "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; ";
+      if (name === "submit_fam_owner_request") {
+        return query(session + result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.submit_fam_owner_request(" +
+          quote(args.p_idempotency_key) + "::uuid," + quote(args.p_scope) + "," + quote(args.p_request_text) + ") t"));
+      }
+      assert.equal(name, "get_fam_owner_request_triage");
+      return query(session + result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_owner_request_triage(" +
+        quote(args.p_request_id) + "::uuid) t"));
+    }});
+    const receipt = await chat("submit_task", {command, scope:"FAM_CURRENT", idempotency_key:randomUUID()});
+    assert.equal(receipt.ok, true);
+    await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
+    assert.deepEqual(await processOwnerTriage(rpc), {claimed:1,plans:1,dispatched:0,clarification:0,unsaved:0});
+    const report = await chat("get_boss_report", {request_id:receipt.request_id});
+    assert.equal(report.lead_role, role);
+    assert.equal(report.next_step, step);
+    assert.equal(report.release_authorized, false);
+    assert.ok(role === "legal" ? report.legal_advisory : report.operations_snapshot);
+  }
   // An unrecognized request must finish as clarification without creating a coder task.
   const countTasks = () => query("reset role; " + result("select count(*) from private.fam_agent_tasks"));
   const tasksBefore = await countTasks();
@@ -199,7 +229,7 @@ try {
   const finalDigest = await refreshOwnerDigest();
   assert.equal(finalDigest?.scope, "FAM_CURRENT");
   assert.equal(finalDigest.release_authorized, false);
-  const expectedPlans = new Map([["orchestrator",1],["safety",2],["legal",1],["growth",1]]);
+  const expectedPlans = new Map([["orchestrator",3],["safety",2],["legal",2],["growth",1]]);
   for (const row of finalDigest.roles) {
     assert.equal(row.plans_24h, (initialPlans.get(row.role) || 0) + (expectedPlans.get(row.role) || 0), "digest_plan_count:" + row.role);
   }

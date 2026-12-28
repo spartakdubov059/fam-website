@@ -304,3 +304,34 @@ test("every supported legal topic returns bounded alternatives without legal app
   assert.match(result.guidance.find(item=>item.topic==="external_processing").recommendation,/локальную обработку/);
   assert.match(result.guidance.find(item=>item.topic==="moderation").qa_check,/травли/);
 });
+
+test("staff and legal commands reach the existing non-model routes",async()=>{
+  for (const [command,canonical,role,step] of [
+    ["assess_team","Оцени эффективность сотрудников штаба","orchestrator","inspect_aggregate_operations"],
+    ["review_legal_scope","Проверь юридический регламент","legal","legal_advisory"],
+    ["inspect_staff_status","Покажи состояние штаба","orchestrator","inspect_aggregate_operations"],
+  ]) {
+    let submitted,plan;
+    const call=createOwnerChatAdapter({ownerRpc:async(name,p)=>{
+      if(name==="submit_fam_owner_request") {
+        assert.equal(p.p_request_text,canonical); submitted=p;
+        return [{request_id:id,request_status:"triage_pending",inserted:true}];
+      }
+      assert.equal(name,"get_fam_owner_request_triage");
+      return [{request_id:id,triage_status:"plan_ready",plan}];
+    }});
+    assert.equal((await call("submit_task",{...args,command})).ok,true);
+    const outcome=await processOwnerTriage(async(name,p)=>{
+      if(name==="claim_fam_owner_request_triage")return [{request_id:id,lease_token:key,
+        scope:submitted.p_scope,request_text:submitted.p_request_text}];
+      assert.equal(name,"finish_fam_owner_request_triage");
+      assert.equal(p.p_status,"plan_ready");
+      assert.equal(p.p_plan.executor_task_key,null);
+      plan=p.p_plan;return true;
+    });
+    assert.equal(outcome.plans,1);assert.equal(outcome.dispatched,0);
+    const report=await call("get_boss_report",{request_id:id});
+    assert.equal(report.lead_role,role);assert.equal(report.next_step,step);
+    assert.equal(report.release_authorized,false);
+  }
+});

@@ -11,7 +11,11 @@ const commands = Object.freeze({
   audit_frontend_runtime: "Провести аудит клиентских ошибок JavaScript",
   add_feedback_button: "Добавь кнопку обратной связи на страницу проекта",
   fix_announcements_display: "Исправь отображение блока объявлений на сайте",
+  assess_team: "Оцени эффективность сотрудников штаба",
+  review_legal_scope: "Проверь юридический регламент",
+  inspect_staff_status: "Покажи состояние штаба",
 });
+export const ownerCommandKeys = Object.freeze(Object.keys(commands));
 const uuid = v => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const v4 = v => uuid(v) && v[14] === "4";
 const exact = (v, keys) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k));
