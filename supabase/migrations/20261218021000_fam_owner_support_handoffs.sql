@@ -38,6 +38,7 @@ declare
   rel oid;
   signature text;
   relation_name text;
+  failed_attempts integer;
 begin
   if pg_catalog.current_setting('request.jwt.claim.role',true) is distinct from 'service_role'
      and current_user <> 'service_role' then
@@ -53,6 +54,9 @@ begin
     order by t.updated_at,t.request_id
     for update skip locked limit p_limit
   loop
+    -- One unavailable source must not roll back unrelated handoffs in the batch.
+    -- A second failure closes only this check, without authorizing any release.
+    begin
     expected := case item.plan->>'next_step'
       when 'legal_advisory' then '["safety","quality"]'::jsonb
       when 'security_review' then '["legal","quality"]'::jsonb
@@ -157,7 +161,28 @@ begin
       'roles',roles,'security_checks',checks,'observations',observations,'release_authorized',false,'checked_at',pg_catalog.clock_timestamp());
     insert into private.fam_owner_support_reviews(request_id,evidence) values(item.request_id,evidence);
     update private.fam_owner_request_triage set plan=plan || pg_catalog.jsonb_build_object('support_review',evidence)
+      || case when item.plan->'support_failure'->>'code'='support_check_retry'
+        then pg_catalog.jsonb_build_object('support_failure',pg_catalog.jsonb_build_object('attempts',1,'code','support_recovered'))
+        else '{}'::jsonb end
       where request_id=item.request_id;
+    exception when others then
+      failed_attempts := case when item.plan->'support_failure'->>'attempts' ~ '^[0-2]$'
+        then (item.plan->'support_failure'->>'attempts')::integer + 1 else 1 end;
+      if failed_attempts >= 2 then
+        evidence := pg_catalog.jsonb_build_object('version',1,'contract_valid',false,
+          'roles','[]'::jsonb,'security_checks',null,
+          'observations',pg_catalog.jsonb_build_object('technical',null,'operations',null,'legal_topics','[]'::jsonb),
+          'release_authorized',false,'checked_at',pg_catalog.clock_timestamp());
+        insert into private.fam_owner_support_reviews(request_id,evidence) values(item.request_id,evidence);
+        update private.fam_owner_request_triage set plan=plan || pg_catalog.jsonb_build_object(
+          'support_review',evidence,'support_failure',pg_catalog.jsonb_build_object('attempts',2,'code','support_check_failed'))
+          where request_id=item.request_id;
+      else
+        update private.fam_owner_request_triage set plan=plan || pg_catalog.jsonb_build_object(
+          'support_failure',pg_catalog.jsonb_build_object('attempts',1,'code','support_check_retry'))
+          where request_id=item.request_id;
+      end if;
+    end;
     total := total+1;
   end loop;
   return total;

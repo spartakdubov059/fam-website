@@ -173,6 +173,8 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           technical_snapshot:technicalProjection(plan.technical_snapshot,plan,row.triage_status),
           development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
           ...(plan.support_review ? {support_review:supportProjection(plan.support_review,plan,row.triage_status)} : {}),
+          ...(row.triage_status==="plan_ready" && plan.support_failure?.code==="support_check_failed" &&
+            plan.support_failure?.attempts===2 ? {support_failure:"support_check_failed"} : {}),
           evidence:"owner_scoped_queue_status",release_authorized:false});
       }
       if(operation==="history"){

@@ -4,6 +4,13 @@ import {createOwnerChatAdapter} from "../../supabase/functions/fam-owner-task-in
 import {processOwnerTriage} from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 const id="8d9f09ef-168c-43c5-9927-6a576a06d83f", key="4f4f0114-d465-44bd-bbb5-4448d2bb7b42", task="0e9f09ef-168c-43c5-9927-6a576a06d83f";
 const args={command:"audit_accessibility",scope:"FAM_CURRENT",idempotency_key:key};
+test("support failure is reported only for the bounded terminal code",async()=>{
+ const call=value=>createOwnerChatAdapter({ownerRpc:async()=>[{request_id:id,triage_status:"plan_ready",
+   plan:{support_failure:value}}]})("get_boss_report",{request_id:id});
+ assert.equal((await call({code:"support_check_failed",attempts:2})).support_failure,"support_check_failed");
+ for(const value of [{code:"support_check_retry",attempts:1},{code:"support_check_failed",attempts:1},
+   {code:"private_error",attempts:2}]) assert.equal((await call(value)).support_failure,undefined);
+});
 test("support evidence is bound to the planned roles and cannot grant approval",async()=>{
  const review={version:1,contract_valid:true,roles:[{role:"safety",state:"issues_found"},
    {role:"quality",state:"plan_contract_checked"}],security_checks:{protected_rpc_permissions:false,

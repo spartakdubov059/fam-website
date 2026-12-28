@@ -75,6 +75,45 @@ begin
   exception when invalid_parameter_value then null; end;
 end;
 $test$;
+-- Inject a failing observation source. One broken handoff must not stop
+-- another, and a persistent failure must stop after two attempts.
+savepoint support_fault;
+do $fault_test$
+declare broken uuid := '77777777-7777-4777-8777-777777777777';
+  other uuid := '77777777-7777-4777-8777-777777777778';
+  e jsonb;
+  n integer;
+begin
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  select id,'11111111-1111-4111-8111-111111111111',id,'FAM_CURRENT','Synthetic fault test'
+  from (values(broken),(other)) x(id);
+  update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+    plan='{"lead_role":"safety","next_step":"confirm_technical_issue","reason_code":"technical_issue","support_roles":["technical","quality","orchestrator"]}'
+    where request_id=broken;
+  update private.fam_owner_request_triage set status='plan_ready',finished_at=now(),
+    plan='{"lead_role":"legal","next_step":"legal_advisory","reason_code":"legal_scope","support_roles":["safety","quality"]}'
+    where request_id=other;
+  execute $ddl$create or replace function public.get_fam_technical_health_observation()
+    returns jsonb language plpgsql stable security invoker set search_path = ''
+    as $fault$ begin raise exception 'synthetic_source_failure'; end; $fault$ $ddl$;
+  n := public.process_fam_owner_support_handoffs(3);
+  if n <> 2
+     or not exists(select 1 from private.fam_owner_support_reviews where request_id=other)
+     or exists(select 1 from private.fam_owner_support_reviews where request_id=broken)
+     or (select plan->'support_failure'->>'attempts' from private.fam_owner_request_triage where request_id=broken) is distinct from '1'
+  then raise exception 'Support failure isolation failed'; end if;
+  n := public.process_fam_owner_support_handoffs(3);
+  if n <> 1 then raise exception 'Support retry missing'; end if;
+  n := public.process_fam_owner_support_handoffs(3);
+  if n <> 0 then raise exception 'Support retry bound failed'; end if;
+  select evidence into strict e from private.fam_owner_support_reviews where request_id=broken;
+  if e->>'contract_valid' <> 'false' or e->>'release_authorized' <> 'false'
+     or (select plan->'support_failure'->>'code' from private.fam_owner_request_triage where request_id=broken) <> 'support_check_failed'
+  then raise exception 'Support failure recorded as success'; end if;
+end;
+$fault_test$;
+rollback to savepoint support_fault;
+release savepoint support_fault;
 -- Rehearse the non-destructive rollback permission boundary.
 savepoint support_rollback;
 \ir ../../docs/sql/fam-owner-support-rollback.sql
