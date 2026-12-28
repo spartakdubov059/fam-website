@@ -85,7 +85,11 @@ export function references(path, source, files, { constantReferences=true }={}) 
       if (target) add(value, declared===target ? 'declared_constant_url' : 'constant_url');
     }
   }
-  return { edges, unresolved:[...new Set(unresolved)], dynamic:/\b(?:new\s+URL|import|require)\s*\([^\n)]*\+/.test(source) };
+  // Non-literal import/require arguments cannot be resolved statically either.
+  const dynamicCall = [...source.matchAll(/\b(?:import|require)\s*\(\s*([^\n)]+)/g)]
+    .some(match => !/^(?:"[^"]*"|'[^']*')\s*$/.test(match[1].trim()));
+  return { edges, unresolved:[...new Set(unresolved)],
+    dynamic:dynamicCall || /\b(?:new\s+URL|import|require)\s*\([^\n)]*\+/.test(source) };
 }
 export function buildIndex(files, options={}) {
   const graph = new Map();
