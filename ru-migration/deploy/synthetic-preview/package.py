@@ -23,5 +23,10 @@ with tarfile.open(fileobj=io.BytesIO(archive)) as source, open(output, "xb") as 
             continue
         if name == "deploy/synthetic-preview/Dockerfile":
             name = "Dockerfile"
-        result.writestr(name, source.extractfile(item).read())
+        if name == "deploy/synthetic-preview/start-local.command":
+            name = "start-local.command"
+        info = zipfile.ZipInfo(name)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = (0o100755 if name == "start-local.command" else 0o100644) << 16
+        result.writestr(info, source.extractfile(item).read())
 print("Prepared", output, "from", sha)
