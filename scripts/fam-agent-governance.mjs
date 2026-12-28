@@ -212,6 +212,11 @@ export function summarizeQwenRuns(runs = []) {
     };
     const prCreated = outcome === "patch_prepared" && qaVerified &&
       successfulStep("Подготовить PR без публикации", "Создать PR; публикация всегда требует решения владельца");
+    const creationMarkers = (run.jobs || []).filter(item => item.name === "Подготовить PR без публикации")
+      .flatMap(item => Array.isArray(item.steps) ? item.steps : [])
+      .filter(step => step.conclusion === "success" && /^PR \/ создан #[1-9][0-9]{0,7}$/.test(step.name || ""));
+    const createdNumber = prCreated && creationMarkers.length === 1
+      ? Number(creationMarkers[0].name.match(/#([0-9]+)$/)[1]) : null;
     const prRecorded = prCreated && successfulStep("Записать проверенную ссылку PR",
       "Сверить точную ревизию PR и записать ссылку");
     rows.push({
@@ -226,7 +231,8 @@ export function summarizeQwenRuns(runs = []) {
       qa_job_failed: verifyJob?.conclusion === "failure",
       // Count the successful creation step, even if a later reporting step
       // fails. A successful job alone is not evidence that a PR was created.
-      pr_created: prCreated,
+      pr_prepared: prCreated,
+      created_number: createdNumber,
       pr_recorded: prRecorded,
       estimated_runner_minutes: (run.jobs || []).reduce((sum, item) => {
         const milliseconds = Math.max(0, dateMs(item.completed_at || run.updated_at) - dateMs(item.started_at || run.created_at));
@@ -254,7 +260,8 @@ export function summarizeQwenRuns(runs = []) {
       (row.outcome === "unknown" || row.outcome === "invalid")),
     qa_passed: count((row) => row.qa_passed),
     qa_job_failed: count((row) => row.qa_job_failed),
-    pr_created: count((row) => row.pr_created),
+    pr_created: new Set(rows.map(row => row.created_number).filter(Number.isSafeInteger)).size,
+    pr_prepared: count((row) => row.pr_prepared),
     pr_recorded: count((row) => row.pr_recorded),
     estimated_runner_minutes: rows.reduce((sum, row) => sum + row.estimated_runner_minutes, 0),
     p95_duration_minutes: sorted.length ? Math.ceil(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 60_000) : 0,
@@ -762,7 +769,7 @@ function executiveStaffSummary(coverage, pulls, { warnings, qwenMetrics, agentMe
     ? agentMetrics.reduce((sum, row) => sum + row.completed, 0) : null;
   const qa = qwenMetrics && [qwenMetrics.model_generated, qwenMetrics.qa_passed, qwenMetrics.pr_created].every(validCount)
     ? "По проверенной выборке Qwen — патчей " + qwenMetrics.model_generated +
-      ", прошли QA " + qwenMetrics.qa_passed + ", создано PR " + qwenMetrics.pr_created +
+      ", прошли QA " + qwenMetrics.qa_passed + ", новых подтверждённых PR " + qwenMetrics.pr_created +
       ". Публикация этими числами не подтверждается."
     : "Результаты разработки и QA по выборке Qwen не подтверждены.";
   const priority = { high: 0, medium: 1, low: 2 };
@@ -879,7 +886,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
       ", код не подтверждён " + (qwenMetrics.model_unknown || 0) +
       ", модель не запущена при неизвестной причине " + (qwenMetrics.model_not_run || 0) +
       ", отменено запусков " + (qwenMetrics.cancelled || 0) + ".");
-    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", PR открыт " + qwenMetrics.pr_created + ", ссылка проверена и записана " + (qwenMetrics.pr_recorded || 0) + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
+    lines.push("Qwen за последние запуски: всего " + qwenMetrics.runs + ", успешны " + qwenMetrics.successful + ", с ошибкой " + qwenMetrics.failed + ", без задачи " + qwenMetrics.no_task + ", анализ без patch " + qwenMetrics.model_no_patch + ", patch сгенерирован " + qwenMetrics.model_generated + ", QA job успешно " + qwenMetrics.qa_passed + ", QA job с ошибкой " + (qwenMetrics.qa_job_failed || 0) + ", новых уникальных PR с подтверждением " + qwenMetrics.pr_created + ", PR подготовлен или найден в запусках " + (qwenMetrics.pr_prepared || 0) + ", ссылка проверена и записана " + (qwenMetrics.pr_recorded || 0) + ", примерные runner-минуты " + qwenMetrics.estimated_runner_minutes + ", p95 длительности " + qwenMetrics.p95_duration_minutes + " мин.");
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));

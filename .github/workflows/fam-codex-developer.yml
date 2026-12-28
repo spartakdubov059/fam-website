@@ -630,13 +630,21 @@ jobs:
             echo "- Production этим workflow не изменяется."
             echo "- Любое объединение PR и публикация требуют отдельного явного разрешения владельца."
           } > "$RUNNER_TEMP/fam-agent-pr-body.md"
+          PR_CREATED=false
           if [[ -z "$PR_URL" ]]; then
             PR_URL="$(gh pr create --draft --base main --head "$BRANCH" --title "Предложение локального ИИ: исправление FAM" --body-file "$RUNNER_TEMP/fam-agent-pr-body.md")"
+            PR_CREATED=true
           fi
+          [[ "$PR_URL" =~ ^https://github\.com/[^/]+/[^/]+/pull/([1-9][0-9]{0,7})$ ]] || exit 1
+          echo "number=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "created=$PR_CREATED" >> "$GITHUB_OUTPUT"
           echo "requires_approval=true" >> "$GITHUB_OUTPUT"
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
+      - name: "PR / создан #${{ steps.pr.outputs.number }}"
+        if: steps.pr.outputs.created == 'true'
+        run: echo "New draft PR created"
       - name: Сохранить отчёт о PR
         if: always()
         run: |

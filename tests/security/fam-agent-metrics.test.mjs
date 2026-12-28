@@ -52,7 +52,8 @@ test("metrics distinguish no-task, analysis, generation, independent QA and PR",
     { ...base, id: 1, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Очередь Qwen / no_task", conclusion: "success" }, { name: "Скачать бесплатную модель с лицензией Apache 2.0", conclusion: "skipped" }] }] },
     { ...base, id: 2, jobs: [{ name: "Локальная модель готовит исправление", conclusion: "success", started_at: base.created_at, completed_at: base.updated_at, steps: [{ name: "Запустить локальную модель и подготовить patch", conclusion: "success" }, { name: "Результат Qwen / patch_prepared", conclusion: "success" }] }, { name: "Независимая проверка без модели и секретов", conclusion: "success", steps: ["Проверить базовую ревизию и разрешённые файлы", "Выполнить полный набор регрессионных тестов",
       "Проверить синтаксис скриптов локального агента", "Проверить синтаксис встроенного JavaScript",
-      "Выполнить предложенные регрессионные тесты"].map(name => ({ name, conclusion: "success" })) }, { name: "Подготовить PR без публикации", conclusion: "success", steps: [{ name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" }] }] },
+      "Выполнить предложенные регрессионные тесты"].map(name => ({ name, conclusion: "success" })) }, { name: "Подготовить PR без публикации", conclusion: "success", steps: [{ name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" },
+      { name: "PR / создан #4242", conclusion: "success" }] }] },
   ]);
   assert.equal(runs.no_task, 1);
   assert.equal(runs.model_generated, 1);

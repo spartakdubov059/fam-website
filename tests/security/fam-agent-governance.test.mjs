@@ -283,7 +283,7 @@ test("executive summary separates completed tasks, QA and deployment and priorit
   });
   const summary = report.split("## ARBITER")[0];
   assert.match(summary, /завершено задач: 3/);
-  assert.match(summary, /патчей 2, прошли QA 1, создано PR 1/);
+  assert.match(summary, /патчей 2, прошли QA 1, новых подтверждённых PR 1/);
   assert.match(summary, /Публикация этими числами не подтверждается/);
   assert.ok(summary.indexOf("критический сигнал") < summary.indexOf("низкий сигнал"));
   assert.match(summary, /PR для проверки владельцем: #42/);
@@ -509,7 +509,8 @@ test("PR metrics require the actual successful creation step, even if later repo
     run(job, "success", [created], "patch_prepared", "failure"),
     run(job, "success", [created], "invalid"),
   ]);
-  assert.equal(metrics.pr_created, 2);
+  assert.equal(metrics.pr_created, 0); // legacy runs have no new-creation marker
+  assert.equal(metrics.pr_prepared, 2);
   assert.equal(metrics.qa_passed, 5);
 });
 
@@ -529,8 +530,13 @@ test("PR creation and recording are separate verified stages", async () => {
     { name: "Подготовить PR без публикации", steps: [
       { name: "Создать PR; публикация всегда требует решения владельца", conclusion: "success" }] },
   ];
+  const prepared = jobs[2];
+  const created = { ...prepared, steps: [...prepared.steps, { name: "PR / создан #4242", conclusion: "success" }] };
+  assert.equal(summarizeQwenRuns([{ jobs: [...jobs.slice(0, 2), created] },
+    { jobs: [...jobs.slice(0, 2), created] }]).pr_created, 1);
   const record = { name: recordJob, steps: [{ name: recordStep, conclusion: "success" }] };
-  assert.equal(summarizeQwenRuns([{ jobs }]).pr_created, 1);
+  assert.equal(summarizeQwenRuns([{ jobs }]).pr_created, 0);
+  assert.equal(summarizeQwenRuns([{ jobs }]).pr_prepared, 1);
   assert.equal(summarizeQwenRuns([{ jobs }]).pr_recorded, 0);
   assert.equal(summarizeQwenRuns([{ jobs: [...jobs, record] }]).pr_recorded, 1);
   assert.equal(summarizeQwenRuns([{ jobs: [...jobs, record, record] }]).pr_recorded, 0);
