@@ -13,6 +13,7 @@ begin
   with candidates as (
     select t.id from private.fam_agent_tasks t
     where t.agent_key='technical' and t.task_type='coder_patch_request'
+      and private.is_fam_current_staff_task(t.id,t.payload)
       and not t.approval_required and t.status in ('claimed','in_progress')
       and t.lease_expires_at <= pg_catalog.now()
       and t.claimed_by ~ '^fam-agent-qwen-coder-v1(-[1-9][0-9]{0,19}-[1-9][0-9]{0,8})?$'
@@ -55,6 +56,7 @@ begin
   with candidates as (
     select t.id from private.fam_agent_tasks t
     where t.agent_key='technical' and t.task_type='coder_patch_request'
+      and private.is_fam_current_staff_task(t.id,t.payload)
       and not t.approval_required and t.status='queued'
       and t.created_at < pg_catalog.now()-interval '7 days'
       and (

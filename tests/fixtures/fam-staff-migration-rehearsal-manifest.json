@@ -57,7 +57,7 @@
   },
   {
     "file": "20261217170000_fam_expired_coder_dispatch_recovery.sql",
-    "sha256": "b53c7e7fff92d1e852d772b45cd492d2901a48ded4580f1a83adc2d729245953"
+    "sha256": "ef6beec7dbda85e9e523a172415747be7a0f21937076deaf26aee44e52288e1f"
   },
   {
     "file": "20261217180000_fam_owner_canonical_request_phrases.sql",
@@ -97,7 +97,7 @@
   },
   {
     "file": "20261218003000_fam_reserved_owner_claim_priority.sql",
-    "sha256": "59c7acfc0c4dbf78f37acec74f280c86b6a7562fcc1bbbee8ec45acf6264feec"
+    "sha256": "1dfbaf51d6abd34f705a94926167d622d0ff408115b3a8f1e9ae3bccbcac88b5"
   },
   {
     "file": "20261218004000_fam_owner_polite_request_forms.sql",

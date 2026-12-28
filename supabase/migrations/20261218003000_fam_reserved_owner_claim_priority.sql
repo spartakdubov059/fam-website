@@ -27,4 +27,31 @@ begin
   execute pg_catalog.replace(definition,anchor,replacement);
 end;
 $migration$;
+
+-- Fence every mutation and claim to the current project. Owner tasks also
+-- require a current, queued Boss link; an orphan must never reach inference.
+do $migration$
+declare
+  fn pg_catalog.regprocedure := pg_catalog.to_regprocedure('public.claim_fam_agent_coder_tasks(text,integer,integer)');
+  definition text;
+  anchor text := $anchor$where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false$anchor$;
+  replacement text := $replacement$where t.agent_key='technical' and t.task_type='coder_patch_request' and t.approval_required=false
+      and private.is_fam_current_staff_task(t.id,t.payload)
+      and (t.source <> 'owner_request' or exists (
+        select 1 from private.fam_owner_request_triage r
+        where r.agent_task_id=t.id and r.request_scope='FAM_CURRENT' and r.status='task_queued'
+      ))$replacement$;
+  active_anchor text := $anchor$where active.id<>t.id and active.agent_key='technical' and active.task_type='coder_patch_request'$anchor$;
+begin
+  definition := pg_catalog.pg_get_functiondef(fn);
+  if definition is null or
+     (pg_catalog.length(definition)-pg_catalog.length(pg_catalog.replace(definition,anchor,''))) <> 5*pg_catalog.length(anchor) or
+     (pg_catalog.length(definition)-pg_catalog.length(pg_catalog.replace(definition,active_anchor,''))) <> pg_catalog.length(active_anchor)
+  then raise exception 'Unexpected coder scope contract'; end if;
+  definition := pg_catalog.replace(definition,anchor,replacement);
+  definition := pg_catalog.replace(definition,active_anchor,active_anchor ||
+    ' and private.is_fam_current_staff_task(active.id,active.payload)');
+  execute definition;
+end;
+$migration$;
 commit;

@@ -38,5 +38,39 @@ from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1001-1',1,7200)
   \quit 1
 \endif
 reset role;
+-- A linked RU task and an orphan owner task must never be claimed by FAM.
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,priority,approval_required,payload)
+values
+ ('00000000-0000-4000-8000-000000000071','technical','coder_patch_request','Synthetic RU','Synthetic only',
+  'queued','owner_request','urgent',false,'{"task_key":"audit_accessibility","event_code":"owner_request","page_area":"other","occurrences":0}'),
+ ('00000000-0000-4000-8000-000000000072','technical','coder_patch_request','Synthetic orphan','Synthetic only',
+  'queued','owner_request','urgent',false,'{"task_key":"audit_accessibility","event_code":"owner_request","page_area":"other","occurrences":0}');
+insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+values ('00000000-0000-4000-8000-000000000073','11111111-1111-4111-8111-111111111111',
+  '00000000-0000-4000-8000-000000000073','FAM_CURRENT','Synthetic only');
+update private.fam_owner_request_triage set request_scope='FAM_RU',status='task_queued',
+  agent_task_id='00000000-0000-4000-8000-000000000071',finished_at=now()
+where request_id='00000000-0000-4000-8000-000000000073';
+do $test$
+begin
+  perform * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1002-1',1,7200);
+  if exists (select 1 from private.fam_agent_tasks
+    where id in ('00000000-0000-4000-8000-000000000071','00000000-0000-4000-8000-000000000072')
+      and (status<>'queued' or attempt_count<>0)) then
+    raise exception 'Foreign or orphan owner task was claimed';
+  end if;
+  update private.fam_agent_tasks set status='in_progress',claimed_by='fam-agent-qwen-coder-v1-1003-1',
+    lease_expires_at=now()-interval '1 minute',attempt_count=1
+    where id='00000000-0000-4000-8000-000000000071';
+  perform public.recover_fam_expired_coder_dispatch();
+  perform * from public.claim_fam_agent_coder_tasks('fam-agent-qwen-coder-v1-1004-1',1,7200);
+  if not exists (select 1 from private.fam_agent_tasks where id='00000000-0000-4000-8000-000000000071'
+    and status='in_progress' and claimed_by='fam-agent-qwen-coder-v1-1003-1') or
+    exists (select 1 from private.fam_agent_task_events where task_id in (
+      '00000000-0000-4000-8000-000000000071','00000000-0000-4000-8000-000000000072')) then
+    raise exception 'Foreign coder lease was recovered or logged';
+  end if;
+end;
+$test$;
 rollback;
 \echo FAM_RESERVED_OWNER_CLAIM_PASSED
