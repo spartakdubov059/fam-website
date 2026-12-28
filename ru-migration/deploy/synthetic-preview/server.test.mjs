@@ -92,6 +92,28 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     const own = await call('/api/v1/me/listings?summary=1', { cookie: student });
     assert.equal(own.status, 200); assert.equal(own.data.listings[0].id, id);
     assert.equal((await call('/api/v1/me/listings?summary=1', { cookie: second })).data.listings.length, 0);
+    assert.equal((await call(path, { method: 'DELETE', cookie: second })).status, 404);
+    const removed = await call(path, { method: 'DELETE', cookie: student });
+    assert.equal(removed.status, 200); assert.equal(removed.data.image_cleanup, 'complete');
+    assert.equal((await call('/api/v1/favorites', { cookie: second })).data.favorite_ids.length, 0);
+    assert.equal((await call(path + '/photo', { cookie: second })).status, 404);
+    assert.equal((await call('/api/v1/me/listings/' + id, { cookie: student })).data.exists, false);
+    const original = (await call('/api/v1/me', { cookie: student })).data.profile;
+    const update = { expected_revision: original.profile_revision, first_name: 'Новый', last_name: 'Тест',
+      person_type: 'school_staff', class_name: '', staff_position: 'Учитель', role: 'school_admin' };
+    const edited = await call('/api/v1/me', { method: 'PATCH', cookie: student, body: update });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.data.profile.role, 'student');
+    assert.equal(edited.data.profile.staff_verification_status, 'pending');
+    assert.equal((await call('/api/v1/me', { method: 'PATCH', cookie: student, body: update })).status, 409);
+    assert.equal((await call('/api/v1/staff-verifications', { cookie: student })).status, 403);
+    const pending = await call('/api/v1/staff-verifications', { cookie: admin });
+    assert.equal(pending.data.requests[0].user_id, original.id);
+    const reviewPath = '/api/v1/staff-verifications/' + original.id;
+    assert.equal((await call(reviewPath, { method: 'PATCH', cookie: student, body: { decision: 'approved' } })).status, 403);
+    assert.equal((await call(reviewPath, { method: 'PATCH', cookie: admin, body: { decision: 'approved' } })).status, 200);
+    assert.equal((await call('/api/v1/me', { cookie: student })).data.profile.staff_verification_status, 'approved');
+    assert.equal((await call('/api/v1/me', { cookie: second })).data.profile.first_name, 'Второй');
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -176,7 +198,7 @@ test('idea review, private attachments, workflow and notification reads stay sco
   const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
   const call = (path, method = 'GET', cookie, body, type = 'application/json') => new Promise((resolve, reject) => {
     const req = request({ hostname: '127.0.0.1', port, path, method, headers: { host: new URL(origin).host,
-      authorization, origin, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { 'content-type': type } : {}) } }, res => {
+      authorization, origin, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { 'content-type': type, 'content-length': Buffer.byteLength(Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body)) } : {}) } }, res => {
       const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
         const bytes = Buffer.concat(chunks); let data; try { data = JSON.parse(bytes.toString()); } catch {}
         resolve({ status: res.statusCode, headers: res.headers, data });
@@ -211,6 +233,12 @@ test('idea review, private attachments, workflow and notification reads stay sco
     assert.equal((await call('/api/v1/notification-reads', 'POST', student, { expected_account_id: profile.data.profile.id, notification_keys: [key] })).status, 200);
     assert.deepEqual((await call('/api/v1/notification-reads', 'GET', student)).data.notification_keys, [key]);
     assert.deepEqual((await call('/api/v1/notification-reads', 'GET', second)).data.notification_keys, []);
+    assert.equal((await call('/api/v1/ideas/' + id, 'DELETE', second, {})).status, 403);
+    assert.equal((await call('/api/v1/ideas/' + id, 'DELETE', admin, {})).status, 400);
+    const removed = await call('/api/v1/ideas/' + id, 'DELETE', student, {});
+    assert.equal(removed.status, 200); assert.equal(removed.data.image_cleanup, 'complete');
+    assert.equal((await call('/api/v1/me/ideas', 'GET', student)).data.ideas.length, 0);
+    assert.equal((await call('/api/v1/ideas/' + id + '/images/0', 'GET', admin)).status, 404);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
 

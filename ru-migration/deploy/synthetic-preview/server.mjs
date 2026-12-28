@@ -69,7 +69,8 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       throw Error('invalid synthetic media inventory');
     return [...new Set([...ownedKeys, ...[...objects.keys()].filter(key => isPrivateAccountMediaKey(key, userId))])];
   }, async delete(key, userId) {
-    if (!isPrivateAccountMediaKey(key, userId)) throw Error('invalid synthetic media owner');
+    if (!isPrivateAccountMediaKey(key, userId)
+        || (key.startsWith('legacy-event-images/') && typeof userId !== 'string')) throw Error('invalid synthetic media owner');
     const bytes = objects.get(key);
     if (bytes) { storedBytes -= bytes.length; objects.delete(key); }
   } };

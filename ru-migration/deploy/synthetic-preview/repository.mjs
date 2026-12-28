@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { parseMessageCursor, formatMessageCursor } from '../../app/backend/services/message-page-cursor.mjs';
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
+import { isPrivateAccountMediaKey } from '../../app/backend/media/account-media-keys.mjs';
+import { profileIdentityRevision } from '../../app/backend/services/profile-identity-revision.mjs';
 
 export function createPreviewRepository() {
   const schoolReports = new Map(), schoolAgentIdeas = new Map();
@@ -11,8 +13,9 @@ export function createPreviewRepository() {
     ['second', { id: '22222222-2222-4222-8222-222222222222', role: 'student', first_name: 'Второй', last_name: 'Ученик' }],
     ['admin', { id: '33333333-3333-4333-8333-333333333333', role: 'school_admin', first_name: 'Тест', last_name: 'Администратор' }],
     ['council', { id: '44444444-4444-4444-8444-444444444444', role: 'council_member', first_name: 'Тест', last_name: 'Совет' }],
-  ].map(([key, p]) => [key, { ...p, school_id: 'synthetic-school', class_name: '8А', active: true }]));
-  const deletionClaims = new Map();
+  ].map(([key, p]) => [key, { ...p, school_id: 'synthetic-school', class_name: '8А', active: true,
+    person_type: 'student', staff_position: '', staff_verification_status: 'not_required' }]));
+  const deletionClaims = new Map(), staffVerificationAudit = [];
   const byId = id => [...profiles.values()].find(p => p.id === id);
   const reviewer = (id, school) => ['school_admin','council_member'].includes(byId(id)?.role) && byId(id)?.school_id === school;
   const project = row => ({ id: row.id, title: row.title, description: row.description, category: row.category,
@@ -32,6 +35,23 @@ export function createPreviewRepository() {
     return { rows: selected, has_more: hasMore, next_cursor: hasMore && last ? formatMessageCursor(String(micros(last)), last.id) : null };
   }
   const key = (user, listing) => user + ':' + listing;
+  // Validate the entire inventory before claiming any object for cleanup.
+  function claimLinkedImages(owner, keys) {
+    if (new Set(keys).size !== keys.length || keys.some(k => !isPrivateAccountMediaKey(k, owner)
+        || uploads.get(k)?.user !== owner || uploads.get(k)?.status !== 'linked')) throw Error('unverified media ownership');
+    return keys.map(object_key => {
+      const claim_token = randomUUID();
+      Object.assign(uploads.get(object_key), { status: 'deleting', claim_token });
+      return { object_key, claim_token };
+    });
+  }
+  function removeListing(row) {
+    const cleanup = claimLinkedImages(row.user_id, row.image_key ? [row.image_key] : []);
+    listings.delete(row.id);
+    for (const item of favorites) if (item.endsWith(':' + row.id)) favorites.delete(item);
+    for (const [id, r] of registrations) if (r.event_id === row.id) registrations.delete(id);
+    return { id: row.id, media_cleanup: cleanup[0] ?? null };
+  }
   const quota = new Map();
   function take(user, action, limit, ms) {
     const k = key(user, action), now = Date.now(), q = (quota.get(k) || []).filter(t => now - t < ms);
@@ -40,6 +60,38 @@ export function createPreviewRepository() {
   }
   const repo = {
     profiles,
+    async updateOwnProfileIdentity(issuer, subject, fields) {
+      if (issuer !== 'https://synthetic.invalid' || !fields || !['student', 'school_staff', 'parent'].includes(fields.person_type)
+          || typeof fields.expected_revision !== 'string' || !/^[a-f0-9]{64}$/.test(fields.expected_revision))
+        throw new TypeError('invalid synthetic profile update');
+      const current = profiles.get(subject);
+      if (!current?.active) return null;
+      if (profileIdentityRevision(current) !== fields.expected_revision) return { conflict: true };
+      const staffPosition = fields.person_type === 'school_staff' ? fields.staff_position : '';
+      const verification = fields.person_type !== 'school_staff' ? 'not_required'
+        : current.person_type !== 'school_staff' || current.staff_position !== staffPosition ? 'pending'
+          : current.staff_verification_status;
+      Object.assign(current, { first_name: fields.first_name, last_name: fields.last_name,
+        class_name: fields.person_type === 'student' ? fields.class_name : '', person_type: fields.person_type,
+        staff_position: staffPosition, staff_verification_status: verification });
+      return { ...current };
+    },
+    async listPendingSchoolStaffVerifications(schoolId, after = null) {
+      return [...profiles.values()].filter(p => p.active && p.school_id === schoolId && p.person_type === 'school_staff'
+        && p.staff_verification_status === 'pending' && (!after || p.id > after))
+        .sort((a, b) => a.id.localeCompare(b.id)).slice(0, 51)
+        .map(p => ({ user_id: p.id, first_name: p.first_name, last_name: p.last_name, staff_position: p.staff_position }));
+    },
+    async reviewSchoolStaffVerification({ userId, schoolId, reviewerId, decision }) {
+      const reviewer = byId(reviewerId), target = byId(userId);
+      if (!['approved', 'rejected'].includes(decision) || userId.toLowerCase() === reviewerId.toLowerCase()
+          || !reviewer?.active || reviewer.role !== 'school_admin' || reviewer.school_id !== schoolId
+          || !target?.active || target.school_id !== schoolId || target.person_type !== 'school_staff'
+          || target.staff_verification_status !== 'pending') return false;
+      target.staff_verification_status = decision;
+      staffVerificationAudit.push({ userId, schoolId, reviewerId, decision, at: new Date().toISOString() });
+      return true;
+    },
     // Disposable preview only. Production uses the transactional YDB repository.
     async listAccountMediaKeys(userId) {
       return [...uploads].filter(([, row]) => row.user === userId).map(([objectKey]) => objectKey);
@@ -173,6 +225,46 @@ export function createPreviewRepository() {
       const row = uploads.get(objectKey);
       if (row) return row.user === user && row.status === 'pending';
       return repo.registerPendingImage(user, objectKey);
+    },
+    async finishPendingImageCleanup(objectKey, claimToken, deleted) {
+      const row = uploads.get(objectKey);
+      if (row?.status !== 'deleting' || row.claim_token !== claimToken) return false;
+      if (deleted) uploads.delete(objectKey);
+      else { row.status = 'pending'; delete row.claim_token; }
+      return true;
+    },
+    async ownListingExists(user, id, school) {
+      const row = listings.get(id); return Boolean(row && row.user_id === user && row.school_id === school);
+    },
+    async deleteOwnListing(user, id, school) {
+      const row = listings.get(id);
+      return row && row.user_id === user && row.school_id === school ? removeListing(row) : null;
+    },
+    async getSchoolListingDeletionContext({ schoolId, listingId }) {
+      const row = listings.get(listingId);
+      return row?.school_id === schoolId ? { user_id: row.user_id, school_id: schoolId, category: row.category } : null;
+    },
+    async deleteSchoolListing({ schoolId, actorId, listingId }) {
+      const actor = byId(actorId), row = listings.get(listingId);
+      if (!actor?.active || actor.role !== 'school_admin' || actor.school_id !== schoolId)
+        return { ok: false, code: 'forbidden' };
+      if (!row || row.school_id !== schoolId) return { ok: false, code: 'listing_unavailable' };
+      return { ok: true, ...removeListing(row) };
+    },
+    async getSchoolIdeaDeletionContext({ ideaId, schoolId }) {
+      const row = ideas.get(ideaId);
+      return row?.school_id === schoolId ? { user_id: row.user_id, school_id: schoolId } : null;
+    },
+    async deleteSchoolIdea({ ideaId, actorId, schoolId, expectedStatus }) {
+      const actor = byId(actorId), row = ideas.get(ideaId);
+      if (!actor?.active || actor.school_id !== schoolId) return { ok: false, code: 'forbidden' };
+      if (!row || row.school_id !== schoolId) return { ok: false, code: 'idea_unavailable' };
+      if (row.user_id !== actorId && actor.role !== 'school_admin') return { ok: false, code: 'forbidden' };
+      if (expectedStatus !== undefined && (actor.role !== 'school_admin' || row.admin_status !== expectedStatus || row.ai_status !== 'approved'))
+        return { ok: false, code: 'idea_status_changed' };
+      const media_cleanup = claimLinkedImages(row.user_id, row.image_keys || []);
+      ideas.delete(ideaId);
+      return { ok: true, own: row.user_id === actorId, media_cleanup };
     },
     async createListing(input) {
       const id = input.submission_id || randomUUID(), old = listings.get(id);
