@@ -122,11 +122,11 @@ export function inspectQueueHealth(queue) {
   return warnings;
 }
 
-const METRIC_AGENTS = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
+const METRIC_AGENTS = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth", "legal", "integrator", "recruiter"]);
 const METRIC_STATES = new Set(["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"]);
 
 export function validateAgentMetricsResponse(body) {
-  if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.metrics) || body.metrics.length > 49) {
+  if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.metrics) || body.metrics.length > 70) {
     throw new Error("Invalid aggregate agent metrics response");
   }
   return Object.freeze(body.metrics.map((row) => {

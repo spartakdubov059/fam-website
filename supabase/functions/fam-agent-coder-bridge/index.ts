@@ -364,7 +364,7 @@ Deno.serve(async (req: Request) => {
 
     // Read-only control tower link: no task IDs, descriptions or user information.
     if (body.action === "health" && Object.keys(body).length === 1) {
-      const stats = await rpc("get_fam_agent_queue_health", {});
+      const stats = await rpc("get_fam_current_staff_queue_health", {});
       const fields = [
         "queued", "claimed", "in_progress", "failed_last_24h",
         "expired_leases", "oldest_queued_minutes",
@@ -384,10 +384,10 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === "metrics" && Object.keys(body).length === 1) {
-      const metrics = await rpc("get_fam_agent_task_metrics", {});
-      const allowedAgents = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth"]);
+      const metrics = await rpc("get_fam_current_staff_task_metrics", {});
+      const allowedAgents = new Set(["orchestrator", "technical", "database", "moderation", "safety", "quality", "growth", "legal", "integrator", "recruiter"]);
       const allowedStatuses = new Set(["queued", "claimed", "in_progress", "awaiting_approval", "blocked", "completed", "failed", "cancelled"]);
-      if (!Array.isArray(metrics) || metrics.length > 49 || metrics.some((row) =>
+      if (!Array.isArray(metrics) || metrics.length > 70 || metrics.some((row) =>
         !row || !allowedAgents.has(row.agent_key) || !allowedStatuses.has(row.status) ||
         !Number.isSafeInteger(Number(row.count)) || Number(row.count) < 0 || Number(row.count) > 10_000_000
       )) return json({ ok: false, error: "invalid_task_metrics" }, 502);

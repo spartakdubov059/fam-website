@@ -22,6 +22,44 @@ values
 insert into private.fam_agent_tasks(agent_key,task_type,title,description,status,finished_at,payload)
 values ('technical','synthetic','Synthetic RU task','Synthetic scope test only','completed',now(),'{"scope":"FAM_RU"}'),
        ('safety','synthetic','Synthetic RU task','Synthetic scope test only','queued',null,'{"request_scope":"FAM_RU"}');
+-- Scope-aware bridge metrics include allowed roles and exclude RU tasks.
+insert into private.fam_agent_tasks(agent_key,task_type,title,description,status,finished_at,payload)
+values ('safety','synthetic','Synthetic safety','Synthetic only','completed',now(),'{}'),
+       ('growth','synthetic','Synthetic growth','Synthetic only','queued',null,'{}'),
+       ('database','synthetic','Synthetic database','Synthetic only','failed',null,'{}');
+do $metrics_test$
+declare scoped bigint; expected bigint;
+begin
+  if has_function_privilege('authenticated','public.get_fam_current_staff_task_metrics()','execute')
+     or has_function_privilege('anon','public.get_fam_current_staff_queue_health()','execute')
+     or not has_function_privilege('service_role','public.get_fam_current_staff_task_metrics()','execute')
+  then raise exception 'staff_metrics_privileges_invalid'; end if;
+  select count into scoped from public.get_fam_current_staff_task_metrics()
+    where agent_key='technical' and status='completed';
+  select count(*) into expected from private.fam_agent_tasks t
+    where t.agent_key='technical' and t.status='completed'
+      and private.is_fam_current_staff_task(t.id,t.payload);
+  if scoped is distinct from expected or
+     (select count(*) from private.fam_agent_tasks where agent_key='technical' and status='completed') <= scoped or
+     not exists(select 1 from public.get_fam_current_staff_task_metrics() where agent_key='safety' and status='completed') or
+     not exists(select 1 from public.get_fam_current_staff_task_metrics() where agent_key='growth' and status='queued') or
+     not exists(select 1 from public.get_fam_current_staff_task_metrics() where agent_key='database' and status='failed')
+  then raise exception 'staff_metrics_scope_invalid'; end if;
+  select count(*) into expected from private.fam_agent_tasks t where t.status='queued'
+    and private.is_fam_current_staff_task(t.id,t.payload);
+  if (public.get_fam_current_staff_queue_health()->>'queued')::bigint is distinct from expected
+     or (select count(*) from private.fam_agent_tasks where status='queued') <= expected
+  then raise exception 'staff_queue_scope_invalid'; end if;
+end;
+$metrics_test$;
+set local role service_role;
+do $role_test$
+begin
+  perform public.get_fam_current_staff_queue_health();
+  perform count(*) from public.get_fam_current_staff_task_metrics();
+end;
+$role_test$;
+reset role;
 insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
 values ((now() at time zone 'UTC')::date,now(),'Synthetic summary','{"existing":true}')
 on conflict (report_date) do update set generated_at=excluded.generated_at,

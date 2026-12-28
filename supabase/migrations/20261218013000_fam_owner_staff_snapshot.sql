@@ -23,6 +23,31 @@ $function$;
 revoke all on function private.fam_current_agent_queue_health() from public,anon,authenticated;
 grant execute on function private.fam_current_agent_queue_health() to service_role;
 
+-- The bridge must use the same project scope for queue health and metrics.
+-- Keep legacy global RPCs unchanged for other consumers.
+create function public.get_fam_current_staff_queue_health()
+returns jsonb language sql stable security invoker set search_path = ''
+as $function$
+  select private.fam_current_agent_queue_health();
+$function$;
+revoke all on function public.get_fam_current_staff_queue_health() from public,anon,authenticated;
+grant execute on function public.get_fam_current_staff_queue_health() to service_role;
+
+create function public.get_fam_current_staff_task_metrics()
+returns table(agent_key text, status text, count bigint)
+language sql stable security invoker set search_path = ''
+as $function$
+  select t.agent_key, t.status, pg_catalog.count(*)
+  from private.fam_agent_tasks t
+  where t.agent_key in ('orchestrator','technical','database','moderation','safety',
+    'quality','growth','legal','integrator','recruiter')
+    and private.is_fam_current_staff_task(t.id,t.payload)
+  group by t.agent_key,t.status order by t.agent_key,t.status;
+$function$;
+revoke all on function public.get_fam_current_staff_task_metrics() from public,anon,authenticated;
+grant execute on function public.get_fam_current_staff_task_metrics() to service_role;
+
+
 create or replace function private.on_fam_owner_operations_snapshot()
 returns trigger language plpgsql security invoker set search_path = ''
 as $function$

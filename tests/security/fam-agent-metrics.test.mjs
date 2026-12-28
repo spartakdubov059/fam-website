@@ -12,10 +12,16 @@ test("metrics endpoint accepts only fixed aggregate agent and task states", () =
   const rows = validateAgentMetricsResponse({ ok: true, metrics: [
     { agent_key: "technical", status: "completed", count: 12 },
     { agent_key: "technical", status: "awaiting_approval", count: 2 },
+    { agent_key: "legal", status: "completed", count: 1 },
+    { agent_key: "integrator", status: "queued", count: 1 },
+    { agent_key: "recruiter", status: "failed", count: 1 },
   ] });
   assert.deepEqual(rows, [
     { agent_key: "technical", status: "completed", count: 12 },
     { agent_key: "technical", status: "awaiting_approval", count: 2 },
+    { agent_key: "legal", status: "completed", count: 1 },
+    { agent_key: "integrator", status: "queued", count: 1 },
+    { agent_key: "recruiter", status: "failed", count: 1 },
   ]);
   for (const metrics of [
     [{ agent_key: "technical", status: "completed", count: 1, payload: "private" }],
@@ -23,7 +29,7 @@ test("metrics endpoint accepts only fixed aggregate agent and task states", () =
     [{ agent_key: "technical", status: "completed", count: "1" }],
   ]) assert.throws(() => validateAgentMetricsResponse({ ok: true, metrics }));
   assert.match(bridge, /body\.action === "metrics" && Object\.keys\(body\)\.length === 1/);
-  assert.match(bridge, /rpc\("get_fam_agent_task_metrics", \{\}\)/);
+  assert.match(bridge, /rpc\("get_fam_current_staff_task_metrics", \{\}\)/);
   assert.match(bridge, /allowedStatuses\s*=\s*new Set\(\[[^\]]*"awaiting_approval"/);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /set search_path = ''/i);
