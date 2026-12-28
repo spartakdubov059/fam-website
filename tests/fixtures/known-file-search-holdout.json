@@ -1,0 +1,26 @@
+[
+  {
+    "revision": "215300a838584e525465977216ab62bd7edbdf7f",
+    "file": "scripts/fam-legal-publication-monitor.mjs",
+    "test": "tests/security/fam-legal-publication-monitor.test.mjs",
+    "query": "reject off-date publication links"
+  },
+  {
+    "revision": "4bda02f547f9a2341dda015a456cd71c972614c3",
+    "file": "scripts/fam-staff-workflow-health.mjs",
+    "test": "tests/security/fam-staff-workflow-health.test.mjs",
+    "query": "surface recurring staff failures"
+  },
+  {
+    "revision": "0a76bfb993fa2da141baeabd90bde72bec53dee0",
+    "file": "scripts/fam-owner-pr-evidence.mjs",
+    "test": "tests/security/fam-owner-pr-evidence.test.mjs",
+    "query": "ambiguous dismissed owner reviews"
+  },
+  {
+    "revision": "302ad506b21538a201941244cda8b0eef0e877d9",
+    "file": "scripts/fam-development-advisor.mjs",
+    "test": "tests/security/fam-development-advisor.test.mjs",
+    "query": "development advisor owner handoffs"
+  }
+]

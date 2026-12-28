@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'scripts/experiments/paired-search*.mjs'
+      - 'scripts/experiments/known-file-search-eval.mjs'
+      - 'tests/fixtures/known-file-search-holdout.json'
+      - 'docs/evidence/known-file-search-holdout-20261228.json'
       - 'scripts/experiments/paired-distinct*.mjs'
       - 'scripts/experiments/sql-paired-search*.mjs'
       - 'scripts/experiments/test-link-search*.mjs'
@@ -38,3 +41,5 @@ jobs:
       - run: node --test tests/security/paired-distinct-tests.test.mjs
       - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
       - run: node scripts/experiments/paired-distinct-eval.mjs --verify docs/evidence/paired-distinct-holdout-20261228.json
+      - name: Verify known-file ranking holdout
+        run: node scripts/experiments/known-file-search-eval.mjs --verify docs/evidence/known-file-search-holdout-20261228.json
