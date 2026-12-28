@@ -20,6 +20,10 @@ async function rehearseWithAccountCoverage({sql,runId,mediaStore,plans,beforeImp
   const fail=code=>({ok:false,code,live_cutover_authorized:false});
   if((beforeImport!==undefined&&typeof beforeImport!=='function')
     ||(linkSyntheticIdentities!==undefined&&typeof linkSyntheticIdentities!=='function'))return fail('INVALID_CATALOG_ACCOUNT_GATE');
+  // Check source status before any target writes, including school staging.
+  const sourceCoverage=checkSyntheticCatalogAccountCoverage(plans?.[19],[]);
+  if(!sourceCoverage.ok)return fail(sourceCoverage.code);
+  if(sourceCoverage.review_required.length)return fail('CATALOG_RESTRICTED_ACCOUNTS_REQUIRE_REVIEW');
   let blocked=null,checked=false;
   async function check(allowLink){
     const read=await readSyntheticCatalogIdentityEvidence(sql,plans[19]);
@@ -129,6 +133,9 @@ async function runAtomicSyntheticCatalogMigration({ batch, sql, runId, mediaStor
 export async function backupSyntheticCatalogMigration(options = {}) {
   if (!Array.isArray(options.plans) || options.plans.length !== SYNTHETIC_CATALOG_STEP_COUNT)
     return { ok: false, code: 'CATALOG_BACKUP_COVERAGE_REQUIRED', live_cutover_authorized: false };
+  const coverage=checkSyntheticCatalogAccountCoverage(options.plans[19],[]);
+  if(!coverage.ok)return coverage;
+  if(coverage.review_required.length)return {ok:false,code:'CATALOG_RESTRICTED_ACCOUNTS_REQUIRE_REVIEW',live_cutover_authorized:false};
   return backupSyntheticLinkedMigration(options);
 }
 

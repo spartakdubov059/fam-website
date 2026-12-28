@@ -178,7 +178,7 @@ export function checkSyntheticCatalogAccountCoverage(profilePlan, identities) {
   if(!actual.ok||!Array.isArray(profilePlan?.stage_snapshots)||profilePlan.stage_snapshots.length>10000)
     return fail('INVALID_SYNTHETIC_IDENTITY_SCOPE');
   const schools=[...new Set(profilePlan.stage_snapshots.map(s=>s?.profile?.school_id))];
-  const expected=new Map(),seen=new Set();
+  const expected=new Map(),seen=new Set(),reviewRequired=[];
   for(const snapshot of profilePlan.stage_snapshots){
     const mapped=mapLegacyProfileSnapshot(snapshot?.profile,snapshot?.authStatus,{
       schoolIds:schools,nowSeconds:snapshot?.authStatus?.checkedAt
@@ -188,6 +188,8 @@ export function checkSyntheticCatalogAccountCoverage(profilePlan, identities) {
     seen.add(profile.user_id);
     if(mapped.link_eligible)expected.set(profile.user_id,{school_id:profile.school_id,role:profile.role,
       profile_version:legacyProfileStageDigest(profile,{linkEligible:true})});
+    else reviewRequired.push({user_id:profile.user_id,
+      reason:profile.active?'source_restricted':'source_inactive'});
   }
   for(const row of actual.identities){
     const wanted=expected.get(row.user_id);
@@ -195,5 +197,8 @@ export function checkSyntheticCatalogAccountCoverage(profilePlan, identities) {
       ||row.profile_version!==wanted.profile_version)return fail('SYNTHETIC_CATALOG_IDENTITY_CONFLICT');
     expected.delete(row.user_id);
   }
-  return {ok:true,missing_user_ids:[...expected.keys()].sort(),live_cutover_authorized:false};
+  // An unlinked restricted/deleted identity is not evidence that its history
+  // can be imported or discarded. Require a separate reviewed disposition.
+  return {ok:true,missing_user_ids:[...expected.keys()].sort(),
+    review_required:reviewRequired.sort((a,b)=>a.user_id.localeCompare(b.user_id)),live_cutover_authorized:false};
 }

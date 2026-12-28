@@ -64,3 +64,18 @@ test('verified rollback rejects incomplete catalog before opening a transaction'
   assert.equal(result.ok, false);
   assert.equal(touched, false);
 });
+
+test('restricted source accounts stop catalog backup before database access', async () => {
+  const { backupSyntheticCatalogMigration } = await import('./synthetic-catalog-rehearsal.mjs');
+  const plans = Array(SYNTHETIC_CATALOG_STEP_COUNT).fill(null);
+  plans[19] = { stage_snapshots: [{
+    profile: { id: '11111111-1111-4111-8111-111111111111', school_id: 'synthetic-school',
+      role: 'student', first_name: null, last_name: null, class_name: null, city: null, avatar_url: null,
+      person_type: 'student', staff_position: null, staff_verification_status: 'not_required' },
+    authStatus: { deletedAt: null, bannedUntil: '2028-01-01T00:00:00Z', isAnonymous: false, checkedAt: 1800000000 }
+  }] };
+  let touched = false;
+  const result = await backupSyntheticCatalogMigration({ plans, sql: () => { touched = true; } });
+  assert.equal(result.code, 'CATALOG_RESTRICTED_ACCOUNTS_REQUIRE_REVIEW');
+  assert.equal(touched, false);
+});

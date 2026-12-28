@@ -37,7 +37,7 @@ export async function sealSyntheticCatalogBundle({sql,runId,plans,mediaStore,key
   const identities=await readSyntheticCatalogIdentityEvidence(sql,profiles);
   if(!identities.ok)return identities;
   const coverage=checkSyntheticCatalogAccountCoverage(profiles,identities.identities);
-  if(!coverage.ok||coverage.missing_user_ids.length)return fail('CATALOG_BACKUP_ACCOUNT_COVERAGE_REQUIRED');
+  if(!coverage.ok||coverage.missing_user_ids.length||coverage.review_required.length)return fail('CATALOG_BACKUP_ACCOUNT_COVERAGE_REQUIRED');
   const recordPayload=recordRoot??records;
   const payload=Buffer.from(JSON.stringify({version:recordParts?4:mediaParts?3:2,...(mediaParts?{media_format:'parts'}:{}),
     records:recordPayload.bytes.toString('base64'),records_sha256:recordPayload.sha256,
@@ -75,7 +75,7 @@ function decodeCatalogBundle({bytes,sha256,key}={},verifiedRecords){
     if(!identities.ok)return fail('CATALOG_BUNDLE_IDENTITIES_INVALID');
     const profilesPlan=syntheticCatalogPlan(linked.plans,'legacy_profiles');
     const coverage=checkSyntheticCatalogAccountCoverage(profilesPlan,identities.identities);
-    if(!coverage.ok||coverage.missing_user_ids.length)return fail('CATALOG_BUNDLE_ACCOUNT_COVERAGE_REQUIRED');
+    if(!coverage.ok||coverage.missing_user_ids.length||coverage.review_required.length)return fail('CATALOG_BUNDLE_ACCOUNT_COVERAGE_REQUIRED');
     const profiles=new Map(profilesPlan.stage_snapshots.map(row=>[row.profile.id,row.profile]));
     if(identities.identities.some(row=>profiles.get(row.user_id)?.school_id!==row.school_id))
       return fail('CATALOG_BUNDLE_IDENTITIES_OUT_OF_SCOPE');

@@ -33,7 +33,12 @@ test('complete catalog requires all eligible accounts and rejects changed or ban
  assert.equal(checkSyntheticCatalogAccountCoverage(plan,[{...linked,role:'school_admin'}]).ok,false);
  assert.equal(checkSyntheticCatalogAccountCoverage(plan,[{...linked,profile_version:'b'.repeat(64)}]).ok,false);
  const banned={...snapshot,authStatus:{...snapshot.authStatus,bannedUntil:'2028-01-01T00:00:00Z'}};
- assert.deepEqual(checkSyntheticCatalogAccountCoverage({stage_snapshots:[banned]},[]).missing_user_ids,[]);
+ const bannedCoverage=checkSyntheticCatalogAccountCoverage({stage_snapshots:[banned]},[]);
+ assert.deepEqual(bannedCoverage.missing_user_ids,[]);
+ assert.deepEqual(bannedCoverage.review_required,[{user_id:row.user_id,reason:'source_restricted'}]);
+ const deleted={...snapshot,authStatus:{...snapshot.authStatus,deletedAt:'2026-01-01T00:00:00Z'}};
+ assert.deepEqual(checkSyntheticCatalogAccountCoverage({stage_snapshots:[deleted]},[]).review_required,
+   [{user_id:row.user_id,reason:'source_inactive'}]);
  assert.equal(checkSyntheticCatalogAccountCoverage({stage_snapshots:[banned]},[linked]).ok,false);
  assert.equal(checkSyntheticCatalogAccountCoverage({stage_snapshots:[snapshot,snapshot]},[]).ok,false);
 });
