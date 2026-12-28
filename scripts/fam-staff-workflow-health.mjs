@@ -7,11 +7,20 @@ const WORKFLOWS = Object.freeze([
   ["moderation", "moderation-regression.yml", "Moderation regression tests"],
 ]);
 const FAILURES = new Set(["failure", "timed_out", "startup_failure"]);
-function latestStaffRun(body, repository, expectedName) {
+// Governance and coder have schedules. Allow for GitHub scheduling delays.
+const SCHEDULED_ROLES = new Set(["governance", "coder"]);
+const MAX_SCHEDULE_AGE_MS = 48 * 60 * 60 * 1000;
+export function staffRunFreshness(run, role, now = Date.now()) {
+  const created = typeof run?.created_at === "string" ? Date.parse(run.created_at) : NaN;
+  if (!Number.isFinite(created) || !Number.isFinite(now) || created > now) return "unknown";
+  if (!SCHEDULED_ROLES.has(role)) return "not_scheduled";
+  return now - created > MAX_SCHEDULE_AGE_MS ? "stale" : "recent";
+}
+function latestStaffRun(body, repository, expectedName, events = ["push", "schedule"]) {
   if (!Array.isArray(body?.workflow_runs) || body.workflow_runs.length > 20) return null;
   const runs = body.workflow_runs.filter(run => run?.name === expectedName &&
     run.head_branch === "main" && run.head_repository?.full_name === repository &&
-    ["push", "schedule"].includes(run.event));
+    events.includes(run.event));
   if (runs.some(run => !Number.isSafeInteger(run.id) || run.id < 1 ||
       !Number.isSafeInteger(run.run_number) || run.run_number < 1 ||
       !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1)) return null;
@@ -59,7 +68,21 @@ export async function fetchStaffWorkflowHealth(request, repository) {
           } catch { /* Missing job evidence cannot establish recurrence. */ }
         }
       }
-      return { role, state, recurrence, run_id: latest?.id ?? null, run_attempt: latest?.run_attempt ?? null };
+      // A recent push does not establish that the schedule is running.
+      let scheduled = SCHEDULED_ROLES.has(role) ? latestStaffRun(body, repository, name, ["schedule"]) : null;
+      if (SCHEDULED_ROLES.has(role) && !scheduled) {
+        // Pushes may fill the first page. Query the schedule separately.
+        try {
+          const scheduleBody = await request("/actions/workflows/" + workflow + "/runs?branch=main&event=schedule&per_page=20");
+          scheduled = latestStaffRun(scheduleBody, repository, name, ["schedule"]);
+        } catch { /* Missing schedule evidence remains unknown. */ }
+      }
+      return { role, state, recurrence, freshness: SCHEDULED_ROLES.has(role)
+        ? staffRunFreshness(scheduled, role) : "not_scheduled",
+        schedule_state: SCHEDULED_ROLES.has(role)
+          ? summarizeStaffWorkflowRuns({workflow_runs: scheduled ? [scheduled] : []}, repository, name) : null,
+        schedule_run_id: scheduled?.id ?? null, schedule_attempt: scheduled?.run_attempt ?? null,
+        run_id: latest?.id ?? null, run_attempt: latest?.run_attempt ?? null };
     } catch { return { role, state: "unavailable" }; }
   }));
 }
@@ -67,8 +90,12 @@ export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
   const labels = { governance: "Штаб", coder: "Процесс Разработчика", integration: "Связной", moderation: "Надзиратель" };
   const states = { success: "последний запуск успешен", failed: "последний запуск завершился ошибкой",
     running: "запуск ещё идёт", unavailable: "нет подтверждения" };
-  return rows.map(({role,state,run_id,recurrence}) => {
+  return rows.map(({role,state,run_id,recurrence,freshness,schedule_state}) => {
     let line = "- " + labels[role] + " — " + states[state];
+    if (freshness === "stale") line += "; запуск старше 48 часов, текущее выполнение не подтверждено";
+    else if (SCHEDULED_ROLES.has(role) && freshness === "unknown") line += "; время запуска не подтверждено";
+    if (schedule_state === "failed") line += "; последний плановый запуск завершился ошибкой";
+    else if (schedule_state === "running") line += "; плановый запуск ещё идёт";
     if (state === "failed" && recurrence === "same_step_after_success")
       line += "; тот же шаг снова упал после успешного запуска, причина не установлена";
     if (role === "coder") {
@@ -91,11 +118,23 @@ export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
 export function staffWorkflowWarnings(rows) {
   const roles = new Set(WORKFLOWS.map(([role]) => role));
   if (!Array.isArray(rows) || rows.length > roles.size) return [];
-  return rows.filter(row => row?.state === "failed" && roles.has(row.role) &&
-    Number.isSafeInteger(row.run_id) && row.run_id > 0 &&
-    Number.isSafeInteger(row.run_attempt) && row.run_attempt > 0 && row.run_attempt <= 1000)
-    .map(row => ({ code: "staff_workflow_failure", severity: "high", count: 1,
-      source_event_id: "ci:" + row.run_id + ":" + row.run_attempt,
-      message: "Подтверждён сбой CI штаба: " + row.role + "; запуск " + row.run_id + "." +
-        (row.recurrence === "same_step_after_success" ? " Повторился сбой того же шага после успеха." : "") }));
+  const seen = new Set(), warnings = [];
+  for (const row of rows) {
+    if (!roles.has(row?.role)) continue;
+    const observations = [[row.state,row.run_id,row.run_attempt]];
+    if (row.freshness === "recent")
+      observations.push([row.schedule_state,row.schedule_run_id,row.schedule_attempt]);
+    for (const [state,id,attempt] of observations) {
+      if (state !== "failed" || !Number.isSafeInteger(id) || id < 1 ||
+          !Number.isSafeInteger(attempt) || attempt < 1 || attempt > 1000) continue;
+      const event = "ci:" + id + ":" + attempt;
+      if (seen.has(event)) continue;
+      seen.add(event);
+      warnings.push({ code: "staff_workflow_failure", severity: "high", count: 1,
+        source_event_id: event, message: "Подтверждён сбой CI штаба: " + row.role + "; запуск " + id + "." +
+          (id === row.run_id && row.recurrence === "same_step_after_success"
+            ? " Повторился сбой того же шага после успеха." : "") });
+    }
+  }
+  return warnings;
 }

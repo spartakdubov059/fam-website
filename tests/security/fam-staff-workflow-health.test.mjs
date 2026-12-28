@@ -1,10 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeStaffWorkflowRuns, fetchStaffWorkflowHealth, renderStaffWorkflowHealth, staffWorkflowWarnings } from "../../scripts/fam-staff-workflow-health.mjs";
+import { summarizeStaffWorkflowRuns, fetchStaffWorkflowHealth, renderStaffWorkflowHealth, staffWorkflowWarnings, staffRunFreshness } from "../../scripts/fam-staff-workflow-health.mjs";
 const repo = "example/team", name = "FAM agent governance";
 const run = (extra={}) => ({ name, id: 1, run_number: 1, run_attempt: 1, head_branch: "main",
   head_repository: {full_name: repo}, event: "schedule", status: "completed", conclusion: "success", ...extra });
 const summary = (...runs) => summarizeStaffWorkflowRuns({workflow_runs: runs}, repo, name);
+test("scheduled evidence has an explicit age and rejects missing or future timestamps", () => {
+  const now = Date.parse("2026-12-28T07:00:00Z");
+  assert.equal(staffRunFreshness({created_at:"2026-12-26T07:00:00Z"}, "governance", now), "recent");
+  assert.equal(staffRunFreshness({created_at:"2026-12-26T06:59:59Z"}, "coder", now), "stale");
+  assert.equal(staffRunFreshness({created_at:"2026-12-29T07:00:00Z"}, "coder", now), "unknown");
+  assert.equal(staffRunFreshness({}, "coder", now), "unknown");
+});
+test("a recent push cannot hide an old scheduled run", async () => {
+  const old = run({created_at:new Date(Date.now()-49*3600000).toISOString()});
+  const push = run({id:2,run_number:2,event:"push",created_at:new Date().toISOString()});
+  const rows = await fetchStaffWorkflowHealth(async () => ({workflow_runs:[push,old]}), repo);
+  assert.equal(rows[0].state,"success");
+  assert.equal(rows[0].freshness,"stale");
+  assert.match(renderStaffWorkflowHealth(rows),/старше 48 часов/);
+  const noSchedule = await fetchStaffWorkflowHealth(async () => ({workflow_runs:[push]}), repo);
+  assert.equal(noSchedule[0].freshness,"unknown");
+});
+test("a failed schedule is observed separately and counted once", async () => {
+  const scheduled = run({id:3,run_number:3,conclusion:"failure",created_at:new Date().toISOString()});
+  const push = run({id:4,run_number:4,event:"push",created_at:new Date().toISOString()});
+  const rows = await fetchStaffWorkflowHealth(async path => ({
+    workflow_runs: path.includes("event=schedule") ? [scheduled] : [push],
+  }), repo);
+  assert.equal(rows[0].state,"success");
+  assert.equal(rows[0].schedule_state,"failed");
+  assert.match(renderStaffWorkflowHealth(rows),/плановый запуск завершился ошибкой/);
+  assert.equal(staffWorkflowWarnings(rows).filter(x=>x.source_event_id==="ci:3:1").length,1);
+  assert.equal(staffWorkflowWarnings([{...rows[0],freshness:"stale"}]).length,0);
+});
 test("only latest trusted main run establishes a result", () => {
   assert.equal(summary(run({conclusion:"failure"})), "failed");
   assert.equal(summary(run({conclusion:"failure"}),run({id:2,run_number:2})), "success");
