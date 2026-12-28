@@ -414,6 +414,13 @@ test('new synthetic account verifies its mailbox and requires independent school
     'application/x-www-form-urlencoded')).headers['set-cookie'][0].split(';')[0];
   try {
     const newcomer = await login('new'), other = await login('new'), admin = await login('admin');
+    const loginPage = await call('/auth/yandex/start');
+    const accounts = [...loginPage.data.matchAll(/value="(new-[a-f0-9]{32})"/g)].map(match => match[1]);
+    assert.equal(accounts.length, 2);
+    const resumedOther = await login(accounts[1]);
+    assert.equal((await call('/api/v1/profile-requests', 'GET', resumedOther)).status, 200);
+    assert.equal((await call('/preview/login', 'POST', null, 'account=new-deadbeef',
+      'application/x-www-form-urlencoded')).status, 400);
     const form = { school_id: 'synthetic-school', first_name: 'Тестовый', last_name: 'Участник', class_name: '8А' };
     assert.equal((await call('/api/v1/profile-requests', 'POST', newcomer, form)).status, 403);
     assert.equal((await call('/api/v1/profile-requests/email-verification', 'POST', newcomer, { action: 'send' })).status, 202);
@@ -429,6 +436,8 @@ test('new synthetic account verifies its mailbox and requires independent school
     assert.equal((await call('/api/v1/profile-requests/' + id, 'PATCH', admin, { decision: 'approve' })).status, 200);
     const profile = await call('/api/v1/me', 'GET', newcomer);
     assert.equal(profile.status, 200); assert.equal(profile.data.profile.role, 'student');
+    const resumed = await login(accounts[0]);
+    assert.equal((await call('/api/v1/me', 'GET', resumed)).data.profile.id, profile.data.profile.id);
     assert.equal((await call('/api/v1/me', 'GET', other)).status, 403);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
