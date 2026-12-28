@@ -126,6 +126,12 @@ try{
     FAM_RU_S3_REGION:realS3?'us-east-1':'ru-central1',
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
   };
+  // GitHub-hosted Ubuntu runners include Chrome. Keep the reviewed workflow
+  // unchanged and require the browser check in CI rather than silently skipping.
+  if(process.env.GITHUB_ACTIONS==='true'){
+    process.env.FAM_RU_CHROMIUM ||= '/usr/bin/google-chrome';
+    process.env.FAM_RU_CHROMIUM_NO_SANDBOX='1';
+  }
   if(process.env.FAM_RU_CHROMIUM){
     // Put the generated fixture images into the same private S3 used by the app.
     const mediaClient=new S3Client({endpoint:runtimeEnv.FAM_RU_S3_ENDPOINT,region:runtimeEnv.FAM_RU_S3_REGION,
