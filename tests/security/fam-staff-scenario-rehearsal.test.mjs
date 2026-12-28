@@ -21,6 +21,11 @@ test('synthetic staff handoffs preserve authority and record real fixture QA',as
   assert.equal(boss.roles.length,9);
   assert.equal(boss.conflict_groups,1);
   assert.ok(boss.recruitment_proposals>0);
-  assert.equal(boss.product_status,'no_data');
+  assert.equal(boss.product_status,'confirmed');
+  assert.equal(boss.product_proposals,2);
+  assert.deepEqual(boss.moderation_qa,{contact_flagged:true,threat_flagged:true,ordinary_allowed:true,guidance_count:1});
+  assert.equal(boss.suppressed_moderation_status,'no_data');
+  assert.equal(boss.report_has_moderation_guidance,true);
+  assert.equal(boss.report_has_product_brief,true);
   assert.equal(boss.production_verified,false);
 });

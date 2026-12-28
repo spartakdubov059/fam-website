@@ -3,12 +3,14 @@ import { writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { coordinateInspector, findDisputes, proposeRecruitment, summarizeStaffCoverage } from '../fam-agent-governance.mjs';
+import { coordinateInspector, findDisputes, proposeRecruitment, summarizeStaffCoverage, buildModeratorRecommendations, makeReport } from '../fam-agent-governance.mjs';
 import { buildTaskLegalGuidance } from '../fam-legal-task-preflight.mjs';
 import { buildLegalConsultation } from '../fam-legal-consultation.mjs';
 import { buildIntegrationPlan } from '../fam-integration-coordinator.mjs';
 import { buildDevelopmentAdvisor } from '../fam-development-advisor.mjs';
 import { validateAgentPatch } from '../validate-local-agent-patch.mjs';
+import { validateModerationSummaryResponse } from '../fam-governance-bridge.mjs';
+import { containsContactData, findLocalPolicyFlag } from '../../supabase/functions/moderate/content-safety.js';
 
 const revision='a'.repeat(40);
 const signal={signal_code:'ci_workflow_failure',event_id:'github:synthetic:ci_workflow_failure',occurrences:1};
@@ -68,12 +70,41 @@ export async function rehearseStaff() {
   const advice=proposeRecruitment({warnings:[{code:'repeated_failures',count:3}]});
   const ru=buildLegalConsultation({scope:'FAM_RU',branch:'codex/synthetic',revision});
   const current=buildLegalConsultation({scope:'FAM_CURRENT',branch:'codex/synthetic',revision,changedFiles:['docs/example.md']});
-  const product=buildDevelopmentAdvisor([]);
+  // Synthetic aggregate only. No moderation API, user records or external model.
+  const moderationSummary=validateModerationSummaryResponse({ok:true,summary:{
+    generated_at:'2026-12-27T06:00:00Z',total_bucket:'5_9',
+    categories:[{category:'targeted_harassment',severity:'medium',count_bucket:'5_9'}],
+  }});
+  const moderationGuidance=buildModeratorRecommendations(moderationSummary);
+  const moderationQa={
+    contact_flagged:containsContactData('learner@example.invalid'),
+    threat_flagged:findLocalPolicyFlag('Поступали угрозы в адрес ученика.')?.code==='serious_hate_or_threat',
+    ordinary_allowed:findLocalPolicyFlag('Доклад по криптографии.')===null,
+    guidance_count:moderationGuidance.length,
+  };
+  const snapshots=Array.from({length:6},(_,i)=>({
+    report_date:'2026-12-'+String(27-i).padStart(2,'0'),
+    generated_at:'2026-12-'+String(27-i).padStart(2,'0')+'T06:00:00Z',
+    active_listings_band:i<3?'5_9':'10_24',
+    new_listings_24h_band:i<3?'suppressed':'5_9',
+    pending_council_ideas_band:i<3?'10_24':'5_9',
+  }));
+  const product=buildDevelopmentAdvisor(snapshots,{now:Date.parse('2026-12-27T07:00:00Z')});
   const coverage=summarizeStaffCoverage({warnings:[{code:'synthetic'}],disputes,proposals:advice,
-    pullGovernance:[],queueLink:'not_configured',developmentAdvisor:product});
+    pullGovernance:[],queueLink:'not_configured',developmentAdvisor:product,developmentAdvisorLink:'connected',
+    moderationSummary,moderationLink:'connected'});
+  const report=makeReport({disputes,proposals:advice,developmentAdvisor:product,
+    developmentAdvisorLink:'connected',moderationSummary,moderationLink:'connected',staffCoverage:coverage});
+  const suppressed=summarizeStaffCoverage({moderationLink:'connected',
+    moderationSummary:{...moderationSummary,total_bucket:'suppressed',categories:[]}})
+    .find(role=>role.key==='moderator');
   events.push({scenario:'boss_report',roles:coverage.map(x=>({role:x.role,status:x.status})),
     conflict_groups:plan.groups.length,recruitment_proposals:advice.length,
     ru_status:ru.status,current_status:current.status,product_status:product.state,
+    product_proposals:product.proposals.length,moderation_qa:moderationQa,
+    suppressed_moderation_status:suppressed.status,
+    report_has_moderation_guidance:report.includes('Рекомендации для Испытателя'),
+    report_has_product_brief:report.includes('UX-задание:'),
     source_data:'synthetic',production_verified:false});
   return {mode:'isolated_contract_rehearsal',model_executed:false,external_queue_used:false,events};
 }
