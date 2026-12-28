@@ -7,6 +7,33 @@ import { createSyntheticPreview } from './server.mjs';
 import { createPreviewRepository } from './repository.mjs';
 const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
 
+test('message moderation and sender history retain every page and school scope', async t => {
+  const start = Date.UTC(2026, 11, 1);
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const repo = createPreviewRepository(), school = 'synthetic-school';
+  const sender = repo.profiles.get('student').id, receiver = repo.profiles.get('second').id;
+  const ids = [];
+  for (let i = 0; i < 60; i++) {
+    t.mock.timers.setTime(start + i * 60001);
+    const result = await repo.createPendingMessage({ sender_id: sender, receiver_id: receiver,
+      school_id: school, body: 'Синтетическое сообщение', submission_id: randomUUID() });
+    assert.equal(result.status, 'pending'); ids.push(result.id);
+  }
+  const first = await repo.listPendingMessages(school);
+  assert.equal(first.length, 51);
+  const { formatMessageCursor } = await import('../../app/backend/services/message-page-cursor.mjs');
+  const after = formatMessageCursor(first[49].cursor_micros, first[49].id);
+  const next = await repo.listPendingMessages(school, after);
+  assert.deepEqual([...first.slice(0, 50), ...next].map(r => r.id), ids);
+  assert.deepEqual(await repo.listPendingMessages('other-school', after), []);
+  const own = await repo.listOwnPendingMessagesPage(sender, school);
+  assert.deepEqual(own.messages.map(r => r.id), [...ids].reverse());
+  assert.deepEqual((await repo.listOwnPendingMessagesPage(receiver, school)).messages, []);
+  t.mock.timers.setTime(start + 31 * 86400000);
+  assert.deepEqual(await repo.listPendingMessages(school), []);
+  assert.deepEqual((await repo.listOwnPendingMessagesPage(sender, school)).messages, []);
+});
+
 test('board search and cursor match the school feed across pages', async () => {
   const repo = createPreviewRepository(), school = 'synthetic-school', ids = [];
   for (let i = 0; i < 101; i++) {

@@ -422,12 +422,25 @@ export function createPreviewRepository() {
       return { id, status: 'pending' };
     },
     async listPendingMessages(school, before = null) {
-      if (before) throw Error('cursor unsupported');
-      return [...pendingMessages.values()].filter(r => r.school_id === school).slice(0, 50);
+      const cursor = before === null ? null : parseMessageCursor(before);
+      if (!school || (before !== null && !cursor)) throw Error('invalid pending message cursor');
+      const cutoff = Date.now() - 30 * 86400000;
+      const micros = row => BigInt(Date.parse(row.created_at)) * 1000n;
+      return [...pendingMessages.values()].filter(r => r.school_id === school && Date.parse(r.created_at) >= cutoff
+        && (!cursor || micros(r) > BigInt(cursor.micros)
+          || (micros(r) === BigInt(cursor.micros) && r.id > cursor.id)))
+        .sort((a,b) => Number(micros(a) - micros(b)) || a.id.localeCompare(b.id)).slice(0,51)
+        .map(({ id, sender_id, body, created_at }) => ({ id, sender_id, body, created_at,
+          cursor_micros: String(BigInt(Date.parse(created_at)) * 1000n) }));
     },
     async listOwnPendingMessagesPage(user, school, before = null) {
-      if (before) throw Error('cursor unsupported');
-      return { messages: [...pendingMessages.values()].filter(r => r.sender_id === user && r.school_id === school), has_more: false, next_cursor: null };
+      if (!user || !school) throw Error('invalid pending message owner');
+      const cutoff = Date.now() - 30 * 86400000;
+      const result = pageRows([...pendingMessages.values()].filter(r => r.sender_id === user && r.school_id === school
+        && Date.parse(r.created_at) >= cutoff), before, 100);
+      return { messages: result.rows.map(({ id, sender_id, receiver_id, listing_id, body, created_at }) =>
+        ({ id, sender_id, receiver_id, listing_id, body, created_at })),
+        has_more: result.has_more, next_cursor: result.next_cursor };
     },
     async decidePendingMessage({ messageId, schoolId, reviewerId, decision }) {
       const r = pendingMessages.get(messageId);
