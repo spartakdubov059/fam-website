@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/experiments/paired-search*.mjs'
+      - 'scripts/experiments/changed-file-test-hints*.mjs'
+      - 'tests/experiments/changed-file-test-hints.test.mjs'
       - 'scripts/experiments/known-file-search-eval.mjs'
       - 'tests/fixtures/known-file-search-holdout.json'
       - 'docs/evidence/known-file-search-holdout-20261228.json'
@@ -43,6 +45,7 @@ jobs:
             git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$sha" || exit 1
           done
       - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs tests/experiments/sql-paired-search.test.mjs
+      - run: node --test tests/experiments/changed-file-test-hints.test.mjs
       - run: node --test tests/security/paired-distinct-tests.test.mjs
       - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
       - run: node scripts/experiments/paired-distinct-eval.mjs --verify docs/evidence/paired-distinct-holdout-20261228.json

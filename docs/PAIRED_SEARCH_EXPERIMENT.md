@@ -115,3 +115,19 @@ node scripts/experiments/paired-search-holdout.mjs --verify docs/evidence/paired
 Ожидания и результат находятся в `tests/fixtures/paired-evidence-holdout.json`
 и `docs/evidence/paired-evidence-holdout-20261228.json`. Для проверки
 выполнить `node scripts/experiments/paired-evidence-eval.mjs --verify docs/evidence/paired-evidence-holdout-20261228.json`.
+
+### Подсказки по двум известным файлам
+
+Для экспериментальной проверки изменений можно указать до двух исходных
+файлов в одной ревизии. Индекс строится один раз. Вывод содержит подсказки,
+неподтверждённые тесты и неразрешённые ссылки. Статическая связь не доказывает
+покрытие. Команда не запускает тесты и не меняет обязательный CI.
+
+```sh
+node scripts/experiments/changed-file-test-hints-cli.mjs --revision HEAD \
+  --file scripts/fam-owner-pr-evidence.mjs \
+  --file scripts/fam-staff-deadlines.mjs
+```
+
+Команда читает файлы указанного коммита, включая только сохранённые в нём
+изменения. Для незакоммиченных правок результат относится к базовой ревизии.
