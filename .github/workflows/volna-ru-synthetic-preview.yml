@@ -98,6 +98,13 @@ jobs:
           cd "$RUNNER_TEMP/preview-context"
           node deploy/synthetic-preview/verify-package.mjs
           node --test deploy/synthetic-preview/verify-package.test.mjs
+      - name: Build staging image and verify unconfigured startup is refused
+        run: |
+          docker build -t volna-staging-check -f ru-migration/deploy/cloud-ru/StagingContainerfile ru-migration
+          if docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges volna-staging-check; then
+            echo "Unconfigured staging unexpectedly started"
+            exit 1
+          fi
       - name: Build isolated preview image from upload archive
         run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image

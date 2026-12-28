@@ -17,6 +17,7 @@ import {createYdbSchemaHealthCheck} from '../../app/backend/services/ydb-schema-
 import {createDatabaseActorResolver} from '../../app/backend/auth/database-actor.mjs';
 import {createYdbCredentials} from '../../app/backend/auth/ydb-credentials.mjs';
 import {createServer as createAppServer,createRequestHandler} from '../../app/backend/server.mjs';
+import {verifyStagingMarker} from '../../app/backend/staging-server.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
 
 await verifyStagingInstance();
@@ -71,6 +72,12 @@ let runtime,app,container;
 try{
   await driver.ready();
   const sql=query(driver);
+  // Exercise the staging identity guard against the disposable YDB instance.
+  const stageMarker=randomUUID().replaceAll('-','');
+  await assert.rejects(verifyStagingMarker(sql,stageMarker),/MISMATCH/);
+  await sql`INSERT INTO fam_schools (id,name,city) VALUES (${'synthetic-stage-'+stageMarker},'Синтетический стенд','Казань');`;
+  await verifyStagingMarker(sql,stageMarker);
+
   const school='runtime-synthetic-'+randomUUID(),student=randomUUID(),admin=randomUUID();
   await sql`INSERT INTO fam_schools (id,name,city) VALUES (${school},'Тестовая школа','Казань');`;
   await sql`INSERT INTO fam_school_bootstrap_seals (school_id,sealed_at) VALUES (${school},CurrentUtcTimestamp());`;
