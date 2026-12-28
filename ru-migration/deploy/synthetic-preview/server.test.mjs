@@ -4,7 +4,32 @@ import { request } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createSyntheticPreview } from './server.mjs';
+import { createPreviewRepository } from './repository.mjs';
 const sharp = createRequire(new URL('../../app/backend/package.json', import.meta.url))('sharp');
+
+test('poll history paginates across daily quotas without exposing other schools', async t => {
+  const start = Date.UTC(2026, 11, 1);
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const repository = createPreviewRepository();
+  const input = { schoolId: 'synthetic-school', authorId: repository.profiles.get('admin').id,
+    question: 'Тестовый опрос', options: ['Первый', 'Второй'], closesAt: new Date(start + 6 * 86400000).toISOString() };
+  const ids = [];
+  for (let day = 0; day < 2; day++) {
+    if (day) t.mock.timers.setTime(start + 25 * 3600000);
+    for (let i = 0; i < 2; i++) {
+      const result = await repository.publishSchoolPoll(input);
+      assert.equal(result.ok, true); ids.push(result.id);
+    }
+    assert.equal((await repository.publishSchoolPoll(input)).code, 'daily_poll_limit');
+  }
+  const user = repository.profiles.get('student').id;
+  const first = await repository.listSchoolPulse(input.schoolId, user);
+  assert.equal(first.polls.length, 3); assert.ok(first.polls_next_cursor);
+  const next = await repository.listSchoolPollPage(input.schoolId, user, first.polls_next_cursor);
+  assert.equal(next.polls.length, 1); assert.equal(next.next_cursor, null);
+  assert.deepEqual(new Set([...first.polls, ...next.polls].map(p => p.id)), new Set(ids));
+  assert.deepEqual((await repository.listSchoolPollPage('other-school', user, first.polls_next_cursor)).polls, []);
+});
 test('synthetic preview runs the real listing, photo, moderation and favorite APIs', async () => {
   const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
   const authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
@@ -86,6 +111,21 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     assert.equal(queue.status, 200); assert.equal(queue.data.messages.length, 1);
     assert.equal((await call('/api/v1/messages/moderation/' + message.data.id, { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 200);
     assert.equal((await call('/api/v1/messages', { cookie: student })).data.messages.length, 1);
+    const read = cookie => call('/api/v1/messages/read', { method: 'POST', cookie,
+      body: { expected_account_id: cookie === student ? '11111111-1111-4111-8111-111111111111' : '22222222-2222-4222-8222-222222222222',
+        message_ids: [message.data.id, message.data.id] } });
+    assert.equal((await read(second)).data.updated, 0);
+    assert.equal((await read(student)).data.updated, 1);
+    assert.equal((await call('/api/v1/messages', { cookie: student })).data.messages[0].is_read, true);
+    const rejected = await call(path + '/contact', { method: 'POST', cookie: second, body: { body: 'Тестовое сообщение' } });
+    assert.equal(rejected.status, 201);
+    assert.equal((await call('/api/v1/messages/moderation/' + rejected.data.id, { method: 'PATCH', cookie: admin,
+      body: { decision: 'reject' } })).status, 200);
+    const results = await call('/api/v1/messages/review-results', { cookie: second });
+    assert.equal(results.status, 200);
+    assert.equal(results.data.results[0].message_id, rejected.data.id);
+    assert.equal('body' in results.data.results[0], false);
+    assert.deepEqual((await call('/api/v1/messages/review-results', { cookie: student })).data.results, []);
     const page = await call('/api/v1/messages?page=0', { cookie: student });
     assert.equal(page.status, 200); assert.equal(page.data.messages.length, 1);
     assert.equal((await call('/api/v1/messages?page=0', { cookie: admin })).data.messages.length, 0);

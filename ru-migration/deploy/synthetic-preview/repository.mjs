@@ -6,7 +6,7 @@ import { isPrivateAccountMediaKey } from '../../app/backend/media/account-media-
 import { profileIdentityRevision } from '../../app/backend/services/profile-identity-revision.mjs';
 
 export function createPreviewRepository() {
-  const schoolReports = new Map(), schoolAgentIdeas = new Map();
+  const schoolReports = new Map(), schoolAgentIdeas = new Map(), messageReviews = new Map();
   const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map(), profileRequests = new Map(), avatarReviews = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
@@ -33,6 +33,18 @@ export function createPreviewRepository() {
     const selected = sorted.slice(page * limit, (page + 1) * limit), hasMore = sorted.length > (page + 1) * limit;
     const last = selected.at(-1);
     return { rows: selected, has_more: hasMore, next_cursor: hasMore && last ? formatMessageCursor(String(micros(last)), last.id) : null };
+  }
+  function pollPage(school, user, before) {
+    const page = pageRows([...polls.values()].filter(r => r.school_id === school
+      && Date.parse(r.closes_at) > Date.now() - 7 * 86400000), before, 3);
+    const projected = page.rows.map(r => {
+      const myVote = r.votes.get(user), counts = r.options.map((_, choice_index) => ({
+        choice_index, votes: [...r.votes.values()].filter(v => v === choice_index).length }));
+      const result = projectSchoolPollResults({ rows: counts, optionCount: r.options.length, myVote, closesAt: r.closes_at });
+      return { id: r.id, question: r.question, options: r.options, closes_at: r.closes_at,
+        my_vote: myVote ?? null, total_votes: result.totalVotes, counts: result.counts };
+    });
+    return { polls: projected, next_cursor: page.next_cursor };
   }
   const key = (user, listing) => user + ':' + listing;
   // Validate the entire inventory before claiming any object for cleanup.
@@ -126,6 +138,7 @@ export function createPreviewRepository() {
       }
       for (const collection of [messages, pendingMessages]) for (const [id, r] of collection)
         if (r.sender_id === userId || r.receiver_id === userId || ownedListings.has(r.listing_id)) collection.delete(id);
+      for (const [id, r] of messageReviews) if (r.sender_id === userId) messageReviews.delete(id);
       for (const [id, r] of registrations)
         if (r.user_id === userId || ownedListings.has(r.event_id)) registrations.delete(id);
       for (const [id, r] of ideas) if (r.user_id === userId) ideas.delete(id);
@@ -331,6 +344,13 @@ export function createPreviewRepository() {
     async listFavoriteIds(user, school) {
       return [...listings.values()].filter(r => r.school_id === school && r.status === 'active' && favorites.has(key(user, r.id))).map(r => r.id);
     },
+    async lookupFavoriteIds(user, school, ids) {
+      if (!user || !school || !Array.isArray(ids) || ids.length > 100) throw Error('invalid favorite scope');
+      return [...new Set(ids)].filter(id => {
+        const row = listings.get(id);
+        return row?.school_id === school && row.status === 'active' && favorites.has(key(user, id));
+      });
+    },
     async setFavorite(user, id, value, school) {
       const r = listings.get(id);
       if (value && (!r || r.school_id !== school || r.status !== 'active')) return false;
@@ -369,7 +389,17 @@ export function createPreviewRepository() {
       if (byId(reviewerId)?.role !== 'school_admin' || byId(reviewerId)?.school_id !== schoolId
         || !r || r.school_id !== schoolId || !['approve','reject'].includes(decision)) return false;
       if (decision === 'approve') messages.set(messageId, { ...r, is_read: false });
+      else messageReviews.set(randomUUID(), { message_id: messageId, sender_id: r.sender_id,
+        school_id: schoolId, created_at: new Date().toISOString() });
       pendingMessages.delete(messageId); return true;
+    },
+    async listOwnMessageReviewResults(user, school, before = null) {
+      if (!user || !school) throw Error('invalid review scope');
+      const rows = [...messageReviews].filter(([, r]) => r.sender_id === user && r.school_id === school)
+        .map(([id, r]) => ({ id, message_id: r.message_id, created_at: r.created_at }));
+      const page = pageRows(rows, before, 100);
+      return { results: page.rows.map(({ message_id, created_at }) => ({ message_id, created_at })),
+        has_more: page.has_more, next_cursor: page.next_cursor };
     },
     async createMessage(input) {
       const recipient = byId(input.receiver_id);
@@ -387,6 +417,16 @@ export function createPreviewRepository() {
     },
     async listMessages(user, school) { return [...messages.values()].filter(r => r.school_id === school && [r.sender_id,r.receiver_id].includes(user)).reverse(); },
     async markMessageRead(user, school, id) { const r = messages.get(id); if (!r || r.receiver_id !== user || r.school_id !== school) return false; r.is_read = true; return true; },
+    async markMessagesRead(user, school, ids) {
+      if (!user || !school || !Array.isArray(ids) || ids.length > 100) throw Error('invalid message batch');
+      let updated = 0;
+      for (const id of new Set(ids)) {
+        const row = messages.get(id);
+        if (row?.receiver_id !== user || row.school_id !== school) continue;
+        row.is_read = true; updated++;
+      }
+      return updated;
+    },
     async getPublicEventOccupancy(id, school) {
       const event = listings.get(id);
       if (!event || event.school_id !== school || !event.is_event || event.status !== 'active') return null;
@@ -448,27 +488,27 @@ export function createPreviewRepository() {
       const events = [...listings.values()].filter(r => r.school_id === school && r.status === 'active' && r.is_event && !r.max_seats)
         .map(r => ({ id: r.id, listing_id: r.id, title: r.title, body: r.description.slice(0,450), kind: 'open_event',
           published_at: r.created_at, event_starts_at: null, event_date: r.event_date, event_time: r.event_time }));
-      const projected = [...polls.values()].filter(r => r.school_id === school && Date.parse(r.closes_at) > Date.now() - 7*86400000)
-        .reverse().slice(0, 3).map(r => {
-          const myVote = r.votes.get(user), counts = r.options.map((_, choice_index) => ({
-            choice_index, votes: [...r.votes.values()].filter(v => v === choice_index).length }));
-          const result = projectSchoolPollResults({ rows: counts, optionCount: r.options.length, myVote, closesAt: r.closes_at });
-          return { id: r.id, question: r.question, options: r.options, closes_at: r.closes_at,
-            my_vote: myVote ?? null, total_votes: result.totalVotes, counts: result.counts };
-        });
-      return { announcements: [...events, ...feed].slice(0,6), polls: projected, polls_next_cursor: null };
+      const page = pollPage(school, user, null);
+      return { announcements: [...events, ...feed].slice(0,6), polls: page.polls, polls_next_cursor: page.next_cursor };
+    },
+    async listSchoolPollPage(school, user, before) {
+      if (!school || !user || !parseMessageCursor(before)) throw Error('invalid poll cursor');
+      return pollPage(school, user, before);
     },
     async publishSchoolAnnouncement({ schoolId, authorId, title, body, kind, eventStartsAt }) {
       if (!reviewer(authorId, schoolId)) return { ok: false, code: 'trusted_school_role_required' };
-      if ([...announcements.values()].filter(r => r.school_id === schoolId).length >= 4) return { ok: false, code: 'daily_announcement_limit' };
+      if ([...announcements.values()].filter(r => r.school_id === schoolId && Date.parse(r.published_at) >= Date.now() - 86400000).length >= 4)
+        return { ok: false, code: 'daily_announcement_limit' };
       const id = randomUUID();
       announcements.set(id, { id, school_id: schoolId, author_id: authorId, title, body, kind, event_starts_at: eventStartsAt, published_at: new Date().toISOString() });
       return { ok: true, id };
     },
     async publishSchoolPoll({ schoolId, authorId, question, options, closesAt }) {
       if (!reviewer(authorId, schoolId)) return { ok: false, code: 'trusted_school_role_required' };
-      if ([...polls.values()].filter(r => r.school_id === schoolId).length >= 2) return { ok: false, code: 'daily_poll_limit' };
-      const id = randomUUID(); polls.set(id, { id, school_id: schoolId, author_id: authorId, question, options, closes_at: closesAt, votes: new Map() });
+      if ([...polls.values()].filter(r => r.school_id === schoolId && Date.parse(r.created_at) >= Date.now() - 86400000).length >= 2)
+        return { ok: false, code: 'daily_poll_limit' };
+      const id = randomUUID(); polls.set(id, { id, school_id: schoolId, author_id: authorId, question, options, closes_at: closesAt,
+        created_at: new Date().toISOString(), votes: new Map() });
       return { ok: true, id };
     },
     async voteSchoolPoll({ pollId, schoolId, userId, choiceIndex }) {
