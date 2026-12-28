@@ -52,6 +52,11 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (!row.id || !await repository.moderateListingPhoto(row.id, student.school_id, admin.id, 'approved')
           || !await repository.moderateListing(row.id, student.school_id, admin.id, 'active')) throw Error('seed failed');
     }
+    const news = await repository.publishSchoolAnnouncement({ schoolId: admin.school_id, authorId: admin.id,
+      title: 'Неделя чтения', body: 'В библиотеке открылась выставка книг.', kind: 'news', eventStartsAt: null });
+    const poll = await repository.publishSchoolPoll({ schoolId: admin.school_id, authorId: admin.id,
+      question: 'Какую выставку устроим?', options: ['Книги','Рисунки'], closesAt: new Date(Date.now() + 86400000).toISOString() });
+    if (!news.ok || !poll.ok) throw Error('pulse seed failed');
   })() : Promise.resolve();
   // Avoid an unhandled rejection before the first request; requests still fail closed.
   seeded.catch(() => {});

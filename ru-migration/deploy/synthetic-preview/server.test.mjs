@@ -56,6 +56,12 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     assert.equal(queue.status, 200); assert.equal(queue.data.messages.length, 1);
     assert.equal((await call('/api/v1/messages/moderation/' + message.data.id, { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 200);
     assert.equal((await call('/api/v1/messages', { cookie: student })).data.messages.length, 1);
+    const page = await call('/api/v1/messages?page=0', { cookie: student });
+    assert.equal(page.status, 200); assert.equal(page.data.messages.length, 1);
+    assert.equal((await call('/api/v1/messages?page=0', { cookie: admin })).data.messages.length, 0);
+    const own = await call('/api/v1/me/listings?summary=1', { cookie: student });
+    assert.equal(own.status, 200); assert.equal(own.data.listings[0].id, id);
+    assert.equal((await call('/api/v1/me/listings?summary=1', { cookie: second })).data.listings.length, 0);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -81,5 +87,35 @@ test('seeded preview exposes fictional photos and disables service workers', asy
     assert.ok(JSON.parse(feed.body).listings.every(row => row.photo_url));
     assert.equal((await call('/sw.js')).status, 404);
     assert.match((await call('/pwa.js')).body, /disabled/);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('school pulse enforces staff roles and one vote per synthetic account', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method, cookie, body, type = 'application/json') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port, path, method, headers: { host: new URL(origin).host,
+      authorization, origin, ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': type } : {}) } }, res => {
+      const chunks = []; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        let data; try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch {}
+        resolve({ status: res.statusCode, headers: res.headers, data });
+      });
+    }); req.on('error', reject); req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const login = async account => (await call('/preview/login', 'POST', null, 'account=' + account,
+    'application/x-www-form-urlencoded')).headers['set-cookie'][0].split(';')[0];
+  try {
+    const student = await login('student'), admin = await login('admin');
+    const pulse = await call('/api/v1/pulse', 'GET', student);
+    assert.equal(pulse.status, 200); assert.equal(pulse.data.announcements.length, 1);
+    const id = pulse.data.polls[0].id;
+    const news = { title: 'Новая выставка', body: 'Открылась выставка рисунков.', kind: 'news' };
+    assert.equal((await call('/api/v1/pulse/announcements', 'POST', student, news)).status, 403);
+    assert.equal((await call('/api/v1/pulse/announcements', 'POST', admin, news)).status, 201);
+    assert.equal((await call('/api/v1/pulse/polls/' + id + '/votes', 'POST', student, { choice_index: 0 })).status, 201);
+    assert.equal((await call('/api/v1/pulse/polls/' + id + '/votes', 'POST', student, { choice_index: 1 })).status, 409);
+    assert.equal((await call('/api/v1/pulse', 'GET', student)).data.polls[0].my_vote, 0);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
