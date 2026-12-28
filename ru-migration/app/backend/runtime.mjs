@@ -30,6 +30,7 @@ import { checkSystemdTimerHealth } from './services/systemd-timer-health.mjs';
 import { createYdbSchemaHealthCheck } from './services/ydb-schema-health.mjs';
 import { createYandexPostboxSender } from './services/yandex-postbox.mjs';
 import { createStepUpCookie } from './auth/step-up-cookie.mjs';
+import { createPostboxContextAdapter } from './auth/postbox-context.mjs';
 import { initializeOptionalLocalModeration } from './services/optional-local-moderation.mjs';
 import { createLegacyLinkRuntime } from './services/legacy-link-runtime.mjs';
 import { createAccountRecoveryRequests } from './services/account-recovery-requests.mjs';
@@ -155,6 +156,7 @@ export function createMediaReadinessProbe(store, { cacheMs = 300_000, now = Date
 }
 
 export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch } = {}) {
+  const withPostboxContext = createPostboxContextAdapter({ tokenFile: env.FAM_RU_POSTBOX_IAM_TOKEN_FILE });
   const databaseUrl = env.FAM_RU_DATABASE_URL;
   const issuer = env.FAM_RU_AUTH_ISSUER;
   const audience = env.FAM_RU_AUTH_AUDIENCE;
@@ -267,14 +269,14 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     enqueueSafeCoderTask: slot => agentTaskQueue.enqueueSafeCoderTask(slot),
   } });
   const guardSuspendedWrites = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
-  const listingsApi = guardSuspendedWrites(createListingsApi({ authenticate, resolveActor, repository, pendingImages, safetyKey, moderationAdvisor,
+  const listingsApi = withPostboxContext(guardSuspendedWrites(createListingsApi({ authenticate, resolveActor, repository, pendingImages, safetyKey, moderationAdvisor,
     verificationKey: env.FAM_RU_SESSION_SECRET, sendRoleVerificationEmail, sendStepUpEmail: sendRoleVerificationEmail,
     stepUpCookie, authenticate: async req => {
       const identity = await authenticate(req);
       if (!identity || !stepUpCookie) return identity;
       const stepUpAt = stepUpCookie.read(req, identity);
       return stepUpAt ? { ...identity, step_up_confirmed_at: stepUpAt } : identity;
-    } }));
+    } })));
   const mediaApi = guardSuspendedWrites(createMediaApi({ authenticate, resolveActor, pendingImages, repository }));
   return {
     listingsApi,
