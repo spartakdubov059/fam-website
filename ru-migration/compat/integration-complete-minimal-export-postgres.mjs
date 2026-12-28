@@ -1,3 +1,4 @@
+import {createSyntheticRehearsalObjectStore} from './synthetic-rehearsal-object-store.mjs';
 import {legacyAccountDeletionRequestReviewDigest} from './account-deletion-request-source-export.mjs';
 import {legacySuspensionAuditDigest} from './suspension-migration.mjs';
 import {sealSyntheticCatalogBundle,decodeSyntheticCatalogBundle,restoreSyntheticCatalogBundle} from './synthetic-catalog-backup-bundle.mjs';
@@ -59,6 +60,7 @@ const baseline=JSON.parse(readFileSync(new URL('./source-schema-baseline-2026-12
 const ident=s=>{if(!/^[a-z][a-z0-9_]*$/.test(s))throw Error('invalid fixture identifier');return '"'+s+'"';};
 const relation=s=>s.split('.').map(ident).join('.');
 const types=new Set(['uuid','text','timestamp with time zone','boolean','integer','date','time without time zone','ARRAY','jsonb','smallint','bigint']);
+const rehearsalObjects=createSyntheticRehearsalObjectStore();
 try{
   await control.query('CREATE DATABASE '+ident(database));
   await pool.query('CREATE SCHEMA private; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, deleted_at timestamptz, banned_until timestamptz, is_anonymous boolean);');
@@ -106,16 +108,15 @@ try{
       sha256:entry.sha256,created:true};}});
   assert.equal(archiveResult.ok,true,JSON.stringify(archiveResult));
   assert.deepEqual(archiveWrite.bytes,image);
-  const objects=new Map();
   const imageWriter=createPendingImageStore({sharp,bucket:'synthetic-private',async putObject({Key,Body}){
-    if(objects.has(Key)){
-      assert.deepEqual(objects.get(Key),Body);
-      return {created:false};
-    }
-    objects.set(Key,Buffer.from(Body));return {created:true};
+    const previous=await rehearsalObjects.get('source',Key);
+    if(previous){assert.deepEqual(previous,Body);return {created:false};}
+    const created=await rehearsalObjects.set('source',Key,Buffer.from(Body),true);
+    if(!created)throw Error('Unexpected concurrent synthetic write');
+    return {created:true};
   }});
-  const mediaStore={...imageWriter,async get(key){return objects.has(key)?Buffer.from(objects.get(key)):null;},
-    async delete(key){objects.delete(key);}};
+  const mediaStore={...imageWriter,async get(key){return rehearsalObjects.get('source',key);},
+    async delete(){throw Error('Synthetic source deletion is not permitted');}};
   const stamp='2026-11-29T13:14:15.123456Z',school='synthetic-school';
   const dailyMetrics={listings:{active:12,new_24h:2},safety:{unreviewed:3,high_unreviewed:1},
     account_requests:{deletion_pending:1,active_suspensions:2},ideas:{pending:4,approved:5,rejected:6},
@@ -562,25 +563,25 @@ try{
       assert.deepEqual((await sql`SELECT status,is_event FROM fam_listings WHERE id=${legacyEvent.id};`)[0],
         [{status:'hidden',is_event:true}]);
       const eventBytes=await mediaStore.get(eventMedia.media.image_key);
-      objects.set(eventMedia.media.image_key,Buffer.from('synthetic-corruption'));
+      await rehearsalObjects.set('source',eventMedia.media.image_key,Buffer.from('synthetic-corruption'));
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
         'LINKED_COMMITTED_TARGET_MISMATCH');
-      objects.set(eventMedia.media.image_key,eventBytes);
+      await rehearsalObjects.set('source',eventMedia.media.image_key,eventBytes);
       const avatar=linked.plans[20].rows[0],avatarBytes=await mediaStore.get(avatar.image_key);
       assert.ok(avatarBytes);
       assert.deepEqual((await sql`SELECT user_id,status FROM fam_avatar_reviews WHERE id=${avatar.review_id};`)[0],
         [{user_id:owner,status:'pending'}]);
-      objects.set(avatar.image_key,Buffer.from('synthetic-corruption'));
+      await rehearsalObjects.set('source',avatar.image_key,Buffer.from('synthetic-corruption'));
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
         'LINKED_COMMITTED_TARGET_MISMATCH');
-      objects.set(avatar.image_key,avatarBytes);
+      await rehearsalObjects.set('source',avatar.image_key,avatarBytes);
       const queued=linked.plans[21].rows[0],queuedBytes=await mediaStore.get(queued.image_key);
       assert.deepEqual((await sql`SELECT user_id,status FROM fam_avatar_reviews WHERE id=${queued.id};`)[0],
         [{user_id:visitor,status:'pending'}]);
-      objects.set(queued.image_key,Buffer.from('synthetic-corruption'));
+      await rehearsalObjects.set('source',queued.image_key,Buffer.from('synthetic-corruption'));
       assert.equal((await rehearseSyntheticLinkedMigration({sql,runId,plans:linked.plans,mediaStore})).code,
         'LINKED_COMMITTED_TARGET_MISMATCH');
-      objects.set(queued.image_key,queuedBytes);
+      await rehearsalObjects.set('source',queued.image_key,queuedBytes);
       const identities=await readSyntheticLinkedIdentities(sql,identityScope);
       assert.equal(identities.ok,true,identities.code);
       // Changing a linked profile without changing its stored version must
@@ -660,10 +661,11 @@ try{
       assert.equal(decodeSyntheticCatalogBundle({...bundle,key:bundleKey,sha256:'0'.repeat(64)}).code,'CATALOG_BUNDLE_DIGEST_MISMATCH');
       // Restore from the bundle into an independent, initially empty object store.
       const bundleObjects=new Map();
-      const bundleRead=async key=>bundleObjects.has(key)?Buffer.from(bundleObjects.get(key)):null;
+      const bundleRead=async key=>rehearsalObjects.get('bundle',key);
       const bundlePut=async(key,bytes)=>{
-        if(bundleObjects.has(key))return false;
-        bundleObjects.set(key,Buffer.from(bytes));return true;
+        const created=await rehearsalObjects.set('bundle',key,Buffer.from(bytes),true);
+        if(created)bundleObjects.set(key,true);
+        return created;
       };
       if(process.env.FAM_RU_SYNTHETIC_SOURCE_ONLY==='1'){
         console.log('POSTGRES_YDB_SOURCE_CATALOG_PASS: full source import and backup; independent restore not tested');
@@ -865,10 +867,11 @@ try{
         // after the first object, then resume without overwriting it.
         const chunkedObjects=new Map();
         let catalogImportStarted=false;
-        const chunkedRead=async key=>chunkedObjects.has(key)?Buffer.from(chunkedObjects.get(key)):null;
+        const chunkedRead=async key=>rehearsalObjects.get('chunked',key);
         const chunkedPut=async(key,bytes)=>{
-          if(chunkedObjects.has(key))return false;
-          chunkedObjects.set(key,Buffer.from(bytes));return true;
+          const created=await rehearsalObjects.set('chunked',key,Buffer.from(bytes),true);
+          if(created)chunkedObjects.set(key,Buffer.from(bytes));
+          return created;
         };
         const fullRestoreOptions={...full,key:bundleKey,catalogRestore:{...bundleOptions,readObject:chunkedRead,
           putIfAbsent:chunkedPut,readMediaPart:partStore.readPart,
@@ -1041,4 +1044,4 @@ try{
   assert.equal(drift.reason,'SOURCE_SCHEMA_SHAPE_REVIEW_REQUIRED');
   assert.equal(drift.exports,undefined);
   console.log('POSTGRES_COMPLETE_MINIMAL_EXPORT_PASS: all catalogued sources, linked synthetic records, explicit empty dispositions, shared snapshot');
-}finally{await pool.end();await control.end();}
+}finally{rehearsalObjects.close();await pool.end();await control.end();}

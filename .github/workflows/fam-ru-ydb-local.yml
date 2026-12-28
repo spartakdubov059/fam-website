@@ -384,7 +384,7 @@ jobs:
       - name: Rehearse coordinated PostgreSQL to YDB migration and restore
         env:
           CONTAINER_ENGINE: docker
-        run: bash ru-migration/compat/run-synthetic-isolated-linked.sh
+        run: bash ru-migration/compat/run-synthetic-with-minio.sh bash ru-migration/compat/run-synthetic-isolated-linked.sh
   local-preview:
     runs-on: ubuntu-latest
     timeout-minutes: 30
