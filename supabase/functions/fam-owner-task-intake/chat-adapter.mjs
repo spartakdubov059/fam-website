@@ -146,6 +146,23 @@ function supportProjection(value, plan, status) {
       technical:o.technical?Object.freeze({...o.technical,reasons:Object.freeze([...o.technical.reasons])}):null,
       operations:o.operations?Object.freeze({...o.operations}):null})});
 }
+// This is an assessment of the saved aggregate snapshot, never a site fix,
+// code QA result, or release approval. Legacy or incomplete evidence stays pending.
+function operationsAssessment(operations, support) {
+  if (!operations?.staff) return Object.freeze({state:"awaiting_evidence",release_authorized:false});
+  if (!support) return Object.freeze({state:"awaiting_support",release_authorized:false});
+  if (!support.contract_valid || support.roles.some(item =>
+      (item.role==="safety" && item.state!=="catalog_checks_passed") ||
+      (item.role==="quality" && item.state!=="plan_contract_checked")) ||
+      !["safety","quality"].every(role=>support.roles.some(item=>item.role===role))) {
+    return Object.freeze({state:"needs_review",release_authorized:false});
+  }
+  if (operations.team_advisory.state==="no_data") {
+    return Object.freeze({state:"insufficient_data",release_authorized:false});
+  }
+  return Object.freeze({state:"assessment_completed",observed_at:operations.observed_at,
+    checked_at:support.checked_at,release_authorized:false});
+}
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
   if(typeof ownerRpc !== "function") throw Error("owner_session_rpc_required");
   return async function call(operation, args) {
@@ -175,6 +192,10 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
         if(row.pr_number!=null&&(!Number.isSafeInteger(row.pr_number)||row.pr_number<1||row.pr_number>99999999))return deny("status_unverified");
         if (["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result) && row.pr_number == null) return deny("status_unverified");
         const plan=row.plan && typeof row.plan==="object"?row.plan:{};
+        const operations=operationsProjection(plan.operations_snapshot,plan,row.triage_status);
+        const support=plan.support_review?supportProjection(plan.support_review,plan,row.triage_status):null;
+        const isOperations=row.triage_status==="plan_ready" && plan.lead_role==="orchestrator" &&
+          plan.next_step==="inspect_aggregate_operations";
         // Explicit projection; never pass arbitrary result summaries, raw request text, or backend errors to chat.
         return Object.freeze({ok:true,request_id:row.request_id,triage_status:row.triage_status,
           blocking_reason:row.triage_status==="needs_clarification" && plan.reason_code==="qwen_approval_required"
@@ -184,11 +205,12 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           pr_url:["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result)&&row.pr_number!=null?`https://github.com/spartakdubov059/fam-website/pull/${row.pr_number}`:null,
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
-          operations_snapshot:operationsProjection(plan.operations_snapshot,plan,row.triage_status),
+          operations_snapshot:operations,
+          ...(isOperations ? {operations_assessment:operationsAssessment(operations,support)} : {}),
           security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
           technical_snapshot:technicalProjection(plan.technical_snapshot,plan,row.triage_status),
           development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
-          ...(plan.support_review ? {support_review:supportProjection(plan.support_review,plan,row.triage_status)} : {}),
+          ...(plan.support_review ? {support_review:support} : {}),
           ...(row.triage_status==="plan_ready" && plan.support_failure?.code==="support_check_failed" &&
             plan.support_failure?.attempts===2 ? {support_failure:"support_check_failed"} : {}),
           evidence:"owner_scoped_queue_status",release_authorized:false});

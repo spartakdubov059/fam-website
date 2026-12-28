@@ -335,3 +335,30 @@ test("staff and legal commands reach the existing non-model routes",async()=>{
     assert.equal(report.release_authorized,false);
   }
 });
+
+test("operations completion requires validated snapshot and both support checks",async()=>{
+  const staff=["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]
+    .map(role=>({role,queue_active:0,queue_completed_7d:2,queue_failed_7d:0,plans_7d:1}));
+  const snapshot={version:1,role:"orchestrator",state:"observed",observed_at:"2026-12-17T10:00:00Z",
+    queued:0,claimed:0,in_progress:0,failed_last_24h:0,expired_leases:0,oldest_queued_minutes:0,staff};
+  const support={version:1,contract_valid:true,release_authorized:false,
+    checked_at:"2026-12-17T10:01:00Z",roles:[{role:"safety",state:"catalog_checks_passed"},
+      {role:"quality",state:"plan_contract_checked"}],
+    security_checks:{protected_rpc_permissions:true,private_tables_rls_enabled:true,private_tables_no_client_grants:true},
+    observations:{technical:null,operations:null,legal_topics:[]}};
+  const report=async (operations_snapshot,support_review)=>createOwnerChatAdapter({ownerRpc:async()=>[
+    {request_id:id,triage_status:"plan_ready",plan:{lead_role:"orchestrator",
+      next_step:"inspect_aggregate_operations",support_roles:["safety","quality"],
+      operations_snapshot,support_review}}]})("get_boss_report",{request_id:id});
+  assert.equal((await report(snapshot,null)).operations_assessment.state,"awaiting_support");
+  assert.equal((await report({...snapshot,staff:[]},support)).operations_assessment.state,"awaiting_evidence");
+  assert.equal((await report(snapshot,{...support,release_authorized:true})).operations_assessment.state,"awaiting_support");
+  const failed={...support,roles:[{role:"safety",state:"issues_found"},support.roles[1]],
+    security_checks:{...support.security_checks,protected_rpc_permissions:false}};
+  assert.equal((await report(snapshot,failed)).operations_assessment.state,"needs_review");
+  const complete=(await report(snapshot,support)).operations_assessment;
+  assert.equal(complete.state,"assessment_completed");
+  assert.equal(complete.release_authorized,false);
+  const empty={...snapshot,staff:staff.map(row=>({...row,queue_completed_7d:0,queue_failed_7d:0}))};
+  assert.equal((await report(empty,support)).operations_assessment.state,"insufficient_data");
+});

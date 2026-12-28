@@ -220,6 +220,12 @@ try {
     assert.equal(report.next_step, step);
     assert.equal(report.release_authorized, false);
     assert.ok(role === "legal" ? report.legal_advisory : report.operations_snapshot);
+    if (role === "orchestrator") {
+      const expected = report.operations_snapshot.team_advisory.state === "no_data"
+        ? "insufficient_data" : "assessment_completed";
+      assert.equal(report.operations_assessment.state, expected);
+      assert.equal(report.operations_assessment.release_authorized, false);
+    } else assert.equal(report.operations_assessment, undefined);
   }
   // An unrecognized request must finish as clarification without creating a coder task.
   const countTasks = () => query("reset role; " + result("select count(*) from private.fam_agent_tasks"));
