@@ -14,6 +14,7 @@ declare
   v_completed bigint;
   v_failed bigint;
   v_plans bigint;
+  v_task_totals jsonb;
 begin
   -- Do not attach a current queue snapshot to a differently dated report.
   if new.report_date is distinct from (new.generated_at at time zone 'UTC')::date then
@@ -54,8 +55,22 @@ begin
   into v_roles, v_active, v_completed, v_failed, v_plans
   from counts;
 
+  -- The legacy report's tasks object is global. Keep it intact for legacy
+  -- consumers and store a separate project-scoped snapshot for staff reports.
+  select jsonb_build_object(
+    'queued',count(*) filter (where t.status='queued'),
+    'completed_24h',count(*) filter (where t.status='completed'
+      and t.finished_at >= new.generated_at - interval '24 hours' and t.finished_at <= new.generated_at),
+    'blocked_24h',count(*) filter (where t.status='blocked'
+      and t.updated_at >= new.generated_at - interval '24 hours' and t.updated_at <= new.generated_at),
+    'failed_24h',count(*) filter (where t.status='failed'
+      and t.updated_at >= new.generated_at - interval '24 hours' and t.updated_at <= new.generated_at)
+  ) into v_task_totals
+  from private.fam_agent_tasks t
+  where private.is_fam_current_staff_task(t.id,t.payload);
+
   new.metrics := jsonb_set(new.metrics, '{staff_digest}', jsonb_build_object(
-    'version',1,'window_hours',24,'roles',v_roles), true);
+    'version',1,'window_hours',24,'roles',v_roles,'task_totals',v_task_totals), true);
   -- The existing refresh replaces the summary on upsert. Avoid duplicate
   -- suffixes if the same row is updated again.
   new.summary := split_part(new.summary, E'\nШтаб за сутки: ', 1) ||
@@ -127,13 +142,13 @@ begin
     'pending_ideas',
       coalesce(nullif(r.metrics #>> '{ideas,pending}', '')::integer, 0),
     'queued_tasks',
-      coalesce(nullif(r.metrics #>> '{tasks,queued}', '')::integer, 0),
+      (r.metrics #>> '{staff_digest,task_totals,queued}')::integer,
     'completed_tasks_24h',
-      coalesce(nullif(r.metrics #>> '{tasks,completed_24h}', '')::integer, 0),
+      (r.metrics #>> '{staff_digest,task_totals,completed_24h}')::integer,
     'blocked_tasks_24h',
-      coalesce(nullif(r.metrics #>> '{tasks,blocked_24h}', '')::integer, 0),
+      (r.metrics #>> '{staff_digest,task_totals,blocked_24h}')::integer,
     'failed_tasks_24h',
-      coalesce(nullif(r.metrics #>> '{tasks,failed_24h}', '')::integer, 0),
+      (r.metrics #>> '{staff_digest,task_totals,failed_24h}')::integer,
     'staff_digest', (
       select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
         'role',e->'role','active',e->'active','completed_24h',e->'completed_24h',
@@ -151,7 +166,13 @@ begin
   )
   into v_digest
   from private.fam_agent_daily_reports as r
-  where r.report_date = v_report_date;
+  where r.report_date = v_report_date
+    and r.metrics #>> '{staff_digest,version}'='1'
+    and not exists (
+      select 1 from unnest(array['queued','completed_24h','blocked_24h','failed_24h']) as k(key)
+      where pg_catalog.jsonb_typeof(r.metrics #> array['staff_digest','task_totals',k.key]) is distinct from 'number'
+        or coalesce(r.metrics #>> array['staff_digest','task_totals',k.key],'') !~ '^[0-9]{1,9}$'
+    );
 
   return v_digest;
 end;
