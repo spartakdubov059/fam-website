@@ -135,6 +135,9 @@ Deno.serve(async (req: Request) => {
     bodyBytes = new TextEncoder().encode(bounded.text).byteLength;
     body = bounded.text ? JSON.parse(bounded.text) : {};
   } catch {
+    if (bodyBytes > MAX_BODY_BYTES) {
+      return json({ ok: false, error_code: "request_too_large", stage: "request_validation", diagnostic_id: diagnosticId }, 413, diagnosticId);
+    }
     return json({ ok: false, error_code: "invalid_json", stage: "request_parse", diagnostic_id: diagnosticId }, 400, diagnosticId);
   }
 
