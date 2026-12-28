@@ -1083,7 +1083,7 @@ export async function main() {
     });
     if (recovery.state === "checked") {
       const details = recovery.results.map(observation => observation.state === "observed"
-        ? observation.date + " — первая страница, документов " + observation.observed_count +
+        ? observation.date + (observation.coverage === "complete_day" ? " — все подтверждённые страницы, документов " : " — первая страница, документов ") + observation.observed_count +
           ", впервые замечено за эту дату " + (observation.new_count ?? "нет исходного снимка") +
           " [Источник](" + publicationIndexUrl(observation.date) + ")"
         : observation.date + " — " + legalDiagnosticLabel(observation.diagnosticCode));

@@ -23,6 +23,7 @@ on:
       - "tests/security/staff-bridge-redirect.test.mjs"
       - "tests/security/staff-sensitive-redirects.test.mjs"
       - "scripts/fam-legal-publication-monitor.mjs"
+      - "scripts/fam-legal-publication-pages.mjs"
       - "tests/security/fam-legal-publication-monitor.test.mjs"
       - "scripts/fam-staff-release-readiness.mjs"
       - "scripts/fam-staff-migration-bundle.mjs"

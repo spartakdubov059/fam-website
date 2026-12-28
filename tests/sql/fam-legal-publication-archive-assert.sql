@@ -1,7 +1,7 @@
 begin;
 do $test$
 declare d date := (pg_catalog.now() at time zone 'Europe/Moscow')::date-2;
-  a record; b record; c record; e record; f record;
+  a record; b record; c record; e record; f record; large record; ids text[];
 begin
   if has_function_privilege('authenticated','public.record_fam_legal_publication_observation(date,text[])','execute')
      or has_function_privilege('anon','public.record_fam_legal_publication_observation(date,text[])','execute')
@@ -31,6 +31,14 @@ begin
   begin
     perform public.record_fam_legal_publication_observation(d,array['invalid']);
     raise exception 'Invalid document ID accepted';
+  exception when invalid_parameter_value then null; end;
+  select array_agg('0001' || to_char(d,'YYYYMMDD') || lpad(i::text,4,'0') order by i)
+    into ids from generate_series(1,2000) i;
+  select * into large from public.record_fam_legal_publication_observation(d,ids);
+  if large.observed_count <> 2000 then raise exception 'Large legal archive mismatch'; end if;
+  begin
+    perform public.record_fam_legal_publication_observation(d,ids || array['0001202612172001']);
+    raise exception 'Oversized legal archive accepted';
   exception when invalid_parameter_value then null; end;
 end;
 $test$;

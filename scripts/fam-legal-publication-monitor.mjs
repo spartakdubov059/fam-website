@@ -6,6 +6,7 @@ const ORIGIN = "https://publication.pravo.gov.ru";
 const PUBLICATION_ORIGINS = Object.freeze([ORIGIN, "https://www.publication.pravo.gov.ru"]);
 const MAX_BYTES = 2_000_000;
 const MAX_IDS = 50;
+const MAX_ARCHIVE_IDS = 2000;
 
 const LEGAL_DIAGNOSTICS = Object.freeze({
   source_timeout: "официальный источник не ответил вовремя",
@@ -165,12 +166,23 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
     }
     stage = "source_format";
     const html = await boundedHtml(response);
-    const ids = html === null ? [] : parsePublicationIndex(html, date);
+    let ids = html === null ? [] : parsePublicationIndex(html, date);
+    let coverage = "complete_day";
+    const { parsePageRange, readLegalPages } = await import("./fam-legal-publication-pages.mjs");
+    const range = parsePageRange(html);
     // The requested first page holds at most MAX_IDS links. At the limit
     // we cannot establish that the day has no further pages.
-    if (ids.length >= MAX_IDS) {
-      report("source_index_may_be_incomplete");
-      return { state: "unavailable", date };
+    if (ids.length && (!range || range.start !== 1 || range.end !== ids.length || range.total !== ids.length ||
+        ids.length >= MAX_IDS)) {
+      // Re-read with explicit page ranges and a total budget. A short page
+      // alone cannot establish that the source returned the complete day.
+      const pages = await readLegalPages({ date, fetchImpl });
+      if (pages.state !== "complete") {
+        report("source_index_may_be_incomplete");
+        return { state: "unavailable", date };
+      }
+      ids = pages.ids;
+      coverage = "complete_day";
     }
     if (!ids.length) {
       report("source_format_unrecognized");
@@ -188,7 +200,7 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
       return { state: "unavailable", date };
     }
     report("observed");
-    return { state: "observed", date, observed_count: ids.length, new_count: result.new_count };
+    return { state: "observed", date, observed_count: ids.length, new_count: result.new_count, coverage };
   } catch (error) {
     report(stage === "source_request" && error?.name === "TimeoutError" ? "source_timeout" :
       stage === "source_request" ? "source_network_error" :
@@ -199,7 +211,7 @@ export async function observeLegalPublications({ now = Date.now(), fetchImpl = f
 
 export async function recordLegalObservation({ url, token, date, ids, fetchImpl = fetch }) {
   if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12 ||
-      !Array.isArray(ids) || ids.length < 1 || ids.length > MAX_IDS ||
+      !Array.isArray(ids) || ids.length < 1 || ids.length > MAX_ARCHIVE_IDS ||
       ids.some(id => typeof id !== "string" || !/^[0-9]{16}$/.test(id)) || new Set(ids).size !== ids.length) {
     throw new Error("invalid_legal_observation");
   }

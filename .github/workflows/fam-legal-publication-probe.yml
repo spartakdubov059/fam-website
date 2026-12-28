@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "scripts/fam-legal-publication-monitor.mjs"
+      - "scripts/fam-legal-publication-pages.mjs"
       - ".github/workflows/fam-legal-publication-probe.yml"
 permissions:
   contents: read

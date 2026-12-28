@@ -5,7 +5,7 @@ import { publicationDate, publicationIndexUrl, parsePublicationIndex, observeLeg
 
 const now = Date.parse("2026-12-17T22:00:00Z");
 const id = "0001202612170001";
-const html = '<a href="/document/' + id + '?index=1">public</a>' +
+const html = '<p>с 1 по 1 из 1</p><a href="/document/' + id + '?index=1">public</a>' +
   '<a href="https://evil.example/document/0001202612160002">external</a>';
 
 test("legal report exposes only fixed diagnostic labels", () => {
@@ -160,7 +160,7 @@ test("links for other publication dates cannot be archived for the requested day
 
 
 test("a saturated first page cannot be archived as a complete daily observation", async () => {
-  const page = count => Array.from({length: count}, (_, i) =>
+  const page = count => (count === 49 ? '<p>с 1 по 49 из 49</p>' : '') + Array.from({length: count}, (_, i) =>
     '<a href="/document/000120261217' + String(i + 1).padStart(4, "0") + '">doc</a>').join("");
   for (const count of [49, 50, 51]) {
     const diagnostics = [];
@@ -213,6 +213,57 @@ test("experimental pagination confirms all pages without writing a partial day",
   const offline = await readLegalPages({date:"2026-12-17",fetchImpl:async () => { throw Error("offline"); }});
   assert.equal(offline.reason,"source_unavailable");
   const unconfirmed = await readLegalPages({date:"2026-12-17",fetchImpl:async () =>
-    new Response(html,{headers:{"content-type":"text/html"}})});
+    new Response('<a href="/document/' + id + '">doc</a>',{headers:{"content-type":"text/html"}})});
   assert.equal(unconfirmed.reason,"unconfirmed_range");
+});
+
+test("saturated daily index is archived only after all pages agree", async () => {
+  const page = (index, total = 492) => {
+    const start = (index - 1) * 200 + 1, end = Math.min(index * 200, total);
+    const links = Array.from({ length: end - start + 1 }, (_, i) =>
+      '<a href="/document/000120261217' + String(start + i).padStart(4, "0") + '">doc</a>').join("");
+    return new Response('с ' + start + ' по ' + end + ' из ' + total + links,
+      { headers: { "content-type": "text/html" } });
+  };
+  for (const inconsistent of [false, true]) {
+    let records = 0;
+    const result = await observeLegalPublications({ now, fetchImpl: async url => {
+      const u = new URL(url);
+      if (u.searchParams.get("pageSize") === "50") return new Response(
+        Array.from({ length: 50 }, (_, i) => '<a href="/document/000120261217' + String(i+1).padStart(4,"0") + '">doc</a>').join(""),
+        { headers: { "content-type": "text/html" } });
+      const index = Number(u.searchParams.get("index"));
+      return page(index, inconsistent && index === 2 ? 491 : 492);
+    }, record: async ({ ids }) => {
+      records++;
+      assert.equal(ids.length, 492);
+      return { observed_count: ids.length, new_count: null };
+    } });
+    assert.equal(result.state, inconsistent ? "unavailable" : "observed");
+    assert.equal(records, inconsistent ? 0 : 1);
+    if (!inconsistent) assert.equal(result.coverage, "complete_day");
+  }
+});
+
+test("archive accepts bounded complete days and rejects oversized or mismatched IDs", async () => {
+  const ids = Array.from({ length: 2000 }, (_, i) => "000120261217" + String(i+1).padStart(4, "0"));
+  const request = { url: "https://bridge.example", token: "synthetic-token", date: "2026-12-17", ids };
+  const result = await recordLegalObservation({ ...request, fetchImpl: async (_, options) => {
+    assert.equal(JSON.parse(options.body).ids.length, 2000);
+    return Response.json({ ok: true, observed_count: 2000, new_count: null });
+  } });
+  assert.equal(result.observed_count, 2000);
+  await assert.rejects(recordLegalObservation({ ...request, ids: [...ids, "0001202612172001"] }));
+  await assert.rejects(recordLegalObservation({ ...request, ids: ["0001202612160001"] }));
+});
+
+test("a short page without a confirmed range cannot mark a day complete", async () => {
+  let recorded = false;
+  const result = await observeLegalPublications({ now,
+    fetchImpl: async () => new Response('<a href="/document/' + id + '">doc</a>',
+      { headers: { "content-type": "text/html" } }),
+    record: async () => { recorded = true; return { observed_count: 1, new_count: null }; },
+  });
+  assert.equal(result.state, "unavailable");
+  assert.equal(recorded, false);
 });

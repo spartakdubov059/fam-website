@@ -31,7 +31,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       if (name === "record_fam_legal_publication_observation") {
         const body = JSON.parse(String(init?.body));
         if (body.p_date !== "2026-12-17" || body.p_ids?.[0] !== "0001202612170001") throw new Error("unexpected_publication");
-        return Response.json([{ observed_count: 1, new_count: null }]);
+        return Response.json([{ observed_count: body.p_ids.length, new_count: null }]);
       }
       if (name === "list_fam_legal_observation_dates") {
         const body = JSON.parse(String(init?.body));
@@ -117,6 +117,14 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         calls.length !== beforePublication) throw new Error("wrong_publication_day_accepted");
     const observed = await (await invoke(publication)).json();
     if (observed.observed_count !== 1 || observed.new_count !== null) throw new Error("invalid_publication_projection");
+    const fullIds = Array.from({ length: 2000 }, (_, i) => "000120261217" + String(i + 1).padStart(4, "0"));
+    const full = await (await invoke({ ...publication, ids: fullIds })).json();
+    if (full.observed_count !== 2000) throw new Error("full_publication_rejected");
+    const beforeOversized = calls.length;
+    if ((await invoke({ ...publication, ids: [...fullIds, "0001202612172001"] })).status !== 400 ||
+        (await invoke({ action: "claim", padding: "x".repeat(3000) })).status !== 413 ||
+        (await invoke({ ...publication, ids: fullIds }, "synthetic-qa-token")).status !== 413 ||
+        calls.length !== beforeOversized) throw new Error("oversized_request_scope_invalid");
     const datesRequest = { action: "legal_publication_dates", from: "2026-12-11", to: "2026-12-17" };
     const dates = await (await invoke(datesRequest)).json();
     if (dates.dates?.join(",") !== "2026-12-17") throw new Error("invalid_legal_dates_projection");

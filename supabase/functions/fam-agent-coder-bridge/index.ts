@@ -28,6 +28,8 @@ const SUPABASE_SECRET_KEY =
 const LEGACY_SECRET_IS_JWT = SUPABASE_SECRET_KEY.startsWith("eyJ");
 const WORKER_ID_RE = /^fam-agent-qwen-coder-v1-[1-9][0-9]{0,19}-[1-9][0-9]{0,8}$/;
 const MAX_BODY_BYTES = 2048;
+// Only the authenticated worker's public legal index may need a larger body.
+const MAX_LEGAL_BODY_BYTES = 48 * 1024;
 const EVENT_CODES = new Set([
   "js_runtime", "unhandled_rejection", "supabase_sdk_unavailable",
   "listings_load_failed", "notifications_load_failed",
@@ -116,18 +118,21 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error_code: "unauthorized", stage: "authentication", diagnostic_id: diagnosticId }, 401, diagnosticId);
   }
 
+  const bodyLimit = workerAuthenticated ? MAX_LEGAL_BODY_BYTES : MAX_BODY_BYTES;
   const declaredLength = Number(req.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+  if (Number.isFinite(declaredLength) && declaredLength > bodyLimit) {
     return json({ ok: false, error_code: "request_too_large", stage: "request_validation", diagnostic_id: diagnosticId }, 413, diagnosticId);
   }
 
   let body: any;
+  let bodyBytes = 0;
   try {
-    const bounded = await readBoundedRequest(req, MAX_BODY_BYTES);
+    const bounded = await readBoundedRequest(req, bodyLimit);
     if (!bounded.ok) {
       return json({ ok: false, error_code: bounded.code, stage: "request_validation", diagnostic_id: diagnosticId },
         bounded.code === "request_too_large" ? 413 : 400, diagnosticId);
     }
+    bodyBytes = new TextEncoder().encode(bounded.text).byteLength;
     body = bounded.text ? JSON.parse(bounded.text) : {};
   } catch {
     return json({ ok: false, error_code: "invalid_json", stage: "request_parse", diagnostic_id: diagnosticId }, 400, diagnosticId);
@@ -135,6 +140,9 @@ Deno.serve(async (req: Request) => {
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error_code: "invalid_body", stage: "request_validation", diagnostic_id: diagnosticId }, 400, diagnosticId);
+  }
+  if (bodyBytes > MAX_BODY_BYTES && body.action !== "legal_publication_observation") {
+    return json({ ok: false, error_code: "request_too_large", stage: "request_validation", diagnostic_id: diagnosticId }, 413, diagnosticId);
   }
 
   if (!authorizeBridgeAction(body, { workerAuthenticated, qaAuthenticated, distinctQaToken,
@@ -250,7 +258,7 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === "legal_publication_observation" && Object.keys(body).length === 3 &&
       typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) &&
-      Array.isArray(body.ids) && body.ids.length >= 1 && body.ids.length <= 50 &&
+      Array.isArray(body.ids) && body.ids.length >= 1 && body.ids.length <= 2000 &&
       body.ids.every((id: unknown) => typeof id === "string" && /^[0-9]{16}$/.test(id) &&
         id.slice(4, 12) === body.date.replaceAll("-", "")) &&
       new Set(body.ids).size === body.ids.length) {

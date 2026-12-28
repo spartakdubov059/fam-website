@@ -9,7 +9,7 @@ declare ids text[]; seen_ids text[];
 begin
   if p_date is null or p_date > (pg_catalog.now() at time zone 'Europe/Moscow')::date
      or p_date < (pg_catalog.now() at time zone 'Europe/Moscow')::date-14
-     or p_ids is null or pg_catalog.cardinality(p_ids) not between 1 and 50
+     or p_ids is null or pg_catalog.cardinality(p_ids) not between 1 and 2000
      or exists (select 1 from pg_catalog.unnest(p_ids) x where x is null or x !~ '^[0-9]{16}$')
   then raise exception 'Invalid public observation' using errcode='22023'; end if;
   select pg_catalog.array_agg(distinct x order by x) into ids from pg_catalog.unnest(p_ids) x;
