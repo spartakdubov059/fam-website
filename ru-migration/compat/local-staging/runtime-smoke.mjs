@@ -5,6 +5,9 @@ import {generateKeyPairSync,randomUUID,sign,createHash} from 'node:crypto';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {spawn, execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
 import {Driver} from '@ydbjs/core';
 import {query,identifier,fragment,join} from '@ydbjs/query';
 import sharp from 'sharp';
@@ -59,7 +62,7 @@ const issuer=await listen(fixture);
 const dir=await mkdtemp(path.join(tmpdir(),'famru-runtime-smoke-'));
 const endpoint='grpc://127.0.0.1:'+ydbPort+'/local';
 const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
-let runtime,app;
+let runtime,app,container;
 try{
   await driver.ready();
   const sql=query(driver);
@@ -79,16 +82,48 @@ try{
     const actor=await createDatabaseActorResolver(query(credentialDriver))({issuer,subject:'student'});
     assert.equal(actor?.id,student,'runtime credentials must read the synthetic profile');
   } finally { await credentialDriver.close(); }
-  runtime=await createRuntime({
+  const runtimeEnv={
     FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,FAM_RU_YDB_LOCAL_NO_DISCOVERY:'1',
     FAM_RU_AUTH_ISSUER:issuer,FAM_RU_AUTH_AUDIENCE:'synthetic-app',FAM_RU_AUTH_JWKS_URL:issuer+'/keys',
     FAM_RU_S3_ENDPOINT:issuer,FAM_RU_S3_BUCKET:'synthetic-private',
     FAM_RU_S3_ACCESS_KEY_ID:'synthetic',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-only',
     FAM_RU_SAFETY_HMAC_KEY:'synthetic-only-'.repeat(4),
-  });
-  assert.ok(runtime);
-  app=createAppServer(runtime);
-  const origin=await listen(app);
+  };
+  let origin;
+  if(process.env.FAM_RU_TEST_IMAGE){
+    // Linux CI only. Host networking connects the packaged server to the
+    // disposable loopback YDB and OIDC/S3 fixture, without publishing a port.
+    assert.equal(process.platform,'linux');
+    assert.match(process.env.FAM_RU_TEST_IMAGE,/^famru-ci-runtime:[a-z0-9-]+$/);
+    const reservation=createServer();
+    origin=await listen(reservation);
+    await close(reservation);
+    const port=new URL(origin).port;
+    const name='famru-ci-runtime-'+randomUUID();
+    const vars={...runtimeEnv,FAM_RU_YDB_IAM_TOKEN_FILE:'/run/famru-test-token',FAM_RU_HOST:'127.0.0.1',PORT:port};
+    const args=['run','--rm','--name',name,'--network','host','--read-only','--cap-drop=ALL',
+      '--security-opt=no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),
+      '--mount','type=bind,src='+tokenFile+',dst=/run/famru-test-token,readonly'];
+    for(const [key,value] of Object.entries(vars))args.push('-e',key+'='+value);
+    args.push(process.env.FAM_RU_TEST_IMAGE);
+    const child=spawn('docker',args,{stdio:['ignore','pipe','pipe']});
+    container={name,child};
+    let output='';
+    child.stdout.on('data',chunk=>{output=(output+chunk).slice(-6000)});
+    child.stderr.on('data',chunk=>{output=(output+chunk).slice(-6000)});
+    let ready=false;
+    for(let i=0;i<120;i++){
+      if(child.exitCode!==null)break;
+      try{if((await fetch(origin+'/api/health')).status===200){ready=true;break;}}catch{}
+      await delay(1000);
+    }
+    assert.ok(ready,'Packaged runtime did not become ready: '+output);
+  }else{
+    runtime=await createRuntime(runtimeEnv);
+    assert.ok(runtime);
+    app=createAppServer(runtime);
+    origin=await listen(app);
+  }
   const jwt=(subject,key=pair.privateKey)=>{
     const now=Math.floor(Date.now()/1000);
     const enc=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -422,6 +457,10 @@ try{
   }
   console.log('PRODUCTION_RUNTIME_SMOKE_PASS: YDB, signed OIDC, simulated Yandex OAuth PKCE, S3 HTTP, moderation and private media');
 }finally{
+  if(container){
+    await promisify(execFile)('docker',['stop','--time','15',container.name]).catch(()=>{});
+    if(container.child.exitCode===null)container.child.kill();
+  }
   if(app?.listening)await close(app);
   await runtime?.close();
   await driver.close();
