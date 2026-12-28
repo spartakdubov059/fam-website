@@ -33,3 +33,46 @@ test('rejects invalid YAML and a version context outside the integration', () =>
   assert.throws(() => verifyTemplate(source.replace('        context:\n          expectedFunctionVersionId:',
     '      context:\n        expectedFunctionVersionId:')));
 });
+
+import { renderYandexGateway } from '../deploy/render-yandex-gateway.mjs';
+
+function bindingFixture() {
+  const expected = {
+    functionId: 'f'.repeat(20), versionId: 'v'.repeat(20),
+    tag: 'reviewed', serviceAccountId: 's'.repeat(20), entrypoint: 'index.handler'
+  };
+  return {
+    expected,
+    observed: {
+      id: expected.versionId, functionId: expected.functionId,
+      serviceAccountId: expected.serviceAccountId, entrypoint: expected.entrypoint,
+      status: 'ACTIVE', tags: [expected.tag]
+    },
+    gatewayServiceAccountId: 'g'.repeat(20)
+  };
+}
+
+test('renders both routes with reviewed binding and separate gateway identity', () => {
+  const fixture = bindingFixture();
+  const result = parse(renderYandexGateway(fixture));
+  for (const route of Object.values(result.paths)) {
+    const integration = route['x-yc-apigateway-any-method']['x-yc-apigateway-integration'];
+    assert.equal(integration.function_id, fixture.expected.functionId);
+    assert.equal(integration.tag, fixture.expected.tag);
+    assert.equal(integration.service_account_id, fixture.gatewayServiceAccountId);
+    assert.equal(integration.context.expectedFunctionVersionId, fixture.expected.versionId);
+  }
+});
+
+test('rejects stale versions, timer entrypoints, unsafe values and modified templates', () => {
+  const stale = bindingFixture();
+  stale.observed.tags = ['other'];
+  assert.throws(() => renderYandexGateway(stale), /VERSION_BINDING_MISMATCH/);
+  const timer = bindingFixture();
+  timer.expected.entrypoint = timer.observed.entrypoint = 'timer.handler';
+  assert.throws(() => renderYandexGateway(timer), /INVALID_GATEWAY_ENTRYPOINT/);
+  const unsafe = bindingFixture();
+  unsafe.gatewayServiceAccountId = 'bad\nvalue';
+  assert.throws(() => renderYandexGateway(unsafe), /INVALID_GATEWAY_SERVICE_ACCOUNT/);
+  assert.throws(() => renderYandexGateway(bindingFixture(), source + '\n'), /GATEWAY_TEMPLATE_CHANGED/);
+});
