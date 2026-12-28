@@ -150,25 +150,27 @@ try{
   const yApp=createServer((req,res)=>handler(req,res));
   const yOrigin=await listen(yApp);
   try{
-    let challenge,exchanges=0;
+    let challenge,exchanges=0,deliveredCode;
+    const newSubject='987654324';
     const authFetch=async(url,options)=>{
       if(String(url)==='https://oauth.yandex.ru/token'){
         exchanges++;
         assert.equal(options.redirect,'error');
         const form=options.body;
         const code=form.get('code');
-        assert.ok(['synthetic-code','synthetic-admin-code','synthetic-second-code'].includes(code));
+        assert.ok(['synthetic-code','synthetic-admin-code','synthetic-second-code','synthetic-new-code'].includes(code));
         assert.equal(form.get('redirect_uri'),yOrigin+'/auth/yandex/callback');
         assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'),challenge);
         const tokens={'synthetic-code':'synthetic-access-token','synthetic-admin-code':'synthetic-admin-token',
-          'synthetic-second-code':'synthetic-second-token'};
+          'synthetic-second-code':'synthetic-second-token','synthetic-new-code':'synthetic-new-token'};
         return {ok:true,json:async()=>({token_type:'bearer',access_token:tokens[code]})};
       }
       if(String(url)==='https://login.yandex.ru/info?format=json'){
         const subjects={'OAuth synthetic-access-token':subject,'OAuth synthetic-admin-token':adminSubject,
-          'OAuth synthetic-second-token':secondSubject};
+          'OAuth synthetic-second-token':secondSubject,'OAuth synthetic-new-token':newSubject};
         assert.ok(Object.hasOwn(subjects,options.headers.authorization));
-        return {ok:true,json:async()=>({id:subjects[options.headers.authorization],client_id:'synthetic-client'})};
+        return {ok:true,json:async()=>({id:subjects[options.headers.authorization],client_id:'synthetic-client',
+          ...(options.headers.authorization==='OAuth synthetic-new-token'?{default_email:'new@example.invalid'}:{})})};
       }
       throw Error('unexpected provider endpoint');
     };
@@ -176,9 +178,18 @@ try{
       FAM_RU_DATABASE_URL:endpoint,FAM_RU_YDB_IAM_TOKEN_FILE:tokenFile,FAM_RU_YDB_LOCAL_NO_DISCOVERY:'1',
       FAM_RU_YANDEX_CLIENT_ID:'synthetic-client',FAM_RU_YANDEX_REDIRECT_URI:yOrigin+'/auth/yandex/callback',
       FAM_RU_SESSION_SECRET:'synthetic-session-secret-'.repeat(3),
+      FAM_RU_POSTBOX_FROM_EMAIL:'noreply@example.invalid',FAM_RU_POSTBOX_IAM_TOKEN_FILE:tokenFile,
       FAM_RU_S3_ENDPOINT:issuer,FAM_RU_S3_BUCKET:'synthetic-private',
       FAM_RU_S3_ACCESS_KEY_ID:'synthetic',FAM_RU_S3_SECRET_ACCESS_KEY:'synthetic-only',
-    },{authFetch});
+    },{authFetch,postboxFetch:async(url,options)=>{
+      assert.equal(url,'https://postbox.cloud.yandex.net/v2/email/outbound-emails');
+      assert.equal(options.headers['x-yacloud-subjecttoken'],'synthetic-local-token-only');
+      const mail=JSON.parse(options.body);
+      assert.deepEqual(mail.Destination.ToAddresses,['new@example.invalid']);
+      deliveredCode=/Код подтверждения: (\d{6})/.exec(mail.Content.Simple.Body.Text.Data)?.[1];
+      assert.ok(deliveredCode);
+      return {ok:true};
+    }});
     handler=createRequestHandler(yRuntime);
     bucketAvailable=false;
     const degraded=await fetch(yOrigin+'/api/health');
@@ -235,6 +246,36 @@ try{
       const bytes=Buffer.from(await response.arrayBuffer());let json;try{json=JSON.parse(bytes.toString());}catch{}
       return {status:response.status,bytes,json};
     };
+    // A genuinely new OAuth identity gets no school privileges until an
+    // independent administrator approves its verified profile request.
+    const newStart=await fetch(yOrigin+'/auth/yandex/start',{redirect:'manual'});
+    const newAuth=new URL(newStart.headers.get('location'));
+    challenge=newAuth.searchParams.get('code_challenge');
+    const newLogin=await fetch(yOrigin+'/auth/yandex/callback?'+new URLSearchParams({
+      state:newAuth.searchParams.get('state'),code:'synthetic-new-code'
+    }),{headers:{cookie:newStart.headers.get('set-cookie').split(';',1)[0]},redirect:'manual'});
+    const newCookie=newLogin.headers.getSetCookie().find(value=>value.startsWith('fam_ru_session='))?.split(';',1)[0];
+    assert.ok(newCookie);
+    const newcomer=(url,options={})=>yRequest(url,{...options,session:newCookie});
+    const profileApplication={school_id:school,first_name:'Тест',last_name:'Новичок',class_name:'8А',role:'school_admin'};
+    assert.equal((await newcomer('/api/v1/profile-requests',{method:'POST',body:profileApplication})).status,403);
+    const verification='/api/v1/profile-requests/email-verification';
+    const sent=await newcomer(verification,{method:'POST',body:{action:'send'}});
+    assert.equal(sent.status,202,JSON.stringify(sent.json));
+    assert.ok(deliveredCode);
+    assert.equal((await newcomer(verification,{method:'POST',body:{action:'verify',code:deliveredCode}})).status,200);
+    const submitted=await newcomer('/api/v1/profile-requests',{method:'POST',body:profileApplication});
+    assert.equal(submitted.status,202,JSON.stringify(submitted.json));
+    assert.equal((await newcomer('/api/v1/profile-requests/'+submitted.json.request_id,{
+      method:'PATCH',body:{decision:'approve'}})).status,403);
+    const approvedProfile=await yRequest('/api/v1/profile-requests/'+submitted.json.request_id,{
+      session:adminCookie,method:'PATCH',body:{decision:'approve'}});
+    assert.equal(approvedProfile.status,200,JSON.stringify(approvedProfile.json));
+    const newProfile=await newcomer('/api/v1/me');
+    assert.equal(newProfile.status,200);
+    assert.equal(newProfile.json.profile.role,'student');
+    assert.equal(newProfile.json.profile.school_id,school);
+    assert.equal((await newcomer('/api/v1/profile-requests',{method:'POST',body:profileApplication})).status,409);
     // Editing a profile must preserve the account and its privileges, and reject
     // stale edits from another session instead of silently overwriting them.
     const original=await yRequest('/api/v1/me',{session:secondCookie});

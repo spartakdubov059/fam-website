@@ -155,7 +155,8 @@ export function createMediaReadinessProbe(store, { cacheMs = 300_000, now = Date
   };
 }
 
-export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch } = {}) {
+export async function createRuntime(env = process.env, { allowBackgroundJobsOnly = false, authFetch = globalThis.fetch,
+  postboxFetch = globalThis.fetch } = {}) {
   const withPostboxContext = createPostboxContextAdapter({ tokenFile: env.FAM_RU_POSTBOX_IAM_TOKEN_FILE });
   const databaseUrl = env.FAM_RU_DATABASE_URL;
   const issuer = env.FAM_RU_AUTH_ISSUER;
@@ -189,7 +190,7 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
   const probeSchemaReadiness = createSchemaReadinessProbe(schemaHealthCheck);
   const resolveActor = createDatabaseActorResolver(sql);
   const repository = createYdbListingsRepository(sql);
-  const sendRoleVerificationEmail = createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL });
+  const sendRoleVerificationEmail = createYandexPostboxSender({ fromEmail: env.FAM_RU_POSTBOX_FROM_EMAIL, fetchImpl: postboxFetch });
   const stepUpCookie = yandexAuth ? createStepUpCookie({ secret: env.FAM_RU_SESSION_SECRET,
     secure: new URL(env.FAM_RU_YANDEX_REDIRECT_URI).protocol === 'https:' }) : null;
   let legacyLink = null;
