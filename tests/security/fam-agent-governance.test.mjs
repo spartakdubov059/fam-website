@@ -270,6 +270,28 @@ test("executive summary distinguishes missing evidence and pending owner decisio
   assert.ok(report.indexOf("## Кратко для владельца") < report.indexOf("## ARBITER"));
 });
 
+test("executive summary separates completed tasks, QA and deployment and prioritizes alerts", () => {
+  const report = makeReport({
+    queueLink: "connected", agentMetrics: [{ agent: "quality", completed: 3 }],
+    qwenMetrics: { model_generated: 2, qa_passed: 1, pr_created: 1 },
+    warnings: [
+      { severity: "low", message: "низкий сигнал" },
+      { severity: "high", message: "критический сигнал" },
+      { severity: "medium", message: "средний сигнал" },
+    ],
+    pullGovernance: [{ number: 42, owner_review: "pending" }, { number: 43, owner_review: "approved" }],
+  });
+  const summary = report.split("## ARBITER")[0];
+  assert.match(summary, /завершено задач: 3/);
+  assert.match(summary, /патчей 2, прошли QA 1, создано PR 1/);
+  assert.match(summary, /Публикация этими числами не подтверждается/);
+  assert.ok(summary.indexOf("критический сигнал") < summary.indexOf("низкий сигнал"));
+  assert.match(summary, /PR для проверки владельцем: #42/);
+  assert.doesNotMatch(summary, /#43/);
+  const disconnected = makeReport({ queueLink: "unavailable", agentMetrics: [{ completed: 9 }] }).split("## ARBITER")[0];
+  assert.match(disconnected, /Число завершённых задач очереди не подтверждено/);
+});
+
 test("daily report reuses its issue after paginating past 100 open repository items", async () => {
   const previousRepository = process.env.GITHUB_REPOSITORY;
   process.env.GITHUB_REPOSITORY = "spartakdubov059/fam-website";

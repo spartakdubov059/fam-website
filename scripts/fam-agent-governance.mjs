@@ -734,7 +734,7 @@ export function formatDailyReportTiming({ now = Date.now(), scheduled = false, l
     "\nСводка данных продукта: " + freshness + (source ? " (" + source + ")" : "") + ".\n";
 }
 
-function executiveStaffSummary(coverage, pulls) {
+function executiveStaffSummary(coverage, pulls, { warnings, qwenMetrics, agentMetrics, queueLink }) {
   const statuses = new Map(Array.isArray(coverage) ? coverage
     .filter(item => item && STAFF_ROLES.some(([key]) => key === item.key))
     .map(item => [item.key, item.status]) : []);
@@ -746,14 +746,36 @@ function executiveStaffSummary(coverage, pulls) {
     ? pulls.filter(item => item?.owner_review === "draft").length : null;
   const unknown = Array.isArray(pulls)
     ? pulls.filter(item => !["pending", "draft", "approved", "changes_requested", "rejected"].includes(item?.owner_review)).length : null;
+  const validCount = n => Number.isSafeInteger(n) && n >= 0;
+  const completed = queueLink === "connected" && Array.isArray(agentMetrics) &&
+    agentMetrics.length && agentMetrics.every(row => validCount(row?.completed))
+    ? agentMetrics.reduce((sum, row) => sum + row.completed, 0) : null;
+  const qa = qwenMetrics && [qwenMetrics.model_generated, qwenMetrics.qa_passed, qwenMetrics.pr_created].every(validCount)
+    ? "По проверенной выборке Qwen — патчей " + qwenMetrics.model_generated +
+      ", прошли QA " + qwenMetrics.qa_passed + ", создано PR " + qwenMetrics.pr_created +
+      ". Публикация этими числами не подтверждается."
+    : "Результаты разработки и QA по выборке Qwen не подтверждены.";
+  const priority = { high: 0, medium: 1, low: 2 };
+  const urgent = (Array.isArray(warnings) ? warnings : [])
+    .filter(w => w && Object.hasOwn(priority, w.severity) && typeof w.message === "string")
+    .sort((a,b) => priority[a.severity] - priority[b.severity]).slice(0, 3);
+  const decisions = Array.isArray(pulls) ? pulls.filter(item =>
+    Number.isSafeInteger(item?.number) && item.number > 0 &&
+    ["pending","changes_requested","rejected","unknown"].includes(item.owner_review))
+    .slice(0, 5).map(item => "#" + item.number) : [];
   return [
     "## Кратко для владельца",
+    completed === null ? "Число завершённых задач очереди не подтверждено."
+      : "В доступном снимке очереди завершено задач: " + completed + ". Это не число исправлений сайта.",
+    qa,
+    ...urgent.map(w => "Требует внимания [" + w.severity + "]: " + clean(w.message, 180) + "."),
     unconfirmed.length
       ? "Частичные или отсутствующие подтверждения ролей: " + unconfirmed.map(([, role]) => role).join(", ") + "."
       : "Для ролей доступны сведения в пределах проверенных источников; это не подтверждает завершение поручений.",
     pending === null ? "Ожидающие решения по PR не проверены."
       : "PR в проверенной выборке — ожидают решения: " + pending +
         "; черновики: " + drafts + "; решение неизвестно: " + unknown + ".",
+    ...(decisions.length ? ["PR для проверки владельцем: " + decisions.join(", ") + "."] : []),
     "Подробности и ограничения источников приведены ниже.",
   ];
 }
@@ -766,7 +788,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     "Отчёт на " + new Date(now).toISOString().slice(0, 16).replace("T", " ") + " UTC.",
     "Проверено открытых PR: " + count + (limited ? " (достигнут лимит выборки; отчёт неполный)" : "") + ".",
     "",
-    ...executiveStaffSummary(staffCoverage, pullGovernance),
+    ...executiveStaffSummary(staffCoverage, pullGovernance, { warnings, qwenMetrics, agentMetrics, queueLink }),
     "",
     "## ARBITER — конфликты изменений",
   ];
