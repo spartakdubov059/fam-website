@@ -26,7 +26,8 @@ function groupEdges(disputes = []) {
     const a = d?.prs?.[0], b = d?.prs?.[1];
     if (!validNumber(a) || !validNumber(b) || a === b ||
         !Array.isArray(d.files) || !d.files.length) continue;
-    const files = d.files.filter((x) => typeof x === "string").slice(0, 8);
+    const allFiles = d.files.filter((x) => typeof x === "string");
+    const files = allFiles.slice(0, 8);
     if (!files.length) continue;
     for (const n of [a, b]) {
       if (!adjacency.has(n)) adjacency.set(n, new Set());
@@ -34,7 +35,7 @@ function groupEdges(disputes = []) {
     adjacency.get(a).add(b);
     adjacency.get(b).add(a);
     edges.push({ prs: sortedUnique([a, b]), files,
-      highRisk: files.some(isProtectedPath) || d.highRisk === true });
+      highRisk: allFiles.some(isProtectedPath) || d.highRisk === true });
   }
   return { adjacency, edges };
 }
@@ -109,7 +110,8 @@ export function buildIntegrationPlan({ pulls = [], disputes = [], rehearsals = [
 export function formatIntegrationPlan(plan, maxGroups = 8) {
   const groups = Array.isArray(plan?.groups) ? plan.groups : [];
   if (!groups.length) {
-    return "Нет подтверждённых пересечений файлов между проверенными PR. Это не гарантирует отсутствие логических конфликтов.";
+    return "Нет подтверждённых пересечений файлов между проверенными PR. Это не гарантирует отсутствие логических конфликтов." +
+      (plan?.limited ? "\nВыборка PR или списков файлов неполная; приоритеты предварительные." : "");
   }
   const lines = [
     "Кластеров пересекающихся изменений: " + groups.length +

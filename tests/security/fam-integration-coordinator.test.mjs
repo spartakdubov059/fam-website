@@ -100,3 +100,16 @@ test("INTEGRATOR appears in the existing single governance issue report", () => 
   assert.match(report, /## INSPECTOR/);
   assert.match(report, /защищённых файлов/);
 });
+
+test("INTEGRATOR reports incomplete evidence even when no overlaps are known", () => {
+  const plan = buildIntegrationPlan({ pulls: [{ number: 1, files: null }], limited: true });
+  assert.match(formatIntegrationPlan(plan), /Выборка PR или списков файлов неполная/);
+});
+
+test("INTEGRATOR prioritizes protected paths beyond the display limit", () => {
+  const files = Array.from({ length: 8 }, (_, i) => "web/file" + i + ".js");
+  files.push("supabase/functions/example.ts");
+  const plan = buildIntegrationPlan({ disputes: [{ prs: [1, 2], files }] });
+  assert.equal(plan.groups[0].highRisk, true);
+  assert.equal(plan.groups[0].files.length, 8);
+});
