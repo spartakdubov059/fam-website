@@ -159,7 +159,10 @@ const localDatabaseReady = createLocalDatabaseReadiness(async signal => {
   const result = await sql`SELECT user_id FROM fam_user_profiles LIMIT 1;`.signal(signal);
   return Array.isArray(result?.[0]);
 });
-const handler = createRequestHandler({ listingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({
+// This loopback-only harness supplies a fictional delivery context. No token
+// is sent to Postbox, and the synthetic mail sink never uses it.
+const previewListingsApi = req => listingsApi(req, { token: { access_token: 'synthetic-local-mail-only' } });
+const handler = createRequestHandler({ listingsApi: previewListingsApi, mediaApi, legacyLinkApi: linkApi, getReadiness: async () => ({
   mode: 'local-synthetic', ready: false,
   services: { database: await localDatabaseReady(), auth: 'synthetic-only', objectStorage: 'memory-only' } }) });
 const server = createServer(async (req, res) => {
