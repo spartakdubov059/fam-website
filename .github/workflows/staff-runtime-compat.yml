@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - '.github/workflows/staff-runtime-compat.yml'
+      - '.github/workflows/fam-codex-developer.yml'
+      - '.github/workflows/llama-runtime-guard.yml'
+      - 'docs/LLAMA_RUNTIME_GUARD.md'
+      - 'scripts/fam-verify-proposed-tests.mjs'
+      - 'tests/security/fam-codex-developer-workflow.test.mjs'
+      - 'tests/security/fam-llama-runtime-cache.test.mjs'
+      - 'tests/security/fam-verify-proposed-tests.test.mjs'
+      - 'tests/security/fam-staff-runtime-compat.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -71,7 +79,7 @@ jobs:
         working-directory: ${{ runner.temp }}/staff-runtime
         run: |
           set -euo pipefail
-          node --test tests/security/fam-llama-runtime-cache.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-staff-full-report-replay.test.mjs tests/security/fam-legal-task-preflight.test.mjs tests/security/fam-agent-coder-retry-recovery.test.mjs tests/security/fam-owner-lifecycle-contract.test.mjs tests/security/fam-qwen-lifecycle.test.mjs tests/security/fam-staff-scenario-rehearsal.test.mjs
+          node --test tests/security/fam-staff-runtime-compat.test.mjs tests/security/fam-llama-runtime-cache.test.mjs tests/security/fam-codex-developer-workflow.test.mjs tests/security/fam-staff-full-report-replay.test.mjs tests/security/fam-legal-task-preflight.test.mjs tests/security/fam-agent-coder-retry-recovery.test.mjs tests/security/fam-owner-lifecycle-contract.test.mjs tests/security/fam-qwen-lifecycle.test.mjs tests/security/fam-staff-scenario-rehearsal.test.mjs
       - name: Replay fencing and QA transitions on synthetic PostgreSQL
         working-directory: ${{ runner.temp }}/staff-runtime
         env:
