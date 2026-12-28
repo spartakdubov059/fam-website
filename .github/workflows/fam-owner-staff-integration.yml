@@ -201,3 +201,12 @@ jobs:
         env:
           FAM_DISPOSABLE_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python3 scripts/fam_synthetic_restore_rehearsal.py
+      - name: Проверить исторические права на отдельной синтетической базе
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+          PGDATABASE: postgres
+          FAM_DISPOSABLE_DB_TEST: "1"
+        run: bash tests/integration/fam-historical-profile-grants-rehearsal.sh
