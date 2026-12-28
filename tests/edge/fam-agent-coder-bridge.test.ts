@@ -120,11 +120,11 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     const fullIds = Array.from({ length: 2000 }, (_, i) => "000120261217" + String(i + 1).padStart(4, "0"));
     const full = await (await invoke({ ...publication, ids: fullIds })).json();
     if (full.observed_count !== 2000) throw new Error("full_publication_rejected");
-    const beforeOversized = calls.length;
+    const beforeLargePublication = calls.length;
     if ((await invoke({ ...publication, ids: [...fullIds, "0001202612172001"] })).status !== 400 ||
         (await invoke({ action: "claim", padding: "x".repeat(3000) })).status !== 413 ||
         (await invoke({ ...publication, ids: fullIds }, "synthetic-qa-token")).status !== 413 ||
-        calls.length !== beforeOversized) throw new Error("oversized_request_scope_invalid");
+        calls.length !== beforeLargePublication) throw new Error("oversized_request_scope_invalid");
     const datesRequest = { action: "legal_publication_dates", from: "2026-12-11", to: "2026-12-17" };
     const dates = await (await invoke(datesRequest)).json();
     if (dates.dates?.join(",") !== "2026-12-17") throw new Error("invalid_legal_dates_projection");
