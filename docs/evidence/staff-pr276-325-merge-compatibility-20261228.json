@@ -41,5 +41,19 @@
   "limitations": [
     "Clean textual merge does not establish runtime compatibility.",
     "PR 276 and 325 remain unmerged; review conflicting governance code before integration."
-  ]
+  ],
+  "github_base_observation": {
+    "observed_at_utc": "2026-12-28T14:15:00Z",
+    "pr276": {
+      "base": "codex/fam-pr260-owner-stack-integration-20261204",
+      "base_sha": "6855693e653f1d518c6ef4e07e417dd3bfe9a240",
+      "mergeable_relative_to_base": true
+    },
+    "pr325": {
+      "base": "codex/volna-qwen-diagnostic-repair-20261220",
+      "base_sha": "0e465afed31fa08cef822b0e4ac05d0f8bc3665c",
+      "mergeable_relative_to_base": true
+    },
+    "note": "GitHub mergeable refers to each PR's configured base. The separate merge-tree checks against main above still report conflicts for PR 276."
+  }
 }
