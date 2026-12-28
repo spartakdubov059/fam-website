@@ -316,7 +316,10 @@ export async function createRuntime(env = process.env, { allowBackgroundJobsOnly
     accountRecoveryApi,
     legacyLinkConfig: legacyLink?.publicConfig ? { ...legacyLink.publicConfig, recoveryAvailable: Boolean(accountRecoveryApi) } : null,
     getReadiness,
-    getBackgroundReadiness: async () => ({ database: await probeYdbReadiness(), objectStorageConfigured: mediaConfigured }),
+    getBackgroundReadiness: async ({ verifyMedia = false } = {}) => ({
+      database: await probeYdbReadiness(), objectStorageConfigured: mediaConfigured,
+      ...(verifyMedia ? { objectStorageReady: mediaConfigured && await probeMediaReadiness() } : {}),
+    }),
     getRuBackgroundQueueHealth: async () => {
       const health = await repository.getRuBackgroundQueueHealth();
       return { ...health, queues: { ...health.queues, safe_agent_tasks: await agentTaskQueue.getSafeTaskQueueHealth() } };

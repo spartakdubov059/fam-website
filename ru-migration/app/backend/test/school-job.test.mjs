@@ -5,7 +5,7 @@ test('school jobs require explicit enablement, readiness and complete results', 
   let closed = 0;
   const env = { FAM_RU_SCHOOL_JOBS_ENABLED:'1' };
   const runtimeFactory = async () => ({
-    getBackgroundReadiness:async () => ({database:true,objectStorageConfigured:true}),
+    getBackgroundReadiness:async () => ({database:true,objectStorageConfigured:true,objectStorageReady:true}),
     recoverAccountDeletions:async () => ({claimed:2,completed:2,failed:0}),
     close:async () => { closed++; }
   });
@@ -15,5 +15,9 @@ test('school jobs require explicit enablement, readiness and complete results', 
   await assert.rejects(runSchoolJob('account_deletion_recovery',{env,runtimeFactory:async()=>({
     getBackgroundReadiness:async()=>({database:true,objectStorageConfigured:false}), close:async()=>{closed++}
   })}));
-  assert.equal(closed,2);
+  await assert.rejects(runSchoolJob('runtime_health',{env,runtimeFactory:async()=>({
+    getBackgroundReadiness:async()=>({database:true,objectStorageConfigured:true,objectStorageReady:false}),
+    close:async()=>{closed++}
+  })}));
+  assert.equal(closed,3);
 });

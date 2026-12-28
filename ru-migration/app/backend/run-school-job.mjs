@@ -12,8 +12,8 @@ export async function runSchoolJob(job, { env = process.env, runtimeFactory = cr
     runtime = await runtimeFactory(env, { allowBackgroundJobsOnly:true });
     if (!runtime) throw Error();
     if (needsMedia) {
-      const ready = await runtime.getBackgroundReadiness?.();
-      if (ready?.database !== true || ready?.objectStorageConfigured !== true) throw Error();
+      const ready = await runtime.getBackgroundReadiness?.({ verifyMedia:true });
+      if (ready?.database !== true || ready?.objectStorageConfigured !== true || ready?.objectStorageReady !== true) throw Error();
     }
     if (job === 'runtime_health') return { ok:true, job };
     if (typeof runtime[method] !== 'function') throw Error();
