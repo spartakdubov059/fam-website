@@ -190,6 +190,14 @@ export function createS3PendingImageStore(env = process.env, { send, get, remove
     } catch { throw new TypeError('invalid verified private image content'); }
     const result = await putObject({ Bucket: bucket, Key: key, Body: Buffer.from(bytes),
       ContentType: 'image/webp', ServerSideEncryption: 'AES256', IfNoneMatch: '*' });
+    // A successful PUT alone cannot establish that the restored object is
+    // readable and intact. Leave it untouched on failure for a safe retry.
+    const restored = await getObject({ Bucket: bucket, Key: key });
+    if (restored?.ContentType !== 'image/webp' || Number(restored.ContentLength) !== bytes.length)
+      throw new Error('restored private image metadata mismatch');
+    const restoredBytes = await readBoundedBody(restored.Body, bytes.length);
+    if (restoredBytes.length !== bytes.length || sha256(restoredBytes) !== expected)
+      throw new Error('restored private image checksum mismatch');
     return result.created;
   };
   return Object.freeze({

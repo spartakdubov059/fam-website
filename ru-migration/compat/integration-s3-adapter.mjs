@@ -11,6 +11,7 @@ import { legacyEventRowDigest, mapLegacyEvents, toLegacyEventListingImportPlan }
 const userId = '11111111-1111-4111-8111-111111111111';
 const objects = new Map();
 const requests = [];
+let corruptNextRead = false;
 const credentials = { accessKeyId: 'synthetic-access-key', secretAccessKey: 'synthetic-secret-key', region: 'ru-central1' };
 const xml = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;').replaceAll("'", '&apos;');
@@ -78,9 +79,11 @@ const server = createServer(async (request, response) => {
         response.end('<Error><Code>NoSuchKey</Code></Error>');
         return;
       }
-      response.writeHead(200, { 'content-type': item.contentType, 'content-length': item.body.length,
+      const body = Buffer.from(item.body);
+      if (corruptNextRead) { body[0] ^= 1; corruptNextRead = false; }
+      response.writeHead(200, { 'content-type': item.contentType, 'content-length': body.length,
         etag: `"${createHash('md5').update(item.body).digest('hex')}"` });
-      response.end(item.body);
+      response.end(body);
       return;
     }
     if (request.method === 'DELETE' && key) {
@@ -136,6 +139,17 @@ try {
   assert.ok(requests.every(item => item.authorization?.startsWith('AWS4-HMAC-SHA256 ')));
   assert.equal(requests.filter(item => item.method === 'PUT')[0].encryption, 'AES256');
 
+  // Restore an actual WebP through signed HTTP. A bad readback must fail
+  // without deleting the object, and the same restore must be retryable.
+  const restoreInput = { key: uploaded.key, bytes: downloaded,
+    sha256: createHash('sha256').update(downloaded).digest('hex') };
+  corruptNextRead = true;
+  await assert.rejects(() => store.putVerifiedPrivateImage(restoreInput), /checksum mismatch/);
+  assert.ok(objects.has(uploaded.key));
+  assert.equal(await store.putVerifiedPrivateImage(restoreInput), false);
+  assert.deepEqual(await store.get(uploaded.key), downloaded);
+  await store.delete(uploaded.key, userId);
+
   const event = { id: '22222222-2222-4222-8222-222222222222', school_id: '33333333-3333-4333-8333-333333333333',
     organizer_id: userId, title: 'Синтетическое мероприятие с фото', description: 'Тестовый текст',
     image_url: `https://source.synthetic.invalid/storage/v1/object/public/event-images/${userId}/event/photo.jpg`,
@@ -165,7 +179,7 @@ try {
   assert.deepEqual(listingPlan.listing_media.map(media => ({ listing_id: media.listing_id, user_id: media.user_id,
     image_key: media.image_key, source_review_status: media.source_review_status })), [{ listing_id: event.id,
     user_id: userId, image_key: staged.media.image_key, source_review_status: 'manual_review' }]);
-  assert.equal(requests.filter(item => item.method === 'PUT').length, 2);
+  assert.equal(requests.filter(item => item.method === 'PUT' && item.key === staged.media.image_key).length, 1);
   assert.ok(requests.filter(item => item.method === 'PUT').every(item => item.encryption === 'AES256'));
   assert.equal(await store.delete(staged.media.image_key), true);
 
