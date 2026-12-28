@@ -70,7 +70,7 @@ try {
   await until("!!document.querySelector('#bannerCarousel') && !!document.querySelector('#ruOpenMessages')");
   assert.equal(await evaluate('window.innerWidth'), 390);
   await send('Page.navigate', { url: origin + '/preview/link' });
-  await until("!!document.querySelector('#login')");
+  await until("typeof document.querySelector('#login')?.onclick === 'function'");
   await evaluate("document.querySelector('#login').click()");
   await until("!document.querySelector('#step').disabled");
   await evaluate("document.querySelector('#step').click()");
