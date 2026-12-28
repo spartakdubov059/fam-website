@@ -26,12 +26,14 @@ import {createPostgresSchoolCatalogPageReader,createPostgresSchoolAgentReportRea
 import {createPostgresRestartSourceReader,reviewRestartSource} from './restart-source-disposition.mjs';
 import {exportCompleteMigrationSources} from './coordinated-migration-catalog.mjs';
 import {createLegacyStorageObjectReader} from './legacy-storage-object-reader.mjs';
+import {createSourceSnapshotReferences} from './source-snapshot-references.mjs';
 
 // Each adapter is bound to the supplied scoped pool, never to a connection string.
 // Context contains independently prepared identity links, review decisions and
 // private media handlers. Missing inputs fail in the underlying exporter.
 export function createLegacySourceAdapters(context={}, {storage,restartReviewVerification}={}){
   const adapters={};
+  const references=createSourceSnapshotReferences();
   // Storage access is opt-in. The caller must separately supply the isolated
   // destination store and review decisions in the relevant job contexts.
   const media=storage===undefined?null:{
@@ -40,11 +42,15 @@ export function createLegacySourceAdapters(context={}, {storage,restartReviewVer
   };
   const mediaJobs=new Set(['listing-source-export.mjs','idea-source-export.mjs','avatar-queue-source-export.mjs']);
   const snapshot=(name,reader,run)=>{
-    adapters[name]=pool=>{
-      const options={...context[name],...(media&&mediaJobs.has(name)?media:{})};
+    adapters[name]=async pool=>{
+      const bound=references.options(name);
+      if(!bound)return references.fail();
+      const options={...context[name],...(media&&mediaJobs.has(name)?media:{}),...bound};
       if(media&&name==='legacy-profile-source-export.mjs'&&options.avatarMedia)
         options.avatarMedia={...options.avatarMedia,...media};
-      return run({...options,snapshotReader:reader(pool)});
+      const result=await run({...options,snapshotReader:reader(pool)});
+      if(result.ok&&!references.record(name,result))return references.fail();
+      return result;
     };
   };
   snapshot('account-deletion-request-source-export.mjs',createPostgresAccountDeletionRequestSnapshotReader,exportLegacyAccountDeletionRequests);
@@ -69,8 +75,11 @@ export function createLegacySourceAdapters(context={}, {storage,restartReviewVer
   snapshot('school-accounts-disposition.mjs',createPostgresSchoolAccountReader,reviewSchoolAccountDisposition);
   adapters['agent-daily-report-source-export.mjs']=pool=>exportAgentDailyReports({
     ...context['agent-daily-report-source-export.mjs'],readPage:createPostgresAgentDailyReportReader(pool)});
-  adapters['school-catalog-source-export.mjs']=pool=>exportPublicSchoolCatalog({
-    ...context['school-catalog-source-export.mjs'],readPage:createPostgresSchoolCatalogPageReader(pool)});
+  adapters['school-catalog-source-export.mjs']=async pool=>{
+    const result=await exportPublicSchoolCatalog({
+      ...context['school-catalog-source-export.mjs'],readPage:createPostgresSchoolCatalogPageReader(pool)});
+    return result.ok&&!references.record('school-catalog-source-export.mjs',result)?references.fail():result;
+  };
   adapters['school-agent-report-source-export.mjs']=pool=>exportPrivateSchoolAgentReports({
     ...context['school-agent-report-source-export.mjs'],reader:createPostgresSchoolAgentReportReader(pool)});
   adapters['legacy-agent-event-archive.mjs']=async pool=>{

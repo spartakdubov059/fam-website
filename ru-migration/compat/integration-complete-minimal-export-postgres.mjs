@@ -213,14 +213,15 @@ try{
   set('account-deletion-request',{linkedProfiles:[],reviewManifest:[]});
   set('agent-idea',{linkedProfiles:[],reviewManifest:[]});
   set('event-registration',{});
-  set('favorite',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{listing_id:listing}]});
-  set('feedback',{profiles:profiles.map(({user_id})=>({user_id})),listings:[{id:listing}],
+  // Caller-provided relationship maps must be ignored in the complete export.
+  set('favorite',{profiles:[],listings:[]});
+  set('feedback',{profiles:[],listings:[],
     reviewManifest:[{source_id:feedback.id,source_sha256:legacyFeedbackReviewDigest(feedback),decision:'approved'}]});
   const readIdeaObject=async ref=>{
     assert.deepEqual(ref,{bucket:'idea-images',key:ideaImageKey,userId:visitor});
     return {bytes:image,contentType:'image/png'};
   };
-  set('idea',{profiles,mediaStore,readSourceObject:readIdeaObject});
+  set('idea',{profiles:[],mediaStore,readSourceObject:readIdeaObject});
   // The queue review refers to the same deterministic private copy as the
   // coordinated idea export. This preliminary read is synthetic only.
   const ideaExport=await exportLegacyIdeas({snapshotReader:createPostgresIdeaSnapshotReader(pool),
@@ -253,12 +254,12 @@ try{
     }});
   assert.equal(eventMedia.ok,true,JSON.stringify(eventMedia));
   set('legacy-event',{existingListingIds:new Set([listing]),decisions:[eventDecision],eventMedia:[eventMedia.media]});
-  set('legacy-profile',{schoolIds:['synthetic-school'],avatarMedia:{sourceOrigin,mediaStore,async readSourceObject(ref){
+  set('legacy-profile',{schoolIds:['wrong-school'],avatarMedia:{sourceOrigin,mediaStore,async readSourceObject(ref){
     assert.deepEqual(ref,{bucket:'avatars',key:avatarKey,userId:owner});
     return {bytes:image,contentType:'image/png'};
   }}});
-  set('listing',{profiles,mediaStore});
-  set('message',{profiles,listings:[{listing_id:listing,owner_id:owner,school_id:school}],
+  set('listing',{profiles:[],mediaStore});
+  set('message',{profiles:[],listings:[],
     reviewManifest:[{source_id:message,source_sha256:legacyMessageReviewDigest(sourceMessage),decision:'approved'}]});
   set('safety-incident',{nowMs:Date.parse(stamp)+60000,linkedProfiles:profiles,decisions:[{
     id:incident.id,sha256:safetyIncidentReviewDigest(incident),decision:'retain_minimized'}]});
