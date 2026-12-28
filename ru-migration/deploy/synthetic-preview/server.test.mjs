@@ -96,6 +96,13 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     assert.equal((await call('/')).status, 200);
     const student = await login('student'), admin = await login('admin'), second = await login('second');
     assert.equal((await call('/preview/staff', { cookie: student })).status, 403);
+    assert.equal((await call('/preview/staff', { method: 'POST', cookie: student,
+      type: 'application/x-www-form-urlencoded', body: 'action=queue-check' })).status, 403);
+    const checked = await call('/preview/staff', { method: 'POST', cookie: admin,
+      type: 'application/x-www-form-urlencoded', body: 'action=queue-check' });
+    assert.equal(checked.status, 200);
+    assert.match(checked.data.toString(), /completed/);
+    assert.match(checked.data.toString(), /Служебная очередь проверена/);
     const refresh = () => call('/preview/staff', { method: 'POST', cookie: admin, type: 'application/x-www-form-urlencoded', body: 'action=refresh' });
     const firstReport = await refresh();
     assert.equal(firstReport.status, 200);

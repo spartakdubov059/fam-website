@@ -1,9 +1,11 @@
 import { createSchoolAgentReports } from '../../app/backend/services/school-agent-reports.mjs';
+import { createPreviewStaffQueue } from './staff-queue.mjs';
 
 // Local synthetic reporting only. No model calls, code changes or releases.
 export function createPreviewStaff({ authenticate, resolveActor, repository }) {
   const schoolId = 'synthetic-school';
   const refresh = createSchoolAgentReports({ repository, schools: [{ id: schoolId }] });
+  const queue = createPreviewStaffQueue();
   const escape = s => String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[c]);
@@ -28,6 +30,7 @@ export function createPreviewStaff({ authenticate, resolveActor, repository }) {
         }
         const form = new URLSearchParams(body);
         if (form.get('action') === 'refresh') await refresh();
+        else if (form.get('action') === 'queue-check') await queue.runHealthCheck();
         else if (form.get('action') === 'review') {
           const decision = form.get('decision'), id = form.get('id');
           if (!/^[a-f0-9]{64}$/.test(id || '') || !['approved','rejected'].includes(decision))
@@ -37,8 +40,12 @@ export function createPreviewStaff({ authenticate, resolveActor, repository }) {
         } else return page(res, 400, '<p>Неизвестное действие.</p>');
       } else if (req.method !== 'GET') return page(res, 405, '');
       const { report, ideas } = await repository.getSchoolAgentDashboard(schoolId);
+      const { history } = queue.snapshot();
       return page(res, 200, '<p>' + escape(report?.summary || 'Сводка ещё не создана.') + '</p>'
         + '<form method="post"><button name="action" value="refresh">Обновить сводку</button></form>'
+        + '<h2>Служебная очередь</h2><form method="post"><button name="action" value="queue-check">Проверить очередь</button></form>'
+        + (history.length ? '<ul>' + history.map(task => '<li>' + escape(task.status) + ' · '
+          + escape(task.summary || 'В обработке') + '</li>').join('') + '</ul>' : '<p>Задач пока нет.</p>')
         + '<h2>Ожидающие предложения</h2>' + (ideas.length ? ideas.map(idea =>
           '<section><h3>' + escape(idea.title) + '</h3><p>' + escape(idea.summary) + '</p>'
           + '<form method="post"><input type="hidden" name="action" value="review"><input type="hidden" name="id" value="' + escape(idea.id)
