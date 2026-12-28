@@ -187,7 +187,10 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
     await until(`(${eventCard})?.querySelector('.ru-event-register')?.textContent==='Вы записаны'`);
     await evaluate(`(${eventCard}).querySelector('.ru-event-cancel').click()`);
     await until(`(${eventCard})?.querySelector('.ru-event-action-status')?.textContent==='Запись отменена.'`);
-    await evaluate("document.querySelector('#ruTabbar [data-ru-view=board]').click()");
+    // The board tab can retain the Afisha category. Start a fresh board view
+    // before looking for a non-event listing.
+    await send('Page.navigate',{url:origin+'/'});
+    await until("location.pathname==='/' && document.readyState==='complete' && !!document.querySelector('#publicListings')");
     const listingCard="[...document.querySelectorAll('#publicListings .ru-listing-card:not([hidden])')].find(c=>c.textContent.includes('Сборник задач'))";
     await until(`!!(${listingCard})?.querySelector('.ru-favorite-toggle')`);
     await evaluate(`(${listingCard}).querySelector('.ru-favorite-toggle').click()`);
