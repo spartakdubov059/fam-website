@@ -5,6 +5,7 @@ on:
       - "scripts/fam-legal-publication-monitor.mjs"
       - "scripts/fam-legal-publication-pages.mjs"
       - "scripts/fam-legal-reference-probe.mjs"
+      - "scripts/fam-legal-source-diagnostics.mjs"
       - "tests/security/fam-legal-reference-probe.test.mjs"
       - ".github/workflows/fam-legal-publication-probe.yml"
 permissions:
@@ -23,48 +24,12 @@ jobs:
       - name: Проверить диагностику справочного каталога
         run: node --test tests/security/fam-legal-reference-probe.test.mjs
       - name: Проверить доступность первой страницы официального индекса
-        run: |
-          node --input-type=module <<'JS'
-          import { observeLegalPublications } from "./scripts/fam-legal-publication-monitor.mjs";
-          // Public source probe only. No Supabase access or production writes.
-          let diagnostic = "not_requested";
-          let attempt = 0;
-          const result = await observeLegalPublications({
-            diagnostic: code => console.log(JSON.stringify({ diagnostic_code: code })),
-            fetchImpl: async (url, options) => {
-              const source_attempt = ++attempt;
-              const started = Date.now();
-              try {
-                const response = await fetch(url, options);
-                diagnostic = "http_" + response.status;
-                console.log(JSON.stringify({ source_attempt, diagnostic, elapsed_ms: Date.now() - started }));
-                return response;
-              } catch (error) {
-                diagnostic = error?.name === "TimeoutError" ? "network_timeout" : "network_error";
-                console.log(JSON.stringify({ source_attempt, diagnostic, elapsed_ms: Date.now() - started }));
-                throw error;
-              }
-            },
-            record: async ({ ids }) => ({ observed_count: ids.length, new_count: null }),
-          });
-          console.log(JSON.stringify({ diagnostic }));
-          if (result.state !== "observed") {
-            // Reference availability cannot replace evidence of publication.
-            const { probeLegalReference } = await import("./scripts/fam-legal-reference-probe.mjs");
-            console.log(JSON.stringify(await probeLegalReference()));
-            await Promise.all([
-              "https://www.pravo.gov.ru/", "https://pravo.gov.ru/",
-              "https://rkn.gov.ru/", "https://edu.gov.ru/", "https://duma.gov.ru/",
-            ].map(async origin => {
-              try {
-                const response = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(5000) });
-                console.log(JSON.stringify({ source: new URL(origin).hostname, status: response.status }));
-                await response.body?.cancel();
-              } catch {
-                console.log(JSON.stringify({ source: new URL(origin).hostname, status: "unavailable" }));
-              }
-            }));
-          }
-          console.log(JSON.stringify(result));
-          if (result.state !== "observed") process.exitCode = 1;
-          JS
+        run: node scripts/fam-legal-source-diagnostics.mjs "$RUNNER_TEMP/legal-source-diagnostics.json"
+      - name: Сохранить обезличенную диагностику источника
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legal-source-diagnostics
+          path: ${{ runner.temp }}/legal-source-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 3

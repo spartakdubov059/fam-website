@@ -24,3 +24,17 @@ test("denial, timeout and unrecognized content remain unverified", async () => {
     assert.equal(result.publication_verified, false);
   }
 });
+
+test("failed publication preserves only bounded diagnostics and never approves", async () => {
+  const { collectLegalDiagnostics } = await import("../../scripts/fam-legal-source-diagnostics.mjs");
+  const result = await collectLegalDiagnostics({
+    now: Date.parse("2026-12-27T07:00:00Z"),
+    fetchImpl: async () => { throw new Error("synthetic private detail"); },
+  });
+  assert.equal(result.observation.state, "unavailable");
+  assert.deepEqual(result.codes, ["source_network_error"]);
+  assert.equal(result.attempts.length, 2);
+  assert.equal(result.reference.publication_verified, false);
+  assert.equal(result.origins.length, 5);
+  assert.doesNotMatch(JSON.stringify(result), /synthetic private detail/);
+});
