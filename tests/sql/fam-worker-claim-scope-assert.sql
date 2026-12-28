@@ -9,6 +9,13 @@ values
   'in_progress','system',false,'fam-agent-worker-v1',now()-interval '1 minute',2,2),
  ('a1000000-0000-4000-8000-000000000003','technical','system_health_check','Synthetic approval','Synthetic lease only',
   'in_progress','manual',true,'other-worker',now()-interval '1 minute',2,2);
+insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,source,
+  approval_required,claimed_by,lease_expires_at,attempt_count,max_attempts,payload)
+values
+ ('a1000000-0000-4000-8000-000000000006','quality','queue_health_check','Synthetic RU','Synthetic only',
+  'in_progress','system',false,'ru-worker',now()-interval '1 minute',2,2,'{"scope":"FAM_RU"}'),
+ ('a1000000-0000-4000-8000-000000000007','quality','queue_health_check','Synthetic RU','Synthetic only',
+  'queued','system',false,null,null,0,2,'{"request_scope":"FAM_RU"}');
 select * from public.claim_fam_agent_tasks('fam-agent-worker-v1',1,120);
 do $test$
 begin
@@ -21,8 +28,15 @@ begin
     raise exception 'Worker changed a foreign lease or failed to close its own exhausted task';
   end if;
   if exists (select 1 from private.fam_agent_task_events where
-      task_id in ('a1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000003')) then
+      task_id in ('a1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000003',
+        'a1000000-0000-4000-8000-000000000006','a1000000-0000-4000-8000-000000000007')) then
     raise exception 'Worker logged a foreign task transition';
+  end if;
+  if not exists (select 1 from private.fam_agent_tasks where id='a1000000-0000-4000-8000-000000000006'
+      and status='in_progress' and claimed_by='ru-worker')
+     or not exists (select 1 from private.fam_agent_tasks where id='a1000000-0000-4000-8000-000000000007'
+      and status='queued' and attempt_count=0) then
+    raise exception 'Current worker changed RU work';
   end if;
 end;
 $test$;

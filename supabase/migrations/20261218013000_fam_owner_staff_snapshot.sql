@@ -1,6 +1,28 @@
 -- Attach an actual bounded queue snapshot to an owner operations request.
 -- No task identifiers, descriptions, payloads or user data are included.
 begin;
+-- The generic queue health RPC covers all scopes. Owner reports for the
+-- current project must use the same scope as their staff breakdown.
+create function private.fam_current_agent_queue_health()
+returns jsonb language sql stable security invoker set search_path = ''
+as $function$
+  with stats as (
+    select count(*) filter (where status='queued') as queued,
+      count(*) filter (where status='claimed') as claimed,
+      count(*) filter (where status='in_progress') as in_progress,
+      count(*) filter (where status='failed' and updated_at>=now()-interval '24 hours') as failed,
+      count(*) filter (where status in ('claimed','in_progress') and lease_expires_at<now()) as expired,
+      min(created_at) filter (where status='queued') as oldest
+    from private.fam_agent_tasks t
+    where private.is_fam_current_staff_task(t.id,t.payload)
+  )
+  select jsonb_build_object('queued',queued,'claimed',claimed,'in_progress',in_progress,
+    'failed_last_24h',failed,'expired_leases',expired,'oldest_queued_minutes',
+    coalesce(floor(extract(epoch from (now()-oldest))/60)::integer,0)) from stats;
+$function$;
+revoke all on function private.fam_current_agent_queue_health() from public,anon,authenticated;
+grant execute on function private.fam_current_agent_queue_health() to service_role;
+
 create or replace function private.on_fam_owner_operations_snapshot()
 returns trigger language plpgsql security invoker set search_path = ''
 as $function$
@@ -13,7 +35,7 @@ begin
      or new.plan->>'lead_role' is distinct from 'orchestrator'
      or new.plan->>'next_step' is distinct from 'inspect_aggregate_operations'
      or new.plan->>'reason_code' is distinct from 'operations_scope' then return new; end if;
-  health := public.get_fam_agent_queue_health();
+  health := private.fam_current_agent_queue_health();
   if health is null or pg_catalog.jsonb_typeof(health) <> 'object' or exists (
     select 1 from pg_catalog.unnest(array['queued','claimed','in_progress','failed_last_24h','expired_leases','oldest_queued_minutes']) k
     where pg_catalog.jsonb_typeof(health->k) is distinct from 'number'
@@ -28,8 +50,9 @@ begin
       pg_catalog.count(*) filter (where status in ('queued','claimed','in_progress')) as active,
       pg_catalog.count(*) filter (where status='completed' and updated_at >= pg_catalog.now()-interval '7 days') as completed,
       pg_catalog.count(*) filter (where status in ('failed','blocked') and updated_at >= pg_catalog.now()-interval '7 days') as failed
-    from private.fam_agent_tasks
+    from private.fam_agent_tasks t
     where agent_key in (select role_key from roles)
+      and private.is_fam_current_staff_task(t.id,t.payload)
     group by agent_key
   ), plan_counts as (
     select plan->>'lead_role' as role_key, pg_catalog.count(*) as total

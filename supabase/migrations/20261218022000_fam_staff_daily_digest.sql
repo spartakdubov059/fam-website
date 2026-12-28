@@ -31,10 +31,7 @@ begin
         and updated_at <= new.generated_at) as failed
     from private.fam_agent_tasks t
     where t.agent_key in (select role_key from roles)
-      and coalesce(t.payload->>'scope','FAM_CURRENT')='FAM_CURRENT'
-      and coalesce(t.payload->>'request_scope','FAM_CURRENT')='FAM_CURRENT'
-      and not exists (select 1 from private.fam_owner_request_triage x
-        where x.agent_task_id=t.id and x.request_scope<>'FAM_CURRENT')
+      and private.is_fam_current_staff_task(t.id,t.payload)
     group by agent_key
   ), plan_counts as (
     select plan->>'lead_role' as role_key, count(*) as plans

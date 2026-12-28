@@ -16,6 +16,7 @@ begin
   with exhausted_candidates as (
     select t.id from private.fam_agent_tasks t
     where t.approval_required=false
+      and private.is_fam_current_staff_task(t.id,t.payload)
       and (
         (t.agent_key='quality' and t.task_type='queue_health_check')
         or (t.agent_key='orchestrator' and t.task_type='daily_report_digest')
@@ -48,6 +49,7 @@ begin
   with expired as (
     select t.id from private.fam_agent_tasks t
     where t.approval_required=false
+      and private.is_fam_current_staff_task(t.id,t.payload)
       and (
         (t.agent_key='quality' and t.task_type='queue_health_check')
         or (t.agent_key='orchestrator' and t.task_type='daily_report_digest')
@@ -77,6 +79,7 @@ begin
     select t.id
     from private.fam_agent_tasks as t
     where t.approval_required=false
+      and private.is_fam_current_staff_task(t.id,t.payload)
       and (
         (t.agent_key='quality' and t.task_type='queue_health_check')
         or (t.agent_key='orchestrator' and t.task_type='daily_report_digest')

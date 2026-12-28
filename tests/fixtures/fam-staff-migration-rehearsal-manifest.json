@@ -69,7 +69,7 @@
   },
   {
     "file": "20261217200000_fam_staff_deadline_aggregates.sql",
-    "sha256": "fa789dedb87a5f17fafff0858edba25cc169822c3ba582aec24d1bbe6cab1d5a"
+    "sha256": "8094a21e375a827404e6293f6e652c8690037b0d04f04e546d65a5c50ede71e5"
   },
   {
     "file": "20261217210000_fam_qwen_bounded_qa_retry.sql",
@@ -137,7 +137,7 @@
   },
   {
     "file": "20261218013000_fam_owner_staff_snapshot.sql",
-    "sha256": "bc8743a5204c041c6496917afceeef72b700b129e95c0ba167027229eb24f96a"
+    "sha256": "9ea545b6e3faf66af9d62bac9ee4dbcbf96f2aaafc5efd2325a79c3da05ab79e"
   },
   {
     "file": "20261218014000_fam_technical_health_handoff.sql",
@@ -145,7 +145,7 @@
   },
   {
     "file": "20261218015000_fam_worker_audited_recovery.sql",
-    "sha256": "d0684989d1c7e6a1a29261b8b3d9635d2d0e9ae664c39f8e0ab39c60dbcebebc"
+    "sha256": "f706e63b1969f2b16887a981e78948226bbd7791a7d4251a571b240bb453385e"
   },
   {
     "file": "20261218016000_fam_owner_technical_snapshot.sql",
@@ -169,11 +169,11 @@
   },
   {
     "file": "20261218021000_fam_owner_support_handoffs.sql",
-    "sha256": "ee385f6b47e103b02bfff9783a0bdbd0de3de00365a7106627032f8e0d276df9"
+    "sha256": "060cbf21555c9047ba72825492923d3cf9db777c836f4f6c4f472ede2c50408d"
   },
   {
     "file": "20261218022000_fam_staff_daily_digest.sql",
-    "sha256": "57c492dc5cc1b2822a584ffa132feaae955b17d9946010d7448638efaf349cd5"
+    "sha256": "dd7a6367ff94dfe11f7080b92f283599c2b1e5e4fe107a2140f5ce311f3f360a"
   },
   {
     "file": "20261218023000_fam_owner_daily_digest.sql",

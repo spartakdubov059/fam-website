@@ -124,7 +124,7 @@ begin
           'consecutive_issues',technical->'consecutive_issues','reasons',technical->'reasons'); end if;
       end if;
       if expected ? 'orchestrator' and item.plan->>'lead_role'<>'orchestrator' then
-        operations := public.get_fam_agent_queue_health();
+        operations := private.fam_current_agent_queue_health();
         foreach metric in array array['queued','claimed','in_progress','failed_last_24h','expired_leases','oldest_queued_minutes'] loop
           if pg_catalog.jsonb_typeof(operations->metric) is distinct from 'number'
              or (operations->>metric) !~ '^[0-9]{1,9}$' then operations := null; exit; end if;
