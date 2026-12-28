@@ -10,6 +10,10 @@ import {createListingYdbImporter} from './listing-ydb-import.mjs';
 import {createFavoriteYdbImporter} from './favorite-ydb-import.mjs';
 import {createMessageYdbImporter} from './message-ydb-import.mjs';
 import {createNotificationReadYdbImporter,toYdbTimestamp} from './notification-read-ydb-import.mjs';
+import {createServer} from '../app/backend/server.mjs';
+import {createListingsApi} from '../app/backend/services/listings-api.mjs';
+import {createDatabaseActorResolver} from '../app/backend/auth/database-actor.mjs';
+import {createYdbListingsRepository} from '../app/backend/repositories/ydb-listings.mjs';
 
 // Run only against the disposable loopback YDB created by local-staging/run.sh.
 // Linked profiles are synthetic prerequisites. No source credentials or live data.
@@ -73,5 +77,44 @@ try{
   const result=await importers[2].importBatch(messagePlan([earlier,conflict]));
   assert.equal(result.code,'MESSAGE_TARGET_CONFLICT',JSON.stringify(result));
   assert.equal((await sql`SELECT id FROM fam_messages WHERE id=${earlier.id};`)[0].length,0);
-  console.log('YDB_SYNTHETIC_LINKED_MIGRATION_PASS: listing, favorite, reviewed message, notification read; links, microseconds, replay and transaction rollback');
+  // Exercise the same API and repository used by the application against
+  // imported rows. The identity adapter exists only inside this loopback test.
+  const foreign=randomUUID();
+  await sql`INSERT INTO fam_user_profiles (issuer,subject,user_id,school_id,role,active)
+    VALUES (${issuer},${foreign},${foreign},${'synthetic-'+randomUUID()},'student',true);`;
+  const identities=new Set([owner,reader,foreign]);
+  const authenticate=async req=>{
+    const subject=req.headers['x-synthetic-test-subject'];
+    return identities.has(subject)?{issuer,subject}:null;
+  };
+  const server=createServer({listingsApi:createListingsApi({authenticate,
+    resolveActor:createDatabaseActorResolver(sql),repository:createYdbListingsRepository(sql)})});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  try{
+    const base='http://127.0.0.1:'+server.address().port;
+    const get=async(path,subject)=>{
+      const response=await fetch(base+'/api/v1/'+path,{headers:subject?{'x-synthetic-test-subject':subject}:{}});
+      return {status:response.status,body:await response.json()};
+    };
+    const feed=await get('listings',reader);
+    assert.equal(feed.status,200,JSON.stringify(feed));
+    assert.ok(feed.body.listings.some(row=>row.id===listing));
+    const favorites=await get('favorites',reader);
+    assert.equal(favorites.status,200,JSON.stringify(favorites));
+    assert.ok(favorites.body.favorite_ids.includes(listing));
+    const conversation=await get('messages?peer='+owner+'&listing='+listing,reader);
+    assert.equal(conversation.status,200,JSON.stringify(conversation));
+    assert.ok(conversation.body.messages.some(row=>row.id===message.id&&row.body===message.body));
+    const notificationState=await get('notification-reads',reader);
+    assert.equal(notificationState.status,200,JSON.stringify(notificationState));
+    assert.ok(notificationState.body.notification_keys.includes(notification.notification_key));
+    const otherFeed=await get('listings',foreign);
+    assert.equal(otherFeed.status,200,JSON.stringify(otherFeed));
+    assert.ok(!otherFeed.body.listings.some(row=>row.id===listing));
+    const otherMessages=await get('messages',foreign);
+    assert.equal(otherMessages.status,200,JSON.stringify(otherMessages));
+    assert.ok(!otherMessages.body.messages.some(row=>row.id===message.id));
+    assert.equal((await get('favorites')).status,401);
+  }finally{await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+  console.log('YDB_SYNTHETIC_LINKED_MIGRATION_PASS: linked data, replay, rollback and application HTTP reads with school isolation');
 }finally{await driver.close();}
