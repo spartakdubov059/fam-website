@@ -15,6 +15,7 @@ import { createPreviewRecovery } from './recovery-demo.mjs';
 import { addPreviewSuspensions } from './suspension-demo.mjs';
 import { addPreviewRoles } from './role-demo.mjs';
 import { createStepUpCookie } from '../../app/backend/auth/step-up-cookie.mjs';
+import { createPreviewRequestBudget } from './request-budget.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
   const publicUrl = new URL(origin);
@@ -105,7 +106,15 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   }) });
   const cookie = token => 'volna_preview=' + token + '; HttpOnly; SameSite=Strict; Path=/'
     + (local ? '' : '; Secure') + (token ? '; Max-Age=3600' : '; Max-Age=0');
-  return createServer(async (req, res) => {
+  const admit = createPreviewRequestBudget();
+  const server = createServer({ maxHeaderSize: 16384, requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
+    const release = admit();
+    if (!release) {
+      res.writeHead(429, { 'cache-control': 'no-store', 'retry-after': '60', connection: 'close' });
+      return res.end();
+    }
+    res.once('finish', release);
+    res.once('close', release);
     const end = status => { res.writeHead(status, { 'cache-control': 'no-store' }); res.end(); };
     try {
       await seeded;
@@ -176,6 +185,9 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       await handler(req, res);
     } catch { if (!res.headersSent) end(503); else res.destroy(); }
   });
+  server.keepAliveTimeout = 5000;
+  server.maxConnections = 64;
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
