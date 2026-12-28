@@ -1,0 +1,16 @@
+[Unit]
+Description=Volna school background job %i
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/volna-school/compose.env
+
+[Service]
+Type=oneshot
+User=volna-school
+Group=volna-school
+EnvironmentFile=/etc/volna-school/compose.env
+WorkingDirectory=/opt/volna-school
+ExecStart=/usr/bin/podman compose -f /opt/volna-school/compose.yaml --profile school-jobs run --rm --no-deps school-job node run-school-job.mjs %i
+TimeoutStartSec=300
+NoNewPrivileges=true
+UMask=0077

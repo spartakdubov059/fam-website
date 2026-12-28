@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Volna school background job %i
+
+[Timer]
+OnCalendar=*-*-* *:00,05,10,15,20,25,30,35,40,45,50,55:00 UTC
+Persistent=false
+Unit=volna-school-job@%i.service
+
+[Install]
+WantedBy=timers.target
