@@ -18,6 +18,8 @@ export function createFilesystemPrivateStore(root) {
   try {
     const stat = lstatSync(root);
     if (!stat.isDirectory() || (stat.mode & 0o077) || realpathSync(root) !== root) throw Error();
+    try { lstatSync(join(root, '.restore-incomplete')); throw Error('incomplete_restore'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
     base = root;
   } catch { throw new TypeError('invalid_private_media_root'); }
 
