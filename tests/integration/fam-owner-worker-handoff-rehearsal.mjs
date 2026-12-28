@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 import { createOwnerChatAdapter } from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
+import { syncOwnerPrEvidence } from "../../scripts/fam-owner-pr-sync.mjs";
 
 // Only the disposable CI database. One transaction is rolled back on success
 // and on connection loss. No model or external service is contacted.
@@ -198,6 +199,60 @@ try {
     "values ('technical','synthetic','Synthetic RU','Synthetic RU only','completed',now(),'{\"scope\":\"FAM_RU\"}'::jsonb);");
   const afterRu = await refreshOwnerDigest();
   assert.deepEqual(afterRu.roles, finalDigest.roles);
+  // A rejected or changed candidate must remain visibly blocked in the
+  // owner's actual projection. GitHub observations here are synthetic.
+  for (const [stage, number] of [["owner_rejected", 4246], ["revision_changed", 4247]]) {
+    const requestId = randomUUID(), taskId = randomUUID(), sha = "a".repeat(40);
+    await query("reset role; insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text) values (" +
+      quote(requestId) + ",'11111111-1111-4111-8111-111111111111'," + quote(randomUUID()) +
+      ",'FAM_CURRENT','Synthetic review outcome'); " +
+      "insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,source,status,approval_required,pr_url,commit_sha) values (" +
+      quote(taskId) + ",'technical','coder_patch_request','Synthetic review','Synthetic only','owner_request','awaiting_approval',false," +
+      quote("https://github.com/spartakdubov059/fam-website/pull/" + number) + "," + quote(sha) + "); " +
+      "update private.fam_owner_request_triage set status='task_queued',agent_task_id=" + quote(taskId) +
+      "::uuid,finished_at=clock_timestamp() where request_id=" + quote(requestId) + "::uuid;");
+    const sync = await syncOwnerPrEvidence({
+      owner: "synthetic-owner", repository: "spartakdubov059/fam-website",
+      bridge: async body => {
+        if (body.action === "owner_pr_observations") return { ok: true, rows: [
+          { task_id: taskId, pr_number: number, head_sha: sha },
+        ] };
+        assert.equal(body.action, "record_owner_pr_observation");
+        assert.equal(body.stage, stage);
+        const kind = body.approval_kind == null ? "null" : quote(body.approval_kind);
+        const saved = await query("reset role; " + result(
+          "select to_json(public.record_fam_owner_pr_observation(" + quote(taskId) + "::uuid," + number + "," +
+          quote(sha) + "," + quote(body.stage) + "," + kind + "))"));
+        return { ok: true, saved };
+      },
+      github: async path => {
+        if (path === "/pulls/" + number) return { number, draft: false, merged: false, state: "open",
+          head: { sha: stage === "revision_changed" ? "c".repeat(40) : sha },
+          base: { ref: "main", repo: { full_name: "spartakdubov059/fam-website" } } };
+        if (path.includes("/reviews?")) return [{ user: { login: "synthetic-owner" },
+          state: "CHANGES_REQUESTED", commit_id: sha, submitted_at: "2026-12-01T10:00:00Z" }];
+        if (path.includes("/comments?")) return [];
+        throw new Error("unexpected_synthetic_endpoint");
+      },
+    });
+    assert.deepEqual(sync, { checked: 1, recorded: 1, unavailable: 0 });
+    const report = await createOwnerChatAdapter({ ownerRpc: async (name, args) => {
+      assert.equal(name, "get_fam_owner_request_triage");
+      assert.equal(args.p_request_id, requestId);
+      return query("reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+        "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; " +
+        result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_owner_request_triage(" + quote(requestId) + "::uuid) t"));
+    } })("get_boss_report", { request_id: requestId });
+    assert.equal(report.ok, true);
+    assert.equal(report.task_status, "blocked");
+    assert.equal(report.task_result, stage);
+    assert.equal(report.pr_number, number);
+    assert.equal(report.release_authorized, false);
+    const cannotMerge = await query("reset role; " + result(
+      "select to_json(not public.record_fam_owner_pr_observation(" + quote(taskId) + "::uuid," + number + "," +
+      quote(sha) + ",'merged',null,repeat('b',40)))"));
+    assert.equal(cannotMerge, true);
+  }
   await query("rollback;");
   console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
 } finally {
