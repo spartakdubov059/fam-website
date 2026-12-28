@@ -13,6 +13,7 @@ import { createSyntheticLink } from './synthetic-link.mjs';
 import { createPreviewStaff } from './staff.mjs';
 import { createPreviewRecovery } from './recovery-demo.mjs';
 import { addPreviewSuspensions } from './suspension-demo.mjs';
+import { addPreviewRoles } from './role-demo.mjs';
 import { createStepUpCookie } from '../../app/backend/auth/step-up-cookie.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
@@ -22,7 +23,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       || !/^[A-Za-z0-9_-]{43,128}$/.test(accessToken || '')) throw Error('invalid preview configuration');
   const digest = s => createHash('sha256').update(s).digest();
   const expected = digest('demo:' + accessToken);
-  const repository = createPreviewRepository(), sessions = new Map(), objects = new Map(), newIdentities = new Set(), mailbox = new Map(), verified = new Set();
+  const repository = createPreviewRepository(), sessions = new Map(), objects = new Map(), newIdentities = new Set();
   const sessionId = req => /(?:^|;\s*)volna_preview=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const authenticate = req => {
     const s = sessions.get(sessionId(req));
@@ -33,6 +34,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       first_name: 'Тестовый', last_name: 'Архив', class_name: '8А' });
   } });
   addPreviewSuspensions(repository);
+  addPreviewRoles(repository);
   const stepUpCookie = createStepUpCookie({ secret: randomBytes(32), secure: !local });
   const stepUpMail = new Map();
   const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
@@ -81,28 +83,8 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
   // Avoid an unhandled rejection before the first request; requests still fail closed.
   seeded.catch(() => {});
   const guard = createSuspensionWriteGuard({ authenticate, resolveActor, repository });
-  // Local-only verification mailbox. No email is sent and no real identity is accepted.
-  const emailVerification = {
-    available: true,
-    async isVerified(identity) { return verified.has(identity?.subject); },
-    async startForIdentity(identity) {
-      const subject = identity?.subject;
-      if (!newIdentities.has(subject)) return { ok: false, code: 'verified_email_required' };
-      if (verified.has(subject)) return { ok: true, already_verified: true };
-      const previous = mailbox.get(subject), now = Date.now();
-      if (previous && now - previous.sentAt < 60000) return { ok: false, code: 'email_send_cooldown', retry_after_seconds: 60 };
-      mailbox.set(subject, { code: String(randomInt(100000,1000000)), sentAt: now, attempts: 0 });
-      return { ok: true, sent: true };
-    },
-    async verifyForIdentity(identity, code) {
-      const subject = identity?.subject, row = mailbox.get(subject);
-      if (!row || Date.now() - row.sentAt > 600000 || row.attempts >= 5) return { ok: false, code: 'verification_code_expired' };
-      row.attempts++;
-      if (typeof code !== 'string' || !/^\d{6}$/.test(code)
-        || !timingSafeEqual(Buffer.from(code), Buffer.from(row.code))) return { ok: false, code: 'invalid_verification_code' };
-      verified.add(subject); mailbox.delete(subject); return { ok: true, verified: true };
-    }
-  };
+  // Fictional mail delivery for the normal role-verification service.
+  const roleMail = new Map();
   const verifiedAuthenticate = req => {
     const identity = authenticate(req);
     if (!identity) return null;
@@ -111,7 +93,8 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
     const confirmedAt = stepUpCookie.read(req, actor);
     return confirmedAt ? { ...actor, step_up_confirmed_at: confirmedAt } : actor;
   };
-  const listingsApi = guard(createListingsApi({ authenticate: verifiedAuthenticate, resolveActor, repository, pendingImages, emailVerification,
+  const listingsApi = guard(createListingsApi({ authenticate: verifiedAuthenticate, resolveActor, repository, pendingImages,
+    sendRoleVerificationEmail: async ({ to, code }) => { roleMail.set(to, { code, expires: Date.now() + 600000 }); },
     stepUpCookie, verificationKey: randomBytes(32), sendStepUpEmail: async ({ to, code }) => {
       stepUpMail.set(to, { code, expires: Date.now() + 600000 });
     }, safetyKey: randomBytes(32).toString('hex') }));
@@ -171,9 +154,9 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         return res.end(row && row.expires > Date.now() ? 'Тестовый код: ' + row.code : 'Нет тестовых писем');
       }
       if (url.pathname === '/preview/mail' && req.method === 'GET') {
-        const identity = authenticate(req), row = mailbox.get(identity?.subject);
-        res.writeHead(row && Date.now() - row.sentAt < 600000 ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8' });
-        return res.end(row && Date.now() - row.sentAt < 600000 ? 'Тестовый код: ' + row.code : 'Нет тестовых писем');
+        const identity = authenticate(req), row = roleMail.get(identity?.subject + '@example.invalid');
+        res.writeHead(row && row.expires > Date.now() ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end(row && row.expires > Date.now() ? 'Тестовый код: ' + row.code : 'Нет тестовых писем');
       }
       if (url.pathname === '/auth/yandex/logout' && req.method === 'POST') {
         sessions.delete(sessionId(req)); res.writeHead(200, { 'set-cookie': cookie(''), 'content-type': 'application/json' });

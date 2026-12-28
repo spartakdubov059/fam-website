@@ -424,3 +424,51 @@ test('school admin can restrict and restore synthetic writes after email confirm
     assert.equal((await call('/api/v1/me/suspension','GET',student)).data.suspended,false);
   } finally { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
 });
+
+test('role application is verified, independently reviewed and revocable in preview', async () => {
+  const token=randomBytes(32).toString('base64url'), origin='http://127.0.0.1:4264';
+  const server=createSyntheticPreview({origin,accessToken:token,seed:false});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const port=server.address().port, authorization='Basic '+Buffer.from('demo:'+token).toString('base64');
+  const call=(path,method='GET',cookie='',body)=>new Promise((resolve,reject)=>{
+    const req=request({hostname:'127.0.0.1',port,path,method,headers:{host:new URL(origin).host,authorization,origin,
+      ...(cookie?{cookie}:{}),...(body!==undefined?{'content-type':'application/json'}:{})}},res=>{
+      const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>{
+        const text=Buffer.concat(chunks).toString();let data;try{data=JSON.parse(text);}catch{data=text;}
+        resolve({status:res.statusCode,cookies:res.headers['set-cookie'],data});
+      });
+    });req.on('error',reject);req.end(body===undefined?undefined:JSON.stringify(body));
+  });
+  const login=account=>new Promise((resolve,reject)=>{
+    const req=request({hostname:'127.0.0.1',port,path:'/preview/login',method:'POST',
+      headers:{host:new URL(origin).host,authorization,origin,'content-type':'application/x-www-form-urlencoded'}},
+      res=>{res.resume();res.on('end',()=>resolve(res.headers['set-cookie'][0].split(';')[0]));});
+    req.on('error',reject);req.end('account='+account);
+  });
+  try {
+    const student=await login('student'),admin=await login('admin');
+    const application={requested_role:'Участник Ученического совета'};
+    assert.equal((await call('/api/v1/role-requests','POST',student,application)).status,403);
+    assert.equal((await call('/api/v1/role-requests/email-verification','POST',student,{action:'send'})).status,202);
+    const code=(await call('/preview/mail','GET',student)).data.match(/\d{6}/)[0];
+    assert.equal((await call('/api/v1/role-requests/email-verification','POST',student,{action:'verify',code})).status,200);
+    const submitted=await call('/api/v1/role-requests','POST',student,application);
+    assert.equal(submitted.status,202);
+    assert.equal((await call('/api/v1/role-requests/review','GET',student)).status,403);
+    const queue=await call('/api/v1/role-requests/review','GET',admin);
+    const id=queue.data.requests[0].request_id, review='/api/v1/role-requests/'+id;
+    assert.equal((await call(review,'PATCH',admin,{decision:'approve'})).status,409);
+    assert.equal((await call(review,'PATCH',admin,{action:'start_review'})).status,200);
+    assert.equal((await call(review,'PATCH',admin,{decision:'approve'})).status,200);
+    assert.equal((await call('/api/v1/me','GET',student)).data.profile.role,'council_member');
+    const targets=await call('/api/v1/role-management/targets','GET',admin);
+    const target=targets.data.targets.find(x=>x.role==='council_member' && x.first_name==='Тест');
+    assert.ok(target);
+    assert.equal((await call('/api/v1/me/step-up/email','POST',admin,{action:'send'})).status,200);
+    const stepCode=(await call('/preview/step-up-mail','GET',admin)).data.match(/\d{6}/)[0];
+    const verified=await call('/api/v1/me/step-up/email','POST',admin,{action:'verify',code:stepCode});
+    const confirmed=admin+'; '+verified.cookies[0].split(';')[0];
+    assert.equal((await call('/api/v1/role-management/'+target.id,'PATCH',confirmed,{action:'revoke'})).status,200);
+    assert.equal((await call('/api/v1/me','GET',student)).data.profile.role,'student');
+  } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
