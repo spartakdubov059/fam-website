@@ -12,6 +12,8 @@ import { createPreviewRepository } from './repository.mjs';
 import { createSyntheticLink } from './synthetic-link.mjs';
 import { createPreviewStaff } from './staff.mjs';
 import { createPreviewRecovery } from './recovery-demo.mjs';
+import { addPreviewSuspensions } from './suspension-demo.mjs';
+import { createStepUpCookie } from '../../app/backend/auth/step-up-cookie.mjs';
 
 export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = false, seed = true } = {}) {
   const publicUrl = new URL(origin);
@@ -30,6 +32,9 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
     repository.profiles.set('legacy-linked', { id, school_id: 'synthetic-school', role: 'student', active: true,
       first_name: 'Тестовый', last_name: 'Архив', class_name: '8А' });
   } });
+  addPreviewSuspensions(repository);
+  const stepUpCookie = createStepUpCookie({ secret: randomBytes(32), secure: !local });
+  const stepUpMail = new Map();
   const resolveActor = identity => repository.profiles.get(identity?.subject) || null;
   const staff = createPreviewStaff({ authenticate, resolveActor, repository });
   const recovery = createPreviewRecovery({ origin, sessionId, authenticate });
@@ -98,10 +103,21 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       verified.add(subject); mailbox.delete(subject); return { ok: true, verified: true };
     }
   };
-  const listingsApi = guard(createListingsApi({ authenticate, resolveActor, repository, pendingImages, emailVerification,
-    safetyKey: randomBytes(32).toString('hex') }));
+  const verifiedAuthenticate = req => {
+    const identity = authenticate(req);
+    if (!identity) return null;
+    const binding = createHash('sha256').update(sessionId(req)).digest('hex');
+    const actor = { ...identity, session_binding: binding, email: identity.subject + '@example.invalid' };
+    const confirmedAt = stepUpCookie.read(req, actor);
+    return confirmedAt ? { ...actor, step_up_confirmed_at: confirmedAt } : actor;
+  };
+  const listingsApi = guard(createListingsApi({ authenticate: verifiedAuthenticate, resolveActor, repository, pendingImages, emailVerification,
+    stepUpCookie, verificationKey: randomBytes(32), sendStepUpEmail: async ({ to, code }) => {
+      stepUpMail.set(to, { code, expires: Date.now() + 600000 });
+    }, safetyKey: randomBytes(32).toString('hex') }));
+  const previewListingsApi = (req) => listingsApi(req, { token: { access_token: 'synthetic-preview-only-token' } });
   const mediaApi = guard(createMediaApi({ authenticate, resolveActor, repository, pendingImages }));
-  const handler = createRequestHandler({ listingsApi, mediaApi, getReadiness: () => ({
+  const handler = createRequestHandler({ listingsApi: previewListingsApi, mediaApi, getReadiness: () => ({
     mode: 'synthetic-ephemeral-preview', ready: true, production_ready: false,
   }) });
   const cookie = token => 'volna_preview=' + token + '; HttpOnly; SameSite=Strict; Path=/'
@@ -133,7 +149,7 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
       if (url.pathname === '/auth/yandex/start' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
           'content-security-policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
-        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p><p><a href="/preview/recovery">Восстановление тестового аккаунта</a></p></html>');
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><h1>Синтетический вход</h1><p>Только тестовые аккаунты. Не вводите личные данные.</p><form method="post" action="/preview/login"><button name="account" value="student">Ученик</button> <button name="account" value="second">Второй ученик</button> <button name="account" value="admin">Администратор</button> <button name="account" value="council">Совет</button> <button name="account" value="new">Новый тестовый аккаунт</button></form><p><a href="/preview/mail">Тестовая почта текущей сессии</a></p><p><a href="/preview/step-up-mail">Код подтверждения действий</a></p><p><a href="/preview/staff">Сводка штаба (войдите администратором)</a></p><p><a href="/preview/link">Связать старый тестовый аккаунт</a></p><p><a href="/preview/recovery">Восстановление тестового аккаунта</a></p></html>');
       }
       if (url.pathname === '/preview/login' && req.method === 'POST') {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 128) return end(413); }
@@ -148,6 +164,11 @@ export function createSyntheticPreview({ origin, accessToken, trustedTlsProxy = 
         const token = randomBytes(32).toString('hex');
         sessions.set(token, { account, expires: Date.now() + 3600000 });
         res.writeHead(303, { location: '/', 'set-cookie': cookie(token) }); return res.end();
+      }
+      if (url.pathname === '/preview/step-up-mail' && req.method === 'GET') {
+        const identity = authenticate(req), row = stepUpMail.get(identity?.subject + '@example.invalid');
+        res.writeHead(row && row.expires > Date.now() ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end(row && row.expires > Date.now() ? 'Тестовый код: ' + row.code : 'Нет тестовых писем');
       }
       if (url.pathname === '/preview/mail' && req.method === 'GET') {
         const identity = authenticate(req), row = mailbox.get(identity?.subject);

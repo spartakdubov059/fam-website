@@ -376,3 +376,51 @@ test('recovery intake requires a fresh synthetic session and never links an acco
     assert.equal((await call('/api/v1/me', 'GET', both)).data.profile.role, 'student');
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('school admin can restrict and restore synthetic writes after email confirmation', async () => {
+  const token = randomBytes(32).toString('base64url'), origin = 'http://127.0.0.1:4264';
+  const server = createSyntheticPreview({ origin, accessToken: token, seed: false });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port, authorization = 'Basic ' + Buffer.from('demo:' + token).toString('base64');
+  const call = (path, method = 'GET', cookie = '', body) => new Promise((resolve, reject) => {
+    const req = request({ hostname:'127.0.0.1', port, path, method, headers: {
+      host:new URL(origin).host, authorization, origin, ...(cookie ? { cookie } : {}),
+      ...(body !== undefined ? { 'content-type':'application/json' } : {}),
+    } }, res => {
+      const chunks=[]; res.on('data', x => chunks.push(x)); res.on('end', () => {
+        const text=Buffer.concat(chunks).toString(); let data;
+        try { data=JSON.parse(text); } catch { data=text; }
+        resolve({ status:res.statusCode, cookies:res.headers['set-cookie'], data });
+      });
+    });
+    req.on('error', reject); req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const login = async account => {
+    const res = await new Promise((resolve,reject) => {
+      const req=request({hostname:'127.0.0.1',port,path:'/preview/login',method:'POST',
+        headers:{host:new URL(origin).host,authorization,origin,'content-type':'application/x-www-form-urlencoded'}},
+      res=>{res.resume();res.on('end',()=>resolve(res));});
+      req.on('error',reject);req.end('account='+account);
+    });
+    return res.headers['set-cookie'][0].split(';')[0];
+  };
+  try {
+    const admin=await login('admin'), student=await login('student');
+    assert.equal((await call('/api/v1/suspensions/targets','GET',student)).status,403);
+    const targets=await call('/api/v1/suspensions/targets','GET',admin);
+    const id=targets.data.targets.find(p=>p.role==='student').id;
+    const path='/api/v1/suspensions/'+id, action={action:'issue',duration_hours:24,reason:'Тестовое ограничение записи'};
+    assert.equal((await call(path,'PATCH',admin,action)).data.error,'fresh_authentication_required');
+    assert.equal((await call('/api/v1/me/step-up/email','POST',admin,{action:'send'})).status,200);
+    const mail=await call('/preview/step-up-mail','GET',admin);
+    const code=mail.data.match(/\d{6}/)[0];
+    const verified=await call('/api/v1/me/step-up/email','POST',admin,{action:'verify',code});
+    assert.equal(verified.status,200);
+    const confirmed=admin+'; '+verified.cookies[0].split(';')[0];
+    assert.equal((await call(path,'PATCH',confirmed,action)).status,201);
+    assert.equal((await call('/api/v1/me/suspension','GET',student)).data.suspended,true);
+    assert.equal((await call('/api/v1/me','PATCH',student,{})).data.error,'account_suspended');
+    assert.equal((await call(path,'PATCH',confirmed,{action:'lift'})).status,200);
+    assert.equal((await call('/api/v1/me/suspension','GET',student)).data.suspended,false);
+  } finally { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
+});
