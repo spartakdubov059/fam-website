@@ -4,7 +4,7 @@ import { parseMessageCursor, formatMessageCursor } from '../../app/backend/servi
 import { projectSchoolPollResults } from '../../app/backend/policies/school-poll-results.mjs';
 
 export function createPreviewRepository() {
-  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map(), profileRequests = new Map();
+  const listings = new Map(), uploads = new Map(), favorites = new Set(), messages = new Map(), pendingMessages = new Map(), ideas = new Map(), announcements = new Map(), polls = new Map(), readStates = new Map(), registrations = new Map(), profileRequests = new Map(), avatarReviews = new Map();
   const profiles = new Map([
     ['student', { id: '11111111-1111-4111-8111-111111111111', role: 'student', first_name: 'Тест', last_name: 'Ученик' }],
     ['second', { id: '22222222-2222-4222-8222-222222222222', role: 'student', first_name: 'Второй', last_name: 'Ученик' }],
@@ -70,6 +70,44 @@ export function createPreviewRepository() {
         staff_position: r.staff_position, staff_verification_status: r.person_type === 'school_staff' ? 'pending' : 'not_required' });
       r.status = decision === 'approve' ? 'approved' : 'rejected';
       r.first_name = ''; r.last_name = ''; r.class_name = ''; r.staff_position = ''; return true;
+    },
+    async findAvatarReviewSubmission({ userId, schoolId, imageKey }) {
+      const row = [...avatarReviews.values()].find(r => r.user_id === userId && r.school_id === schoolId && r.image_key === imageKey);
+      return row ? { id: row.id, status: row.status } : null;
+    },
+    async createAvatarReview({ userId, schoolId, imageKey }) {
+      const actor = byId(userId), upload = uploads.get(imageKey);
+      if (!actor?.active || actor.school_id !== schoolId || upload?.user !== userId || upload.status !== 'pending') return null;
+      const previous = [...avatarReviews.values()].find(r => r.user_id === userId && r.status === 'pending');
+      if (previous) return previous.image_key === imageKey && previous.school_id === schoolId ? { id: previous.id } : null;
+      if (avatarReviews.size >= 100 || !take(userId, 'listing', 5, 3600000)) return { code: 'rate_limited' };
+      const id = randomUUID();
+      avatarReviews.set(id, { id, user_id: userId, school_id: schoolId, image_key: imageKey,
+        status: 'pending', created_at: new Date().toISOString() });
+      upload.status = 'linked';
+      return { id };
+    },
+    async listPendingAvatarReviewsPage(schoolId, before = null) {
+      const result = pageRows([...avatarReviews.values()].filter(r => r.school_id === schoolId && r.status === 'pending'), before, 100);
+      return { requests: result.rows.map(r => ({ id: r.id, user_id: r.user_id, created_at: r.created_at,
+        photo_url: '/api/v1/avatars/' + r.id + '/photo' })), has_more: result.has_more, next_cursor: result.next_cursor };
+    },
+    async getAvatarReview(id) { return avatarReviews.get(id) || null; },
+    async isCurrentAvatar(id) {
+      const row = avatarReviews.get(id);
+      return row?.status === 'approved' && byId(row.user_id)?.avatar_url === '/api/v1/avatars/' + id + '/photo';
+    },
+    async moderateAvatarReview(id, schoolId, reviewerId, decision) {
+      const row = avatarReviews.get(id), actor = byId(reviewerId), owner = row && byId(row.user_id);
+      if (!actor?.active || !reviewer(reviewerId, schoolId) || !owner?.active || owner.school_id !== schoolId
+        || !row || row.school_id !== schoolId || row.status !== 'pending' || row.user_id === reviewerId
+        || !['approved','rejected'].includes(decision)) return false;
+      const upload = uploads.get(row.image_key);
+      if (!upload || upload.user !== row.user_id || upload.status !== 'linked') return false;
+      if (decision === 'approved') owner.avatar_url = '/api/v1/avatars/' + id + '/photo';
+      else upload.status = 'pending';
+      row.status = decision;
+      return true;
     },
     async getActiveAccountSuspension() { return null; },
     async recordSafetySignal() { return false; }, // unsupported signals must fail closed

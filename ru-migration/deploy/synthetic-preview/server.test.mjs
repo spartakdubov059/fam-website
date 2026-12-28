@@ -33,6 +33,21 @@ test('synthetic preview runs the real listing, photo, moderation and favorite AP
     assert.equal((await call('/')).status, 200);
     const student = await login('student'), admin = await login('admin'), second = await login('second');
     const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#4682b4' } }).png().toBuffer();
+    const avatar = await call('/api/v1/avatars/media/pending', { method: 'POST', cookie: student, type: 'image/png', body: png });
+    assert.equal(avatar.status, 201, JSON.stringify(avatar.data));
+    const avatarRequest = await call('/api/v1/me/avatar', { method: 'POST', cookie: student, body: { image_key: avatar.data.image.key } });
+    assert.equal(avatarRequest.status, 202, JSON.stringify(avatarRequest.data));
+    const avatarId = avatarRequest.data.request_id, avatarPhoto = '/api/v1/avatars/' + avatarId + '/photo';
+    assert.equal((await call(avatarPhoto, { cookie: second })).status, 403);
+    assert.equal((await call('/api/v1/avatars/moderation', { cookie: student })).status, 403);
+    const avatarQueue = await call('/api/v1/avatars/moderation', { cookie: admin });
+    assert.equal(avatarQueue.data.requests[0].id, avatarId);
+    assert.equal((await call(avatarPhoto, { cookie: admin })).status, 200);
+    assert.equal((await call('/api/v1/avatars/' + avatarId + '/moderation', { method: 'PATCH', cookie: student, body: { decision: 'approve' } })).status, 403);
+    assert.equal((await call('/api/v1/avatars/' + avatarId + '/moderation', { method: 'PATCH', cookie: admin, body: { decision: 'approve' } })).status, 200);
+    assert.equal((await call('/api/v1/me', { cookie: student })).data.profile.avatar_url, avatarPhoto);
+    assert.equal((await call(avatarPhoto, { cookie: student })).status, 200);
+    assert.equal((await call(avatarPhoto, { cookie: second })).status, 404);
     const upload = await call('/api/v1/media/pending', { method: 'POST', cookie: student, type: 'image/png', body: png });
     assert.equal(upload.status, 201, JSON.stringify(upload.data));
     const created = await call('/api/v1/listings', { method: 'POST', cookie: student,
