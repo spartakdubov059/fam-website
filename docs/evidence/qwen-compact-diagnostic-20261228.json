@@ -1,0 +1,19 @@
+{
+  "run": "https://github.com/spartakdubov059/fam-website/actions/runs/52326085501",
+  "revision": "109ba69125d08c36692d7f116a4fa5a4cece7aaf",
+  "hypothesis": "A compact context and streaming reveal whether a first content token arrives within 60 seconds.",
+  "diagnostic": {
+    "requests": 1,
+    "state": "timeout",
+    "first_content_ms": null,
+    "elapsed_ms": 60008,
+    "output_chars": 0,
+    "predicted_tokens": null
+  },
+  "controls": {
+    "baseline": "failed",
+    "reference": "passed",
+    "candidate_qa": "not_run"
+  },
+  "limitations": "No first content arrived in the client window. This does not distinguish prefill, queueing or server-side generation, and provides no evidence of a working patch. No retry."
+}
