@@ -30,3 +30,18 @@ test("owner report uses only the authenticated RPC and fails closed",async()=>{
   const unavailable=createOwnerChatAdapter({ownerRpc:async()=>null});
   assert.equal((await unavailable("get_daily_report",{})).ok,false);
 });
+
+test("daily advice uses the validated 24-hour report and never authorizes changes", () => {
+  const withFailures={...digest,roles:digest.roles.map(row=>row.role==="quality"
+    ? {...row,completed_24h:9,failed_or_blocked_24h:3} : row)};
+  const result=projectOwnerDailyDigest(withFailures,now);
+  assert.equal(result.team_advisory.state,"confirmed");
+  assert.equal(result.team_advisory.release_authorized,false);
+  assert.deepEqual(result.team_advisory.proposals.map(({role,reason,completed_24h,failed_or_blocked_24h})=>
+    ({role,reason,completed_24h,failed_or_blocked_24h})),[{
+      role:"quality",reason:"review_repeated_failures_or_blocks",completed_24h:9,failed_or_blocked_24h:3
+    }]);
+  assert.equal(projectOwnerDailyDigest({...withFailures,scope:"FAM_RU"},now),null);
+  const empty={...digest,roles:digest.roles.map(row=>({...row,completed_24h:0,failed_or_blocked_24h:0}))};
+  assert.equal(projectOwnerDailyDigest(empty,now).team_advisory.state,"no_data");
+});
