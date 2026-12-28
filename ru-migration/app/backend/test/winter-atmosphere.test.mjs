@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { winterTime, winterActive, chooseWinterWeather, resolveWinterTime, WINTER_TIME_CHOICES, mountWinterAtmosphere } from '../../web/winter-atmosphere.js';
+import { winterTime, winterActive, chooseWinterWeather, resolveWinterTime, WINTER_TIME_CHOICES, mountWinterAtmosphere, resolveWinterSceneEffect } from '../../web/winter-atmosphere.js';
 
 test('winter artwork follows local hours and the original season cutoff', () => {
   for (const [hour, expected] of [[4, 'night'], [5, 'morning'], [9, 'morning'], [10, 'day'],
@@ -24,16 +24,22 @@ test('manual winter time overrides local time and auto resumes the local clock',
 
 test('changing time updates the mounted artwork immediately and stops the auto timer', t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-20T23:00:00Z') });
-  const timers = new Map(), frames = new Map(); let serial = 0, removed = false;
+  const timers = new Map(), frames = new Map(), listeners = new Map(); let serial = 0, removed = false;
   const layer = { dataset: {}, style: { setProperty() {} }, setAttribute() {}, append() {}, remove() { removed = true; }, isConnected: true };
   const canvas = { getContext: () => ({ setTransform() {}, clearRect() {} }) };
   const document = { body: { dataset: { winterMode: 'evening' }, classList: { add() {}, remove() {} }, prepend() {} },
-    createElement: tag => tag === 'canvas' ? canvas : layer, addEventListener() {}, removeEventListener() {} };
+    createElement: tag => tag === 'canvas' ? canvas : layer,
+    addEventListener(name, fn) { listeners.set(name, fn); }, removeEventListener(name) { listeners.delete(name); } };
   const window = { innerWidth: 390, innerHeight: 844, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     setTimeout(fn) { const id = ++serial; timers.set(id, fn); return id; }, clearTimeout(id) { timers.delete(id); },
     requestAnimationFrame(fn) { const id = ++serial; frames.set(id, fn); return id; }, cancelAnimationFrame(id) { frames.delete(id); },
     addEventListener() {}, removeEventListener() {} };
   const dispose = mountWinterAtmosphere({ document, window });
+  const sceneEvent = listeners.get('famru:winter-world-event');
+  sceneEvent({ detail: { name: 'snow-gust' } });
+  assert.equal(layer.dataset.event, 'snow-gust');
+  sceneEvent({ detail: { name: null } });
+  assert.equal(layer.dataset.event, undefined);
   dispose.setTimeChoice('morning');
   assert.equal(layer.dataset.time, 'morning');
   assert.equal(document.body.dataset.winterTime, 'morning');
@@ -41,7 +47,7 @@ test('changing time updates the mounted artwork immediately and stops the auto t
   dispose.setTimeChoice('auto');
   assert.equal(layer.dataset.time, winterTime(new Date()));
   assert.equal([...timers.values()].filter(fn => fn.name === 'updateTime').length, 1);
-  dispose(); assert.equal(removed, true); assert.equal(timers.size, 0); assert.equal(frames.size, 0);
+  dispose(); assert.equal(listeners.has('famru:winter-world-event'), false); assert.equal(removed, true); assert.equal(timers.size, 0); assert.equal(frames.size, 0);
 });
 
 test('seasonal weather varies density and wind without repeating the previous state', () => {
@@ -56,4 +62,12 @@ test('seasonal weather varies density and wind without repeating the previous st
     assert.ok(seen.has('blizzard') && seen.size >= 5);
   }
   assert.notDeepEqual(chooseWinterWeather('fairytale', '', () => 0), chooseWinterWeather('evening', '', () => 0));
+});
+
+test('scene effects use bounded wind and return to normal weather when cleared', () => {
+  assert.deepEqual(resolveWinterSceneEffect('snow-gust', 'evening', () => 0), { name: 'snow-gust', wind: -30, density: .64 });
+  assert.deepEqual(resolveWinterSceneEffect('snow-gust', 'soviet', () => .5), { name: 'snow-gust', wind: 39, density: .82 });
+  assert.deepEqual(resolveWinterSceneEffect('moon-cloud', 'fairytale'), { name: 'moon-cloud', wind: null, density: null });
+  assert.equal(resolveWinterSceneEffect(null, 'fairytale'), null);
+  assert.equal(resolveWinterSceneEffect('unknown', 'fairytale'), null);
 });

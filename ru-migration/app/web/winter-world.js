@@ -27,6 +27,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
       snow_fall: { motion: 'snow-fall', group: 'weather', time: 9000, tier: 'periodic' }
     }
   };
+  const sceneEvents = {
+    animal: 'enchanted-glow', santa_sleigh: 'enchanted-glow', aurora: 'enchanted-glow',
+    shooting_star: 'shooting-star', snow_fall: 'snow-gust', tram: 'vintage-shimmer',
+    car: 'vintage-lights', shimmer: 'vintage-shimmer', window_lights: 'vintage-lights',
+    horse_sleigh: 'snow-gust', moon_cloud: 'moon-cloud', chimney_glow: 'chimney-glow',
+    footprints: 'footprints', flurry: 'snow-gust',
+  };
+  function syncSceneEvent() {
+    const current = [...active.keys()].reverse().find(id => sceneEvents[id]);
+    document.dispatchEvent(new CustomEvent('famru:winter-world-event', { detail: { name: current ? sceneEvents[current] : null } }));
+  }
   let mode = 'off', world = null, timers = new Set(), active = new Map(), generation = 0, pointerController = null, lastByTier = new Map();
   const random = (a, b) => a + Math.random() * (b - a);
   function later(fn, ms) { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); }
@@ -36,6 +47,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     pointerController?.abort(); pointerController = null;
     timers.forEach(clearTimeout); timers.clear();
     active.forEach(({node, timer}) => { clearTimeout(timer); node.remove(); }); active.clear();
+    syncSceneEvent();
     world?.remove(); world = null;
   }
   function available() { return world && !document.hidden && !reduced.matches && mode !== 'off'; }
@@ -52,8 +64,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') (() => {
     } else if (spec.asset) { node.alt = ''; node.decoding = 'async'; node.src = assets + spec.asset; }
     node.style.setProperty('--ambient-duration', `${spec.time}ms`);
     world.append(node);
-    const timer = setTimeout(() => { node.remove(); active.delete(id); }, spec.time);
+    const timer = setTimeout(() => { node.remove(); active.delete(id); syncSceneEvent(); }, spec.time);
     active.set(id, { node, timer, group: spec.group });
+    syncSceneEvent();
    
     return true;
   }

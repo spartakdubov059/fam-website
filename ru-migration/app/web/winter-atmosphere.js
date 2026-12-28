@@ -38,6 +38,16 @@ export function chooseWinterWeather(mode, previous, random = Math.random) {
   return { name, density, wind };
 }
 
+// Temporary scene effects blend into the existing weather and expire with the scene.
+export function resolveWinterSceneEffect(name, mode, random = Math.random) {
+  const allowed = ['enchanted-glow', 'shooting-star', 'snow-gust', 'vintage-shimmer',
+    'vintage-lights', 'moon-cloud', 'chimney-glow', 'footprints'];
+  if (!allowed.includes(name)) return null;
+  if (name === 'snow-gust') return { name, wind: (random() < .5 ? -1 : 1) * (30 + 18 * random()),
+    density: mode === 'evening' ? .64 : .82 };
+  return { name, wind: null, density: null };
+}
+
 export function mountWinterAtmosphere({ document = globalThis.document, window = globalThis.window } = {}) {
   if (!document?.body || !window?.matchMedia || !winterActive(new Date())) return () => {};
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,7 +62,7 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
   const context = canvas.getContext('2d');
   let frame = 0, last = 0, timer = 0, width = 0, height = 0, flakes = [], timeChoice = 'auto';
   let weatherTimer = 0, mode = '', weather = 'steady', density = .38, targetDensity = .38;
-  let wind = 0, targetWind = 0, swirl = null;
+  let wind = 0, targetWind = 0, swirl = null, scene = null;
   const random = (a, b) => a + Math.random() * (b - a);
   function scheduleWeather(delay = random(15000, 31000)) {
     window.clearTimeout(weatherTimer);
@@ -73,7 +83,7 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     const next = document.body.dataset.winterMode;
     const valid = Object.hasOwn(WEATHER, next) ? next : 'fairytale';
     if (mode === valid) return;
-    mode = valid; weather = 'steady'; swirl = null; wind = 0;
+    mode = valid; weather = 'steady'; swirl = null; wind = 0; scene = null; delete layer.dataset.event;
     density = targetDensity = { fairytale: .38, soviet: .46, evening: .34 }[mode];
     targetWind = { fairytale: 8, soviet: 13, evening: 10 }[mode];
     layer.dataset.weather = weather;
@@ -103,7 +113,7 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     const delta = last ? Math.min((time - last) / 1000, .1) : 0;
     last = time;
     const blend = 1 - Math.exp(-delta * .7);
-    wind += (targetWind - wind) * blend; density += (targetDensity - density) * blend;
+    wind += ((scene?.wind ?? targetWind) - wind) * blend; density += ((scene?.density ?? targetDensity) - density) * blend;
     const turnAge = swirl ? (time - swirl.start) / 9000 : 1;
     if (turnAge >= 1) swirl = null;
     const rotation = swirl ? swirl.direction * Math.sin(Math.PI * turnAge) * delta * 3.4 : 0;
@@ -141,7 +151,14 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
   }
   const observer = typeof window.MutationObserver === 'function' ? new window.MutationObserver(syncTheme) : null;
   observer?.observe(document.body, { attributes: true, attributeFilter: ['data-winter-mode'] });
+  function onSceneEvent(event) {
+    scene = resolveWinterSceneEffect(event.detail?.name, mode);
+    if (scene) layer.dataset.event = scene.name;
+    else delete layer.dataset.event;
+  }
+  document.addEventListener('famru:winter-world-event', onSceneEvent);
   function dispose() {
+    document.removeEventListener('famru:winter-world-event', onSceneEvent);
     stop(); window.clearTimeout(timer); window.clearTimeout(weatherTimer); observer?.disconnect();
     window.removeEventListener('resize', resize);
     document.removeEventListener('visibilitychange', syncMotion);
