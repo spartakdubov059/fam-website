@@ -1,0 +1,52 @@
+{
+  "run": "https://github.com/spartakdubov059/fam-website/actions/runs/52320372349",
+  "revision": "a3db50f5d8eb981aa8798db73ff91c1f4fca5eb5",
+  "method": "Two frozen historical tasks, same Qwen 2.5 Coder 7B Q4, 120s per request; reuse identical contexts. No model patch returned. Historical control tests fail before and pass after reference changes.",
+  "rows": [
+    {
+      "case": 0,
+      "arm": "baseline",
+      "requests": 1,
+      "reused": false,
+      "elapsed_ms": 120004,
+      "state": "timeout",
+      "baseline_test": "failed",
+      "reference_test": "passed",
+      "candidate_qa": "not_run"
+    },
+    {
+      "case": 0,
+      "arm": "linked",
+      "requests": 1,
+      "reused": false,
+      "elapsed_ms": 120001,
+      "state": "timeout",
+      "baseline_test": "failed",
+      "reference_test": "passed",
+      "candidate_qa": "not_run"
+    },
+    {
+      "case": 1,
+      "arm": "baseline",
+      "requests": 1,
+      "reused": false,
+      "elapsed_ms": 120001,
+      "state": "timeout",
+      "baseline_test": "failed",
+      "reference_test": "passed",
+      "candidate_qa": "not_run"
+    },
+    {
+      "case": 1,
+      "arm": "linked",
+      "requests": 0,
+      "reused": true,
+      "elapsed_ms": 120001,
+      "state": "timeout",
+      "baseline_test": "failed",
+      "reference_test": "passed",
+      "candidate_qa": "not_run"
+    }
+  ],
+  "conclusion": "Three actual requests timed out. No candidate reached QA. No evidence of a coding benefit from linked search; do not enable automatic Qwen or repeat without a new hypothesis."
+}
