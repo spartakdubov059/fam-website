@@ -41,7 +41,6 @@ jobs:
           # Compare every runtime file with the exact previously tested tree.
           integrated=f4be86f7d428acda88e5fadbebe9259a12b95cb7
           runtime_files=(
-            .github/workflows/fam-codex-developer.yml
             .github/workflows/llama-runtime-guard.yml
             docs/LLAMA_RUNTIME_GUARD.md
             scripts/fam-verify-proposed-tests.mjs
@@ -49,7 +48,14 @@ jobs:
             tests/security/fam-llama-runtime-cache.test.mjs
             tests/security/fam-verify-proposed-tests.test.mjs
           )
-          if git diff --quiet "$integrated" HEAD -- "${runtime_files[@]}"; then
+          # The PR creation evidence marker is a separately reviewed change.
+          # Accept only the exact reviewed workflow blob or the original one.
+          workflow=.github/workflows/fam-codex-developer.yml
+          actual_workflow=$(git rev-parse "HEAD:$workflow")
+          original_workflow=$(git rev-parse "$integrated:$workflow")
+          reviewed_workflow=04fc5f254a4ff37702478048394a7d7c699b6a2a
+          if [[ "$actual_workflow" == "$original_workflow" || "$actual_workflow" == "$reviewed_workflow" ]] &&
+             git diff --quiet "$integrated" HEAD -- "${runtime_files[@]}"; then
             git worktree add --detach "$RUNNER_TEMP/staff-runtime" HEAD
             echo "Verified integrated runtime tree"
           else
