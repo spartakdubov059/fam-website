@@ -26,7 +26,7 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     init: true
     restart: "no"
     healthcheck:
@@ -51,6 +51,6 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     init: true
     restart: "no"
