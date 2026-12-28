@@ -117,7 +117,7 @@
         claimed: "Босс разбирает запрос",
         plan_ready: "План подготовлен",
         task_queued: "Безопасное задание передано Разработчику (Qwen)",
-        needs_clarification: "Нужно уточнение владельца",
+        needs_clarification: "Требуется решение или уточнение владельца",
         failed: "Разбор остановлен после ограниченных попыток",
         blocked: "Разбор остановлен защитной проверкой",
         paused: "Поручение приостановлено владельцем",
@@ -284,7 +284,11 @@
           const riskLabels = { low: "низкий", medium: "средний", high: "высокий" };
           const plan = row.plan && typeof row.plan === "object" ? row.plan : {};
           const lead = roleLabels[plan.lead_role] || "не назначен";
-          const nextStep = stepLabels[plan.next_step] || "следующий шаг не распознан";
+          const approvalPending = row.triage_status === "needs_clarification" &&
+            plan.reason_code === "qwen_approval_required";
+          const nextStep = approvalPending
+            ? "Поручение распознано. Запуск Qwen требует отдельного согласования; задача модели не создана"
+            : stepLabels[plan.next_step] || "следующий шаг не распознан";
           const risk = riskLabels[plan.risk] || "не определён";
           const support = Array.isArray(plan.support_roles)
             ? plan.support_roles.map((role) => roleLabels[role]).filter(Boolean).join(", ")
@@ -389,7 +393,8 @@
               : development.state === "checked_no_signal" ? " Пороговых сигналов в проверенных агрегатах не найдено."
               : " Данных недостаточно для подтверждения продуктовой гипотезы."
             : "";
-          triageStatus.textContent = (labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
+          triageStatus.textContent = (approvalPending ? "Ожидает согласования запуска Qwen" :
+            labels[row.triage_status] || "Статус не распознан") + taskProgress + taskResult +
             (row.triage_status === "plan_ready" || row.triage_status === "needs_clarification" || row.triage_status === "task_queued"
               ? ". Ответственный: " + lead + ". Следующий шаг: " + nextStep +
                 ". Риск: " + risk + (support ? ". Помощь: " + support : "") + "." : "") +

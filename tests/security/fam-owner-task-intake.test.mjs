@@ -276,6 +276,22 @@ test("owner history shows only bounded structured statuses and opens the selecte
   assert.ok(document.getElementById("triageStatus").textContent.includes("ожидает решения владельца"));
   assert.deepEqual(calls.map((call) => call.name), ["list_fam_owner_chat_requests", "get_fam_owner_request_triage"]);
   assert.equal(calls[1].args.p_request_id, requestId);
+  // A recognized task waiting for model permission must not ask for a
+  // clarification or claim that a model task has already been dispatched.
+  Object.assign(triage, {
+    triage_status: "needs_clarification", task_id: null, task_status: null,
+    task_result: null, pr_number: null,
+    plan: { lead_role: "orchestrator", next_step: "ask_owner_to_clarify_or_split_request",
+      reason_code: "qwen_approval_required", risk: "low", support_roles: [] },
+  });
+  await document.getElementById("refreshTriage").dispatch("click");
+  assert.match(document.getElementById("triageStatus").textContent, /Ожидает согласования запуска Qwen/);
+  assert.match(document.getElementById("triageStatus").textContent, /задача модели не создана/);
+  assert.doesNotMatch(document.getElementById("triageStatus").textContent, /Нужно уточнить поручение/);
+  triage.plan.reason_code = "no_allowlisted_route";
+  await document.getElementById("refreshTriage").dispatch("click");
+  assert.match(document.getElementById("triageStatus").textContent, /Нужно уточнить поручение/);
+  assert.doesNotMatch(document.getElementById("triageStatus").textContent, /Ожидает согласования запуска Qwen/);
   await document.getElementById("refreshDaily").dispatch("click");
   assert.match(document.getElementById("dailyStatus").textContent, /МСК/);
   assert.equal(document.getElementById("dailyRoles").children.length, 9);
