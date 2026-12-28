@@ -54,8 +54,11 @@ jobs:
           actual_workflow=$(git rev-parse "HEAD:$workflow")
           original_workflow=$(git rev-parse "$integrated:$workflow")
           reviewed_workflow=04fc5f254a4ff37702478048394a7d7c699b6a2a
-          if [[ "$actual_workflow" == "$original_workflow" || "$actual_workflow" == "$reviewed_workflow" ]] &&
-             git diff --quiet "$integrated" HEAD -- "${runtime_files[@]}"; then
+          if [[ "$actual_workflow" != "$original_workflow" && "$actual_workflow" != "$reviewed_workflow" ]]; then
+            echo "Unreviewed developer workflow" >&2
+            exit 1
+          fi
+          if git diff --quiet "$integrated" HEAD -- "${runtime_files[@]}"; then
             git worktree add --detach "$RUNNER_TEMP/staff-runtime" HEAD
             echo "Verified integrated runtime tree"
           else
