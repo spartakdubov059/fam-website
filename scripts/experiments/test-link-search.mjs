@@ -35,16 +35,95 @@ function resolveReference(from, value, files) {
   const found = choices.filter(p=>files.has(p));
   return found.length === 1 ? found[0] : null;
 }
+function skipTemplate(source, start, depth = 0) {
+  if (depth > 32) return source.length;
+  let i = start + 1, braces = 0;
+  while (i < source.length) {
+    const c = source[i], next = source[i + 1];
+    if (c === '\\') { i += 2; continue; }
+    if (!braces && c === '`') return i + 1;
+    if (!braces && c === '$' && next === '{') { braces = 1; i += 2; continue; }
+    if (braces) {
+      if (c === '`') { i = skipTemplate(source, i, depth + 1); continue; }
+      if (c === '"' || c === "'") {
+        i++;
+        while (i < source.length) {
+          if (source[i] === '\\') { i += 2; continue; }
+          if (source[i++] === c) break;
+        }
+        continue;
+      }
+      if (c === '/' && next === '/') { while (i < source.length && source[i] !== '\n') i++; continue; }
+      if (c === '/' && next === '*') {
+        i += 2; while (i < source.length && !(source[i] === '*' && source[i+1] === '/')) i++;
+        i = Math.min(source.length, i + 2); continue;
+      }
+      if (c === '{') braces++;
+      if (c === '}') braces--;
+    }
+    i++;
+  }
+  return source.length;
+}
+// Mark code positions conservatively. Comments, quoted strings, templates and
+// common regex literals cannot provide a confirmed module dependency.
+function codePositions(source) {
+  const code = new Uint8Array(source.length);
+  let i = 0, previous = '';
+  while (i < source.length) {
+    const c = source[i], next = source[i + 1];
+    if (c === '/' && next === '/') {
+      i += 2; while (i < source.length && source[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      i += 2; while (i < source.length && !(source[i] === '*' && source[i+1] === '/')) i++;
+      i = Math.min(source.length, i + 2);
+    } else if (c === '`') {
+      code[i] = 1; i = skipTemplate(source, i); previous = 'value';
+    } else if (c === '"' || c === "'") {
+      code[i++] = 1;
+      while (i < source.length) {
+        if (source[i] === '\\') { i += 2; continue; }
+        if (source[i++] === c) break;
+      }
+      previous = 'value';
+    } else if (c === '/' && (!previous || /^[=(:,\[!&|?{};]$/.test(previous) || previous === 'return')) {
+      i++; let inClass = false;
+      while (i < source.length && source[i] !== '\n') {
+        if (source[i] === '\\') { i += 2; continue; }
+        if (source[i] === '[') inClass = true;
+        else if (source[i] === ']') inClass = false;
+        else if (source[i] === '/' && !inClass) { i++; break; }
+        i++;
+      }
+      while (i < source.length && /[a-z]/i.test(source[i])) i++;
+      previous = 'value';
+    } else {
+      code[i] = 1;
+      if (!/\s/.test(c)) {
+        if (/[\w$]/.test(c)) {
+          const word = source.slice(i).match(/^[\w$]+/)[0];
+          for (let j = 0; j < word.length; j++) code[i+j] = 1;
+          previous = word; i += word.length; continue;
+        }
+        previous = c;
+      }
+      i++;
+    }
+  }
+  return code;
+}
 // Resolve only a small, non-executing subset of constant URL expressions.
-function constantUrls(source) {
+function constantUrls(source, code) {
   const values=new Map(), duplicate=new Set();
   for (const m of source.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(["'])([^"'\n\\]*)\2\s*;/g)) {
+    if (!code?.[m.index]) continue;
     if (values.has(m[1])) duplicate.add(m[1]);
     values.set(m[1],m[3]);
   }
   for (const name of duplicate) values.delete(name);
   const results=[];
   for (const m of source.matchAll(/\bnew\s+URL\s*\(\s*([^,\n]{1,240})\s*,\s*import\.meta\.url\s*\)/g)) {
+    if (!code?.[m.index]) continue;
     const parts=m[1].split(/\s*\+\s*/);
     if (parts.length<2 || parts.length>5) continue;
     const resolved=parts.map(part=>{
@@ -57,6 +136,8 @@ function constantUrls(source) {
 }
 export function references(path, source, files, { constantReferences=true }={}) {
   const edges = new Map(), unresolved = [];
+  const moduleSource = /\.[cm]?[jt]sx?$/i.test(path);
+  const code = moduleSource ? codePositions(source) : null;
   const add = (value,kind) => {
     const target = resolveReference(path,value,files);
     if (!target) {
@@ -75,19 +156,24 @@ export function references(path, source, files, { constantReferences=true }={}) 
     ['literal',/["']([^"'\n]{2,240})["']/g]
   ];
   for (const [kind,re] of patterns) for (const m of source.matchAll(re)) {
-    if (kind === 'literal' && !/[/.]/.test(m[1])) continue;
+    if (kind === 'literal') {
+      if (!/[/.]/.test(m[1])) continue;
+    } else {
+      const quoteAt = m.index + m[0].lastIndexOf(m[1]) - 1;
+      if (!moduleSource || !code[m.index] || !code[quoteAt] || source[m.index - 1] === '.') continue;
+    }
     add(m[1],kind);
   }
   if (constantReferences) {
     const declared=source.match(/^\s*\/\/\s*FAM_TARGET:\s*([^\s]+)\s*$/m)?.[1];
-    for (const value of constantUrls(source)) {
+    for (const value of constantUrls(source, code)) {
       const target=resolveReference(path,value,files);
       if (target) add(value, declared===target ? 'declared_constant_url' : 'constant_url');
     }
   }
   // Non-literal import/require arguments cannot be resolved statically either.
   const dynamicCall = [...source.matchAll(/\b(?:import|require)\s*\(\s*([^\n)]+)/g)]
-    .some(match => !/^(?:"[^"]*"|'[^']*')\s*$/.test(match[1].trim()));
+    .some(match => code?.[match.index] && !/^(?:"[^"]*"|'[^']*')\s*$/.test(match[1].trim()));
   return { edges, unresolved:[...new Set(unresolved)],
     dynamic:dynamicCall || /\b(?:new\s+URL|import|require)\s*\([^\n)]*\+/.test(source) };
 }

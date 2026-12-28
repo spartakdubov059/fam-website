@@ -52,3 +52,18 @@ test('bounded constant URL hints are labelled and never executed',()=>{
   assert.ok(!result.suggestions.some(x=>x.path==='tests/unsafe.test.mjs' && x.kind!=='unmatched'));
   assert.ok(!result.suggestions.some(x=>x.path==='tests/ambiguous.test.mjs' && x.kind!=='unmatched'));
 });
+
+test('examples in comments, strings and templates are not static imports', () => {
+  const files = new Map([
+    ['src/core.mjs', 'export const value = 1;'],
+    ['tests/comment.test.mjs', '// import "../src/core.mjs";\n/* new URL("../src/core.mjs", import.meta.url) */'],
+    ['tests/string.test.mjs', `const example = 'import "../src/core.mjs"';`],
+    ['tests/template.test.mjs', 'const example = `import "../src/core.mjs"`;'],
+    ['tests/nested.test.mjs', 'const example = `outer ${`import "../src/core.mjs"`}`;'],
+    ['tests/real.test.mjs', 'import {value} from "../src/core.mjs";'],
+  ]);
+  const result = searchRelated(prepareSearch(files), 'src/core.mjs', '', 3);
+  assert.deepEqual(result.static_links.map(x => x.path), ['tests/real.test.mjs']);
+  for (const name of ['comment', 'string', 'template', 'nested'])
+    assert.ok(result.unmatched_tests.some(x => x.path === `tests/${name}.test.mjs`));
+});

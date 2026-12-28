@@ -14,6 +14,8 @@ on:
       - 'docs/evidence/paired-evidence-holdout-20261228.json'
       - 'scripts/experiments/sql-paired-search*.mjs'
       - 'scripts/experiments/test-link-search*.mjs'
+      - 'scripts/experiments/static-reference-accuracy-eval.mjs'
+      - 'docs/evidence/static-reference-accuracy-20261228.json'
       - 'tests/experiments/test-link-search.test.mjs'
       - 'tests/experiments/paired-search.test.mjs'
       - 'tests/experiments/sql-paired-search.test.mjs'
@@ -46,6 +48,8 @@ jobs:
           done
       - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs tests/experiments/sql-paired-search.test.mjs
       - run: node --test tests/experiments/changed-file-test-hints.test.mjs
+      - name: Check static reference classification on frozen inputs
+        run: node scripts/experiments/static-reference-accuracy-eval.mjs > "$RUNNER_TEMP/static-reference-accuracy.json"
       - run: node --test tests/security/paired-distinct-tests.test.mjs
       - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
       - run: node scripts/experiments/paired-distinct-eval.mjs --verify docs/evidence/paired-distinct-holdout-20261228.json
