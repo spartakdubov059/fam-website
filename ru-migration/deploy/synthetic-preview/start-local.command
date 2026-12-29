@@ -18,7 +18,11 @@ if [[ ! -d app/backend/node_modules/sharp ]]; then
   command -v npm >/dev/null || { echo "Не найден npm."; exit 1; }
   npm ci --prefix app/backend --no-audit --no-fund
 fi
-export PORT="${PORT:-4265}"
+# Avoid collisions with another local preview. An explicit PORT remains fixed.
+if [[ -z "${PORT:-}" ]]; then
+  PORT="$(node -e 'const s=require("node:net").createServer(); s.once("error",()=>process.exit(1)); s.listen(0,"127.0.0.1",()=>{const p=s.address().port; s.close(()=>console.log(p))})')"
+fi
+export PORT
 export FAM_RU_PREVIEW_BIND=127.0.0.1
 export FAM_RU_PREVIEW_TRUST_TLS_PROXY=0
 export FAM_RU_PREVIEW_ORIGIN="http://127.0.0.1:$PORT"

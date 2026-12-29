@@ -6,6 +6,37 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 
+test('local launcher selects an available loopback port by default', async () => {
+  const source = fileURLToPath(new URL('./start-local.command', import.meta.url));
+  const launcher = existsSync(source) ? source : fileURLToPath(new URL('../../start-local.command', import.meta.url));
+  const env = { ...process.env, FAM_RU_PREVIEW_NO_OPEN:'1' };
+  delete env.PORT;
+  const child = spawn('/bin/bash', [launcher], { env, stdio:['ignore','pipe','pipe'] });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', () => {});
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  try {
+    let ready = false;
+    for (let i=0; i<100 && child.exitCode === null; i++) {
+      const origin = /Откройте (http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1];
+      const token = /Пароль этого запуска: ([A-Za-z0-9_-]{43})/.exec(output)?.[1];
+      if (origin && token) {
+        try {
+          const response = await fetch(origin + '/api/health', { headers:{
+            authorization:'Basic ' + Buffer.from('demo:' + token).toString('base64') } });
+          if (response.ok) { ready = true; break; }
+        } catch {}
+      }
+      await delay(100);
+    }
+    assert.ok(ready, 'Automatic local port did not start');
+  } finally {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await exited;
+  }
+});
+
 test('local launcher cannot inherit real OAuth or external bind configuration', async () => {
   const probe = createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
