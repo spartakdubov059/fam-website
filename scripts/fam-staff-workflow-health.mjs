@@ -5,10 +5,11 @@ const WORKFLOWS = Object.freeze([
   ["coder", "fam-codex-developer.yml", "FAM local AI developer"],
   ["integration", "fam-owner-staff-integration.yml", "FAM owner staff integration"],
   ["moderation", "moderation-regression.yml", "Moderation regression tests"],
+  ["watchdog", "fam-staff-schedule-watchdog.yml", "FAM staff schedule watchdog"],
 ]);
 const FAILURES = new Set(["failure", "timed_out", "startup_failure"]);
 // Governance and coder have schedules. Allow for GitHub scheduling delays.
-const SCHEDULED_ROLES = new Set(["governance", "coder"]);
+const SCHEDULED_ROLES = new Set(["governance", "coder", "watchdog"]);
 const MAX_SCHEDULE_AGE_MS = 48 * 60 * 60 * 1000;
 export function staffRunFreshness(run, role, now = Date.now()) {
   const created = typeof run?.created_at === "string" ? Date.parse(run.created_at) : NaN;
@@ -87,7 +88,7 @@ export async function fetchStaffWorkflowHealth(request, repository) {
   }));
 }
 export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
-  const labels = { governance: "Штаб", coder: "Процесс Разработчика", integration: "Связной", moderation: "Надзиратель" };
+  const labels = { governance: "Штаб", coder: "Процесс Разработчика", integration: "Связной", moderation: "Надзиратель", watchdog: "Контроль расписания Босса" };
   const states = { success: "последний запуск успешен", failed: "последний запуск завершился ошибкой",
     running: "запуск ещё идёт", unavailable: "нет подтверждения" };
   return rows.map(({role,state,run_id,run_attempt,recurrence,freshness,schedule_state}) => {
@@ -121,6 +122,8 @@ export function staffWorkflowWarnings(rows) {
   const seen = new Set(), warnings = [];
   for (const row of rows) {
     if (!roles.has(row?.role)) continue;
+    // The dedicated failure observer reports this signal without dispatching Qwen.
+    if (row.role === "watchdog") continue;
     const observations = [[row.state,row.run_id,row.run_attempt]];
     if (row.freshness === "recent")
       observations.push([row.schedule_state,row.schedule_run_id,row.schedule_attempt]);

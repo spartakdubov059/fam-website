@@ -46,7 +46,7 @@ test("only latest trusted main run establishes a result", () => {
 test("missing sources remain unknown and reporting needs no model", async () => {
   let calls=0;
   const rows=await fetchStaffWorkflowHealth(async()=>{calls++; throw Error("offline");},repo);
-  assert.equal(calls,4);
+  assert.equal(calls,5);
   assert.ok(rows.every(row=>row.state==="unavailable"));
   assert.match(renderStaffWorkflowHealth(rows),/нет подтверждения/);
   await assert.rejects(fetchStaffWorkflowHealth(()=>{}, "../bad"),/invalid_repository/);
@@ -116,4 +116,17 @@ test("a rerun cannot supply model evidence for another attempt", () => {
     /шаг модели не подтверждён/);
   assert.match(renderStaffWorkflowHealth(rows, [{ id: 42, run_attempt: 2, jobs: [job] }]),
     /шаг модели выполнен/);
+});
+
+
+test("watchdog is reported without creating a coder dispatch signal", async () => {
+  const watchdog = run({name:"FAM staff schedule watchdog",id:55,run_number:5,
+    conclusion:"failure",created_at:new Date().toISOString()});
+  const rows = await fetchStaffWorkflowHealth(async path => ({
+    workflow_runs: path.includes("fam-staff-schedule-watchdog") ? [watchdog] : []
+  }),repo);
+  const observed=rows.find(row=>row.role==="watchdog");
+  assert.equal(observed.schedule_state,"failed");
+  assert.match(renderStaffWorkflowHealth(rows),/Контроль расписания Босса.*ошибкой/);
+  assert.deepEqual(staffWorkflowWarnings([observed]),[]);
 });
