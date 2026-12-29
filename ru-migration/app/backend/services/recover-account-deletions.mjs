@@ -13,7 +13,17 @@ export function createAccountDeletionRecoveryOperation({ repository, pendingImag
 export async function recoverIncompleteAccountDeletions({ repository, pendingImages, limit = 10 } = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new TypeError('invalid account deletion recovery limit');
   const claims = await repository.claimIncompleteAccountDeletions(limit);
-  if (!Array.isArray(claims)) throw new Error('invalid account deletion recovery claims');
+  if (!Array.isArray(claims) || claims.length > limit)
+    throw new Error('invalid account deletion recovery claims');
+  // Reject ambiguous leases before removing any private objects.
+  const owners = new Set(), leases = new Set();
+  for (const job of claims) {
+    if (!job || !USER_ID.test(job.user_id) || typeof job.claim_token !== 'string' || !job.claim_token
+        || owners.has(job.user_id.toLowerCase()) || leases.has(job.claim_token))
+      throw new Error('invalid account deletion recovery claims');
+    owners.add(job.user_id.toLowerCase());
+    leases.add(job.claim_token);
+  }
   const result = { claimed: claims.length, completed: 0, failed: 0 };
   for (const job of claims) {
     if (!job || !USER_ID.test(job.user_id) || typeof job.issuer !== 'string' || !job.issuer

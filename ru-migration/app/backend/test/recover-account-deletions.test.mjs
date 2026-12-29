@@ -6,6 +6,17 @@ const userId = '11111111-1111-4111-8111-111111111111';
 const key = `pending/${userId}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp`;
 const job = { user_id: userId, issuer: 'https://issuer.example', subject: 'synthetic', school_id: 'school-a', claim_token: 'claim-a' };
 
+test('ambiguous deletion leases stop the entire batch before touching media', async () => {
+  let touched = false;
+  const repository = { claimIncompleteAccountDeletions: async () => [job, { ...job, claim_token:'claim-b' }],
+    listAccountMediaKeys: async () => { touched = true; return []; },
+    finishAccountDeletion: async () => { touched = true; return { ok:true }; } };
+  await assert.rejects(recoverIncompleteAccountDeletions({ repository, pendingImages: {
+    listAccountObjects: async () => { touched = true; return []; }, delete: async () => { touched = true; },
+  } }), /invalid account deletion recovery claims/);
+  assert.equal(touched, false);
+});
+
 test('manual recovery re-lists owner media, deletes it and finalizes the leased job', async () => {
   const calls = [];
   const result = await recoverIncompleteAccountDeletions({ repository: {

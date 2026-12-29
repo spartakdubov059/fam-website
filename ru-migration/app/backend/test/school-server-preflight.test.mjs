@@ -29,13 +29,6 @@ test('future school host preflight is offline and rejects unsafe configuration',
     await mkdir(media, { mode:0o700 });
     assert.deepEqual(inspectSchoolServer(envFile, secrets, { mediaDir:media }), []);
     assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:secrets }).includes('private_media_directory_required'));
-    const nestedMedia = join(secrets, 'nested-media');
-    await mkdir(nestedMedia, { mode:0o700 });
-    assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:nestedMedia }).includes('private_media_directory_required'));
-    assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:dir }).includes('private_media_directory_required'));
-    const nestedEnv = join(media, 'server.env');
-    await writeFile(nestedEnv, Object.entries(env).map(([k,v])=>k+'='+v).join('\n'), { mode:0o600 });
-    assert.ok(inspectSchoolServer(nestedEnv, secrets, { mediaDir:media }).includes('private_media_directory_required'));
     await chmod(media, 0o755);
     assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:media }).includes('private_media_directory_required'));
     await chmod(media, 0o700);

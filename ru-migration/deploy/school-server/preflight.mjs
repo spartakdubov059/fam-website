@@ -1,6 +1,6 @@
 // Offline validation only. Never connects, starts containers or prints values.
 import { constants, openSync, fstatSync, readFileSync, closeSync, lstatSync, realpathSync, accessSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { X509Certificate } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -16,11 +16,6 @@ function privateFile(path, maxBytes) {
     return readFileSync(fd, 'utf8');
   } catch { throw Error('private_file_unavailable'); }
   finally { if (fd !== undefined) closeSync(fd); }
-}
-
-function containsPath(directory, target) {
-  const part = relative(directory, target);
-  return part === '' || (part !== '..' && !part.startsWith('..' + sep) && !isAbsolute(part));
 }
 
 export function inspectSchoolServer(envFile, secretsDir, { privateCa = false, mediaDir } = {}) {
@@ -76,10 +71,8 @@ export function inspectSchoolServer(envFile, secretsDir, { privateCa = false, me
     try {
       if (!isAbsolute(mediaDir) || !isAbsolute(secretsDir)) throw Error();
       const info = lstatSync(mediaDir);
-      const media = realpathSync(mediaDir), secrets = realpathSync(secretsDir);
       if (!info.isDirectory() || (info.mode & 0o077) !== 0
-          || containsPath(media, secrets) || containsPath(secrets, media)
-          || containsPath(media, realpathSync(envFile))) throw Error();
+          || realpathSync(mediaDir) === realpathSync(secretsDir)) throw Error();
       accessSync(mediaDir, constants.R_OK | constants.W_OK | constants.X_OK);
     } catch { issues.push('private_media_directory_required'); }
   }

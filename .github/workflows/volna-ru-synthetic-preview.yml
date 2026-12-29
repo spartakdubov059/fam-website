@@ -12,6 +12,7 @@ on:
       - "ru-migration/deploy/67hosting-preview-plan.json"
       - "ru-migration/deploy/verify-67hosting-preview-evidence*"
       - "ru-migration/compat/cutover-attestation.mjs"
+      - "ru-migration/compat/local-staging/**"
       - "ru-migration/app/backend/**"
       - "ru-migration/app/web/**"
       - "ru-migration/.dockerignore"
@@ -34,6 +35,8 @@ jobs:
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
       - name: Verify isolated local launcher
         run: node --test ru-migration/deploy/synthetic-preview/local-launch.test.mjs
+      - name: Verify account recovery and authenticated SMTP over local TLS
+        run: node --test ru-migration/app/backend/test/recover-account-deletions.test.mjs ru-migration/app/backend/test/smtp-local-tls.test.mjs
       - name: Install locked migration dependencies
         run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Exercise private media against disposable MinIO
@@ -73,6 +76,18 @@ jobs:
         run: node --test ru-migration/deploy/cloud-release-preflight.test.mjs
       - name: Verify signed synthetic hosting evidence
         run: node --test ru-migration/deploy/verify-67hosting-preview-evidence.test.mjs
+      - name: Verify portable Linux staging archive without starting services
+        run: |
+          set -eu
+          python3 ru-migration/compat/local-staging/package-portable.py HEAD "$RUNNER_TEMP/volna-portable.zip"
+          python3 -m zipfile -e "$RUNNER_TEMP/volna-portable.zip" "$RUNNER_TEMP/volna-portable"
+          cd "$RUNNER_TEMP/volna-portable"
+          bash start-linux.sh --check
+          printf '\\n' >> ru-migration/compat/local-staging/staging-config.mjs
+          if node ru-migration/compat/local-staging/verify-portable.mjs; then
+            echo 'Modified archive unexpectedly accepted'
+            exit 1
+          fi
   preview-container:
     runs-on: ubuntu-latest
     timeout-minutes: 15
