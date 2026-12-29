@@ -186,9 +186,5 @@
   {
     "file": "20261218025000_fam_staff_development_qa_evidence.sql",
     "sha256": "cca0ec500ab2efe3b7dad08af0c00298c8701b6c65b420b97552b3eee7a18f6d"
-  },
-  {
-    "file": "20261229090000_fam_qwen_verified_tree.sql",
-    "sha256": "593eeffdb33fd85cb72f6584ebc9656fe9125cb55dd00fb23f5e08e1510c6633"
   }
 ]

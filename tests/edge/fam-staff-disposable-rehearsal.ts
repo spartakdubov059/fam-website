@@ -22,7 +22,6 @@ const RPC = {
   get_fam_qwen_qa_retry_hint: [["p_task_id","uuid"],["p_worker_id","text"]],
   start_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_lease_seconds","integer"]],
   heartbeat_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_lease_seconds","integer"]],
-  advance_fam_qwen_verified_tree: [["p_task_id","uuid"],["p_worker_id","text"],["p_stage","text"],["p_tree","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   advance_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_stage","text"],["p_pr_number","integer"],["p_pr_url","text"],["p_commit_sha","text"]],
   finish_fam_agent_coder_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_result_code","text"]],
 } as const;
@@ -236,20 +235,20 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     if (!(await invoke(1, { action: "start", ...candidateTask })).started) throw new Error("candidate_start_failed");
     const forgedQa = await handlers[1](new Request("http://synthetic.invalid", { method: "POST",
       headers: { "content-type": "application/json", "x-fam-agent-token": "synthetic-only-worker-token" },
-      body: JSON.stringify({ action: "advance", ...candidateTask, stage: "qa_passed", candidate_tree: "a".repeat(40) }) }));
+      body: JSON.stringify({ action: "advance", ...candidateTask, stage: "qa_passed" }) }));
     if (forgedQa.status !== 403) throw new Error("worker_can_forge_qa");
-    if ((await invoke(1, { action: "advance", ...candidateTask, stage: "qa_passed", candidate_tree: "a".repeat(40) })).advanced) throw new Error("premature_qa_accepted");
+    if ((await invoke(1, { action: "advance", ...candidateTask, stage: "qa_passed" })).advanced) throw new Error("premature_qa_accepted");
     for (const stage of ["model_generated", "qa_passed"]) {
-      if (!(await invoke(1, { action: "advance", ...candidateTask, stage, ...(stage === "qa_passed" ? { candidate_tree: "a".repeat(40) } : {}) })).advanced) throw new Error("candidate_stage_failed");
+      if (!(await invoke(1, { action: "advance", ...candidateTask, stage })).advanced) throw new Error("candidate_stage_failed");
     }
     // This is the locally replayed candidate commit, not a published PR.
     const sha = candidateCommit;
-    if (!(await invoke(1, { action: "advance", ...candidateTask, stage: "pr_created", candidate_tree: "a".repeat(40), pr_number: 4242,
+    if (!(await invoke(1, { action: "advance", ...candidateTask, stage: "pr_created", pr_number: 4242,
       pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha })).advanced) {
       throw new Error("candidate_pr_record_failed");
     }
     const replay = { action: "advance", ...candidateTask, worker_id: "fam-agent-qwen-coder-v1-1001-2",
-      stage: "pr_created", candidate_tree: "a".repeat(40), pr_number: 4242, pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha };
+      stage: "pr_created", pr_number: 4242, pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: sha };
     if (!(await invoke(1, replay)).advanced) throw new Error("pr_record_replay_failed");
     if ((await invoke(1, { ...replay, worker_id: "fam-agent-qwen-coder-v1-1002-2" })).advanced ||
         (await invoke(1, { ...replay, commit_sha: "b".repeat(40) })).advanced) {

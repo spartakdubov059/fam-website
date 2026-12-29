@@ -17,7 +17,7 @@ test("bridge requires a run-scoped identity for every lifecycle action", () => {
   const edge = readFileSync(new URL("../../supabase/functions/fam-agent-coder-bridge/index.ts", import.meta.url), "utf8");
   const script = readFileSync(new URL("../../scripts/fam-agent-bridge.mjs", import.meta.url), "utf8");
   assert.match(edge, /\["claim", "start", "heartbeat", "advance", "finish", "retry_qa"\].*!workerId/);
-  assert.equal((edge.match(/p_worker_id: workerId/g) || []).length, 7);
+  assert.equal((edge.match(/p_worker_id: workerId/g) || []).length, 8);
   assert.match(script, /worker_id: workerId/);
   assert.doesNotMatch(edge, /p_worker_id: WORKER_ID/);
 });
@@ -62,7 +62,7 @@ test("a failed branch check cannot prevent recording an already-created PR", () 
   assert.ok(preparation && record && checks);
   assert.match(preparation, /gh pr create --draft/);
   assert.doesNotMatch(preparation, /gh run watch|gh workflow run/);
-  assert.match(record, /needs: \[generate, verify, prepare_review\]/);
+  assert.match(record, /needs: \[generate, prepare_review\]/);
   assert.doesNotMatch(record, /review_checks/);
   assert.match(checks, /needs: prepare_review/);
   assert.match(checks, /gh run watch "\$TEST_RUN_ID" --exit-status/);

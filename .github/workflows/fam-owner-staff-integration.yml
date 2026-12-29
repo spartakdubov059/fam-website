@@ -143,7 +143,6 @@ jobs:
             -f supabase/migrations/20261218009000_fam_owner_no_patch_requires_review.sql \
             -f supabase/migrations/20261218010000_fam_owner_completion_evidence.sql \
             -f supabase/migrations/20261218011000_fam_confirm_pr_record_replay.sql \
-            -f supabase/migrations/20261229090000_fam_qwen_verified_tree.sql \
             -f supabase/migrations/20261218012000_fam_legal_observation_delta.sql \
             -f supabase/migrations/20261218013000_fam_owner_staff_snapshot.sql \
             -f supabase/migrations/20261218014000_fam_technical_health_handoff.sql
@@ -192,7 +191,6 @@ jobs:
           grep -q FAM_OWNER_DISPATCH_PASSED /tmp/fam-owner-dispatch.log
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-reserved-owner-claim-assert.sql | tee /tmp/fam-reserved-owner-claim.log
           grep -q FAM_RESERVED_OWNER_CLAIM_PASSED /tmp/fam-reserved-owner-claim.log
-          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-qwen-verified-tree-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-pr-evidence-assert.sql | tee /tmp/fam-owner-evidence.log
           grep -q FAM_OWNER_PR_EVIDENCE_PASSED /tmp/fam-owner-evidence.log
           # The subsequent legacy replay deliberately leaves synthetic rows behind.
