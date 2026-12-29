@@ -100,6 +100,16 @@ try {
     form.requestSubmit();
   })()`);
   await until("['Сообщение отправлено.', 'Сообщение ожидает проверки. Получатель увидит его после одобрения.'].includes(document.querySelector('.ru-contact-status')?.textContent)");
+  await send('Page.navigate', { url: origin + '/auth/yandex/start' });
+  await until("!!document.querySelector('button[value=admin]')");
+  await evaluate("document.querySelector('button[value=admin]').click()");
+  await until("location.pathname === '/' && document.readyState === 'complete'");
+  const listingCard = "Array.from(document.querySelectorAll('#ruModerationQueue .ru-moderation-card')).find(c=>c.querySelector('h3')?.textContent==='Тестовый блокнот')";
+  await until("!!(" + listingCard + ")?.querySelector('img')");
+  await evaluate("Array.from((" + listingCard + ").querySelectorAll('button')).find(b=>b.textContent==='Одобрить фото').click()");
+  await until("!!Array.from((" + listingCard + ")?.querySelectorAll('button') || []).find(b=>b.textContent==='Опубликовать')");
+  await evaluate("Array.from((" + listingCard + ").querySelectorAll('button')).find(b=>b.textContent==='Опубликовать').click()");
+  await until("fetch('/api/v1/listings').then(r=>r.json()).then(x=>x.listings.some(l=>l.title==='Тестовый блокнот' && !!l.photo_url))");
   await send('Page.navigate', { url: origin + '/preview/link' });
   await until("typeof document.querySelector('#login')?.onclick === 'function'");
   await evaluate("document.querySelector('#login').click()");
