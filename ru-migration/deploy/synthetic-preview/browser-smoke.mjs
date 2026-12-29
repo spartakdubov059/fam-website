@@ -94,6 +94,11 @@ try {
   await evaluate("document.querySelector('button[value=second]').click()");
   await until("location.pathname === '/' && document.readyState === 'complete'");
   await until("!!document.querySelector('.ru-contact-form') && !!document.querySelector('.ru-listing-photo')");
+  await until("document.querySelector('.ru-favorite-toggle')?.textContent === 'В избранное'");
+  await evaluate("document.querySelector('.ru-favorite-toggle').click()");
+  await until("document.querySelector('.ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
+  await send('Page.navigate', { url: origin + '/' });
+  await until("document.querySelector('.ru-favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
   await evaluate(`(() => {
     const form = document.querySelector('.ru-contact-form');
     form.elements.body.value = 'Синтетическое сообщение автору.';
