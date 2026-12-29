@@ -32,6 +32,9 @@ with tarfile.open(fileobj=io.BytesIO(archive)) as source, open(output, "xb") as 
     info = zipfile.ZipInfo("Запустить Волна RU.command")
     info.external_attr = 0o100755 << 16
     result.writestr(info, launcher)
+    linux = zipfile.ZipInfo("start-linux.sh")
+    linux.external_attr = 0o100755 << 16
+    result.writestr(linux, source.extractfile("ru-migration/compat/local-staging/portable-linux.sh").read())
     result.writestr(".local-preview-revision", sha + "\n")
     result.writestr(".portable-manifest.json", json.dumps({"revision": sha, "files": files}, sort_keys=True))
 print("Prepared", output, "from", sha)
