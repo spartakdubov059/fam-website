@@ -47,7 +47,8 @@ export async function runRuAgentQueueTask({ cwd, branch, revision, bridge, model
     const proposal = await prepareRuAgentProposal({ cwd, branch, revision, taskKey: task.task_key,
       taskEventCode: task.event_code, model, preflight });
     if (!proposal.ok) {
-      const resultCode = proposal.code === 'NO_PATCH_PROPOSED' ? 'model_no_patch' : 'model_blocked';
+      const resultCode = proposal.code === 'NO_PATCH_PROPOSED' ? 'model_no_patch'
+        : proposal.code === 'LOCAL_MODEL_UNAVAILABLE' ? 'model_failed' : 'model_blocked';
       const finished = await bridge({ action: 'finish', ...lease, result_code: resultCode });
       return finished?.ok === true && finished.saved === true
         ? fail(proposal.code) : fail('AGENT_FINISH_REJECTED');

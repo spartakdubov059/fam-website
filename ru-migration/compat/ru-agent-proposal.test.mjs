@@ -207,6 +207,29 @@ test('queue runner saves reviewed proposal before reporting generation and never
   assert.deepEqual(actions, ['claim', 'start']);
 });
 
+test('model outage is reported as a retryable failure while scope violations remain blocked', async t => {
+  const f = fixture(t);
+  const finishes = [];
+  const bridge = async body => {
+    if (body.action === 'claim') return { ok: true, task: {
+      id: '12345678-1234-4234-8234-123456789012', claim_token: '22345678-1234-4234-8234-123456789012',
+      task_key: f.taskKey, event_code: 'js_runtime', legal_archive_entry_digest: 'a'.repeat(64),
+      legal_consultation: buildLegalConsultation({ scope: 'FAM_RU', branch: f.branch, revision: f.revision,
+        taskKey: f.taskKey, taskEventCode: 'js_runtime', changedFiles: [] }) } };
+    if (body.action === 'start') return { ok: true, started: true };
+    if (body.action === 'finish') { finishes.push(body.result_code); return { ok: true, saved: true }; }
+    assert.fail('failure must never advance to QA');
+  };
+  const unavailable = await runRuAgentQueueTask({ ...f, bridge, model: async () => { throw Error('offline'); },
+    saveProposal: async () => assert.fail('no artifact on failure') });
+  assert.equal(unavailable.code, 'LOCAL_MODEL_UNAVAILABLE');
+  const blocked = await runRuAgentQueueTask({ ...f, bridge,
+    model: async () => f.patch.replaceAll(RU_PRESENTATION_REVIEW_PATHS[0], 'ru-migration/app/web/auth.js'),
+    saveProposal: async () => assert.fail('no artifact on failure') });
+  assert.equal(blocked.ok, false);
+  assert.deepEqual(finishes, ['model_failed', 'model_blocked']);
+});
+
 test('runner uses the actual authenticated bridge over loopback', async t => {
   const f = fixture(t);
   const actions = [];

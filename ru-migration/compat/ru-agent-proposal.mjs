@@ -76,8 +76,15 @@ export async function prepareRuAgentProposal({ cwd, branch, revision, taskKey, t
     // Legal guidance is provided before the model is invoked.
     let correction;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const patch = await model({ taskKey, objective: task.objective, sources, guidance: guidance.qwen_guidance,
-        ...(correction ? { correction } : {}) });
+      let patch;
+      try {
+        patch = await model({ taskKey, objective: task.objective, sources, guidance: guidance.qwen_guidance,
+          ...(correction ? { correction } : {}) });
+      } catch {
+        // Model transport and response failures may be retried by the queue.
+        // Legal and scope validation remain separate from this failure.
+        return fail('LOCAL_MODEL_UNAVAILABLE');
+      }
       if (typeof patch !== 'string' || !patch.trim()) return fail('NO_PATCH_PROPOSED');
       const review = reviewRuPresentationPatch({ cwd, revision, patch, approvedPaths: paths });
       if (review.ok) {
