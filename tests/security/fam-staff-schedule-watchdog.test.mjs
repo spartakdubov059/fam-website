@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {assessBossReport, scheduledReportMarker} from '../../scripts/fam-staff-schedule-watchdog.mjs';
+import {carryScheduledReportMarker} from '../../scripts/fam-agent-governance.mjs';
 import {processWorkflowRunFailure} from '../../scripts/fam-inspector-workflow-failure.mjs';
 
 const repository='example/team', now=Date.parse('2026-12-28T05:30:00Z');
@@ -76,4 +77,35 @@ test('only a valid scheduled attempt can be bound to a report',()=>{
  for(const args of [['push','1','1'],['schedule','','1'],['schedule','1','0'],
    ['schedule','9999999999999999','1'],['schedule','1','1\\nextra']])
    assert.equal(scheduledReportMarker(...args),'');
+});
+
+test('ordinary updates retain only the last unambiguous scheduled publication',()=>{
+ const marker='<!-- fam-scheduled-run:1:1 -->';
+ const updated=carryScheduledReportMarker('Отчёт на 2026-12-28 05:00 UTC.','old\n'+marker,'push');
+ assert.equal(check([run],[{...report,body:report.body.split('\n')[0]+'\n'+updated}]),'observed');
+ assert.equal(carryScheduledReportMarker('new','old\n'+marker,'schedule'),'new');
+ assert.equal(carryScheduledReportMarker('new','old\n'+marker+'\n'+marker,'push'),'new');
+ assert.equal(carryScheduledReportMarker('new','old','push'),'new');
+ assert.equal(carryScheduledReportMarker('new\n'+marker,'old\n'+marker,'push'),'new\n'+marker);
+});
+
+test('publishing an incomplete report does not carry scheduled evidence',async()=>{
+ const {publishIssue}=await import('../../scripts/fam-agent-governance.mjs');
+ const oldRepo=process.env.GITHUB_REPOSITORY, oldEvent=process.env.GITHUB_EVENT_NAME;
+ process.env.GITHUB_REPOSITORY=repository;process.env.GITHUB_EVENT_NAME='push';
+ let body;
+ const issue={number:82,title:report.title,user:report.user,body:report.body};
+ const fake=async (_url,options={})=>{
+   if(options.method==='PATCH'){body=JSON.parse(options.body).body;return Response.json({});}
+   return Response.json([issue]);
+ };
+ try {
+   await publishIssue('ordinary report','synthetic',fake);
+   assert.match(body,/fam-scheduled-run:1:1/);
+   await publishIssue('incomplete report','synthetic',fake,{carryScheduled:false});
+   assert.equal(body,'incomplete report');
+ } finally {
+   if(oldRepo===undefined)delete process.env.GITHUB_REPOSITORY;else process.env.GITHUB_REPOSITORY=oldRepo;
+   if(oldEvent===undefined)delete process.env.GITHUB_EVENT_NAME;else process.env.GITHUB_EVENT_NAME=oldEvent;
+ }
 });

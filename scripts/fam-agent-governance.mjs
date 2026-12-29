@@ -943,7 +943,16 @@ async function listOpenIssues(token, fetchImpl) {
   throw new Error("Список открытых задач превысил безопасный предел поиска отчёта.");
 }
 
-export async function publishIssue(report, token, fetchImpl = fetch) {
+// Keep the last confirmed scheduled publication visible across ordinary runs.
+export function carryScheduledReportMarker(report, previous, event) {
+  if (event === "schedule" || typeof previous !== "string" ||
+      /<!-- fam-scheduled-run:/.test(report)) return report;
+  const markers = previous.split("\n").filter(line =>
+    /^<!-- fam-scheduled-run:[1-9][0-9]{0,15}:[1-9][0-9]{0,5} -->$/.test(line));
+  return markers.length === 1 ? report + "\n" + markers[0] + "\n" : report;
+}
+
+export async function publishIssue(report, token, fetchImpl = fetch, { carryScheduled = true } = {}) {
   const existing = await listOpenIssues(token, fetchImpl);
   const title = "FAM: контроль конфликтов, работоспособности и найма агентов";
   const owner = (process.env.GITHUB_REPOSITORY || "").split("/")[0].toLowerCase();
@@ -961,7 +970,8 @@ export async function publishIssue(report, token, fetchImpl = fetch) {
   if (found) {
     await api("/issues/" + found.number, token, {
       method: "PATCH",
-      body: JSON.stringify({ body: report }),
+      body: JSON.stringify({ body: carryScheduled
+        ? carryScheduledReportMarker(report, found.body, process.env.GITHUB_EVENT_NAME) : report }),
     }, fetchImpl);
     return "Обновлена задача #" + found.number;
   }
@@ -1068,7 +1078,7 @@ export async function main() {
       const { appendFile } = await import("node:fs/promises");
       await appendFile(process.env.GITHUB_STEP_SUMMARY, report);
     }
-    process.stdout.write(await publishIssue(report, token) + "\n");
+    process.stdout.write(await publishIssue(report, token, fetch, { carryScheduled: false }) + "\n");
     process.exitCode = 1;
     return;
   }
