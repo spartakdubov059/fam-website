@@ -1,3 +1,4 @@
+import { fetchBoundedResponse } from "../_shared/bounded-response.js";
 import { canSkipListingImageReview } from "./photo-review-policy.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -350,7 +351,7 @@ async function moderate(
 ): Promise<{ action: "ok" | "pending" | "reject"; reason?: string; degraded?: boolean; diagnostic_code?: string; reason_code?: string }> {
   let response: Response;
   try {
-    response = await fetch(SUPABASE_URL + "/functions/v1/moderate", {
+    response = await fetchBoundedResponse(SUPABASE_URL + "/functions/v1/moderate", {
       method: "POST",
       headers: {
         "Authorization": authorization,
@@ -365,7 +366,7 @@ async function moderate(
         ...(imageUrl ? { image_url: imageUrl, image_purpose: imagePurpose } : {}),
         ...(context ? { context } : {}),
       }),
-    });
+    }, { timeoutMs: 16000 });
   } catch {
     return {
       action: "pending",
