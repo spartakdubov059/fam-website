@@ -214,3 +214,19 @@ YC_CLI_PATH=yc NODE_USE_ENV_PROXY=1 node ru-migration/deploy/yandex-readonly-pre
 Команда выводит только количества и статусы. При ошибке возвращает код 2.
 Даже успешная проверка не разрешает развёртывание и не подтверждает предел
 расходов. Токен используется в памяти для чтения Billing API.
+
+## Сверка 29.12.2026
+
+[Официальный пример Sourcecraft Sites + Cloud Functions](https://yandex.cloud/ru/docs/tutorials/serverless/sourcecraft-sites-web-app)
+называет бесплатным статический хостинг, но отдельно указывает платные ресурсы
+Functions и API Gateway с нетарифицируемыми объёмами. Для примера требуется
+ACTIVE или TRIAL_ACTIVE; публикация описана из публичной организации и репозитория.
+Закрытый код проекта туда не переносить.
+
+[Статусы биллинга](https://yandex.cloud/ru/docs/billing/concepts/billing-account-statuses)
+описывают PAY_OR_BIND как отсутствие привязанной карты. Это не подтверждение
+нулевой задолженности при потреблении платных ресурсов. [Free tier](https://yandex.cloud/ru/docs/billing/concepts/serverless-free-tier)
+предусматривает оплату после исчерпания объёма. [Бюджет](https://yandex.cloud/ru/docs/billing/concepts/budget)
+служит для уведомлений. Решение сохраняется — без подтверждённого ограничения
+расходов полный облачный стенд не создавать. Статический сайт отдельно не
+обеспечивает API и авторизацию.
