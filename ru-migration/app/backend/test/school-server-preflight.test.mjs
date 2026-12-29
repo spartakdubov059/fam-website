@@ -25,6 +25,15 @@ test('future school host preflight is offline and rejects unsafe configuration',
     const write = async value => writeFile(envFile, Object.entries(value).map(([k,v])=>k+'='+v).join('\n'), { mode:0o600 });
     await write(env);
     assert.deepEqual(inspectSchoolServer(envFile, secrets), []);
+    const media = join(dir, 'media');
+    await mkdir(media, { mode:0o700 });
+    assert.deepEqual(inspectSchoolServer(envFile, secrets, { mediaDir:media }), []);
+    assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:secrets }).includes('private_media_directory_required'));
+    await chmod(media, 0o755);
+    assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:media }).includes('private_media_directory_required'));
+    await chmod(media, 0o700);
+    const mediaLink = join(dir, 'media-link'); await symlink(media, mediaLink);
+    assert.ok(inspectSchoolServer(envFile, secrets, { mediaDir:mediaLink }).includes('private_media_directory_required'));
     assert.ok(inspectSchoolServer(envFile, secrets, { privateCa:true }).includes('valid_private_ca_required:ydb-ca.pem'));
     const ca = rootCertificates.find(pem => {
       const cert = new X509Certificate(pem);

@@ -1,5 +1,5 @@
 // Offline validation only. Never connects, starts containers or prints values.
-import { constants, openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
+import { constants, openSync, fstatSync, readFileSync, closeSync, lstatSync, realpathSync, accessSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { X509Certificate } from 'node:crypto';
@@ -18,7 +18,7 @@ function privateFile(path, maxBytes) {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
-export function inspectSchoolServer(envFile, secretsDir, { privateCa = false } = {}) {
+export function inspectSchoolServer(envFile, secretsDir, { privateCa = false, mediaDir } = {}) {
   const issues = [];
   let env;
   try { env = parseEnv(privateFile(envFile, 32768)); }
@@ -64,16 +64,31 @@ export function inspectSchoolServer(envFile, secretsDir, { privateCa = false } =
       if (!certificate.ca || now < Date.parse(certificate.validFrom) || now > Date.parse(certificate.validTo)) throw Error();
     } catch { issues.push('valid_private_ca_required:ydb-ca.pem'); }
   }
+  if (mediaDir !== undefined) {
+    try {
+      if (!isAbsolute(mediaDir) || !isAbsolute(secretsDir)) throw Error();
+      const info = lstatSync(mediaDir);
+      if (!info.isDirectory() || (info.mode & 0o077) !== 0
+          || realpathSync(mediaDir) === realpathSync(secretsDir)) throw Error();
+      accessSync(mediaDir, constants.R_OK | constants.W_OK | constants.X_OK);
+    } catch { issues.push('private_media_directory_required'); }
+  }
   return issues;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
-  if (args.length < 2 || args.length > 3 || (args.length === 3 && args[2] !== '--private-ca')) {
-    console.error('Usage: preflight.mjs ENV_FILE SECRETS_DIR [--private-ca]');
+  const options = args.slice(2);
+  const mediaIndex = options.indexOf('--media-dir');
+  const mediaDir = mediaIndex < 0 ? undefined : options[mediaIndex + 1];
+  const flags = options.filter((_, i) => i !== mediaIndex + 1 && i !== mediaIndex || mediaIndex < 0);
+  if (args.length < 2 || (mediaIndex >= 0 && (!mediaDir || mediaDir.startsWith('--')))
+      || flags.some(flag => flag !== '--private-ca') || flags.length > 1
+      || options.length !== flags.length + (mediaIndex < 0 ? 0 : 2)) {
+    console.error('Usage: preflight.mjs ENV_FILE SECRETS_DIR [--private-ca] [--media-dir PATH]');
     process.exit(2);
   }
-  const issues = inspectSchoolServer(args[0], args[1], { privateCa: args[2] === '--private-ca' });
+  const issues = inspectSchoolServer(args[0], args[1], { privateCa: flags.includes('--private-ca'), mediaDir });
   console.log(JSON.stringify({ configuration_valid: issues.length === 0, issues,
     network_verified: false, deployment_started: false }, null, 2));
   if (issues.length) process.exitCode = 2;
