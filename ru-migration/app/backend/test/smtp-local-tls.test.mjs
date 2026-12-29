@@ -58,6 +58,10 @@ test('verification codes traverse authenticated TLS and reject untrusted peers',
     await assert.rejects(createSmtpVerificationSender({ ...options, createTransport:transport(false) })({
       to:'student@example.test', code:'654321' }), /smtp_delivery_unavailable/);
     assert.equal(messages.length, 1);
+    await writeFile(join(dir, 'password'), 'incorrect-synthetic-password');
+    await assert.rejects(createSmtpVerificationSender({ ...options, createTransport:transport(true) })({
+      to:'student@example.test', code:'654321' }), /smtp_delivery_unavailable/);
+    assert.equal(messages.length, 1);
   } finally {
     for (const socket of sockets) socket.destroy();
     if (server?.listening) await new Promise(resolve => server.close(resolve));
