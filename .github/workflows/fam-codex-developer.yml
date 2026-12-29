@@ -524,6 +524,7 @@ jobs:
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
           FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
           FAM_RESULT_STAGE: ${{ needs.verify.result == 'success' && 'qa_passed' || 'qa_failed' }}
+          FAM_QA_CANDIDATE_TREE: ${{ needs.verify.outputs.candidate_tree }}
         run: node scripts/fam-agent-bridge.mjs advance
       - name: Запланировать одну попытку после подтверждённого провала QA
         if: needs.verify.result == 'failure' && contains(fromJSON('["proposed_tests","regression_tests","syntax"]'), needs.verify.outputs.qa_failure_code)
@@ -658,7 +659,7 @@ jobs:
   # fresh trusted runner and never download or execute the proposed patch here.
   record_pr:
     name: Записать проверенную ссылку PR
-    needs: [generate, prepare_review]
+    needs: [generate, verify, prepare_review]
     if: needs.prepare_review.result == 'success' && needs.generate.outputs.fam_task_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -676,6 +677,7 @@ jobs:
           FAM_CODER_LEASE_ATTEMPT: ${{ needs.generate.outputs.lease_attempt }}
           PR_URL: ${{ needs.prepare_review.outputs.pr_url }}
           EXPECTED_HEAD: ${{ needs.prepare_review.outputs.head_sha }}
+          FAM_QA_CANDIDATE_TREE: ${{ needs.verify.outputs.candidate_tree }}
           FAM_AGENT_BRIDGE_URL: ${{ secrets.FAM_AGENT_BRIDGE_URL }}
           FAM_AGENT_WORKER_TOKEN: ${{ secrets.FAM_AGENT_QA_TOKEN }}
           FAM_CODER_TASK_ID: ${{ needs.generate.outputs.fam_task_id }}
