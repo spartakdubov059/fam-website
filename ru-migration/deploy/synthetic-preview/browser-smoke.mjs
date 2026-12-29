@@ -70,6 +70,36 @@ try {
   await until("fetch('/api/v1/pulse').then(r=>r.json()).then(x=>x.polls.length===1)");
   await until("!!document.querySelector('#bannerCarousel') && !!document.querySelector('#ruOpenMessages')");
   assert.equal(await evaluate('window.innerWidth'), 390);
+  await until("document.querySelector('#ruListingForm')?.dataset.ruListingReady === 'true'");
+  await evaluate("document.querySelector('#ruCreateListing').click()");
+  await until("document.querySelector('#ruListingDialog').open");
+  await evaluate(`(() => {
+    const form = document.querySelector('#ruListingForm');
+    form.elements.title.value = 'Тестовый блокнот';
+    form.elements.description.value = 'Синтетическое объявление для проверки.';
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#527abb'; ctx.fillRect(0, 0, 32, 32);
+    return new Promise(resolve => canvas.toBlob(blob => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'synthetic.png', { type:'image/png' }));
+      form.elements.photo.files = transfer.files;
+      form.requestSubmit(); resolve(true);
+    }, 'image/png'));
+  })()`);
+  await until("document.querySelector('#ruSubmitStatus').textContent.startsWith('Объявление отправлено.')");
+  await evaluate("document.querySelector('#ruListingClose').click()");
+  await send('Page.navigate', { url: origin + '/auth/yandex/start' });
+  await until("!!document.querySelector('button[value=second]')");
+  await evaluate("document.querySelector('button[value=second]').click()");
+  await until("location.pathname === '/' && document.readyState === 'complete'");
+  await until("!!document.querySelector('.ru-contact-form') && !!document.querySelector('.ru-listing-photo')");
+  await evaluate(`(() => {
+    const form = document.querySelector('.ru-contact-form');
+    form.elements.body.value = 'Синтетическое сообщение автору.';
+    form.requestSubmit();
+  })()`);
+  await until("['Сообщение отправлено.', 'Сообщение ожидает проверки. Получатель увидит его после одобрения.'].includes(document.querySelector('.ru-contact-status')?.textContent)");
   await send('Page.navigate', { url: origin + '/preview/link' });
   await until("typeof document.querySelector('#login')?.onclick === 'function'");
   await evaluate("document.querySelector('#login').click()");
