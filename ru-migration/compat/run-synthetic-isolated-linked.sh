@@ -73,6 +73,12 @@ trap 'exit 143' TERM
 created=1
 for ((i=1;i<=120;i++)); do
   if "${engine[@]}" exec "$name" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s 'CREATE TABLE famru_linked_ready (id Uint64 NOT NULL, PRIMARY KEY (id));' >/dev/null 2>&1; then break; fi
+  # A crashed database cannot become ready by waiting for the SQL probe.
+  if [[ $("${engine[@]}" inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true) != true ]]; then
+    echo 'Isolated YDB stopped before becoming ready' >&2
+    "${engine[@]}" logs --tail 30 "$name" >&2 || true
+    exit 1
+  fi
   if ((i==120)); then echo 'Isolated YDB did not become ready' >&2; exit 1; fi
   sleep 2
 done
@@ -88,6 +94,12 @@ start_restore() {
 restore_created=1
 for ((i=1;i<=120;i++)); do
   if "${engine[@]}" exec "$restore_name" /ydb -e grpc://localhost:2136 -d /local --no-discovery sql -s 'CREATE TABLE famru_restore_ready (id Uint64 NOT NULL, PRIMARY KEY (id));' >/dev/null 2>&1; then break; fi
+  # A crashed database cannot become ready by waiting for the SQL probe.
+  if [[ $("${engine[@]}" inspect --format '{{.State.Running}}' "$restore_name" 2>/dev/null || true) != true ]]; then
+    echo 'Isolated YDB stopped before becoming ready' >&2
+    "${engine[@]}" logs --tail 30 "$restore_name" >&2 || true
+    exit 1
+  fi
   if ((i==120)); then echo 'Isolated YDB did not become ready' >&2; exit 1; fi
   sleep 2
 done
