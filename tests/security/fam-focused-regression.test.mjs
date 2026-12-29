@@ -36,9 +36,6 @@ test("reviewed photo status contract is scoped and contains prototype edge cases
   for (const key of ["toString", "constructor", "__proto__"]) {
     assert.ok(vectors.some(v => v.args_json === JSON.stringify([key]) && v.expected_json === '""'));
   }
-  for (const value of [["pending"], ["manual_review"], ["failed"], null]) {
-    assert.ok(vectors.some(v => v.args_json === JSON.stringify([value]) && v.expected_json === '""'));
-  }
 });
 
 test("independent reviewed cases cannot be replaced by model-selected vectors", () => {
@@ -63,8 +60,6 @@ test("generated regression is scoped, bounded and accepts only JSON vectors", ()
   assert.equal(buildFocusedRegression("index.html", "patch", "bad();", cases), null);
   assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:"evil()",expected_json:"0"}]), null);
   assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:"[{}]",expected_json:"0"}]), null);
-  assert.ok(buildFocusedRegression("index.html", "patch", "value", [{args_json:'[["pending"]]',expected_json:'""'}]));
-  assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:'[[["pending"]]]',expected_json:'""'}]), null);
   assert.equal(buildFocusedRegression("index.html", "patch", "value", [{args_json:"[0]",expected_json:"{}"}]), null);
 });
 

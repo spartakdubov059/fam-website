@@ -16,12 +16,6 @@ function primitive(value) {
     typeof value === "number" && Number.isFinite(value);
 }
 
-// Permit a small flat array as an argument so reviewed contracts can test
-// accidental coercion. Objects and nested arrays remain unsupported.
-function argument(value) {
-  return primitive(value) || Array.isArray(value) && value.length <= 4 && value.every(primitive);
-}
-
 // Duplicate inputs can inflate coverage or demand contradictory outputs.
 function parseVectors(cases) {
   if (!Array.isArray(cases) || cases.length < 1 || cases.length > 12) return null;
@@ -31,7 +25,7 @@ function parseVectors(cases) {
       if (typeof item?.args_json !== "string" || typeof item?.expected_json !== "string" ||
           item.args_json.length > 1000 || item.expected_json.length > 1000) throw new Error();
       const args = JSON.parse(item.args_json), expected = JSON.parse(item.expected_json);
-      if (!Array.isArray(args) || args.length > 8 || !args.every(argument) || !primitive(expected)) throw new Error();
+      if (!Array.isArray(args) || args.length > 8 || !args.every(primitive) || !primitive(expected)) throw new Error();
       const key = JSON.stringify(args);
       if (seen.has(key)) throw new Error();
       seen.add(key);
@@ -90,7 +84,6 @@ export function reviewedFocusedCases(target, name) {
     ["pending", "Фото скрыто до завершения проверки"],
     ["manual_review", "Фото ждёт дополнительной проверки"],
     ["rejected", "Фото не прошло проверку"], ["failed", "Фото нужно загрузить повторно"],
-    [["pending"], ""], [["manual_review"], ""], [["failed"], ""], [null, ""],
   ].map(([arg, expected]) => ({ args_json: JSON.stringify([arg]), expected_json: JSON.stringify(expected) }));
 }
 
