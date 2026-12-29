@@ -38,4 +38,10 @@ if [[ "$(uname -s)" == Darwin && "${FAM_RU_PREVIEW_NO_OPEN:-0}" != 1 ]]; then
     done
   ) >/dev/null 2>&1 &
 fi
-exec node deploy/synthetic-preview/server.mjs
+# The local launcher is always synthetic. Do not inherit cloud credentials,
+# OAuth opt-ins, proxy settings or other application configuration.
+exec /usr/bin/env -i PATH="$PATH" PORT="$PORT" \
+  FAM_RU_PREVIEW_BIND=127.0.0.1 FAM_RU_PREVIEW_TRUST_TLS_PROXY=0 \
+  FAM_RU_PREVIEW_ORIGIN="$FAM_RU_PREVIEW_ORIGIN" \
+  FAM_RU_PREVIEW_ACCESS_TOKEN="$FAM_RU_PREVIEW_ACCESS_TOKEN" \
+  node deploy/synthetic-preview/server.mjs
