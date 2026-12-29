@@ -166,6 +166,10 @@ test('reviewed inactive deletion jobs must belong to linked accounts',async()=>{
     decisions:[{job_id:job.id,source_sha256:deletionJobDigest(job),action:'resume_with_new_lease'}]};
   const run=()=>exportLegacyAccountDeletionRequests({snapshotReader:readerFor([current,current]),linkedProfiles:links,
     reviewManifest:manifest(requests),deletionInventoryReader:{readSnapshot:async digest=>({...inventory,request_snapshot_digest:digest})}});
+  assert.equal((await run()).code,'DELETION_JOB_RESUME_REQUIRED');
+  inventory.decisions[0].action='completed_verified';
+  job.status='completed';
+  inventory.decisions[0].source_sha256=deletionJobDigest(job);
   assert.equal((await run()).ok,true);
   job.user_id='123e4567-e89b-42d3-a456-426614174099';
   inventory.profiles[0].user_id=job.user_id;

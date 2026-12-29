@@ -149,6 +149,11 @@ export async function exportLegacyAccountDeletionRequests({snapshotReader,linked
     if(!reconciliation.ok)return fail(reconciliation.code);
     const allowed=new Set([...links.values()].map(link=>link.user_id));
     if(reconciliation.plan.some(job=>!allowed.has(job.user_id)))return fail('DELETION_JOB_ACCOUNT_UNLINKED');
+    // Request export does not create durable deletion jobs. Never silently
+    // discard a reviewed resume instruction or issue a lease in this exporter.
+    if(reconciliation.plan.some(job=>job.action==='resume_with_new_lease'))
+      return fail('DELETION_JOB_RESUME_REQUIRED');
+
   }
 
   return Object.freeze({ok:true,code:'DELETION_REQUEST_SOURCE_EXPORTED',source_table:'public.account_deletion_requests',
