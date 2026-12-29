@@ -7,6 +7,7 @@ on:
       - "ru-migration/app/web/**"
       - "ru-migration/compat/**"
       - "ru-migration/deploy/cloud-ru/**"
+      - "ru-migration/deploy/school-server/**"
       - ".github/workflows/fam-ru-ydb-local.yml"
   pull_request:
     branches: ["migration/yandex-cloud"]
@@ -15,6 +16,7 @@ on:
       - "ru-migration/app/web/**"
       - "ru-migration/compat/**"
       - "ru-migration/deploy/cloud-ru/**"
+      - "ru-migration/deploy/school-server/**"
       - ".github/workflows/fam-ru-ydb-local.yml"
   workflow_dispatch:
 permissions:
