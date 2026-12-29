@@ -357,6 +357,7 @@ try{
       mediaPlan:exportedIdeas?.media,decisions:[{queue_id:ideaQueue.id,source_sha256:legacyIdeaQueueDigest(ideaQueue),
         reviewed_by:owner,reviewed_at:'2026-11-29T14:00:00.000000Z',decision:'requeue'}]})},
     {tables:['public.account_deletion_requests'],export:pool=>exportLegacyAccountDeletionRequests({
+      deletionInventoryReader:{readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[],profiles:[],decisions:[]})},
       snapshotReader:createPostgresAccountDeletionRequestSnapshotReader(pool),
       linkedProfiles:[owner,visitor].map(user_id=>({source_user_id:user_id,user_id,issuer:'https://login.yandex.ru',subject:subjects[user_id],school_id:school})),
       reviewManifest:[{source_id:deletionRequest.id,source_sha256:legacyAccountDeletionRequestReviewDigest(deletionRequest),decision:'approved'}]})},

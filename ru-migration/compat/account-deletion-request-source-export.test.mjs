@@ -42,6 +42,8 @@ function poolFor({sourceRows=requests,sourceProfiles=profiles}={}){
   return {pool:{connect:async()=>client},calls,released:()=>released};
 }
 
+const emptyJobs={readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[],profiles:[],decisions:[]})};
+
 test('read-only source reader selects request fields and minimum profile links, omitting masked emails and auth data',async()=>{
   const fixture=poolFor(),result=await createPostgresAccountDeletionRequestSnapshotReader(fixture.pool).readSnapshot();
   assert.equal(result.ok,true,JSON.stringify(result));
@@ -54,7 +56,7 @@ test('read-only source reader selects request fields and minimum profile links, 
 
 test('export maps reviewer, requester and target links, preserves request/review history, and grants no live import',async()=>{
   const current=makeSnapshot();
-  const result=await exportLegacyAccountDeletionRequests({snapshotReader:readerFor([current,current]),linkedProfiles:links,reviewManifest:manifest(requests)});
+  const result=await exportLegacyAccountDeletionRequests({snapshotReader:readerFor([current,current]),linkedProfiles:links,reviewManifest:manifest(requests),deletionInventoryReader:emptyJobs});
   assert.equal(result.ok,true,JSON.stringify(result));
   assert.equal(result.live_import_authorized,false);
   assert.equal(result.source_table,'public.account_deletion_requests');
@@ -70,7 +72,7 @@ test('export preserves NULL deleted actors on terminal history and rejects the s
     reviewed_at:'2026-11-20T11:00:00Z',review_note:'Synthetic cancellation review'});
   const snapshot=makeSnapshot([historical],[{id:reviewer,school_id:school}]);
   const result=await exportLegacyAccountDeletionRequests({snapshotReader:readerFor([snapshot,snapshot]),
-    linkedProfiles:[links[2]],reviewManifest:manifest([historical])});
+    linkedProfiles:[links[2]],reviewManifest:manifest([historical]),deletionInventoryReader:emptyJobs});
   assert.equal(result.ok,true,JSON.stringify(result));assert.equal(result.mapping.rows[0].requester_id,null);
   assert.equal(result.mapping.rows[0].target_id,null);assert.deepEqual(result.mapping.open,[]);
   const pending=row(pendingId,{requester_id:null});
@@ -132,4 +134,11 @@ test('LEGAL classifies exporter as external processing, access control, and stud
 test('synthetic deletion-request rehearsal runs source exporter and mapper before the YDB writer',()=>{
   const source=readFileSync(new URL('./integration-synthetic-account-deletion-request.mjs',import.meta.url),'utf8');
   assert.match(source,/exportLegacyAccountDeletionRequests/);assert.match(source,/createAccountDeletionRequestYdbImporter/);
+});
+
+test('nonempty export requires separate deletion-job inventory',async()=>{
+  const current=makeSnapshot();
+  const result=await exportLegacyAccountDeletionRequests({snapshotReader:readerFor([current,current]),
+    linkedProfiles:links,reviewManifest:manifest(requests)});
+  assert.equal(result.code,'DELETION_JOB_INVENTORY_REQUIRED');
 });

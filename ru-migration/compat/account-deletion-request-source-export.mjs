@@ -1,3 +1,4 @@
+import {reconcileDeletionCutover} from './deletion-cutover-reconciliation.mjs';
 import {createHash} from 'node:crypto';
 import {mapLegacyAccountDeletionRequests} from './account-deletion-request-migration.mjs';
 
@@ -101,7 +102,7 @@ function prepareIdentityLinks(links,sourceProfiles){
 // this function checks its shape and school links but does not prove ownership.
 // Likewise, row-level approval below is a content/data-quality gate only, not
 // legal approval, operator authority, or permission to import live records.
-export async function exportLegacyAccountDeletionRequests({snapshotReader,linkedProfiles,reviewManifest,pageSize=100,maxRows=10000}={}){
+export async function exportLegacyAccountDeletionRequests({snapshotReader,linkedProfiles,reviewManifest,deletionInventoryReader,pageSize=100,maxRows=10000}={}){
   if(typeof snapshotReader?.readSnapshot!=='function'||(reviewManifest!==undefined&&!Array.isArray(reviewManifest))
       ||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>500
       ||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>10000)return fail('INVALID_DELETION_REQUEST_EXPORT_CONFIG');
@@ -133,6 +134,23 @@ export async function exportLegacyAccountDeletionRequests({snapshotReader,linked
     reviewer_id:row.reviewer_id===null?null:(links.get(row.reviewer_id)?.user_id??row.reviewer_id)}));
   const mapping=mapLegacyAccountDeletionRequests(requests,{profiles});
   if(!mapping.ok)return Object.freeze({...mapping,live_import_authorized:false});
+  // An absent job inventory is unknown, never an empty set. This reader must
+  // be supplied by a separately reviewed source adapter.
+  if(requests.length){
+    if(typeof deletionInventoryReader?.readSnapshot!=='function')return fail('DELETION_JOB_INVENTORY_REQUIRED');
+    let a,b;
+    try{
+      a=await deletionInventoryReader.readSnapshot(second.snapshotDigest);
+      b=await deletionInventoryReader.readSnapshot(second.snapshotDigest);
+      if(!a||!b||a.request_snapshot_digest!==second.snapshotDigest||b.request_snapshot_digest!==second.snapshotDigest
+        ||hash(a)!==hash(b))return fail('DELETION_JOB_INVENTORY_CHANGED');
+    }catch{return fail('DELETION_JOB_INVENTORY_UNAVAILABLE');}
+    const reconciliation=reconcileDeletionCutover(b);
+    if(!reconciliation.ok)return fail(reconciliation.code);
+    const allowed=new Set([...links.values()].map(link=>link.user_id));
+    if(reconciliation.plan.some(job=>!allowed.has(job.user_id)))return fail('DELETION_JOB_ACCOUNT_UNLINKED');
+  }
+
   return Object.freeze({ok:true,code:'DELETION_REQUEST_SOURCE_EXPORTED',source_table:'public.account_deletion_requests',
     row_count:requests.length,source_digest:hash(second.requests),snapshot_digest:second.snapshotDigest,mapping,live_import_authorized:false});
 }

@@ -17,7 +17,7 @@ const source=[
 ].sort((a,b)=>a.id.localeCompare(b.id));
 const snapshotProfiles=[requester,target,reviewer].map(id=>({id,school_id:school})).sort((a,b)=>a.id.localeCompare(b.id));
 const snapshotDigest=createHash('sha256').update(JSON.stringify(['fam-ru-account-deletion-request-snapshot-v1',source,snapshotProfiles])).digest('hex');
-const exported=await exportLegacyAccountDeletionRequests({snapshotReader:{readSnapshot:async()=>({ok:true,requests:source,profiles:snapshotProfiles,snapshotDigest})},
+const exported=await exportLegacyAccountDeletionRequests({deletionInventoryReader:{readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[],profiles:[],decisions:[]})},snapshotReader:{readSnapshot:async()=>({ok:true,requests:source,profiles:snapshotProfiles,snapshotDigest})},
   linkedProfiles:[requester,target,reviewer].map(user_id=>({source_user_id:user_id,user_id,issuer,subject:`synthetic-${user_id}`,school_id:school})),
   reviewManifest:source.map(row=>({source_id:row.id,source_sha256:legacyAccountDeletionRequestReviewDigest(row),decision:'approved'}))});
 const mapped=exported.mapping;assert.equal(exported.ok,true,JSON.stringify(exported));
