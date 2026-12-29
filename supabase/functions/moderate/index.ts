@@ -1,3 +1,4 @@
+import { fetchBoundedResponse } from "../_shared/bounded-response.js";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { containsContactData, findLocalPolicyFlag } from "./content-safety.js";
 import { reviewDisputedContent, reviewIdeaContent } from "./dispute-reviewer.ts";
@@ -380,12 +381,10 @@ serve(async (req: Request) => {
     // to a second provider if this provider is unavailable.
     if (OPENAI_KEY) {
       console.info("moderation_provider_selected", "openai");
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12_000);
       let response: Response | null = null;
 
       try {
-        response = await fetch("https://api.openai.com/v1/moderations", {
+        response = await fetchBoundedResponse("https://api.openai.com/v1/moderations", {
           method: "POST",
           headers: {
             "Authorization": "Bearer " + OPENAI_KEY,
@@ -400,12 +399,9 @@ serve(async (req: Request) => {
                 ]
               : value,
           }),
-          signal: controller.signal,
-        });
+        }, { timeoutMs: 12000 });
       } catch (error) {
         console.warn("openai_moderation_request_failed", error instanceof Error ? error.name : "unknown");
-      } finally {
-        clearTimeout(timeoutId);
       }
 
       if (!response?.ok) {
