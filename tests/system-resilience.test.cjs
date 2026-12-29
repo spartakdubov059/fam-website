@@ -71,3 +71,28 @@ test('explicit rejection cleans staged photo', async () => {
   await h.submit();
   assert.equal(h.removed.length,1);
 });
+test('chat query is scoped before applying the history limit', () => {
+  const fn = vm.runInNewContext(section('  function scopeChatQuery', '  async function loadChatMessages') + '; scopeChatQuery');
+  const q = {eq:(k,v)=>[k,v],is:(k,v)=>[k,v]};
+  assert.deepEqual(fn(q,'listing-1'),['listing_id','listing-1']);
+  assert.deepEqual(fn(q,null),['listing_id',null]);
+  assert.match(section('  async function loadChatMessages','  const uncertainChatSends'), /scopeChatQuery\(sb\.from\("messages"\)/);
+});
+test('uncertain chat send preserves draft and requires verification before repeat', async () => {
+  const alerts=[], fields={chatInput:{value:'synthetic message'},chatForm:{querySelector:()=>({disabled:false})},
+    chatMessages:{textContent:'',appendChild(){},scrollHeight:1}};
+  let calls=0;
+  const ctx={
+    $:id=>fields[id], curChat:{userId:'synthetic-recipient'}, currentTab:'messages',
+    isChatSubmitting:false, confirm:()=>false, alert:m=>alerts.push(m),
+    makeUniqueFileSuffix:()=> 'synthetic', updateAiStatus(){},
+    document:{createElement:()=>({style:{}}),getElementById:()=>null},
+    sb:{functions:{invoke:async()=>{calls++;throw Error('offline');}}}
+  };
+  vm.runInNewContext(section('  const uncertainChatSends','  window.handleEventBtn'),ctx);
+  const event={preventDefault(){}};
+  await fields.chatForm.onsubmit(event); await fields.chatForm.onsubmit(event);
+  assert.equal(calls,1);
+  assert.equal(fields.chatInput.value,'synthetic message');
+  assert.match(alerts[0],/могло отправиться/);
+});
