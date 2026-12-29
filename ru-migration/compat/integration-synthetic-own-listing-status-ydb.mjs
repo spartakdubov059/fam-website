@@ -1,3 +1,4 @@
+import { isSyntheticReplayEndpoint } from './synthetic-loopback-endpoint.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
@@ -5,7 +6,7 @@ import { query } from '@ydbjs/query';
 import { createYdbListingsRepository } from '../app/backend/repositories/ydb-listings.mjs';
 
 const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT;
-if (process.env.FAM_RU_SYNTHETIC_OWN_LISTING_STATUS !== '1' || !/^grpc:\/\/127\.0\.0\.1:(2136|2236|2243)\/local$/.test(endpoint || ''))
+if (process.env.FAM_RU_SYNTHETIC_OWN_LISTING_STATUS !== '1' || !isSyntheticReplayEndpoint(endpoint))
   throw Error('Disposable loopback YDB required');
 if (endpoint.includes(':2243/')) {
   const identity = process.env.FAM_RU_STAGING_RUN_ID;

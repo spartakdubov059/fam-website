@@ -129,25 +129,29 @@ if [[ "${FAM_RU_SYNTHETIC_SEQUENTIAL:-0}" == 1 ]]; then
   start_restore
   : > "$FAM_RU_SYNTHETIC_SEQUENTIAL_DIR/restore-ready"
   wait "$rehearsal_pid"
-  exit
-elif [[ "${FAM_RU_SYNTHETIC_SOURCE_ONLY:-0}" != 1 ]]; then
-  start_restore
-fi
+  rehearsal_pid=''
+  # The source has stopped. Run replay checks against the independently restored
+  # synthetic target so two YDB instances never need to run at once.
+  replay_endpoint="grpc://127.0.0.1:$FAM_RU_SYNTHETIC_RESTORE_PORT/local"
+else
+  if [[ "${FAM_RU_SYNTHETIC_SOURCE_ONLY:-0}" != 1 ]]; then start_restore; fi
+  replay_endpoint=grpc://127.0.0.1:2236/local
 FAM_RU_SYNTHETIC_LINKED_YDB=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \
   FAM_RU_SYNTHETIC_RESTORE_ENDPOINT=grpc://127.0.0.1:2237/local \
   bash ru-migration/compat/run-synthetic-postgres.sh
+fi
 # Listing replay requires the independently restored target.
 if [[ "${FAM_RU_SYNTHETIC_SOURCE_ONLY:-0}" != 1 ]]; then
-  FAM_RU_SYNTHETIC_LISTING_TEST=1 node ru-migration/compat/integration-listing-idempotency-ydb.mjs
+  FAM_RU_SYNTHETIC_RESTORE_ENDPOINT="grpc://127.0.0.1:$FAM_RU_SYNTHETIC_RESTORE_PORT/local" FAM_RU_SYNTHETIC_LISTING_TEST=1 node ru-migration/compat/integration-listing-idempotency-ydb.mjs
 fi
 
-FAM_RU_SYNTHETIC_AVATAR_REPLAY=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \
+FAM_RU_SYNTHETIC_AVATAR_REPLAY=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT="$replay_endpoint" \
   node ru-migration/compat/integration-synthetic-avatar-replay-ydb.mjs
-FAM_RU_SYNTHETIC_PROFILE_REVISION=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \
+FAM_RU_SYNTHETIC_PROFILE_REVISION=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT="$replay_endpoint" \
   node ru-migration/compat/integration-synthetic-profile-revision-ydb.mjs
-FAM_RU_SYNTHETIC_OWN_LISTING_STATUS=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \
+FAM_RU_SYNTHETIC_OWN_LISTING_STATUS=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT="$replay_endpoint" \
   node ru-migration/compat/integration-synthetic-own-listing-status-ydb.mjs
-FAM_RU_SYNTHETIC_MESSAGE_THREAD=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \
+FAM_RU_SYNTHETIC_MESSAGE_THREAD=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT="$replay_endpoint" \
   node ru-migration/compat/integration-synthetic-message-thread-ydb.mjs
-FAM_RU_SYNTHETIC_IDEA_FOLDER=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT=grpc://127.0.0.1:2236/local \
+FAM_RU_SYNTHETIC_IDEA_FOLDER=1 FAM_RU_SYNTHETIC_YDB_ENDPOINT="$replay_endpoint" \
   node ru-migration/compat/integration-synthetic-idea-folder-ydb.mjs

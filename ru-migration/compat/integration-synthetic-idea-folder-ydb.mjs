@@ -1,3 +1,4 @@
+import { isSequentialRestoreEndpoint } from './synthetic-loopback-endpoint.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Driver } from '@ydbjs/core';
@@ -6,7 +7,8 @@ import { createYdbListingsRepository } from '../app/backend/repositories/ydb-lis
 
 const endpoint = process.env.FAM_RU_SYNTHETIC_YDB_ENDPOINT;
 if (process.env.FAM_RU_SYNTHETIC_IDEA_FOLDER !== '1'
-    || !['grpc://127.0.0.1:2236/local', 'grpc://127.0.0.1:2222/local'].includes(endpoint))
+    || (!['grpc://127.0.0.1:2236/local', 'grpc://127.0.0.1:2222/local'].includes(endpoint)
+      && !isSequentialRestoreEndpoint(endpoint)))
   throw Error('Disposable loopback YDB required');
 if (endpoint.includes(':2222/')) {
   const identity = process.env.FAM_RU_STAGING_RUN_ID;

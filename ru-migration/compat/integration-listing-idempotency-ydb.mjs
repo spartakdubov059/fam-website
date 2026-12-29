@@ -1,3 +1,4 @@
+import { isSequentialRestoreEndpoint } from './synthetic-loopback-endpoint.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Driver} from '@ydbjs/core';
@@ -6,7 +7,10 @@ import {createYdbListingsRepository} from '../app/backend/repositories/ydb-listi
 
 // Only the disposable restore database created by run-synthetic-isolated-linked.
 if (process.env.FAM_RU_SYNTHETIC_LISTING_TEST !== '1') throw Error('Synthetic test marker required');
-const driver=new Driver('grpc://127.0.0.1:2237/local',{'ydb.sdk.enable_discovery':false});
+const endpoint=process.env.FAM_RU_SYNTHETIC_RESTORE_ENDPOINT || 'grpc://127.0.0.1:2237/local';
+if(endpoint!=='grpc://127.0.0.1:2237/local'&&!isSequentialRestoreEndpoint(endpoint))
+  throw Error('Disposable restore YDB required');
+const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
 try {
   await driver.ready();
   const sql=query(driver);
