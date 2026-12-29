@@ -28,6 +28,9 @@ export function assessBossReport({runs,issues,repository,now=Date.now()}) {
     .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.run_attempt-a.run_attempt);
   if(!candidates.length)return 'scheduled_run_missing';
   const run=candidates[0];
+  // A delayed GitHub schedule can succeed hours later. Do not count it as
+  // meeting the 07:00 Moscow target after the existing 90-minute grace period.
+  if(Date.parse(run.created_at)>target+90*minute)return 'scheduled_run_late';
   if(run.status!=='completed'||run.conclusion!=='success')return 'scheduled_run_not_successful';
   const owner=repository.split('/')[0].toLowerCase();
   const reports=issues.filter(i=>!i?.pull_request&&i?.title===title&&typeof i.body==='string'&&

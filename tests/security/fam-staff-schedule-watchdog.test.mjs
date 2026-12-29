@@ -109,3 +109,12 @@ test('publishing an incomplete report does not carry scheduled evidence',async()
    if(oldEvent===undefined)delete process.env.GITHUB_EVENT_NAME;else process.env.GITHUB_EVENT_NAME=oldEvent;
  }
 });
+
+test('a successful but delayed scheduled run cannot establish timely reporting',()=>{
+ const late={...run,created_at:'2026-12-28T13:08:15Z'};
+ const lateReport={...report,body:report.body.replace('04:03','13:09')};
+ assert.equal(check([late],[lateReport],Date.parse('2026-12-28T14:00:00Z')),'scheduled_run_late');
+ const boundary={...run,created_at:'2026-12-28T05:30:00Z'};
+ const boundaryReport={...report,body:report.body.replace('04:03','05:30')};
+ assert.equal(check([boundary],[boundaryReport]),'observed');
+});
