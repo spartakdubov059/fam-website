@@ -16,6 +16,7 @@ for (const [input, expected] of [
   ["failed", "Фото нужно загрузить повторно"],
   ["toString", ""], ["constructor", ""], ["__proto__", ""], ["unknown", ""],
   [null, ""], [42, ""], [[], ""], [{}, ""],
+  [["pending"], ""], [["manual_review"], ""], [["failed"], ""],
 ]) {
   test("photo status " + JSON.stringify(input), () => {
     const actual = runInNewContext("(" + range.body + ")(JSON.parse(input))",
