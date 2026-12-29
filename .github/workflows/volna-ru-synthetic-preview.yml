@@ -5,6 +5,7 @@ on:
     paths:
       - "ru-migration/deploy/synthetic-preview/**"
       - "ru-migration/deploy/cloud-ru/**"
+      - "ru-migration/deploy/school-server/**"
       - "ru-migration/deploy/audit-private-bucket*"
       - "ru-migration/deploy/yandex-id-local-probe*"
       - "ru-migration/deploy/cloud-release-preflight*"
@@ -107,6 +108,27 @@ jobs:
             echo "Unconfigured staging unexpectedly started"
             exit 1
           fi
+      - name: Build school image and verify isolated unconfigured readiness
+        run: |
+          set -eu
+          docker build -t volna-school-check -f ru-migration/deploy/cloud-ru/Containerfile ru-migration
+          test "$(docker image inspect --format '{{.Config.User}}' volna-school-check)" = node
+          docker run --rm --network none --read-only --tmpfs /tmp:size=64m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            volna-school-check node --input-type=module -e '
+              import { createServer } from "./server.mjs";
+              const server = createServer().listen(0, "127.0.0.1");
+              await new Promise(resolve => server.once("listening", resolve));
+              try {
+                const base = "http://127.0.0.1:" + server.address().port;
+                const health = await (await fetch(base + "/api/health")).json();
+                if (health.ready !== false) throw Error("unconfigured image marked ready");
+                const auth = await fetch(base + "/auth/yandex/start", { redirect: "manual" });
+                if (auth.status !== 503) throw Error("unconfigured auth enabled");
+                const page = await fetch(base + "/");
+                if (!page.ok) throw Error("web assets missing");
+              } finally { server.close(); }
+            '
       - name: Build isolated preview image from upload archive
         run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image

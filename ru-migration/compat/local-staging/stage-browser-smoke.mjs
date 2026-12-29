@@ -172,7 +172,9 @@ export async function exerciseStageBrowser({runtimeEnv,marker}) {
     await evaluate("document.querySelector('button[value=student]').click()");
     await until("location.pathname==='/' && fetch('/api/v1/me').then(r=>r.json()).then(x=>x.profile?.role==='student')");
     await openMessages();
-    await evaluate("document.querySelector('#ruMessageList .ru-message-dialog').click()");
+    const deliveredDialog = "[...document.querySelectorAll('#ruMessageList button.ru-message-dialog')].find(b=>b.textContent.includes('Стендовый ответ для проверки'))";
+    await until(`!!(${deliveredDialog})`);
+    await evaluate(`(${deliveredDialog}).click()`);
     await until("[...document.querySelectorAll('.ru-message-bubble')].some(b=>b.textContent==='Стендовый ответ для проверки')");
     const selectRole=async (label,role)=>{
       await send('Page.navigate',{url:origin+'/staging'});
