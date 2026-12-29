@@ -1,0 +1,9 @@
+# Optional overlay for a school YDB signed by a private CA.
+# Use together with compose.yaml only after preflight --private-ca.
+services:
+  volna:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/fam-ru-secrets/ydb-ca.pem
+  school-job:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/fam-ru-secrets/ydb-ca.pem

@@ -2,6 +2,7 @@
 import { constants, openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { parseEnv } from 'node:util';
+import { X509Certificate } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -17,7 +18,7 @@ function privateFile(path, maxBytes) {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
-export function inspectSchoolServer(envFile, secretsDir) {
+export function inspectSchoolServer(envFile, secretsDir, { privateCa = false } = {}) {
   const issues = [];
   let env;
   try { env = parseEnv(privateFile(envFile, 32768)); }
@@ -53,11 +54,26 @@ export function inspectSchoolServer(envFile, secretsDir) {
       if (!value || /REPLACE_WITH|[\x00-\x1f\x7f]/.test(value)) throw Error();
     } catch { issues.push('private_secret_required:' + name); }
   }
+  if (privateCa) {
+    try {
+      if (!isAbsolute(secretsDir)) throw Error();
+      const pem = privateFile(join(secretsDir, 'ydb-ca.pem'), 32768).trim();
+      if (!/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END CERTIFICATE-----$/.test(pem)) throw Error();
+      const certificate = new X509Certificate(pem);
+      const now = Date.now();
+      if (!certificate.ca || now < Date.parse(certificate.validFrom) || now > Date.parse(certificate.validTo)) throw Error();
+    } catch { issues.push('valid_private_ca_required:ydb-ca.pem'); }
+  }
   return issues;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const issues = inspectSchoolServer(process.argv[2], process.argv[3]);
+  const args = process.argv.slice(2);
+  if (args.length < 2 || args.length > 3 || (args.length === 3 && args[2] !== '--private-ca')) {
+    console.error('Usage: preflight.mjs ENV_FILE SECRETS_DIR [--private-ca]');
+    process.exit(2);
+  }
+  const issues = inspectSchoolServer(args[0], args[1], { privateCa: args[2] === '--private-ca' });
   console.log(JSON.stringify({ configuration_valid: issues.length === 0, issues,
     network_verified: false, deployment_started: false }, null, 2));
   if (issues.length) process.exitCode = 2;

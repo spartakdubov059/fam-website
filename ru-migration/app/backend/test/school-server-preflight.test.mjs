@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, chmod, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { rootCertificates } from 'node:tls';
+import { X509Certificate } from 'node:crypto';
 import { inspectSchoolServer } from '../../../deploy/school-server/preflight.mjs';
 
 test('future school host preflight is offline and rejects unsafe configuration', async () => {
@@ -23,6 +25,16 @@ test('future school host preflight is offline and rejects unsafe configuration',
     const write = async value => writeFile(envFile, Object.entries(value).map(([k,v])=>k+'='+v).join('\n'), { mode:0o600 });
     await write(env);
     assert.deepEqual(inspectSchoolServer(envFile, secrets), []);
+    assert.ok(inspectSchoolServer(envFile, secrets, { privateCa:true }).includes('valid_private_ca_required:ydb-ca.pem'));
+    const ca = rootCertificates.find(pem => {
+      const cert = new X509Certificate(pem);
+      return cert.ca && Date.parse(cert.validFrom) <= Date.now() && Date.parse(cert.validTo) > Date.now();
+    });
+    assert.ok(ca);
+    await writeFile(join(secrets, 'ydb-ca.pem'), ca, { mode:0o600 });
+    assert.deepEqual(inspectSchoolServer(envFile, secrets, { privateCa:true }), []);
+    await writeFile(join(secrets, 'ydb-ca.pem'), ca + '\\nPRIVATE KEY', { mode:0o600 });
+    assert.ok(inspectSchoolServer(envFile, secrets, { privateCa:true }).includes('valid_private_ca_required:ydb-ca.pem'));
     await write({ ...env, FAM_RU_DATABASE_URL:'grpc://ydb.example.test/local', NODE_OPTIONS:'--inspect' });
     const issues = inspectSchoolServer(envFile, secrets);
     assert.ok(issues.includes('invalid_url:FAM_RU_DATABASE_URL'));
