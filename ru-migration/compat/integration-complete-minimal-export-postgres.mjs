@@ -274,7 +274,7 @@ try{
     issuer:'https://login.yandex.ru',subject:providerSubjects[user_id],school_id:school}))});
   const safetyLinks=[visitor,reviewer].map(user_id=>({source_user_id:user_id,user_id,
     issuer:'https://login.yandex.ru',subject:providerSubjects[user_id],school_id:school}));
-  set('account-deletion-request',{linkedProfiles:safetyLinks,reviewManifest:[{source_id:deletion.id,
+  set('account-deletion-request',{deletionInventoryReader:{readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[],profiles:[],decisions:[]})},linkedProfiles:safetyLinks,reviewManifest:[{source_id:deletion.id,
     source_sha256:legacyAccountDeletionRequestReviewDigest(deletion),decision:'approved'}]});
   set('suspension',{linkedProfiles:safetyLinks,snapshotAt,auditReviewManifest:[{source_id:suspension.id,
     source_sha256:legacySuspensionAuditDigest(suspension),decision:'retain',reason_code:null,reviewed_by:reviewer,reviewed_at:snapshotAt}]});
