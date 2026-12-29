@@ -253,6 +253,10 @@ async function main() {
     if (!taskId) return;
     const body = { action: "advance", task_id: taskId, stage };
     if (!body.stage) throw new Error("A lifecycle stage is required.");
+    if (stage === "qa_passed" || stage === "pr_created") {
+      body.candidate_tree = process.env.FAM_QA_CANDIDATE_TREE || "";
+      if (!/^[0-9a-f]{40}$/.test(body.candidate_tree)) throw new Error("Invalid QA tree.");
+    }
     if (stage === "pr_created") {
       body.pr_number = Number(process.env.FAM_PR_NUMBER);
       body.pr_url = process.env.FAM_PR_URL || "";
