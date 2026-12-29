@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-2z1nxa8a7MHEEHsAoJfA5eaD4uTuX6acEsED+6JGsK8=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-jp5FASH/cOFbs4EGp544DW2HB398QFszp4qgYklRkls=' 'sha256-pqyeZT76wjPzks68nAVCmxWh3NHWVPI5l/CH27HlRwM=' 'sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb' 'sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tfacqpljrvfpcrhdovbu.supabase.co; connect-src 'self' https://tfacqpljrvfpcrhdovbu.supabase.co wss://tfacqpljrvfpcrhdovbu.supabase.co https://famru.netlify.app; font-src 'self' data:; media-src 'self' blob:; frame-src 'none'; upgrade-insecure-requests; block-all-mixed-content">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Волна — Свои рядом</title>
@@ -3353,6 +3353,9 @@ window.onunhandledrejection = function() {
     }, 400);
   };
 
+  function scopeChatQuery(query, listingId) {
+    return listingId ? query.eq("listing_id", listingId) : query.is("listing_id", null);
+  }
   async function loadChatMessages(otherId, listingId = null) {
     if (!user || !otherId || otherId === 'undefined' || curChat?.userId !== otherId || curChat?.listingId !== (listingId || null)) return;
     const requestSeq = ++chatLoadSeq;
@@ -3366,8 +3369,8 @@ window.onunhandledrejection = function() {
     try {
       // Each direction is fetched independently; merge and retain the newest 100 overall.
       const [sentResult, receivedResult] = await Promise.all([
-        sb.from("messages").select("*").eq("sender_id", user.id).eq("receiver_id", otherId).order("created_at", { ascending: false }).limit(100),
-        sb.from("messages").select("*").eq("sender_id", otherId).eq("receiver_id", user.id).order("created_at", { ascending: false }).limit(100)
+        scopeChatQuery(sb.from("messages").select("*").eq("sender_id", user.id).eq("receiver_id", otherId), listingId).order("created_at", { ascending: false }).limit(100),
+        scopeChatQuery(sb.from("messages").select("*").eq("sender_id", otherId).eq("receiver_id", user.id), listingId).order("created_at", { ascending: false }).limit(100)
       ]);
       if (sentResult.error) throw sentResult.error;
       if (receivedResult.error) throw receivedResult.error;
@@ -3397,6 +3400,7 @@ window.onunhandledrejection = function() {
     }
   }
 
+  const uncertainChatSends = new Set();
   $("chatForm").onsubmit = async (e) => {
     e.preventDefault();
     if (isChatSubmitting) return;
@@ -3404,14 +3408,20 @@ window.onunhandledrejection = function() {
     const recipientId = curChat?.userId;
     const conversationListingId = curChat?.listingId || null;
     if (!text || !recipientId || currentTab !== 'messages') return;
+    const sendKey = JSON.stringify([recipientId, conversationListingId, text]);
+    if (uncertainChatSends.has(sendKey)) {
+      if (!confirm("Ответ на предыдущую отправку не получен. Вы проверили переписку и убедились, что сообщения там нет? Отправить снова?")) return;
+      uncertainChatSends.delete(sendKey);
+    }
 
     isChatSubmitting = true;
     const submitBtn = $("chatForm").querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     let tempId = null;
+    let dispatched = false, confirmed = false;
 
     try {
-      if (currentTab !== 'messages' || curChat?.userId !== recipientId || curChat?.listingId !== conversationListingId) return;
+      if (currentTab !== 'messages' || curChat?.userId !== recipientId || (curChat?.listingId || null) !== conversationListingId) return;
 
       const c = $("chatMessages");
       if (c.textContent.includes('История пуста')) c.textContent = '';
@@ -3423,19 +3433,30 @@ window.onunhandledrejection = function() {
       c.appendChild(tempMessage);
       c.scrollTop = c.scrollHeight;
 
+      dispatched = true;
       const { data: submission, error } = await sb.functions.invoke("submit-content", {
         body: { kind: "message", receiver_id: recipientId, listing_id: conversationListingId, body: text }
       });
       if (error) throw error;
       updateAiStatus(submission?.degraded === true);
-      if (!submission?.ok) throw new Error(submission?.reason || submission?.error || "Сообщение не прошло модерацию.");
-      $("chatInput").value = "";
-      if (curChat?.userId === recipientId && curChat?.listingId === conversationListingId && currentTab === 'messages') await loadChatMessages(recipientId, conversationListingId);
+      if (!submission?.ok) {
+        if (submission && submission.ok === false) confirmed = true;
+        throw new Error(submission?.reason || submission?.error || "Сообщение не прошло модерацию.");
+      }
+      confirmed = true;
+      if (curChat?.userId === recipientId && (curChat?.listingId || null) === conversationListingId && currentTab === 'messages') {
+        if ($("chatInput").value.trim() === text) $("chatInput").value = "";
+        await loadChatMessages(recipientId, conversationListingId);
+      }
     } catch (err) {
       const temp = tempId ? document.getElementById(tempId) : null;
       if (temp) temp.remove();
-      if (!$("chatInput").value) $("chatInput").value = text;
-      alert("Не удалось отправить сообщение: " + err.message);
+      const uncertain = dispatched && !confirmed;
+      if (uncertain) uncertainChatSends.add(sendKey);
+      if (curChat?.userId === recipientId && (curChat?.listingId || null) === conversationListingId && !$("chatInput").value) $("chatInput").value = text;
+      alert(uncertain
+        ? "Ответ сервера не получен. Сообщение могло отправиться. Проверьте переписку перед повтором."
+        : "Не удалось отправить сообщение. Проверьте данные и попробуйте позже.");
     } finally {
       isChatSubmitting = false;
       if (submitBtn) submitBtn.disabled = false;
