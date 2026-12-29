@@ -6,6 +6,20 @@ import { probeLegalReference } from './fam-legal-reference-probe.mjs';
 const ORIGINS = ['https://www.pravo.gov.ru/', 'https://pravo.gov.ru/',
   'https://rkn.gov.ru/', 'https://edu.gov.ru/', 'https://duma.gov.ru/'];
 
+// Observed reachability is diagnostic only and never verifies publication.
+export function classifyLegalSourceReachability({ observation, attempts, origins }) {
+  if (observation?.state === 'observed') return 'publication_observed';
+  if (!Array.isArray(attempts) || !attempts.length ||
+      !Array.isArray(origins) || origins.length !== ORIGINS.length ||
+      new Set(origins.map(row => row?.source)).size !== ORIGINS.length ||
+      !ORIGINS.every(origin => origins.some(row => row?.source === new URL(origin).hostname))) return 'unconfirmed';
+  if (attempts.some(row => /^http_[1-5]\d\d$/.test(row?.status || ''))) return 'source_http_response';
+  if (!attempts.every(row => ['network_timeout', 'network_error'].includes(row?.status))) return 'unconfirmed';
+  if (origins.every(row => row.status === 'unavailable')) return 'multiple_origins_unreachable';
+  if (origins.some(row => /^http_[1-5]\d\d$/.test(row.status))) return 'source_unreachable_other_origin_responded';
+  return 'unconfirmed';
+}
+
 // Public endpoints only. No response bodies, exception messages or credentials.
 export async function collectLegalDiagnostics({ fetchImpl = fetch, now = Date.now() } = {}) {
   const attempts = [], codes = [];
@@ -38,6 +52,7 @@ export async function collectLegalDiagnostics({ fetchImpl = fetch, now = Date.no
       }
     }));
   }
+  result.reachability = classifyLegalSourceReachability(result);
   return result;
 }
 

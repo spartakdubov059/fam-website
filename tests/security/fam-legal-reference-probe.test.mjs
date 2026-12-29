@@ -38,3 +38,16 @@ test("failed publication preserves only bounded diagnostics and never approves",
   assert.equal(result.origins.length, 5);
   assert.doesNotMatch(JSON.stringify(result), /synthetic private detail/);
 });
+
+test("reachability diagnostics distinguish broad failures without verifying publication", async () => {
+  const { collectLegalDiagnostics, classifyLegalSourceReachability } = await import("../../scripts/fam-legal-source-diagnostics.mjs");
+  const unavailable = await collectLegalDiagnostics({fetchImpl: async () => { throw new DOMException("synthetic", "TimeoutError"); }});
+  assert.equal(unavailable.reachability, "multiple_origins_unreachable");
+  assert.equal(unavailable.reference.publication_verified, false);
+  const otherResponded = structuredClone(unavailable);
+  otherResponded.origins[0].status = "http_200";
+  assert.equal(classifyLegalSourceReachability(otherResponded), "source_unreachable_other_origin_responded");
+  otherResponded.attempts[0].status = "http_403";
+  assert.equal(classifyLegalSourceReachability(otherResponded), "source_http_response");
+  assert.equal(classifyLegalSourceReachability({...unavailable, origins: []}), "unconfirmed");
+});
