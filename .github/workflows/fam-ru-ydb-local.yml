@@ -39,6 +39,8 @@ jobs:
         run: node --test ru-migration/compat/synthetic-content-inventory.test.mjs ru-migration/compat/synthetic-linked-identity-backup.test.mjs ru-migration/app/backend/test/yandex-function-timer.test.mjs
       - name: Run complete migration regression suite
         run: node --test ru-migration/compat/*.test.mjs
+      - name: Verify offline school image transfer
+        run: node --test ru-migration/deploy/school-server/image-transfer.test.mjs
       - name: Run complete backend regression suite
         run: npm test --prefix ru-migration/app/backend
       - name: Verify read-only legal source monitoring
