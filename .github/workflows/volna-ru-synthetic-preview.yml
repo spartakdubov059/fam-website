@@ -31,6 +31,8 @@ jobs:
           package-manager-cache: false
       - name: Install locked backend dependencies
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
+      - name: Verify isolated local launcher
+        run: node --test ru-migration/deploy/synthetic-preview/local-launch.test.mjs
       - name: Install locked migration dependencies
         run: npm ci --prefix ru-migration/compat --no-audit --no-fund
       - name: Exercise private media against disposable MinIO
@@ -108,7 +110,7 @@ jobs:
       - name: Build isolated preview image from upload archive
         run: docker build -t volna-synthetic-preview "$RUNNER_TEMP/preview-context"
       - name: Test real HTTP flows in the built image
-        run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs deploy/synthetic-preview/runtime.test.mjs deploy/synthetic-preview/check-hosted.test.mjs deploy/synthetic-preview/request-budget.test.mjs deploy/synthetic-preview/account-deletion.test.mjs deploy/synthetic-preview/staff-queue.test.mjs deploy/synthetic-preview/local-launch.test.mjs
+        run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node --test deploy/synthetic-preview/server.test.mjs deploy/synthetic-preview/runtime.test.mjs deploy/synthetic-preview/check-hosted.test.mjs deploy/synthetic-preview/request-budget.test.mjs deploy/synthetic-preview/account-deletion.test.mjs deploy/synthetic-preview/staff-queue.test.mjs
       - name: Verify packaged isolated Yandex ID probe
         run: docker run --rm --network none --memory 256m --memory-swap 256m --cpus 1 --read-only --cap-drop ALL --security-opt no-new-privileges volna-synthetic-preview node deploy/synthetic-preview/hosted-oauth-container-smoke.mjs
       - name: Start the upload image with a simulated HTTPS proxy

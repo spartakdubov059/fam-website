@@ -4,13 +4,16 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 
 test('local launcher cannot inherit real OAuth or external bind configuration', async () => {
   const probe = createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
-  const launcher = fileURLToPath(new URL('./start-local.command', import.meta.url));
+  const sourceLauncher = fileURLToPath(new URL('./start-local.command', import.meta.url));
+  const launcher = existsSync(sourceLauncher) ? sourceLauncher
+    : fileURLToPath(new URL('../../start-local.command', import.meta.url));
   const child = spawn('/bin/bash', [launcher], { env: {
     ...process.env, PORT: String(port), FAM_RU_PREVIEW_NO_OPEN: '1',
     FAM_RU_PREVIEW_REAL_YANDEX: '1', FAM_RU_YANDEX_CLIENT_ID: 'synthetic-client',
