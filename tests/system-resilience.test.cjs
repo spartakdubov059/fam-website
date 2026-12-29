@@ -96,3 +96,36 @@ test('uncertain chat send preserves draft and requires verification before repea
   assert.equal(fields.chatInput.value,'synthetic message');
   assert.match(alerts[0],/могло отправиться/);
 });
+test('image signing can recover after a failed request', async () => {
+  let calls=0;
+  const base='https://example.invalid';
+  const ctx={SUPABASE_URL:base, renderIdeas(){},renderIdeaFolderContent(){},
+    sb:{storage:{from:()=>({createSignedUrls:async()=>{
+      if (++calls===1) throw Error('offline');
+      return {data:[{signedUrl:base+'/storage/v1/object/sign/idea-images/test'}],error:null};
+    }})}}};
+  const fn=vm.runInNewContext(section('  async function hydrateIdeaImages','  function parseListingImageObjectReference')+'; hydrateIdeaImages',ctx);
+  const id='a'.repeat(36), idea={image_paths:[id+'/idea_'+id+'.png']};
+  await fn([idea]); assert.equal(idea._ideaImagesHydrated,false);
+  await fn([idea]); assert.equal(idea._ideaImagesHydrated,true);
+  assert.equal(idea.display_image_urls.length,1);
+});
+test('registration ignores a second submit while the first is pending', async () => {
+  let calls=0, finish;
+  const fields={
+    authEmail:{value:'synthetic@example.invalid'},authPassword:{value:'synthetic-password'},
+    authTitle:{textContent:'Регистрация'},authSchool:{value:'synthetic'},
+    authFirstName:{value:'Тест'},authLastName:{value:'Пример'},
+    authPersonType:{value:'student'},authClassName:{value:'8А'},authMsg:{textContent:''},authForm:{}
+  };
+  const ctx={$:id=>fields[id], FAM_CLASSES:['8А'], famSignupRedirectUrl:()=>undefined,
+    sb:{auth:{signUp:()=>{calls++;return new Promise(r=>{finish=r;});}}},
+    closeModal(){},alert(){},reportFamSiteError(){},location:{reload(){}}};
+  vm.runInNewContext(section('  let authSubmitting','  function positionIndicator'),ctx);
+  const event={preventDefault(){},currentTarget:{querySelector:()=>({disabled:false})}};
+  const first=fields.authForm.onsubmit(event);
+  await fields.authForm.onsubmit(event);
+  assert.equal(calls,1);
+  finish({data:{session:null},error:null});
+  await first;
+});
