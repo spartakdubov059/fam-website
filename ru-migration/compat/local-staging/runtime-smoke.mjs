@@ -76,7 +76,7 @@ const s3=realS3?new S3Client({endpoint:realS3,region:'us-east-1',forcePathStyle:
 const dir=await mkdtemp(path.join(tmpdir(),'famru-runtime-smoke-'));
 const endpoint='grpc://127.0.0.1:'+ydbPort+'/local';
 const driver=new Driver(endpoint,{'ydb.sdk.enable_discovery':false});
-let runtime,app,container;
+let runtime,app,container,fileContainer;
 try{
   await driver.ready();
   const sql=query(driver);
@@ -284,11 +284,40 @@ try{
   const mediaRoot=await realpath(mediaDirectory);
   const fileEnv=Object.fromEntries(Object.entries(runtimeEnv).filter(([key])=>!key.startsWith('FAM_RU_S3_')));
   Object.assign(fileEnv,{FAM_RU_MEDIA_STORAGE:'filesystem',FAM_RU_MEDIA_ROOT:mediaRoot});
-  const fileRuntime=await createRuntime(fileEnv);
-  const fileApp=createAppServer(fileRuntime);
+  let fileRuntime,fileApp,fileOrigin;
   const fileStore=createFilesystemPrivateStore(mediaRoot);
   try {
-    const fileOrigin=await listen(fileApp);
+    if(runtimeImage){
+      const reservation=createServer();
+      fileOrigin=await listen(reservation);
+      await close(reservation);
+      const name='famru-ci-school-'+randomUUID();
+      const vars={...fileEnv,FAM_RU_YDB_IAM_TOKEN_FILE:'/run/famru-test-token',
+        FAM_RU_MEDIA_ROOT:'/var/lib/volna-private-media',FAM_RU_HOST:'127.0.0.1',PORT:new URL(fileOrigin).port};
+      const args=['run','--rm','--name',name,'--network','host','--read-only','--tmpfs','/tmp:size=64m',
+        '--cap-drop=ALL','--security-opt=no-new-privileges','--user',String(process.getuid())+':'+String(process.getgid()),
+        '--mount','type=bind,src='+tokenFile+',dst=/run/famru-test-token,readonly',
+        '--mount','type=bind,src='+mediaRoot+',dst=/var/lib/volna-private-media'];
+      for(const [key,value] of Object.entries(vars))args.push('-e',key+'='+value);
+      args.push(runtimeImage);
+      const child=spawn('docker',args,{stdio:['ignore','pipe','pipe']});
+      fileContainer={name,child};
+      let output='';
+      child.stdout.on('data',chunk=>{output=(output+chunk).slice(-6000)});
+      child.stderr.on('data',chunk=>{output=(output+chunk).slice(-6000)});
+      let ready=false;
+      for(let i=0;i<120;i++){
+        if(child.exitCode!==null)break;
+        try{if((await fetch(fileOrigin+'/api/health')).status===200){ready=true;break;}}catch{}
+        await delay(1000);
+      }
+      assert.ok(ready,'School container did not become ready: '+output);
+    }else{
+      fileRuntime=await createRuntime(fileEnv);
+      assert.ok(fileRuntime);
+      fileApp=createAppServer(fileRuntime);
+      fileOrigin=await listen(fileApp);
+    }
     const fileRequest=async(route,{subject,method='GET',body,type}={})=>{
       const headers={authorization:'Bearer '+jwt(subject)};
       if(body!==undefined)headers['content-type']=type||'application/json';
@@ -315,7 +344,16 @@ try{
     // belong to a different store, so verify this file independently here.
     const stored=await fileStore.get(fileUpload.json.image.key);
     assert.deepEqual(stored,delivered.bytes);
-  } finally {fileStore.close();await close(fileApp);await fileRuntime.close();}
+  } finally {
+    fileStore.close();
+    if(fileApp?.listening)await close(fileApp);
+    await fileRuntime?.close();
+    if(fileContainer){
+      await promisify(execFile)('docker',['stop','--time','15',fileContainer.name]).catch(()=>{});
+      if(fileContainer.child.exitCode===null)fileContainer.child.kill();
+      fileContainer=null;
+    }
+  }
   // Exercise the real Yandex OAuth handler and session against a local provider
   // simulation. The injected transport never makes an external request.
   const yandexUser=randomUUID(),secondUser=randomUUID(),subject='987654321',adminSubject='987654322',secondSubject='987654323';
@@ -601,6 +639,10 @@ try{
   }
   console.log('PRODUCTION_RUNTIME_SMOKE_PASS: YDB, signed OIDC, simulated Yandex OAuth PKCE, S3 HTTP, moderation and private media');
 }finally{
+  if(fileContainer){
+    await promisify(execFile)('docker',['stop','--time','15',fileContainer.name]).catch(()=>{});
+    if(fileContainer.child.exitCode===null)fileContainer.child.kill();
+  }
   if(container){
     await promisify(execFile)('docker',['stop','--time','15',container.name]).catch(()=>{});
     if(container.child.exitCode===null)container.child.kill();
