@@ -90,7 +90,7 @@ export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
   const labels = { governance: "Штаб", coder: "Процесс Разработчика", integration: "Связной", moderation: "Надзиратель" };
   const states = { success: "последний запуск успешен", failed: "последний запуск завершился ошибкой",
     running: "запуск ещё идёт", unavailable: "нет подтверждения" };
-  return rows.map(({role,state,run_id,recurrence,freshness,schedule_state}) => {
+  return rows.map(({role,state,run_id,run_attempt,recurrence,freshness,schedule_state}) => {
     let line = "- " + labels[role] + " — " + states[state];
     if (freshness === "stale") line += "; запуск старше 48 часов, текущее выполнение не подтверждено";
     else if (SCHEDULED_ROLES.has(role) && freshness === "unknown") line += "; время запуска не подтверждено";
@@ -99,7 +99,7 @@ export function renderStaffWorkflowHealth(rows, qwenRuns = []) {
     if (state === "failed" && recurrence === "same_step_after_success")
       line += "; тот же шаг снова упал после успешного запуска, причина не установлена";
     if (role === "coder") {
-      const matches = Array.isArray(qwenRuns) ? qwenRuns.filter(run => run.id === run_id) : [];
+      const matches = Array.isArray(qwenRuns) ? qwenRuns.filter(run => run.id === run_id && Number.isSafeInteger(run_attempt) && run_attempt > 0 && run.run_attempt === run_attempt) : [];
       const jobs = matches.length === 1 ? (matches[0].jobs || []).filter(job =>
         job.name === "Локальная модель готовит исправление") : [];
       const steps = jobs.length === 1 ? (jobs[0].steps || []).filter(step =>

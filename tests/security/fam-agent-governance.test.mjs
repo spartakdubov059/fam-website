@@ -618,7 +618,7 @@ test("one unavailable PR file list does not erase the remaining evidence", async
 test("Qwen job evidence is bounded and missing data is not counted as success", async () => {
   const { fetchQwenRunDetails } = await import("../../scripts/fam-agent-governance.mjs");
   const calls = [];
-  const runs = Array.from({ length: 25 }, (_, i) => ({ id: i + 1 }));
+  const runs = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, run_attempt: 1 }));
   const result = await fetchQwenRunDetails(runs, "synthetic", async path => {
     calls.push(path);
     if (path.includes("/2/")) throw new Error("unavailable");
@@ -642,10 +642,10 @@ test("Boss completes the report with real-shaped GitHub responses and no network
       let body;
       if (path === "/pulls") body = [];
       else if (path === "/actions/workflows/fam-codex-developer.yml/runs") body = { workflow_runs: [
-        { id: 123, created_at: now, status: "completed", conclusion: "success",
+        { id: 123, run_attempt: 1, created_at: now, status: "completed", conclusion: "success",
           jobs: [] }
       ] };
-      else if (path === "/actions/runs/123/jobs") body = { total_count: 1, jobs: [
+      else if (path === "/actions/runs/123/attempts/1/jobs") body = { total_count: 1, jobs: [
         { name: "Локальная модель готовит исправление", conclusion: "success",
           started_at: now, completed_at: now, steps: [
             { name: "Очередь Qwen / no_task", conclusion: "success" }
@@ -949,4 +949,17 @@ test("rename conflicts include the old path without changing canonical PR files"
   const incomplete = await collect(undefined);
   assert.equal(incomplete.pulls[0].files, null);
   assert.equal(incomplete.limited, true);
+});
+
+test("Qwen evidence is pinned to the observed attempt", async () => {
+  const { fetchQwenRunDetails } = await import("../../scripts/fam-agent-governance.mjs");
+  const paths = [];
+  const evidence = await fetchQwenRunDetails([{ id: 42, run_attempt: 1 }, { id: 43 }],
+    "synthetic", async path => {
+      paths.push(path);
+      return { total_count: 1, jobs: [{ name: "synthetic" }] };
+    });
+  assert.deepEqual(paths, ["/actions/runs/42/attempts/1/jobs?per_page=100"]);
+  assert.equal(evidence.details.length, 1);
+  assert.equal(evidence.unavailable, 1);
 });

@@ -70,6 +70,7 @@ test("GitHub trigger watches core agents and their verification without watching
     "- FAM local AI developer",
     "- FAM owner staff integration",
     "- Moderation regression tests",
+    "- FAM staff schedule watchdog",
   ]);
   assert.match(workflow, /types: \[completed\]/);
   assert.match(workflow, /workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'schedule'/);

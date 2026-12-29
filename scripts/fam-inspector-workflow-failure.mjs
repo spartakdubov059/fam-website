@@ -6,6 +6,7 @@ const WATCHED_WORKFLOWS = new Set([
   "FAM local AI developer",
   "FAM owner staff integration",
   "Moderation regression tests",
+  "FAM staff schedule watchdog",
 ]);
 const ACTIONABLE_FAILURES = new Set(["failure", "timed_out", "startup_failure"]);
 const ALLOWED_SOURCE_EVENTS = new Set(["push", "schedule"]);
@@ -141,7 +142,7 @@ export async function processWorkflowRunFailure({
   }
   // Observation remains useful while model execution is awaiting approval.
   // Never call the bridge or reserve a model run in this mode.
-  if (automaticQwenApproved !== true) return Object.freeze({
+  if (event.workflow_run.name === "FAM staff schedule watchdog" || automaticQwenApproved !== true) return Object.freeze({
     status: "observed_without_dispatch", signal_code: signal.signalCode,
     run_id: event.workflow_run.id, run_attempt: event.workflow_run.run_attempt,
   });
@@ -196,7 +197,9 @@ async function main() {
     const recurrence = await inspectRecurringFailure({ run: event.workflow_run, repository,
       githubToken: process.env.GITHUB_TOKEN });
     await appendFile(process.env.GITHUB_STEP_SUMMARY,
-      "## Проверяющий\nПодтверждён сбой CI, запуск Разработчика ожидает согласования.\n" +
+      "## Проверяющий\n" + (event.workflow_run.name === "FAM staff schedule watchdog"
+        ? "Сбой проверки расписания. Автозапуск Разработчика для этого сигнала запрещён.\n"
+        : "Подтверждён сбой CI, запуск Разработчика ожидает согласования.\n") +
       "Код: " + result.signal_code + "; запуск: " + result.run_id + "; попытка: " + result.run_attempt + ".\n" +
       "Повтор шага после успешного запуска: " + recurrence + ". Причина сбоя отдельно не подтверждена.\n");
   }

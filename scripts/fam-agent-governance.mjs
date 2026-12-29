@@ -153,9 +153,10 @@ export async function fetchQwenRunDetails(runs, token, request = api) {
   let unavailable = 0;
   for (let offset = 0; offset < sample.length; offset += 5) {
     const batch = await Promise.all(sample.slice(offset, offset + 5).map(async run => {
-      if (!Number.isSafeInteger(run?.id) || run.id < 1) return null;
+      if (!Number.isSafeInteger(run?.id) || run.id < 1 ||
+          !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 || run.run_attempt > 1000) return null;
       try {
-        const data = await request("/actions/runs/" + run.id + "/jobs?per_page=100", token);
+        const data = await request("/actions/runs/" + run.id + "/attempts/" + run.run_attempt + "/jobs?per_page=100", token);
         if (!Array.isArray(data?.jobs) || !Number.isSafeInteger(data.total_count) ||
             data.total_count !== data.jobs.length || data.jobs.length > 100) return null;
         return { ...run, jobs: data.jobs };

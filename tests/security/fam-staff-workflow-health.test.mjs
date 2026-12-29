@@ -53,11 +53,11 @@ test("missing sources remain unknown and reporting needs no model", async () => 
 });
 
 test("a successful workflow cannot imply that the model ran", () => {
-  const rows = [{role:"coder",state:"success",run_id:42}];
+  const rows = [{role:"coder",state:"success",run_id:42,run_attempt:1}];
   const job = {name:"Локальная модель готовит исправление",steps:[{
     name:"Запустить локальную модель и подготовить patch",conclusion:"skipped"}]};
-  assert.match(renderStaffWorkflowHealth(rows,[{id:42,jobs:[job]}]),/шаг модели пропущен/);
-  assert.match(renderStaffWorkflowHealth(rows,[{id:41,jobs:[job]}]),/шаг модели не подтверждён/);
+  assert.match(renderStaffWorkflowHealth(rows,[{id:42,run_attempt:1,jobs:[job]}]),/шаг модели пропущен/);
+  assert.match(renderStaffWorkflowHealth(rows,[{id:41,run_attempt:1,jobs:[job]}]),/шаг модели не подтверждён/);
 });
 
 test("only verified failed main runs produce stable Inspector evidence", async () => {
@@ -105,4 +105,15 @@ test("Boss reports a repeated failed step only with matching run evidence", asyn
   }, repo);
   assert.equal(unavailable[0].recurrence, "unknown");
   assert.doesNotMatch(renderStaffWorkflowHealth(unavailable), /тот же шаг снова упал/);
+});
+
+test("a rerun cannot supply model evidence for another attempt", () => {
+  const rows = [{ role: "coder", state: "success", run_id: 42, run_attempt: 2 }];
+  const job = { name: "Локальная модель готовит исправление", steps: [{
+    name: "Запустить локальную модель и подготовить patch", conclusion: "success"
+  }] };
+  assert.match(renderStaffWorkflowHealth(rows, [{ id: 42, run_attempt: 1, jobs: [job] }]),
+    /шаг модели не подтверждён/);
+  assert.match(renderStaffWorkflowHealth(rows, [{ id: 42, run_attempt: 2, jobs: [job] }]),
+    /шаг модели выполнен/);
 });
