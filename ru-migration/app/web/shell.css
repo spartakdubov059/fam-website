@@ -1409,6 +1409,13 @@ body[data-winter-mode="evening"] { --volna-material: url("./assets/volna-evening
   .ru-winter-snow { display: none; }
 }
 
+/* Preserve the controls when the compositor cannot sustain backdrop blur. */
+body.ru-winter-active[data-rim-only] :is(.tabbar,.search-pill,.winter-mode-toggle,.winter-countdown) {
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  background-color:rgba(24,33,44,.94);
+}
+
 /* Seasonal artwork and campaign captions. The original photograph remains as a fallback. */
 body[data-winter-mode="soviet"] .ru-winter-atmosphere {
   background-image: url("./assets/winter/soviet-wide-new.webp");

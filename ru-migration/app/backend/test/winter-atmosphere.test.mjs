@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { winterTime, winterActive, chooseWinterWeather, resolveWinterTime, WINTER_TIME_CHOICES, mountWinterAtmosphere, resolveWinterSceneEffect } from '../../web/winter-atmosphere.js';
+import { winterTime, winterActive, chooseWinterWeather, resolveWinterTime, WINTER_TIME_CHOICES, mountWinterAtmosphere, resolveWinterSceneEffect, winterParticleBudget, adaptWinterLoad } from '../../web/winter-atmosphere.js';
+
+test('winter animation reduces compositor load and recovers within the device budget', () => {
+  assert.equal(winterParticleBudget(390, 844, true), 36);
+  assert.equal(winterParticleBudget(390, 844), 42);
+  assert.equal(winterParticleBudget(1920, 1080), 84);
+  let state = { base: 48, limit: 48, debt: 0, rimOnly: false, recoveredAt: 0, slow: 0, stableSince: 0 };
+  for (let t = 130; t <= 390; t += 130) state = adaptWinterLoad(state, 130, 1000 / 24, t);
+  assert.equal(state.rimOnly, true);
+  assert.ok(state.limit < 48);
+  for (let t = 340; t <= 17000; t += 40) state = adaptWinterLoad(state, 40, 1000 / 24, t);
+  assert.equal(state.rimOnly, false);
+  assert.ok(state.limit > 39 && state.limit <= state.base);
+});
 
 test('winter artwork follows local hours and the original season cutoff', () => {
   for (const [hour, expected] of [[4, 'night'], [5, 'morning'], [9, 'morning'], [10, 'day'],

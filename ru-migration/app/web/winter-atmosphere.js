@@ -13,6 +13,35 @@ export function winterActive(date) {
   return Number.isFinite(date.getTime()) && date.getTime() < WINTER_END;
 }
 
+// Match the seasonal interface's device budgets and recover gradually after
+// sustained slow frames. No device information leaves the browser.
+export function winterParticleBudget(width, height, weak = false) {
+  const cap = weak ? (width <= 767 ? 36 : 58) : (width <= 767 ? 48 : 84);
+  return Math.min(cap, Math.max(28, Math.round(width * height / 7800)));
+}
+
+export function adaptWinterLoad(state, gap, interval, timestamp) {
+  const next = { ...state };
+  next.debt = Math.min(8, Math.max(0, next.debt + (gap > 82 ? 2 : -1)));
+  if (next.debt >= 6) next.rimOnly = true;
+  if (gap > 62) next.recoveredAt = 0;
+  else if (!next.recoveredAt) next.recoveredAt = timestamp;
+  else if (timestamp - next.recoveredAt > 16000) { next.rimOnly = false; next.recoveredAt = 0; }
+  if (gap > interval * 2.8) {
+    next.slow++; next.stableSince = 0;
+    if (next.slow >= 3 && next.limit > 18) {
+      next.limit = Math.max(18, Math.floor(next.limit * .82)); next.slow = 0;
+    }
+  } else {
+    next.slow = Math.max(0, next.slow - 1);
+    if (!next.stableSince) next.stableSince = timestamp;
+    if (timestamp - next.stableSince > 12000 && next.limit < next.base) {
+      next.limit = Math.min(next.base, next.limit + 2); next.stableSince = timestamp;
+    }
+  }
+  return next;
+}
+
 // Weather profiles follow the seasonal settings of the original interface.
 const WEATHER = {
   fairytale: [['light', .22, 7, 3], ['steady', .46, 12, 6], ['soft-flurry', .66, 22, 2],
@@ -63,6 +92,8 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
   let frame = 0, last = 0, timer = 0, width = 0, height = 0, flakes = [], timeChoice = 'auto';
   let weatherTimer = 0, mode = '', weather = 'steady', density = .38, targetDensity = .38;
   let wind = 0, targetWind = 0, swirl = null, scene = null;
+  let load = { base: 0, limit: 0, debt: 0, rimOnly: false, recoveredAt: 0, slow: 0, stableSince: 0 };
+  let frameInterval = 1000 / 30;
   const random = (a, b) => a + Math.random() * (b - a);
   function scheduleWeather(delay = random(15000, 31000)) {
     window.clearTimeout(weatherTimer);
@@ -90,15 +121,22 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     scheduleWeather(random(4500, 8000));
   }
   function resize() {
+    const oldWidth = width, oldHeight = height;
     width = window.innerWidth; height = window.innerHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     context?.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const count = Math.min(112, Math.max(24, Math.round(width * height / 11000)));
-    flakes = Array.from({ length: count }, () => ({
+    const weak = (window.navigator?.hardwareConcurrency > 0 && window.navigator.hardwareConcurrency <= 4)
+      || (window.navigator?.deviceMemory > 0 && window.navigator.deviceMemory <= 2);
+    frameInterval = 1000 / (weak ? 20 : width <= 767 ? 24 : 30);
+    const base = winterParticleBudget(width, height, weak);
+    load = { ...load, base, limit: Math.min(load.limit || base, base) };
+    for (const flake of flakes) { if (oldWidth) flake.x *= width / oldWidth; if (oldHeight) flake.y *= height / oldHeight; }
+    if (flakes.length > load.limit) flakes.length = load.limit;
+    while (flakes.length < load.limit) flakes.push({
       x: Math.random() * width, y: Math.random() * height, depth: Math.random(),
       phase: Math.random() * Math.PI * 2, activation: Math.random(),
-    }));
+    });
   }
   function stop() {
     if (frame) window.cancelAnimationFrame(frame);
@@ -109,8 +147,16 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
     frame = 0;
     if (document.hidden || motion.matches || !context || !layer.isConnected) return;
     frame = window.requestAnimationFrame(draw);
-    if (last && time - last < 1000 / 24) return;
-    const delta = last ? Math.min((time - last) / 1000, .1) : 0;
+    const gap = last ? time - last : frameInterval;
+    if (last && gap < frameInterval - 1) return;
+    load = adaptWinterLoad(load, gap, frameInterval, time);
+    document.body.toggleAttribute?.('data-rim-only', load.rimOnly);
+    if (flakes.length > load.limit) flakes.length = load.limit;
+    while (flakes.length < load.limit) flakes.push({
+      x: Math.random() * width, y: -4, depth: Math.random(),
+      phase: Math.random() * Math.PI * 2, activation: Math.random(),
+    });
+    const delta = last ? Math.min(gap / 1000, .1) : 0;
     last = time;
     const blend = 1 - Math.exp(-delta * .7);
     wind += ((scene?.wind ?? targetWind) - wind) * blend; density += ((scene?.density ?? targetDensity) - density) * blend;
@@ -158,6 +204,7 @@ export function mountWinterAtmosphere({ document = globalThis.document, window =
   }
   document.addEventListener('famru:winter-world-event', onSceneEvent);
   function dispose() {
+    document.body.removeAttribute?.('data-rim-only');
     document.removeEventListener('famru:winter-world-event', onSceneEvent);
     stop(); window.clearTimeout(timer); window.clearTimeout(weatherTimer); observer?.disconnect();
     window.removeEventListener('resize', resize);
