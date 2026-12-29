@@ -51,6 +51,10 @@ test('future school host preflight is offline and rejects unsafe configuration',
     assert.ok(!JSON.stringify(issues).includes('synthetic-secret'));
     await write({ ...env, FAM_RU_SMTP_PORT:'25' });
     assert.ok(inspectSchoolServer(envFile, secrets).includes('invalid_smtp_configuration'));
+    for (const invalid of [{ FAM_RU_SMTP_USER:'x'.repeat(255) }, { FAM_RU_SMTP_FROM:'sender@example.1' }]) {
+      await write({ ...env, ...invalid });
+      assert.ok(inspectSchoolServer(envFile, secrets).includes('invalid_smtp_configuration'));
+    }
     await write(env);
     await chmod(join(secrets, 'ydb-password'), 0o644);
     assert.ok(inspectSchoolServer(envFile, secrets).includes('private_secret_required:ydb-password'));

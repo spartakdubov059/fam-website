@@ -46,7 +46,10 @@ export function inspectSchoolServer(envFile, secretsDir, { privateCa = false, me
   if (env.FAM_RU_MEDIA_STORAGE !== 'filesystem') issues.push('invalid_media_storage');
   if (env.FAM_RU_MAIL_TRANSPORT !== 'smtp' || env.FAM_RU_SMTP_PORT !== '465'
       || !/^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$/.test(env.FAM_RU_SMTP_HOST || '')
-      || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(env.FAM_RU_SMTP_FROM || '')) issues.push('invalid_smtp_configuration');
+      || typeof env.FAM_RU_SMTP_USER !== 'string' || !env.FAM_RU_SMTP_USER || env.FAM_RU_SMTP_USER.length > 254
+      || /[\x00-\x1f\x7f]/.test(env.FAM_RU_SMTP_USER)
+      || (env.FAM_RU_SMTP_FROM || '').length > 254
+      || !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?\.[a-zA-Z]{2,63}$/.test(env.FAM_RU_SMTP_FROM || '')) issues.push('invalid_smtp_configuration');
   for (const name of ['ydb-password','smtp-password']) {
     try {
       if (!isAbsolute(secretsDir)) throw Error();
