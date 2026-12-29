@@ -56,7 +56,8 @@ try {
   };
   const until = async expression => {
     for (let i = 0; i < 200; i++) { try { if (await evaluate(expression)) return; } catch {} await delay(100); }
-    throw Error('Browser condition failed: ' + expression + ' ' + errors.join(','));
+    const state = await evaluate("JSON.stringify({path:location.pathname, ready:document.readyState, messagesHidden:document.querySelector('#ruOpenMessages')?.hidden})").catch(() => '');
+    throw Error('Browser condition failed: ' + expression + ' ' + errors.join(',') + ' ' + state);
   };
   await send('Page.enable'); await send('Runtime.enable');
   await send('Fetch.enable', { handleAuthRequests: true });
@@ -105,16 +106,29 @@ try {
     form.requestSubmit();
   })()`);
   await until("['Сообщение отправлено.', 'Сообщение ожидает проверки. Получатель увидит его после одобрения.'].includes(document.querySelector('.ru-contact-status')?.textContent)");
+  const pendingMessage = await evaluate("document.querySelector('.ru-contact-status').textContent.includes('ожидает проверки')");
   await send('Page.navigate', { url: origin + '/auth/yandex/start' });
   await until("!!document.querySelector('button[value=admin]')");
   await evaluate("document.querySelector('button[value=admin]').click()");
   await until("location.pathname === '/' && document.readyState === 'complete'");
+  if (pendingMessage) {
+    const messageCard = "Array.from(document.querySelectorAll('.ru-moderation-card')).find(c=>Array.from(c.querySelectorAll('p')).some(p=>p.textContent==='Синтетическое сообщение автору.'))";
+    await until("!!(" + messageCard + ")");
+    await evaluate("Array.from((" + messageCard + ").querySelectorAll('button')).find(b=>b.textContent==='Одобрить и доставить').click()");
+    await until("!(" + messageCard + ")");
+  }
   const listingCard = "Array.from(document.querySelectorAll('#ruModerationQueue .ru-moderation-card')).find(c=>c.querySelector('h3')?.textContent==='Тестовый блокнот')";
   await until("!!(" + listingCard + ")?.querySelector('img')");
   await evaluate("Array.from((" + listingCard + ").querySelectorAll('button')).find(b=>b.textContent==='Одобрить фото').click()");
   await until("!!Array.from((" + listingCard + ")?.querySelectorAll('button') || []).find(b=>b.textContent==='Опубликовать')");
   await evaluate("Array.from((" + listingCard + ").querySelectorAll('button')).find(b=>b.textContent==='Опубликовать').click()");
   await until("fetch('/api/v1/listings').then(r=>r.json()).then(x=>x.listings.some(l=>l.title==='Тестовый блокнот' && !!l.photo_url))");
+  await send('Page.navigate', { url: origin + '/auth/yandex/start' });
+  await until("!!document.querySelector('button[value=student]')");
+  await evaluate("document.querySelector('button[value=student]').click()");
+  await until("location.pathname === '/' && document.readyState === 'complete' && document.querySelector('#ruListingForm')?.dataset.ruListingReady === 'true'");
+  await evaluate("document.querySelector('button[data-ru-view=messages]').click()");
+  await until("document.querySelector('#ruMessageList')?.textContent.includes('Синтетическое сообщение автору.')");
   await send('Page.navigate', { url: origin + '/preview/link' });
   await until("typeof document.querySelector('#login')?.onclick === 'function'");
   await evaluate("document.querySelector('#login').click()");
