@@ -72,6 +72,8 @@ jobs:
         run: npm ci --prefix ru-migration/app/backend --no-audit --no-fund
       - name: Verify isolated local launcher
         run: node --test ru-migration/deploy/synthetic-preview/local-launch.test.mjs
+      - name: Verify encrypted offline school database export recovery
+        run: node --test ru-migration/app/backend/test/school-database-backup.test.mjs
       - name: Verify account recovery and authenticated SMTP over local TLS
         run: node --test ru-migration/app/backend/test/recover-account-deletions.test.mjs ru-migration/app/backend/test/smtp-local-tls.test.mjs
       - name: Install locked migration dependencies
