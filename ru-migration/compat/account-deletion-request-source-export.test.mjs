@@ -1,3 +1,4 @@
+import {deletionJobDigest} from './deletion-cutover-reconciliation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -156,4 +157,18 @@ test('deletion export rejects changing job inventory and active deletion targets
     readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[job],profiles:[{user_id:targetUser,active:true}],decisions:[]})
   }});
   assert.equal(active.code,'DELETION_RECONCILIATION_REQUIRED');
+});
+
+test('reviewed inactive deletion jobs must belong to linked accounts',async()=>{
+  const current=makeSnapshot();
+  const job={id:pendingId,user_id:targetUser,status:'processing'};
+  const inventory={jobs:[job],profiles:[{user_id:targetUser,active:false}],
+    decisions:[{job_id:job.id,source_sha256:deletionJobDigest(job),action:'resume_with_new_lease'}]};
+  const run=()=>exportLegacyAccountDeletionRequests({snapshotReader:readerFor([current,current]),linkedProfiles:links,
+    reviewManifest:manifest(requests),deletionInventoryReader:{readSnapshot:async digest=>({...inventory,request_snapshot_digest:digest})}});
+  assert.equal((await run()).ok,true);
+  job.user_id='123e4567-e89b-42d3-a456-426614174099';
+  inventory.profiles[0].user_id=job.user_id;
+  inventory.decisions[0].source_sha256=deletionJobDigest(job);
+  assert.equal((await run()).code,'DELETION_JOB_ACCOUNT_UNLINKED');
 });
