@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {generateKeyPairSync,randomUUID,sign,createHash} from 'node:crypto';
-import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,realpath,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync, execFile} from 'node:child_process';
@@ -24,6 +24,7 @@ import {seedSyntheticStage} from '../../app/backend/synthetic-stage-seed.mjs';
 import {runSchoolJob} from '../../app/backend/run-school-job.mjs';
 import {auditPrivateMedia} from '../../app/backend/media/media-integrity-audit.mjs';
 import {createS3PendingImageStore} from '../../app/backend/media/s3-pending-store.mjs';
+import {createFilesystemPrivateStore} from '../../app/backend/media/filesystem-private-store.mjs';
 import {createPendingImageStore} from '../../app/backend/media/pending-images.mjs';
 import {verifyStagingInstance,ydbPort} from './staging-config.mjs';
 
@@ -276,6 +277,45 @@ try{
   assert.equal(approved.status,200,JSON.stringify(approved.json));
   const photo=await request(photoPath,{subject:'student'});
   assert.equal(photo.status,200);assert.equal(photo.bytes.toString('ascii',8,12),'WEBP');
+  // Exercise the school-host filesystem adapter with the real disposable YDB
+  // and application routes. No school server or external storage is contacted.
+  const mediaDirectory=path.join(dir,'school-private-media');
+  await mkdir(mediaDirectory,{mode:0o700});
+  const mediaRoot=await realpath(mediaDirectory);
+  const fileEnv=Object.fromEntries(Object.entries(runtimeEnv).filter(([key])=>!key.startsWith('FAM_RU_S3_')));
+  Object.assign(fileEnv,{FAM_RU_MEDIA_STORAGE:'filesystem',FAM_RU_MEDIA_ROOT:mediaRoot});
+  const fileRuntime=await createRuntime(fileEnv);
+  const fileApp=createAppServer(fileRuntime);
+  const fileStore=createFilesystemPrivateStore(mediaRoot);
+  try {
+    const fileOrigin=await listen(fileApp);
+    const fileRequest=async(route,{subject,method='GET',body,type}={})=>{
+      const headers={authorization:'Bearer '+jwt(subject)};
+      if(body!==undefined)headers['content-type']=type||'application/json';
+      const response=await fetch(fileOrigin+route,{method,headers,body:body===undefined?undefined:type?body:JSON.stringify(body)});
+      const bytes=Buffer.from(await response.arrayBuffer());
+      let json;try{json=JSON.parse(bytes.toString());}catch{}
+      return {status:response.status,bytes,json};
+    };
+    const fileHealth=await fileRequest('/api/health',{subject:'student'});
+    assert.equal(fileHealth.status,200);
+    const fileUpload=await fileRequest('/api/v1/media/pending',{subject:'student',method:'POST',body:image,type:'image/png'});
+    assert.equal(fileUpload.status,201,JSON.stringify(fileUpload.json));
+    const fileListing=await fileRequest('/api/v1/listings',{subject:'student',method:'POST',body:{
+      title:'Школьный стенд',description:'Синтетическое объявление',category:'Учёба',image_key:fileUpload.json.image.key}});
+    assert.equal(fileListing.status,201,JSON.stringify(fileListing.json));
+    const filePhoto='/api/v1/listings/'+fileListing.json.id+'/photo';
+    assert.equal((await fileRequest(filePhoto,{subject:'student'})).status,403);
+    assert.equal((await fileRequest(filePhoto,{subject:'admin',method:'PATCH',body:{decision:'approve'}})).status,200);
+    assert.equal((await fileRequest('/api/v1/listings/'+fileListing.json.id+'/moderation',{
+      subject:'admin',method:'PATCH',body:{decision:'approve'}})).status,200);
+    const delivered=await fileRequest(filePhoto,{subject:'student'});
+    assert.equal(delivered.status,200);assert.equal(delivered.bytes.toString('ascii',8,12),'WEBP');
+    // The audit covers all uploads in this database; the earlier S3 objects
+    // belong to a different store, so verify this file independently here.
+    const stored=await fileStore.get(fileUpload.json.image.key);
+    assert.deepEqual(stored,delivered.bytes);
+  } finally {fileStore.close();await close(fileApp);await fileRuntime.close();}
   // Exercise the real Yandex OAuth handler and session against a local provider
   // simulation. The injected transport never makes an external request.
   const yandexUser=randomUUID(),secondUser=randomUUID(),subject='987654321',adminSubject='987654322',secondSubject='987654323';
