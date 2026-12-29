@@ -26,7 +26,7 @@ done
 if [[ "$ready" != 1 ]]; then cat "$tmp/probe" >&2; exit 1; fi
 ydb scheme mkdir synthetic_source
 ydb sql -s 'CREATE TABLE `synthetic_source/items` (id Uint64 NOT NULL, value Utf8, PRIMARY KEY (id));'
-ydb sql -s 'UPSERT INTO `synthetic_source/items` (id,value) VALUES (Uint64(1),Utf8("synthetic-backup-marker"));'
+ydb sql -s "UPSERT INTO \`synthetic_source/items\` (id,value) VALUES (1ul,Utf8('synthetic-backup-marker'));"
 ydb tools dump -p synthetic_source -o /tmp/volna-dump --consistency-level database
 docker cp "$name:/tmp/volna-dump" "$tmp/dump"
 tar -C "$tmp" -cf "$tmp/dump.tar" dump
@@ -40,6 +40,6 @@ mkdir "$tmp/unpacked"
 tar -C "$tmp/unpacked" -xf "$tmp/restored.tar"
 docker cp "$tmp/unpacked/dump" "$name:/tmp/volna-restored"
 ydb tools restore -p synthetic_restore -i /tmp/volna-restored --restore-acl 0
-ydb sql -s 'SELECT value FROM `synthetic_restore/items` WHERE id = Uint64(1);' >"$tmp/result"
+ydb sql -s 'SELECT value FROM `synthetic_restore/items` WHERE id = 1ul;' >"$tmp/result"
 grep -q 'synthetic-backup-marker' "$tmp/result"
 echo 'SYNTHETIC_YDB_NATIVE_BACKUP_RESTORE_PASS'
