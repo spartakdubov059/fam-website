@@ -41,7 +41,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
       if (name === "get_fam_qwen_qa_retry_hint") return Response.json(null);
       if (name === "list_fam_owner_pr_observations") return Response.json([]);
       if (name === "schedule_fam_qwen_qa_retry") return Response.json(true);
-      if (name === "advance_fam_agent_coder_task" || name === "advance_fam_qwen_verified_tree") return Response.json(true);
+      if (name === "advance_fam_agent_coder_task") return Response.json(true);
       if (name === "get_fam_verified_agent_memory") {
         return Response.json([{ task_key: "audit_accessibility", outcome: "qa_passed", task_count: 2 }]);
       }
@@ -76,7 +76,7 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
     if ((await invoke({ action: "claim", worker_id }, undefined, "https://example.invalid")).status !== 403 || calls.length) {
       throw new Error("origin_not_rejected");
     }
-    const qa = { action: "advance", worker_id, task_id: "00000000-0000-4000-8000-000000000001", stage: "qa_passed", candidate_tree: "b".repeat(40) };
+    const qa = { action: "advance", worker_id, task_id: "00000000-0000-4000-8000-000000000001", stage: "qa_passed" };
     const pr = { ...qa, stage: "pr_created", pr_number: 4242,
       pr_url: "https://github.com/spartakdubov059/fam-website/pull/4242", commit_sha: "a".repeat(40) };
     if ((await invoke(qa)).status !== 403 ||
@@ -84,8 +84,6 @@ Deno.test("coder bridge authenticates, filters claims and redacts RPC errors", a
         (await invoke({ action: "claim", worker_id }, "synthetic-qa-token")).status !== 403 || calls.length) {
       throw new Error("worker_qa_separation_failed");
     }
-    const { candidate_tree: _tree, ...withoutTree } = qa;
-    if ((await invoke(withoutTree, "synthetic-qa-token")).status !== 400) throw new Error("missing_tree_accepted");
     if (!(await (await invoke(qa, "synthetic-qa-token")).json()).advanced) throw new Error("qa_stage_rejected");
     if (!(await (await invoke(pr, "synthetic-qa-token")).json()).advanced) throw new Error("pr_evidence_rejected");
     const retry = { action: "retry_qa", worker_id, task_id: qa.task_id, reason: "proposed_tests" };
