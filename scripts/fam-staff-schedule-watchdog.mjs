@@ -6,6 +6,14 @@ const minute=60000;
 
 // A scheduled workflow and a matching report timestamp are both required.
 // Timestamp proximity is evidence of freshness, not proof of authorship by a run.
+// Bind a published report to the exact scheduled attempt. Missing metadata stays unconfirmed.
+export function scheduledReportMarker(event, id, attempt) {
+  if (event !== "schedule" || !/^[1-9][0-9]{0,15}$/.test(id || "") ||
+      !/^[1-9][0-9]{0,5}$/.test(attempt || "") ||
+      !Number.isSafeInteger(Number(id)) || !Number.isSafeInteger(Number(attempt))) return "";
+  return "<!-- fam-scheduled-run:" + id + ":" + attempt + " -->";
+}
+
 export function assessBossReport({runs,issues,repository,now=Date.now()}) {
   if(!Array.isArray(runs)||!Array.isArray(issues)||!Number.isFinite(now)||
     typeof repository!=='string'||!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository))
@@ -27,6 +35,9 @@ export function assessBossReport({runs,issues,repository,now=Date.now()}) {
   if(reports.length!==1)return 'report_missing_or_ambiguous';
   const stamp=/Отчёт на (\d{4}-\d\d-\d\d \d\d:\d\d) UTC/.exec(reports[0].body);
   const generated=stamp?Date.parse(stamp[1].replace(' ','T')+':00Z'):NaN;
+  const provenance=scheduledReportMarker('schedule',String(run.id),String(run.run_attempt));
+  if(!provenance)return 'report_run_unconfirmed';
+  if(!reports[0].body.split('\n').includes(provenance))return 'report_run_unconfirmed';
   if(!Number.isFinite(generated)||generated<target||generated>now+5*minute||
     generated<Date.parse(run.created_at)-minute)return 'report_not_current';
   return 'observed';

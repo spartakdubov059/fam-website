@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {assessBossReport} from '../../scripts/fam-staff-schedule-watchdog.mjs';
+import {assessBossReport, scheduledReportMarker} from '../../scripts/fam-staff-schedule-watchdog.mjs';
 import {processWorkflowRunFailure} from '../../scripts/fam-inspector-workflow-failure.mjs';
 
 const repository='example/team', now=Date.parse('2026-12-28T05:30:00Z');
@@ -9,7 +9,7 @@ const run={id:1,workflow_id:2,run_number:3,run_attempt:1,event:'schedule',
  name:'FAM agent governance',head_branch:'main',head_repository:{full_name:repository},
  created_at:'2026-12-28T04:02:00Z',status:'completed',conclusion:'success'};
 const report={title:'FAM: контроль конфликтов, работоспособности и найма агентов',
- user:{login:'github-actions[bot]'},body:'<!-- fam-governance-control-tower-v1 -->\nОтчёт на 2026-12-28 04:03 UTC.'};
+ user:{login:'github-actions[bot]'},body:'<!-- fam-governance-control-tower-v1 -->\nОтчёт на 2026-12-28 04:03 UTC.\n<!-- fam-scheduled-run:1:1 -->'};
 const check=(runs=[run],issues=[report],at=now)=>assessBossReport({runs,issues,repository,now:at});
 test('accepts a current scheduled run and report',()=>assert.equal(check(),'observed'));
 test('missing, failed and non-scheduled runs do not establish success',()=>{
@@ -20,6 +20,8 @@ test('missing, failed and non-scheduled runs do not establish success',()=>{
 });
 test('stale, duplicate and untrusted reports remain unconfirmed',()=>{
  assert.equal(check([run],[{...report,body:report.body.replace('2026-12-28','2026-12-27')}]),'report_not_current');
+ assert.equal(check([run],[{...report,body:report.body.replace('run:1:1','run:1:2')}]),'report_run_unconfirmed');
+ assert.equal(check([run],[{...report,body:report.body.split('\n').slice(0,2).join('\n')}]),'report_run_unconfirmed');
  assert.equal(check([run],[report,report]),'report_missing_or_ambiguous');
  assert.equal(check([run],[{...report,user:{login:'other'}}]),'report_missing_or_ambiguous');
  assert.equal(check([run],[{...report,body:report.body.replace('04:03','08:00')}]),'report_not_current');
@@ -67,4 +69,11 @@ test('command checks GitHub responses and fails without a report',async()=>{
  assert.equal(ok.status,0);assert.match(ok.stdout,/boss_schedule_observed/);
  assert.equal(missing.status,1);assert.match(missing.stdout,/report_missing_or_ambiguous/);
  assert.doesNotMatch(ok.stdout+missing.stdout+ok.stderr+missing.stderr,/synthetic/);
+});
+
+test('only a valid scheduled attempt can be bound to a report',()=>{
+ assert.equal(scheduledReportMarker('schedule','1','1'),'<!-- fam-scheduled-run:1:1 -->');
+ for(const args of [['push','1','1'],['schedule','','1'],['schedule','1','0'],
+   ['schedule','9999999999999999','1'],['schedule','1','1\\nextra']])
+   assert.equal(scheduledReportMarker(...args),'');
 });

@@ -1,3 +1,4 @@
+import { scheduledReportMarker } from "./fam-staff-schedule-watchdog.mjs";
 import { fetchStaffDeadlines, formatStaffDeadlines, fetchStaffHandoffs } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
 import { fetchTechnicalObservation, inspectTechnicalHealth, renderTechnicalObservation } from "./fam-technical-health.mjs";
@@ -1254,7 +1255,7 @@ export async function main() {
     limited,
     deploymentAuditAvailable, developmentAdvisor, developmentAdvisorLink, moderationSummary, moderationLink, staffHandoffs,
   });
-  const report = makeReport({
+  let report = makeReport({
     disputes, warnings, proposals, integrationPlan, pullGovernance, queueHealth, queueLink, agentMetrics,
     qwenMetrics, developmentAdvisor, moderationSummary, moderationLink, staffCoverage, count: pulls.filter(p => p.files !== null).length,
     limited, unreviewedPulls: pulls.filter(p => p.files === null).map(p => p.number),
@@ -1272,6 +1273,9 @@ export async function main() {
       ["development_qa","Проверка рекомендаций Советника, без QA кода"]]
       .map(([key, label]) => "- " + label + " — " + (staffHandoffs[key] ? "результаты сохранены" : "недостаточно данных для открытой сводки")).join("\n") : "Данные недоступны.") +
     "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
+  const scheduleMarker = scheduledReportMarker(process.env.GITHUB_EVENT_NAME,
+    process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT);
+  if (scheduleMarker) report += scheduleMarker + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report + "\n");
