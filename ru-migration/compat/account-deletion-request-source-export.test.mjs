@@ -142,3 +142,18 @@ test('nonempty export requires separate deletion-job inventory',async()=>{
     linkedProfiles:links,reviewManifest:manifest(requests)});
   assert.equal(result.code,'DELETION_JOB_INVENTORY_REQUIRED');
 });
+
+test('deletion export rejects changing job inventory and active deletion targets',async()=>{
+  const current=makeSnapshot();
+  const options=()=>({snapshotReader:readerFor([current,current]),linkedProfiles:links,reviewManifest:manifest(requests)});
+  let calls=0;
+  const changed=await exportLegacyAccountDeletionRequests({...options(),deletionInventoryReader:{
+    readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[],profiles:[],decisions:[],revision:++calls})
+  }});
+  assert.equal(changed.code,'DELETION_JOB_INVENTORY_CHANGED');
+  const job={id:pendingId,user_id:targetUser,status:'processing'};
+  const active=await exportLegacyAccountDeletionRequests({...options(),deletionInventoryReader:{
+    readSnapshot:async digest=>({request_snapshot_digest:digest,jobs:[job],profiles:[{user_id:targetUser,active:true}],decisions:[]})
+  }});
+  assert.equal(active.code,'DELETION_RECONCILIATION_REQUIRED');
+});
