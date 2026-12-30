@@ -44,3 +44,32 @@ test("independent advisor QA rejects invented, omitted and unauthorized recommen
   assert.throws(() => verifyDevelopmentAdvisory(input, advice, { now: now + 5 * 86400000 }), /qa_failed/);
   assert.throws(() => verifyDevelopmentAdvisory([input[0], ...input.slice(0, 5)], advice, { now }), /qa_failed/);
 });
+
+test("advisor QA rejects hidden signals and altered evidence or instructions", () => {
+  const input = rows("drop");
+  const advice = buildDevelopmentAdvisor(input, { now });
+  const empty = buildDevelopmentAdvisor([], { now });
+  for (const bad of [
+    empty,
+    { ...advice, latest_generated_at: "2020-01-01T00:00:00.000Z" },
+    { ...advice, proposals: [{ ...advice.proposals[0], title: "Unapproved instruction" }, advice.proposals[1]] },
+    { ...advice, proposals: [{ ...advice.proposals[0], evidence: { ...advice.proposals[0].evidence,
+      previous_active_listings_bands: ["25_plus"] } }, advice.proposals[1]] },
+    { ...advice, proposals: [{ ...advice.proposals[0], design_brief: {
+      ...advice.proposals[0].design_brief, options: ["Unapproved action"] } }, advice.proposals[1]] },
+  ]) assert.throws(() => verifyDevelopmentAdvisory(input, bad, { now }), /qa_failed/);
+});
+
+test("advisor QA distinguishes missing, stale, gapped and incomplete snapshots", () => {
+  const gap = rows("steady"); gap[2] = { ...gap[2], report_date: "2026-12-18" };
+  const incomplete = rows("steady"); incomplete[0].active_listings_band = "unknown";
+  for (const [input, at, reason] of [
+    [[], now, "insufficient_history"], [rows("steady"), now + 5 * 86400000, "stale_snapshot"],
+    [gap, now, "gapped_history"], [incomplete, now, "incomplete_aggregate"],
+  ]) {
+    const advice = buildDevelopmentAdvisor(input, { now: at });
+    assert.equal(advice.reason, reason);
+    assert.equal(verifyDevelopmentAdvisory(input, advice, { now: at }), true);
+    assert.throws(() => verifyDevelopmentAdvisory(input, { ...advice, reason: "invented" }, { now: at }), /qa_failed/);
+  }
+});

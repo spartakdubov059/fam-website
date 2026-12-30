@@ -39,7 +39,7 @@ const averageRank = (rows, key) => rows.reduce((sum, row) => sum + LISTING_BAND_
 
 // Fixed, advisory-only briefs. The same catalogue is used in daily reports and
 // owner-facing status; no free text or user records are accepted as input.
-const developmentBriefs = Object.freeze({
+export const developmentBriefs = Object.freeze({
   review_listing_discovery: Object.freeze({
     title: "Проверить, насколько заметен и понятен раздел объявлений",
     hypothesis: "Снижение агрегатов может быть связано с заметностью или понятностью раздела; причина этими счётчиками не устанавливается.",
