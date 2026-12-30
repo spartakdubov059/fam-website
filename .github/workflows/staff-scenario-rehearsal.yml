@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'scripts/experiments/staff-scenario-rehearsal.mjs'
+      - 'scripts/experiments/staff-safe-audit*.mjs'
+      - 'tests/experiments/staff-safe-audit.test.mjs'
+      - 'docs/evidence/staff-safe-audit-20261230.json'
+      - 'supabase/functions/fam-agent-worker/owner-triage.mjs'
+      - 'supabase/functions/fam-agent-worker/owner-plan-qa.mjs'
       - 'tests/security/fam-staff-scenario-rehearsal.test.mjs'
       - 'docs/STAFF_SCENARIO_REHEARSAL.md'
       - '.github/workflows/staff-scenario-rehearsal.yml'
@@ -21,3 +26,8 @@ jobs:
           node-version: '22'
       - run: node --test tests/security/fam-staff-scenario-rehearsal.test.mjs
       - run: node scripts/experiments/staff-scenario-rehearsal.mjs "$RUNNER_TEMP/staff-rehearsal.json"
+
+      - name: Check offline audit result contract
+        run: node --test tests/experiments/staff-safe-audit.test.mjs
+      - name: Execute three bounded audits on the checkout
+        run: node scripts/experiments/staff-safe-audit.mjs all > "$RUNNER_TEMP/staff-safe-audit.json"
