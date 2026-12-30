@@ -152,7 +152,7 @@ def main():
                 keys = ("GITHUB_ACTIONS,FAM_DISPOSABLE_DB_TEST,FAM_REPLAY_QA_SHA,FAM_REPLAY_QA_COMMIT,"
                         "PGHOST,PGDATABASE,PGUSER,SUPABASE_URL,SUPABASE_SECRET_KEYS,"
                         "SUPABASE_SERVICE_ROLE_KEY,SUPABASE_SECRET_KEY,FAM_AGENT_WORKER_TOKEN,"
-                        "FAM_AGENT_QA_TOKEN,SUPABASE_PUBLISHABLE_KEY,SUPABASE_ANON_KEY")
+                        "FAM_AGENT_QA_TOKEN,FAM_AGENT_GOVERNANCE_TOKEN,SUPABASE_PUBLISHABLE_KEY,SUPABASE_ANON_KEY")
                 result = run([args.deno.resolve(), "test", "--no-lock", "--cached-only",
                               "--allow-run=psql", "--allow-env=" + keys,
                               "tests/edge/fam-staff-disposable-rehearsal.ts"], env)

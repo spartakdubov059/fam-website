@@ -8,6 +8,8 @@ const RPC = {
   get_fam_agent_queue_health: [],
   get_fam_current_staff_queue_health: [],
   get_fam_development_advisor_snapshots: [["p_days","integer"], true],
+  get_fam_agent_task_system_health: [["p_task_id","uuid"],["p_worker_id","text"]],
+  finish_fam_technical_health_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_healthy","boolean"],["p_reasons","text[]"],["p_summary","text"]],
   finish_fam_agent_task: [["p_task_id","uuid"],["p_worker_id","text"],["p_status","text"],["p_summary","text"]],
   claim_fam_agent_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   claim_fam_owner_request_triage: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
@@ -28,6 +30,11 @@ const RPC = {
 
 function literal(value: unknown, type: string): string {
   if (value === null) return "null::" + type;
+  if (type === "boolean" && typeof value === "boolean") return String(value) + "::boolean";
+  if (type === "text[]" && Array.isArray(value) && value.length <= 4 &&
+      value.every(item => ["extensions","schedule","cron_execution","rpc_permissions"].includes(item))) {
+    return "array[" + value.map(item => "'" + item + "'").join(",") + "]::text[]";
+  }
   if (type === "integer" && Number.isSafeInteger(value)) return String(value) + "::integer";
   if (type === "jsonb" && typeof value === "object") value = JSON.stringify(value);
   if (typeof value !== "string" || value.length > 2000) throw new Error("invalid_synthetic_rpc_argument");
@@ -102,6 +109,8 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
     workerInvocations.add(id);
   }
   let failNextTaskFinish = false;
+  let loseTechnicalResponse = false;
+  let technicalFinishCalls = 0;
   let deadlineOverride: unknown[] | null = null;
   let metricsOverride: unknown[] | null = null;
   const db = new LocalTransaction();
@@ -143,7 +152,22 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         failNextTaskFinish = false;
         throw new Error("synthetic_transport_failure");
       }
-      return Response.json(await db.rpc(match[1], body));
+      // This disposable cluster has no pg_cron extension. Supply a bounded
+      // unhealthy infrastructure snapshot; completion still uses real SQL.
+      if (match[1] === "get_fam_agent_task_system_health") {
+        return Response.json({ overall_ok:false, extensions_ok:false, schedules_ok:false,
+          rpc_permissions_ok:true, extensions:{pg_cron:{installed:false},pg_net:{installed:false}},
+          scheduled_jobs:[], rpc_permissions:{} });
+      }
+      const result = await db.rpc(match[1], body);
+      if (match[1] === "finish_fam_technical_health_task") {
+        technicalFinishCalls++;
+        if (loseTechnicalResponse) {
+          loseTechnicalResponse = false;
+          throw new Error("synthetic_response_lost_after_write");
+        }
+      }
+      return Response.json(result);
     };
     await import("../../supabase/functions/fam-agent-worker/index.ts?disposable");
     await import("../../supabase/functions/fam-agent-coder-bridge/index.ts?disposable");
@@ -414,6 +438,33 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
         'retried',count(*) filter(where attempt_count=2)) from private.fam_agent_tasks
       where id in ('66666666-6666-4666-8666-666666666661','66666666-6666-4666-8666-666666666662');`));
     if (finalBatch.completed !== 2 || finalBatch.retried !== 1) throw new Error("task_failure_recovery_state_invalid");
+    // Lose the response after SQL has saved the technical result. The actual
+    // worker must confirm the same result without adding a second event.
+    await db.query(`reset role;
+      insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,status,approval_required)
+      values ('66666666-6666-4666-8666-666666666663','technical','system_health_check',
+        'Synthetic technical','Synthetic test only','queued',false);
+      set local role service_role;`);
+    loseTechnicalResponse = true;
+    const technicalStart = workerClaims.length;
+    const technicalResponse = await handlers[0](new Request("http://synthetic.invalid", { method:"POST",
+      headers:{ "content-type":"application/json", "x-fam-agent-token":"synthetic-only-worker-token" },
+      body:JSON.stringify({limit:1}) }));
+    checkWorkerInvocation(technicalStart);
+    const technicalResult = await technicalResponse.json();
+    if (technicalResponse.status !== 200 || technicalResult.completed !== 1 || technicalFinishCalls !== 2) {
+      throw new Error("technical_confirmation_failed");
+    }
+    const technicalState = JSON.parse(await db.query(`reset role;
+      select json_build_object('completed', (select count(*) from private.fam_agent_tasks
+        where id='66666666-6666-4666-8666-666666666663' and status='completed'),
+        'observations',(select count(*) from private.fam_technical_health_observation
+          where task_id='66666666-6666-4666-8666-666666666663'),
+        'events',(select count(*) from private.fam_agent_task_events
+          where task_id='66666666-6666-4666-8666-666666666663' and event_type='completed'));`));
+    if (technicalState.completed !== 1 || technicalState.observations !== 1 || technicalState.events !== 1) {
+      throw new Error("technical_confirmation_duplicated");
+    }
     if (workerInvocations.size < 2) {
       throw new Error("worker_invocation_fence_missing");
     }
