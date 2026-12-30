@@ -28,7 +28,7 @@ test("suppressed or unavailable evidence never produces QA guidance", () => {
   assert.equal(role({ moderationSummary: summary, moderationLink: "unavailable" }).status, "no_data");
   assert.equal(role({ moderationSummary: summary, moderationLink: "connected" }).status, "evidence_found");
   assert.equal(buildModeratorRecommendations(summary).length, 1);
-  assert.match(renderModerationStatus(summary, "connected"), /синтетические проверки/);
+  assert.match(renderModerationStatus(summary, "connected", Date.parse(summary.generated_at)), /синтетические проверки/);
   assert.match(renderModerationStatus(summary, "unavailable"), /результат неизвестен/);
 });
 
@@ -63,5 +63,7 @@ test("moderator report distinguishes local lexical checks from unsupported categ
   assert.equal(image.state,"partial");
   assert.equal(image.cases[0].state,"not_covered");
   assert.match(renderModerationStatus(summary,"connected",now),/локальные проверки пройдены/);
-  assert.match(renderModerationStatus(summary,"connected",now+49*3600000),/агрегат устарел/);
+  const staleReport=renderModerationStatus(summary,"connected",now+49*3600000);
+  assert.match(staleReport,/агрегат устарел/);
+  assert.doesNotMatch(staleReport,/Рекомендации для Испытателя|targeted_harassment/);
 });

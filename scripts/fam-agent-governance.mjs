@@ -713,6 +713,11 @@ export function renderModerationStatus(summary = null, link = "not_configured", 
       ? "Источник защищённых агрегатов не настроен; работа Надзирателя не подтверждена."
       : "Источник защищённых агрегатов недоступен или ответ отклонён; результат неизвестен."].join("\n");
   }
+  const qa = runModeratorSyntheticQa(summary, now);
+  if (qa.state === "stale" || qa.state === "unavailable") {
+    return [heading, formatModeratorSyntheticQa(qa),
+      "Рекомендации по этому источнику не выдаются."].join("\n");
+  }
   const bucketLabel = {
     none: "школ с сигналами за последние 7 дней не обнаружено",
     suppressed: "школ с сигналами меньше пяти; данные скрыты и детализация не оценивается",
@@ -730,7 +735,7 @@ export function renderModerationStatus(summary = null, link = "not_configured", 
     categories.length ? "Категории, отмеченные не менее чем в пяти школах: " + categories.join(", ") + "." :
       "Категории, встречающиеся менее чем в пяти школах, скрыты; выводы по ним не делаются.",
     "Это автоматические сигналы для проверки, не подтверждённые нарушения. FAM_RU не оценён.",
-    formatModeratorSyntheticQa(runModeratorSyntheticQa(summary, now)),
+    formatModeratorSyntheticQa(qa),
     recommendations.length
       ? "Рекомендации для Испытателя (QA): " + recommendations.join(" ") + " Только синтетические проверки; без санкций, автоматических задач и изменений production."
       : "Рекомендаций по агрегату нет; скрытые малые группы не интерпретируются.",
