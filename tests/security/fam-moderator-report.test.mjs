@@ -31,3 +31,37 @@ test("suppressed or unavailable evidence never produces QA guidance", () => {
   assert.match(renderModerationStatus(summary, "connected"), /синтетические проверки/);
   assert.match(renderModerationStatus(summary, "unavailable"), /результат неизвестен/);
 });
+
+test("moderator runs only bounded local synthetic checks and exposes coverage gaps", async () => {
+  const { runModeratorSyntheticQa, formatModeratorSyntheticQa } = await import("../../scripts/fam-moderator-synthetic-qa.mjs");
+  const now=Date.parse(summary.generated_at);
+  const local=runModeratorSyntheticQa(summary,now);
+  assert.equal(local.state,"local_checks_passed");
+  assert.equal(local.release_authorized,false);
+  assert.deepEqual(local.cases,[{category:"targeted_harassment",state:"passed"}]);
+  const mixed=runModeratorSyntheticQa({...summary,categories:[...summary.categories,
+    {category:"unsafe_image",severity:"high",count_bucket:"5_9"}]},now);
+  assert.equal(mixed.state,"partial");
+  assert.equal(mixed.cases[1].state,"not_covered");
+  assert.match(formatModeratorSyntheticQa(mixed),/визуальной модерации не подтверждено/);
+  assert.equal(runModeratorSyntheticQa(summary,now,{findLocalPolicyFlag:()=>null,containsContactData:()=>false}).state,"failed");
+  assert.equal(runModeratorSyntheticQa(summary,now+49*3600000).state,"stale");
+  assert.equal(runModeratorSyntheticQa({...summary,total_bucket:"suppressed",categories:[]},now).state,"insufficient_data");
+  assert.equal(runModeratorSyntheticQa({...summary,raw:"private"},now).state,"unavailable");
+});
+
+test("moderator report distinguishes local lexical checks from unsupported categories", async () => {
+  const { runModeratorSyntheticQa } = await import("../../scripts/fam-moderator-synthetic-qa.mjs");
+  const now=Date.parse(summary.generated_at);
+  const categories=["targeted_harassment","hate_or_discrimination","threat_or_intimidation"]
+    .map(category=>({category,severity:"high",count_bucket:"5_9"}));
+  const result=runModeratorSyntheticQa({...summary,categories},now);
+  assert.equal(result.state,"local_checks_passed");
+  assert.equal(result.cases.length,3);
+  const image=runModeratorSyntheticQa({...summary,categories:[{category:"personal_data_in_image",
+    severity:"high",count_bucket:"5_9"}]},now);
+  assert.equal(image.state,"partial");
+  assert.equal(image.cases[0].state,"not_covered");
+  assert.match(renderModerationStatus(summary,"connected",now),/локальные проверки пройдены/);
+  assert.match(renderModerationStatus(summary,"connected",now+49*3600000),/агрегат устарел/);
+});

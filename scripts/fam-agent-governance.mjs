@@ -1,3 +1,4 @@
+import { runModeratorSyntheticQa, formatModeratorSyntheticQa } from "./fam-moderator-synthetic-qa.mjs";
 import { scheduledReportMarker } from "./fam-staff-schedule-watchdog.mjs";
 import { fetchStaffDeadlines, formatStaffDeadlines, fetchStaffHandoffs } from "./fam-staff-deadlines.mjs";
 import { fetchWorkerExecutionHealth, inspectWorkerExecutionHealth } from "./fam-worker-execution-health.mjs";
@@ -705,7 +706,7 @@ export function buildModeratorRecommendations(summary = null) {
   return recommendations;
 }
 
-export function renderModerationStatus(summary = null, link = "not_configured") {
+export function renderModerationStatus(summary = null, link = "not_configured", now = Date.now()) {
   const heading = "## MODERATOR — обезличенные сигналы безопасности";
   if (link !== "connected" || !summary) {
     return [heading, link === "not_configured"
@@ -729,6 +730,7 @@ export function renderModerationStatus(summary = null, link = "not_configured") 
     categories.length ? "Категории, отмеченные не менее чем в пяти школах: " + categories.join(", ") + "." :
       "Категории, встречающиеся менее чем в пяти школах, скрыты; выводы по ним не делаются.",
     "Это автоматические сигналы для проверки, не подтверждённые нарушения. FAM_RU не оценён.",
+    formatModeratorSyntheticQa(runModeratorSyntheticQa(summary, now)),
     recommendations.length
       ? "Рекомендации для Испытателя (QA): " + recommendations.join(" ") + " Только синтетические проверки; без санкций, автоматических задач и изменений production."
       : "Рекомендаций по агрегату нет; скрытые малые группы не интерпретируются.",
@@ -897,7 +899,7 @@ export function makeReport({ disputes = [], warnings = [], proposals = [], integ
     lines.push("Runner-минуты оценены по длительности шагов последних 20 запусков; это не счёт и не стоимость. Анализ без patch не считается исправлением сайта.");
   } else lines.push("Метрики Actions пока недоступны.");
   lines.push("", renderDevelopmentAdvisor(developmentAdvisor || buildDevelopmentAdvisor([])));
-  lines.push("", renderModerationStatus(moderationSummary, moderationLink));
+  lines.push("", renderModerationStatus(moderationSummary, moderationLink, now));
   lines.push("", "## Советник — развитие команды");
   if (!proposals.length) lines.push("Подтверждённых сигналов для изменения работы команды в доступной выборке нет.");
   for (const p of proposals) {
