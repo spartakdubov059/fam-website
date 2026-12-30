@@ -11,7 +11,8 @@ alter table private.fam_agent_school_daily_reports enable row level security;
 revoke all on private.fam_agent_daily_reports, private.fam_agent_school_daily_reports from public, anon, authenticated;
 grant select on private.fam_agent_daily_reports, private.fam_agent_school_daily_reports to service_role;
 insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics)
-select (now() at time zone 'UTC')::date - day_offset, now(), 'synthetic aggregate',
+select (now() at time zone 'UTC')::date - day_offset,
+  now() - day_offset * interval '24 hours', 'synthetic aggregate',
   jsonb_build_object('listings',jsonb_build_object(
     'active',case when day_offset < 3 then 7 else 40 end,
     'new_24h',case when day_offset < 3 then 1 else 12 end))
