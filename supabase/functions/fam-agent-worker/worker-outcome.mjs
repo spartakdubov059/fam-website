@@ -76,3 +76,14 @@ export function workerOutcome({ claimed, completed, blocked, unsaved, ownerTriag
   }
   return { status: 200, body };
 }
+
+// Only an uncertain transport outcome may be retried, once. The SQL endpoint
+// verifies an identical committed result under the task lock.
+export async function finishTechnicalWithConfirmation(rpc, body) {
+  try {
+    return await rpc("finish_fam_technical_health_task", body);
+  } catch (error) {
+    if (error?.message !== "rpc_transport_unconfirmed") throw error;
+    return await rpc("finish_fam_technical_health_task", body);
+  }
+}

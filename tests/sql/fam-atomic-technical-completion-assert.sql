@@ -46,8 +46,16 @@ begin
  if not public.finish_fam_technical_health_task(a,w,false,array['schedule'],'Synthetic') then
    raise exception 'Valid completion rejected';
  end if;
- if public.finish_fam_technical_health_task(a,w,false,array['schedule'],'Synthetic') then
-   raise exception 'Duplicate completion accepted';
+ if not public.finish_fam_technical_health_task(a,w,false,array['schedule'],'Synthetic') then
+   raise exception 'Identical completion not confirmed';
+ end if;
+ if public.finish_fam_technical_health_task(a,'other',false,array['schedule'],'Synthetic')
+    or public.finish_fam_technical_health_task(a,w,true,array[]::text[],'Synthetic')
+    or public.finish_fam_technical_health_task(a,w,false,array['schedule'],'Different summary') then
+   raise exception 'Conflicting completion accepted';
+ end if;
+ if (select count(*) from private.fam_agent_task_events where task_id=a and event_type='completed')<>1 then
+   raise exception 'Duplicate completion event';
  end if;
  begin
    perform public.finish_fam_technical_health_task(b,w,true,array[]::text[],'Synthetic');

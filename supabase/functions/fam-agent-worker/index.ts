@@ -2,7 +2,7 @@ import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { analyzeCronRunHealth } from "./cron-health.mjs";
 import { requireAggregateCount, requireReportDate, requireSiteErrorEvents } from "./aggregate-validation.mjs";
 import { processOwnerTriage } from "./owner-triage.mjs";
-import { workerOutcome, processQueueBatch } from "./worker-outcome.mjs";
+import { workerOutcome, processQueueBatch, finishTechnicalWithConfirmation } from "./worker-outcome.mjs";
 import { formatStaffDailyDigest } from "./staff-daily-digest.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -60,13 +60,19 @@ function adminHeaders(): Record<string, string> {
 }
 
 async function rpc(name: string, body: Record<string, unknown>): Promise<any> {
-  const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
-    method: "POST", redirect: "error",
-    headers: adminHeaders(),
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
-  });
-  const raw = await response.text();
+  let response: Response;
+  let raw: string;
+  try {
+    response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
+      method: "POST", redirect: "error",
+      headers: adminHeaders(),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    raw = await response.text();
+  } catch {
+    throw new Error("rpc_transport_unconfirmed");
+  }
   let data: any = null;
   if (raw) {
     try { data = JSON.parse(raw); } catch { data = null; }
@@ -277,7 +283,7 @@ Deno.serve(async (req: Request) => {
       }
       if (systemHealthTask && !technicalEvidence) throw new Error("technical_evidence_missing");
       const saved = systemHealthTask && technicalEvidence
-        ? await rpc("finish_fam_technical_health_task", {
+        ? await finishTechnicalWithConfirmation(rpc, {
           p_task_id: task.id, p_worker_id: executionId, p_healthy: technicalEvidence.healthy,
           p_reasons: technicalEvidence.reasons, p_summary: summary,
         })

@@ -120,3 +120,21 @@ test("a repeated completed claim also stops before a second execution", async ()
   assert.equal(batch.completed, 1);
   assert.equal(batch.queueUnavailable, true);
 });
+
+test("technical completion confirms one ambiguous transport result without retrying rejection", async () => {
+  const { finishTechnicalWithConfirmation } = await import("../../supabase/functions/fam-agent-worker/worker-outcome.mjs");
+  const body = Object.freeze({ p_task_id:"synthetic", p_healthy:true });
+  const calls = [];
+  const result = await finishTechnicalWithConfirmation(async (name, payload) => {
+    calls.push([name,payload]);
+    if (calls.length === 1) throw Error("rpc_transport_unconfirmed");
+    return true;
+  },body);
+  assert.equal(result,true);
+  assert.deepEqual(calls,Array(2).fill(["finish_fam_technical_health_task",body]));
+  for (const code of ["rpc_failed","rpc_transport_unconfirmed"]) {
+    let count=0;
+    await assert.rejects(() => finishTechnicalWithConfirmation(async () => { count++; throw Error(code); },body));
+    assert.equal(count,code==="rpc_failed"?1:2);
+  }
+});
