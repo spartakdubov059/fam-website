@@ -18,13 +18,14 @@ export async function auditPrivateMedia({ sql, store, writersStopped = false } =
         await tx`SELECT object_key,user_id,status FROM fam_pending_media LIMIT 60001;`,
         await tx`SELECT image_key,user_id FROM fam_listings LIMIT 60001;`,
         // Rejected reviews retain history, but their images are queued for deletion.
-        await tx`SELECT image_key,user_id FROM fam_avatar_reviews WHERE status IN ('pending','approved') LIMIT 60001;`,
+        await tx`SELECT id,image_key,user_id,status FROM fam_avatar_reviews WHERE status IN ('pending','approved') LIMIT 60001;`,
         await tx`SELECT object_key AS image_key,user_id FROM fam_idea_images LIMIT 60001;`,
+        await tx`SELECT user_id,avatar_url FROM fam_user_profiles WHERE avatar_url != '' LIMIT 60001;`,
       ];
       return results.map(result => result?.[0]);
     });
   } catch { return fail('MEDIA_AUDIT_DATABASE_UNAVAILABLE'); }
-  if (!Array.isArray(rows) || rows.length !== 4
+  if (!Array.isArray(rows) || rows.length !== 5
     || rows.some(list => !Array.isArray(list) || list.length > LIMIT))
     return fail('MEDIA_AUDIT_INCOMPLETE_INVENTORY');
   const objects = new Map(), references = new Set();
@@ -35,7 +36,7 @@ export async function auditPrivateMedia({ sql, store, writersStopped = false } =
       return fail('MEDIA_AUDIT_INVALID_UPLOAD');
     objects.set(key, row);
   }
-  for (const list of rows.slice(1)) for (const row of list) {
+  for (const list of rows.slice(1, 4)) for (const row of list) {
     const key = row?.image_key;
     if (key === '') continue;
     if (typeof row?.user_id !== 'string' || !isPrivateAccountMediaKey(key, row.user_id) || !key.startsWith('pending/')
@@ -46,7 +47,24 @@ export async function auditPrivateMedia({ sql, store, writersStopped = false } =
   }
   for (const [key, row] of objects) if (row.status === 'linked' && !references.has(key))
     return fail('MEDIA_AUDIT_ORPHAN_LINK');
+  const approved = new Map(), profileOwners = new Set(), avatarLinks = [];
+  for (const review of rows[2]) {
+    if (typeof review.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(review.id)
+      || !['pending','approved'].includes(review.status) || approved.has(review.id))
+      return fail('MEDIA_AUDIT_INVALID_AVATAR_REVIEW');
+    approved.set(review.id, review);
+  }
+  for (const profile of rows[4]) {
+    const match = typeof profile.avatar_url === 'string'
+      && /^\/api\/v1\/avatars\/([0-9a-f-]{36})\/photo$/.exec(profile.avatar_url);
+    const review = match && approved.get(match[1]);
+    if (!review || review.status !== 'approved' || review.user_id !== profile.user_id || profileOwners.has(profile.user_id))
+      return fail('MEDIA_AUDIT_BROKEN_AVATAR_PROFILE');
+    profileOwners.add(profile.user_id);
+    avatarLinks.push(JSON.stringify([profile.user_id, review.id]));
+  }
   const digest = createHash('sha256');
+  for (const link of avatarLinks.sort()) digest.update('avatar:').update(link).update('\n');
   for (const key of [...objects.keys()].sort()) {
     let bytes;
     try {
