@@ -165,6 +165,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261230190000_fam_owner_finish_confirmation.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261230200000_fam_owner_verified_memory_handoff.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-verified-memory-handoff-assert.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261230210000_fam_staff_daily_verified_memory.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fam-staff-daily-verified-memory-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-development-advisory-qa-roundtrip.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-owner-triage-bounded-recovery-assert.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/fam-scheduled-staff-digest-assert.sql

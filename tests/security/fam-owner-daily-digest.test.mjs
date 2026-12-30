@@ -45,3 +45,14 @@ test("daily advice uses the validated 24-hour report and never authorizes change
   const empty={...digest,roles:digest.roles.map(row=>({...row,completed_24h:0,failed_or_blocked_24h:0}))};
   assert.equal(projectOwnerDailyDigest(empty,now).team_advisory.state,"no_data");
 });
+test("daily technical memory is scoped to the report time and never authorizes release",()=>{
+  const memory={version:1,role:"technical",state:"observed",window_days:30,
+    observed_at:new Date(now).toISOString(),
+    entries:[{task_key:"audit_accessibility",outcome:"qa_failed",task_count:2}]};
+  const result=projectOwnerDailyDigest({...digest,technical_memory:memory},now);
+  assert.deepEqual(result.technical_memory.review_task_keys,["audit_accessibility"]);
+  assert.equal(result.technical_memory.release_authorized,false);
+  assert.equal(projectOwnerDailyDigest({...digest,technical_memory:{...memory,observed_at:new Date(now-600000).toISOString()}},now),null);
+  assert.equal(projectOwnerDailyDigest({...digest,technical_memory:{...memory,entries:[{...memory.entries[0],text:"private"}]}},now),null);
+  assert.equal(projectOwnerDailyDigest({...digest,technical_memory:null},now).technical_memory,null);
+});
