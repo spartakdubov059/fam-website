@@ -121,6 +121,8 @@ Deno.serve(async (req: Request) => {
       supportUnavailable = true;
       console.error("fam_owner_support_failed", JSON.stringify({ code: "support_unavailable" }));
     }
+    // Fixed codes only. Never log exception messages, task identifiers or payloads.
+    const queueDiagnostics: Record<string, number> = {};
     const batch = await processQueueBatch(limit, () => rpc("claim_fam_agent_tasks", {
       p_worker_id: executionId, p_limit: 1, p_lease_seconds: 120,
     }), async (task: any) => {
@@ -283,10 +285,14 @@ Deno.serve(async (req: Request) => {
       });
 
       return saved === true ? status : "unsaved";
+    }, (code: string) => {
+      queueDiagnostics[code] = (queueDiagnostics[code] || 0) + 1;
     });
 
     const outcome = workerOutcome({ ...batch, ownerTriage, triageUnavailable, supportUnavailable });
-    if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({ code: "worker_partial_failure" }));
+    if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({
+      code: "worker_partial_failure", queue_diagnostics: queueDiagnostics,
+    }));
     // Record only a fixed outcome. If the database cannot be reached, the
     // missing heartbeat becomes stale in the control tower.
     const recorded = await rpc("record_fam_worker_execution", { p_outcome: outcome.status === 200 ? "ok" : "partial" });

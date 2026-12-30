@@ -2,6 +2,32 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { workerOutcome, processClaimedTasks, processQueueBatch } from "../../supabase/functions/fam-agent-worker/worker-outcome.mjs";
 
+test("queue diagnostics contain only fixed codes and preserve bounded recovery", async () => {
+  const codes = [];
+  const record = code => codes.push(code);
+  let claims = 0;
+  const batch = await processQueueBatch(4, async () => {
+    claims++;
+    return [{ id: String(claims) }];
+  }, async task => {
+    if (task.id === "1") throw Error("synthetic private exception");
+    if (task.id === "2") return "unsaved";
+    return "completed";
+  }, record);
+  assert.deepEqual(codes, ["task_execution_failed", "task_result_unconfirmed"]);
+  assert.deepEqual(batch, { claimed:4, completed:2, blocked:0, unsaved:2, queueUnavailable:false });
+  for (const [claim, expected] of [
+    [async () => { throw Error("synthetic private exception"); }, "claim_failed"],
+    [async () => ({ private: "synthetic" }), "claim_invalid"],
+    [async () => [{ id:"same" }], "claim_duplicate"],
+  ]) {
+    codes.length = 0;
+    const result = await processQueueBatch(2, claim, async () => "completed", record);
+    assert.equal(result.queueUnavailable, true);
+    assert.deepEqual(codes, [expected]);
+  }
+});
+
 const triage = { claimed: 2, plans: 0, dispatched: 1, clarification: 1, unsaved: 0 };
 const base = { claimed: 3, completed: 2, blocked: 1, unsaved: 0, ownerTriage: triage };
 

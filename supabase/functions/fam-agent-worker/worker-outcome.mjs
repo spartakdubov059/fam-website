@@ -1,15 +1,21 @@
 // Isolate each leased task. A failed or ambiguous RPC must not prevent
 // unrelated claims from being processed, nor trigger an immediate duplicate.
 // Unconfirmed work remains leased until the bounded database recovery path.
-export async function processClaimedTasks(tasks, processTask) {
+/**
+ * @param {Array<object>} tasks
+ * @param {Function} processTask
+ * @param {(code: string) => void} [diagnose]
+ */
+export async function processClaimedTasks(tasks, processTask, diagnose = () => {}) {
   const counts = { completed: 0, blocked: 0, unsaved: 0 };
   for (const task of tasks) {
     try {
       const result = await processTask(task);
       if (result === "completed" || result === "blocked") counts[result]++;
-      else counts.unsaved++;
+      else { counts.unsaved++; diagnose("task_result_unconfirmed"); }
     } catch {
       counts.unsaved++;
+      diagnose("task_execution_failed");
     }
   }
   return counts;
@@ -17,15 +23,24 @@ export async function processClaimedTasks(tasks, processTask) {
 
 // Claim immediately before execution. Never retry an ambiguous claim here:
 // the database lease recovery path owns it if the response was lost.
-export async function processQueueBatch(limit, claim, processTask) {
+/**
+ * @param {number} limit
+ * @param {Function} claim
+ * @param {Function} processTask
+ * @param {(code: string) => void} [diagnose]
+ */
+export async function processQueueBatch(limit, claim, processTask, diagnose = () => {}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5) throw Error("invalid_batch_limit");
   const counts = { claimed: 0, completed: 0, blocked: 0, unsaved: 0, queueUnavailable: false };
   const seen = new Set();
   for (let i = 0; i < limit; i++) {
     let rows;
-    try { rows = await claim(); } catch { counts.queueUnavailable = true; break; }
+    try { rows = await claim(); } catch {
+      counts.queueUnavailable = true; diagnose("claim_failed"); break;
+    }
     if (!Array.isArray(rows) || rows.length > 1 || (rows.length === 1 && !rows[0]?.id)) {
       counts.queueUnavailable = true;
+      diagnose("claim_invalid");
       break;
     }
     if (!rows.length) break;
@@ -33,11 +48,12 @@ export async function processQueueBatch(limit, claim, processTask) {
     // Leave recovery to the lease mechanism instead of executing it twice.
     if (seen.has(rows[0].id)) {
       counts.queueUnavailable = true;
+      diagnose("claim_duplicate");
       break;
     }
     seen.add(rows[0].id);
     counts.claimed++;
-    const outcome = await processClaimedTasks(rows, processTask);
+    const outcome = await processClaimedTasks(rows, processTask, diagnose);
     for (const key of ["completed", "blocked", "unsaved"]) counts[key] += outcome[key];
   }
   return counts;
