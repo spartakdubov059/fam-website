@@ -143,6 +143,7 @@ Deno.serve(async (req: Request) => {
       let status: "completed" | "blocked" = "blocked";
       let summary = "Задача остановлена: её тип не входит в разрешённый список безопасного исполнителя.";
 
+      let technicalEvidence: { healthy: boolean; reasons: string[] } | null = null;
       const count = requireAggregateCount;
 
       if (queueHealthTask) {
@@ -233,11 +234,8 @@ Deno.serve(async (req: Request) => {
         const queued = count(queue.queued);
         const expiredLeases = count(queue.expired_leases);
         const failedLast24h = count(queue.failed_last_24h);
-        const recorded = await rpc("record_fam_technical_health_observation", {
-          p_task_id: task.id, p_worker_id: executionId, p_healthy: overallOk, p_reasons: reasons,
-        });
-        if (recorded !== true) throw new Error("technical_health_observation_not_saved");
 
+        technicalEvidence = { healthy: overallOk, reasons };
         const cronIssues = cronHealth.issues.slice(0, 4).map((issue) =>
           issue.job + ": " + issue.reason
         );
@@ -277,12 +275,15 @@ Deno.serve(async (req: Request) => {
           (details ? "Категории: " + details + ". " : "") +
           "Собраны только агрегированные коды ошибок и разделы; личные данные не собирались.";
       }
-      const saved = await rpc("finish_fam_agent_task", {
-        p_task_id: task.id,
-        p_worker_id: executionId,
-        p_status: status,
-        p_summary: summary,
-      });
+      if (systemHealthTask && !technicalEvidence) throw new Error("technical_evidence_missing");
+      const saved = systemHealthTask && technicalEvidence
+        ? await rpc("finish_fam_technical_health_task", {
+          p_task_id: task.id, p_worker_id: executionId, p_healthy: technicalEvidence.healthy,
+          p_reasons: technicalEvidence.reasons, p_summary: summary,
+        })
+        : await rpc("finish_fam_agent_task", {
+          p_task_id: task.id, p_worker_id: executionId, p_status: status, p_summary: summary,
+        });
 
       return saved === true ? status : "unsaved";
     }, (code: string) => {

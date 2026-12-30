@@ -186,5 +186,9 @@
   {
     "file": "20261218025000_fam_staff_development_qa_evidence.sql",
     "sha256": "54ba26c83d8c95c21c34d11b357710bcc5a2550654667d640bd3873eb2467672"
+  },
+  {
+    "file": "20261218026000_fam_atomic_technical_completion.sql",
+    "sha256": "76f85e00f575a8c04b9bf0f37cbbd1a2795d631418f1557ec326c4379a556d59"
   }
 ]
