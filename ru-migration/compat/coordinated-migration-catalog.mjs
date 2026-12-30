@@ -69,7 +69,7 @@ export async function exportCompleteMigrationSources({pool,adapters,schemaSecuri
   if(supplied.length!==groups.size||supplied.some(key=>!groups.has(key))
     ||[...groups.keys()].some(key=>typeof adapters[key]!=='function'))return fail('MIGRATION_ADAPTER_COVERAGE_REQUIRED');
   // Source relationship maps must be built from this same pinned snapshot.
-  const priority=['school-catalog-source-export.mjs','legacy-profile-source-export.mjs','listing-source-export.mjs'];
+  const priority=['school-catalog-source-export.mjs','legacy-profile-source-export.mjs','listing-source-export.mjs','idea-source-export.mjs'];
   const ordered=[...groups].sort(([a],[b])=>{
     const rank=key=>priority.includes(key)?priority.indexOf(key):priority.length;
     return rank(a)-rank(b);

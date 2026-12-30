@@ -98,6 +98,10 @@ export async function exportLegacyIdeas({snapshotReader,profiles,pageSize=100,ma
       pending_media:Object.freeze([]),idea_review_states:Object.freeze([]),image_integrity:Object.freeze([]),
       live_import_authorized:false});
   if (!media.ok) return Object.freeze({...media,live_import_authorized:false});
+  // Queue reconciliation must use the same source snapshot as the copied media.
+  const queueReferences=second.ideas.map(({id,user_id,school_id,image_paths})=>({
+    id,user_id,school_id,image_paths:[...image_paths]}));
   return Object.freeze({ok:true,code:'IDEA_SOURCE_EXPORTED',source_table:'public.ideas',row_count:second.ideas.length,
-    source_digest:second.ideasDigest,snapshot_digest:second.snapshotDigest,content,media,live_import_authorized:false});
+    source_digest:second.ideasDigest,snapshot_digest:second.snapshotDigest,content,media,
+    queue_references:Object.freeze(queueReferences),live_import_authorized:false});
 }

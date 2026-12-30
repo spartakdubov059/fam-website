@@ -43,3 +43,27 @@ test('duplicate or foreign source relationships are rejected', () => {
   assert.equal(refs.record('listing-source-export.mjs', foreign), false);
   assert.equal(refs.options('message-source-export.mjs'), null);
 });
+
+test('event and idea queue references come only from the same exported snapshot', () => {
+  const refs = createSourceSnapshotReferences();
+  assert.equal(refs.options('legacy-event-source-export.mjs'), null);
+  assert.equal(refs.options('idea-queue-source-export.mjs'), null);
+  assert.equal(refs.record('school-catalog-source-export.mjs', schools()), true);
+  assert.equal(refs.record('legacy-profile-source-export.mjs', profile()), true);
+  assert.equal(refs.record('listing-source-export.mjs', listings()), true);
+  const event = refs.options('legacy-event-source-export.mjs');
+  assert.deepEqual([...event.existingListingIds], [listing]);
+  event.existingListingIds.clear();
+  assert.equal(refs.options('legacy-event-source-export.mjs').existingListingIds.size, 1);
+  const idea = {ok:true, code:'IDEA_SOURCE_EXPORTED', live_import_authorized:false,
+    queue_references:[{id:listing,user_id:user,school_id:'school-1',image_paths:['private/example.webp']}],
+    media:{ok:true,idea_images:[],image_integrity:[]}};
+  const foreign=structuredClone(idea); foreign.queue_references[0].school_id='other';
+  assert.equal(refs.record('idea-source-export.mjs',foreign),false);
+  assert.equal(refs.record('idea-source-export.mjs',idea),true);
+  idea.queue_references[0].image_paths[0]='changed';
+  const queue=refs.options('idea-queue-source-export.mjs');
+  assert.equal(queue.ideas[0].image_paths[0],'private/example.webp');
+  queue.mediaPlan.idea_images.push({});
+  assert.equal(refs.options('idea-queue-source-export.mjs').mediaPlan.idea_images.length,0);
+});

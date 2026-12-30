@@ -7,7 +7,7 @@ const usersOnly = new Set(['favorite-source-export.mjs', 'feedback-source-export
 const listingShape = new Set(['favorite-source-export.mjs', 'feedback-source-export.mjs', 'message-source-export.mjs']);
 
 export function createSourceSnapshotReferences() {
-  let schools, profiles, listings;
+  let schools, profiles, listings, ideas, ideaMedia;
   return Object.freeze({
     record(name, result) {
       if (result?.ok !== true || result.live_import_authorized !== false) return false;
@@ -38,9 +38,27 @@ export function createSourceSnapshotReferences() {
             || new Set(rows.map(row => row.listing_id)).size !== rows.length) return false;
         listings = structuredClone(rows);
       }
+      if (name === 'idea-source-export.mjs') {
+        if (!profiles || result.code !== 'IDEA_SOURCE_EXPORTED' || !Array.isArray(result.queue_references)
+            || result.queue_references.length > 10000 || result.media?.ok !== true
+            || !Array.isArray(result.media.idea_images) || !Array.isArray(result.media.image_integrity)) return false;
+        const owners = new Map(profiles.map(row => [row.user_id, row.school_id]));
+        const rows = result.queue_references;
+        if (rows.some(row => !uuid.test(row?.id ?? '') || !uuid.test(row?.user_id ?? '')
+            || !owners.has(row.user_id) || owners.get(row.user_id) !== row.school_id
+            || !Array.isArray(row.image_paths) || row.image_paths.length > 20
+            || row.image_paths.some(path => typeof path !== 'string' || path.length > 2048))
+            || new Set(rows.map(row => row.id)).size !== rows.length) return false;
+        ideas = structuredClone(rows);
+        ideaMedia = structuredClone(result.media);
+      }
       return true;
     },
     options(name) {
+      if (name === 'legacy-event-source-export.mjs')
+        return listings ? { existingListingIds: new Set(listings.map(row => row.listing_id)) } : null;
+      if (name === 'idea-queue-source-export.mjs')
+        return ideas && ideaMedia ? { ideas: structuredClone(ideas), mediaPlan: structuredClone(ideaMedia) } : null;
       if (name === 'legacy-profile-source-export.mjs')
         return schools ? { schoolIds: [...schools] } : null;
       if (!userAndSchool.has(name) && !usersOnly.has(name)) return {};
