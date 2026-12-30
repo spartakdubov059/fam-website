@@ -22,7 +22,7 @@ test('encrypted offline media backup restores exact bytes and rejects corruption
     const bytes = await store.get(item.key);
     const sql = { begin:async fn => {
       let i = 0;
-      const lists = [[{ object_key:item.key, user_id:owner, status:'linked' }], [{ image_key:item.key, user_id:owner }], [], [], []];
+      const lists = [[{ object_key:item.key, user_id:owner, status:'linked' }], [{ id:'listing-1', school_id:'school-1', image_key:item.key, user_id:owner }], [], [], []];
       return fn(async () => [lists[i++]]);
     } };
     const before = await auditPrivateMedia({ sql, store, writersStopped:true });

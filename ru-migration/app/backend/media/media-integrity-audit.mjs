@@ -16,10 +16,10 @@ export async function auditPrivateMedia({ sql, store, writersStopped = false } =
     rows = await sql.begin(async tx => {
       const results = [
         await tx`SELECT object_key,user_id,status FROM fam_pending_media LIMIT 60001;`,
-        await tx`SELECT image_key,user_id FROM fam_listings LIMIT 60001;`,
+        await tx`SELECT id,school_id,image_key,user_id FROM fam_listings LIMIT 60001;`,
         // Rejected reviews retain history, but their images are queued for deletion.
-        await tx`SELECT id,image_key,user_id,status FROM fam_avatar_reviews WHERE status IN ('pending','approved') LIMIT 60001;`,
-        await tx`SELECT object_key AS image_key,user_id FROM fam_idea_images LIMIT 60001;`,
+        await tx`SELECT id,school_id,image_key,user_id,status FROM fam_avatar_reviews WHERE status IN ('pending','approved') LIMIT 60001;`,
+        await tx`SELECT idea_id,image_index,school_id,object_key AS image_key,user_id FROM fam_idea_images LIMIT 60001;`,
         await tx`SELECT user_id,avatar_url FROM fam_user_profiles WHERE avatar_url != '' LIMIT 60001;`,
       ];
       return results.map(result => result?.[0]);
@@ -63,7 +63,22 @@ export async function auditPrivateMedia({ sql, store, writersStopped = false } =
     profileOwners.add(profile.user_id);
     avatarLinks.push(JSON.stringify([profile.user_id, review.id]));
   }
+  // Include ownership and destination in the digest. Identical files attached
+  // to different records must not compare equal after a restore.
+  const links = [];
+  for (const [kind, list] of [['listing',rows[1]], ['avatar',rows[2]], ['idea',rows[3]]]) {
+    for (const row of list) {
+      if (row.image_key === '') continue;
+      const id = kind === 'idea' ? row.idea_id : row.id;
+      if (typeof id !== 'string' || !id || typeof row.school_id !== 'string' || !row.school_id
+          || (kind === 'idea' && (!Number.isSafeInteger(row.image_index) || row.image_index < 0)))
+        return fail('MEDIA_AUDIT_INVALID_REFERENCE_ID');
+      links.push(JSON.stringify([kind,id,row.school_id,row.user_id,row.image_key,
+        kind === 'idea' ? row.image_index : kind === 'avatar' ? row.status : null]));
+    }
+  }
   const digest = createHash('sha256');
+  for (const link of links.sort()) digest.update('link:').update(link).update('\n');
   for (const link of avatarLinks.sort()) digest.update('avatar:').update(link).update('\n');
   for (const key of [...objects.keys()].sort()) {
     let bytes;

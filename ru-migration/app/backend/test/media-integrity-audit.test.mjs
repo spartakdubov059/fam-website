@@ -12,7 +12,7 @@ const fakeSql = lists => ({ begin:async fn => {
 
 test('offline media audit verifies references and bytes and fails closed on gaps', async () => {
   const bytes = await sharp({ create:{ width:8, height:8, channels:3, background:'red' } }).webp().toBuffer();
-  const lists = [[{ object_key:key, user_id:user, status:'linked' }], [{ image_key:key, user_id:user }], [], []];
+  const lists = [[{ object_key:key, user_id:user, status:'linked' }], [{ id:'listing-1', school_id:'school-1', image_key:key, user_id:user }], [], []];
   const store = { get:async () => bytes };
   const run = (data, s = store) => auditPrivateMedia({ sql:fakeSql(data), store:s, writersStopped:true });
   assert.equal((await auditPrivateMedia({ sql:fakeSql(lists), store })).ok, false);
@@ -39,7 +39,7 @@ test('historical rejected avatar reviews do not require retained image files', a
 test('profile avatars must point to an approved review of the same owner', async () => {
   const bytes = await sharp({ create:{ width:8, height:8, channels:3, background:'red' } }).webp().toBuffer();
   const id = '123e4567-e89b-42d3-a456-426614174002';
-  const review = { id, image_key:key, user_id:user, status:'approved' };
+  const review = { id, school_id:'school-1', image_key:key, user_id:user, status:'approved' };
   const profile = { user_id:user, avatar_url:`/api/v1/avatars/${id}/photo` };
   const run = (r, p) => auditPrivateMedia({ sql:fakeSql([
     [{ object_key:key, user_id:user, status:'linked' }], [], [r], [], [p],
@@ -48,4 +48,16 @@ test('profile avatars must point to an approved review of the same owner', async
   assert.equal((await run({ ...review, status:'pending' }, profile)).code, 'MEDIA_AUDIT_BROKEN_AVATAR_PROFILE');
   assert.equal((await run(review, { ...profile, user_id:'other' })).code, 'MEDIA_AUDIT_BROKEN_AVATAR_PROFILE');
   assert.equal((await run(review, { ...profile, avatar_url:'https://legacy.invalid/avatar' })).code, 'MEDIA_AUDIT_BROKEN_AVATAR_PROFILE');
+});
+
+test('moving an image between records changes the restore fingerprint', async () => {
+  const bytes = await sharp({ create:{ width:8, height:8, channels:3, background:'red' } }).webp().toBuffer();
+  const run = id => auditPrivateMedia({ sql:fakeSql([
+    [{ object_key:key, user_id:user, status:'linked' }],
+    [{ id, school_id:'school-1', image_key:key, user_id:user }], [], [], [],
+  ]), store:{ get:async () => bytes }, writersStopped:true });
+  const before = await run('listing-1'), after = await run('listing-2');
+  assert.equal(before.ok, true);
+  assert.equal(after.ok, true);
+  assert.notEqual(before.content_sha256, after.content_sha256);
 });
