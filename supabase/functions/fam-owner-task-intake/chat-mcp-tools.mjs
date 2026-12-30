@@ -15,6 +15,7 @@ function spec(name,description,properties,scope){
     scope};
 }
 const tools=[
+  spec("submit_instruction","Принять обычную формулировку одного из поддерживаемых поручений. Неоднозначные запросы требуют уточнения. Исходный текст не сохраняется.",{instruction:{type:"string",minLength:1,maxLength:200},scope:{type:"string",enum:["FAM_CURRENT"]},idempotency_key:v4},WRITE),
   spec("submit_task","Принять фиксированную команду проверки штаба, юридического анализа, аудита или подготовки изменения интерфейса. Повторять только с прежним UUID. Принятие не означает выполнение.",{command:{type:"string",enum:[...ownerCommandKeys]},scope:{type:"string",enum:["FAM_CURRENT"]},idempotency_key:v4},WRITE),
   spec("get_task","Подтверждённое состояние одного поручения; ссылка на PR только после независимой QA и создания PR.",{request_id:uuid},READ),
   spec("get_boss_report","Краткий подтверждённый доклад по одному поручению, включая PR-ссылку после QA; не сводный отчёт всего штаба.",{request_id:uuid},READ),

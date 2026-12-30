@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { processOwnerTriage } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+import { createOwnerChatMcpDispatcher } from "../../supabase/functions/fam-owner-task-intake/chat-mcp-tools.mjs";
 import { createOwnerChatAdapter } from "../../supabase/functions/fam-owner-task-intake/chat-adapter.mjs";
 import { syncOwnerPrEvidence } from "../../scripts/fam-owner-pr-sync.mjs";
 
@@ -77,6 +78,48 @@ try {
   await query("begin; set local standard_conforming_strings=on; " +
     "insert into private.fam_owner_authorizations(user_id,enabled) values " +
     "('11111111-1111-4111-8111-111111111111',true) on conflict(user_id) do update set enabled=true;");
+  await query("savepoint natural_instruction_test;");
+  // Natural-language command through the actual owner SQL contract, worker
+  // and support checks. Only the canonical text is persisted.
+  const ownerSessionSql = "reset role; select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true); " +
+    "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; ";
+  const ownerRpc = async (name, args) => {
+    if (name === "submit_fam_owner_request") {
+      return query(ownerSessionSql + result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.submit_fam_owner_request(" +
+        quote(args.p_idempotency_key) + "::uuid," + quote(args.p_scope) + "," + quote(args.p_request_text) + ") t"));
+    }
+    if (name === "get_fam_owner_request_triage") {
+      return query(ownerSessionSql + result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_owner_request_triage(" +
+        quote(args.p_request_id) + "::uuid) t"));
+    }
+    throw new Error("unexpected_owner_rpc");
+  };
+  const dispatch = createOwnerChatMcpDispatcher({ audience: "https://synthetic.invalid/mcp", clock: () => 1000,
+    resolveOwnerSession: async () => ({ audience: "https://synthetic.invalid/mcp", expiresAt: 2000,
+      principalType: "owner", scopes: ["fam:owner:control","fam:owner:read"], ownerRpc }) });
+  const invoke = (name, args) => dispatch({ name, arguments: args, authorization: "Bearer synthetic-test-token-1234567890" });
+  const instructionKey = randomUUID();
+  const natural = await invoke("submit_instruction", { instruction: "Пожалуйста, покажи состояние штаба!",
+    scope: "FAM_CURRENT", idempotency_key: instructionKey });
+  assert.equal(natural.isError, false);
+  const naturalId = natural.structuredContent.request_id;
+  const naturalRepeated = await invoke("submit_instruction", { instruction: "Проверь состояние команды",
+    scope: "FAM_CURRENT", idempotency_key: instructionKey });
+  assert.equal(naturalRepeated.structuredContent.request_id, naturalId);
+  assert.equal(naturalRepeated.structuredContent.duplicate, true);
+  await query("reset role; select set_config('request.jwt.claim.role','service_role',true);");
+  assert.deepEqual(await processOwnerTriage(rpc), {claimed:1,plans:1,dispatched:0,clarification:0,unsaved:0});
+  await query("reset role; select set_config('request.jwt.claim.role','service_role',true); set local role service_role; " +
+    result("select to_json(public.process_fam_owner_support_handoffs(3))"));
+  const naturalReport = await invoke("get_boss_report", { request_id: naturalId });
+  assert.equal(naturalReport.structuredContent.lead_role, "orchestrator");
+  assert.equal(naturalReport.structuredContent.support_review?.contract_valid, true);
+  assert.equal(naturalReport.structuredContent.release_authorized, false);
+  const storedCanonical = await query("reset role; " + result(
+    "select to_json(request_text) from private.fam_owner_requests where id=" + quote(naturalId) + "::uuid"));
+  assert.equal(storedCanonical, "Покажи состояние штаба");
+
+  await query("reset role; rollback to savepoint natural_instruction_test; release savepoint natural_instruction_test;");
   // Exercise the same projection the owner reads, before and after the
   // worker handles requests. All writes remain in this rolled-back transaction.
   const refreshOwnerDigest = async () => {

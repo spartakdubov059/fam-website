@@ -8,16 +8,16 @@ const session={audience,expiresAt:2000,principalType:"owner",scopes:["fam:owner:
 const make=(resolveOwnerSession)=>createOwnerChatMcpDispatcher({resolveOwnerSession,audience,clock});
 const invoke=(call,name="history",args={limit:10},authorization=token)=>call({name,arguments:args,authorization});
 test("MCP schemas enumerate only implemented tools and cannot be mutated",()=>{
- const a=listOwnerChatMcpTools();assert.equal(a.length,8);
+ const a=listOwnerChatMcpTools();assert.equal(a.length,9);
  assert.equal(a.find(x=>x.name==="submit_task").annotations.readOnlyHint,false);
- assert.ok(a[0].inputSchema.properties.command.enum.includes("add_feedback_button"));
- assert.ok(a[0].inputSchema.properties.command.enum.includes("fix_announcements_display"));
+ assert.ok(a.find(x=>x.name==="submit_task").inputSchema.properties.command.enum.includes("add_feedback_button"));
+ assert.ok(a.find(x=>x.name==="submit_task").inputSchema.properties.command.enum.includes("fix_announcements_display"));
  for(const command of ["assess_team","review_legal_scope","inspect_staff_status"])
-   assert.ok(a[0].inputSchema.properties.command.enum.includes(command));
+   assert.ok(a.find(x=>x.name==="submit_task").inputSchema.properties.command.enum.includes(command));
  assert.equal(a.find(x=>x.name==="history").annotations.readOnlyHint,true);
  assert.ok(a.every(x=>x.inputSchema.additionalProperties===false));
- a[0].inputSchema.properties.command.enum.push("deploy");
- assert.equal(listOwnerChatMcpTools()[0].inputSchema.properties.command.enum.includes("deploy"),false);
+ a.find(x=>x.name==="submit_task").inputSchema.properties.command.enum.push("deploy");
+ assert.equal(listOwnerChatMcpTools().find(x=>x.name==="submit_task").inputSchema.properties.command.enum.includes("deploy"),false);
  assert.ok(!a.some(x=>["approve","deploy","merge","preview"].includes(x.name)));
 });
 test("missing, expired, wrong-audience or unprivileged grant cannot call queue",async()=>{

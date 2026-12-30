@@ -1,3 +1,4 @@
+import { resolveOwnerInstruction } from "./owner-instruction-routing.mjs";
 import { ownerLegalGuidance } from "../_shared/fam-legal-risk-options.mjs";
 import { getDevelopmentBrief } from "../_shared/fam-development-advisor.mjs";
 import { projectOwnerDailyDigest } from "./daily-digest.mjs";
@@ -202,6 +203,14 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
         if(!exact(args,[])) return deny("invalid_report_request");
         const digest=projectOwnerDailyDigest(await ownerRpc("get_fam_owner_daily_digest",{}));
         return digest ? Object.freeze({ok:true,digest}) : deny("daily_report_unverified");
+      }
+      if(operation === "submit_instruction") {
+        if(!exact(args,["instruction","scope","idempotency_key"]) ||
+          args.scope!=="FAM_CURRENT" || !v4(args.idempotency_key)) return deny("invalid_command");
+        const command=resolveOwnerInstruction(args.instruction);
+        if(!command) return deny("instruction_needs_clarification");
+        args={command,scope:args.scope,idempotency_key:args.idempotency_key};
+        operation="submit_task";
       }
       if(operation === "submit_task") {
         if(!exact(args,["command","scope","idempotency_key"]) || !Object.hasOwn(commands,args.command) ||
