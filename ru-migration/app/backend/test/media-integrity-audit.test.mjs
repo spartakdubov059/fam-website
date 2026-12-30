@@ -27,3 +27,11 @@ test('offline media audit verifies references and bytes and fails closed on gaps
   assert.equal((await run([lists[0], lists[1], [], Array(60001)])).code, 'MEDIA_AUDIT_INCOMPLETE_INVENTORY');
   assert.equal((await run([[{ object_key:key, status:'linked' }], [], [], []])).code, 'MEDIA_AUDIT_INVALID_UPLOAD');
 });
+
+test('historical rejected avatar reviews do not require retained image files', async () => {
+  const statements = [];
+  const sql = { begin:async fn => fn(async strings => { statements.push(strings.join('')); return [[]]; }) };
+  const result = await auditPrivateMedia({ sql, store:{ get:async () => { throw Error(); } }, writersStopped:true });
+  assert.equal(result.ok, true);
+  assert.match(statements.find(statement => statement.includes('fam_avatar_reviews')), /status IN \('pending','approved'\)/);
+});

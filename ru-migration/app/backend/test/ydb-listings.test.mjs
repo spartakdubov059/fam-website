@@ -1091,6 +1091,8 @@ test('pending-media cleanup protects expired uploads still referenced by an idea
     assert.deepEqual(await repo.claimExpiredPendingImages(5), []);
     assert.ok(calls.some(text => text.includes("SET status = 'linked', claim_token = ''")));
     assert.equal(calls.some(text => text.includes("SET status = 'deleting'")), false);
+    if (linkedTable === 'fam_avatar_reviews') assert.ok(calls.some(text =>
+      text.includes("status IN ('pending','approved')")));
   }
 });
 

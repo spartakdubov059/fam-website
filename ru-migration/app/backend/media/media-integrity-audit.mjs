@@ -17,7 +17,8 @@ export async function auditPrivateMedia({ sql, store, writersStopped = false } =
       const results = [
         await tx`SELECT object_key,user_id,status FROM fam_pending_media LIMIT 60001;`,
         await tx`SELECT image_key,user_id FROM fam_listings LIMIT 60001;`,
-        await tx`SELECT image_key,user_id FROM fam_avatar_reviews LIMIT 60001;`,
+        // Rejected reviews retain history, but their images are queued for deletion.
+        await tx`SELECT image_key,user_id FROM fam_avatar_reviews WHERE status IN ('pending','approved') LIMIT 60001;`,
         await tx`SELECT object_key AS image_key,user_id FROM fam_idea_images LIMIT 60001;`,
       ];
       return results.map(result => result?.[0]);

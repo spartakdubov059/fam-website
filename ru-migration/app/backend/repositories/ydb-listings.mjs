@@ -1404,7 +1404,8 @@ export function createYdbListingsRepository(sql, { initialAdminSchoolIds = parse
             await tx`UPDATE fam_pending_media SET status = 'linked', claim_token = '' WHERE object_key = ${objectKey};`;
             continue;
           }
-          const linkedAvatar = await tx`SELECT id FROM fam_avatar_reviews WHERE image_key = ${objectKey} LIMIT 1;`;
+          const linkedAvatar = await tx`SELECT id FROM fam_avatar_reviews WHERE image_key = ${objectKey}
+            AND status IN ('pending','approved') LIMIT 1;`;
           if (linkedAvatar?.[0]?.length) {
             await tx`UPDATE fam_pending_media SET status = 'linked', claim_token = '' WHERE object_key = ${objectKey};`;
             continue;
