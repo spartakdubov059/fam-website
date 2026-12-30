@@ -53,7 +53,8 @@ command -v podman >/dev/null || { echo 'Podman не найден.' >&2; exit 1; 
 export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
 machine="${FAM_RU_PODMAN_CONNECTION:-}"
 if [[ -z "$machine" ]]; then
-  machine=$(podman machine list --format '{{.Name}}' | sed 's/[*]$//' | grep '^famru-demo-rosetta' | head -n 1 || true)
+  # Select only machines dedicated to this preview, never unrelated machines.
+  machine=$(podman machine list --format '{{.Name}}' | sed 's/[*]$//' | grep -E '^(volna-ru-firstboot-|famru-demo-rosetta)' | head -n 1 || true)
 fi
 [[ "$machine" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo 'Создайте машину с Rosetta по инструкции local-staging/README.md.' >&2; exit 1; }
 [[ "$(podman machine inspect "$machine" --format '{{.Rosetta}}')" == true ]] ||
