@@ -1,0 +1,43 @@
+{
+  "verified_revision": "6cdc4f01101ea5f6579ad8072c272a249216db6b",
+  "scope": "local_disposable_synthetic_postgres_workflow_subset",
+  "postgres": "17.11",
+  "psql": "19.0",
+  "locale": "en_US.UTF-8",
+  "workflow": ".github/workflows/fam-owner-staff-integration.yml",
+  "sql_file_and_statement_invocations": 74,
+  "sql_completed": true,
+  "integration_checks": {
+    "fam-owner-code-dispatch-rehearsal": true,
+    "fam-owner-worker-handoff-rehearsal": true,
+    "fam-worker-recovery-concurrency": true,
+    "fam-owner-lifecycle-rehearsal": true,
+    "fam-staff-disposable-rehearsal": true
+  },
+  "not_run": [
+    "complete CI workflow with Docker",
+    "cloud deployment and live services"
+  ],
+  "network": "Unix socket only; no TCP listener",
+  "production_connected": false,
+  "limitations": [
+    "Synthetic fixtures, not a restored production database",
+    "CI guard environment set only for the disposable local cluster",
+    "Docker replay unavailable; local alternate replay is not equivalent to required Docker CI isolation",
+    "Edge uses synthetic RPC transport over local PostgreSQL, not live PostgREST"
+  ],
+  "local_candidate_replay": {
+    "patch_sha256": "38de1e72e69369dd09a474fec94e3dbd843ad788c8080f1b4db0bf4e3ce4188d",
+    "synthetic_commit": "052f3df9299c7ac01b3eb73a2b5f4350ae3b8706",
+    "method": "validated canonical fixture; macOS sandbox with loopback only instead of Docker",
+    "security_moderation_tests_passed": 600,
+    "skipped": 1,
+    "new_model_run": false
+  },
+  "edge_typecheck": {
+    "deno": "2.5.6",
+    "passed": true,
+    "functions": 3,
+    "unit_tests_passed": 2
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "tested_commit": "931cbc0",
+  "scope": "local macOS sandbox, security and moderation Node tests",
+  "tests": 608,
+  "passed": 607,
+  "failed": 0,
+  "skipped": 1,
+  "network": "denied except loopback",
+  "production_verified": false,
+  "limitations": "Docker CI runner and cloud workflow not executed",
+  "skipped_reason": "Linux shared-library loader test skipped on macOS"
+}

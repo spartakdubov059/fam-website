@@ -1,4 +1,9 @@
+import { readBoundedRequest } from "../_shared/fam-bounded-request.mjs";
 import { analyzeCronRunHealth } from "./cron-health.mjs";
+import { requireAggregateCount, requireReportDate, requireSiteErrorEvents } from "./aggregate-validation.mjs";
+import { processOwnerTriage } from "./owner-triage.mjs";
+import { workerOutcome, processQueueBatch, finishTechnicalWithConfirmation } from "./worker-outcome.mjs";
+import { formatStaffDailyDigest } from "./staff-daily-digest.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const WORKER_TOKEN = Deno.env.get("FAM_AGENT_WORKER_TOKEN") ?? "";
@@ -55,12 +60,19 @@ function adminHeaders(): Record<string, string> {
 }
 
 async function rpc(name: string, body: Record<string, unknown>): Promise<any> {
-  const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
-    method: "POST",
-    headers: adminHeaders(),
-    body: JSON.stringify(body),
-  });
-  const raw = await response.text();
+  let response: Response;
+  let raw: string;
+  try {
+    response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + name, {
+      method: "POST", redirect: "error",
+      headers: adminHeaders(),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    raw = await response.text();
+  } catch {
+    throw new Error("rpc_transport_unconfirmed");
+  }
   let data: any = null;
   if (raw) {
     try { data = JSON.parse(raw); } catch { data = null; }
@@ -85,26 +97,41 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: "unauthorized" }, 401);
   }
 
+  const bounded = await readBoundedRequest(req, 2048);
+  if (!bounded.ok) return json({ ok: false, error: bounded.code }, bounded.code === "request_too_large" ? 413 : 400);
   let limit = 3;
   try {
-    const body = await req.json();
+    const body = bounded.text ? JSON.parse(bounded.text) : null;
     if (body && Number.isInteger(body.limit)) limit = Math.min(5, Math.max(1, body.limit));
   } catch {
-    // An empty body is valid; the worker uses the safe default batch size.
+    return json({ ok: false, error: "invalid_json" }, 400);
   }
 
   try {
-    const tasks = await rpc("claim_fam_agent_tasks", {
-      p_worker_id: WORKER_ID,
-      p_limit: limit,
-      p_lease_seconds: 120,
-    });
-
-    if (!Array.isArray(tasks)) return json({ ok: false, error: "invalid_queue_response" }, 502);
-
-    let completed = 0;
-    let blocked = 0;
-    for (const task of tasks) {
+    // Fence each invocation independently. A late response from an expired
+    // invocation must not finish a task reclaimed by a newer invocation.
+    const executionId = WORKER_ID + "-" + crypto.randomUUID();
+    let triageUnavailable = false;
+    let supportUnavailable = false;
+    let ownerTriage = { claimed: 0, plans: 0, dispatched: 0, clarification: 0, unsaved: 0 };
+    try {
+      ownerTriage = await processOwnerTriage(rpc, WORKER_ID);
+    } catch {
+      triageUnavailable = true;
+      console.error("fam_owner_triage_failed", JSON.stringify({ code: "triage_unavailable" }));
+    }
+    try {
+      const count = await rpc("process_fam_owner_support_handoffs", { p_limit: 3 });
+      if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error("invalid_support_result");
+    } catch {
+      supportUnavailable = true;
+      console.error("fam_owner_support_failed", JSON.stringify({ code: "support_unavailable" }));
+    }
+    // Fixed codes only. Never log exception messages, task identifiers or payloads.
+    const queueDiagnostics: Record<string, number> = {};
+    const batch = await processQueueBatch(limit, () => rpc("claim_fam_agent_tasks", {
+      p_worker_id: executionId, p_limit: 1, p_lease_seconds: 120,
+    }), async (task: any) => {
       const queueHealthTask = task?.agent_key === "quality" &&
         task?.task_type === "queue_health_check" &&
         task?.approval_required === false;
@@ -122,14 +149,12 @@ Deno.serve(async (req: Request) => {
       let status: "completed" | "blocked" = "blocked";
       let summary = "Задача остановлена: её тип не входит в разрешённый список безопасного исполнителя.";
 
-      const count = (value: unknown): number => {
-        const parsedValue = Number(value);
-        return Number.isSafeInteger(parsedValue) && parsedValue >= 0 ? parsedValue : 0;
-      };
+      let technicalEvidence: { healthy: boolean; reasons: string[] } | null = null;
+      const count = requireAggregateCount;
 
       if (queueHealthTask) {
         // This RPC returns aggregate queue counts only; it never reads task payloads or student content.
-        const health = await rpc("get_fam_agent_queue_health", {});
+        const health = await rpc("get_fam_current_staff_queue_health", {});
         if (!health || typeof health !== "object" || Array.isArray(health)) {
           throw new Error("invalid_queue_health_response");
         }
@@ -152,13 +177,13 @@ Deno.serve(async (req: Request) => {
         // operational-only digest. Safety and account-related metrics are intentionally excluded.
         const digest = await rpc("get_fam_agent_task_daily_digest", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!digest || typeof digest !== "object" || Array.isArray(digest)) {
           throw new Error("daily_report_digest_unavailable");
         }
 
-        const reportDate = typeof digest.report_date === "string" ? digest.report_date : "дата не указана";
+        const reportDate = requireReportDate(digest.report_date);
         status = "completed";
         summary = "Ежедневная операционная сводка FAM за " + reportDate + ". " +
           "Активных объявлений: " + count(digest.active_listings) + "; новых за сутки: " +
@@ -167,13 +192,14 @@ Deno.serve(async (req: Request) => {
           count(digest.completed_tasks_24h) + "; заблокировано за сутки: " +
           count(digest.blocked_tasks_24h) + "; ошибок за сутки: " + count(digest.failed_tasks_24h) + ". " +
           "Использованы только агрегированные рабочие показатели; личные данные, сообщения, " +
-          "объявления, сигналы безопасности и обращения по аккаунтам не читались.";
+          "объявления, сигналы безопасности и обращения по аккаунтам не читались. " +
+          (formatStaffDailyDigest(digest.staff_digest) ?? "Разбивка по сотрудникам не подтверждена.");
       } else if (systemHealthTask) {
         // The RPC exposes fixed infrastructure metadata and aggregate counters only.
         // It verifies that this exact task is leased to the current worker.
         const health = await rpc("get_fam_agent_task_system_health", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!health || typeof health !== "object" || Array.isArray(health)) {
           throw new Error("system_health_result_unavailable");
@@ -186,7 +212,12 @@ Deno.serve(async (req: Request) => {
         const permissions = health.rpc_permissions && typeof health.rpc_permissions === "object"
           ? health.rpc_permissions
           : {};
-        const queue = health.queue && typeof health.queue === "object" ? health.queue : {};
+        // The legacy system-health RPC includes global queue counts. Reports for
+        // this project must use the same scope as the staff digest.
+        const queue = await rpc("get_fam_current_staff_queue_health", {});
+        if (!queue || typeof queue !== "object" || Array.isArray(queue)) {
+          throw new Error("invalid_queue_health_response");
+        }
         const extensionChecks = [extensions.pg_cron, extensions.pg_net];
         const installedExtensions = extensionChecks.filter((item: any) => item?.installed === true).length;
         const activeSchedules = jobs.filter((item: any) =>
@@ -198,10 +229,19 @@ Deno.serve(async (req: Request) => {
         // The database RPC checks configuration; this second check verifies the latest real
         // pg_cron executions so an enabled but failing/stale schedule is never reported healthy.
         const overallOk = health.overall_ok === true && cronHealth.ok;
-
+        const reasons = [
+          ...(health.extensions_ok !== true ? ["extensions"] : []),
+          ...(health.schedules_ok !== true ? ["schedule"] : []),
+          ...(!cronHealth.ok ? ["cron_execution"] : []),
+          ...(health.rpc_permissions_ok !== true ? ["rpc_permissions"] : []),
+        ];
+        // Unknown failure modes must not be stored as a healthy observation.
+        if (!overallOk && reasons.length === 0) throw new Error("technical_health_reason_unavailable");
         const queued = count(queue.queued);
         const expiredLeases = count(queue.expired_leases);
         const failedLast24h = count(queue.failed_last_24h);
+
+        technicalEvidence = { healthy: overallOk, reasons };
         const cronIssues = cronHealth.issues.slice(0, 4).map((issue) =>
           issue.job + ": " + issue.reason
         );
@@ -223,7 +263,7 @@ Deno.serve(async (req: Request) => {
         // Read only fixed, aggregated event counters; no text, identifiers, URLs, or stack traces are stored.
         const digest = await rpc("get_fam_agent_task_site_error_digest", {
           p_task_id: task.id,
-          p_worker_id: WORKER_ID,
+          p_worker_id: executionId,
         });
         if (!digest || typeof digest !== "object" || Array.isArray(digest)) {
           throw new Error("site_error_digest_unavailable");
@@ -231,11 +271,8 @@ Deno.serve(async (req: Request) => {
 
         const total24h = count(digest.total_events_24h);
         const lastHour = count(digest.events_last_hour);
-        const events = Array.isArray(digest.events) ? digest.events.slice(0, 6) : [];
-        const details = events.map((item: any) =>
-          String(item?.event_code ?? "unknown") + "/" +
-          String(item?.page_area ?? "unknown") + ": " +
-          count(item?.occurrences)
+        const details = requireSiteErrorEvents(digest.events).slice(0, 6).map((item: any) =>
+          item.event_code + "/" + item.page_area + ": " + item.occurrences
         ).join("; ");
 
         status = "completed";
@@ -244,20 +281,30 @@ Deno.serve(async (req: Request) => {
           (details ? "Категории: " + details + ". " : "") +
           "Собраны только агрегированные коды ошибок и разделы; личные данные не собирались.";
       }
-      const saved = await rpc("finish_fam_agent_task", {
-        p_task_id: task.id,
-        p_worker_id: WORKER_ID,
-        p_status: status,
-        p_summary: summary,
-      });
+      if (systemHealthTask && !technicalEvidence) throw new Error("technical_evidence_missing");
+      const saved = systemHealthTask && technicalEvidence
+        ? await finishTechnicalWithConfirmation(rpc, {
+          p_task_id: task.id, p_worker_id: executionId, p_healthy: technicalEvidence.healthy,
+          p_reasons: technicalEvidence.reasons, p_summary: summary,
+        })
+        : await rpc("finish_fam_agent_task", {
+          p_task_id: task.id, p_worker_id: executionId, p_status: status, p_summary: summary,
+        });
 
-      if (saved === true) {
-        if (status === "completed") completed++;
-        else blocked++;
-      }
-    }
+      return saved === true ? status : "unsaved";
+    }, (code: string) => {
+      queueDiagnostics[code] = (queueDiagnostics[code] || 0) + 1;
+    });
 
-    return json({ ok: true, claimed: tasks.length, completed, blocked });
+    const outcome = workerOutcome({ ...batch, ownerTriage, triageUnavailable, supportUnavailable });
+    if (outcome.status !== 200) console.error("fam_worker_outcome", JSON.stringify({
+      code: "worker_partial_failure", queue_diagnostics: queueDiagnostics,
+    }));
+    // Record only a fixed outcome. If the database cannot be reached, the
+    // missing heartbeat becomes stale in the control tower.
+    const recorded = await rpc("record_fam_worker_execution", { p_outcome: outcome.status === 200 ? "ok" : "partial" });
+    if (recorded !== true) return json({ ok: false, error: "worker_health_not_recorded" }, 503);
+    return json(outcome.body, outcome.status);
   } catch {
     return json({ ok: false, error: "worker_execution_failed" }, 500);
   }

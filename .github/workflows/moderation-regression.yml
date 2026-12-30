@@ -8,6 +8,11 @@ on:
       - 'supabase/**'
       - 'tests/**'
       - 'index.html'
+      - 'css/**'
+      - 'js/**'
+      - 'assets/**'
+      - 'docs/**'
+      - 'scripts/**'
       - 'volna-banner-*.jpg'
       - '.github/workflows/**'
   pull_request:
@@ -28,12 +33,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Run moderation tests
-        run: node --test tests/moderation/*.test.mjs tests/security/*.test.mjs
+        run: node scripts/fam-run-isolated-tests.mjs tests/moderation/*.test.mjs tests/security/*.test.mjs
       - name: Check Qwen bridge client syntax
         run: node --check scripts/fam-agent-bridge.mjs
       - name: Check local Qwen model runner syntax

@@ -33,3 +33,12 @@ GitHub Actions runs were inspected for the recorded historical revisions of PRs 
 PR [308](https://github.com/spartakdubov059/fam-website/pull/308) was also observed before this update. Its moderation check succeeded, but the observation workflow differed from main, no owner or independent approval was present, and the PR was not merged. The decision was unconfirmed.
 
 No comparable manual duration or end-to-end completion timestamp was available. Time saved is unmeasured. No release is confirmed by this sample. No production or database changes were made.
+
+## Проверка основной ветки и актуальности решения
+
+Наблюдатель принимает только PR в `main`. Для объединённого PR он сверяет
+коммит объединения с текущей основной веткой через GitHub Compare. Отдельно
+проверяются развёртывание и проверка после публикации. Перед подтверждением
+повторно читаются отзывы, команды владельца и состояние PR. Изменение снимка
+снимает подтверждение. Это проверка наблюдаемого состояния, она не разрешает
+автоматическое объединение или публикацию.

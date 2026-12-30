@@ -1,0 +1,35 @@
+name: FAM legal publication source probe
+on:
+  pull_request:
+    paths:
+      - "scripts/fam-legal-publication-monitor.mjs"
+      - "scripts/fam-legal-publication-pages.mjs"
+      - "scripts/fam-legal-reference-probe.mjs"
+      - "scripts/fam-legal-source-diagnostics.mjs"
+      - "tests/security/fam-legal-reference-probe.test.mjs"
+      - ".github/workflows/fam-legal-publication-probe.yml"
+permissions:
+  contents: read
+jobs:
+  public-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "22"
+      - name: Проверить диагностику справочного каталога
+        run: node --test tests/security/fam-legal-reference-probe.test.mjs
+      - name: Проверить доступность первой страницы официального индекса
+        run: node scripts/fam-legal-source-diagnostics.mjs "$RUNNER_TEMP/legal-source-diagnostics.json"
+      - name: Сохранить обезличенную диагностику источника
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legal-source-diagnostics
+          path: ${{ runner.temp }}/legal-source-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 3

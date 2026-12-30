@@ -52,7 +52,7 @@ test("Qwen lease recovery only closes expired tasks owned by the Qwen worker and
 
 test("new Qwen recovery migration requeues only expired retryable Qwen tasks and clears stale lifecycle", () => {
   const migration = readFileSync(
-    new URL("../../supabase/migrations/20261123013000_fam_qwen_retry_recovery.sql", import.meta.url),
+    new URL("../../supabase/migrations/20261123031859_fam_qwen_retry_recovery.sql", import.meta.url),
     "utf8",
   );
   assert.match(migration, /t\.claimed_by = p_worker_id/i);
@@ -61,4 +61,15 @@ test("new Qwen recovery migration requeues only expired retryable Qwen tasks and
   assert.match(migration, /result_summary = 'Ограниченное техническое задание принято локальным анализатором\.'/i);
   assert.match(migration, /for update skip locked/i);
   assert.doesNotMatch(migration, /delete from private\.fam_agent_tasks/i);
+});
+
+test("candidate fences previous runs while recovering expired Qwen leases", () => {
+  const fence = readFileSync(new URL("../../supabase/migrations/20261217130000_fam_qwen_attempt_fencing.sql", import.meta.url), "utf8");
+  const replay = readFileSync(new URL("../sql/fam-owner-triage-replay.sql", import.meta.url), "utf8");
+  assert.match(fence, /Unexpected Qwen lease recovery fence/);
+  assert.match(fence, /t\.claimed_by ~ '\^fam-agent-qwen-coder-v1/);
+  for (const marker of ["prior_run_heartbeat_rejected", "prior_run_advance_rejected",
+    "prior_run_finish_rejected", "recovered_task_still_owned_by_current_run", "no_third_qwen_attempt"]) {
+    assert.ok(replay.includes(marker), marker);
+  }
 });

@@ -43,7 +43,7 @@ test("INTEGRATOR never assigns an automatic winner or a merge order", () => {
   assert.match(report, /очередь проверки/i);
   assert.match(report, /#2 → #1/);
   assert.match(report, /черновики: #1/);
-  assert.match(report, /Выбрать основной PR вручную/);
+  assert.match(report, /Назначить ответственный PR вручную/);
   assert.doesNotMatch(report, /автоматического merge разрешено/);
 });
 
@@ -77,12 +77,12 @@ test("INTEGRATOR escapes untrusted file paths before writing GitHub issue", () =
   assert.match(report, /&lt;script&gt;/);
 });
 
-test("RECRUITER stops suggesting a specialist after it has been hired", () => {
+test("Advisor recommends integration improvements within the existing team", () => {
   const gaps = [{ prs: [1, 2] }, { prs: [2, 3] }, { prs: [1, 3] }];
-  assert.equal(proposeRecruitment({ disputes: gaps }).at(0).key, "integration_specialist");
-  assert.deepEqual(proposeRecruitment({
-    disputes: gaps, activeRoles: ["integration_specialist"],
-  }), []);
+  const [proposal] = proposeRecruitment({ disputes: gaps });
+  assert.equal(proposal.key, "integration_workflow");
+  assert.equal(proposal.role, "Связной");
+  assert.match(proposal.permissions, /Без изменения и объединения/);
 });
 
 test("INTEGRATOR appears in the existing single governance issue report", () => {
@@ -96,7 +96,20 @@ test("INTEGRATOR appears in the existing single governance issue report", () => 
     now: Date.parse("2026-11-13T19:00:00Z"),
   });
   assert.match(report, /## INTEGRATOR/);
-  assert.match(report, /## RECRUITER/);
+  assert.match(report, /## Советник — развитие команды/);
   assert.match(report, /## INSPECTOR/);
   assert.match(report, /защищённых файлов/);
+});
+
+test("INTEGRATOR reports incomplete evidence even when no overlaps are known", () => {
+  const plan = buildIntegrationPlan({ pulls: [{ number: 1, files: null }], limited: true });
+  assert.match(formatIntegrationPlan(plan), /Выборка PR или списков файлов неполная/);
+});
+
+test("INTEGRATOR prioritizes protected paths beyond the display limit", () => {
+  const files = Array.from({ length: 8 }, (_, i) => "web/file" + i + ".js");
+  files.push("supabase/functions/example.ts");
+  const plan = buildIntegrationPlan({ disputes: [{ prs: [1, 2], files }] });
+  assert.equal(plan.groups[0].highRisk, true);
+  assert.equal(plan.groups[0].files.length, 8);
 });

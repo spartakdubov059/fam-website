@@ -1,0 +1,21 @@
+✔ queue pickup is periodic and model setup remains gated by a successful claim (1.517208ms)
+✔ staff prioritizes owner work and never dispatches twice (0.833375ms)
+✔ uncertain owner reservation suppresses inspector dispatch (0.164708ms)
+✔ inspector can dispatch when no owner reservation exists (0.089875ms)
+✔ synthetic cycles do not reserve owner work (0.0825ms)
+✔ owner dispatch requires a confirmed reservation and never retries ambiguous dispatch (0.128417ms)
+✔ owner bridge sends no task contents and rejects malformed reservations (0.409167ms)
+✔ unapproved automatic Qwen never reserves, enqueues or dispatches (0.087041ms)
+✔ model workflow requires opt-in or an explicitly confirmed owner experiment (0.411625ms)
+✔ an exact change to the existing timeAgo function can use an unchanged independent regression test (0.576625ms)
+✔ rejects no-op changes, changes outside the function, and missing function (0.663625ms)
+✔ rejects duplicate function declarations and function changes with unrelated edits (0.062167ms)
+✔ rejects malformed or non-string source (0.052167ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 75.914625

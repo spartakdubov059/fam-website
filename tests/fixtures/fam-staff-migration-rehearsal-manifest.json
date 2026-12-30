@@ -1,0 +1,206 @@
+[
+  {
+    "file": "20261202201152_fam_owner_request_inbox.sql",
+    "sha256": "30f8e467fe49f6ec40dbd7589b200fd7d7fc0cc550e9a6d0efcaa424845cb6be"
+  },
+  {
+    "file": "20261202202641_fam_qwen_qa_failure_stage.sql",
+    "sha256": "bafce8c54635b87aacaa2002a1afc1dd9bf6a2fb65c84830d3df2954013efd75"
+  },
+  {
+    "file": "20261202202908_fam_owner_request_boss_triage.sql",
+    "sha256": "8a17cfed2835dd20f9b6aa8f210610b1ef6dcab9506ff653b21ea256ea4a90ac"
+  },
+  {
+    "file": "20261202211356_fam_owner_request_executor_dispatch.sql",
+    "sha256": "1631d84b7fa29dadef03134bc77d29a6e4e413990ecf7608d724634e5bee8e45"
+  },
+  {
+    "file": "20261203133000_fam_owner_request_run_scoped_qwen_evidence.sql",
+    "sha256": "594cb77d01eef9250fee08ba764d8f003ce15516b27d99338580943a21273f48"
+  },
+  {
+    "file": "20261203143000_fam_owner_request_task_text_retention.sql",
+    "sha256": "b45ffe2f7dec90cbdc897b2f5088589bcda9f5d24ed7ab996ee4b2e78622daa9"
+  },
+  {
+    "file": "20261203153000_fam_owner_worker_role_fallback.sql",
+    "sha256": "f90eee35e5f53c2844fe6af2c3dc1e3ddc91f79c18433e0afa0a93790a3ae0eb"
+  },
+  {
+    "file": "20261217100000_fam_inspector_dispatch_recovery.sql",
+    "sha256": "cf2b2e1b1c1bb442029c503a2f80c8111ee1691bc5fd95c541b5443b2f8b39e0"
+  },
+  {
+    "file": "20261217110000_fam_development_advisor_safe_snapshots.sql",
+    "sha256": "8c3d00f93a6ac604b7375fc5ac8f2c384779a8e0bffa572542825561ac79b0ef"
+  },
+  {
+    "file": "20261217120000_fam_moderator_safe_aggregate.sql",
+    "sha256": "adb5838598ec076f84caa0dbf29eced55fe66a7b13c5f43dcaa4de87ee598134"
+  },
+  {
+    "file": "20261217130000_fam_qwen_attempt_fencing.sql",
+    "sha256": "07a812abfac82eb7590de3da52fce49a8dfc915fcdc42f86c7d84a47a13bc289"
+  },
+  {
+    "file": "20261217140000_fam_qwen_qa_failure_transition.sql",
+    "sha256": "84728f30bf9891bc47ed704237108e63348df76d2048e5b2d925f50e4e91f32e"
+  },
+  {
+    "file": "20261217150000_fam_owner_dispatch_reservation.sql",
+    "sha256": "7d2b1c65b894dbde85093e22f99fdbc6e1876ec81b9b5feccf99da47caab86fd"
+  },
+  {
+    "file": "20261217160000_fam_owner_pr_evidence.sql",
+    "sha256": "a2534112ce5f5702eba197c515c6515e57e3130d414e3d70d9568d1643f017e7"
+  },
+  {
+    "file": "20261217170000_fam_expired_coder_dispatch_recovery.sql",
+    "sha256": "ef6beec7dbda85e9e523a172415747be7a0f21937076deaf26aee44e52288e1f"
+  },
+  {
+    "file": "20261217180000_fam_owner_canonical_request_phrases.sql",
+    "sha256": "49c50167b7d535476d2b77c46cf626fcfccaba676c6a22c8f34f469985c2dce5"
+  },
+  {
+    "file": "20261217190000_fam_legal_publication_archive.sql",
+    "sha256": "a1a9c45404ccf8e3d29562b82d13aa86c7a664a9e88ea497aea8f9b46e129885"
+  },
+  {
+    "file": "20261217200000_fam_staff_deadline_aggregates.sql",
+    "sha256": "8094a21e375a827404e6293f6e652c8690037b0d04f04e546d65a5c50ede71e5"
+  },
+  {
+    "file": "20261217210000_fam_qwen_bounded_qa_retry.sql",
+    "sha256": "e84faa0b0b6d5e996b3ef26d3c5883573cba06f0eae90a9f1a32bf5bd93c63e0"
+  },
+  {
+    "file": "20261217220000_fam_verified_agent_memory.sql",
+    "sha256": "51e0eca8348b203d8c818ab6697516cd57ef0f926b78d158ae0a2c4982dd5ae3"
+  },
+  {
+    "file": "20261217230000_fam_owner_phrase_variants.sql",
+    "sha256": "78cb2dc56cd2859d58bbb73abee99486ad83043ffa48174292d47f8a096ad0ec"
+  },
+  {
+    "file": "20261218000000_fam_worker_claim_scope.sql",
+    "sha256": "a0b6a3c0a5e54a320efdf8297c19885f4fb0bc8c111a3b84af243e72e6a74ed5"
+  },
+  {
+    "file": "20261218001000_fam_worker_execution_health.sql",
+    "sha256": "14e9ca23fb90f4a9e4c97daa94102a4dd0d9b44645c63d8b80719bbc70bb65b4"
+  },
+  {
+    "file": "20261218002000_fam_legal_observation_dates.sql",
+    "sha256": "a7c6f7841392fcfc75e850707cac4fa3dad31c568769aef219fa05dc34b2dcde"
+  },
+  {
+    "file": "20261218003000_fam_reserved_owner_claim_priority.sql",
+    "sha256": "1dfbaf51d6abd34f705a94926167d622d0ff408115b3a8f1e9ae3bccbcac88b5"
+  },
+  {
+    "file": "20261218004000_fam_owner_polite_request_forms.sql",
+    "sha256": "89023166d267e70d42bda27fb5734a4a0cf74b1cfe70ff171179ac870ae67d00"
+  },
+  {
+    "file": "20261218005000_fam_owner_legal_advisory.sql",
+    "sha256": "e5997cf81a9fe88a517e725d231ffd36114ca7c52033dde40ea3da08b216d4e7"
+  },
+  {
+    "file": "20261218006000_fam_owner_operations_snapshot.sql",
+    "sha256": "f72e7644c5befab044256439716fbf652a3e47dd3c2d1145cbc9d62dc81961ba"
+  },
+  {
+    "file": "20261218007000_fam_owner_security_snapshot.sql",
+    "sha256": "c31a7114005432fb56f970c09708875ca292ac9e146a6418d8ec603cfce8f849"
+  },
+  {
+    "file": "20261218008000_fam_owner_development_advisory.sql",
+    "sha256": "1b2866534c2b37a8e1d58bd5c9c25a46bc8287c6a112025dfebe569fff8efed6"
+  },
+  {
+    "file": "20261218009000_fam_owner_no_patch_requires_review.sql",
+    "sha256": "0b7441013c4529c5b37215c4aa17c9a123a0798c5eb7bec0444128589009ef6b"
+  },
+  {
+    "file": "20261218010000_fam_owner_completion_evidence.sql",
+    "sha256": "015d34cd57b2cac8e67f84b097490d62c636e81f22e8366f8931bd617917dc22"
+  },
+  {
+    "file": "20261218011000_fam_confirm_pr_record_replay.sql",
+    "sha256": "9182f7846a6e0f8aa408df279ecd4e2f8437ca3d24a2378b84967799bad432e9"
+  },
+  {
+    "file": "20261218012000_fam_legal_observation_delta.sql",
+    "sha256": "c25d67c521e05fa1496bddcf456c3fc134416db3db6ebcd1df050158cb589665"
+  },
+  {
+    "file": "20261218013000_fam_owner_staff_snapshot.sql",
+    "sha256": "072872e89f5b76dd856ab3fa9b2bd03749b4a1e7d539f40271280e1037b80193"
+  },
+  {
+    "file": "20261218014000_fam_technical_health_handoff.sql",
+    "sha256": "68ab607921c054262e843f3d9a5603a3119d88c4da078c10b7a50f2626bbd87e"
+  },
+  {
+    "file": "20261218015000_fam_worker_audited_recovery.sql",
+    "sha256": "f706e63b1969f2b16887a981e78948226bbd7791a7d4251a571b240bb453385e"
+  },
+  {
+    "file": "20261218016000_fam_owner_technical_snapshot.sql",
+    "sha256": "c957b31d1b82908933674277dbccd20ac89b28bc9012f4254744893921340e48"
+  },
+  {
+    "file": "20261218017000_fam_owner_triage_bounded_recovery.sql",
+    "sha256": "c4ba5651ea089409bce833ebf8fc0a98ccdaa80cc740bca38a3f69e32d0ff7a2"
+  },
+  {
+    "file": "20261218018000_fam_staff_handoff_evidence.sql",
+    "sha256": "98005d74adb9b4180d055099641fd5510104f9c90a019b54f34ffdb3bbe67d42"
+  },
+  {
+    "file": "20261218019000_fam_owner_revision_changed.sql",
+    "sha256": "2b67627d364956f4a81ad97507b15b99a982d5a644f19175e29babdc873ea7f9"
+  },
+  {
+    "file": "20261218020000_fam_owner_execution_approval_reason.sql",
+    "sha256": "48788e0d9902849435841529afa94de3d1593cd06f2871e5a8ce2b74f65784ce"
+  },
+  {
+    "file": "20261218021000_fam_owner_support_handoffs.sql",
+    "sha256": "060cbf21555c9047ba72825492923d3cf9db777c836f4f6c4f472ede2c50408d"
+  },
+  {
+    "file": "20261218022000_fam_staff_daily_digest.sql",
+    "sha256": "38a2e2523e2b626403fd497b84b388ad24c94b2c494dff401ed3b16fd51ad7cd"
+  },
+  {
+    "file": "20261218023000_fam_owner_daily_digest.sql",
+    "sha256": "e11af4336dc6b87596213685f2c09c8fc176fd03c9202d1b6765b0b42a368e2a"
+  },
+  {
+    "file": "20261218024000_fam_development_advisory_qa_evidence.sql",
+    "sha256": "8955347f7f290bcb7b7606385eae30aa7abe883718f1681d00e942c43e5aef8a"
+  },
+  {
+    "file": "20261218025000_fam_staff_development_qa_evidence.sql",
+    "sha256": "54ba26c83d8c95c21c34d11b357710bcc5a2550654667d640bd3873eb2467672"
+  },
+  {
+    "file": "20261218026000_fam_atomic_technical_completion.sql",
+    "sha256": "c3b3c49973ae870b2bea138bfed892ff46ba7a0559f62f388ca62dfd23aede77"
+  },
+  {
+    "file": "20261230190000_fam_owner_finish_confirmation.sql",
+    "sha256": "c2a3d556df2bf2fc8c66544a0cd09b47c91ccfc5ea9c3e74bb6a4acf89c75e1a"
+  },
+  {
+    "file": "20261230200000_fam_owner_verified_memory_handoff.sql",
+    "sha256": "3119486b3e41b307f364ea668416cbc899196df8f9d76674bb3ea55b56b2fb47"
+  },
+  {
+    "file": "20261230210000_fam_staff_daily_verified_memory.sql",
+    "sha256": "46928735bdc62450a0db3c99aca6d8859a3f71cc817b72ea3a441a6accfef337"
+  }
+]

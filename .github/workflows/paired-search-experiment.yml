@@ -1,0 +1,73 @@
+name: Paired search experiment
+on:
+  pull_request:
+    paths:
+      - 'scripts/experiments/paired-search*.mjs'
+      - 'scripts/experiments/changed-file-test-hints*.mjs'
+      - 'tests/experiments/changed-file-test-hints.test.mjs'
+      - 'scripts/experiments/known-file-search-eval.mjs'
+      - 'scripts/experiments/paired-two-file-eval.mjs'
+      - 'tests/fixtures/paired-two-file-holdout.json'
+      - 'docs/evidence/paired-two-file-holdout-20261230.json'
+      - 'tests/fixtures/known-file-search-holdout.json'
+      - 'docs/evidence/known-file-search-holdout-20261228.json'
+      - 'scripts/experiments/paired-distinct*.mjs'
+      - 'scripts/experiments/paired-evidence*.mjs'
+      - 'tests/fixtures/paired-evidence-holdout.json'
+      - 'docs/evidence/paired-evidence-holdout-20261228.json'
+      - 'scripts/experiments/sql-paired-search*.mjs'
+      - 'scripts/experiments/test-link-search*.mjs'
+      - 'scripts/experiments/static-reference-accuracy-eval.mjs'
+      - 'docs/evidence/static-reference-accuracy-20261228.json'
+      - 'tests/experiments/test-link-search.test.mjs'
+      - 'tests/experiments/paired-search.test.mjs'
+      - 'tests/experiments/sql-paired-search.test.mjs'
+      - 'tests/security/paired-distinct-tests.test.mjs'
+      - 'tests/fixtures/paired-distinct-holdout.json'
+      - 'tests/fixtures/paired-search-cases.json'
+      - 'tests/fixtures/paired-search-new-holdout.json'
+      - 'docs/evidence/paired-search-new-holdout-20261228.json'
+      - 'docs/PAIRED_SEARCH_EXPERIMENT.md'
+      - 'docs/evidence/paired-distinct-holdout-20261228.json'
+      - '.github/workflows/paired-search-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - name: Fetch frozen snapshots
+        run: |
+          node -e 'for (const c of require("./tests/fixtures/paired-search-cases.json")) { if (!/^[a-f0-9]{40}$/.test(c.revision)) process.exit(1); console.log(c.revision) }' | while read -r sha; do
+            git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$sha" || exit 1
+          done
+      - run: node --test tests/experiments/paired-search.test.mjs tests/experiments/test-link-search.test.mjs tests/experiments/sql-paired-search.test.mjs
+      - run: node --test tests/experiments/changed-file-test-hints.test.mjs
+      - name: Check static reference classification on frozen inputs
+        run: node scripts/experiments/static-reference-accuracy-eval.mjs > "$RUNNER_TEMP/static-reference-accuracy.json"
+      - run: node --test tests/security/paired-distinct-tests.test.mjs
+      - run: node scripts/experiments/paired-search-eval.mjs "$RUNNER_TEMP/paired-search.json"
+      - run: node scripts/experiments/paired-distinct-eval.mjs --verify docs/evidence/paired-distinct-holdout-20261228.json
+      - name: Verify known-file ranking holdout
+        run: node scripts/experiments/known-file-search-eval.mjs --verify docs/evidence/known-file-search-holdout-20261228.json
+      - name: Ensure new historical snapshots are available
+        run: |
+          node -e 'for (const c of require("./tests/fixtures/paired-search-new-holdout.json")) { if (!/^[a-f0-9]{40}$/.test(c.revision)) process.exit(1); console.log(c.revision) }' | while read -r sha; do
+            git cat-file -e "$sha^" 2>/dev/null || git fetch --quiet --depth=2 origin "$sha" || exit 1
+          done
+      - name: Verify new frozen paired-search holdout
+        run: node scripts/experiments/paired-search-holdout.mjs --verify docs/evidence/paired-search-new-holdout-20261228.json
+
+      - name: Verify static-evidence-only holdout
+        run: node scripts/experiments/paired-evidence-eval.mjs --verify docs/evidence/paired-evidence-holdout-20261228.json
+
+      - name: Verify two-file historical holdout
+        run: node scripts/experiments/paired-two-file-eval.mjs --verify docs/evidence/paired-two-file-holdout-20261230.json

@@ -1,0 +1,28 @@
+{
+  "revision": "16e5edd2a07510e466082f9419f2cfd3fbb61a84",
+  "synthetic_false_static_before": 3,
+  "synthetic_false_static_after": 0,
+  "repository_tests": 171,
+  "repository_static_edges_demoted": 0,
+  "index_p50_ms": {
+    "previous": 34.14,
+    "current": 56.37
+  },
+  "timings": {
+    "previous": [
+      39.46,
+      35.09,
+      34.14,
+      33.83,
+      32.57
+    ],
+    "current": [
+      72.52,
+      58.49,
+      53.16,
+      53.26,
+      56.37
+    ]
+  },
+  "limitation": "Static references do not establish test coverage. Synthetic examples cover only selected syntax."
+}

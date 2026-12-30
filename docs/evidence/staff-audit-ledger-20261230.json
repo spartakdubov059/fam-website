@@ -1,0 +1,140 @@
+{
+  "scope": "local_experiment",
+  "reports": [
+    {
+      "id": "768ba7274678cfaad8c41c8b9212b56e70cd984a3bfa30974436b2c43f50d2a9",
+      "task": "audit_accessibility",
+      "revision": "ec800c2e8eaba9877981b0bb2b1d7485cc1f2fcc",
+      "state": "completed",
+      "attempts": 1,
+      "history": [
+        {
+          "kind": "queued",
+          "attempt": 0
+        },
+        {
+          "kind": "running",
+          "attempt": 1
+        },
+        {
+          "kind": "qa_passed",
+          "attempt": 1
+        },
+        {
+          "kind": "completed",
+          "attempt": 1
+        }
+      ],
+      "result_counts": {
+        "tests": 6,
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "blocking_reason": null,
+      "boss_report": {
+        "state": "static_checks_passed",
+        "revision": "ec800c2e8eaba9877981b0bb2b1d7485cc1f2fcc",
+        "release_authorized": false,
+        "production_verified": false,
+        "code_changed": false,
+        "model_used": false,
+        "inspector_review": {
+          "required": false,
+          "reason": null
+        }
+      }
+    },
+    {
+      "id": "54604f2471860abb331da4f35bceff89dcf550be66e7aa2aad36b0fa43bd3590",
+      "task": "audit_client_resilience",
+      "revision": "ec800c2e8eaba9877981b0bb2b1d7485cc1f2fcc",
+      "state": "completed",
+      "attempts": 1,
+      "history": [
+        {
+          "kind": "queued",
+          "attempt": 0
+        },
+        {
+          "kind": "running",
+          "attempt": 1
+        },
+        {
+          "kind": "qa_passed",
+          "attempt": 1
+        },
+        {
+          "kind": "completed",
+          "attempt": 1
+        }
+      ],
+      "result_counts": {
+        "tests": 5,
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "blocking_reason": null,
+      "boss_report": {
+        "state": "static_checks_passed",
+        "revision": "ec800c2e8eaba9877981b0bb2b1d7485cc1f2fcc",
+        "release_authorized": false,
+        "production_verified": false,
+        "code_changed": false,
+        "model_used": false,
+        "inspector_review": {
+          "required": false,
+          "reason": null
+        }
+      }
+    },
+    {
+      "id": "7d634a54a91bc1c9d44a9f32abe1d351aae4e73f87cc97d36f091fe38be1abbd",
+      "task": "audit_frontend_runtime",
+      "revision": "ec800c2e8eaba9877981b0bb2b1d7485cc1f2fcc",
+      "state": "completed",
+      "attempts": 1,
+      "history": [
+        {
+          "kind": "queued",
+          "attempt": 0
+        },
+        {
+          "kind": "running",
+          "attempt": 1
+        },
+        {
+          "kind": "qa_passed",
+          "attempt": 1
+        },
+        {
+          "kind": "completed",
+          "attempt": 1
+        }
+      ],
+      "result_counts": {
+        "tests": 8,
+        "passed": 8,
+        "failed": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "blocking_reason": null,
+      "boss_report": {
+        "state": "static_checks_passed",
+        "revision": "ec800c2e8eaba9877981b0bb2b1d7485cc1f2fcc",
+        "release_authorized": false,
+        "production_verified": false,
+        "code_changed": false,
+        "model_used": false,
+        "inspector_review": {
+          "required": false,
+          "reason": null
+        }
+      }
+    }
+  ]
+}

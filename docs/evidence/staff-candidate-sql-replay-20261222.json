@@ -1,0 +1,91 @@
+{
+  "verified_revision": "0c275d6cfe9ee12aa2bff42c5ef3946459ceb424",
+  "scope": "partial_schema_rehearsal",
+  "engine": "17.5",
+  "package": "@electric-sql/pglite@0.3.16",
+  "package_integrity": "sha512-mZkZfOd9OqTMHsK+1cje8OSzfAQcpD7JmILXTl5ahdempjUDdmg4euf1biDex5/LfQIDJ3gvCu6qDgdnDxfJmA==",
+  "input_sha256": {
+    "fam-schema-metadata-2026-12-17.json": "db340486410e3256bedc663544008020c78976c975faea86715cc099bf579820",
+    "fam-schema-supplement-2026-12-17.json": "d120576de956255f9943ddda395336d82067215647aab66193c3c693e35eba71",
+    "fam-schema-trigger-dependency-2026-12-17.json": "cf2bed68778caa60605e6e2e8d5fded7e0f8d58301796b31b581c6c210cf5377",
+    "fam-auth-uid-dependency-2026-12-17.json": "79d321a5586cf6aab1ab607ba35304f7f4cf0f62a096df78c1547201950b4e66"
+  },
+  "manifest_sha256": "920e885eae6429337a7dcfd9446edf10543e83c6ff3a0db34b1c37aa742879e5",
+  "results": {
+    "tables": 11,
+    "identities": 1,
+    "functions": 29,
+    "trigger_dependencies": 1,
+    "defaults": 40,
+    "constraints": 70,
+    "constraint_indexes": 11,
+    "indexes": 22,
+    "triggers": 1,
+    "policies": 7,
+    "rls": 11,
+    "acl": 41,
+    "function_sources_verified": 30,
+    "columns_verified": 102,
+    "constraints_verified": 70,
+    "defaults_verified": 40,
+    "indexes_verified": 33,
+    "policies_verified": 7,
+    "triggers_verified": 1,
+    "rls_verified": 11
+  },
+  "replay": {
+    "total": 43,
+    "applied": 43,
+    "failure": null
+  },
+  "checks": [
+    {
+      "name": "fam-staff-handoff-evidence-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-staff-deadlines-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-verified-agent-memory-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-legal-publication-archive-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-worker-claim-scope-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-owner-qa-failure-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-inspector-dispatch-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-qwen-qa-retry-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-technical-health-handoff-assert.sql",
+      "passed": true
+    },
+    {
+      "name": "fam-worker-execution-health-assert.sql",
+      "passed": true
+    }
+  ],
+  "failure_kinds": {},
+  "limitations": [
+    "partial_schema_only",
+    "no_auth_configuration_or_storage",
+    "no_full_database_restore",
+    "no_edge_runtime",
+    "no_production_changes"
+  ]
+}

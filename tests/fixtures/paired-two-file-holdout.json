@@ -1,0 +1,26 @@
+[
+  {
+    "revision": "cda344fa08279705a7589492a8f679e413cb6f9d",
+    "query": "Review complete bounded file lists for large staff changes",
+    "pairs": [
+      {"file":"scripts/fam-legal-consultation.mjs","test":"tests/security/fam-legal-consultation.test.mjs"},
+      {"file":"scripts/fam-legal-patch-review.mjs","test":"tests/security/fam-legal-patch-review.test.mjs"}
+    ]
+  },
+  {
+    "revision": "67b87bb59b3cbaa3d4dd83c27de1e79e75dd7d9a",
+    "query": "Observe staff report schedules and bind workflow evidence to run attempts",
+    "pairs": [
+      {"file":"scripts/fam-inspector-workflow-failure.mjs","test":"tests/security/fam-inspector-workflow-failure.test.mjs"},
+      {"file":"scripts/fam-staff-workflow-health.mjs","test":"tests/security/fam-staff-workflow-health.test.mjs"}
+    ]
+  },
+  {
+    "revision": "a6fe594c727de5dcd12536d32e21b869a3253fb4",
+    "query": "Bind staff evidence to revisions and validate bounded coder corrections",
+    "pairs": [
+      {"file":"scripts/fam-integration-coordinator.mjs","test":"tests/security/fam-integration-rehearsal.test.mjs"},
+      {"file":"scripts/run-local-coder.mjs","test":"tests/security/fam-qwen-focused-recovery.test.mjs"}
+    ]
+  }
+]

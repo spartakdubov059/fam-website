@@ -37,7 +37,9 @@ test("worker processes only the four explicitly allowlisted no-approval task typ
 });
 
 test("approved tasks use only fixed, server-side aggregate RPCs", () => {
-  assert.match(worker, /rpc\(["']get_fam_agent_queue_health["']/);
+  assert.match(worker, /rpc\(["']get_fam_current_staff_queue_health["']/);
+  assert.doesNotMatch(worker, /rpc\(["']get_fam_agent_queue_health["']/);
+  assert.doesNotMatch(worker, /health\.queue\b/);
   assert.match(worker, /rpc\(["']get_fam_agent_task_daily_digest["']/);
   assert.match(worker, /rpc\(["']get_fam_agent_task_system_health["']/);
   assert.match(worker, /rpc\(["']get_fam_agent_task_site_error_digest["']/);
@@ -50,7 +52,9 @@ test("approved tasks use only fixed, server-side aggregate RPCs", () => {
 test("worker caps batch size and uses bounded task leases", () => {
   assert.match(worker, /Math\.min\(5, Math\.max\(1, body\.limit\)\)/);
   assert.match(worker, /p_lease_seconds: 120/);
-  assert.match(worker, /p_limit: limit/);
+  assert.match(worker, /p_limit: 1/);
+  assert.match(worker, /processQueueBatch\(limit/);
+  assert.match(worker, /signal: AbortSignal\.timeout\(10_000\)/);
 });
 
 test("worker accepts POST only and rejects browser-origin requests", () => {

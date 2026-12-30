@@ -1,0 +1,27 @@
+{
+  "checked_at_utc": "2026-12-27",
+  "candidate_sha": "15898d954ec9a49ecb26ab2431c9a9e808fdd38a",
+  "reference_pr": 349,
+  "reference_head": "83fdf2f8a21f88f37649758368966fb545b4521a",
+  "reference_test": "tests/integration/fam-worker-real-sql-rehearsal.ts",
+  "reference_test_blob": "50d48b6aa0721db17959abc0c82876df9e57ae19",
+  "scope": "read_only_pr_test_on_local_synthetic_candidate_database",
+  "passed": true,
+  "checks": {
+    "owner_requests": 26,
+    "observed_roles": 6,
+    "total_roles": 9,
+    "intake_idempotency": true,
+    "intake_auth_origin_guard": true,
+    "plans_with_support": 4,
+    "qwen_approval_gate": true,
+    "queue_task_completed": true,
+    "worker_heartbeat_recorded": true
+  },
+  "limitations": [
+    "HTTP to PostgREST substituted by SQL transport",
+    "PR 349 was not merged or changed",
+    "No production connection or model run",
+    "Other PR 349 checks and real PostgREST role behavior not tested"
+  ]
+}

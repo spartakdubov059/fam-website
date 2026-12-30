@@ -1,0 +1,32 @@
+{
+  "observed_at_utc": "2026-12-28T09:14:26Z",
+  "scope": "read_only_live_aggregate_observation",
+  "window": "rolling_7_days",
+  "scheduled_boss": {
+    "cron": "0 4 * * *",
+    "timezone": "UTC",
+    "moscow_time": "07:00",
+    "latest_cron_status": "succeeded",
+    "latest_report_date": "2026-12-28",
+    "reports_last_8_dates": 8,
+    "staff_digest_present": false
+  },
+  "completed_tasks": {
+    "daily_report_digest": 7,
+    "site_error_digest": 168,
+    "system_health_check": 7,
+    "coder_patch_request": 0
+  },
+  "candidate_migrations_applied": false,
+  "candidate_sql_rehearsal": {
+    "passed": true,
+    "steps": 39,
+    "scope": "disposable PostgreSQL and selected local integrations",
+    "model_executed": false
+  },
+  "limitations": [
+    "Counts describe recorded tasks, not model execution or deployed fixes.",
+    "The cron result does not independently prove delivery to an external recipient.",
+    "Candidate changes are not deployed."
+  ]
+}

@@ -1,0 +1,22 @@
+diff --git a/scripts/fam-staff-deadlines.mjs b/scripts/fam-staff-deadlines.mjs
+index 8b4d03e..9d56dd8 100644
+--- a/scripts/fam-staff-deadlines.mjs
++++ b/scripts/fam-staff-deadlines.mjs
+@@ -12,7 +12,7 @@ export function validateStaffHandoffs(rows) {
+ export async function fetchStaffHandoffs({ url, token, fetchImpl = fetch }) {
+   if (typeof url !== "string" || !/^https:\/\//.test(url) || typeof token !== "string" || token.length < 12)
+     throw new Error("staff_handoffs_unavailable");
+-  const response = await fetchImpl(url, { method: "POST",
++  const response = await fetchImpl(url, { method: "POST", redirect: "error",
+     headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+     body: JSON.stringify({ action: "staff_handoff_evidence" }), signal: AbortSignal.timeout(15_000) });
+   if (!response?.ok) throw new Error("staff_handoffs_unavailable");
+@@ -38,7 +38,7 @@ export async function fetchStaffDeadlines({ url, token, fetchImpl = fetch }) {
+     throw new Error("staff_deadlines_unavailable");
+   }
+   const response = await fetchImpl(url, {
+-    method: "POST", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
++    method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-fam-agent-token": token },
+     body: JSON.stringify({ action: "staff_deadlines" }), signal: AbortSignal.timeout(15_000),
+   });
+   if (!response?.ok) throw new Error("staff_deadlines_unavailable");

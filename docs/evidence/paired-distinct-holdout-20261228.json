@@ -1,0 +1,285 @@
+{
+  "method": "four frozen historical co-changes; five queries per method; advisory only",
+  "summary": {
+    "paired": {
+      "test_hits": 3,
+      "exact": 1,
+      "first": 1,
+      "extra_tests": 4,
+      "query_p50_ms": 4.22
+    },
+    "distinct": {
+      "test_hits": 3,
+      "exact": 1,
+      "first": 1,
+      "extra_tests": 5,
+      "query_p50_ms": 3.93
+    }
+  },
+  "rows": [
+    {
+      "revision": "3eb5a48cd9d594c3767dc3bdd5c1e4d311a2ee92",
+      "file": "scripts/fam-agent-governance.mjs",
+      "test": "tests/security/fam-agent-governance.test.mjs",
+      "query": "restore scheduled Boss report lookup with bounded pagination",
+      "read_ms": 69.46,
+      "build_ms": 34.39,
+      "paired": {
+        "pairs": [
+          {
+            "file": ".github/workflows/fam-qwen38-pr126-general-planner.yml",
+            "test": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          },
+          {
+            "file": "supabase/functions/fam-agent-worker/index.ts",
+            "test": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 1.9015418496153877
+          }
+        ],
+        "test_hit": true,
+        "exact": false,
+        "first": false,
+        "extra_tests": 0,
+        "times": [
+          4.71,
+          4.55,
+          4.66,
+          4.54,
+          4.2
+        ]
+      },
+      "distinct": {
+        "pairs": [
+          {
+            "file": ".github/workflows/fam-qwen38-pr126-general-planner.yml",
+            "test": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          },
+          {
+            "file": "supabase/functions/fam-agent-worker/index.ts",
+            "test": "tests/security/site-error-monitor.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 1.8963302227199286
+          }
+        ],
+        "test_hit": true,
+        "exact": false,
+        "first": false,
+        "extra_tests": 1,
+        "times": [
+          4.8,
+          4.11,
+          4.23,
+          4.11,
+          4.29
+        ]
+      }
+    },
+    {
+      "revision": "fe4b1f88450637423b37fd88d6b0b0ebdb1ee5d4",
+      "file": "scripts/check-fam-russia-reachability.mjs",
+      "test": "tests/security/fam-russia-reachability.test.mjs",
+      "query": "monitor GitHub Pages readiness from Russian nodes",
+      "read_ms": 38.19,
+      "build_ms": 24.8,
+      "paired": {
+        "pairs": [
+          {
+            "file": "scripts/check-fam-russia-reachability.mjs",
+            "test": "tests/security/fam-russia-reachability.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": "scripts/check-fam-russia-reachability.mjs",
+            "test": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.082017167029814
+          }
+        ],
+        "test_hit": true,
+        "exact": true,
+        "first": true,
+        "extra_tests": 1,
+        "times": [
+          3.72,
+          3.86,
+          4.24,
+          3.8,
+          3.61
+        ]
+      },
+      "distinct": {
+        "pairs": [
+          {
+            "file": "scripts/check-fam-russia-reachability.mjs",
+            "test": "tests/security/fam-russia-reachability.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": "scripts/check-fam-russia-reachability.mjs",
+            "test": "tests/security/fam-domain-fallback.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.082017167029814
+          }
+        ],
+        "test_hit": true,
+        "exact": true,
+        "first": true,
+        "extra_tests": 1,
+        "times": [
+          3.88,
+          3.76,
+          3.58,
+          3.68,
+          3.84
+        ]
+      }
+    },
+    {
+      "revision": "f75148791b9d4f536e6442ca6050aa192dbac5b1",
+      "file": "scripts/fam-agent-bridge.mjs",
+      "test": "tests/security/fam-agent-bridge.test.mjs",
+      "query": "add safe diagnostics for Qwen bridge finish failures",
+      "read_ms": 37,
+      "build_ms": 21.77,
+      "paired": {
+        "pairs": [
+          {
+            "file": "supabase/functions/fam-agent-coder-bridge/index.ts",
+            "test": "tests/security/fam-agent-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": "supabase/functions/fam-agent-coder-bridge/index.ts",
+            "test": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.205229401275888
+          }
+        ],
+        "test_hit": true,
+        "exact": false,
+        "first": false,
+        "extra_tests": 1,
+        "times": [
+          4.81,
+          4.25,
+          4.03,
+          4.32,
+          4.22
+        ]
+      },
+      "distinct": {
+        "pairs": [
+          {
+            "file": "supabase/functions/fam-agent-coder-bridge/index.ts",
+            "test": "tests/security/fam-agent-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.4
+          },
+          {
+            "file": "supabase/functions/fam-agent-coder-bridge/index.ts",
+            "test": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 2.205229401275888
+          }
+        ],
+        "test_hit": true,
+        "exact": false,
+        "first": false,
+        "extra_tests": 1,
+        "times": [
+          4.76,
+          4.06,
+          3.82,
+          4.6,
+          3.93
+        ]
+      }
+    },
+    {
+      "revision": "e574e905da574356eb847ec4a92b3ea64894adfa",
+      "file": "scripts/validate-local-agent-patch.mjs",
+      "test": "tests/security/fam-local-agent.test.mjs",
+      "query": "route verified agent failures through bounded Qwen tasks",
+      "read_ms": 36.15,
+      "build_ms": 24.2,
+      "paired": {
+        "pairs": [
+          {
+            "file": "scripts/fam-agent-bridge.mjs",
+            "test": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          },
+          {
+            "file": "scripts/fam-governance-bridge.mjs",
+            "test": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 1.8967921680878073
+          }
+        ],
+        "test_hit": false,
+        "exact": false,
+        "first": false,
+        "extra_tests": 2,
+        "times": [
+          5.09,
+          5.91,
+          4.04,
+          3.65,
+          3.84
+        ]
+      },
+      "distinct": {
+        "pairs": [
+          {
+            "file": "scripts/fam-agent-bridge.mjs",
+            "test": "tests/security/fam-listing-image-worker.test.mjs",
+            "kind": "unmatched",
+            "via": null,
+            "score": 2
+          },
+          {
+            "file": "scripts/fam-governance-bridge.mjs",
+            "test": "tests/security/fam-governance-bridge.test.mjs",
+            "kind": "direct_static",
+            "via": null,
+            "score": 1.8967921680878073
+          }
+        ],
+        "test_hit": false,
+        "exact": false,
+        "first": false,
+        "extra_tests": 2,
+        "times": [
+          4.25,
+          4.43,
+          3.61,
+          3.68,
+          3.71
+        ]
+      }
+    }
+  ]
+}

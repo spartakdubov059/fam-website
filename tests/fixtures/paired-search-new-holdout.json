@@ -1,0 +1,26 @@
+[
+  {
+    "revision": "c90eebcf1538691849abb5344c1c733b4521d48a",
+    "file": "scripts/fam-owner-pr-evidence.mjs",
+    "test": "tests/security/fam-owner-pr-evidence.test.mjs",
+    "query": "require executed integration and safety jobs for postmerge evidence"
+  },
+  {
+    "revision": "ce40ed08f90f881c56ed0c877e45e6284faea3bc",
+    "file": "scripts/fam-staff-deadlines.mjs",
+    "test": "tests/security/fam-staff-deadlines.test.mjs",
+    "query": "report protected staff handoff evidence"
+  },
+  {
+    "revision": "9505a881f36323d24e2bedc55cccdf6e264324d0",
+    "file": "scripts/fam-owner-pr-evidence.mjs",
+    "test": "tests/security/fam-owner-pr-evidence.test.mjs",
+    "query": "confirmed publication for owner tasks"
+  },
+  {
+    "revision": "28a87e656f0a1bab463b42d67655e311f3aebde6",
+    "file": "scripts/fam-technical-health.mjs",
+    "test": "tests/security/fam-technical-health.test.mjs",
+    "query": "technical observations daily report"
+  }
+]

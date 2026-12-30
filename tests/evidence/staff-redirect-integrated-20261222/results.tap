@@ -1,0 +1,24 @@
+✔ queue pickup is periodic and model setup remains gated by a successful claim (1.701125ms)
+✔ staff prioritizes owner work and never dispatches twice (0.862709ms)
+✔ uncertain owner reservation suppresses inspector dispatch (0.15975ms)
+✔ inspector can dispatch when no owner reservation exists (0.100208ms)
+✔ synthetic cycles do not reserve owner work (0.088042ms)
+✔ owner dispatch requires a confirmed reservation and never retries ambiguous dispatch (0.137375ms)
+✔ owner bridge sends no task contents and rejects malformed reservations (0.846167ms)
+✔ unapproved automatic Qwen never reserves, enqueues or dispatches (0.202125ms)
+✔ model workflow requires opt-in or an explicitly confirmed owner experiment (0.5495ms)
+✔ only fixed aggregate fields are accepted (1.717291ms)
+✔ bridge failures remain unavailable (28.23925ms)
+✔ staff handoffs suppress small samples and reject extra data (0.552708ms)
+✔ Boss distinguishes preliminary legal handoffs from legal approval (10.728125ms)
+✔ deadlines rejects redirects before forwarding the bridge token (1.724792ms)
+✔ handoffs rejects redirects before forwarding the bridge token (0.274625ms)
+✔ redirect cannot deliver the synthetic token to another server (28.758625ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 201.217583

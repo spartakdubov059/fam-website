@@ -1,0 +1,25 @@
+{
+  "checked_at_utc": "2026-12-27",
+  "candidate_sha": "357f08853e9b9b77526720f552c7871f1b9db1aa",
+  "reference_pr": 349,
+  "reference_head": "83fdf2f8a21f88f37649758368966fb545b4521a",
+  "reference_test": "tests/integration/fam-postgrest-role-rehearsal.py",
+  "reference_test_blob": "052a3d3f55cad01e8e69fb4fa072daa4e79d8da5",
+  "postgrest_version": "12.2.3",
+  "postgres_version": "17.11",
+  "scope": "local_synthetic_database_and_real_loopback_http",
+  "checks": {
+    "service_role": true,
+    "legacy_role_present": false,
+    "owner_idempotency": true,
+    "other_owner_denied": true,
+    "invalid_signature_denied": true,
+    "authenticated_claim_denied": true,
+    "service_claim": true
+  },
+  "limitations": [
+    "Native PostgREST substituted for Docker startup; assertions unchanged",
+    "Locally signed synthetic JWT, not a Supabase opaque API key or gateway",
+    "No production access or deployment"
+  ]
+}

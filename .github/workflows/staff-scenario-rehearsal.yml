@@ -1,0 +1,45 @@
+name: Staff scenario rehearsal
+on:
+  pull_request:
+    paths:
+      - 'scripts/experiments/staff-scenario-rehearsal.mjs'
+      - 'scripts/experiments/staff-safe-audit*.mjs'
+      - 'scripts/experiments/staff-audit-ledger*.mjs'
+      - 'scripts/experiments/staff-audit-independent-qa.mjs'
+      - 'tests/experiments/staff-audit-independent-qa.test.mjs'
+      - 'tests/experiments/staff-audit-ledger.test.mjs'
+      - 'tests/experiments/staff-safe-audit.test.mjs'
+      - 'tests/fixtures/staff-safe-audit-failure.fixture.mjs'
+      - 'docs/evidence/staff-safe-audit-20261230.json'
+      - 'supabase/functions/fam-agent-worker/owner-triage.mjs'
+      - 'supabase/functions/fam-agent-worker/owner-plan-qa.mjs'
+      - 'tests/security/fam-staff-scenario-rehearsal.test.mjs'
+      - 'docs/STAFF_SCENARIO_REHEARSAL.md'
+      - '.github/workflows/staff-scenario-rehearsal.yml'
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '22'
+      - run: node --test tests/security/fam-staff-scenario-rehearsal.test.mjs
+      - run: node scripts/experiments/staff-scenario-rehearsal.mjs "$RUNNER_TEMP/staff-rehearsal.json"
+
+      - name: Check offline audit result contract
+        run: node --test tests/experiments/staff-safe-audit.test.mjs
+      - name: Execute three bounded audits on the checkout
+        run: node scripts/experiments/staff-safe-audit.mjs all > "$RUNNER_TEMP/staff-safe-audit.json"
+
+      - name: Verify local audit ledger recovery
+        run: node --test tests/experiments/staff-audit-ledger.test.mjs
+      - name: Rehearse persisted audit reports
+        run: node scripts/experiments/staff-audit-ledger-rehearsal.mjs > "$RUNNER_TEMP/staff-audit-ledger.json"
+      - name: Independently reproduce audit evidence
+        run: node --test tests/experiments/staff-audit-independent-qa.test.mjs

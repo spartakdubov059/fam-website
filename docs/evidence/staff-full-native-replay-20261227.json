@@ -1,0 +1,8 @@
+{
+  "scope": "isolated native PostgreSQL, Edge and local integrations",
+  "passed": true,
+  "steps": 37,
+  "model_executed": false,
+  "production_verified": false,
+  "note": "Canonical saved Qwen patch replay; GitHub transport simulated. No cloud CI or production changes."
+}

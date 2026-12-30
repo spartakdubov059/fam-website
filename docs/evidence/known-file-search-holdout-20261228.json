@@ -1,0 +1,231 @@
+{
+  "method": "four frozen historical co-changes; parent snapshots; same known file; five timed queries per method; advisory only",
+  "summary": {
+    "baseline": {
+      "hits": 4,
+      "first": 3,
+      "extra": 4,
+      "query_p50_ms": 7.08
+    },
+    "linked": {
+      "hits": 4,
+      "first": 4,
+      "extra": 4,
+      "query_p50_ms": 6.7
+    }
+  },
+  "rows": [
+    {
+      "revision": "215300a838584e525465977216ab62bd7edbdf7f",
+      "file": "scripts/fam-legal-publication-monitor.mjs",
+      "test": "tests/security/fam-legal-publication-monitor.test.mjs",
+      "query": "reject off-date publication links",
+      "snapshot": "4bda02f547f9a2341dda015a456cd71c972614c3",
+      "read_ms": 41.65,
+      "build_ms": 36.69,
+      "baseline": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-legal-publication-monitor.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/sql/fam-legal-publication-archive-assert.sql",
+            "kind": "lexical"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          9.29,
+          8.85,
+          8.98,
+          8.73,
+          9.11
+        ]
+      },
+      "linked": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-legal-publication-monitor.test.mjs",
+            "kind": "direct_static"
+          },
+          {
+            "path": "tests/security/fam-development-advisor.test.mjs",
+            "kind": "indirect_static"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          8.93,
+          8.8,
+          9.53,
+          9.13,
+          8.68
+        ]
+      }
+    },
+    {
+      "revision": "4bda02f547f9a2341dda015a456cd71c972614c3",
+      "file": "scripts/fam-staff-workflow-health.mjs",
+      "test": "tests/security/fam-staff-workflow-health.test.mjs",
+      "query": "surface recurring staff failures",
+      "snapshot": "74ab4ef876b79c42e38c7ebb9564dd678ee9c52b",
+      "read_ms": 41.16,
+      "build_ms": 29.27,
+      "baseline": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-inspector-workflow-failure.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-staff-workflow-health.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "hit": true,
+        "first": false,
+        "extra": 1,
+        "times": [
+          10.78,
+          8.25,
+          8.86,
+          9.5,
+          8.39
+        ]
+      },
+      "linked": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-staff-workflow-health.test.mjs",
+            "kind": "direct_static"
+          },
+          {
+            "path": "tests/security/fam-owner-dispatch.test.mjs",
+            "kind": "indirect_static"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          9.4,
+          7.86,
+          7.74,
+          7.82,
+          7.56
+        ]
+      }
+    },
+    {
+      "revision": "0a76bfb993fa2da141baeabd90bde72bec53dee0",
+      "file": "scripts/fam-owner-pr-evidence.mjs",
+      "test": "tests/security/fam-owner-pr-evidence.test.mjs",
+      "query": "ambiguous dismissed owner reviews",
+      "snapshot": "a1a083f91f0fe7b67478dd5c5c53ee78f6f60056",
+      "read_ms": 39.72,
+      "build_ms": 24.78,
+      "baseline": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-owner-pr-evidence.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-agent-governance.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          6.35,
+          7.08,
+          6.31,
+          6.25,
+          6.63
+        ]
+      },
+      "linked": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-owner-pr-evidence.test.mjs",
+            "kind": "direct_static"
+          },
+          {
+            "path": "tests/security/fam-owner-lifecycle-contract.test.mjs",
+            "kind": "direct_static"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          6.36,
+          6.7,
+          6.4,
+          6.37,
+          6.37
+        ]
+      }
+    },
+    {
+      "revision": "302ad506b21538a201941244cda8b0eef0e877d9",
+      "file": "scripts/fam-development-advisor.mjs",
+      "test": "tests/security/fam-development-advisor.test.mjs",
+      "query": "development advisor owner handoffs",
+      "snapshot": "05099330a73e9351844257416307369c8b78b90a",
+      "read_ms": 37.77,
+      "build_ms": 22.59,
+      "baseline": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-development-advisor.test.mjs",
+            "kind": "lexical"
+          },
+          {
+            "path": "tests/security/fam-local-agent.test.mjs",
+            "kind": "lexical"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          6.21,
+          5.76,
+          5.62,
+          6.33,
+          5.58
+        ]
+      },
+      "linked": {
+        "suggestions": [
+          {
+            "path": "tests/security/fam-development-advisor.test.mjs",
+            "kind": "direct_static"
+          },
+          {
+            "path": "tests/security/fam-integration-coordinator.test.mjs",
+            "kind": "indirect_static"
+          }
+        ],
+        "hit": true,
+        "first": true,
+        "extra": 1,
+        "times": [
+          5.66,
+          5.91,
+          5.71,
+          5.7,
+          6.02
+        ]
+      }
+    }
+  ]
+}
