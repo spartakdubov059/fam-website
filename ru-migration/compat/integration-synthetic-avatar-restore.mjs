@@ -7,6 +7,7 @@ import {Readable} from 'node:stream';
 import {Driver} from '@ydbjs/core';
 import {query} from '@ydbjs/query';
 import sharp from 'sharp';
+import {auditPrivateMedia} from '../app/backend/media/media-integrity-audit.mjs';
 import {createPendingImageStore} from '../app/backend/media/pending-images.mjs';
 import {createS3PendingImageStore} from '../app/backend/media/s3-pending-store.mjs';
 import {createYdbListingsRepository} from '../app/backend/repositories/ydb-listings.mjs';
@@ -183,6 +184,14 @@ async function run(){
   assert.equal(restored.status,200);assert.equal(restored.headers['content-type'],'image/webp');
   assert.equal(hash(restored.body),expectedHash);assert.deepEqual(restored.body,original);
   assert.equal((await sharp(restored.body).metadata()).format,'webp');
+  // Read actual YDB rows for this synthetic owner in one transaction.
+  const scopedSql={begin:fn=>sql.begin(tx=>fn(async(strings,...values)=>{
+   const result=await tx(strings,...values);
+   return [result[0].filter(row=>row.user_id===owner)];
+  }))};
+  const audit=await auditPrivateMedia({sql:scopedSql,store,writersStopped:true});
+  assert.equal(audit.ok,true,JSON.stringify(audit));
+  assert.equal(audit.referenced_objects,1);
   // Simulate interruption after rejection, before the immediate file cleanup.
   const rejectedKey=`pending/${owner}/${randomUUID()}.webp`;
   assert.equal(await repo.registerPendingImage(owner,rejectedKey),true);
