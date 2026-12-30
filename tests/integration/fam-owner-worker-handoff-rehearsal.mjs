@@ -1,3 +1,5 @@
+import { processQueueBatch } from "../../supabase/functions/fam-agent-worker/worker-outcome.mjs";
+import { requireAggregateCount, requireReportDate } from "../../supabase/functions/fam-agent-worker/aggregate-validation.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -357,6 +359,51 @@ try {
     const idle = await processOwnerTriage(rpc);
     assert.deepEqual(idle, { claimed:0, plans:0, dispatched:0, clarification:0, unsaved:0 });
   }
+  // Run the real queue batch coordinator against the disposable SQL RPCs.
+  // The same transaction is rolled back below; no external worker is invoked.
+  const qualityId = randomUUID(), bossId = randomUUID();
+  await query("reset role; insert into private.fam_agent_tasks " +
+    "(id,agent_key,task_type,title,description,priority,approval_required,created_at) values " +
+    "(" + quote(qualityId) + "::uuid,'quality','queue_health_check','Synthetic QA','Synthetic queue check','urgent',false,'1900-01-01')," +
+    "(" + quote(bossId) + "::uuid,'orchestrator','daily_report_digest','Synthetic digest','Synthetic daily digest','urgent',false,'1900-01-02');");
+  await query("reset role; insert into private.fam_agent_daily_reports(report_date,generated_at,summary,metrics) " +
+    "values ((now() at time zone 'UTC')::date,now(),'Synthetic daily report','{}'::jsonb) " +
+    "on conflict(report_date) do update set generated_at=excluded.generated_at; " +
+    "update private.fam_agent_tasks set payload=jsonb_build_object('report_date', " +
+    "to_char(now() at time zone 'UTC','YYYY-MM-DD')) where id=" + quote(bossId) + "::uuid;");
+  const service = "reset role; select set_config('request.jwt.claim.role','service_role',true); set local role service_role; ";
+  const worker = "fam-agent-worker-v1";
+  const processed = [];
+  const batch = await processQueueBatch(2, () => query(service + result(
+    "select coalesce(jsonb_agg(t),'[]'::jsonb) from public.claim_fam_agent_tasks(" + quote(worker) + ",1,120) t")),
+  async task => {
+    assert.ok([qualityId, bossId].includes(task.id), "unexpected_synthetic_claim");
+    processed.push(task.id);
+    let summary;
+    if (task.id === qualityId) {
+      assert.equal(task.task_type, "queue_health_check");
+      const health = await query(service + result("select public.get_fam_current_staff_queue_health()"));
+      summary = "Synthetic queue check: " + requireAggregateCount(health.queued);
+    } else {
+      assert.equal(task.task_type, "daily_report_digest");
+      const digest = await query(service + result("select public.get_fam_agent_task_daily_digest(" +
+        quote(task.id) + "::uuid," + quote(worker) + ")"));
+      requireReportDate(digest.report_date);
+      assert.ok(Array.isArray(digest.staff_digest));
+      summary = "Synthetic daily digest: " + requireAggregateCount(digest.completed_tasks_24h);
+    }
+    const saved = await query(service + result("select to_json(public.finish_fam_agent_task(" +
+      [quote(task.id) + "::uuid", quote(worker), quote("completed"), quote(summary)].join(",") + "))"));
+    return saved === true ? "completed" : "unsaved";
+  });
+  assert.deepEqual(batch, { claimed: 2, completed: 2, blocked: 0, unsaved: 0, queueUnavailable: false });
+  assert.deepEqual(processed, [qualityId, bossId]);
+  const history = await query("reset role; " + result(
+    "select jsonb_agg(jsonb_build_object('id',t.id,'status',t.status,'completed_events', " +
+    "(select count(*) from private.fam_agent_task_events e where e.task_id=t.id and e.event_type='completed')) " +
+    "order by t.created_at) from private.fam_agent_tasks t where t.id in (" +
+    quote(qualityId) + "::uuid," + quote(bossId) + "::uuid)"));
+  assert.deepEqual(history.map(row => [row.status, row.completed_events]), [["completed",1],["completed",1]]);
   await query("rollback;");
   console.log("FAM_OWNER_WORKER_HANDOFF_REHEARSAL_PASSED");
 } finally {
