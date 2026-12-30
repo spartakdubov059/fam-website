@@ -2,6 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateClaimResponse } from "../../scripts/fam-agent-bridge.mjs";
 import { processOwnerTriage, triageOwnerRequest } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+import { saveOwnerTriageWithConfirmation } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
+
+test("lost owner completion response is confirmed without repeating the write", async () => {
+  const plan = { lead_role: "orchestrator", support_roles: ["safety"], next_step: "inspect_aggregate_operations",
+    executor_task_key: null, risk: "low", confidence: "high", reason_code: "operations_scope" };
+  const args = { p_request_id: "synthetic-id", p_worker_id: "fam-agent-worker-v1", p_plan: plan };
+  for (const confirmed of [true, false]) {
+    const calls = [];
+    const rpc = async (name, body) => {
+      calls.push(name);
+      if (name === "finish_fam_owner_request_triage") throw Error("rpc_transport_unconfirmed");
+      assert.deepEqual(body, { p_request_id: args.p_request_id, p_worker_id: args.p_worker_id,
+        p_attempt: 1, p_status: "plan_ready", p_plan: plan, p_evidence: null });
+      return confirmed;
+    };
+    assert.equal(await saveOwnerTriageWithConfirmation(rpc, "finish_fam_owner_request_triage",
+      args, 1, "plan_ready", plan), confirmed);
+    assert.deepEqual(calls, ["finish_fam_owner_request_triage", "confirm_fam_owner_request_result"]);
+  }
+  await assert.rejects(() => saveOwnerTriageWithConfirmation(async () => { throw Error("rpc_failed"); },
+    "finish_fam_owner_request_triage", args, 1, "plan_ready", plan), /rpc_failed/);
+});
 import { canonicalOwnerCodeRequest } from "../../supabase/functions/fam-owner-task-intake/owner-code-templates.mjs";
 
 const base = { id: "00000000-0000-4000-8000-000000000001", task_key: "owner_code_request",

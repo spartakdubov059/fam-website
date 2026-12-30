@@ -172,6 +172,21 @@ export function triageOwnerRequest(request) {
   return clarification("no_allowlisted_route");
 }
 
+// A response can be lost after the database commits. Check the exact attempt
+// and plan through a read-only RPC; never repeat a dispatch on uncertainty.
+export async function saveOwnerTriageWithConfirmation(rpc, name, args, attempt, status, plan, evidence = null) {
+  try {
+    return await rpc(name, args);
+  } catch (error) {
+    if (error?.message !== "rpc_transport_unconfirmed" || !Number.isSafeInteger(attempt) ||
+        attempt < 1 || attempt > 2) throw error;
+    return await rpc("confirm_fam_owner_request_result", {
+      p_request_id: args.p_request_id, p_worker_id: args.p_worker_id,
+      p_attempt: attempt, p_status: status, p_plan: plan, p_evidence: evidence,
+    }) === true;
+  }
+}
+
 /** Claims at most three requests and persists an allowlisted plan with the same lease token. */
 export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", { experimentalQwenApproved = false } = {}) {
   if (typeof rpc !== "function" || workerId !== "fam-agent-worker-v1") {
@@ -225,12 +240,15 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
         } catch {
           evidence = { state: "unavailable", latest_report_date: null, proposal_keys: [], qa_status: "not_evaluated" };
         }
-        saved = await rpc("finish_fam_owner_development_advisory", {
+        const args = {
           p_request_id: finish.p_request_id, p_worker_id: finish.p_worker_id,
           p_lease_token: finish.p_lease_token, p_plan: finish.p_plan, p_evidence: evidence,
-        });
+        };
+        saved = await saveOwnerTriageWithConfirmation(rpc, "finish_fam_owner_development_advisory",
+          args, row.attempt_count, result.status, result.plan, evidence);
       } else {
-        saved = await rpc("finish_fam_owner_request_triage", finish);
+        saved = await saveOwnerTriageWithConfirmation(rpc, "finish_fam_owner_request_triage",
+          finish, row.attempt_count, result.status, result.plan);
       }
       if (saved === true) {
         if (result.status === "plan_ready") plans++;

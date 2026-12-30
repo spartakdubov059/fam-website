@@ -44,6 +44,38 @@ select public.finish_fam_owner_request_triage(
   \quit 1
 \endif
 
+-- A lost response can be confirmed without writing another result or event.
+select set_config('test.fam_confirm_request', :'claimed_request_id', false);
+do $confirm$
+declare
+  v_id uuid := current_setting('test.fam_confirm_request')::uuid;
+  saved_plan jsonb;
+  attempt integer;
+begin
+  select plan,attempt_count into strict saved_plan,attempt
+    from private.fam_owner_request_triage where request_id=v_id;
+  select jsonb_object_agg(key,value) into saved_plan from jsonb_each(saved_plan)
+    where key in ('lead_role','support_roles','next_step','executor_task_key','risk','confidence','reason_code');
+  if not public.confirm_fam_owner_request_result(v_id,'fam-agent-worker-v1',attempt,'plan_ready',saved_plan)
+     or public.confirm_fam_owner_request_result(v_id,'fam-agent-worker-v1',attempt+1,'plan_ready',saved_plan)
+     or public.confirm_fam_owner_request_result(v_id,'another-worker',attempt,'plan_ready',saved_plan)
+     or public.confirm_fam_owner_request_result(v_id,'fam-agent-worker-v1',attempt,'needs_clarification',saved_plan)
+     or public.confirm_fam_owner_request_result(v_id,'fam-agent-worker-v1',attempt,'plan_ready',
+       saved_plan || '{"risk":"high"}'::jsonb)
+     or public.confirm_fam_owner_request_result(v_id,'fam-agent-worker-v1',attempt,'plan_ready',
+       saved_plan,'{"state":"confirmed"}'::jsonb) then
+    raise exception 'owner result confirmation mismatch';
+  end if;
+  if (select count(*) from private.fam_owner_request_triage_events
+      where request_id=v_id and event_type='plan_ready' and attempt_number=attempt) <> 1 then
+    raise exception 'owner result confirmation duplicated event';
+  end if;
+  if has_function_privilege('authenticated','public.confirm_fam_owner_request_result(uuid,text,integer,text,jsonb,jsonb)','EXECUTE')
+     or has_function_privilege('anon','public.confirm_fam_owner_request_result(uuid,text,integer,text,jsonb,jsonb)','EXECUTE') then
+    raise exception 'confirmation exposed to client';
+  end if;
+end $confirm$;
+
 reset role;
 select set_config('request.jwt.claim.role', 'authenticated', false);
 set role authenticated;

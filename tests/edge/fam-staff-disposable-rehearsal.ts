@@ -19,6 +19,7 @@ const RPC = {
   get_fam_current_staff_task_metrics: [true],
   finish_fam_owner_request_triage: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_status","text"],["p_plan","jsonb"]],
   finish_fam_owner_development_advisory: [["p_request_id","uuid"],["p_worker_id","text"],["p_lease_token","uuid"],["p_plan","jsonb"],["p_evidence","jsonb"]],
+  confirm_fam_owner_request_result: [["p_request_id","uuid"],["p_worker_id","text"],["p_attempt","integer"],["p_status","text"],["p_plan","jsonb"],["p_evidence","jsonb"]],
   record_fam_worker_execution: [["p_outcome","text"]],
   claim_fam_agent_coder_tasks: [["p_worker_id","text"],["p_limit","integer"],["p_lease_seconds","integer"], true],
   get_fam_qwen_qa_retry_hint: [["p_task_id","uuid"],["p_worker_id","text"]],
@@ -110,6 +111,8 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
   }
   let failNextTaskFinish = false;
   let loseTechnicalResponse = false;
+  let loseOwnerResponse = "";
+  let ownerConfirmations = 0;
   let technicalFinishCalls = 0;
   let deadlineOverride: unknown[] | null = null;
   let metricsOverride: unknown[] | null = null;
@@ -160,6 +163,11 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
           scheduled_jobs:[], rpc_permissions:{} });
       }
       const result = await db.rpc(match[1], body);
+      if (match[1] === "confirm_fam_owner_request_result") ownerConfirmations++;
+      if (match[1] === loseOwnerResponse) {
+        loseOwnerResponse = "";
+        throw new Error("synthetic_response_lost_after_write");
+      }
       if (match[1] === "finish_fam_technical_health_task") {
         technicalFinishCalls++;
         if (loseTechnicalResponse) {
@@ -359,7 +367,9 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555558','FAM_CURRENT',
         'Проверь состояние очереди задач') \\gset
       reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    loseOwnerResponse = "finish_fam_owner_request_triage";
     const operations = await invoke(0, {});
+    if (Number(ownerConfirmations) !== 1) throw new Error("owner_confirmation_missing");
     if (operations.owner_triage?.plans !== 1 || operations.owner_triage?.unsaved !== 0) throw new Error("operations_handoff_failed");
     const evidence = JSON.parse(await db.query(`select json_build_object('snapshot',plan->'operations_snapshot',
       'health',public.get_fam_agent_queue_health()) from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
@@ -388,7 +398,9 @@ Deno.test("actual Edge worker and bridge complete a synthetic owner task against
       select request_id from public.submit_fam_owner_request('55555555-5555-4555-8555-555555555560','FAM_CURRENT',
         'Предложи варианты улучшения интерфейса') \\gset
       reset role; set local "request.jwt.claim.role"='service_role'; set local role service_role;`);
+    loseOwnerResponse = "finish_fam_owner_development_advisory";
     const development = await invoke(0, {});
+    if (Number(ownerConfirmations) !== 2) throw new Error("advisor_confirmation_missing");
     if (development.owner_triage?.plans !== 1 || development.owner_triage?.unsaved !== 0) throw new Error("development_handoff_failed");
     const developmentAdvice = JSON.parse(await db.query(`select plan->'development_advisory' from private.fam_owner_request_triage where request_id=:'request_id'::uuid;`));
     if (developmentAdvice.state !== "confirmed" || developmentAdvice.release_authority !== false ||

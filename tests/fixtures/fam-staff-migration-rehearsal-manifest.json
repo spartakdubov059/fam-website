@@ -190,5 +190,9 @@
   {
     "file": "20261218026000_fam_atomic_technical_completion.sql",
     "sha256": "c3b3c49973ae870b2bea138bfed892ff46ba7a0559f62f388ca62dfd23aede77"
+  },
+  {
+    "file": "20261230190000_fam_owner_finish_confirmation.sql",
+    "sha256": "c2a3d556df2bf2fc8c66544a0cd09b47c91ccfc5ea9c3e74bb6a4acf89c75e1a"
   }
 ]
