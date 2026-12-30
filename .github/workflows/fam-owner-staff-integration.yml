@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: "22"
       - name: Проверить приём поручений через адаптер штаба
-        run: node --test tests/security/fam-staff-deadline-validation.test.mjs tests/security/fam-owner-staff-bridge.test.mjs tests/security/fam-scheduled-staff-digest.test.mjs tests/security/fam-team-advisor.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-daily-digest.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-execution-wait.test.mjs tests/security/fam-owner-triage-batch.test.mjs tests/security/fam-owner-natural-instruction.test.mjs
+        run: node --test tests/security/fam-staff-deadline-validation.test.mjs tests/security/fam-owner-staff-bridge.test.mjs tests/security/fam-scheduled-staff-digest.test.mjs tests/security/fam-team-advisor.test.mjs tests/security/fam-owner-chat-adapter.test.mjs tests/security/fam-owner-chat-mcp.test.mjs tests/security/fam-owner-daily-digest.test.mjs tests/security/fam-owner-task-intake.test.mjs tests/security/fam-owner-execution-wait.test.mjs tests/security/fam-owner-triage-batch.test.mjs tests/security/fam-owner-natural-instruction.test.mjs tests/security/fam-owner-plan-qa.test.mjs
       - id: replay
         name: Независимо проверить сохранённый кандидат Qwen
         run: |

@@ -1,3 +1,4 @@
+import { verifyOwnerPlan } from "./owner-plan-qa.mjs";
 import { validateOwnerTaskRequest } from "../fam-owner-task-intake/policy.mjs";
 import { canonicalOwnerCodeRequest } from "../fam-owner-task-intake/owner-code-templates.mjs";
 import { buildDevelopmentAdvisor } from "../_shared/fam-development-advisor.mjs";
@@ -216,7 +217,10 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
       return;
     }
     try {
-      const proposed = triageOwnerRequest({ request_text: row.request_text, scope: row.scope });
+      const request = { request_text: row.request_text, scope: row.scope };
+      const proposed = triageOwnerRequest(request);
+      // Do not persist or dispatch an invalid routing decision.
+      verifyOwnerPlan(proposed, request);
       // Routing a request is not authorization to send it to the model queue.
       // The deployed worker does not opt in. A separately authorized experiment
       // can exercise the route in an isolated test.
