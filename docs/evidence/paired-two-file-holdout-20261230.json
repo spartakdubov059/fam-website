@@ -1,0 +1,316 @@
+{
+  "method": "three frozen historical cochanges; two explicit files per query; parent snapshots; five alternating timings; advisory only",
+  "summary": {
+    "baseline": {
+      "hits": 3,
+      "first": 1,
+      "extra": 9,
+      "query_p50_ms": 19.45
+    },
+    "linked": {
+      "hits": 5,
+      "first": 4,
+      "extra": 7,
+      "query_p50_ms": 19.8
+    }
+  },
+  "rows": [
+    {
+      "revision": "cda344fa08279705a7589492a8f679e413cb6f9d",
+      "query": "Review complete bounded file lists for large staff changes",
+      "pairs": [
+        {
+          "file": "scripts/fam-legal-consultation.mjs",
+          "test": "tests/security/fam-legal-consultation.test.mjs"
+        },
+        {
+          "file": "scripts/fam-legal-patch-review.mjs",
+          "test": "tests/security/fam-legal-patch-review.test.mjs"
+        }
+      ],
+      "snapshot": "6ec90e5a1323df38f43a67303ec7e5da6abd0a9f",
+      "read_ms": 81122.68,
+      "build_ms": 84.31,
+      "baseline": {
+        "results": [
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-agent-governance.test.mjs",
+                "kind": "lexical"
+              },
+              {
+                "path": "tests/security/fam-legal-consultation.test.mjs",
+                "kind": "lexical"
+              }
+            ],
+            "hit": true,
+            "first": false,
+            "extra": 1
+          },
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-agent-governance.test.mjs",
+                "kind": "lexical"
+              },
+              {
+                "path": "tests/security/fam-local-agent.test.mjs",
+                "kind": "lexical"
+              }
+            ],
+            "hit": false,
+            "first": false,
+            "extra": 2
+          }
+        ],
+        "times": [
+          22.41,
+          20.65,
+          19.43,
+          18.86,
+          18.23
+        ]
+      },
+      "linked": {
+        "results": [
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-legal-consultation.test.mjs",
+                "kind": "direct_static"
+              },
+              {
+                "path": "tests/security/fam-legal-task-preflight.test.mjs",
+                "kind": "indirect_static"
+              }
+            ],
+            "hit": true,
+            "first": true,
+            "extra": 1
+          },
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-legal-patch-review.test.mjs",
+                "kind": "direct_static"
+              },
+              {
+                "path": "tests/security/fam-agent-governance.test.mjs",
+                "kind": "unmatched"
+              }
+            ],
+            "hit": true,
+            "first": true,
+            "extra": 1
+          }
+        ],
+        "times": [
+          23.54,
+          22.46,
+          19.94,
+          20.01,
+          18.61
+        ]
+      }
+    },
+    {
+      "revision": "67b87bb59b3cbaa3d4dd83c27de1e79e75dd7d9a",
+      "query": "Observe staff report schedules and bind workflow evidence to run attempts",
+      "pairs": [
+        {
+          "file": "scripts/fam-inspector-workflow-failure.mjs",
+          "test": "tests/security/fam-inspector-workflow-failure.test.mjs"
+        },
+        {
+          "file": "scripts/fam-staff-workflow-health.mjs",
+          "test": "tests/security/fam-staff-workflow-health.test.mjs"
+        }
+      ],
+      "snapshot": "0f20d8df2d16de03c2459054ec048f2f0dba659b",
+      "read_ms": 46.11,
+      "build_ms": 64.36,
+      "baseline": {
+        "results": [
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-staff-workflow-health.test.mjs",
+                "kind": "lexical"
+              },
+              {
+                "path": "tests/security/fam-inspector-workflow-failure.test.mjs",
+                "kind": "lexical"
+              }
+            ],
+            "hit": true,
+            "first": false,
+            "extra": 1
+          },
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-staff-workflow-health.test.mjs",
+                "kind": "lexical"
+              },
+              {
+                "path": "tests/security/fam-agent-cron-health.test.mjs",
+                "kind": "lexical"
+              }
+            ],
+            "hit": true,
+            "first": true,
+            "extra": 1
+          }
+        ],
+        "times": [
+          19.37,
+          19.23,
+          19.35,
+          19.51,
+          19.41
+        ]
+      },
+      "linked": {
+        "results": [
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-inspector-workflow-failure.test.mjs",
+                "kind": "direct_static"
+              },
+              {
+                "path": "tests/security/fam-staff-workflow-health.test.mjs",
+                "kind": "indirect_static"
+              }
+            ],
+            "hit": true,
+            "first": true,
+            "extra": 1
+          },
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-staff-workflow-health.test.mjs",
+                "kind": "direct_static"
+              },
+              {
+                "path": "tests/security/fam-agent-governance.test.mjs",
+                "kind": "indirect_static"
+              }
+            ],
+            "hit": true,
+            "first": true,
+            "extra": 1
+          }
+        ],
+        "times": [
+          19.69,
+          19.69,
+          19.61,
+          19.7,
+          19.94
+        ]
+      }
+    },
+    {
+      "revision": "a6fe594c727de5dcd12536d32e21b869a3253fb4",
+      "query": "Bind staff evidence to revisions and validate bounded coder corrections",
+      "pairs": [
+        {
+          "file": "scripts/fam-integration-coordinator.mjs",
+          "test": "tests/security/fam-integration-rehearsal.test.mjs"
+        },
+        {
+          "file": "scripts/run-local-coder.mjs",
+          "test": "tests/security/fam-qwen-focused-recovery.test.mjs"
+        }
+      ],
+      "snapshot": "6dd25da9edfed7f4dac1e955e874617ffe6ab784",
+      "read_ms": 48.85,
+      "build_ms": 58.35,
+      "baseline": {
+        "results": [
+          {
+            "suggestions": [
+              {
+                "path": "tests/agent-integration/fam-sdlc-evidence.test.mjs",
+                "kind": "lexical"
+              },
+              {
+                "path": "tests/security/fam-integration-coordinator.test.mjs",
+                "kind": "lexical"
+              }
+            ],
+            "hit": false,
+            "first": false,
+            "extra": 2
+          },
+          {
+            "suggestions": [
+              {
+                "path": "tests/agent-integration/fam-sdlc-evidence.test.mjs",
+                "kind": "lexical"
+              },
+              {
+                "path": "tests/security/fam-staff-workflow-health.test.mjs",
+                "kind": "lexical"
+              }
+            ],
+            "hit": false,
+            "first": false,
+            "extra": 2
+          }
+        ],
+        "times": [
+          19.87,
+          19.45,
+          19.73,
+          22.99,
+          19.86
+        ]
+      },
+      "linked": {
+        "results": [
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-integration-coordinator.test.mjs",
+                "kind": "direct_static"
+              },
+              {
+                "path": "tests/security/fam-integration-rehearsal.test.mjs",
+                "kind": "direct_static"
+              }
+            ],
+            "hit": true,
+            "first": false,
+            "extra": 1
+          },
+          {
+            "suggestions": [
+              {
+                "path": "tests/security/fam-codex-developer-workflow.test.mjs",
+                "kind": "direct_static"
+              },
+              {
+                "path": "tests/security/fam-local-agent.test.mjs",
+                "kind": "possible_literal"
+              }
+            ],
+            "hit": false,
+            "first": false,
+            "extra": 2
+          }
+        ],
+        "times": [
+          19.87,
+          19.55,
+          19.77,
+          19.8,
+          22.19
+        ]
+      }
+    }
+  ]
+}

@@ -6,6 +6,9 @@ on:
       - 'scripts/experiments/changed-file-test-hints*.mjs'
       - 'tests/experiments/changed-file-test-hints.test.mjs'
       - 'scripts/experiments/known-file-search-eval.mjs'
+      - 'scripts/experiments/paired-two-file-eval.mjs'
+      - 'tests/fixtures/paired-two-file-holdout.json'
+      - 'docs/evidence/paired-two-file-holdout-20261230.json'
       - 'tests/fixtures/known-file-search-holdout.json'
       - 'docs/evidence/known-file-search-holdout-20261228.json'
       - 'scripts/experiments/paired-distinct*.mjs'
@@ -65,3 +68,6 @@ jobs:
 
       - name: Verify static-evidence-only holdout
         run: node scripts/experiments/paired-evidence-eval.mjs --verify docs/evidence/paired-evidence-holdout-20261228.json
+
+      - name: Verify two-file historical holdout
+        run: node scripts/experiments/paired-two-file-eval.mjs --verify docs/evidence/paired-two-file-holdout-20261230.json
