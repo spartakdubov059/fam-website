@@ -31,6 +31,14 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Validate isolated school audit configuration without starting services
+        run: |
+          set -eu
+          dir=$(mktemp -d)
+          touch "$dir/server.env" "$dir/ydb-password"
+          mkdir "$dir/media"
+          FAM_RU_SERVER_ENV_FILE="$dir/server.env" FAM_RU_SERVER_SECRETS_DIR="$dir" FAM_RU_SERVER_MEDIA_DIR="$dir/media" \
+            docker compose -f ru-migration/deploy/school-server/compose.yaml --profile school-media-audit config --quiet
       - name: Restore a native synthetic YDB dump through encrypted backup
         run: bash ru-migration/deploy/school-server/smoke-database-backup.sh
   portable-live-preview:
