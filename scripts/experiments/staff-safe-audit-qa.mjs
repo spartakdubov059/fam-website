@@ -15,8 +15,19 @@ export function verifyStaffSafeAudit(result, expectedRevision) {
       !result.counts || Object.keys(result.counts).length !== 5) fail();
   const c = result.counts;
   if (![c.tests,c.passed,c.failed,c.skipped,c.todo].every(n=>Number.isSafeInteger(n) && n>=0) ||
-      c.tests < EXPECTED[result.task_key] || c.passed !== c.tests ||
-      c.failed !== 0 || c.skipped !== 0 || c.todo !== 0 ||
-      result.exit_code !== 0 || result.source_unchanged !== true) fail();
-  return Object.freeze({status:"passed", scope:"static_tests_only", release_authorized:false});
+      c.tests < EXPECTED[result.task_key] || c.passed + c.failed !== c.tests ||
+      c.skipped !== 0 || c.todo !== 0 || result.source_unchanged !== true ||
+      !((result.exit_code === 0 && c.failed === 0) || (result.exit_code === 1 && c.failed > 0))) fail();
+  return Object.freeze({status:"passed", scope:"static_tests_only",
+    outcome:c.failed ? "checks_failed" : "checks_passed", release_authorized:false});
+}
+
+export function buildStaffAuditReport(result, revision) {
+  const qa = verifyStaffSafeAudit(result, revision);
+  const failed = qa.outcome === "checks_failed";
+  return Object.freeze({
+    state:failed ? "static_checks_failed" : "static_checks_passed",
+    revision, release_authorized:false, production_verified:false, code_changed:false, model_used:false,
+    inspector_review:failed ? {required:true, reason:"offline_static_check_failed"} : {required:false, reason:null},
+  });
 }

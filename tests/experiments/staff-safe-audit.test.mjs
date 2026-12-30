@@ -17,3 +17,21 @@ test("QA rejects partial, failed, stale and altered results",()=>{
     {counts:{...good.counts,tests:1,passed:1}},{release_authorized:true}])
     assert.throws(()=>verifyStaffSafeAudit({...good,...patch},sha),/safe_audit_qa_failed/);
 });
+
+test("a failed synthetic test produces a Boss report requesting Inspector review", async ()=>{
+  const {spawnSync}=await import("node:child_process");
+  const {buildStaffAuditReport}=await import("../../scripts/experiments/staff-safe-audit-qa.mjs");
+  const run=spawnSync(process.execPath,["--test","--test-reporter=tap",
+    "tests/fixtures/staff-safe-audit-failure.fixture.mjs"],
+    {encoding:"utf8",env:{PATH:process.env.PATH || "/usr/bin:/bin"},timeout:10000});
+  assert.equal(run.status,1);
+  const counts=parseTapCounts(run.stdout);
+  assert.deepEqual(counts,{tests:6,passed:5,failed:1,skipped:0,todo:0});
+  const result={...good,counts,exit_code:run.status};
+  const report=buildStaffAuditReport(result,sha);
+  assert.equal(report.state,"static_checks_failed");
+  assert.deepEqual(report.inspector_review,{required:true,reason:"offline_static_check_failed"});
+  assert.equal(report.production_verified,false);
+  assert.equal(report.release_authorized,false);
+  assert.throws(()=>buildStaffAuditReport({...result,exit_code:0},sha),/safe_audit_qa_failed/);
+});

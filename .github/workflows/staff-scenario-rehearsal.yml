@@ -5,6 +5,7 @@ on:
       - 'scripts/experiments/staff-scenario-rehearsal.mjs'
       - 'scripts/experiments/staff-safe-audit*.mjs'
       - 'tests/experiments/staff-safe-audit.test.mjs'
+      - 'tests/fixtures/staff-safe-audit-failure.fixture.mjs'
       - 'docs/evidence/staff-safe-audit-20261230.json'
       - 'supabase/functions/fam-agent-worker/owner-triage.mjs'
       - 'supabase/functions/fam-agent-worker/owner-plan-qa.mjs'

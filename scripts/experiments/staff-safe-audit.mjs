@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { triageOwnerRequest } from "../../supabase/functions/fam-agent-worker/owner-triage.mjs";
 import { verifyOwnerPlan } from "../../supabase/functions/fam-agent-worker/owner-plan-qa.mjs";
-import { verifyStaffSafeAudit } from "./staff-safe-audit-qa.mjs";
+import { verifyStaffSafeAudit, buildStaffAuditReport } from "./staff-safe-audit-qa.mjs";
 
 // No arbitrary command, path, prompt, credentials or user data. These are
 // existing, read-only tests on the checked-out repository, not a live site.
@@ -46,13 +46,14 @@ export function runStaffSafeAudit(taskKey) {
     exit_code:run.status,source_unchanged:sourceRevision()===revision};
   const qa=verifyStaffSafeAudit(result,revision);
   return Object.freeze({assignment:taskKey,lead_role:"technical",result,qa,
-    boss_report:{state:"static_checks_passed",revision,release_authorized:false,
-      production_verified:false,code_changed:false,model_used:false}});
+    boss_report:buildStaffAuditReport(result,revision)});
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
     const keys=process.argv[2]==="all" ? Object.keys(AUDITS) : [process.argv[2]];
-    console.log(JSON.stringify(keys.map(runStaffSafeAudit),null,2));
+    const reports=keys.map(runStaffSafeAudit);
+    console.log(JSON.stringify(reports,null,2));
+    if (reports.some(r=>r.boss_report.state==="static_checks_failed")) process.exitCode=1;
   } catch {
     console.error("staff_safe_audit_unconfirmed");
     process.exitCode=1;
