@@ -5,6 +5,8 @@ on:
       - 'scripts/experiments/staff-scenario-rehearsal.mjs'
       - 'scripts/experiments/staff-safe-audit*.mjs'
       - 'scripts/experiments/staff-audit-ledger*.mjs'
+      - 'scripts/experiments/staff-audit-independent-qa.mjs'
+      - 'tests/experiments/staff-audit-independent-qa.test.mjs'
       - 'tests/experiments/staff-audit-ledger.test.mjs'
       - 'tests/experiments/staff-safe-audit.test.mjs'
       - 'tests/fixtures/staff-safe-audit-failure.fixture.mjs'
@@ -39,3 +41,5 @@ jobs:
         run: node --test tests/experiments/staff-audit-ledger.test.mjs
       - name: Rehearse persisted audit reports
         run: node scripts/experiments/staff-audit-ledger-rehearsal.mjs > "$RUNNER_TEMP/staff-audit-ledger.json"
+      - name: Independently reproduce audit evidence
+        run: node --test tests/experiments/staff-audit-independent-qa.test.mjs
