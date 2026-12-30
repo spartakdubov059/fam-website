@@ -50,8 +50,6 @@ fi
 command -v node >/dev/null && node -e 'process.exit(process.versions.node.startsWith("22.") ? 0 : 1)' ||
   { echo 'Нужен Node.js 22. Укажите папку с node через FAM_RU_NODE_BIN.' >&2; exit 1; }
 command -v podman >/dev/null || { echo 'Podman не найден.' >&2; exit 1; }
-[[ -d ru-migration/compat/node_modules && -d ru-migration/app/backend/node_modules ]] ||
-  { echo 'Сначала установите зависимости по инструкции local-staging/README.md.' >&2; exit 1; }
 export CONTAINERS_CONF="$PWD/ru-migration/compat/local-staging/podman-rosetta.conf"
 machine="${FAM_RU_PODMAN_CONNECTION:-}"
 if [[ -z "$machine" ]]; then
@@ -60,7 +58,9 @@ fi
 [[ "$machine" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo 'Создайте машину с Rosetta по инструкции local-staging/README.md.' >&2; exit 1; }
 [[ "$(podman machine inspect "$machine" --format '{{.Rosetta}}')" == true ]] ||
   { echo 'В выбранной машине Rosetta выключена.' >&2; exit 1; }
-if (( check_only )); then echo "Настройки готовы. Машина $machine."; exit 0; fi
+if (( check_only )); then echo "Среда готова. Машина $machine."; exit 0; fi
+[[ -d ru-migration/compat/node_modules && -d ru-migration/app/backend/node_modules ]] ||
+  { echo 'Сначала установите зависимости по инструкции local-staging/README.md.' >&2; exit 1; }
 export FAM_RU_PODMAN_CONNECTION="$machine" FAM_RU_PODMAN_ROSETTA=1
 if [[ "$(podman machine inspect "$machine" --format '{{.State}}')" != running ]]; then
   podman machine start "$machine" </dev/null
