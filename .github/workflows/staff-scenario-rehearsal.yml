@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/experiments/staff-scenario-rehearsal.mjs'
       - 'scripts/experiments/staff-safe-audit*.mjs'
+      - 'scripts/experiments/staff-audit-ledger*.mjs'
+      - 'tests/experiments/staff-audit-ledger.test.mjs'
       - 'tests/experiments/staff-safe-audit.test.mjs'
       - 'tests/fixtures/staff-safe-audit-failure.fixture.mjs'
       - 'docs/evidence/staff-safe-audit-20261230.json'
@@ -32,3 +34,8 @@ jobs:
         run: node --test tests/experiments/staff-safe-audit.test.mjs
       - name: Execute three bounded audits on the checkout
         run: node scripts/experiments/staff-safe-audit.mjs all > "$RUNNER_TEMP/staff-safe-audit.json"
+
+      - name: Verify local audit ledger recovery
+        run: node --test tests/experiments/staff-audit-ledger.test.mjs
+      - name: Rehearse persisted audit reports
+        run: node scripts/experiments/staff-audit-ledger-rehearsal.mjs > "$RUNNER_TEMP/staff-audit-ledger.json"
