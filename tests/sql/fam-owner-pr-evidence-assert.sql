@@ -205,5 +205,30 @@ begin
   if first_batch is distinct from second_batch then raise exception 'Owner PR scan did not wrap'; end if;
 end;
 $test$;
+-- A legacy or inconsistent RU link must never enter CURRENT GitHub observation.
+do $test$
+declare r uuid := pg_catalog.gen_random_uuid(); t uuid := pg_catalog.gen_random_uuid(); i integer;
+begin
+  insert into private.fam_owner_requests(id,owner_user_id,idempotency_key,scope,request_text)
+  values(r,'11111111-1111-4111-8111-111111111111',pg_catalog.gen_random_uuid(),
+    'FAM_CURRENT','Synthetic scope isolation test');
+  insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,source,status,
+    approval_required,pr_url,commit_sha)
+  values(t,'technical','coder_patch_request','Synthetic RU scan','Synthetic scan only',
+    'owner_request','awaiting_approval',false,
+    'https://github.com/spartakdubov059/fam-website/pull/99999998',repeat('c',40));
+  update private.fam_owner_request_triage set status='task_queued',agent_task_id=t,
+    request_scope='FAM_RU',finished_at=pg_catalog.now() where request_id=r;
+  update private.fam_owner_pr_scan_cursor set last_task_id=null where singleton;
+  for i in 1..5 loop
+    if exists(select 1 from public.list_fam_owner_pr_observations() x where x.task_id=t) then
+      raise exception 'RU task appeared in CURRENT PR scan';
+    end if;
+  end loop;
+  if public.record_fam_owner_pr_observation(t,99999998,repeat('c',40),'owner_approved','review') then
+    raise exception 'RU task crossed CURRENT PR observation boundary';
+  end if;
+end;
+$test$;
 rollback;
 \echo FAM_OWNER_PR_EVIDENCE_PASSED

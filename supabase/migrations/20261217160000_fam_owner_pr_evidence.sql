@@ -25,7 +25,7 @@ begin
   if not found then raise exception 'Owner PR scan cursor unavailable'; end if;
   if cursor_id is not null and not exists (
     select 1 from private.fam_agent_tasks t
-    join private.fam_owner_request_triage r on r.agent_task_id=t.id
+    join private.fam_owner_request_triage r on r.agent_task_id=t.id and r.request_scope='FAM_CURRENT'
     where t.id > cursor_id and t.source='owner_request' and t.status='awaiting_approval'
       and t.pr_url ~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$'
       and t.commit_sha ~ '^[0-9a-f]{40}$'
@@ -34,7 +34,7 @@ begin
   with selected as materialized (
     select t.id, pg_catalog.regexp_replace(t.pr_url, '^.*/', '')::integer as number, t.commit_sha
     from private.fam_agent_tasks t
-    join private.fam_owner_request_triage r on r.agent_task_id=t.id
+    join private.fam_owner_request_triage r on r.agent_task_id=t.id and r.request_scope='FAM_CURRENT'
     where (cursor_id is null or t.id > cursor_id)
       and t.source='owner_request' and t.status='awaiting_approval'
       and t.pr_url ~ '^https://github\.com/spartakdubov059/fam-website/pull/[1-9][0-9]{0,7}$'
@@ -68,7 +68,7 @@ begin
     return false;
   end if;
   select t.* into task from private.fam_agent_tasks t
-  join private.fam_owner_request_triage r on r.agent_task_id=t.id
+  join private.fam_owner_request_triage r on r.agent_task_id=t.id and r.request_scope='FAM_CURRENT'
   where t.id=p_task_id and t.source='owner_request'
     and t.pr_url='https://github.com/spartakdubov059/fam-website/pull/' || p_pr_number::text
     and t.commit_sha=p_head_sha for update of t;

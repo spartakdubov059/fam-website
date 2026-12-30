@@ -18,7 +18,7 @@ begin
     return false;
   end if;
   select t.* into task from private.fam_agent_tasks t
-  join private.fam_owner_request_triage r on r.agent_task_id=t.id
+  join private.fam_owner_request_triage r on r.agent_task_id=t.id and r.request_scope='FAM_CURRENT'
   where t.id=p_task_id and t.source='owner_request'
     and t.pr_url='https://github.com/spartakdubov059/fam-website/pull/' || p_pr_number::text
     and t.commit_sha=p_head_sha for update of t;
