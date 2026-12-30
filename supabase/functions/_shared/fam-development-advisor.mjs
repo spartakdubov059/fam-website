@@ -116,6 +116,12 @@ export function buildDevelopmentAdvisor(rows = [], { now = Date.now() } = {}) {
   const reportMs = Date.parse(snapshots[0].report_date + "T00:00:00Z");
   if (newestMs > now + 5 * 60_000 || now - newestMs > MAX_AGE_MS ||
       reportMs > now + 86400_000 || now - reportMs > 3 * 86400_000) return empty("stale_snapshot");
+  // Reports are generated for their UTC date. A fresh newest row cannot
+  // establish that the comparison rows belong to their stated dates.
+  if (snapshots.slice(0, REQUIRED_DAYS).some(row =>
+    row.generated_at.slice(0, 10) !== row.report_date || Date.parse(row.generated_at) > now + 5 * 60_000)) {
+    return empty("inconsistent_snapshot_dates");
+  }
   for (let index = 1; index < REQUIRED_DAYS; index++) {
     const expectedPrevious = new Date(Date.parse(snapshots[index - 1].report_date + "T00:00:00Z") - 86_400_000)
       .toISOString().slice(0, 10);
@@ -191,6 +197,7 @@ export function renderDevelopmentAdvisor(result) {
     "Состояние: " + (labels[result?.state] || labels.no_data) + ".",
   ];
   if (result?.latest_report_date) lines.push("Последняя сводка: " + result.latest_report_date + "; дней в проверке: " + result.snapshot_count + ".");
+  if (result?.reason === "inconsistent_snapshot_dates") lines.push("Даты создания сводок не совпадают с датами отчётов UTC. Сравнение остановлено.");
   if (result?.idea_data_state === "partial") {
     lines.push("Данные очереди идей: недостаточно, отсутствуют, некорректны или скрыты порогом приватности; гипотеза по этому направлению не подтверждается.");
   }

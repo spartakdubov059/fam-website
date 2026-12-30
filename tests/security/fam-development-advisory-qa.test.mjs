@@ -61,7 +61,7 @@ test("advisor QA rejects hidden signals and altered evidence or instructions", (
 });
 
 test("advisor QA distinguishes missing, stale, gapped and incomplete snapshots", () => {
-  const gap = rows("steady"); gap[2] = { ...gap[2], report_date: "2026-12-18" };
+  const gap = rows("steady"); gap[2] = { ...gap[2], report_date: "2026-12-18", generated_at: "2026-12-18T06:00:00Z" };
   const incomplete = rows("steady"); incomplete[0].active_listings_band = "unknown";
   for (const [input, at, reason] of [
     [[], now, "insufficient_history"], [rows("steady"), now + 5 * 86400000, "stale_snapshot"],
@@ -72,4 +72,23 @@ test("advisor QA distinguishes missing, stale, gapped and incomplete snapshots",
     assert.equal(verifyDevelopmentAdvisory(input, advice, { now: at }), true);
     assert.throws(() => verifyDevelopmentAdvisory(input, { ...advice, reason: "invented" }, { now: at }), /qa_failed/);
   }
+});
+
+test("advisor and independent QA reject comparison rows with mismatched UTC dates", () => {
+  const valid = rows("drop");
+  const previouslyPlausible = buildDevelopmentAdvisor(valid, { now });
+  assert.equal(previouslyPlausible.state, "confirmed");
+  for (const index of [0, 2, 5]) {
+    const inconsistent = valid.map((row, i) => i === index
+      ? { ...row, generated_at: "2026-12-26T23:00:00Z" } : row);
+    const result = buildDevelopmentAdvisor(inconsistent, { now });
+    assert.equal(result.reason, "inconsistent_snapshot_dates");
+    assert.equal(result.proposals.length, 0);
+    assert.equal(verifyDevelopmentAdvisory(inconsistent, result, { now }), true);
+    assert.throws(() => verifyDevelopmentAdvisory(inconsistent, previouslyPlausible, { now }), /qa_failed/);
+  }
+  const offset = valid.map(row => ({ ...row, generated_at: row.report_date + "T08:00:00+02:00" }));
+  const result = buildDevelopmentAdvisor(offset, { now });
+  assert.equal(result.state, "confirmed");
+  assert.equal(verifyDevelopmentAdvisory(offset, result, { now }), true);
 });

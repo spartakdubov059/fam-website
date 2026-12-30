@@ -39,6 +39,8 @@ function emptyReason(rows, now) {
   const generated = Date.parse(latest.generated_at), date = Date.parse(latest.report_date + "T00:00:00Z");
   if (generated > now + 300_000 || now - generated > 2 * day || date > now + day || now - date > 3 * day)
     return result("stale_snapshot");
+  if (safe.slice(0,6).some(row => new Date(row.generated_at).toISOString().slice(0,10) !== row.report_date ||
+      Date.parse(row.generated_at) > now + 300_000)) return result("inconsistent_snapshot_dates");
   for (let i=1; i<6; i++)
     if (Date.parse(safe[i].report_date + "T00:00:00Z") !== date - i * day) return result("gapped_history");
   if (safe.slice(0,6).some(row => row.active_listings_band === "unknown" || row.new_listings_24h_band === "unknown"))
@@ -73,6 +75,8 @@ export function verifyDevelopmentAdvisory(rows, result, { now = Date.now() } = {
   for (let i = 0; i < 6; i++) {
     const row = recent[i];
     if (Date.parse(row.report_date + "T00:00:00Z") !== report - i * day ||
+        new Date(row.generated_at).toISOString().slice(0,10) !== row.report_date ||
+        Date.parse(row.generated_at) > now + 300_000 ||
         !own(ranks, row.active_listings_band) || !own(ranks, row.new_listings_24h_band) ||
         !(own(ideaRanks, row.pending_council_ideas_band) ||
           ["unknown", "suppressed"].includes(row.pending_council_ideas_band))) fail();
