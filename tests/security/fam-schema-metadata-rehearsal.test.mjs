@@ -20,8 +20,8 @@ test('staff migration rehearsal manifest binds ordered versions to exact SQL', a
   const { readFileSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
   const manifest = JSON.parse(readFileSync(new URL('../fixtures/fam-staff-migration-rehearsal-manifest.json', import.meta.url)));
-  assert.equal(manifest.length, 47);
-  assert.equal(manifest.at(-1).file, '20261218025000_fam_staff_development_qa_evidence.sql');
+  assert.equal(manifest.length, 48);
+  assert.equal(manifest.at(-1).file, '20261218026000_fam_atomic_technical_completion.sql');
   let previous = '';
   for (const {file, sha256} of manifest) {
     assert.match(file, /^202612(?:02|03|17|18)\d{6}_[a-z0-9_]+\.sql$/);
