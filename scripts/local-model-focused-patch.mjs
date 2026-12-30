@@ -103,7 +103,7 @@ export function buildFocusedEditPatch(path, source, name, oldText, newText) {
   const lineOffset = range.body.slice(0, index).split("\n").length - 1;
   const line = range.lines[range.start + lineOffset];
   if (!line?.trim()) return null;
-  return { patch, evidence: path + ":" + (range.start + lineOffset + 1) + ": " + line.trim() };
+  return { patch, candidateFunction: replacement, evidence: path + ":" + (range.start + lineOffset + 1) + ": " + line.trim() };
 }
 
 // Distinguish an intentional refusal from an unusable proposed edit. Only the
@@ -131,6 +131,6 @@ export function evaluateFocusedFunction(path, source, name, response) {
   const patch = buildFocusedFunctionPatch(path, source, name, replacement);
   if (!patch) return { state: "invalid", edit: null };
   return { state: "ready", edit: {
-    patch, evidence: path + ":" + (range.start + 1) + ": " + range.lines[range.start].trim(),
+    patch, candidateFunction: replacement, evidence: path + ":" + (range.start + 1) + ": " + range.lines[range.start].trim(),
   } };
 }

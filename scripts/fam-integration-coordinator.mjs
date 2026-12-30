@@ -74,7 +74,14 @@ export function buildIntegrationPlan({ pulls = [], disputes = [], rehearsals = [
       .sort((a, b) => a.localeCompare(b)).slice(0, 10);
     const highRisk = memberEdges.some((e) => e.highRisk);
     const checks = rehearsals.filter(r => Array.isArray(r?.prs) && r.prs.length === 2 &&
-      r.prs.every(n => numbers.includes(n)) && ["clean","conflict","unavailable"].includes(r.state));
+      r.prs[0] !== r.prs[1] && r.prs.every(n => numbers.includes(n)) &&
+      ["clean","conflict","unavailable"].includes(r.state)).map(r => {
+      // A rehearsal only applies to the exact pair of PR heads it tested.
+      const current = r.prs.map(n => pullMap.get(n)?.head?.sha);
+      const bound = Array.isArray(r.heads) && r.heads.length === 2 &&
+        current.every((sha, i) => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) && sha === r.heads[i]);
+      return bound ? r : { prs: r.prs, state: "stale", files: [] };
+    });
     const ready = numbers.filter((n) => pullMap.get(n)?.draft === false);
     const draft = numbers.filter((n) => pullMap.get(n)?.draft === true);
     const unknown = numbers.filter((n) => !pullMap.has(n) ||
@@ -128,8 +135,11 @@ export function formatIntegrationPlan(plan, maxGroups = 8) {
       ". " + group.recommendation);
     for (const check of group.rehearsals || []) {
       const state = check.state === "clean" ? "текстовое объединение возможно; совместимость поведения не проверена" :
-        check.state === "conflict" ? "конфликт текста" : "проверка недоступна";
-      lines.push("  Изолированная репетиция " + check.prs.map(n => "#" + n).join(" / ") + ": " + state +
+        check.state === "conflict" ? "конфликт текста" :
+        check.state === "stale" ? "ревизии не подтверждены или изменились; нужна новая проверка" : "проверка недоступна";
+      const revisions = check.state !== "stale" && Array.isArray(check.heads)
+        ? " (" + check.heads.map(sha => sha.slice(0, 12)).join(" / ") + ")" : "";
+      lines.push("  Изолированная репетиция " + check.prs.map(n => "#" + n).join(" / ") + revisions + ": " + state +
         (Array.isArray(check.files) && check.files.length ? "; " + check.files.slice(0,8).map(escapeMarkdown).join(", ") : "") + ".");
     }
   }

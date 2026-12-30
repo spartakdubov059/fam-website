@@ -20,6 +20,7 @@ export async function processClaimedTasks(tasks, processTask) {
 export async function processQueueBatch(limit, claim, processTask) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5) throw Error("invalid_batch_limit");
   const counts = { claimed: 0, completed: 0, blocked: 0, unsaved: 0, queueUnavailable: false };
+  const seen = new Set();
   for (let i = 0; i < limit; i++) {
     let rows;
     try { rows = await claim(); } catch { counts.queueUnavailable = true; break; }
@@ -28,6 +29,13 @@ export async function processQueueBatch(limit, claim, processTask) {
       break;
     }
     if (!rows.length) break;
+    // A repeated claim is ambiguous even if the previous write was unconfirmed.
+    // Leave recovery to the lease mechanism instead of executing it twice.
+    if (seen.has(rows[0].id)) {
+      counts.queueUnavailable = true;
+      break;
+    }
+    seen.add(rows[0].id);
     counts.claimed++;
     const outcome = await processClaimedTasks(rows, processTask);
     for (const key of ["completed", "blocked", "unsaved"]) counts[key] += outcome[key];

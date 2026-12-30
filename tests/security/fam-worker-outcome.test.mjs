@@ -67,3 +67,30 @@ test("ambiguous claims stop the batch without retrying or hiding partial progres
   }
   await assert.rejects(() => processQueueBatch(6, async () => [], async () => "completed"));
 });
+
+test("a repeated claim is never executed twice even after an unsaved result", async () => {
+  const visited = [];
+  let claims = 0;
+  const batch = await processQueueBatch(5, async () => {
+    claims++;
+    return [{ id: "synthetic-task" }];
+  }, async task => {
+    visited.push(task.id);
+    return "unsaved";
+  });
+  assert.equal(claims, 2);
+  assert.deepEqual(visited, ["synthetic-task"]);
+  assert.deepEqual(batch, { claimed: 1, completed: 0, blocked: 0, unsaved: 1, queueUnavailable: true });
+  assert.equal(workerOutcome({ ...batch, ownerTriage: triage }).status, 503);
+});
+
+test("a repeated completed claim also stops before a second execution", async () => {
+  let processed = 0;
+  const batch = await processQueueBatch(3, async () => [{ id: "synthetic-task" }], async () => {
+    processed++;
+    return "completed";
+  });
+  assert.equal(processed, 1);
+  assert.equal(batch.completed, 1);
+  assert.equal(batch.queueUnavailable, true);
+});

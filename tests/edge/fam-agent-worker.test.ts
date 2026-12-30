@@ -26,6 +26,8 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
       const body = JSON.parse(String(init?.body));
       calls.push({ name, body });
       if (name === "claim_fam_agent_tasks") {
+        if (mode === "duplicate") return Response.json([{ id: "00000000-0000-4000-8000-000000000001",
+          agent_key: "quality", task_type: "queue_health_check", approval_required: false }]);
         if (body.p_limit !== 1 || !(init?.signal instanceof AbortSignal)) throw new Error("unsafe_claim");
         if (!["partial", "malformed", "daily"].includes(mode) || claimedInInvocation) return Response.json([]);
         claimedInInvocation = true;
@@ -50,7 +52,7 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
         staff_digest: ["orchestrator","safety","legal","technical","quality","integrator","recruiter","moderation","growth"]
           .map(role => ({ role, active: 0, completed_24h: 1, failed_or_blocked_24h: 0, plans_24h: 0 })),
       });
-      if (name === "finish_fam_agent_task") return Response.json(mode === "daily");
+      if (name === "finish_fam_agent_task") return Response.json(mode === "daily" || mode === "duplicate");
       if (name === "record_fam_worker_execution") {
         return mode === "heartbeat_failure" ? new Response("synthetic-private-error", { status: 500 }) : Response.json(true);
       }
@@ -76,6 +78,14 @@ Deno.test("worker records real outcomes and exposes partial failures", async () 
     const daily = calls.filter(call => call.name === "finish_fam_agent_task").at(-1)?.body.p_summary;
     if (typeof daily !== "string" || !daily.includes("Босс 0/1/0/0") ||
         !daily.includes("Советник по развитию") || daily.length > 2000) throw new Error("daily_staff_missing");
+    mode = "duplicate";
+    const beforeDuplicate = calls.filter(call => call.name === "finish_fam_agent_task").length;
+    const duplicate = await invoke();
+    const duplicateBody = await duplicate.json();
+    if (duplicate.status !== 503 || !duplicateBody.queue_unavailable || duplicateBody.completed !== 1 ||
+        calls.filter(call => call.name === "finish_fam_agent_task").length !== beforeDuplicate + 1) {
+      throw new Error("duplicate_claim_processed");
+    }
     mode = "partial";
     claimedInInvocation = false;
     const partial = await invoke();

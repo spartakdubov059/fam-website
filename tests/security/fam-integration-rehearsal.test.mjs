@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseMergeTree, rehearseIntegrationPairs } from "../../scripts/fam-integration-rehearsal.mjs";
@@ -29,11 +29,11 @@ test("rehearsal fetches only validated SHAs and never checks out or executes can
   const result = rehearseIntegrationPairs({ repository: "example/project", token: "synthetic-test-token", run,
     pulls: [{ number: 1, head: { sha: left } }, { number: 2, head: { sha: right } },
       { number: 3, head: { sha: "--unsafe" } }], disputes: [{ prs: [1,2], highRisk: true }, { prs: [1,3] }] });
-  assert.deepEqual(result, [{ prs: [1,2], state: "conflict", files: ["index.html"] }]);
+  assert.deepEqual(result, [{ prs: [1,2], heads: [left,right], state: "conflict", files: ["index.html"] }]);
   assert.ok(calls.every(c => c.command === "git" && ["cat-file","fetch","merge-tree"].includes(c.args[0])));
   assert.ok(calls.filter(c => c.args[0] !== "fetch").every(c => !c.options.env.GIT_CONFIG_VALUE_0));
   assert.doesNotMatch(JSON.stringify(calls.map(c => c.args)), /synthetic-test-token/);
-  const plan = buildIntegrationPlan({ pulls: [{ number: 1 }, { number: 2 }],
+  const plan = buildIntegrationPlan({ pulls: [{ number: 1, head: {sha:left} }, { number: 2, head: {sha:right} }],
     disputes: [{ prs: [1,2], files: ["index.html"] }], rehearsals: result });
   assert.match(formatIntegrationPlan(plan), /конфликт текста/);
 });
@@ -49,6 +49,50 @@ test("real Git can rehearse existing commits without network or a worktree merge
     const result = rehearseIntegrationPairs({ repository: "example/project", token: "synthetic-local-only",
       run: (command, args, options) => spawnSync(command, args, { ...options, cwd }),
       pulls: [{ number: 1, head: { sha: head } }, { number: 2, head: { sha: head } }], disputes: [{ prs: [1,2] }] });
-    assert.deepEqual(result, [{ prs: [1,2], state: "clean", files: [] }]);
+    assert.deepEqual(result, [{ prs: [1,2], heads: [head,head], state: "clean", files: [] }]);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test("changed or missing heads never reuse a clean rehearsal", () => {
+  const disputes = [{ prs: [1,2], files: ["index.html"] }];
+  const rehearsals = [{ prs: [1,2], heads: [left,right], state: "clean", files: [] }];
+  for (const head of [undefined, { sha: tree }]) {
+    const plan = buildIntegrationPlan({ disputes, rehearsals,
+      pulls: [{ number: 1, head: {sha:left} }, { number: 2, head }] });
+    assert.equal(plan.groups[0].rehearsals[0].state, "stale");
+    assert.doesNotMatch(formatIntegrationPlan(plan), /текстовое объединение возможно/);
+  }
+  const plan = buildIntegrationPlan({ disputes, rehearsals,
+    pulls: [{ number: 1, head: {sha:left} }, { number: 2, head: {sha:right} }] });
+  assert.match(formatIntegrationPlan(plan), /текстовое объединение возможно/);
+  assert.match(formatIntegrationPlan(plan), /bbbbbbbbbbbb \/ cccccccccccc/);
+});
+
+test("real divergent Git heads bind conflict evidence to the tested revisions", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "fam-head-binding-"));
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore","pipe","pipe"] }).trim();
+  const commit = message => {
+    git("add", "example.txt");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", message);
+    return git("rev-parse", "HEAD");
+  };
+  try {
+    git("init", "-q");
+    writeFileSync(join(cwd, "example.txt"), "base\n");
+    const base = commit("base");
+    writeFileSync(join(cwd, "example.txt"), "left\n");
+    const a = commit("left");
+    git("checkout", "-q", "--detach", base);
+    writeFileSync(join(cwd, "example.txt"), "right\n");
+    const b = commit("right");
+    const pulls = [{ number: 1, head: { sha: a } }, { number: 2, head: { sha: b } }];
+    const disputes = [{ prs: [1,2], files: ["example.txt"] }];
+    const rehearsals = rehearseIntegrationPairs({ repository: "example/project", token: "synthetic-local-only",
+      pulls, disputes, run: (command, args, options) => spawnSync(command, args, { ...options, cwd }) });
+    assert.equal(rehearsals[0].state, "conflict");
+    assert.deepEqual(rehearsals[0].heads, [a,b]);
+    assert.match(formatIntegrationPlan(buildIntegrationPlan({ pulls, disputes, rehearsals })), /конфликт текста/);
+    const changed = [{ number: 1, head: { sha: base } }, pulls[1]];
+    assert.doesNotMatch(formatIntegrationPlan(buildIntegrationPlan({ pulls: changed, disputes, rehearsals })), /конфликт текста/);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });

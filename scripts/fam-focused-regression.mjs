@@ -16,6 +16,11 @@ function primitive(value) {
     typeof value === "number" && Number.isFinite(value);
 }
 
+// Flat arrays cover accidental coercion without accepting arbitrary objects.
+function argument(value) {
+  return primitive(value) || Array.isArray(value) && value.length <= 4 && value.every(primitive);
+}
+
 // Duplicate inputs can inflate coverage or demand contradictory outputs.
 function parseVectors(cases) {
   if (!Array.isArray(cases) || cases.length < 1 || cases.length > 12) return null;
@@ -25,7 +30,7 @@ function parseVectors(cases) {
       if (typeof item?.args_json !== "string" || typeof item?.expected_json !== "string" ||
           item.args_json.length > 1000 || item.expected_json.length > 1000) throw new Error();
       const args = JSON.parse(item.args_json), expected = JSON.parse(item.expected_json);
-      if (!Array.isArray(args) || args.length > 8 || !args.every(primitive) || !primitive(expected)) throw new Error();
+      if (!Array.isArray(args) || args.length > 8 || !args.every(argument) || !primitive(expected)) throw new Error();
       const key = JSON.stringify(args);
       if (seen.has(key)) throw new Error();
       seen.add(key);
@@ -36,7 +41,7 @@ function parseVectors(cases) {
 
 // Run only the existing function and JSON vectors in a separate process with
 // no inherited credentials. The independent QA job still verifies the patch.
-export function checkFocusedRegressionBaseline(source, name, cases) {
+function evaluateFocusedVectors(source, name, cases, diagnostics = false) {
   const range = locateFocusedFunction(source, name);
   if (!range || !Array.isArray(cases) || cases.length < 1 || cases.length > 12) return "unsupported";
   const vectors = parseVectors(cases);
@@ -46,8 +51,8 @@ export function checkFocusedRegressionBaseline(source, name, cases) {
     import { runInNewContext } from 'node:vm';
     import { isDeepStrictEqual } from 'node:util';
     const { body, vectors } = JSON.parse(readFileSync(0, 'utf8'));
-    let distinguishes = false;
-    for (const { args, expected } of vectors) {
+    const failed = [];
+    for (const [index, { args, expected }] of vectors.entries()) {
       let actual;
       try {
         actual = runInNewContext('(' + body + ')(...JSON.parse(input))',
@@ -55,25 +60,42 @@ export function checkFocusedRegressionBaseline(source, name, cases) {
       } catch (error) {
         // A TypeError from a supported input can demonstrate the defect.
         // Missing dependencies and timeouts remain unsupported.
-        if (error?.name === 'TypeError') { distinguishes = true; continue; }
+        if (error?.name === 'TypeError') { failed.push(index); continue; }
         throw error;
       }
       // Expected values are JSON primitives. A function or object is therefore
       // a valid mismatch, including inherited Object.prototype properties.
       if (actual !== null && !['string','number','boolean','undefined'].includes(typeof actual)) {
-        distinguishes = true;
+        failed.push(index);
         continue;
       }
-      if (!isDeepStrictEqual(actual, expected)) distinguishes = true;
+      if (!isDeepStrictEqual(actual, expected)) failed.push(index);
     }
-    process.exit(distinguishes ? 0 : 3);
+    process.stdout.write(JSON.stringify(failed));
+    process.exit(failed.length ? 0 : 3);
   `;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
     input: JSON.stringify({ body: range.body, vectors }), env: { PATH: process.env.PATH || "" },
     encoding: "utf8", timeout: 7000, maxBuffer: 64 * 1024,
   });
-  if (result.error || result.signal || ![0, 3].includes(result.status)) return "unsupported";
+  if (result.error || result.signal || ![0, 3].includes(result.status)) return diagnostics ? null : "unsupported";
+  if (diagnostics) {
+    try {
+      const failed = JSON.parse(result.stdout);
+      return Array.isArray(failed) && failed.every(i => Number.isInteger(i) && i >= 0 && i < vectors.length)
+        ? failed : null;
+    } catch { return null; }
+  }
   return result.status === 0 ? "distinguishes" : "no_difference";
+}
+
+export function checkFocusedRegressionBaseline(source, name, cases) {
+  return evaluateFocusedVectors(source, name, cases);
+}
+
+export function checkFocusedRegressionCandidate(source, name, cases) {
+  const result = evaluateFocusedVectors(source, name, cases, true);
+  return Array.isArray(result) ? result : null;
 }
 
 // Reviewed synthetic behavior contract. The model cannot change these expectations.

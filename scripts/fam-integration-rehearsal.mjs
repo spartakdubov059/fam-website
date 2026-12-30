@@ -38,6 +38,7 @@ export function rehearseIntegrationPairs({ pulls = [], disputes = [], repository
       maxBuffer: 2_000_000, stdio: ["ignore", "pipe", "pipe"] });
   };
   return pairs.map(pair => {
+    const evidence = { prs: [...pair.prs], heads: pair.prs.map(n => heads.get(n)) };
     try {
       for (const number of pair.prs) {
         const sha = heads.get(number);
@@ -45,11 +46,11 @@ export function rehearseIntegrationPairs({ pulls = [], disputes = [], repository
         let result = call(["cat-file", "-e", sha + "^{commit}"], env);
         if (result.status !== 0) result = call(["fetch", "--no-tags", "--no-write-fetch-head",
           "https://github.com/" + repository + ".git", sha], fetchEnv);
-        if (result.status !== 0) return { prs: pair.prs, state: "unavailable", files: [] };
+        if (result.status !== 0) return { ...evidence, state: "unavailable", files: [] };
         present.add(sha);
       }
       const result = call(["merge-tree", "--write-tree", "--name-only", "-z", ...pair.prs.map(n => heads.get(n))], env);
-      return { prs: pair.prs, ...parseMergeTree(result.status, result.stdout) };
-    } catch { return { prs: pair.prs, state: "unavailable", files: [] }; }
+      return { ...evidence, ...parseMergeTree(result.status, result.stdout) };
+    } catch { return { ...evidence, state: "unavailable", files: [] }; }
   });
 }

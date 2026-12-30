@@ -1,3 +1,4 @@
+import { focusedPromptContract, reviewedCandidateFeedback } from "./fam-reviewed-prompt-context.mjs";
 import { buildFocusedRegression, reviewedFocusedCases, checkFocusedRegressionBaseline } from "./fam-focused-regression.mjs";
 import { redactModelSource, assertSafeModelMessages } from "./local-model-input-safety.mjs";
 import { buildTaskLegalGuidance } from "./fam-legal-task-preflight.mjs";
@@ -535,6 +536,7 @@ const focusedMessages = focusedRange ? [
   { role: "user", content: JSON.stringify({
     task, plan: plan.plan, technical_memory: technicalMemory, legal_guidance: modelLegalGuidance, path: focusedFunction.path,
     function_name: focusedFunction.name, first_line: focusedRange.start + 1, source: focusedRange.body,
+    ...focusedPromptContract(focusedFunction.path, focusedFunction.name),
   }) },
 ] : null;
 
@@ -555,12 +557,19 @@ async function requestPatch(messages, fullFunction = false) {
   );
   if (narrowTimeAgo) return normalizeNarrowPatchResult(response);
   let focusedEditInvalid = false;
+  let reviewedFeedback = null;
   if (focusedRange) {
     const evaluate = fullFunction ? evaluateFocusedFunction : evaluateFocusedEdit;
     const evaluation = evaluate(
       focusedFunction.path, readFileSync(focusedFunction.path, "utf8"), focusedFunction.name, response,
     );
-    focusedEditInvalid = evaluation.state === "invalid";
+    reviewedFeedback = evaluation.edit
+      ? reviewedCandidateFeedback(focusedFunction.path, focusedFunction.name, evaluation.edit.candidateFunction)
+      : null;
+    const reviewedCheck = reviewedFeedback?.state || "not_applicable";
+    focusedEditInvalid = evaluation.state === "invalid" || reviewedCheck === "failed";
+    if (reviewedCheck !== "not_applicable") console.log("FAM_QWEN_REVIEWED_CHECK=" + reviewedCheck);
+    if (reviewedCheck === "failed") evaluation.edit = null;
     console.log("FAM_QWEN_EDIT=" + evaluation.state);
     response.unified_diff = evaluation.edit?.patch || "";
     response.evidence = evaluation.edit ? [evaluation.edit.evidence] : [];
@@ -572,6 +581,7 @@ async function requestPatch(messages, fullFunction = false) {
   return {
     finding_status: acceptedDiff ? "issue_found" : (diff ? "needs_research" : "blocked"),
     focused_edit_invalid: focusedEditInvalid,
+    reviewed_feedback: reviewedFeedback?.state === "failed" ? reviewedFeedback.failed_cases : [],
     problem_summary: publicTaskSummary,
     root_cause: String(response.root_cause || ""),
     evidence,
@@ -598,7 +608,8 @@ if (result.focused_edit_invalid === true ||
       content: [
         ...(focusedRange ? [
           "Точная замена не прошла проверку. Верни целиком исправленную функцию в replacement_function и краткий root_cause.",
-          "Сохрани имя и сигнатуру функции. Не добавляй другой код или Markdown. Если исправление невозможно, верни пустую replacement_function.",
+          "Сохрани имя и сигнатуру функции. Учти все reviewed_behavior_cases и reviewed_type_cases. Не добавляй другой код или Markdown. Если исправление невозможно, верни пустую replacement_function.",
+          ...(result.reviewed_feedback?.length ? ["Не прошли утверждённые примеры: " + JSON.stringify(result.reviewed_feedback)] : []),
         ] : [
           "Предыдущий ответ не содержал пригодного изменения. Проверь выбранный исходник и верни корректный результат в запрошенном формате.",
           "Подготовь минимальный применимый git unified diff только для выбранных файлов. Не изменяй тесты.",

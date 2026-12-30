@@ -8,7 +8,7 @@ import { spawn, execFileSync } from "node:child_process";
 
 const root = resolve(import.meta.dirname, "../..");
 
-async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]", expected_json: "1" }]]) {
+async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]", expected_json: "1" }]], photoFixture = false) {
   // All files are synthetic and the copied runner can only contact this loopback server.
   const dir = mkdtempSync(join(tmpdir(), "fam-focused-test-"));
   const calls = [];
@@ -42,7 +42,13 @@ async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]",
   mkdirSync(join(dir, "docs"));
   cpSync(join(root, ".github/prompts/fam-codex-developer.md"), join(dir, ".github/prompts/fam-codex-developer.md"));
   cpSync(join(root, "docs/FAM_QWEN_TECHNICAL_MEMORY.json"), join(dir, "docs/FAM_QWEN_TECHNICAL_MEMORY.json"));
-  writeFileSync(join(dir, "index.html"), "function value(n) {\n  return n/60;\n}\n");
+  writeFileSync(join(dir, "index.html"), photoFixture
+    ? `function listingPhotoStatusText(value) {
+  const labels = { pending: "Фото скрыто до завершения проверки", manual_review: "Фото ждёт дополнительной проверки", rejected: "Фото не прошло проверку", failed: "Фото нужно загрузить повторно" };
+  return labels[value] || "";
+}
+`
+    : "function value(n) {\n  return n/60;\n}\n");
   const runner = join(dir, "scripts/run-local-coder.mjs");
   const script = readFileSync(runner, "utf8");
   const endpoint = '"http://127.0.0.1:8080/v1/chat/completions"';
@@ -50,7 +56,7 @@ async function runScenario(t, proposals, regressionCases = [[{ args_json: "[0]",
   writeFileSync(runner, script.replace(endpoint, JSON.stringify(`http://127.0.0.1:${port}/v1/chat/completions`)));
   const env = {
     PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-    GITHUB_WORKSPACE: dir, RUNNER_TEMP: dir, FAM_TASK: "Исправь функцию value в index.html",
+    GITHUB_WORKSPACE: dir, RUNNER_TEMP: dir, FAM_TASK: photoFixture ? "Исправь listingPhotoStatusText в index.html" : "Исправь функцию value в index.html",
     FAM_MODEL_ID: "synthetic-test", FAM_TASK_KEY: "audit_accessibility",
   };
   const git = (...args) => execFileSync("git", args, { cwd: dir, env, stdio: "pipe" });
@@ -147,4 +153,25 @@ test("JSON fallback repeats the exact required focused schema", async (t) => {
   const retry = result.requests[1].messages.at(-1).content;
   for (const field of ["old_text", "new_text", "root_cause"]) assert.ok(retry.includes(field));
   assert.ok(retry.includes('"required"'));
+});
+
+test("reviewed type failure requests one repair before generating a patch", async (t) => {
+  const result = await runScenario(t, [
+    { old_text: 'return labels[value] || "";', new_text: 'return String(value) in labels ? labels[String(value)] : "";', root_cause: "coercion" },
+    { replacement_function: `function listingPhotoStatusText(value) {
+  const labels = { pending: "Фото скрыто до завершения проверки", manual_review: "Фото ждёт дополнительной проверки", rejected: "Фото не прошло проверку", failed: "Фото нужно загрузить повторно" };
+  if (typeof value !== "string" || !Object.hasOwn(labels, value)) return "";
+  return labels[value];
+}`, root_cause: "type boundary" },
+  ], undefined, true);
+  assert.deepEqual(result.calls, ["fam_focused_edit", "fam_focused_function"]);
+  assert.match(result.output, /FAM_QWEN_REVIEWED_CHECK=failed/);
+  assert.match(result.output, /FAM_QWEN_REVIEWED_CHECK=passed/);
+  const repair = result.requests[1].messages.at(-1).content;
+  assert.match(repair, /Не прошли утверждённые примеры/);
+  assert.match(repair, /pending/);
+  assert.equal(result.patch, true);
+  assert.equal(result.qaPassed, true);
+  const context = JSON.parse(result.requests[0].messages[1].content);
+  assert.equal(context.reviewed_type_cases.length, 3);
 });
