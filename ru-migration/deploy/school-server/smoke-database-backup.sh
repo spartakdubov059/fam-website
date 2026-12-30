@@ -5,8 +5,11 @@ cd "$(dirname "$0")/../../.."
 umask 077
 tmp=$(mktemp -d)
 name="volna-backup-test-$(date +%s)-$$"
+restore_name="${name}-restore"
 created=0
+restore_created=0
 cleanup() {
+  if [[ "$restore_created" == 1 ]]; then docker rm -f "$restore_name" >/dev/null 2>&1 || true; fi
   if [[ "$created" == 1 ]]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
   # Only this test's private temporary directory.
   rm -rf "$tmp"
@@ -38,8 +41,18 @@ node "$script" restore "$tmp/dump.enc" "$tmp/restored.tar" "$tmp/key"
 cmp "$tmp/dump.tar" "$tmp/restored.tar"
 mkdir "$tmp/unpacked"
 tar -C "$tmp/unpacked" -xf "$tmp/restored.tar"
-docker cp "$tmp/unpacked/dump" "$name:/tmp/volna-restored"
-ydb tools restore -p synthetic_restore -i /tmp/volna-restored --restore-acl 0
-ydb sql -s 'SELECT value FROM `synthetic_restore/items` WHERE id = 1ul;' >"$tmp/result"
+docker run -d --name "$restore_name" --network none --hostname localhost --platform linux/amd64 \
+  -e GRPC_PORT=2136 -e YDB_GRPC_ENABLE_TLS=false -e YDB_USE_IN_MEMORY_PDISKS=true "$image" >/dev/null
+restore_created=1
+restore_ydb() { docker exec "$restore_name" /ydb -e grpc://localhost:2136 -d /local --no-discovery "$@"; }
+ready=0
+for attempt in $(seq 1 120); do
+  if restore_ydb sql -s 'SELECT 1;' >"$tmp/probe" 2>&1; then ready=1; break; fi
+  sleep 2
+done
+if [[ "$ready" != 1 ]]; then cat "$tmp/probe" >&2; exit 1; fi
+docker cp "$tmp/unpacked/dump" "$restore_name:/tmp/volna-restored"
+restore_ydb tools restore -p synthetic_restore -i /tmp/volna-restored --restore-acl 0
+restore_ydb sql -s 'SELECT value FROM `synthetic_restore/items` WHERE id = 1ul;' >"$tmp/result"
 grep -q 'synthetic-backup-marker' "$tmp/result"
 echo 'SYNTHETIC_YDB_NATIVE_BACKUP_RESTORE_PASS'
