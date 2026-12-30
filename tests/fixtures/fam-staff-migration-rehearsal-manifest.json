@@ -53,7 +53,7 @@
   },
   {
     "file": "20261217160000_fam_owner_pr_evidence.sql",
-    "sha256": "3ebd35a6f7a43e808311e1713c60d4a82de73d576f5766cc32c5483d9ab7d524"
+    "sha256": "a2534112ce5f5702eba197c515c6515e57e3130d414e3d70d9568d1643f017e7"
   },
   {
     "file": "20261217170000_fam_expired_coder_dispatch_recovery.sql",
@@ -161,7 +161,7 @@
   },
   {
     "file": "20261218019000_fam_owner_revision_changed.sql",
-    "sha256": "ef8236efa8d01a4387ef75634e9529eab5ea94af7bc829e4849277e6925402a1"
+    "sha256": "2b67627d364956f4a81ad97507b15b99a982d5a644f19175e29babdc873ea7f9"
   },
   {
     "file": "20261218020000_fam_owner_execution_approval_reason.sql",
