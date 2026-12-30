@@ -56,10 +56,25 @@ export async function collectLegalDiagnostics({ fetchImpl = fetch, now = Date.no
   return result;
 }
 
+// Only fixed diagnostic categories may be printed in CI logs.
+export function summarizeLegalDiagnostics(result) {
+  const states = new Set(['observed', 'unavailable']);
+  const reachability = new Set(['publication_observed', 'source_http_response',
+    'multiple_origins_unreachable', 'source_unreachable_other_origin_responded', 'unconfirmed']);
+  const codes = new Set(['observed', 'source_timeout', 'source_network_error', 'source_http_error',
+    'source_format_unrecognized', 'source_index_may_be_incomplete', 'source_format_error',
+    'archive_record_unavailable', 'archive_record_invalid', 'archive_record_error']);
+  return {
+    state: states.has(result?.observation?.state) ? result.observation.state : 'unavailable',
+    codes: Array.isArray(result?.codes) ? [...new Set(result.codes.filter(code => codes.has(code)))].slice(0, 10) : [],
+    reachability: reachability.has(result?.reachability) ? result.reachability : 'unconfirmed',
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!process.argv[2]) throw Error('diagnostic_output_required');
   const result = await collectLegalDiagnostics();
   writeFileSync(process.argv[2], JSON.stringify(result, null, 2) + '\n', { mode: 0o600 });
-  console.log(JSON.stringify({ state: result.observation.state, codes: result.codes }));
+  console.log(JSON.stringify(summarizeLegalDiagnostics(result)));
   if (result.observation.state !== 'observed') process.exitCode = 1;
 }

@@ -51,3 +51,18 @@ test("reachability diagnostics distinguish broad failures without verifying publ
   assert.equal(classifyLegalSourceReachability(otherResponded), "source_http_response");
   assert.equal(classifyLegalSourceReachability({...unavailable, origins: []}), "unconfirmed");
 });
+
+test("CI diagnostic summary exposes only fixed categories", async () => {
+  const { summarizeLegalDiagnostics } = await import("../../scripts/fam-legal-source-diagnostics.mjs");
+  assert.deepEqual(summarizeLegalDiagnostics({
+    observation: { state: "unavailable", date: "private" },
+    codes: ["source_timeout", "private", "source_timeout"],
+    reachability: "source_unreachable_other_origin_responded",
+    raw: "private",
+  }), {
+    state: "unavailable", codes: ["source_timeout"],
+    reachability: "source_unreachable_other_origin_responded",
+  });
+  assert.deepEqual(summarizeLegalDiagnostics({ observation: { state: "private" }, reachability: "private" }),
+    { state: "unavailable", codes: [], reachability: "unconfirmed" });
+});
