@@ -39,6 +39,7 @@ script=ru-migration/deploy/school-server/database-backup.mjs
 node "$script" backup "$tmp/dump.tar" "$tmp/dump.enc" "$tmp/key"
 node "$script" restore "$tmp/dump.enc" "$tmp/restored.tar" "$tmp/key"
 cmp "$tmp/dump.tar" "$tmp/restored.tar"
+node ru-migration/deploy/school-server/smoke-backup-set.mjs "$(cd "$tmp" && pwd -P)"
 mkdir "$tmp/unpacked"
 tar -C "$tmp/unpacked" -xf "$tmp/restored.tar"
 docker run -d --name "$restore_name" --network none --hostname localhost --platform linux/amd64 \
