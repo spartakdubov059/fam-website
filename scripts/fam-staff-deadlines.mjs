@@ -7,7 +7,7 @@ export function validateStaffHandoffs(rows) {
       (rows.length === HANDOFF_ROLES.size+2 && !["technical","quality"].every(role=>rows.some(row=>row?.role_key===role))) ||
       ![...HANDOFF_ROLES].every(role=>rows.some(row=>row?.role_key===role)) ||
       rows.some(row => !row || Object.keys(row).length !== 2 || !SUPPORT_ROLES.has(row.role_key) ||
-        (row.observed !== true && row.observed !== null))) throw new Error("invalid_staff_handoffs");
+        (row.observed !== true && row.observed !== null && !(row.role_key === "safety" && row.observed === false)))) throw new Error("invalid_staff_handoffs");
   return Object.freeze({technical:null,quality:null,development_qa:null,...Object.fromEntries(rows.map(row => [row.role_key, row.observed]))});
 }
 export async function fetchStaffHandoffs({ url, token, fetchImpl = fetch }) {

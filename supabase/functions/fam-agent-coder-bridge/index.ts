@@ -232,7 +232,7 @@ Deno.serve(async (req: Request) => {
           new Set(rows.map(r => r?.role_key)).size !== rows.length ||
           !required.every(role => rows.some(r => r?.role_key === role)) ||
           rows.some(r => !r || Object.keys(r).length !== 2 || !roles.has(r.role_key) ||
-            (r.observed !== true && r.observed !== null))) {
+            (r.observed !== true && r.observed !== null && !(r.role_key === "safety" && r.observed === false)))) {
         return json({ ok: false, error_code: "invalid_staff_handoff", stage: "rpc_validation", diagnostic_id: diagnosticId }, 502, diagnosticId);
       }
       return json({ ok: true, rows: rows.map(r => ({ role_key: r.role_key, observed: r.observed })), diagnostic_id: diagnosticId }, 200, diagnosticId);

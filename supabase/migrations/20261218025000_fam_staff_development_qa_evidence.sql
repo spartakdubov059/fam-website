@@ -19,9 +19,17 @@ as $function$
   select 'orchestrator', (select case when pg_catalog.count(*) >= 5 then true else null::boolean end from recent where
     plan->>'lead_role'='orchestrator' and plan->'operations_snapshot'->>'role'='orchestrator'
     and plan->'operations_snapshot'->>'state'='observed')
-  union all select 'safety', (select case when pg_catalog.count(*) >= 5 then true else null::boolean end from recent where
+  -- False is a confirmed negative catalog result, not an absent sample.
+  union all select 'safety', (select case when pg_catalog.count(*) >= 5 then
+    pg_catalog.bool_and((plan->'security_snapshot'->>'protected_rpc_permissions')::boolean
+      and (plan->'security_snapshot'->>'private_tables_rls_enabled')::boolean
+      and (plan->'security_snapshot'->>'private_tables_no_client_grants')::boolean)
+    else null::boolean end from recent where
     plan->>'lead_role'='safety' and plan->'security_snapshot'->>'role'='safety'
-    and plan->'security_snapshot'->>'state'='observed')
+    and plan->'security_snapshot'->>'state'='observed'
+    and pg_catalog.jsonb_typeof(plan->'security_snapshot'->'protected_rpc_permissions')='boolean'
+    and pg_catalog.jsonb_typeof(plan->'security_snapshot'->'private_tables_rls_enabled')='boolean'
+    and pg_catalog.jsonb_typeof(plan->'security_snapshot'->'private_tables_no_client_grants')='boolean')
   union all select 'legal', (select case when pg_catalog.count(*) >= 5 then true else null::boolean end from recent where
     plan->>'lead_role'='legal' and plan->'legal_advisory'->>'role'='legal'
     and plan->'legal_advisory'->>'status'='human_review_pending'

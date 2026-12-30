@@ -291,7 +291,9 @@ export function summarizeStaffCoverage({
 } = {}) {
   const partialSources = limited || queueLink !== "connected" || !deploymentAuditAvailable;
   const make = (key, status, detail) => ({ key, role: STAFF_ROLES.find(([id]) => id === key)?.[1] || key, status, detail });
-  const inspector = warnings.length
+  const inspector = staffHandoffs?.safety === false
+    ? make("inspector", "evidence_found", "в сохранённых проверках прав обнаружен отрицательный результат; требуется проверка")
+    : warnings.length
     ? make("inspector", "evidence_found", `обнаружено предупреждений: ${warnings.length}`)
     : partialSources
     ? make("inspector", "no_data", "часть источников не подключена или выборка неполна")
@@ -1153,7 +1155,11 @@ export async function main() {
   let staffDeadlines = null;
   let staffHandoffs = null;
   if (bridgeUrl && bridgeToken) {
-    try { staffHandoffs = await fetchStaffHandoffs({ url: bridgeUrl, token: bridgeToken }); }
+    try {
+      staffHandoffs = await fetchStaffHandoffs({ url: bridgeUrl, token: bridgeToken });
+      if (staffHandoffs.safety === false) warnings.push({ code: "staff_security_catalog_failed", severity: "high", count: 1,
+        message: "В проверках прав штаба обнаружен отрицательный результат. Требуется независимая проверка." });
+    }
     catch { /* Missing handoff evidence remains unavailable. */ }
     try {
       staffDeadlines = await fetchStaffDeadlines({ url: bridgeUrl, token: bridgeToken });
@@ -1281,7 +1287,8 @@ export async function main() {
     (staffHandoffs ? [["orchestrator","Босс"],["safety","Проверка безопасности"],["legal","Предварительный разбор Юриста"],["growth","Советник по развитию"],
       ["technical","Технические наблюдения, без подтверждения запуска Qwen"],["quality","Проверка структуры планов, без QA кода"],
       ["development_qa","Проверка рекомендаций Советника, без QA кода"]]
-      .map(([key, label]) => "- " + label + " — " + (staffHandoffs[key] ? "результаты сохранены" : "недостаточно данных для открытой сводки")).join("\n") : "Данные недоступны.") +
+      .map(([key, label]) => "- " + label + " — " + (key === "safety" && staffHandoffs[key] === false
+        ? "обнаружен отрицательный результат проверки прав" : staffHandoffs[key] ? "результаты сохранены" : "недостаточно данных для открытой сводки")).join("\n") : "Данные недоступны.") +
     "\n## Сроки сотрудников\n" + staffDeadlineReport + "\n## Мониторинг Юриста\n" + legalPublicationReport + "\n## INSPECTOR → Qwen\n" + inspectorOutcome + "\n## Поручения владельца → Qwen\n" + ownerDispatchResult + "\n## Подтверждения PR владельца\n" + ownerEvidence + "\n";
   const scheduleMarker = scheduledReportMarker(process.env.GITHUB_EVENT_NAME,
     process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT);

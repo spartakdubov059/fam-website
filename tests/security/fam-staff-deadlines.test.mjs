@@ -25,6 +25,8 @@ test("staff handoffs suppress small samples and reject extra data", async () => 
   assert.deepEqual(validateStaffHandoffs(rows), { technical:null,quality:null,development_qa:null,orchestrator: null, safety: null, legal: true, growth: null });
   const extended=[...rows,{role_key:"technical",observed:true},{role_key:"quality",observed:true}];
   assert.equal(validateStaffHandoffs(extended).quality,true);
+  const negative = rows.map(r => r.role_key === "safety" ? { ...r, observed:false } : r);
+  assert.equal(validateStaffHandoffs(negative).safety, false);
   assert.equal(validateStaffHandoffs([...extended,{role_key:"development_qa",observed:true}]).development_qa,true);
   assert.throws(()=>validateStaffHandoffs([...rows,{role_key:"technical",observed:true},{role_key:"development_qa",observed:true}]));
   assert.throws(()=>validateStaffHandoffs([...rows,{role_key:"technical",observed:true}]));
@@ -54,4 +56,7 @@ test("Boss distinguishes preliminary legal handoffs from legal approval", async 
   const advisory=summarizeStaffCoverage({staffHandoffs:{development_qa:true}}).find(row=>row.key==="qa");
   assert.equal(advisory.status,"no_data");
   assert.match(advisory.detail,/QA кода учитывается отдельно/);
+  const inspector=summarizeStaffCoverage({staffHandoffs:{safety:false}}).find(row=>row.key==="inspector");
+  assert.equal(inspector.status,"evidence_found");
+  assert.match(inspector.detail,/отрицательный результат/);
 });
