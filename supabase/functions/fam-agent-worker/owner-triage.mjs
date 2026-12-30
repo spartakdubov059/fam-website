@@ -202,10 +202,18 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
   let dispatched = 0;
   let clarificationCount = 0;
   let unsaved = 0;
+  // All leases start at claim time. Process the bounded batch concurrently
+  // so slow advisory RPCs do not consume the next request's lease.
+  const occurrences = new Map();
   for (const row of rows) {
-    if (!row || typeof row.request_id !== "string" || typeof row.lease_token !== "string") {
+    if (typeof row?.request_id === "string")
+      occurrences.set(row.request_id, (occurrences.get(row.request_id) || 0) + 1);
+  }
+  await Promise.all(rows.map(async row => {
+    if (!row || typeof row.request_id !== "string" || typeof row.lease_token !== "string" ||
+        occurrences.get(row.request_id) !== 1) {
       unsaved++;
-      continue;
+      return;
     }
     try {
       const proposed = triageOwnerRequest({ request_text: row.request_text, scope: row.scope });
@@ -260,6 +268,6 @@ export async function processOwnerTriage(rpc, workerId = "fam-agent-worker-v1", 
     } catch {
       unsaved++;
     }
-  }
+  }));
   return Object.freeze({ claimed: rows.length, plans, dispatched, clarification: clarificationCount, unsaved });
 }
