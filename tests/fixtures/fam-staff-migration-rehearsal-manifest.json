@@ -194,5 +194,9 @@
   {
     "file": "20261230190000_fam_owner_finish_confirmation.sql",
     "sha256": "c2a3d556df2bf2fc8c66544a0cd09b47c91ccfc5ea9c3e74bb6a4acf89c75e1a"
+  },
+  {
+    "file": "20261230200000_fam_owner_verified_memory_handoff.sql",
+    "sha256": "3119486b3e41b307f364ea668416cbc899196df8f9d76674bb3ea55b56b2fb47"
   }
 ]

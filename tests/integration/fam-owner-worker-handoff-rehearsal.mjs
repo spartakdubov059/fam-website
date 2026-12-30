@@ -139,6 +139,17 @@ try {
     "and finished_at >= now()-interval '24 hours' and finished_at <= now() group by 1) counts " +
     "where role_key is not null"));
   const initialPlans = new Map(Object.entries(baseline));
+  // Two synthetic failed QA outcomes must reach the owner's Boss report.
+  const memoryIds = [randomUUID(),randomUUID()];
+  await query("reset role; " + memoryIds.map(id =>
+    "insert into private.fam_agent_tasks(id,agent_key,task_type,title,description,payload) values (" +
+    quote(id) + ",'technical','coder_patch_request','Synthetic','Synthetic test only'," +
+    json({task_key:"audit_accessibility"}) + "); " +
+    "insert into private.fam_agent_task_events(task_id,event_type,actor,summary,metadata) values (" +
+    quote(id) + ",'blocked','fam-agent-qwen-coder-v1-123-1','Synthetic'," +
+    json({stage:"qa_failed"}) + ");"
+  ).join(" "));
+
   for (const [phrase, role, field] of [
     ["Оцени эффективность сотрудников штаба", "orchestrator", "operations_snapshot"],
     ["Проверь, почему сайт не работает", "safety", "technical_snapshot"],
@@ -180,6 +191,9 @@ try {
           "select set_config('request.jwt.claim.role','authenticated',true); set local role authenticated; " +
           result("select coalesce(jsonb_agg(t),'[]'::jsonb) from public.get_fam_owner_request_triage(" + quote(id) + "::uuid) t"));
       } })("get_boss_report", {request_id:id});
+      assert.equal(ownerReport.verified_technical_memory?.state, "observed");
+      assert.ok(ownerReport.verified_technical_memory.review_task_keys.includes("audit_accessibility"));
+      assert.equal(ownerReport.verified_technical_memory.release_authorized, false);
       assert.equal(ownerReport.operations_snapshot.team_advisory.release_authorized, false);
       assert.ok(Array.isArray(ownerReport.operations_snapshot.team_advisory.proposals));
     }

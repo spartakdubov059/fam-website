@@ -1,3 +1,4 @@
+import { projectStaffVerifiedMemory } from "../_shared/fam-staff-verified-memory.mjs";
 import { resolveOwnerInstruction } from "./owner-instruction-routing.mjs";
 import { ownerLegalGuidance } from "../_shared/fam-legal-risk-options.mjs";
 import { getDevelopmentBrief } from "../_shared/fam-development-advisor.mjs";
@@ -247,7 +248,8 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           lead_role:pick(roles,plan.lead_role),next_step:pick(steps,plan.next_step),
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           operations_snapshot:operations,
-          ...(isOperations ? {operations_assessment:operationsAssessment(operations,support)} : {}),
+          ...(isOperations ? {operations_assessment:operationsAssessment(operations,support),
+            verified_technical_memory:projectStaffVerifiedMemory(plan.verified_memory)} : {}),
           security_snapshot:security,
           technical_snapshot:technical,
           ...(row.triage_status==="plan_ready" && plan.lead_role==="safety" && plan.next_step==="security_review"
