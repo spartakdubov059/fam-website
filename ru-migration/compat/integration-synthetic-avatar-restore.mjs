@@ -183,6 +183,21 @@ async function run(){
   assert.equal(restored.status,200);assert.equal(restored.headers['content-type'],'image/webp');
   assert.equal(hash(restored.body),expectedHash);assert.deepEqual(restored.body,original);
   assert.equal((await sharp(restored.body).metadata()).format,'webp');
+  // Simulate interruption after rejection, before the immediate file cleanup.
+  const rejectedKey=`pending/${owner}/${randomUUID()}.webp`;
+  assert.equal(await repo.registerPendingImage(owner,rejectedKey),true);
+  const rejectedReview=await repo.createAvatarReview({userId:owner,schoolId:school,imageKey:rejectedKey});
+  assert.ok(rejectedReview?.id);
+  assert.equal(await repo.moderateAvatarReview(rejectedReview.id,school,moderator,'rejected'),true);
+  await sql`UPDATE fam_pending_media SET created_at=Unwrap(CurrentUtcTimestamp()-Interval('P8D'))
+    WHERE object_key=${rejectedKey} AND user_id=${owner};`;
+  const claims=await repo.claimExpiredPendingImages(100);
+  const claim=claims.find(item=>item.object_key===rejectedKey);
+  for(const otherClaim of claims.filter(item=>item.object_key!==rejectedKey))
+   await repo.finishPendingImageCleanup(otherClaim.object_key,otherClaim.claim_token,false);
+  assert.ok(claim?.claim_token,'rejected review history must not keep its file linked');
+  assert.equal(await repo.finishPendingImageCleanup(rejectedKey,claim.claim_token,true),true);
+  assert.equal((await sql`SELECT status FROM fam_avatar_reviews WHERE id=${rejectedReview.id};`)[0][0].status,'rejected');
   targetObjects.delete(targetKey);
   assert.equal((await get(owner)).status,404);
   console.log('YDB_SYNTHETIC_AVATAR_REHEARSAL_PASS: private copy, verified legacy UUID link before media registration, fresh review, corruption refusal, no auto-approval, school and owner access');
