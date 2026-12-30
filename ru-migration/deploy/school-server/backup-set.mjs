@@ -27,6 +27,14 @@ function sign(payload, key) {
 }
 export async function makeBackupSet({ database, mediaManifest, snapshotId, key }) {
   if (typeof snapshotId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(snapshotId)) throw Error('invalid_snapshot_id');
+  // Two names for the same inode cannot represent two backup components.
+  const identity = async path => {
+    const f = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try { const stat = await f.stat(); return [stat.dev, stat.ino]; }
+    finally { await f.close(); }
+  };
+  const [dbId, mediaId] = await Promise.all([identity(database), identity(mediaManifest)]);
+  if (dbId[0] === mediaId[0] && dbId[1] === mediaId[1]) throw Error('distinct_components_required');
   const payload = JSON.stringify([1, snapshotId, await digest(database), await digest(mediaManifest)]);
   return { payload, mac:sign(payload, key) };
 }

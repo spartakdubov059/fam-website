@@ -15,6 +15,7 @@ test('backup set rejects changed files, wrong key and altered snapshot', async (
     const database=join(dir,'db.enc'), mediaManifest=join(dir,'manifest.enc'), key=randomBytes(32);
     await writeFile(database,'synthetic-db',{mode:0o600});
     await writeFile(mediaManifest,'synthetic-media',{mode:0o600});
+    await assert.rejects(makeBackupSet({database,mediaManifest:database,key,snapshotId:'test-1'}));
     const receipt=await makeBackupSet({database,mediaManifest,key,snapshotId:'test-1'});
     assert.equal(await verifyBackupSet({receipt,database,mediaManifest,key}),true);
     assert.equal(await verifyBackupSet({receipt,database,mediaManifest,key:randomBytes(32)}),false);
