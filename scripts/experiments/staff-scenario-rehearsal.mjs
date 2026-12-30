@@ -94,7 +94,8 @@ export async function rehearseStaff() {
     pullGovernance:[],queueLink:'not_configured',developmentAdvisor:product,developmentAdvisorLink:'connected',
     moderationSummary,moderationLink:'connected'});
   const report=makeReport({disputes,proposals:advice,developmentAdvisor:product,
-    developmentAdvisorLink:'connected',moderationSummary,moderationLink:'connected',staffCoverage:coverage});
+    developmentAdvisorLink:'connected',moderationSummary,moderationLink:'connected',staffCoverage:coverage,
+    now:Date.parse('2026-12-27T07:00:00Z')});
   const suppressed=summarizeStaffCoverage({moderationLink:'connected',
     moderationSummary:{...moderationSummary,total_bucket:'suppressed',categories:[]}})
     .find(role=>role.key==='moderator');
