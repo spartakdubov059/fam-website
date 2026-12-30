@@ -164,6 +164,35 @@ function operationsAssessment(operations, support) {
   return Object.freeze({state:"assessment_completed",observed_at:operations.observed_at,
     checked_at:support.checked_at,release_authorized:false});
 }
+// A completed catalog check is scoped to the saved snapshot. It never
+// establishes legal approval, remediation, or permission to release.
+function securityAssessment(snapshot, support) {
+  const result = state => Object.freeze({state,legal_review_pending:true,release_authorized:false});
+  if (!snapshot) return result("awaiting_evidence");
+  if (!support) return result("awaiting_support");
+  if (!support.contract_valid ||
+      !support.roles.some(r=>r.role==="quality" && r.state==="plan_contract_checked") ||
+      !support.roles.some(r=>r.role==="legal" && r.state==="human_review_pending") ||
+      ![snapshot.protected_rpc_permissions,snapshot.private_tables_rls_enabled,
+        snapshot.private_tables_no_client_grants].every(Boolean)) return result("needs_review");
+  return Object.freeze({...result("catalog_checked"),observed_at:snapshot.observed_at,checked_at:support.checked_at});
+}
+function technicalAssessment(snapshot, support) {
+  const result = state => Object.freeze({state,request_issue_verified:false,release_authorized:false});
+  if (!snapshot) return result("awaiting_evidence");
+  if (!support) return result("awaiting_support");
+  if (!support.contract_valid ||
+      !support.roles.some(r=>r.role==="quality" && r.state==="plan_contract_checked") ||
+      !support.roles.some(r=>r.role==="orchestrator" && r.state==="routing_checked")) return result("needs_review");
+  const technical=support.roles.find(r=>r.role==="technical");
+  const observation=support.observations.technical;
+  if (!technical || technical.state!=="aggregate_observed" || !observation ||
+      ["unobserved","stale"].includes(snapshot.state) || ["unobserved","stale"].includes(observation.state))
+    return result("insufficient_data");
+  if (["issue","repeated_issue"].includes(snapshot.state) || ["issue","repeated_issue"].includes(observation.state))
+    return result("signal_for_review");
+  return Object.freeze({...result("aggregate_checked"),checked_at:support.checked_at});
+}
 export function createOwnerChatAdapter({ ownerRpc } = {}) {
   if(typeof ownerRpc !== "function") throw Error("owner_session_rpc_required");
   return async function call(operation, args) {
@@ -194,6 +223,8 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
         if (["pr_created","owner_approved","owner_rejected","pr_closed","revision_changed","merged","postmerge_verified"].includes(row.task_result) && row.pr_number == null) return deny("status_unverified");
         const plan=row.plan && typeof row.plan==="object"?row.plan:{};
         const operations=operationsProjection(plan.operations_snapshot,plan,row.triage_status);
+        const security=securityProjection(plan.security_snapshot,plan,row.triage_status);
+        const technical=technicalProjection(plan.technical_snapshot,plan,row.triage_status);
         const support=plan.support_review?supportProjection(plan.support_review,plan,row.triage_status):null;
         const isOperations=row.triage_status==="plan_ready" && plan.lead_role==="orchestrator" &&
           plan.next_step==="inspect_aggregate_operations";
@@ -208,8 +239,12 @@ export function createOwnerChatAdapter({ ownerRpc } = {}) {
           legal_advisory:legalProjection(plan.legal_advisory,plan,row.triage_status),
           operations_snapshot:operations,
           ...(isOperations ? {operations_assessment:operationsAssessment(operations,support)} : {}),
-          security_snapshot:securityProjection(plan.security_snapshot,plan,row.triage_status),
-          technical_snapshot:technicalProjection(plan.technical_snapshot,plan,row.triage_status),
+          security_snapshot:security,
+          technical_snapshot:technical,
+          ...(row.triage_status==="plan_ready" && plan.lead_role==="safety" && plan.next_step==="security_review"
+            ? {security_assessment:securityAssessment(security,support)} : {}),
+          ...(row.triage_status==="plan_ready" && plan.lead_role==="safety" && plan.next_step==="confirm_technical_issue"
+            ? {technical_assessment:technicalAssessment(technical,support)} : {}),
           development_advisory:developmentProjection(plan.development_advisory,plan,row.triage_status),
           ...(plan.support_review ? {support_review:support} : {}),
           ...(row.triage_status==="plan_ready" && plan.support_failure?.code==="support_check_failed" &&

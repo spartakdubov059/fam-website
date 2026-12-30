@@ -362,3 +362,41 @@ test("operations completion requires validated snapshot and both support checks"
   const empty={...snapshot,staff:staff.map(row=>({...row,queue_completed_7d:0,queue_failed_7d:0}))};
   assert.equal((await report(empty,support)).operations_assessment.state,"insufficient_data");
 });
+
+test("security and technical assessments distinguish evidence, review and release",async()=>{
+ const time="2026-12-17T10:00:00Z";
+ const security={version:1,role:"safety",state:"observed",observed_at:time,
+   protected_rpc_permissions:true,private_tables_rls_enabled:true,private_tables_no_client_grants:true};
+ const base={version:1,contract_valid:true,release_authorized:false,checked_at:time,
+   security_checks:null,observations:{technical:null,operations:null,legal_topics:[]}};
+ const securitySupport={...base,roles:[{role:"legal",state:"human_review_pending"},{role:"quality",state:"plan_contract_checked"}],
+   observations:{...base.observations,legal_topics:["access_control"]}};
+ const report=async plan=>(await createOwnerChatAdapter({ownerRpc:async()=>[
+   {request_id:id,triage_status:"plan_ready",plan}]} )("get_boss_report",{request_id:id}));
+ const sec={lead_role:"safety",next_step:"security_review",support_roles:["legal","quality"],
+   security_snapshot:security,support_review:securitySupport};
+ assert.equal((await report({...sec,security_snapshot:null})).security_assessment.state,"awaiting_evidence");
+ assert.equal((await report({...sec,support_review:null})).security_assessment.state,"awaiting_support");
+ assert.equal((await report({...sec,security_snapshot:{...security,private_tables_rls_enabled:false}})).security_assessment.state,"needs_review");
+ const checked=(await report(sec)).security_assessment;
+ assert.equal(checked.state,"catalog_checked"); assert.equal(checked.legal_review_pending,true);
+ assert.equal(checked.release_authorized,false);
+ const snapshot={version:1,role:"safety",state:"healthy",consecutive_issues:0,reasons:[],checked_at:time,request_issue_verified:false};
+ const support={...base,roles:[{role:"technical",state:"aggregate_observed"},{role:"quality",state:"plan_contract_checked"},
+   {role:"orchestrator",state:"routing_checked"}],
+   observations:{...base.observations,technical:{state:"healthy",consecutive_issues:0,reasons:[]}}};
+ const tech={lead_role:"safety",next_step:"confirm_technical_issue",support_roles:["technical","quality","orchestrator"],
+   technical_snapshot:snapshot,support_review:support};
+ const assess=async changes=>(await report({...tech,...changes})).technical_assessment;
+ assert.equal((await assess({technical_snapshot:null})).state,"awaiting_evidence");
+ assert.equal((await assess({support_review:{...support,release_authorized:true}})).state,"awaiting_support");
+ assert.equal((await assess({support_review:{...support,contract_valid:false}})).state,"awaiting_support");
+ assert.equal((await assess({technical_snapshot:{...snapshot,state:"stale"}})).state,"insufficient_data");
+ const issue={state:"issue",consecutive_issues:1,reasons:["schedule"]};
+ const signal=await assess({support_review:{...support,observations:{...support.observations,technical:issue}}});
+ assert.equal(signal.state,"signal_for_review"); assert.equal(signal.request_issue_verified,false);
+ const healthy=await assess({});
+ assert.equal(healthy.state,"aggregate_checked"); assert.equal(healthy.release_authorized,false);
+ assert.equal(healthy.request_issue_verified,false);
+ assert.equal((await report({...tech,lead_role:"legal"})).technical_assessment,undefined);
+});
